@@ -61,6 +61,24 @@ pub fn document(command: &DocumentCommand, touched: impl Fn(&str) -> usize) -> u
         } => {
             touched(block_id).max(expected_text.len()) + blocks.iter().map(json_len).sum::<usize>()
         }
+        // An update changes entries of the block it names: what it takes out
+        // is bounded by that block, what it writes by what it sends.
+        DocumentCommand::UpdateBlock {
+            block_id,
+            block,
+            remove,
+        } => {
+            let sent = block
+                .as_ref()
+                .map_or(0, |block| json_len(&Value::Object(block.clone())));
+            let removed: usize = remove
+                .iter()
+                .flatten()
+                .flat_map(|(_, ids)| ids)
+                .map(String::len)
+                .sum();
+            touched(block_id) + sent + removed
+        }
         DocumentCommand::ReplaceChild { node_id, node, .. } => touched(node_id) + json_len(node),
         DocumentCommand::InsertChild { node, .. } => json_len(node),
         DocumentCommand::RemoveChild { node_id, .. } => touched(node_id),

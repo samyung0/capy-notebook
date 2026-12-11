@@ -1,4 +1,4 @@
-import type { BlockComponent } from '../../view/index.js';
+import { BlockComponent } from '../../view/index.js';
 import { UIEventState, UIEventStateContext } from '../base.js';
 import type {
   EventHandlerRunner,
@@ -82,9 +82,17 @@ export class RangeControl {
     const end = range.endContainer;
     const ancestor = range.commonAncestorContainer;
     const getBlockView = (node: Node): BlockComponent | null => {
-      const el = node instanceof Element ? node : node.parentElement;
+      let el = node instanceof Element ? node : node.parentElement;
       // TODO(mirone/#6534): find a better way to get block element from a node
-      return el?.closest<BlockComponent>('[data-block-id]') ?? null;
+      // Capy (local change 86): only a block of BlockSuite's own. The app's
+      // Plate editors mark their blocks `data-block-id` too, and one inside a
+      // canvas card (a quiz's long answer) gave no block id here.
+      while (el) {
+        const found = el.closest('[data-block-id]');
+        if (!found || found instanceof BlockComponent) return found;
+        el = found.parentElement;
+      }
+      return null;
     };
     if (ancestor.nodeType === Node.TEXT_NODE) {
       const leaf = getBlockView(ancestor);

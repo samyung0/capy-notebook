@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -171,5 +172,42 @@ func TestRouteRefusalsSayWhy(t *testing.T) {
 		if got := answer(tc.status, tc.body); got != tc.want {
 			t.Errorf("%d %s = %q, want %q", tc.status, tc.body, got, tc.want)
 		}
+	}
+}
+
+// An assignment is made without a graded quiz's attempts, marking and show
+// answers, which it does not use: the form carries the values the app's
+// dialog sends for them (Epo 2026-12-04, "yes shouldnt need those"), and the
+// assignment it returns leaves them out.
+func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
+	var form map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/workspaces/ws_1/assignments", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
+			t.Error(err)
+		}
+		answer(w, http.StatusCreated, map[string]any{"id": "as_new", "workspaceId": "ws_1", "kind": "unmarked", "attempts": 1,
+			"uploadOnly": false, "paperFile": false,
+			"manage": map[string]any{"assignAll": true, "marking": "ai_approve", "showAnswers": "closed", "shuffle": false}})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+
+	res := callTool(t, session, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": "ws_1",
+		"title": "Essay", "show_grades": "automatic", "assign_all": true, "draft": true})
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	if form["attempts"] != 1.0 || form["marking"] != "ai_approve" || form["showAnswers"] != "closed" || form["draft"] != true {
+		t.Fatalf("form = %v", form)
+	}
+	var out struct {
+		Assignment map[string]any `json:"assignment"`
+	}
+	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"assignAll": true}; out.Assignment["attempts"] != nil || out.Assignment["uploadOnly"] != nil || out.Assignment["paperFile"] != nil || !maps.Equal(out.Assignment["manage"].(map[string]any), want) {
+		t.Fatalf("assignment = %v", out.Assignment)
 	}
 }

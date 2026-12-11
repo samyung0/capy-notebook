@@ -59,6 +59,8 @@ export interface MenuItem {
   /** Starts a titled section: a small muted label above the item. */
   heading?: string;
   icon?: IconName;
+  /** Tells apart items whose labels can repeat (banks of one name). */
+  id?: string;
   label: string;
   onClick?: () => void;
   /** A line above the item, between two groups. */
@@ -129,7 +131,7 @@ export function Menu({
       >
         <div data-slot="menu-items">
           {items.map((it) => (
-            <Fragment key={it.label}>
+            <Fragment key={it.id ?? it.label}>
               {it.separated && (
                 <DropdownMenuSeparator className="mx-1.5 my-1.5 bg-overlay-line" />
               )}

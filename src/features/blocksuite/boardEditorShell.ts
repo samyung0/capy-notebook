@@ -30,6 +30,15 @@ export function closeBoardEditor(gfx: GfxController) {
   closing.get(gfx)?.();
 }
 
+/** A card's viewer that writes nothing (a locked solid's Look around): the
+ * page's close reaches it as it reaches an editor. Returns its removal. */
+export function holdBoardViewer(gfx: GfxController, close: () => void) {
+  closing.set(gfx, close);
+  return () => {
+    if (closing.get(gfx) === close) closing.delete(gfx);
+  };
+}
+
 /** The board's side of editing one card, whatever draws the editor: the board's
  * slot keys and menu step aside, and undo reaches only what was done in it, as
  * what's on the canvas is out of sight. `close` runs `onClose`, then gives the
@@ -69,6 +78,8 @@ export function boardEditorSession(
 
   let open = true;
   let stepping = false;
+  /** The step this session's last write made or joined. */
+  let last: (typeof undo.undoStack)[number] | null = null;
   const close = () => {
     if (!open) return;
     open = false;
@@ -104,11 +115,14 @@ export function boardEditorSession(
       undo: () => gfx.doc.undo(),
     },
     /** One undo step: what's written in the same task joins it, and with
-     * `join` it joins the step before (a row typed into, however slowly). */
+     * `join` it joins the step before (a row typed into, however slowly)
+     * while that is the one this wrote last: after an Undo it is a step of
+     * its own. */
     write: (change: () => void, join = false) => {
       changed = true;
       // Yjs adds a change to the last step while its last change is recent.
-      if (join && undo.undoStack.length) undo.lastChange = Date.now();
+      if (join && last && undo.undoStack.at(-1) === last)
+        undo.lastChange = Date.now();
       else if (!stepping) {
         stepping = true;
         gfx.doc.captureSync();
@@ -118,6 +132,7 @@ export function boardEditorSession(
         });
       }
       change();
+      last = undo.undoStack.at(-1) ?? null;
     },
   };
 }
@@ -225,10 +240,11 @@ export function openBoardEditor(
     )
       return;
     const key = event.key.toLowerCase();
-    // A field gets its keys (a MathLive one too: its keys arrive from the math-field);
-    // root stops them on their way out to the board.
+    // A field gets its keys (a MathLive one too: its keys arrive from the math-field,
+    // and a list's, a solid's kind); root stops them on their way out to the board.
     const field =
       target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement ||
       (target instanceof Element && target.closest('math-field'));
     if (field && key !== 'escape') return;
     event.stopPropagation();

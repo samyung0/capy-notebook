@@ -366,6 +366,9 @@ export async function forPage(drawn: Drawn): Promise<Drawn> {
     throw new MermaidReasonError('notLoaded');
   });
   const fragment = DOMPurify.sanitize(drawn.svg, DRAWN_SVG);
+  // Null only when the drawn SVG parses to no document: not kept either, so
+  // the next view draws it again (Epo 2026-12-04).
+  if (!fragment) throw new MermaidReasonError('notLoaded');
   const root = fragment.firstElementChild;
   for (const style of fragment.querySelectorAll('style'))
     if (style.parentNode !== root) style.remove();

@@ -3,6 +3,7 @@ package questions
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -164,6 +165,48 @@ func enum(v any, choices string) bool {
 	}
 	return false
 }
+
+// pointRule is what keeps a point where it was caught (Epo 2026-12-06): its
+// shape only. A rule naming an element that is gone is dropped where it is
+// read, the point kept where it stands, so a merge that removes the element
+// is never refused for it.
+func pointRule(v any) error {
+	r, err := obj(v)
+	if err != nil {
+		return fail("invalid point rule")
+	}
+	id := func(key string) bool { return str(r[key], fieldlimits.QuestionID, true) }
+	pair := func(key string) bool {
+		a, ok := array(r[key], 2, 2)
+		return ok && str(a[0], fieldlimits.QuestionID, true) && str(a[1], fieldlimits.QuestionID, true)
+	}
+	finite := func(key string) bool { _, ok := num(r[key]); return ok }
+	// A tangent's touching point: which of the two.
+	pick := func() bool {
+		n, ok := num(r["pick"])
+		return ok && (n == 0 || n == 1)
+	}
+	valid := false
+	switch r["kind"] {
+	case "on":
+		err, valid = keys(r, "kind of t", ""), id("of") && finite("t")
+	case "cross":
+		err, valid = keys(r, "kind of", ""), pair("of")
+	case "touch":
+		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick()
+	case "equal":
+		err, valid = keys(r, "kind of from turn", ""), pair("of") && id("from") && finite("turn")
+	case "angle":
+		far, ok := num(r["far"])
+		err = keys(r, "kind of at from far", "clockwise")
+		valid = id("of") && id("at") && id("from") && ok && far > 0 && optionalBool(r, "clockwise")
+	}
+	if err != nil || !valid {
+		return fail("invalid point rule")
+	}
+	return nil
+}
+
 func optionalString(m map[string]any, key string, max int) bool {
 	v, ok := m[key]
 	return !ok || str(v, max, false)
@@ -193,12 +236,44 @@ func tuple(v any, count int) ([]float64, bool) {
 }
 
 // Validate accepts decoded JSON maps; it never repairs or fills authored fields.
+// A refusal names the part it is about, or else the question, by the id sent
+// ("invalid question: part b: missing solution"), so a writer sending several
+// finds it (Epo 2026-12-08).
 func Validate(q map[string]any, policy Policy) error {
+	err := validate(q, policy)
+	if id, _ := q["id"].(string); err != nil && id != "" && !errors.As(err, &partRefusal{}) {
+		return named("question", id, err)
+	}
+	return err
+}
+
+// partRefusal is a refusal that already names its part.
+type partRefusal struct{ error }
+
+func named(kind, id string, err error) error {
+	return fail(kind + " " + id + ": " + strings.TrimPrefix(err.Error(), "invalid question: "))
+}
+
+// inPart names the part a refusal is about, when it has an id to name.
+func inPart(p map[string]any, err error) error {
+	if id, _ := p["id"].(string); id != "" {
+		return partRefusal{named("part", id, err)}
+	}
+	return err
+}
+
+func validate(q map[string]any, policy Policy) error {
 	if err := keys(q, "id stem parts layout labels", "level groups topicIds"); err != nil {
 		return err
 	}
-	if !str(q["id"], fieldlimits.QuestionID, true) || !enum(q["layout"], "paper split") || !enum(q["labels"], "letters numbers") {
-		return fail("invalid identity or layout")
+	if !str(q["id"], fieldlimits.QuestionID, true) {
+		return fail("invalid id")
+	}
+	if !enum(q["layout"], "paper split") {
+		return fail("invalid layout")
+	}
+	if !enum(q["labels"], "letters numbers") {
+		return fail("invalid labels")
 	}
 	// A question's own topics (Epo 2026-11-15): absent or empty follows its
 	// quiz's; one its quiz's workspace does not hold is ignored where it counts.
@@ -225,80 +300,8 @@ func Validate(q map[string]any, policy Policy) error {
 		if err != nil {
 			return err
 		}
-		// Only model-marked parts (open and canvas) carry a marking scheme: the
-		// model marks against it. A closed part's answer is its own key and its
-		// solution explains it.
-		a, _ := p["answer"].(map[string]any)
-		open := ModelMarked(a["type"])
-		required, optional := "id blocks answer marks solution", "group"
-		if open {
-			required += " markscheme"
-		}
-		if policy.Snapshot {
-			optional += " awarded"
-			if open {
-				optional += " itemAwards"
-			}
-		}
-		if _, has := p["markscheme"]; has && !open {
-			// Models attach one to every part; name the part and the rule so
-			// one rewrite fixes them all.
-			return fail(fmt.Sprintf("part %v: a %v answer has no markscheme; explain it in solution", p["id"], a["type"]))
-		}
-		if err := keys(p, required, optional); err != nil {
-			return err
-		}
-		if !str(p["id"], fieldlimits.QuestionID, true) {
-			return fail("invalid part id")
-		}
-		id := p["id"].(string)
-		if ids[id] {
-			return fail("duplicate part id")
-		}
-		ids[id] = true
-		if err := blocks(p["blocks"], policy, true); err != nil {
-			return err
-		}
-		if len(p["blocks"].([]any)) == 0 {
-			return fail("part requires content")
-		}
-		if err := blocks(p["solution"], policy, false); err != nil {
-			return err
-		}
-		if policy.Bank && len(p["solution"].([]any)) == 0 {
-			return fail("bank part requires a solution")
-		}
-		// A part with marking items is worth their total, which two editors'
-		// items merged at once may take past the cap, up to twice it; a part
-		// turned closed meanwhile keeps it, so any part may hold it.
-		maxMarks := policy.held(fieldlimits.QuestionMarks)
-		marks, ok := num(p["marks"])
-		if !ok || marks < 1 || marks > float64(maxMarks) || marks != math.Trunc(marks) {
-			return fail(fmt.Sprintf("a part has 1 to %d marks", maxMarks))
-		}
-		if open {
-			_, itemMarks, err := markscheme(p["markscheme"], maxItems, policy.held(fieldlimits.QuestionMarkItem))
-			if err != nil {
-				return err
-			}
-			if sum(itemMarks) != marks {
-				return fail("marking items must add up to the part's marks")
-			}
-			if err := itemAwards(p, itemMarks); err != nil {
-				return err
-			}
-		}
-		if err := answer(p["answer"], policy); err != nil {
-			return err
-		}
-		if a["type"] == "gaps" && !gapsNumbered(p) {
-			return fail("write each gap in the text as (1) ______, (2) ______ and so on, one per accepted list")
-		}
-		if v, exists := p["awarded"]; exists {
-			n, ok := num(v)
-			if !ok || n < 0 || n > marks || n*2 != math.Trunc(n*2) {
-				return fail("invalid awarded marks")
-			}
+		if err := checkPart(p, ids, maxItems, policy); err != nil {
+			return inPart(p, err)
 		}
 	}
 	if err := checkGroups(q, parts, maxParts, policy); err != nil {
@@ -307,7 +310,8 @@ func Validate(q map[string]any, policy Policy) error {
 	// A canvas part answers on its own canvas, or on the one above it
 	// (shared, Epo 2026-11-23).
 	for i, raw := range parts {
-		a, _ := raw.(map[string]any)["answer"].(map[string]any)
+		p := raw.(map[string]any)
+		a, _ := p["answer"].(map[string]any)
 		if a["type"] != "canvas" {
 			continue
 		}
@@ -315,9 +319,9 @@ func Validate(q map[string]any, policy Policy) error {
 			continue
 		}
 		if a["shared"] == true {
-			return fail("a canvas part answered in the canvas above needs one in the opening text or its group")
+			return inPart(p, fail(`a canvas part answered in the canvas above needs a canvas block ({"type": "canvas"}) in the opening text (stem) or its group`))
 		}
-		return fail("a canvas part needs its canvas")
+		return inPart(p, fail(`a canvas part needs a canvas block ({"type": "canvas"}) in its blocks, or answer shared: true with one in the opening text (stem) or its group`))
 	}
 	images, canvases := questionFigures(q)
 	if images > fieldlimits.QuestionImages {
@@ -325,6 +329,86 @@ func Validate(q map[string]any, policy Policy) error {
 	}
 	if canvases > fieldlimits.QuestionCanvases {
 		return fail(fmt.Sprintf("a question holds at most %d canvases, its drawn sample answers included", fieldlimits.QuestionCanvases))
+	}
+	return nil
+}
+
+// checkPart checks one part; ids holds the question's part ids so far.
+func checkPart(p map[string]any, ids map[string]bool, maxItems int, policy Policy) error {
+	// Only model-marked parts (open and canvas) carry a marking scheme: the
+	// model marks against it. A closed part's answer is its own key and its
+	// solution explains it.
+	a, _ := p["answer"].(map[string]any)
+	open := ModelMarked(a["type"])
+	required, optional := "id blocks answer marks solution", "group"
+	if open {
+		required += " markscheme"
+	}
+	if policy.Snapshot {
+		optional += " awarded"
+		if open {
+			optional += " itemAwards"
+		}
+	}
+	if _, has := p["markscheme"]; has && !open {
+		// Models attach one to every part; name the rule (the part is
+		// named with it) so one rewrite fixes them all.
+		return fail(fmt.Sprintf("a %v answer has no markscheme; explain it in solution", a["type"]))
+	}
+	if err := keys(p, required, optional); err != nil {
+		return err
+	}
+	if !str(p["id"], fieldlimits.QuestionID, true) {
+		return fail("invalid part id")
+	}
+	id := p["id"].(string)
+	if ids[id] {
+		return fail("duplicate part id")
+	}
+	ids[id] = true
+	if err := blocks(p["blocks"], policy, true); err != nil {
+		return err
+	}
+	if len(p["blocks"].([]any)) == 0 {
+		return fail("part requires content")
+	}
+	if err := blocks(p["solution"], policy, false); err != nil {
+		return err
+	}
+	if policy.Bank && len(p["solution"].([]any)) == 0 {
+		return fail("bank part requires a solution")
+	}
+	// A part with marking items is worth their total, which two editors'
+	// items merged at once may take past the cap, up to twice it; a part
+	// turned closed meanwhile keeps it, so any part may hold it.
+	maxMarks := policy.held(fieldlimits.QuestionMarks)
+	marks, ok := num(p["marks"])
+	if !ok || marks < 1 || marks > float64(maxMarks) || marks != math.Trunc(marks) {
+		return fail(fmt.Sprintf("a part has 1 to %d marks", maxMarks))
+	}
+	if open {
+		_, itemMarks, err := markscheme(p["markscheme"], maxItems, policy.held(fieldlimits.QuestionMarkItem))
+		if err != nil {
+			return err
+		}
+		if sum(itemMarks) != marks {
+			return fail("marking items must add up to the part's marks")
+		}
+		if err := itemAwards(p, itemMarks); err != nil {
+			return err
+		}
+	}
+	if err := answer(p["answer"], policy); err != nil {
+		return err
+	}
+	if a["type"] == "gaps" && !gapsNumbered(p) {
+		return fail("write each gap in the text as (1) ______, (2) ______ and so on, one per accepted list")
+	}
+	if v, exists := p["awarded"]; exists {
+		n, ok := num(v)
+		if !ok || n < 0 || n > marks || n*2 != math.Trunc(n*2) {
+			return fail("invalid awarded marks")
+		}
 	}
 	return nil
 }
@@ -567,7 +651,7 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 		}
 		switch {
 		case !holdsCanvas:
-			return fail("a canvas goes in the opening text, a group or a part's text, not an explanation")
+			return fail("a canvas goes in the opening text (stem), a group or a part's text (blocks), not an explanation (solution)")
 		case policy.Bank:
 			return fail("bank questions can't hold a canvas yet")
 		}
@@ -577,7 +661,7 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 		canvases++
 	}
 	if canvases > policy.held(partCanvases) {
-		return fail("the opening text, a group and a part each hold at most one canvas")
+		return fail("the opening text (stem), a group and a part each hold at most one canvas")
 	}
 	return nil
 }
@@ -971,16 +1055,19 @@ func graph(b map[string]any, policy Policy) error {
 			required += " latex"
 			optional += " dash"
 		case "point":
+			// dotless: the name without the dot, as exam figures print vertices;
+			// rule: what keeps it where it was caught.
 			required += " coords"
-			optional += " name"
+			optional += " name dotless rule"
 		case "line":
 			required += " points"
 			optional += " dash"
 		case "segment":
 			// ticks: 1 to 3 hatch marks showing equal lengths; arrow: an
-			// arrowhead at the second point.
+			// arrowhead at the second point; label: typed text by its middle,
+			// or with measure its length.
 			required += " points"
-			optional += " dash ticks arrow"
+			optional += " dash ticks arrow label measure"
 		case "circle":
 			required += " center radius"
 			optional += " dash"
@@ -1003,14 +1090,17 @@ func graph(b map[string]any, policy Policy) error {
 			required += " coords latex"
 			optional += " size"
 		case "angle":
+			// label: typed text, or with measure its size; arcs: 1 to 3 marking
+			// equal angles; reflex: the angle round the other way.
 			required += " points"
-			optional += " label"
+			optional += " label measure arcs reflex"
 		case "arc":
+			// clockwise: the arc the other way round (Swap ends).
 			required += " center points"
-			optional += " dash"
+			optional += " dash clockwise"
 		case "sector":
 			required += " center points"
-			optional += " dash shade"
+			optional += " dash shade clockwise"
 		case "polygon":
 			required += " points"
 			optional += " dash shade"
@@ -1020,7 +1110,9 @@ func graph(b map[string]any, policy Policy) error {
 		if err := keys(e, required, optional); err != nil {
 			return err
 		}
-		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") {
+		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") ||
+			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") ||
+			!optionalBool(e, "clockwise") {
 			return fail("invalid graph flag")
 		}
 		if size, exists := e["size"]; exists {
@@ -1031,6 +1123,11 @@ func graph(b map[string]any, policy Policy) error {
 		if t, exists := e["ticks"]; exists {
 			if n, ok := num(t); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
 				return fail("invalid equal-length ticks")
+			}
+		}
+		if a, exists := e["arcs"]; exists {
+			if n, ok := num(a); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
+				return fail("invalid equal-angle arcs")
 			}
 		}
 		switch e["type"] {
@@ -1044,6 +1141,11 @@ func graph(b map[string]any, policy Policy) error {
 			}
 			if !optionalString(e, "name", fieldlimits.QuestionGraphName) {
 				return fail("invalid point name")
+			}
+			if rule, exists := e["rule"]; exists {
+				if err := pointRule(rule); err != nil {
+					return err
+				}
 			}
 			if e["type"] == "text" && !str(e["text"], fieldlimits.QuestionGraphLabel, true) {
 				return fail("invalid graph text")
@@ -1080,7 +1182,7 @@ func graph(b map[string]any, policy Policy) error {
 				}
 			}
 			if !optionalString(e, "label", fieldlimits.QuestionGraphName) {
-				return fail("invalid angle label")
+				return fail("invalid graph label")
 			}
 		case "circle":
 			center, ok := e["center"].(string)

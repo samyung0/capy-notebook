@@ -17,6 +17,8 @@ import {
 } from '@/features/notes/collaborationEvents';
 import {
   type RoomReconnector,
+  type RoomRefusal,
+  refusalDropsDrafts,
   refusalKeepsDrafts,
   roomReconnector,
   roomRefusal,
@@ -50,6 +52,7 @@ import {
   draftKey,
   draftSender,
   dropExpiredGroup,
+  dropLostDrafts,
   type EditDraft,
   heldDraftSessions,
   holdDraftDocument,
@@ -403,6 +406,18 @@ const restoredMeanwhile = (error: unknown) =>
 /** About how long a first token's 409 waits before asking again. */
 const START_AGAIN_MS = 1000;
 
+/** Why a refused item's unsent edits go (`refusalDropsDrafts`), or null
+ * when they stay. */
+type LostReason = 'forbidden' | 'not_found';
+
+function lostReason(
+  refusal: RoomRefusal,
+  tokenError: unknown
+): LostReason | null {
+  if (!refusalDropsDrafts(refusal, tokenError)) return null;
+  return refusal === 'notFound' ? 'not_found' : 'forbidden';
+}
+
 /** The least board size anything acts on: the menu shows the size from
  * `BOARD_SIZE_SHOWN` of the cap, and the board takes only removals from the
  * cap less `BOARD_OFFLINE_MARGIN` (`drawingBoard.ts`). */
@@ -466,9 +481,6 @@ export class ItemRoom {
   private mergeWait: ((again: boolean) => void) | null = null;
   /** The token's answer for a merge still running (`answerMerge`). */
   private mergeAnswer: boolean | null = null;
-  /** Releases the locks of the late rows a refused early board shows for
-   * copying (`keepStored`). */
-  private keptLate: (() => void) | null = null;
   /** Releases a deleted item's stored edits this room shows (`deleted`). */
   private keptDeleted: (() => void) | null = null;
   /** What its deleted recovery shows, for the page's Discard. */
@@ -915,11 +927,11 @@ export class ItemRoom {
         this.reconnector.dispose();
         this.readOnly();
       } else if (refusal === 'notFound' || refusal === 'forbidden') {
-        // An early board's edits, waiting ones too, stay to copy: painted
-        // ones with the board (`keepEarly`), the rest as stored.
+        // An early board's paint settles first, so nothing writes its rows
+        // back after they go.
         this.answerMerge(false);
-        if (this.earlyOpen && !(await this.earlyOpen)) await this.keepStored();
-        this.refusedAccess();
+        await this.earlyOpen;
+        this.refusedAccess(lostReason(refusal, error));
       } else if (restoredMeanwhile(error)) this.startAgain();
       else this.startLater();
       return;
@@ -1024,7 +1036,7 @@ export class ItemRoom {
           return;
         }
         if (refusal === 'notFound' || refusal === 'forbidden') {
-          this.refusedAccess();
+          this.refusedAccess(lostReason(refusal, failedToken));
           return;
         }
         if (refusal === 'outdated') {
@@ -1177,6 +1189,9 @@ export class ItemRoom {
           this.tokenError = error;
           throw error;
         }
+        // An answer clears an earlier failure, which a later refusal would
+        // otherwise read as its own.
+        this.tokenError = null;
         // Discarded while this tab was away: the room's lineage moved,
         // and a fresh room joins it (REVIEW1 M5).
         if (fresh.room !== this.room) {
@@ -1829,34 +1844,6 @@ export class ItemRoom {
     else this.mergeAnswer = again;
   }
 
-  /** A refused early board's stored rows (404, 403), when it painted none:
-   * its merge's code did not load, the merge failed, or a group waits for
-   * copying (`paintEarly`). No join offers them, so they show here, none left
-   * unsaid (review re-check 3 m6): the first group the room cannot take as
-   * `restore` shows it, else the rows over the copy, as Yjs merges them,
-   * under the refused toast, until Discard, which asks first. Their late
-   * sessions' locks hold until the room goes. */
-  private async keepStored() {
-    const key = this.draftKey();
-    const { seed } = this.options;
-    if (!(key && seed)) return;
-    const claim = await readDrafts(key)
-      .then(claimLateRows)
-      .catch(() => null);
-    if (!claim) return;
-    if (this.destroyed || this.ended) {
-      claim.release();
-      return;
-    }
-    this.keptLate = claim.release;
-    const current = await this.offerGroups(claim.rows, seed.room);
-    if (!current?.length || this.destroyed) return;
-    const doc = copyOf(this.doc);
-    applyDrafts(doc, current, null);
-    this.toastRefused();
-    this.set({ recovery: { doc, refused: true, rows: current } });
-  }
-
   /** `openEarly`'s paint. The late rows' sessions go in causal order
    * (`earlyChain`, review M1); one that edited beside something it never saw
    * (two tabs early at once, both closed before their joins; one that painted
@@ -2248,13 +2235,13 @@ export class ItemRoom {
    * longer this person's, so the page's reads say (a quiz's own read too),
    * and a refused one ends what shows, saying they lost access when the item
    * had worked on the page (Epo 2026-11-20, narrowing Q644). */
-  private refusedAccess() {
+  private refusedAccess(lost: LostReason | null) {
     for (const queryKey of [
       qk.material(this.materialId),
       qk.quiz(this.materialId),
     ])
       void queryClient.invalidateQueries({ queryKey });
-    this.unavailable();
+    this.unavailable(lost);
   }
 
   /** The item was deleted (`item_deleted`, Q39): its stored edits stay,
@@ -2314,9 +2301,9 @@ export class ItemRoom {
   /** The collaboration service said the item is not found, with no token
    * answer behind it: a fresh token says whether it was deleted (its edits
    * to copy, through a fresh room), live (a token, or 409 for one restored
-   * since: it rejoins), or is gone (404, 403), which shows it unavailable,
-   * its edits kept for the page's read or the next page load to settle. No
-   * answer joins again too, its copy kept. */
+   * since: it rejoins), or is gone (404, 403), which shows it unavailable
+   * and drops its edits (`unavailable`). No answer joins again too, its copy
+   * kept. */
   private async notFoundByRoom() {
     const error = await getMaterialCollaborationToken(
       this.materialId,
@@ -2328,57 +2315,56 @@ export class ItemRoom {
     if (this.destroyed) return;
     // Live (a token, a 409 for one restored since), or no answer (offline, a
     // server error): it joins again, its copy kept. Only a refusal ends it.
-    const refusal = roomRefusal('', error);
+    const refusal = roomRefusal(
+      error instanceof Error ? error.message : '',
+      error
+    );
     if (refusal === 'retry') {
       this.reconnector.refused();
       return;
     }
     this.reconnector.dispose();
     if (refusal === 'deleted') this.moved(true);
-    else this.refusedAccess();
+    else this.refusedAccess(lostReason(refusal, error));
   }
 
-  /** The item is gone or no longer this user's: the room stops for good.
-   * Edits no room holds stay to copy ("reject nothing", Epo 2026-11-18)
-   * while nothing has synced: an early board's, and the rows `restore`
-   * applied, which no later open could show, the device copy dropped here
-   * (review re-check 4 m7). A synced board stays on screen. */
-  private unavailable() {
+  /** The item is gone or no longer this user's: the room stops for good,
+   * the device copy dropped. `lost`: the API said so, and the unsent edits
+   * go too, reported, as a note's do (Epo 2026-12-09); the collaboration
+   * service's refusal alone, or an account lock, keeps them for the page's
+   * read or the next page load to settle. */
+  private unavailable(lost: LostReason | null) {
     if (this.destroyed) return;
     this.dropCopy();
     this.reconnector.dispose();
     this.provider?.disconnect();
-    // Rows it painted hold edits too, though none was made here.
-    const painted = this.earlyRows;
-    if (
-      !this.snapshot.synced &&
-      (this.recorder?.unsaved || painted?.apply.length || painted?.send.length)
-    )
-      this.keepEarly();
-    this.set({ status: 'unavailable' });
+    if (lost) this.dropLost(lost);
+    // Its offline and delay strips go: the page's read says what shows, as a
+    // note's.
+    this.set({ delayed: false, offline: null, status: 'unavailable' });
   }
 
-  /** The edits no room holds (an early board's, or the rows `restore`
-   * applied before any sync) as one refused row, shown for copying until
-   * Reload, which asks first. */
-  private keepEarly() {
+  /** Every stored edit to this document goes, counted as lost
+   * (`dropLostDrafts`), queued before the recorder's discard, as a note's
+   * are. */
+  private dropLost(reason: LostReason) {
+    const key = this.draftKey();
     const { recorder } = this;
-    if (!recorder) return;
-    const doc = copyOf(this.doc);
-    const kept = recorder.refuse();
     this.recorder = null;
-    // Renamed already: the early rows go once the refused row landed.
-    this.leaveRenamed();
-    if (this.replaced) this.dropReplacedOn(recorder.stored());
-    // The rows it painted are in the refused one now.
-    const painted = this.earlyRows;
     this.earlyRows = null;
-    if (painted)
-      void deleteDrafts([...painted.apply, ...painted.send]).catch(
-        () => undefined
-      );
-    this.toastRefused();
-    this.set({ recovery: { doc, refused: true, rows: [kept] } });
+    this.leaveRenamed();
+    this.replacedHolds = false;
+    this.dropReplaced();
+    this.armLeave(false);
+    // What it showed of them goes too.
+    this.set({ recovery: null });
+    if (key)
+      void dropLostDrafts(
+        key,
+        reason,
+        editIncidentReporter('material', this.materialId)
+      ).catch((error) => console.warn('Draft storage failed:', error));
+    void recorder?.discard();
   }
 
   private toastRefused() {
@@ -2488,7 +2474,6 @@ export class ItemRoom {
     this.armLeave(false);
     this.stopUnloaded?.();
     this.mergeWait?.(false);
-    this.keptLate?.();
     this.keptDeleted?.();
     this.shownDeleted?.();
     // The early rows a renamed edit stands for go once a whole document

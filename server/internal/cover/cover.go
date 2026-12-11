@@ -1,6 +1,8 @@
-// Package cover is the art config behind bank exam strips and workspace card
-// covers. The browser draws it (src/lib/coverArt.ts), so the pattern lists
-// here must match the ones there.
+// Package cover is the art config behind bank exam strips and the card covers
+// of workspaces, item banks, quizzes and flashcard sets. The browser draws it
+// (src/lib/coverArt.ts), so the pattern lists here must match the ones there.
+// An image cover (Epo 2026-12-05) shows an uploaded image instead: it names
+// the image's editor asset, never a URL, and reads fill ImageURL.
 package cover
 
 import (
@@ -12,12 +14,36 @@ import (
 )
 
 type Cover struct {
-	Style   string `json:"style" enum:"symbols,doodles,shelf,paper,type,geo,hero"`
-	Color   string `json:"color" pattern:"^#[0-9a-f]{6}$"`
+	Style   string `json:"style" enum:"symbols,doodles,shelf,paper,type,geo,hero,image"`
+	Color   string `json:"color" pattern:"^#[0-9a-f]{6}$" doc:"The art's colour; an image cover's shows while its image loads"`
 	Kind    string `json:"kind,omitempty" enum:"math,latin,kana" doc:"The symbols, icons or paper of a symbols, doodles or paper cover"`
 	Pattern string `json:"pattern,omitempty" doc:"The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover"`
 	Line    string `json:"line,omitempty" maxLength:"40" doc:"A paper cover's handwritten line"`
 	Seed    string `json:"seed,omitempty" maxLength:"16" pattern:"^[a-z0-9]*$" doc:"Varies the generated art (Shuffle); empty uses the owner's id"`
+	// Asset, X and Y are an image cover's: its image, uploaded through the
+	// item's cover-uploads route, and the point of the image a card's crop
+	// centres on.
+	Asset string   `json:"asset,omitempty" maxLength:"64" doc:"An image cover's image: the editor asset id its cover upload answered"`
+	X     *float64 `json:"x,omitempty" minimum:"0" maximum:"1" doc:"An image cover's focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)"`
+	Y     *float64 `json:"y,omitempty" minimum:"0" maximum:"1" doc:"An image cover's focal point down the image, 0 the top and 1 the bottom"`
+	// ImageURL is filled on reads for whoever reads the item; never stored.
+	ImageURL string `json:"imageUrl,omitempty" readOnly:"true" doc:"An image cover's image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item's default look"`
+}
+
+// StyleImage is the style of a cover that shows an uploaded image.
+const StyleImage = "image"
+
+// IsImage says whether c shows an uploaded image.
+func (c *Cover) IsImage() bool { return c != nil && c.Style == StyleImage }
+
+// Stored is c as it is written: without the link a read fills.
+func (c *Cover) Stored() *Cover {
+	if c == nil {
+		return nil
+	}
+	out := *c
+	out.ImageURL = ""
+	return &out
 }
 
 var (
@@ -50,6 +76,17 @@ func (c Cover) Check() error {
 	if !seed.MatchString(c.Seed) {
 		return errors.New("cover seed must be at most 16 lower-case letters and digits")
 	}
+	if (c.Asset != "") != (c.Style == StyleImage) || (c.X != nil) != (c.Style == StyleImage) || (c.Y != nil) != (c.Style == StyleImage) {
+		return errors.New("an image cover takes asset, x and y, and only an image cover does")
+	}
+	if c.Style == StyleImage {
+		if *c.X < 0 || *c.X > 1 || *c.Y < 0 || *c.Y > 1 {
+			return errors.New("an image cover's focal point is within 0 and 1")
+		}
+		if c.Seed != "" {
+			return errors.New("an image cover takes no seed")
+		}
+	}
 	kinded := c.Style == "symbols" || c.Style == "doodles" || c.Style == "paper"
 	if kinded != slices.Contains([]string{"math", "latin", "kana"}, c.Kind) {
 		return fmt.Errorf("a %s cover takes kind only for symbols, doodles and paper", c.Style)
@@ -63,7 +100,7 @@ func (c Cover) Check() error {
 		if !slices.Contains(HeroPatterns, c.Pattern) {
 			return fmt.Errorf("unknown hero pattern %q", c.Pattern)
 		}
-	case "symbols", "doodles", "paper", "shelf", "type":
+	case "symbols", "doodles", "paper", "shelf", "type", StyleImage:
 		if c.Pattern != "" {
 			return errors.New("only geo and hero covers take a pattern")
 		}

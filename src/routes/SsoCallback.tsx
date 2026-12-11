@@ -15,10 +15,11 @@ export default function SsoCallbackPage() {
     >
       <Panel
         className="h-full w-full"
-        sectionClassName="h-full w-full min-h-full flex flex-row items-center justify-center"
+        sectionClassName="h-full w-full min-h-full flex flex-col items-center justify-center gap-4"
       >
+        <span className="t-card-title font-bold">{m.auth_sso_wait()}</span>
         {/* A first-time OAuth account transfers into sign-up here, which can
-          still draw a bot-protection challenge. */}
+          still draw a bot-protection challenge under the wait line. */}
         <div id="clerk-captcha" />
         {/* A user with MFA on finishes on the sign-in page's code step. */}
         <AuthenticateWithRedirectCallback
@@ -28,7 +29,6 @@ export default function SsoCallbackPage() {
           signUpForceRedirectUrl={target}
           signUpUrl="/sign-up"
         />
-        <span className="t-card-title font-bold">{m.auth_sso_wait()}</span>
       </Panel>
     </main>
   );

@@ -1,0 +1,141 @@
+{
+  "name": "graph-point-rules",
+  "valid": true,
+  "policy": {},
+  "question": {
+    "id": "q1",
+    "stem": [
+      {
+        "type": "graph",
+        "board": {
+          "bbox": [-5, 5, 5, -5],
+          "axis": true,
+          "grid": false
+        },
+        "elements": [
+          {
+            "type": "point",
+            "id": "a",
+            "name": "A",
+            "coords": [0, 0]
+          },
+          {
+            "type": "point",
+            "id": "b",
+            "name": "B",
+            "coords": [4, 0]
+          },
+          {
+            "type": "point",
+            "id": "c",
+            "name": "C",
+            "coords": [0, 3]
+          },
+          {
+            "type": "segment",
+            "id": "ab",
+            "points": ["a", "b"]
+          },
+          {
+            "type": "circle",
+            "id": "round",
+            "center": "a",
+            "radius": 2
+          },
+          {
+            "type": "angle",
+            "id": "right",
+            "points": ["b", "a", "c"]
+          },
+          {
+            "type": "point",
+            "id": "m",
+            "name": "M",
+            "coords": [2, 0],
+            "rule": {
+              "kind": "on",
+              "of": "ab",
+              "t": 0.5
+            }
+          },
+          {
+            "type": "point",
+            "id": "x",
+            "coords": [2, 0],
+            "rule": {
+              "kind": "cross",
+              "of": ["ab", "round"]
+            }
+          },
+          {
+            "type": "point",
+            "id": "t",
+            "coords": [1, 1.7321],
+            "rule": {
+              "kind": "touch",
+              "of": "round",
+              "from": "b",
+              "pick": 0
+            }
+          },
+          {
+            "type": "point",
+            "id": "e",
+            "coords": [4, 3],
+            "rule": {
+              "kind": "equal",
+              "of": ["a", "b"],
+              "from": "c",
+              "turn": 0
+            }
+          },
+          {
+            "type": "point",
+            "id": "f",
+            "coords": [4, -2],
+            "rule": {
+              "kind": "angle",
+              "of": "right",
+              "at": "b",
+              "from": "a",
+              "far": 2,
+              "clockwise": false
+            }
+          },
+          {
+            "type": "point",
+            "id": "g",
+            "coords": [1, 1],
+            "rule": {
+              "kind": "on",
+              "of": "gone",
+              "t": 0
+            }
+          }
+        ],
+        "width": 320,
+        "height": 190,
+        "description": "Points kept where they were caught: on a side, at a crossing, where a tangent touches, as long as a side, turned as an angle; one naming an element that is gone"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part-1",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Answer?"
+          }
+        ],
+        "answer": {
+          "type": "short",
+          "accepted": ["alpha"]
+        },
+        "marks": 1,
+        "solution": []
+      }
+    ],
+    "layout": "paper",
+    "labels": "letters"
+  }
+}

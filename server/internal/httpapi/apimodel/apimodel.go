@@ -98,7 +98,6 @@ type (
 	Notification       = store.Notification
 	NotificationPage   = store.NotificationPage
 	NotificationPrefs  = store.NotificationPrefs
-	PublicQuiz         = store.PublicQuiz
 	SearchResult       = store.SearchResult
 	WorkspaceStats     = store.WorkspaceStats
 	BillingInfo        = store.BillingInfo
@@ -213,6 +212,16 @@ type Material struct {
 	// Hidden from members: only the workspace's owners and editors list,
 	// open or search it (Epo 2026-11-03).
 	Hidden bool `json:"hidden,omitempty"`
+	// Cover is a note's, quiz's or flashcard set's art, which its page shows
+	// as a banner (Epo 2026-12-08); absent means none.
+	Cover *cover.Cover `json:"cover,omitempty"`
+	// Tags show under its title (Epo 2026-12-08), meant for Explore and the
+	// public page, never study; a material's page read fills them, a list
+	// leaves them out.
+	Tags []Tag `json:"tags,omitempty"`
+	// LastEditedBy names whoever last edited it, for "Last edited by … on …";
+	// absent once that account is gone.
+	LastEditedBy *string `json:"lastEditedBy,omitempty"`
 	// AssignmentID is the graded quiz owning this quiz (migration 0174).
 	AssignmentID string `json:"assignmentId,omitempty"`
 	// SharePath is a standalone material's signed share link, for its Share
@@ -273,7 +282,7 @@ func FromMaterial(m store.Material) (Material, error) {
 		Revision: m.Revision,
 		IsOwner:  m.IsOwner, Role: m.Role, Capabilities: m.Capabilities,
 		Provenance: m.Provenance, ParentMaterialID: m.ParentMaterialID, Hidden: m.Hidden,
-		AssignmentID: m.AssignmentID, Trash: m.Trash,
+		AssignmentID: m.AssignmentID, Trash: m.Trash, Cover: m.Cover,
 	}, nil
 }
 
@@ -368,44 +377,6 @@ func FromWorkspaces(ws []store.Workspace) []Workspace {
 	return out
 }
 
-// PublicWorkspace is a workspace shared on Explore.
-type PublicWorkspace struct {
-	Workspace
-	Author string `json:"author"`
-	Clones int    `json:"clones"`
-}
-
-// PublicWorkspacePage is one page of Explore workspaces.
-type PublicWorkspacePage struct {
-	Items      []PublicWorkspace `json:"items" nullable:"false"`
-	NextCursor string            `json:"nextCursor,omitempty"`
-}
-
-// PublicQuizPage is one page of Explore quizzes.
-type PublicQuizPage struct {
-	Items      []PublicQuiz `json:"items" nullable:"false"`
-	NextCursor string       `json:"nextCursor,omitempty"`
-}
-
-// PublicFlashcardSetPage is one page of Explore flashcard sets.
-type PublicFlashcardSetPage struct {
-	Items      []PublicFlashcardSet `json:"items" nullable:"false"`
-	NextCursor string               `json:"nextCursor,omitempty"`
-}
-
-// FromPublicWorkspaces: capabilities and canClone follow the caller's real
-// grant, membership or share role, and the caller's own frozen account
-// (actorReadOnly).
-func FromPublicWorkspaces(ws []store.PublicWorkspace, actorReadOnly bool) []PublicWorkspace {
-	out := make([]PublicWorkspace, len(ws))
-	for i, w := range ws {
-		effective := store.EffectiveRole(w.MemberRole, w.Privacy, w.ShareRole)
-		workspace := FromWorkspaceAccess(w.Workspace, w.MemberRole, effective, actorReadOnly)
-		out[i] = PublicWorkspace{Workspace: workspace, Author: w.Author, Clones: w.Clones}
-	}
-	return out
-}
-
 // Quiz is the response contract. Questions stay opaque (the frontend owns the
 // polymorphic Question union) so we surface them as a free-form array.
 type Quiz struct {
@@ -427,6 +398,7 @@ type Quiz struct {
 	ParentMaterialID string `json:"parentMaterialId,omitempty"`
 	// Provenance credits the library books the quiz was written from.
 	Provenance *store.Provenance `json:"provenance,omitempty"`
+	Cover      *cover.Cover      `json:"cover,omitempty" doc:"The card's cover art; absent means none"`
 	// IsOwner and CanEdit are request-scoped. Explicit workspace editors can
 	// edit while link/public visitors cannot. CanEditContent is CanEdit unless
 	// the storage owner is at its limit.
@@ -443,7 +415,7 @@ func FromQuiz(q store.Quiz) Quiz {
 		ID:       q.ID, Name: q.Name, WorkspaceID: q.WorkspaceID, WorkspaceName: q.WorkspaceName,
 		Topics: q.Topics, Questions: decodeQuestions(q.Questions), CreatedAt: q.CreatedAt,
 		Privacy: q.Privacy, SharePath: q.SharePath, OnlyYou: q.OnlyYou, ParentMaterialID: q.ParentMaterialID, Provenance: q.Provenance,
-		IsOwner: q.IsOwner, CanEdit: q.CanEdit, CanEditContent: q.CanEditContent,
+		Cover: q.Cover, IsOwner: q.IsOwner, CanEdit: q.CanEdit, CanEditContent: q.CanEditContent,
 	}
 	if out.Topics == nil {
 		out.Topics = []string{}
@@ -556,22 +528,6 @@ type GradedQuestion struct {
 	Correct  float64        `json:"correct"`
 	Total    float64        `json:"total"`
 	Question map[string]any `json:"question"`
-}
-
-// PublicFlashcardSet is a flashcard flashcardSet shared on Explore.
-type PublicFlashcardSet struct {
-	store.FlashcardSet
-	Author   string `json:"author"`
-	Clones   int    `json:"clones"`
-	CanClone bool   `json:"canClone"` // as PublicQuiz.CanClone
-}
-
-func FromPublicFlashcardSets(ds []store.PublicFlashcardSet) []PublicFlashcardSet {
-	out := make([]PublicFlashcardSet, len(ds))
-	for i, d := range ds {
-		out[i] = PublicFlashcardSet{FlashcardSet: d.FlashcardSet, Author: d.Author, Clones: d.Clones, CanClone: d.CanClone}
-	}
-	return out
 }
 
 // CloneWorkspaceResp reports the cloned workspace. The retrieval index is

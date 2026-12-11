@@ -225,7 +225,7 @@ func retryAfterForEmail(err error) time.Duration {
 // service mail has none, so it carries no unsubscribe token.
 func emailCategory(template string) string {
 	switch template {
-	case "workspace-invite", "workspace-invite-accepted":
+	case "workspace-invite":
 		return "workspace_invite"
 	case "subscription-over-quota", "subscription-frozen",
 		"subscription-started", "subscription-cancelled", "subscription-ended",

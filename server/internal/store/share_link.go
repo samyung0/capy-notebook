@@ -76,18 +76,18 @@ func (s *Store) VerifyShareToken(token string) (string, bool) {
 
 // ShareRedemption is what a redeemed share token opens.
 type ShareRedemption struct {
-	Kind         string       `json:"kind" enum:"workspace,material"`
+	Kind         string       `json:"kind" enum:"workspace,material,bank"`
 	ID           string       `json:"id"`
 	MaterialKind MaterialKind `json:"materialKind,omitempty"`
 }
 
 // RedeemShareToken lets a signed-in user in through a signed share link once,
 // as Google's resource key (Sam 2026-10-18): it verifies the token, checks the
-// workspace or standalone material is link or public now, and remembers the
-// grant so later calls by bare id pass (workspaceRoles,
-// materialEffectiveAccess). Making the resource private clears the grants
-// (migration 0096). A forged token, or a private, trashed, embedded or
-// workspace-filed material, is ErrNotFound.
+// workspace, standalone material or item bank is link or public now, and
+// remembers the grant so later calls by bare id pass (workspaceRoles,
+// materialEffectiveAccess, bankRoleSQL). Making the resource private clears
+// the grants (migrations 0096, 0211). A forged token, or a private, trashed,
+// embedded or workspace-filed material, is ErrNotFound.
 func (s *Store) RedeemShareToken(ctx context.Context, userID, token string) (ShareRedemption, error) {
 	id, ok := s.VerifyShareToken(token)
 	if !ok || userID == "" {
@@ -98,7 +98,15 @@ func (s *Store) RedeemShareToken(ctx context.Context, userID, token string) (Sha
 		var privacy Privacy
 		var direct bool // owner or member: direct access needs no link
 		var err error
-		if strings.HasPrefix(id, "ws_") {
+		if strings.HasPrefix(id, "ib_") {
+			out.Kind = "bank"
+			// An item bank: its owner and the staff of a workspace it is
+			// shared with need no link (bankRoleSQL).
+			err = tx.QueryRow(ctx, `SELECT b.privacy, b.user_id=$2 OR `+bankStaffShareSQL("b", "$2", "")+`
+				FROM item_banks b JOIN users owner ON owner.id=b.user_id
+				WHERE b.id=$1 AND `+liveBankOwnerSQL("$2")+`
+				FOR SHARE OF b`, id, userID).Scan(&privacy, &direct)
+		} else if strings.HasPrefix(id, "ws_") {
 			out.Kind = "workspace"
 			// Locked so a concurrent switch to private, which clears grants,
 			// orders before or after this one.
@@ -130,6 +138,12 @@ func (s *Store) RedeemShareToken(ctx context.Context, userID, token string) (Sha
 			return nil
 		case privacy == PrivacyPrivate:
 			return ErrNotFound
+		case out.Kind == "bank":
+			// Remembered while public too: the grant puts the bank in the
+			// holder's list (not publicOnly) and keeps it there after the
+			// owner narrows it to link.
+			_, err = tx.Exec(ctx, `INSERT INTO item_bank_link_grants (bank_id, user_id)
+				VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, userID)
 		case privacy == PrivacyPublic:
 			return nil // open to every signed-in user; nothing to remember
 		case out.Kind == "workspace":

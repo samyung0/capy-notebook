@@ -39,6 +39,9 @@ type canvasBody struct {
 	Capabilities store.AccessCapabilities `json:"capabilities"`
 	StorageFull  store.StorageFullBy      `json:"storageFull,omitempty" doc:"The canvas is view-only because its payer (its creator) is at its storage limit; self when that is the caller. Editors only"`
 	Trash        *store.Trashed           `json:"trash,omitempty" doc:"The canvas is in the Trash, opened read-only from it with every capability off; its board is GET /api/canvases/{id}/board"`
+	// ThumbnailNeeded: for a caller who may edit it, the canvas has no card or
+	// one older than its saved board, so the open board draws it.
+	ThumbnailNeeded bool `json:"thumbnailNeeded,omitempty" doc:"The caller may edit the canvas and its card is missing or older than its saved board: the open board draws it and posts it to /api/canvases/{id}/thumbnail"`
 }
 
 // canvasBoardBody is a trashed canvas's stored board (store.TrashedCanvasBoard).
@@ -94,6 +97,12 @@ func (a *api) listCanvases(ctx context.Context, in *canvasListInput) (*canvasLis
 	}
 	if page.Items == nil {
 		page.Items = []store.CanvasListItem{}
+	}
+	// Every row is a canvas the caller holds, so its link follows its read.
+	for i := range page.Items {
+		if page.Items[i].ThumbnailURL, err = a.thumbnailURL(ctx, page.Items[i].ThumbnailKey); err != nil {
+			return nil, hErr(err)
+		}
 	}
 	return &canvasListOutput{Body: page}, nil
 }
@@ -235,6 +244,11 @@ func (a *api) canvasResponse(ctx context.Context, canvas store.Canvas) (*canvasO
 		ImageAssetIDs: board.ImageAssetIDs, OwnImageAssetIDs: own, WorkspaceID: canvas.CanvasWorkspaceID,
 		Shared: canvas.Shared, Own: canvas.OwnerUserID == userID(ctx), UpdatedAt: canvas.UpdatedAt,
 		Capabilities: capabilities, StorageFull: storageFull, Trash: canvas.Trash,
+	}
+	if capabilities.CanEditContent {
+		if body.ThumbnailNeeded, err = a.s.CanvasThumbnailNeeded(ctx, canvas.ID); err != nil {
+			return nil, hErr(err)
+		}
 	}
 	if canvas.Role != "" {
 		body.Role = &canvas.Role

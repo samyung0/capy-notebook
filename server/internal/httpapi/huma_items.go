@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -24,6 +25,7 @@ type itemsListInput struct {
 	Dir         string `query:"dir" enum:"asc,desc" default:"desc"`
 	Limit       int    `query:"limit" minimum:"1" maximum:"100" default:"40"`
 	Cursor      string `query:"cursor" doc:"Opaque cursor from the previous page"`
+	Canvases    bool   `query:"canvases" doc:"Also the canvases the caller holds, kind canvas: its own, and with scope all the ones shared with its workspaces (MCP's list_files; the Files page lists them on their own page)"`
 }
 
 type itemPageOutput struct {
@@ -61,14 +63,18 @@ func (a *api) listItems(ctx context.Context, in *itemsListInput) (*itemPageOutpu
 	page, err := a.s.ListItems(ctx, userID(ctx), store.ItemListFilter{
 		Kinds: csv(in.Kind), WorkspaceIDs: csv(in.WorkspaceID), Locations: csv(in.Location),
 		Query: strings.TrimSpace(in.Query), TopicID: in.TopicID, All: in.Scope == "all",
-		Sort: in.Sort, Ascending: in.Dir == "asc", Limit: in.Limit, Cursor: in.Cursor,
+		Sort: in.Sort, Ascending: in.Dir == "asc", Limit: in.Limit, Cursor: in.Cursor, Canvases: in.Canvases,
 	})
 	if err != nil {
 		return nil, hErr(err)
 	}
-	// Every row is one the caller may read, so it may see its thumbnail.
+	// Every row is one the caller may read, so it may see its thumbnail and
+	// cover.
+	var covers []*cover.Cover
 	for _, item := range page.Items {
 		switch {
+		case item.Material != nil:
+			covers = append(covers, item.Material.Cover)
 		case item.File != nil:
 			files := []store.File{*item.File}
 			if err := a.signFileThumbnails(ctx, files); err != nil {
@@ -80,6 +86,9 @@ func (a *api) listItems(ctx context.Context, in *itemsListInput) (*itemPageOutpu
 				return nil, hErr(err)
 			}
 		}
+	}
+	if err := a.signCovers(ctx, covers...); err != nil {
+		return nil, err
 	}
 	return &itemPageOutput{Body: page}, nil
 }

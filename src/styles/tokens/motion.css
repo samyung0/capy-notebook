@@ -107,23 +107,38 @@
   @apply data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0;
 }
 
-@utility motion-panel-reveal {
-  filter: none;
-  transition-timing-function:
-    cubic-bezier(0.45, 1.005, 0, 1.005), var(--motion-ease-smooth-out);
-  transition-duration: 300ms, var(--motion-duration-slow);
-  transition-property: opacity, filter;
-  .group\/drawer-popup[data-starting-style] & {
-    filter: blur(var(--motion-blur-small));
+/* A touch press (pressFeedback.ts marks it `data-pressing`): a tint of the
+   control's own colour over it, Material 3's 10% pressed layer, at once as the
+   finger lands and gone over the micro duration as it lifts. Solid fills set a
+   stronger `--press-tint`, as 10% of their light text barely shows. The
+   controls carry the shrink themselves (BASE_BUTTON_STYLE). */
+@utility press {
+  &::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    content: "";
+    background: currentColor;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity var(--motion-duration-micro) var(--motion-ease-out);
   }
-  .group\/drawer-popup:is(
-      [data-swiping],
-      [data-ending-style],
-      [data-nested-drawer-swiping]
-    )
-    & {
-    filter: none;
-    transition-property: opacity;
+  &[data-pressing]::after {
+    opacity: var(--press-tint, 0.1);
+    transition-duration: 0ms;
+  }
+}
+
+/* A drawer's content fades in as its panel slides. Opacity only: a blur here
+   cannot run on the compositor, so every frame of the slide waited on the
+   main thread and a phone dropped about a quarter of them (Xiaomi 13T,
+   2026-12-04). */
+@utility motion-panel-reveal {
+  transition-timing-function: cubic-bezier(0.45, 1.005, 0, 1.005);
+  transition-duration: 300ms;
+  transition-property: opacity;
+  .group\/drawer-popup[data-starting-style] & {
+    opacity: 0;
   }
 }
 

@@ -210,6 +210,20 @@ func TestCheckWrittenHoldsNewContentToTheCaps(t *testing.T) {
 	}
 }
 
+// A new quiz's refused question is named as the check names it (by its part
+// or its id), as an added question is; one with no id, by its place.
+func TestQuizDocumentRefusalNamesThePart(t *testing.T) {
+	_, err := QuizDocument(json.RawMessage(`[{"id":"q1","stem":[],"parts":[{"id":"p1","blocks":[{"type":"text","text":"Why?"}],`+
+		`"answer":{"type":"open","accepted":[]},"marks":2,"solution":[],"markscheme":[{"text":"A reason","marks":1}]}],"layout":"paper","labels":"letters"}]`), nil)
+	if want := "invalid material document: invalid question: part p1: marking items must add up to the part's marks"; err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+	_, err = QuizDocument(json.RawMessage(`[{"stem":[]}]`), nil)
+	if want := "invalid material document: questions[0]: invalid question: missing id"; err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
 func TestQuizRoundTripPreservesEveryQuestionTypeAndGrading(t *testing.T) {
 	questions := json.RawMessage(`[{"id": "q0", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p0", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "mcq", "options": ["A", "B"], "correct": [0]}, "marks": 1, "solution": []}], "layout": "paper", "labels": "letters"}, {"id": "q1", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p1", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "mcq", "options": ["A", "B"], "correct": [0, 1]}, "marks": 1, "solution": []}], "layout": "paper", "labels": "letters"}, {"id": "q2", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p2", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "boolean", "correct": false}, "marks": 1, "solution": []}], "layout": "paper", "labels": "letters"}, {"id": "q3", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p3", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "short", "accepted": ["alpha"]}, "marks": 1, "solution": []}], "layout": "paper", "labels": "letters"}, {"id": "q4", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p4", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "matching", "options": ["unused", "X", "Y"], "pairs": [{"left": "A", "right": 1}, {"left": "B", "right": 1}]}, "marks": 1, "solution": []}], "layout": "paper", "labels": "letters"}, {"id": "q5", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p5", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "ordering", "items": ["A", "B"]}, "marks": 1, "solution": []}], "layout": "paper", "labels": "letters"}, {"id": "q6", "stem": [{"type": "text", "text": "Shared $x$ context."}], "parts": [{"id": "p6", "blocks": [{"type": "text", "text": "Answer?"}], "answer": {"type": "open", "accepted": ["explanation"]}, "marks": 1, "markscheme": [{"text": "Correct answer", "marks": 1}], "solution": []}], "layout": "paper", "labels": "letters"}]`)
 	raw, err := QuizDocument(questions, nil)
@@ -1421,5 +1435,41 @@ func TestFilmBlock(t *testing.T) {
 	dropped, err := RewriteFilmFileIDs(doc, map[string]string{})
 	if err != nil || strings.Contains(dropped, FilmType) || !strings.Contains(dropped, "intro") {
 		t.Fatalf("film whose file was not copied kept: %v %s", err, dropped)
+	}
+}
+
+// A note of nothing but empty text is blank; one block that keeps its content
+// in fields (a table view, an equation, an uncaptioned diagram) is not, though
+// it holds no text (the MCP tester's table-view-only note, 2026-12-06).
+func TestNoteIsBlankCountsBlocksWithoutText(t *testing.T) {
+	blank := func(nodes ...map[string]any) bool {
+		t.Helper()
+		raw, err := json.Marshal(Envelope{SchemaVersion: SchemaVersion, Value: nodes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		empty, err := NoteIsBlank(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return empty
+	}
+	p := func(id, text string) map[string]any {
+		return map[string]any{"type": "p", "id": id, "children": []any{textLeaf(text)}}
+	}
+	if !blank(p("p1", ""), map[string]any{"type": "h2", "id": "h1", "children": []any{textLeaf("  ")}}) {
+		t.Fatal("a note of empty text is not blank")
+	}
+	for name, node := range map[string]map[string]any{
+		"text":       p("p1", "Krebs"),
+		"table view": tableViewNode("tv", smallTableView()),
+		"equation":   {"type": "equation", "id": "e1", "texExpression": "x^2", "children": []any{textLeaf("")}},
+		"diagram": {"type": "mermaid", "id": "m1", "source": "graph TD; A-->B", "children": []any{
+			map[string]any{"type": "mermaid_caption", "children": []any{textLeaf("")}},
+		}},
+	} {
+		if blank(p("p0", ""), node) {
+			t.Errorf("a note holding a %s is blank", name)
+		}
 	}
 }

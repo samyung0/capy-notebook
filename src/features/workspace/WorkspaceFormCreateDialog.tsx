@@ -1,4 +1,5 @@
 import type { CreateWorkspaceReq, Workspace } from '@/api/types';
+import { storedCover } from '@/lib/coverArt';
 import { WorkspaceFormDialog } from './WorkspaceFormDialog';
 
 export function WorkspaceFormCreateDialog(props: {
@@ -12,7 +13,10 @@ export function WorkspaceFormCreateDialog(props: {
       {...props}
       mode="create"
       onSubmit={({ cover, ...values }) =>
-        props.onSubmit({ ...values, ...(cover ? { cover } : {}) })
+        props.onSubmit({
+          ...values,
+          ...(cover ? { cover: storedCover(cover) } : {}),
+        })
       }
     />
   );

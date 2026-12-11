@@ -39,15 +39,17 @@ export type NoteCitationTarget = OfficeCitation & { blockIds?: string[] };
  * pages, no panel state in the URL): Files with nothing open, the chat list
  * (phones; wider it is the Chat page), a chat (the Chat page, or over the open
  * file its window or sheet), the chat over Files with nothing open
- * (`files-chat`), and the member's board. An open file or material is the
- * Files page; the others are routes of their own (`studyRoutes.ts`); none
- * is the Dashboard. */
+ * (`files-chat`), the member's board, and a phone's Dashboard (`dashboard`:
+ * its landing is the workspace home, Epo 2026-12-08; wider, no view is the
+ * Dashboard). An open file or material is the Files page; the others are
+ * routes of their own (`studyRoutes.ts`). */
 export type WorkspaceView =
   | 'files'
   | 'files-chat'
   | 'chats'
   | 'chat'
-  | 'canvas';
+  | 'canvas'
+  | 'dashboard';
 
 function isWorkspaceView(value: unknown): value is WorkspaceView {
   return (
@@ -55,7 +57,8 @@ function isWorkspaceView(value: unknown): value is WorkspaceView {
     value === 'files-chat' ||
     value === 'chats' ||
     value === 'chat' ||
-    value === 'canvas'
+    value === 'canvas' ||
+    value === 'dashboard'
   );
 }
 

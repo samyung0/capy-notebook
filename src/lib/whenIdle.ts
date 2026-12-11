@@ -1,10 +1,14 @@
 /** Runs `run` once the browser is idle, and at the latest after `timeout` ms
  * (also the wait where there is no requestIdleCallback: Safari). For boot
- * work that should not compete with the first page's chunks (Q908). */
+ * work that should not compete with the first page's chunks (Q908). Returns
+ * the cancel. */
 export function whenIdle(run: () => void, timeout = 2000) {
-  if (typeof requestIdleCallback === 'function')
-    requestIdleCallback(run, { timeout });
-  else setTimeout(run, timeout);
+  if (typeof requestIdleCallback === 'function') {
+    const id = requestIdleCallback(run, { timeout });
+    return () => cancelIdleCallback(id);
+  }
+  const timer = setTimeout(run, timeout);
+  return () => clearTimeout(timer);
 }
 
 /** Loads code a page wants later once it is first idle, at the latest after

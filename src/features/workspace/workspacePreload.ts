@@ -16,7 +16,7 @@ import {
   workspaceQuery,
   workspaceRecentQuery,
 } from '@/api/hooks';
-import { itemBankQuestionsQuery, itemBankTagsQuery } from '@/api/itemBanks';
+import { workspaceItemBanksQuery } from '@/api/itemBanks';
 import type { Workspace } from '@/api/types';
 import type { WorkspaceOpenSearch } from '@/features/materials/openItem';
 import { studyView } from '@/features/study/practice/studyView';
@@ -73,14 +73,41 @@ export const TO_GRADE: AssignmentListParams = {
   topics: [],
 };
 
-/** Whether a workspace URL opens its Dashboard: no workspace page under it
- * (`/workspaces/<id>` alone), no open item and no other view. */
+/** Whether a workspace URL opens its Dashboard, or a phone's home over the
+ * same reads: no workspace page under it (`/workspaces/<id>` alone), no open
+ * item and no view but a phone's `dashboard`. */
 export const opensDashboard = (
   pathname: string,
   search: Pick<WorkspaceOpenSearch, 'file' | 'material' | 'view'>
 ) =>
   pathname.split('/').filter(Boolean).length === 2 &&
-  !(search.file || search.material || search.view);
+  !(search.file || search.material) &&
+  (!search.view || search.view === 'dashboard');
+
+/** The Files tree and the chat, which a workspace loads once its page is
+ * first idle (WorkspaceOpen, 2026-12-03). */
+export const loadFilesPanel = () => import('./FilesPanel');
+export const loadChatPanel = () => import('./ChatPanel');
+
+/** A link that shows the Files page (an open item, or its view) or a chat
+ * starts that panel's code with the page's, so the shown panel does not wait
+ * for the page to render to ask for it (2026-12-04). */
+export function preloadShownPanels(
+  pathname: string,
+  search: Pick<WorkspaceOpenSearch, 'file' | 'material' | 'view'>
+) {
+  if (pathname.split('/').filter(Boolean).length !== 2) return;
+  const { view } = search;
+  if (
+    search.file ||
+    search.material ||
+    view === 'files' ||
+    view === 'files-chat'
+  )
+    loadFilesPanel().catch(() => undefined);
+  if (view === 'chat' || view === 'chats' || view === 'files-chat')
+    loadChatPanel().catch(() => undefined);
+}
 
 /** The Dashboard's: its head and Activity, Recent files, To do and Continue,
  * and To grade when the cache already says the person is a class's staff;
@@ -114,11 +141,8 @@ export function prefetchStudy(
     return;
   }
   if (tab === 'bank') {
-    qc.prefetchInfiniteQuery({
-      ...itemBankQuestionsQuery(workspaceId),
-      ...optional,
-    });
-    qc.prefetchQuery(itemBankTagsQuery(workspaceId));
+    // The banks shared with the class (Epo 2026-12-03).
+    qc.prefetchQuery({ ...workspaceItemBanksQuery(workspaceId), ...optional });
     return;
   }
   withWorkspace(qc, workspaceId, (workspace) => {

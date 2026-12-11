@@ -14,6 +14,7 @@ import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { imageLimit } from '@/lib/fitImage';
 import { PREF_KEYS, readPref, writePref } from '@/lib/localPrefs';
 import { officeMark } from '@/lib/officeMarks';
+import { dropKeptPages, keepPages } from '@/lib/sourceCache';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useFrosted, useTheme } from '@/theme/theme';
 import { useFileMode } from './FileModeControl';
@@ -28,7 +29,6 @@ import {
   officeHostCommand,
 } from './officeMenus';
 import {
-  isOfficeRuntimeMessage,
   isOutdatedOfficeRuntime,
   OFFICE_PROTOCOL_VERSION,
   type OfficeAnalysis,
@@ -42,6 +42,7 @@ import {
   type OfficeRenderedPage,
   type OfficeZoom,
 } from './officeProtocol';
+import { isOfficeRuntimeMessage } from './officeRuntimeChecks';
 import {
   getOfficeRuntimeConfig,
   openPresenterWindow,
@@ -52,6 +53,7 @@ import { holdSource, takeSourceOpen } from './sourceOpen';
 import { applyOwnUpdate } from './sourceState';
 import {
   canEncodeWebp,
+  captureOnOpen,
   createThumbnailCapture,
   NOT_DRAWN_YET,
   openedOn,
@@ -96,7 +98,7 @@ const POSITION_WAIT_MS = 1000;
 interface OfficeRuntimeOptions {
   canEdit: boolean;
   citation?: OfficeCitation;
-  file: Pick<SourceFile, 'id' | 'name'>;
+  file: Pick<SourceFile, 'id' | 'name' | 'thumbnailNeeded'>;
   format: OfficeFormat;
   initialMode?: OfficeMode;
   /** A file outside the workspace's sources (a submission's .docx): its
@@ -112,6 +114,30 @@ export function officeRuntimeKey(
 ): string {
   void revision;
   return file.id;
+}
+
+/** A DOCX View's own read (Q792 A, Q890 B): its bytes, the link's SHA-256
+ * for them, the pages kept for them on this device, and whether the bytes
+ * were checked against that SHA-256 (Q893 A). */
+export interface ViewRead {
+  bytes: ArrayBuffer;
+  keep: boolean;
+  kept: ArrayBuffer | null;
+  sha: string;
+}
+
+/** What a View load of `bytes` hands its frame from the view's own read:
+ * the kept pages, once, the SHA-256 the frame's pages are kept or dropped
+ * under, and whether they are kept. Only the bytes that read gave get any (an
+ * Edit export or an `own` load gets none), and only checked bytes are kept. */
+export function viewLoadRecord(
+  read: ViewRead | null,
+  bytes: ArrayBuffer | null
+) {
+  const own = read && read.bytes === bytes ? read : null;
+  const kept = own?.kept ?? undefined;
+  if (own) own.kept = null;
+  return { keep: !!(own?.sha && own.keep), kept, sha: own?.sha ?? '' };
 }
 
 /**
@@ -207,6 +233,12 @@ export function useOfficeRuntime({
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameBoot, setFrameBoot] = useState(0);
   const [viewBytes, setViewBytes] = useState<ArrayBuffer | null>(null);
+  // A DOCX View's own read, until a load hands its kept pages over.
+  const viewOpenRef = useRef<ViewRead | null>(null);
+  // The SHA-256 of the bytes the frame shows in DOCX View ('' for anything
+  // else), and whether the host keeps what the frame draws under it.
+  const keptShaRef = useRef('');
+  const keepRef = useRef(false);
   const [analysis, setAnalysis] = useState<OfficeAnalysis | null>(null);
   const [error, setError] = useState<string | null>(config.error);
   // A failed view read's trace id, which the error panel shows.
@@ -298,6 +330,9 @@ export function useOfficeRuntime({
   // Renders asked of a view before every page is in: their time limit starts
   // at `ready` (Q804 A).
   const readyWaiters = useRef(new Set<() => void>());
+  // A View frame showing the file: its card is drawn once if Go says it is
+  // needed (`thumbnailNeeded`).
+  const [viewShown, setViewShown] = useState(false);
   // The frame whose editor failed to render (Q687): its strip offers Reload.
   const [crashedFrame, setCrashedFrame] = useState<number | null>(null);
   // The source document the frame was loaded with: a frame still showing an
@@ -517,9 +552,24 @@ export function useOfficeRuntime({
       return () => controller.abort();
     }
     void takeSourceOpen(file.id, 'view', controller.signal)
-      .then(async ({ base }) => {
-        const bytes = (await base).buffer;
-        if (!controller.signal.aborted) setViewBytes(bytes);
+      .then(async ({ base, checked, kept, sha }) => {
+        // The link named the SHA-256: a DOCX's kept pages are read beside
+        // the bytes, never before the link answers (Q876 A).
+        const docx = format === 'docx' && sha !== '';
+        const [{ buffer: bytes }, pages, keep] = await Promise.all([
+          base,
+          docx ? kept() : null,
+          docx && checked,
+        ]);
+        if (controller.signal.aborted) return;
+        if (pages) officeMark('kept-read', { bytes: pages.byteLength });
+        viewOpenRef.current = {
+          bytes,
+          keep,
+          kept: pages,
+          sha: docx ? sha : '',
+        };
+        setViewBytes(bytes);
       })
       .catch((value: unknown) => {
         if (controller.signal.aborted) return;
@@ -527,7 +577,15 @@ export function useOfficeRuntime({
         setErrorId(unexpectedErrorId(value));
       });
     return () => controller.abort();
-  }, [file.id, revision, mode, config.error, viewBytes, frameGeneration]);
+  }, [
+    file.id,
+    format,
+    revision,
+    mode,
+    config.error,
+    viewBytes,
+    frameGeneration,
+  ]);
 
   useEffect(() => {
     if (!frameLoaded || initializedFrame.current === frameGeneration) return;
@@ -542,6 +600,16 @@ export function useOfficeRuntime({
     if (mode === 'view' && !viewBytes) return;
     const bytes =
       mode === 'edit' ? source.bytes!.slice().buffer : viewBytes!.slice(0);
+    // The load says whether the host keeps what the frame draws, so a frame
+    // whose record would go builds none (Q894 A).
+    const view = viewLoadRecord(
+      mode === 'view' ? viewOpenRef.current : null,
+      viewBytes
+    );
+    const kept = view.kept;
+    keptShaRef.current = view.sha;
+    keepRef.current = view.keep;
+    const keep = view.sha ? view.keep : undefined;
     // Copy-only recovery joins no room and never writes, so a DOCX layout
     // worker there takes a local id instead of the room's (Q427).
     const workerClientId =
@@ -599,6 +667,8 @@ export function useOfficeRuntime({
         format,
         growthBudgetBytes,
         imageMaxBytes,
+        keep,
+        kept,
         mode,
         revision: revisionRef.current,
         ribbon:
@@ -616,7 +686,7 @@ export function useOfficeRuntime({
         version: OFFICE_PROTOCOL_VERSION,
         zoom: zoomRef.current,
       },
-      [bytes, collaboration?.initialUpdate].filter(
+      [bytes, collaboration?.initialUpdate, kept].filter(
         (item): item is ArrayBuffer => !!item
       )
     );
@@ -882,6 +952,18 @@ export function useOfficeRuntime({
         renderRequests.current.delete(message.id);
         return;
       }
+      // DOCX View laid the file out itself: what it drew is kept on this
+      // device for the bytes it shows (Q792 A), or kept pages failed to
+      // unpack and go (Q892 A).
+      if (message.type === 'keep') {
+        if (keptShaRef.current && keepRef.current)
+          void keepPages(keptShaRef.current, new Uint8Array(message.pages));
+        return;
+      }
+      if (message.type === 'drop-kept') {
+        if (keptShaRef.current) void dropKeptPages(keptShaRef.current);
+        return;
+      }
       // DOCX View's first pages are up: the skeleton goes and the page count
       // shows before the rest are in (`ready`), growing as they come.
       if (message.type === 'painted') {
@@ -893,6 +975,7 @@ export function useOfficeRuntime({
       if (message.type === 'ready') {
         officeMark('ready');
         if (frameOpen.current === 'opening') frameOpen.current = 'ready';
+        if (modeRef.current === 'view') setViewShown(true);
         for (const start of readyWaiters.current) start();
         readyWaiters.current.clear();
         setAnalysis(message.analysis);
@@ -1036,6 +1119,24 @@ export function useOfficeRuntime({
       openedOn(captureRef.current, held, staleSeen.current);
   }, [held]);
 
+  // A View open whose card is missing, from before 480 px cards or older
+  // than the saved document draws page 1 once, at idle (Epo 2026-12-08):
+  // files are view-only, so no edit would ever capture it.
+  const renderRef = useRef(render);
+  renderRef.current = render;
+  const cardDrawn = useRef(false);
+  const cancelCard = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!(viewShown && mode === 'view' && file.thumbnailNeeded)) return;
+    if (cardDrawn.current) return;
+    cardDrawn.current = true;
+    cancelCard.current = captureOnOpen(
+      { fileId: file.id },
+      async () => (await renderRef.current('thumbnail')).pages[0]?.bytes ?? null
+    );
+  }, [file.id, file.thumbnailNeeded, mode, viewShown]);
+  useEffect(() => () => cancelCard.current?.(), []);
+
   // Browsers that cannot encode WebP (Safari) capture nothing.
   useEffect(() => {
     if (mode !== 'edit') return;
@@ -1056,7 +1157,7 @@ export function useOfficeRuntime({
           return format === 'docx' ? NOT_DRAWN_YET : null;
         },
         upload: (drawn, keepalive) =>
-          uploadThumbnail(file.id, drawn, keepalive),
+          uploadThumbnail({ fileId: file.id }, drawn, keepalive),
       });
       captureRef.current = capture;
       if (heldRef.current)

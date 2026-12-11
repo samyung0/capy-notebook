@@ -300,9 +300,20 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	r.Post("/api/workspaces/{id}/sources/uploads", a.createSourceUpload)
 	r.Post("/api/workspaces/{id}/sources/uploads/{uploadId}/complete", a.completeSourceUpload)
 	r.Delete("/api/workspaces/{id}/sources/uploads/{uploadId}", a.cancelSourceUpload)
-	r.Post("/api/materials/{id}/editor-assets/uploads", a.createEditorAssetUpload)
-	r.Post("/api/materials/{id}/editor-assets/uploads/{uploadId}/complete", a.completeEditorAssetUpload)
-	r.Delete("/api/materials/{id}/editor-assets/uploads/{uploadId}", a.cancelEditorAssetUpload)
+	r.Post("/api/materials/{id}/editor-assets/uploads", a.createAssetUpload(a.editorAssetScopeFor))
+	r.Post("/api/materials/{id}/editor-assets/uploads/{uploadId}/complete", a.completeAssetUpload(a.editorAssetScopeFor))
+	r.Delete("/api/materials/{id}/editor-assets/uploads/{uploadId}", a.cancelAssetUpload(a.editorAssetScopeFor))
+	// An item's cover image (Epo 2026-12-05): the same flow, then the item's
+	// details patch names the finished upload in an image cover.
+	for base, scopeFor := range map[string]assetScopeFunc{
+		"/api/workspaces/{id}/cover-uploads": a.workspaceCoverScope,
+		"/api/item-banks/{id}/cover-uploads": a.bankCoverScope,
+		"/api/materials/{id}/cover-uploads":  a.materialCoverScope,
+	} {
+		r.Post(base, a.createAssetUpload(scopeFor))
+		r.Post(base+"/{uploadId}/complete", a.completeAssetUpload(scopeFor))
+		r.Delete(base+"/{uploadId}", a.cancelAssetUpload(scopeFor))
+	}
 	r.Post("/api/workspaces/{id}/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	// The same flow with no workspace: a standalone file (Epo 2026-10-27).
 	r.Post("/api/sources/uploads", a.createSourceUpload)
@@ -310,6 +321,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	r.Delete("/api/sources/uploads/{uploadId}", a.cancelSourceUpload)
 	r.Post("/api/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	r.Get("/api/editor-assets/{assetId}/resolve", a.resolveEditorAsset)
+	r.Post("/api/editor-assets/check", a.checkEditorAssetAccess)
 	r.Post("/api/workspaces/{id}/chat/stream", a.chatStream)
 	r.Post("/api/chat/stream", a.accountChatStream)
 	r.Get("/api/conversations/{id}/messages/{messageId}/stream", a.resumeTurn)

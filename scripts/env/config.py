@@ -162,7 +162,8 @@ def build_values(values, environment, revision):
         VITE_CLERK_PUBLISHABLE_KEY=values.get("CLERK_PUBLISHABLE_KEY", ""),
         # Copied bank questions keep linking their figures here.
         VITE_BANK_ASSETS_URL=values.get("BANK_ASSETS_URL", ""),
-        VITE_RELEASE_SHA=revision,
+        # Not VITE_: the app reads it from the page (vite.config.ts).
+        RELEASE_SHA=revision,
         # The benches' switches: a deployed build never runs the mocks
         # (bench:editor) nor has the board's dev route (bench:canvas).
         VITE_BENCH_MSW="false",

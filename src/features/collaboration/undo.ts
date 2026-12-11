@@ -12,6 +12,9 @@ export interface UndoTarget {
   undo(): void;
 }
 
+/** Each item document's undo, for `joinLastStep`. */
+const managers = new WeakMap<Y.Doc, Y.UndoManager>();
+
 /**
  * Undo for one live item document, covering this user's own edits to it,
  * never others' or the server's. A step is a transaction that changed
@@ -20,12 +23,21 @@ export interface UndoTarget {
  * through an empty step into the other document's earlier one.
  */
 export function itemUndo(doc: Y.Doc) {
-  return new Y.UndoManager(doc, {
+  const manager = new Y.UndoManager(doc, {
     captureTimeout: 500,
     captureTransaction: (transaction) =>
       transaction.changed.size > 0 || transaction.deleteSet.clients.size > 0,
     trackedOrigins: new Set([LOCAL_EDIT]),
   });
+  managers.set(doc, manager);
+  return manager;
+}
+
+/** The next local change of `doc` joins the last step of its item undo,
+ * however long after (a run of arrow presses in a figure). */
+export function joinLastStep(doc: Y.Doc) {
+  const manager = managers.get(doc);
+  if (manager?.undoStack.length) manager.lastChange = Date.now();
 }
 
 const EVENTS = [

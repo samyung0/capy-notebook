@@ -34,6 +34,7 @@ import {
   WidgetComponent,
 } from '@blocksuite/std';
 import {
+  figureOf,
   GfxBlockElementModel,
   type GfxController,
   type GfxModel,
@@ -171,7 +172,8 @@ export class AffineToolbarWidget extends WidgetComponent {
   }
 
   setReferenceElementWithElements(gfx: GfxController, elements: GfxModel[]) {
-    const surfaceBounds = getCommonBoundWithRotation(elements);
+    // Capy (local change 89): over each element's figure.
+    const surfaceBounds = getCommonBoundWithRotation(elements.map(figureOf));
 
     const getBoundingClientRect = () => {
       const { x: offsetX, y: offsetY } = this.getBoundingClientRect();

@@ -3,17 +3,17 @@ import { Input, type InputProps } from './Input';
 
 /**
  * The shaded search field of the workspace panels, the question bank and the
- * exam picker: no icon or border, a pointer until it is focused for typing,
- * and the action (clear or close) fading in at its right end, inset as far
- * from the edge as from the top, its hover the colour of the focused or
- * filled field.
+ * exam picker: no border, and no icon but Explore's magnifier, a pointer
+ * until it is focused for typing, and the action (clear or close) fading in
+ * at its right end, inset as far from the edge as from the top, its hover the
+ * colour of the focused or filled field.
  */
 export function SearchInput({
   actionClassName,
   className,
   wrapperClassName,
   ...props
-}: Omit<InputProps, 'leftIcon' | 'variant'>) {
+}: Omit<InputProps, 'variant'>) {
   return (
     <Input
       actionClassName={cn(

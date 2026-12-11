@@ -19,12 +19,12 @@ import { ShareDialog } from '@/features/workspace/ShareDialog';
 import { WorkspaceSettingsDialog } from '@/features/workspace/WorkspaceSettingsDialog';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { type CoverPaint, coverPaint } from '@/lib/coverArt';
+import { type CoverPaint, coverPaint, shownCover } from '@/lib/coverArt';
 import { iconUrl } from '@/lib/icon-catalog';
 import { Badge } from './Badge';
 import { Card } from './Card';
 import { CardActions } from './CardActions';
-import { coverBackground } from './CoverArt';
+import { CoverFill } from './CoverArt';
 import { Skeleton } from './feedback';
 
 export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
@@ -37,13 +37,10 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
-  const paint = useMemo(
-    () =>
-      workspace.cover
-        ? coverPaint(workspace.id, workspace.name, workspace.cover)
-        : null,
-    [workspace.id, workspace.name, workspace.cover]
-  );
+  const paint = useMemo(() => {
+    const cover = shownCover(workspace.cover);
+    return cover ? coverPaint(workspace.id, workspace.name, cover) : null;
+  }, [workspace.id, workspace.name, workspace.cover]);
   const canManage = workspace.capabilities.canManageMembers;
   const canSettings = canManageWorkspaceSettings(workspace);
   const menuItems = [
@@ -218,10 +215,9 @@ export function WorkspaceCardFace({
     >
       <div className="relative w-10 shrink-0 bg-page-hover sm:h-19 sm:w-auto">
         {paint && (
-          <span
-            aria-hidden
-            className="absolute inset-0 transition-[filter] group-hover:brightness-105"
-            style={coverBackground(paint)}
+          <CoverFill
+            className="transition-[filter] group-hover:brightness-105"
+            paint={paint}
           />
         )}
       </div>
@@ -236,9 +232,10 @@ export function WorkspaceCardFace({
             src={iconUrl(workspace.iconId)}
             width={36}
           />
-          <h3 className="truncate font-bold text-sm sm:px-3 sm:pt-1.5">
+          {/* h2: the list's page has only its h1 above the cards. */}
+          <h2 className="truncate font-bold text-sm sm:px-3 sm:pt-1.5">
             {workspace.name}
-          </h3>
+          </h2>
         </div>
         <p className="t-meta pt-1.5 text-fg-muted sm:px-3 sm:pt-0.5 sm:pb-3">
           {topics === 1

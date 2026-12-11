@@ -9,8 +9,9 @@ import {
   markEquation,
   curveSegments as segmentsOf,
 } from './curves';
-import { textBox } from './draw';
+import { ANGLE_RADIUS, ARC_GAP, textBox } from './draw';
 import { formulaBox, laidOut } from './formula';
+import { angleSweep, arcSweep } from './measure';
 import { type GraphElement, isFreeMark, type Vec } from './model';
 import { toPlane, toScreen, type View } from './view';
 
@@ -162,13 +163,9 @@ export function pathOf(mark: PathMark, perSegment = 16): Vec[] {
   });
 }
 
-/** Round `center` from the direction of `from` counterclockwise to `to`'s, at
- * `from`'s distance, as an arc or sector is drawn. */
-function arcPath(center: Vec, from: Vec, to: Vec): Vec[] {
-  const r = Math.hypot(from[0] - center[0], from[1] - center[1]);
-  const start = Math.atan2(from[1] - center[1], from[0] - center[0]);
-  let end = Math.atan2(to[1] - center[1], to[0] - center[0]);
-  if (end <= start) end += Math.PI * 2;
+/** An arc's way round `center`, as it is drawn (`arcSweep`). */
+function arcPath(center: Vec, from: Vec, to: Vec, clockwise?: boolean): Vec[] {
+  const { end, r, start } = arcSweep(center, from, to, clockwise);
   return Array.from({ length: 49 }, (_, i): Vec => {
     const turn = start + ((end - start) * i) / 48;
     return [center[0] + r * Math.cos(turn), center[1] + r * Math.sin(turn)];
@@ -202,11 +199,18 @@ function constructionPath(
         }),
       };
     case 'arc':
-      return { infinite: false, path: arcPath(at[0], at[1], at[2]) };
+      return {
+        infinite: false,
+        path: arcPath(at[0], at[1], at[2], element.clockwise),
+      };
     case 'sector':
       return {
         infinite: false,
-        path: [at[0], ...arcPath(at[0], at[1], at[2]), at[0]],
+        path: [
+          at[0],
+          ...arcPath(at[0], at[1], at[2], element.clockwise),
+          at[0],
+        ],
       };
     default:
       return null;
@@ -236,8 +240,39 @@ function fromLine([a, b]: Vec[], [x, y]: Vec) {
   return Math.abs((x - a[0]) * dy - (y - a[1]) * dx) / length;
 }
 
-/** An angle's arc, in screen pixels round its middle point, as it is drawn. */
-const ANGLE_REACH = 24;
+/** How far an angle's arcs are from a pixel, in screen pixels: only within
+ * its own sweep, as it is drawn, so two angles at one corner are told apart;
+ * beyond it, from the arcs' ends. */
+function toAngle(
+  angle: Extract<GraphElement, { type: 'angle' }>,
+  px: Vec,
+  view: View,
+  points: ReadonlyMap<string, Vec>
+) {
+  const [first, vertex, second] = angle.points.map((id) => {
+    const at = points.get(id);
+    return at && toScreen(view, at);
+  });
+  if (!(first && vertex && second)) return Number.POSITIVE_INFINITY;
+  const arm = ([x, y]: Vec): Vec => [x - vertex[0], y - vertex[1]];
+  const { a1, sweep } = angleSweep(arm(first), arm(second), angle.reflex);
+  const inner = ANGLE_RADIUS;
+  const outer = ANGLE_RADIUS + ((angle.arcs ?? 1) - 1) * ARC_GAP;
+  const [dx, dy] = arm(px);
+  const r = Math.hypot(dx, dy);
+  // The pointer's turn from the first arm, the way the arcs go.
+  let turn = Math.atan2(dy, dx) - a1;
+  if (sweep >= 0) turn = ((turn % TAU) + TAU) % TAU;
+  else turn = -(((-turn % TAU) + TAU) % TAU);
+  if (sweep >= 0 ? turn <= sweep : turn >= sweep)
+    return r < inner ? inner - r : Math.max(0, r - outer);
+  return Math.min(
+    ...[a1, a1 + sweep].map((end) =>
+      Math.hypot(dx - Math.cos(end) * inner, dy - Math.sin(end) * inner)
+    )
+  );
+}
+const TAU = Math.PI * 2;
 
 /** How far an element's stroke is from a pixel, in screen pixels: a formula
  * row's curve is only looked for within `reach` pixels, where any of it in
@@ -286,12 +321,7 @@ export function distanceTo(
     element.type === 'ellipse'
   )
     return alongPath(screen(pathOf(element)), px);
-  if (element.type === 'angle') {
-    const vertex = points.get(element.points[1]);
-    if (!vertex) return Number.POSITIVE_INFINITY;
-    const [x, y] = toScreen(view, vertex);
-    return Math.abs(Math.hypot(px[0] - x, px[1] - y) - ANGLE_REACH);
-  }
+  if (element.type === 'angle') return toAngle(element, px, view, points);
   const drawn = constructionPath(element, points);
   if (!drawn) return Number.POSITIVE_INFINITY;
   const path = screen(drawn.path);
@@ -609,6 +639,70 @@ export function movedGroup(
     const next = moved(element, null, by, false);
     return next === element ? [] : [next];
   });
+}
+
+/** Where an arc's or sector's end sits (Epo 2026-12-06, E1): on the circle
+ * round `centre` through `start`, in the direction of `toward`. */
+export function onCircle(centre: Vec, start: Vec, toward: Vec): Vec {
+  const r = Math.hypot(start[0] - centre[0], start[1] - centre[1]);
+  const [dx, dy] = [toward[0] - centre[0], toward[1] - centre[1]];
+  const d = Math.hypot(dx, dy);
+  if (!(r && d)) return toward;
+  // To a ten-thousandth, so a row shows no long tail of digits; the arc is
+  // drawn to the start's distance along the ray, so it still ends on it.
+  const round = (value: number) => tidy(Math.round(value * 1e4) / 1e4);
+  return [round(centre[0] + (dx / d) * r), round(centre[1] + (dy / d) * r)];
+}
+
+/** `changed` (moved copies of some of `elements`) with each arc's and
+ * sector's end kept on its circle (E1): an end dragged slides round in the
+ * direction it was dragged, and an end whose centre or start moved is carried
+ * round in the direction it had, after whatever carried that centre or start
+ * (an arc built on another's end follows it). An end two arcs share can't be
+ * on both circles, so it stays where it is put; a typed row can still put an
+ * end off its circle, where it stays until one of the three points moves. */
+export function heldOnArcs(
+  elements: readonly GraphElement[],
+  changed: readonly GraphElement[]
+): GraphElement[] {
+  const out = new Map(changed.map((mark) => [mark.id, mark]));
+  const before = pointsById(elements);
+  const after = pointsById(elements.map((mark) => out.get(mark.id) ?? mark));
+  const dragged = pointsById(changed);
+  const ends = new Map<string, number>();
+  const arcs: Extract<GraphElement, { type: 'arc' | 'sector' }>[] = [];
+  for (const arc of elements)
+    if (arc.type === 'arc' || arc.type === 'sector') {
+      arcs.push(arc);
+      ends.set(arc.points[1], (ends.get(arc.points[1]) ?? 0) + 1);
+    }
+  // Again until nothing moves, so a chain settles in any order; at most a
+  // pass an arc, which a loop of arcs would otherwise turn round forever.
+  for (let pass = 0; pass <= arcs.length; pass++) {
+    let moving = false;
+    for (const arc of arcs) {
+      const [centre, start, end] = [arc.center, ...arc.points];
+      if (end === centre || end === start || (ends.get(end) ?? 0) > 1) continue;
+      if (![centre, start, end].some((id) => out.has(id))) continue;
+      const [a, b] = [after.get(centre), after.get(start)];
+      const [a0, c0] = [before.get(centre), before.get(end)];
+      const point =
+        out.get(end) ?? elements.find((mark) => mark.id === end && mark);
+      if (!(a && b && point?.type === 'point')) continue;
+      const toward: Vec =
+        dragged.get(end) ??
+        (a0 && c0
+          ? [a[0] + c0[0] - a0[0], a[1] + c0[1] - a0[1]]
+          : point.coords);
+      const coords = onCircle(a, b, toward);
+      if (same(coords, point.coords)) continue;
+      out.set(end, { ...point, coords });
+      after.set(end, coords);
+      moving = true;
+    }
+    if (!moving) break;
+  }
+  return [...out.values()];
 }
 
 /** The ids `gone` takes with it: what is built on a point that goes goes too, as

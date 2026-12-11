@@ -1,5 +1,5 @@
 import type { LinkProps } from '@tanstack/react-router';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { MaterialListItem } from '@/api/types';
 import { ItemCard } from '@/components/app/ItemCard';
 import type { ListView } from '@/components/app/ListToolbar';
@@ -7,6 +7,7 @@ import { Menu, type MenuItem } from '@/components/ui/Menu';
 import { formatFileSize } from '@/features/files/fileUtils';
 import { toastLostAccess } from '@/features/files/lostAccess';
 import { getLocale, m } from '@/i18n';
+import { coverPaint, shownCover } from '@/lib/coverArt';
 import { materialIconName } from '@/lib/fileIcons';
 import { cardCountLabel, questionCountLabel } from './countLabels';
 
@@ -82,6 +83,11 @@ export const MaterialCard = memo(function MaterialCard({
   selected: boolean;
   workspaceIconId?: string;
 }) {
+  // A quiz's or set's cover takes its preview's place.
+  const cover = useMemo(() => {
+    const shown = shownCover(item.cover);
+    return shown ? coverPaint(item.id, item.title, shown) : undefined;
+  }, [item.cover, item.id, item.title]);
   return (
     <ItemCard
       actions={<Menu items={menuFor(item)} />}
@@ -93,6 +99,7 @@ export const MaterialCard = memo(function MaterialCard({
       pickKey={pickKey}
       selected={selected}
       thumbnail={{
+        cover,
         pill: materialDetails(item) || undefined,
         preview: item.preview,
       }}

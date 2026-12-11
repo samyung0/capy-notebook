@@ -49,7 +49,12 @@ export class BoardBlobSource implements BlobSource {
   /** Where an image went: the id it came under (BlockSuite's hash of a new
    * file, another board's id) to the stored one. */
   private readonly moved = new Map<string, StoredImage>();
+  /** Loaded images in the page's access recheck, by id: their releases. */
+  private readonly watched = new Map<string, () => void>();
   private closed = false;
+  /** An image whose read was refused since it loaded, gone from here: its
+   * blocks draw again (as missing). */
+  onLost: ((key: string) => void) | null = null;
 
   private readonly images: BoardImages;
 
@@ -76,6 +81,7 @@ export class BoardBlobSource implements BlobSource {
         if (!found) return null;
         this.files.set(key, found.file);
         if (found.foreign) this.foreign.add(key);
+        this.watch(key);
         return found.file;
       });
       // A failure is asked again by the next view, not retried here.
@@ -170,8 +176,26 @@ export class BoardBlobSource implements BlobSource {
     return Promise.resolve([...this.files.keys()]);
   }
 
+  private watch(key: string) {
+    const { watch } = this.images;
+    if (!watch || this.closed || this.watched.has(key)) return;
+    this.watched.set(
+      key,
+      watch(key, () => {
+        this.watched.get(key)?.();
+        this.watched.delete(key);
+        this.files.delete(key);
+        this.asked.delete(key);
+        this.foreign.delete(key);
+        this.onLost?.(key);
+      })
+    );
+  }
+
   /** The board is gone: an image still being stored lands nowhere. */
   close() {
     this.closed = true;
+    for (const release of this.watched.values()) release();
+    this.watched.clear();
   }
 }

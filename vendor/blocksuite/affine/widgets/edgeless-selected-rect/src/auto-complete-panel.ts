@@ -549,12 +549,15 @@ export class EdgelessAutoCompletePanel extends WithDisposable(LitElement) {
       fill,
     };
 
+    const { currentSource } = this;
     this._overlay = new AutoCompleteShapeOverlay(
       this.gfx,
       xywh,
       targetType,
       options,
-      shapeStyle
+      shapeStyle,
+      // Capy (local change 88): a `polygon` follows its source's corners.
+      isShape(currentSource) ? currentSource.corners : undefined
     );
 
     this.surface.renderer.addOverlay(this._overlay);

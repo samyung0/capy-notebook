@@ -2,6 +2,7 @@ import { Link, type LinkProps, useNavigate } from '@tanstack/react-router';
 import {
   type ComponentProps,
   createContext,
+  type ReactElement,
   type ReactNode,
   useContext,
   useRef,
@@ -10,6 +11,7 @@ import { Card } from '@/components/ui/Card';
 import { CardActions } from '@/components/ui/CardActions';
 import { FileIcon, type FileIconName } from '@/components/ui/FileIcon';
 import { Skeleton } from '@/components/ui/feedback';
+import { Highlight } from '@/components/ui/Highlight';
 import { Icon } from '@/components/ui/Icon';
 import type { PickContext } from '@/features/files/useFileSelection';
 import { m } from '@/i18n';
@@ -39,8 +41,9 @@ export const ItemPick = createContext<PickContext | null>(null);
 const LONG_PRESS_MS = 450;
 const PRESS_SLOP_PX = 10;
 
-/** The pick-and-open button laid over a selectable item. */
-function PickOverlay({
+/** The pick-and-open button laid over a selectable item (a bank question's
+ * row, which ItemCard does not draw, lays it too). */
+export function PickOverlay({
   pickKey,
   label,
   link,
@@ -133,6 +136,13 @@ export function ItemCard({
   view,
   icon,
   title,
+  titleMatch,
+  titleNote,
+  twoLineTitle = false,
+  iconOnMeta = false,
+  byline,
+  place,
+  preview,
   workspace,
   workspaceIconId,
   workspaceLost = false,
@@ -146,15 +156,36 @@ export function ItemCard({
   thumbnail,
 }: {
   view: ListView;
-  icon: FileIconName;
+  /** A file kind's glyph, or another icon drawn at its size (a bank
+   * question's answer type). */
+  icon: FileIconName | ReactElement;
   title: string;
+  /** Grid view only: the search the title matched (lower-cased), marked in
+   * it (Explore). */
+  titleMatch?: string;
+  /** List view only: a muted note after the title (who a bank is shared
+   * with, or what the caller may do with it). */
+  titleNote?: string;
+  /** Grid view only: the title wraps to two lines at every width and keeps
+   * their height, so a row of cards still lines up (bank and bank question
+   * cards, Epo 2026-12-03). */
+  twoLineTitle?: boolean;
+  /** Grid view only: the icon leads the bottom line, not the title (Explore's
+   * cards, whose kind sits beside its count). */
+  iconOnMeta?: boolean;
+  /** Grid view only: a line under the bottom line (Explore's author). */
+  byline?: ReactNode;
+  /** The list's second column in place of the workspace (a bank's owner). */
+  place?: ReactNode;
+  /** Grid view only: drawn in the thumbnail's place (a bank question). */
+  preview?: ReactNode;
   /** The list's column; the grid card's bottom line, before `meta`. */
   workspace?: string;
   workspaceIconId?: string;
   /** The viewer lost access to the workspace but still pays for the item. */
   workspaceLost?: boolean;
   /** Question or card count, file size. */
-  details?: string;
+  details?: ReactNode;
   /** Updated, added or expiry line: the grid card's bottom line; a node
    * where it is no date (a submitted file's Feedback given). */
   meta: ReactNode;
@@ -212,7 +243,11 @@ export function ItemCard({
         {overlay}
         <div className="flex min-w-0 flex-col gap-1 md:contents">
           <div className="flex min-w-0 items-center gap-3.5">
-            <FileIcon className="size-4 -translate-y-px" name={icon} />
+            {typeof icon === 'string' ? (
+              <FileIcon className="size-4 -translate-y-px" name={icon} />
+            ) : (
+              icon
+            )}
             <Title
               className="truncate focus-visible:after:ring-inset"
               link={titleLink}
@@ -220,10 +255,16 @@ export function ItemCard({
             >
               {title}
             </Title>
+            {titleNote && (
+              <span className="t-meta -ml-2 min-w-0 shrink-[3] truncate text-fg-muted">
+                · {titleNote}
+              </span>
+            )}
           </div>
           <div className="max-md:t-meta flex min-w-0 items-center gap-1.5 whitespace-nowrap max-md:pl-7.5 max-md:text-fg-muted md:contents">
             <div className="min-w-0 max-md:empty:hidden">
-              {workspaceLabel && (
+              {place}
+              {!place && workspaceLabel && (
                 <WorkspaceCell
                   className="max-md:gap-1.5 max-md:[&>img]:size-4 max-md:[&>span]:line-clamp-1"
                   iconId={workspaceIconId}
@@ -232,10 +273,10 @@ export function ItemCard({
                 />
               )}
             </div>
-            {workspaceLabel && details && dot}
+            {(place || workspaceLabel) && details && dot}
             <p className="shrink-0">{details}</p>
             <div className="contents max-md:@max-[340px]/row:hidden">
-              {(workspaceLabel || details) && meta && dot}
+              {(place || workspaceLabel || details) && meta && dot}
               <p className="shrink-0">{meta}</p>
             </div>
           </div>
@@ -249,7 +290,20 @@ export function ItemCard({
   // Borderless card: the thumbnail with its ⋮ over the top right corner,
   // then the title and the hint. From `sm`
   // one-line titles keep every card in a row the same height; narrower
-  // cards wrap the title to two lines and drop the workspace.
+  // cards wrap the title to two lines and drop the workspace. A
+  // `twoLineTitle` card wraps at every width into a two-line box.
+  const glyph =
+    typeof icon === 'string' ? (
+      <FileIcon
+        className={cn(
+          'size-4.5 shrink-0 -translate-y-0.5',
+          !twoLineTitle && 'sm:-translate-y-px'
+        )}
+        name={icon}
+      />
+    ) : (
+      icon
+    );
   return (
     <Card
       className={cn(
@@ -265,30 +319,43 @@ export function ItemCard({
     >
       {overlay}
       <div className="relative">
-        <ThumbnailPanel icon={icon} {...thumbnail} />
+        {preview ??
+          (typeof icon === 'string' && (
+            <ThumbnailPanel icon={icon} {...thumbnail} />
+          ))}
         {actions ? (
           <CardActions className="top-2 right-2">{actions}</CardActions>
         ) : null}
       </div>
       {/* The file's and workspace's icons are the same size and gap, so the
           title and the workspace name start at one edge. */}
-      <div className="box-content flex min-w-0 items-start gap-1.5 px-1.5 pt-2.5 sm:h-5 sm:items-center">
-        <FileIcon
-          className="size-4.5 shrink-0 -translate-y-0.5 sm:-translate-y-px"
-          name={icon}
-        />
+      <div
+        className={cn(
+          'box-content flex min-w-0 items-start gap-1.5 px-1.5 pt-2.5',
+          !twoLineTitle && 'sm:h-5 sm:items-center'
+        )}
+      >
+        {!iconOnMeta && glyph}
         <Title
-          className="line-clamp-2 min-w-0 flex-1 break-words font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight after:rounded-button sm:line-clamp-none sm:truncate"
+          className={cn(
+            'line-clamp-2 min-w-0 flex-1 break-words font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight after:rounded-button',
+            twoLineTitle ? 'min-h-[2lh]' : 'sm:line-clamp-none sm:truncate'
+          )}
           link={titleLink}
           onOpen={titleOpen}
         >
-          {title}
+          {titleMatch ? (
+            <Highlight mark needle={titleMatch} text={title} />
+          ) : (
+            title
+          )}
         </Title>
       </div>
       {/* A fixed-height line, so cards with and without a workspace match;
           it follows the title, so a one-line title beside a wrapped one
           leaves its gap at the card's foot instead of above the date. */}
       <div className="box-content flex h-5 min-w-0 items-center gap-1.5 px-1.5 pt-1.5 pb-1 text-[13px] text-fg">
+        {iconOnMeta && glyph}
         {workspaceLabel && (
           <span
             className={cn(
@@ -321,8 +388,21 @@ export function ItemCard({
             </span>
           </span>
         )}
-        <span className="shrink-0 whitespace-nowrap text-fg-muted">{meta}</span>
+        <span
+          className={cn(
+            'whitespace-nowrap text-fg-muted',
+            // Beside a workspace the date keeps its room; alone it may clip.
+            workspaceLabel ? 'shrink-0' : 'min-w-0 truncate'
+          )}
+        >
+          {meta}
+        </span>
       </div>
+      {byline && (
+        <div className="box-content flex h-5 min-w-0 items-center gap-1.5 px-1.5 pt-1 pb-1 @min-[200px]:text-[13.5px] text-[13px]">
+          {byline}
+        </div>
+      )}
     </Card>
   );
 }
@@ -342,7 +422,7 @@ function Title({
   link?: LinkProps;
   onOpen?: () => void;
   className: string;
-  children: string;
+  children: ReactNode;
 }) {
   if (link)
     return (

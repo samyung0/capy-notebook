@@ -22,11 +22,8 @@ type MemberProgress struct {
 	MemberMarks
 	// PracticeWeek counts the questions they checked in practice (quizzes and
 	// reviews, not assignments) over the last seven days.
-	PracticeWeek int `json:"practiceWeek"`
-	// StorageFull: their own storage is full (StorageUsage.Full), so they can't
-	// upload files (Epo 2026-11-08, Q722).
-	StorageFull bool           `json:"storageFull"`
-	Topics      []SummaryTopic `json:"topics" nullable:"false"`
+	PracticeWeek int            `json:"practiceWeek"`
+	Topics       []SummaryTopic `json:"topics" nullable:"false"`
 }
 
 // MemberMarks is a member's standing on the assignments given to them.
@@ -121,17 +118,12 @@ func (s *Store) WorkspaceMembersProgress(ctx context.Context, userID, wsID strin
 	if err != nil {
 		return out, err
 	}
-	full, err := s.membersStorageFull(ctx, ids)
-	if err != nil {
-		return out, err
-	}
 	sizes := map[string]int{}
 	held := map[string]bool{}
 	for i := range out.Members {
 		mp := &out.Members[i]
 		mp.MemberMarks = marks[mp.UserID]
 		mp.PracticeWeek = practice[mp.UserID]
-		mp.StorageFull = full[mp.UserID]
 		mp.Topics = standings[mp.UserID]
 		if mp.Topics == nil {
 			mp.Topics = []SummaryTopic{}
@@ -363,43 +355,6 @@ func (s *Store) membersStandings(ctx context.Context, wsID string, users []strin
 	return out, nil
 }
 
-// membersStorageFull is StorageUsage.Full for every member in one query: the
-// plan read as effectiveSubscriptionStateForUser reads it, the bytes as
-// unlockedStorageUsage counts them.
-func (s *Store) membersStorageFull(ctx context.Context, users []string) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u.id, CASE
-			WHEN NOT EXISTS(SELECT 1 FROM user_subscriptions any_sub
-				WHERE any_sub.user_id=u.id) THEN u.plan_tier
-			ELSE COALESCE((SELECT live.plan_tier FROM user_subscriptions live
-				WHERE live.user_id=u.id AND live.status IN `+entitlingStatuses+`
-					AND (live.current_period_end IS NULL OR live.current_period_end > now() - `+renewalTolerance+`)
-				ORDER BY (live.plan_tier='pro') DESC,
-					live.current_period_end DESC NULLS FIRST LIMIT 1), 'free')
-			END,
-			COALESCE(st.used_bytes, 0) + COALESCE((SELECT sum(delta_bytes) FROM user_storage_deltas d WHERE d.user_id=u.id), 0),
-			COALESCE(st.reserved_bytes, 0)
-		FROM users u LEFT JOIN user_storage st ON st.user_id=u.id
-		WHERE u.id = ANY($1)`, users)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var usage StorageUsage
-		if err := rows.Scan(&usage.UserID, &usage.PlanTier, &usage.UsedBytes, &usage.ReservedBytes); err != nil {
-			return nil, err
-		}
-		limits, err := s.PlanLimits(usage.PlanTier)
-		if err != nil {
-			return nil, err
-		}
-		usage.LimitBytes = limits.StorageBytes
-		out[usage.UserID] = usage.Full()
-	}
-	return out, rows.Err()
-}
-
 // membersMarks reads each member's standing on the class's published
 // assignments, from the submission of theirs that counts (countedAttemptOrder)
 // and their grades on graded Assignments (gradesSQL).
@@ -498,7 +453,6 @@ type MemberProfile struct {
 	JoinedAt  time.Time `json:"joinedAt"`
 	// LastActiveAt is their latest answer or submission here.
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
-	StorageFull  bool       `json:"storageFull"`
 	MemberMarks
 	Assignments []MemberAssignment `json:"assignments" nullable:"false"`
 	Topics      []SummaryTopic     `json:"topics" nullable:"false"`
@@ -596,11 +550,6 @@ func (s *Store) WorkspaceMemberProfile(ctx context.Context, userID, wsID, member
 	if out.Activity, err = s.memberActivity(ctx, wsID, memberID, topics); err != nil {
 		return out, err
 	}
-	usage, err := s.StorageUsage(ctx, memberID)
-	if err != nil {
-		return out, err
-	}
-	out.StorageFull = usage.Full()
 	return out, nil
 }
 

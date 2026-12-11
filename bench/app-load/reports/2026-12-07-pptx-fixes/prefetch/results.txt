@@ -1,0 +1,37 @@
+# node prefetch/cache.cjs (2026-12-07, UAT 9d78d0630): the app page (uat.capynotebook.com)
+# fetches the frame's shared chunk from uat-office.capynotebook.com, then adds the frame.
+# Each line: the requests for that file, the app's first (if any), then the frame's.
+link prefetch                      [{"type":"Other","status":200,"disk":false,"prefetch":false,"bytes":113874},{"type":"Script","status":200,"disk":true,"prefetch":true,"bytes":0}]
+link prefetch crossorigin          [{"type":"Script","status":200,"disk":false,"prefetch":false,"bytes":113745}]
+link preload script crossorigin    [{"type":"Script","status":200,"disk":false,"prefetch":false,"bytes":113746}]
+fetch no-cors                      [{"type":"Fetch","status":200,"disk":false,"prefetch":false,"bytes":113604},{"type":"Script","status":200,"disk":true,"prefetch":false,"bytes":0}]
+fetch cors                         [{"type":"Script","status":200,"disk":false,"prefetch":false,"bytes":113763}]
+none                               [{"type":"Script","status":200,"disk":false,"prefetch":false,"bytes":113954}]
+
+# node prefetch/wasm.cjs: the PPTX viewer engine (2.7 MB raw), the shared chunk and a face,
+# then a frame opened for pptx view (it starts all three at boot).
+fetch no-cors
+    app    pptx_view_wasm_bg-DSwF   net 862 KB 2766 ms
+    app    feedback-2IbfF3Vo.js     net 111 KB 2998 ms
+    app    LiberationSans-Regular   net 166 KB 3304 ms
+    frame  feedback-2IbfF3Vo.js     disk 0 KB 7 ms
+    frame  LiberationSans-Regular   disk 0 KB 8 ms
+    frame  pptx_view_wasm_bg-DSwF   disk 0 KB 27 ms
+fetch no-cors consumed
+    app    pptx_view_wasm_bg-DSwF   net 862 KB 4755 ms
+    app    feedback-2IbfF3Vo.js     net 111 KB 1371 ms
+    app    LiberationSans-Regular   net 166 KB 2188 ms
+    frame  feedback-2IbfF3Vo.js     disk 0 KB 10 ms
+    frame  pptx_view_wasm_bg-DSwF   disk 0 KB 28 ms
+    frame  LiberationSans-Regular   disk 0 KB 6 ms
+link prefetch
+    app    pptx_view_wasm_bg-DSwF   net 862 KB 2451 ms
+    app    feedback-2IbfF3Vo.js     net 111 KB 892 ms
+    app    LiberationSans-Regular   net 166 KB 2070 ms
+    frame  feedback-2IbfF3Vo.js     prefetch 0 KB 9 ms
+    frame  pptx_view_wasm_bg-DSwF   prefetch 0 KB 29 ms
+    frame  LiberationSans-Regular   prefetch 0 KB 5 ms
+none
+    frame  feedback-2IbfF3Vo.js     net 111 KB 1925 ms
+    frame  LiberationSans-Regular   net 166 KB 1389 ms
+    frame  pptx_view_wasm_bg-DSwF   net 861 KB 3850 ms

@@ -61,6 +61,8 @@ declare global {
       painted?: number;
     };
     __benchInputs?: { at: number[]; presents: number[] };
+    /** Stops the last input probe's listeners. */
+    __benchProbe?: AbortController;
     /** Long animation frames' durations, for the hidden mount. */
     __benchLoafs?: number[];
     __board?: {

@@ -49,6 +49,10 @@ type CanvasListItem struct {
 	Own             bool      `json:"own" doc:"The caller made it"`
 	CreatorName     string    `json:"creatorName,omitempty" doc:"Who made it, on another member's canvas; absent on the caller's own"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+	// ThumbnailKey is the board as an editor last drew it; the list handler
+	// signs it into ThumbnailURL.
+	ThumbnailKey string  `json:"-"`
+	ThumbnailURL *string `json:"thumbnailUrl,omitempty" doc:"Hour-stable presigned GET of the board as an editor last drew it"`
 }
 
 // Canvas is a canvas material with its sharing.
@@ -101,7 +105,7 @@ func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, li
 	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, COALESCE(m.canvas_workspace_id, ''),
 			COALESCE(w.name, ''), COALESCE(w.icon_id, ''), m.canvas_shared, m.owner_user_id=$1,
 			CASE WHEN m.owner_user_id=$1 THEN '' ELSE COALESCE(NULLIF(creator.name,''), creator.id) END,
-			m.updated_at, `+canvasSort.column+`
+			m.updated_at, COALESCE(m.thumbnail_key, ''), `+canvasSort.column+`
 		FROM materials m JOIN users creator ON creator.id = m.owner_user_id
 		LEFT JOIN workspaces w ON w.id = m.canvas_workspace_id
 		WHERE m.kind='canvas' AND `+which+` AND m.trashed_at IS NULL
@@ -118,7 +122,7 @@ func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, li
 		var item CanvasListItem
 		var key time.Time
 		err := row.Scan(&item.ID, &item.Title, &item.WorkspaceID, &item.WorkspaceName, &item.WorkspaceIconID,
-			&item.Shared, &item.Own, &item.CreatorName, &item.UpdatedAt, &key)
+			&item.Shared, &item.Own, &item.CreatorName, &item.UpdatedAt, &item.ThumbnailKey, &key)
 		keys = append(keys, key)
 		return item, err
 	})

@@ -94,7 +94,8 @@ jobs:
   # OS packages in the images we deploy; the jobs above cover the language
   # dependencies. Daily and on dispatch only, since it builds every image.
   # A fixed HIGH or CRITICAL advisory fails; one that has to wait goes in
-  # .trivyignore with its reason. Trivy runs as its image pinned by digest,
+  # .trivyignore with its reason; the images take their OS packages' fixes at
+  # build (ARG OS_PACKAGES). Trivy runs as its image pinned by digest,
   # not trivy-action, whose tags were rewritten in March 2026 (CVE-2026-33634).
   scan_images:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -152,10 +153,11 @@ jobs:
           load: true
       - env:
           IMAGE: capy-scan-${{ matrix.name }}:local
-        run: scripts/ci/trivy-image.sh "$IMAGE"
+        run: scripts/ci/trivy-image.sh "$IMAGE" .trivyignore
 
   # The upstream images the production Compose file runs as they are
   # (Postgres, Redis), read from the file so a bumped tag is what gets scanned.
+  # Their waiting advisories sit in .trivyignore.upstream, apart from ours.
   scan_upstream_images:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -170,6 +172,6 @@ jobs:
           status=0
           for image in $images; do
             docker pull --quiet "$image"
-            scripts/ci/trivy-image.sh "$image" || status=1
+            scripts/ci/trivy-image.sh "$image" .trivyignore.upstream || status=1
           done
           exit "$status"

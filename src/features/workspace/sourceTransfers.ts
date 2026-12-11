@@ -17,6 +17,7 @@ import { m } from '@/i18n';
 import { trackQuotaBlocked } from '@/lib/analytics';
 import { CopyError } from '@/lib/copyError';
 import { deferStorageRefusal, describeError, errorCopy } from '@/lib/errors';
+import { watchIngest } from './ingestPoll';
 import { compressSource } from './sourceCompress';
 import {
   parseSourceImportAcceptedResponse,
@@ -307,12 +308,14 @@ async function freeIngestSlots() {
 /** Resolves once the file is ready or failed. The workspace event stream
  * patches the files cache while that workspace is open, and the owner's
  * notifications patch a standalone file's own query (seeded at upload); the
- * poll keeps the next wave moving after the user navigates elsewhere or an
- * event is missed. */
+ * one poll for every file still ingesting (ingestPoll.ts) keeps the next wave
+ * moving after the user navigates elsewhere or an event is missed, from a
+ * hidden tab too while `background`. */
 function waitForFileTerminal(
   workspaceId: string | null,
   fileId: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  background: boolean
 ) {
   const queryKey = workspaceId ? qk.files(workspaceId) : qk.file(fileId);
   const files = () => {
@@ -320,14 +323,15 @@ function waitForFileTerminal(
     return Array.isArray(data) ? data : data && [data];
   };
   return new Promise<void>((resolve) => {
-    const poll = setInterval(() => {
-      void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
-    }, 5000);
+    let waiting = true;
+    const unwatch = watchIngest(fileId, { background, onEnd: finish });
     const unsubscribe = queryClient.getQueryCache().subscribe(() => {
       if (fileReachedTerminal(files(), fileId)) finish();
     });
     function finish() {
-      clearInterval(poll);
+      if (!waiting) return;
+      waiting = false;
+      unwatch();
       unsubscribe();
       signal.removeEventListener('abort', finish);
       resolve();
@@ -502,7 +506,15 @@ export function startSourceTransfer(start: StartTransfer) {
             });
             picturesRemovedToast(picked.name, removed);
             if (needsIngestJob(request.name, request.kind, request.parseMode)) {
-              waits.push(waitForFileTerminal(workspaceId, file.id, signal));
+              // Asked from a hidden tab too while more files wait to go.
+              waits.push(
+                waitForFileTerminal(
+                  workspaceId,
+                  file.id,
+                  signal,
+                  rest.length > 0
+                )
+              );
             }
           } catch (error) {
             if (!started) countRemoved(cancel);

@@ -289,7 +289,7 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 		}
 	}
 	if dest.asset() && !strings.HasPrefix(dest.contentType, "image/") && !strings.HasPrefix(dest.contentType, "audio/") {
-		return uploadOut{}, refusal("a note's or quiz's upload is an image or an audio clip")
+		return uploadOut{}, refusal("a note's upload is an image or an audio clip, a quiz's or flashcard set's an image")
 	}
 	if err := t.send(ctx, c, http.MethodPost, dest.path(), url.Values{"check": {"1"}}, dest.metadata(c.callID), nil); err != nil {
 		return uploadOut{}, err
@@ -324,7 +324,7 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 		contentType: in.ContentType}
 	switch {
 	case (in.WorkspaceID == "") == (in.MaterialID == ""):
-		return dest, refusal(`give workspace_id (or "none") for a file, or material_id for an image or audio clip of a note or quiz`)
+		return dest, refusal(`give workspace_id (or "none") for a file, or material_id for an image of a note, quiz, set or canvas, or an audio clip of a note`)
 	case in.MaterialID != "" && in.TopicID != "":
 		return dest, refusal("topic_id goes with workspace_id")
 	case in.File == nil && (in.SizeBytes == 0 || in.ContentType == ""):
@@ -343,6 +343,12 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 		}
 		if err != nil {
 			return dest, err
+		}
+		// Only a note places an audio clip over MCP (Epo 2026-12-05, "Place
+		// it in notes"): questions, cards and canvases hold none.
+		if place.Kind != string(store.MaterialNote) && audio(dest) {
+			return dest, refusal("only a note holds an audio clip: a quiz's questions, a flashcard set's " +
+				"cards and a canvas hold none, so upload audio to a note")
 		}
 		dest.place = place.WorkspaceID
 	}

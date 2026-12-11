@@ -1,4 +1,8 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type {
+  QueryClient,
+  QueryFilters,
+  QueryKey,
+} from '@tanstack/react-query';
 import {
   focusManager,
   hashKey,
@@ -35,6 +39,7 @@ import {
   trackItemCloned,
 } from '@/lib/analytics';
 import { MATERIAL_TOKEN_STALE_MS, NOTIFICATION_PAGE_SIZE } from '@/lib/const';
+import { coverPatch } from '@/lib/coverArt';
 import { dropOpen, type OpenKey, takeOpen } from '@/lib/sentOpens';
 import { holdsNoteCopy } from '@/lib/sourceCache';
 import {
@@ -53,7 +58,7 @@ import {
   type StreamEvent,
 } from './eventStream';
 import { pagedRows } from './paged';
-import { freshAnswer, isMissing } from './queryClient';
+import { freshAnswer, invalidateItems, isMissing } from './queryClient';
 import { persisted } from './queryPersistence';
 import type {
   AccountStatus,
@@ -81,6 +86,7 @@ import type {
   ContentOrderItem,
   Conversation,
   ConversationPage,
+  CoverConfig,
   CreateBlankFileReq,
   CreateCommentReq,
   CreateDiscussionReq,
@@ -95,6 +101,9 @@ import type {
   Customization,
   DeletionPreflight,
   EditableQuiz,
+  EditorAssetItem,
+  ExplorePage,
+  ExploreParams,
   Extraction,
   FileLinks,
   FileListParams,
@@ -111,6 +120,7 @@ import type {
   IntegrationsStatus,
   InvitePreview,
   InvoiceList,
+  Item,
   ItemListParams,
   ItemPage,
   Label,
@@ -144,9 +154,6 @@ import type {
   PendingWorkspaceInvite,
   Practice,
   Privacy,
-  PublicFlashcardSetPage,
-  PublicQuizPage,
-  PublicWorkspacePage,
   Question,
   Quiz,
   RateReviewItemReq,
@@ -407,7 +414,6 @@ export const useSearch = (q: string, options?: QueryUiOptions) =>
   });
 
 type NotificationCache = InfiniteData<NotificationPage, string>;
-export type EventStreamState = { status: 'connected' | 'disconnected' };
 
 /** The notifications page's list; the nav's dot rides on the separate unread
  * count. */
@@ -455,6 +461,32 @@ export function onAssignmentEvent(listener: (event: AssignmentEvent) => void) {
   return () => {
     assignmentListeners.delete(listener);
   };
+}
+
+/** Reads the active queries `filters` match once more after a first read in
+ * flight lands. TanStack resends only a read of data a query already holds;
+ * a first read is joined instead and its answer clears the invalidation, so
+ * a change made while it was out (a card saved as the page comes back from
+ * Stripe) would stay unseen. Call it beside the refetch or invalidation. */
+export function readAgainOnLanding(qc: QueryClient, filters: QueryFilters) {
+  for (const query of qc
+    .getQueryCache()
+    .findAll({ ...filters, type: 'active' })) {
+    if (
+      query.state.data !== undefined ||
+      query.state.fetchStatus !== 'fetching'
+    )
+      continue;
+    void query.promise?.then(
+      () =>
+        qc.refetchQueries({
+          exact: true,
+          queryKey: query.queryKey,
+          type: 'active',
+        }),
+      () => undefined
+    );
+  }
 }
 
 // A class's submissions arrive in bursts; one refetch answers them.
@@ -507,8 +539,10 @@ export function applyNotificationEvent(
   // Stripe or the reload worker changed billing. A pending billing save
   // refetches when it settles, so it is left to that refetch.
   if (event.type === 'billing') {
-    if (qc.isMutating({ mutationKey: qk.billing }) === 0)
+    if (qc.isMutating({ mutationKey: qk.billing }) === 0) {
       void qc.invalidateQueries({ queryKey: qk.billing });
+      readAgainOnLanding(qc, { queryKey: qk.billing });
+    }
     return;
   }
   // A device synced its look (the sender hears it too and finds its own).
@@ -732,8 +766,6 @@ export function useEventStream(wsId: string) {
       Record<'files' | 'materials', ReturnType<typeof setTimeout>>
     > = {};
 
-    const setStatus = (status: EventStreamState['status']) =>
-      qc.setQueryData<EventStreamState>(qk.eventStream, { status });
     /** The lists this stream feeds, read again once it is open, as it
      * replays nothing missed. Every one, the page's own reads included: a
      * change made while it connected (a card saved as the page comes back
@@ -752,14 +784,17 @@ export function useEventStream(wsId: string) {
       }
       // One call, so a query under two keys (the unread count, under the
       // notifications) is read once.
-      // A read in flight is sent again, as it may predate the subscription.
-      void qc.refetchQueries({
+      // A read in flight is sent again, as it may predate the subscription;
+      // a first read, once it lands.
+      const filters: QueryFilters = {
         predicate: (query) =>
           // The running marks, whose events this stream carries.
           isConversationList(query) ||
           keys.some((queryKey) => matchQuery({ queryKey }, query)),
         type: 'active',
-      });
+      };
+      void qc.refetchQueries(filters);
+      readAgainOnLanding(qc, filters);
     };
     // One ingest raises several tree events seconds apart and a bulk write
     // raises one per transaction, so a trailing debounce per kind collapses a
@@ -811,13 +846,12 @@ export function useEventStream(wsId: string) {
             });
           delay = 1000;
           if (streamWs) shown = true;
-          setStatus('connected');
           reconcile(streamWs);
         });
         clean = true;
       } catch (error) {
         // The workspace refused this person (removed, or opened without
-        // access): no fault, so no banner, and notifications go on without it.
+        // access): no fault, so no backoff, and notifications go on without it.
         if (
           streamWs &&
           isApiError(error) &&
@@ -830,8 +864,9 @@ export function useEventStream(wsId: string) {
       }
       if (stopped) return;
       // A clean end is the server's bounded stream lifetime or a fanout
-      // eviction, not a fault: reconnect without raising the banner.
-      if (!clean) setStatus('disconnected');
+      // eviction, not a fault: reconnect at once rather than backing off. A
+      // drop shows nowhere (Epo 2026-12-03): Safari cuts the stream the moment
+      // the tab starts leaving, and the reconnect reads its lists again anyway.
       retryTimer = setTimeout(connect, clean ? 1000 : delay);
       if (!clean) delay = Math.min(delay * 2, 30_000);
     };
@@ -843,7 +878,6 @@ export function useEventStream(wsId: string) {
       controller?.abort();
       if (retryTimer) clearTimeout(retryTimer);
       for (const timer of Object.values(treeTimers)) clearTimeout(timer);
-      qc.removeQueries({ queryKey: qk.eventStream });
     };
   }, [wsId, qc]);
 }
@@ -1406,6 +1440,8 @@ export function useUpdateWorkspace() {
         qc.invalidateQueries({ queryKey: qk.workspace(v.id) }),
         qc.invalidateQueries({ queryKey: qk.todo }),
         qc.invalidateQueries({ queryKey: ['tags'] }),
+        // A public workspace's card on Explore shows its name and cover.
+        qc.invalidateQueries({ queryKey: qk.exploreAll }),
       ]);
     },
   });
@@ -1423,6 +1459,8 @@ export function useUpdateWorkspaceSharing() {
         qc.invalidateQueries({ queryKey: ['workspaces'] }),
         qc.invalidateQueries({ queryKey: qk.workspace(v.id) }),
         qc.invalidateQueries({ queryKey: qk.todo }),
+        // Public or not decides whether Explore lists it and its quizzes.
+        qc.invalidateQueries({ queryKey: qk.exploreAll }),
       ]);
     },
   });
@@ -1543,8 +1581,17 @@ export const fileLinksQuery = (
     queryKey: qk.fileLinks(fileId, consumer),
     refetchOnReconnect: false,
   });
-export const useFileLinks = (fileId: string, options?: QueryUiOptions) =>
-  useQuery({ ...fileLinksQuery(fileId), meta: queryMeta(options) });
+/** `read` replaces the read: a file's view takes the one its route started. */
+export const useFileLinks = (
+  fileId: string,
+  options?: QueryUiOptions,
+  read?: () => Promise<FileLinks>
+) =>
+  useQuery({
+    ...fileLinksQuery(fileId),
+    ...(read && { queryFn: read }),
+    meta: queryMeta(options),
+  });
 export const sourceUploadPolicyQuery = (wsId?: string) =>
   queryOptions({
     queryFn: () =>
@@ -1800,15 +1847,27 @@ export const useItems = (params: ItemListParams = {}) =>
   });
 
 /** Deletes one of them at once, wherever it sits: nothing restores it, and
- * its note shows it as removed by its uploader. */
+ * its note shows it as removed by its uploader. A cover image's item then
+ * shows its default look wherever its card is drawn. */
 export function useDeleteEditorAsset() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (assetId: string) =>
+    mutationFn: ({ assetId }: Pick<EditorAssetItem, 'assetId' | 'purpose'>) =>
       api.del<void>(`/editor-assets/${encodeURIComponent(assetId)}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.itemsRoot });
-      qc.invalidateQueries({ queryKey: qk.usage });
+    onSuccess: (_d, { assetId, purpose }) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'embed' && row.embed.assetId === assetId
+      );
+      invalidateItemLists(qc, qk.itemsRoot);
+      invalidateItemLists(qc, qk.usage);
+      if (purpose === 'cover') {
+        qc.invalidateQueries({ queryKey: ['workspaces'] });
+        qc.invalidateQueries({ queryKey: ['item-banks'] });
+        invalidateAllMaterials(qc);
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+      }
     },
   });
 }
@@ -1873,12 +1932,42 @@ export function useMoveFiles(options?: MutationUiOptions) {
     },
   });
 }
+
+/** What a mutation a bulk run may repeat changed: refetched now where shown,
+ * or once at the run's end (holdListRefetches). */
+function invalidateItemLists(qc: QueryClient, queryKey: QueryKey) {
+  void invalidateItems(qc, { queryKey });
+}
+
+/** Drops a done item from every loaded page of a paged list, so it leaves at
+ * once while the list's refetch waits for the end of a bulk run. */
+function dropPagedRows<T>(
+  qc: QueryClient,
+  queryKey: QueryKey,
+  gone: (row: T) => boolean
+) {
+  qc.setQueriesData<InfiniteData<{ items: T[] }>>({ queryKey }, (data) =>
+    data?.pages
+      ? {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.filter((row) => !gone(row)),
+          })),
+        }
+      : data
+  );
+}
+
 function invalidateAfterFileDelete(qc: QueryClient, wsId: string) {
-  qc.invalidateQueries({ queryKey: qk.files(wsId) });
-  qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
-  qc.invalidateQueries({ queryKey: qk.topics(wsId) });
-  qc.invalidateQueries({ queryKey: qk.workspaceStats(wsId) });
-  qc.invalidateQueries({ queryKey: qk.trash() });
+  for (const queryKey of [
+    qk.files(wsId),
+    qk.ownedFilesRoot,
+    qk.topics(wsId),
+    qk.workspaceStats(wsId),
+    qk.trash(),
+  ])
+    invalidateItemLists(qc, queryKey);
 }
 
 /** Deleting a file moves it to the trash; the owner can restore it from
@@ -1938,7 +2027,14 @@ export function useDeleteOwnedFile() {
   return useMutation({
     mutationFn: ({ id }: Pick<SourceFile, 'id' | 'workspaceId'>) =>
       api.del<void>(`/files/${id}`),
-    onSuccess: (_data, file) => invalidateAfterFileDelete(qc, file.workspaceId),
+    onSuccess: (_data, file) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'file' && row.file.id === file.id
+      );
+      invalidateAfterFileDelete(qc, file.workspaceId);
+    },
   });
 }
 
@@ -2019,22 +2115,32 @@ export const useTrash = (
 type TrashTarget = Pick<TrashItem, 'episodeId' | 'id' | 'kind' | 'workspaceId'>;
 
 function invalidateAfterTrashChange(qc: QueryClient, item: TrashTarget) {
-  qc.invalidateQueries({ queryKey: qk.trash() });
-  // An item open from the Trash reopens live.
-  qc.invalidateQueries({
-    queryKey:
-      item.kind === 'material' ? qk.material(item.id) : qk.file(item.id),
-  });
-  qc.invalidateQueries({ queryKey: qk.ownedMaterialsRoot });
-  qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
-  qc.invalidateQueries({ queryKey: qk.usage });
-  if (item.workspaceId) {
-    qc.invalidateQueries({ queryKey: qk.files(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.materials(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.topics(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.workspaceStats(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.workspace(item.workspaceId) });
-  }
+  dropPagedRows<TrashItem>(
+    qc,
+    qk.trash(),
+    (row) =>
+      row.kind === item.kind &&
+      row.id === item.id &&
+      row.episodeId === item.episodeId
+  );
+  for (const queryKey of [
+    qk.trash(),
+    // An item open from the Trash reopens live.
+    item.kind === 'material' ? qk.material(item.id) : qk.file(item.id),
+    qk.ownedMaterialsRoot,
+    qk.ownedFilesRoot,
+    qk.usage,
+    ...(item.workspaceId
+      ? [
+          qk.files(item.workspaceId),
+          qk.materials(item.workspaceId),
+          qk.topics(item.workspaceId),
+          qk.workspaceStats(item.workspaceId),
+          qk.workspace(item.workspaceId),
+        ]
+      : []),
+  ])
+    invalidateItemLists(qc, queryKey);
 }
 
 /** Restore one trash episode. Each click is its own request; a second click
@@ -2489,6 +2595,38 @@ function applyIngestEvent(
   }
 }
 
+/** Patch the file caches from the ingest poll's answer (ingestPoll.ts), the
+ * fallback for a missed event: what changed is patched as its event would be,
+ * and each list holding a file that ended is read once for the end's fields. */
+export function applyIngestStatuses(qc: QueryClient, files: SourceFile[]) {
+  const ended = new Set<string>();
+  for (const file of files) {
+    const wsId = file.workspaceId || null;
+    const cached = wsId
+      ? qc
+          .getQueryData<SourceFile[]>(qk.files(wsId))
+          ?.find((entry) => entry.id === file.id)
+      : qc.getQueryData<SourceFile>(qk.file(file.id));
+    if (cached?.status === file.status) continue;
+    patchFileInCache(qc, wsId, file.id, {
+      indexed: file.indexed,
+      status: file.status,
+    });
+    if (file.status !== 'ready' && file.status !== 'failed') continue;
+    trackIngestTerminal(qc, wsId, file.id, file.status);
+    ended.add(wsId ?? '');
+    qc.invalidateQueries({ queryKey: qk.file(file.id) });
+    qc.invalidateQueries({
+      queryKey: qk.fileLinks(file.id),
+      refetchType: 'active',
+    });
+  }
+  for (const wsId of ended)
+    qc.invalidateQueries({
+      queryKey: wsId ? qk.files(wsId) : qk.ownedFilesRoot,
+    });
+}
+
 /* ---------------- chat & generate ---------------- */
 
 /** A chat's conversations route: one workspace's, or with null the account
@@ -2734,11 +2872,11 @@ export const useOwnedMaterials = (params: MaterialListParams = {}) =>
 /** A block made, renamed or deleted: the Files page's list and the lists of
  * blocks alone. */
 function invalidateOwnedMaterials(qc: QueryClient) {
-  qc.invalidateQueries({ queryKey: qk.itemsRoot });
-  qc.invalidateQueries({ queryKey: qk.ownedMaterialsRoot });
+  invalidateItemLists(qc, qk.itemsRoot);
+  invalidateItemLists(qc, qk.ownedMaterialsRoot);
   // The workspace reads say whether a quiz or set is held (hasQuiz,
   // hasFlashcards): their own key alone, not what sits under it.
-  qc.invalidateQueries({
+  void invalidateItems(qc, {
     predicate: ({ queryKey }) =>
       queryKey.length === 2 && queryKey[0] === qk.workspace('')[0],
   });
@@ -2769,9 +2907,6 @@ export function useCloneMaterial(options?: MutationUiOptions) {
           : 'material'
       );
       invalidateAllMaterials(qc);
-      // Explore lists clone counts.
-      qc.invalidateQueries({ queryKey: qk.exploreQuizzes });
-      qc.invalidateQueries({ queryKey: qk.exploreFlashcardSets });
       if (body.topicName && material.workspaceId)
         qc.invalidateQueries({ queryKey: qk.topics(material.workspaceId) });
     },
@@ -2885,11 +3020,15 @@ export function useDeleteOwnedMaterial() {
   return useMutation({
     mutationFn: ({ id }: Pick<MaterialListItem, 'id' | 'workspaceId'>) =>
       api.del<void>(`/materials/${id}`),
-    onSuccess: (_data, { workspaceId }) => {
-      if (workspaceId)
-        qc.invalidateQueries({ queryKey: qk.materials(workspaceId) });
+    onSuccess: (_data, { id, workspaceId }) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'material' && row.material.id === id
+      );
+      if (workspaceId) invalidateItemLists(qc, qk.materials(workspaceId));
       invalidateOwnedMaterials(qc);
-      qc.invalidateQueries({ queryKey: qk.trash() });
+      invalidateItemLists(qc, qk.trash());
     },
   });
 }
@@ -2937,10 +3076,10 @@ export function useCreateBankQuiz(wsId: string, options?: MutationUiOptions) {
   return useMutation({
     meta: mutationMeta(options),
     mutationFn: ({
-      bank,
+      bankId,
       ...body
-    }: { bank: string } & Omit<BankQuizReq, 'workspaceId'>) =>
-      api.post<Material>(`/item-banks/${encodeURIComponent(bank)}/quizzes`, {
+    }: { bankId: string } & Omit<BankQuizReq, 'workspaceId'>) =>
+      api.post<Material>(`/item-banks/${encodeURIComponent(bankId)}/quizzes`, {
         ...body,
         workspaceId: wsId,
       }),
@@ -2996,6 +3135,24 @@ export function useUpdateMaterial(wsId: string) {
         patch.scopeFileNames !== undefined
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
+      }
+      // New tags and a rename change the page's tags and "Last edited by";
+      // a new tag joins the editor's tag list.
+      if (patch.tags !== undefined || patch.title !== undefined) {
+        qc.invalidateQueries({ queryKey: qk.material(id) });
+      }
+      if (patch.tags !== undefined) {
+        qc.invalidateQueries({ queryKey: qk.tags('material') });
+      }
+      // A banner (Edit details): the page reads it signed, and every card,
+      // the quiz's and set's own reads and Explore show it.
+      if (patch.cover !== undefined || patch.clearCover) {
+        qc.invalidateQueries({ queryKey: qk.material(id) });
+        qc.invalidateQueries({ queryKey: qk.quiz(id) });
+        qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
+        qc.invalidateQueries({ queryKey: qk.itemsRoot });
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+        invalidateAllMaterials(qc);
       }
     },
   });
@@ -3398,6 +3555,40 @@ function invalidateQuiz(qc: ReturnType<typeof useQueryClient>, id: string) {
   invalidateAllMaterials(qc);
 }
 
+/** Sets a quiz's or flashcard set's card cover, or removes it (null); its
+ * Files card, its Explore card and its page's banner show it. */
+export function useSetMaterialCover() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      cover,
+      id,
+      kind,
+    }: {
+      cover: CoverConfig | null;
+      id: string;
+      kind: 'quiz' | 'flashcards';
+    }) =>
+      api.patch<Quiz | FlashcardSet>(
+        `/${kind === 'quiz' ? 'quizzes' : 'flashcards'}/${id}/metadata`,
+        coverPatch(cover)
+      ),
+    // Recent (qk.recent) goes stale on every write (queryClient.ts).
+    onSuccess: ({ workspaceId }, v) => {
+      if (v.kind === 'quiz') invalidateQuiz(qc, v.id);
+      else {
+        qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
+        // The open set's banner reads its material.
+        qc.invalidateQueries({ queryKey: qk.material(v.id) });
+        invalidateAllMaterials(qc);
+      }
+      if (workspaceId)
+        qc.invalidateQueries({ queryKey: qk.filesRecent(workspaceId) });
+      qc.invalidateQueries({ queryKey: qk.exploreAll });
+    },
+  });
+}
+
 export function useUpdateQuizSharing() {
   const qc = useQueryClient();
   return useMutation({
@@ -3406,7 +3597,10 @@ export function useUpdateQuizSharing() {
       ...body
     }: UpdateStandaloneSharingReq & { id: string }) =>
       api.patch<EditableQuiz>(`/quizzes/${id}/sharing`, body),
-    onSuccess: (_d, v) => invalidateQuiz(qc, v.id),
+    onSuccess: (_d, v) => {
+      invalidateQuiz(qc, v.id);
+      qc.invalidateQueries({ queryKey: qk.exploreAll });
+    },
   });
 }
 export function useDeleteQuiz() {
@@ -3597,23 +3791,32 @@ export function changedAttempts(
   return changed;
 }
 
+/** How recent an attempt's read must be for a report read to take it as
+ * current: a mark's answer lands just before the report read it starts. */
+const HELD_ATTEMPT_MS = 1000;
+
 export function useAssignmentReport(id: string, options?: QueryUiOptions) {
   const qc = useQueryClient();
   return useQuery({
     meta: queryMeta(options),
     queryFn: async () => {
       const before = qc.getQueryData<AssignmentReport>(qk.assignmentReport(id));
+      const asked = Date.now();
       const after = await api.get<AssignmentReport>(
         `/assignments/${id}/report`
       );
       // Attempts keep their 5 minutes otherwise: one whose marks the report
       // says moved reads again, which the open grading pane is (Epo
-      // 2026-11-19).
+      // 2026-11-19). One saved or read just before this read asked (a mark's
+      // answer, useMarkAssignmentAnswer) already holds what moved.
       if (before)
-        for (const attemptId of changedAttempts(before, after))
+        for (const attemptId of changedAttempts(before, after)) {
+          const held = qc.getQueryState(qk.assignmentAttempt(attemptId));
+          if (held && held.dataUpdatedAt >= asked - HELD_ATTEMPT_MS) continue;
           void qc.invalidateQueries({
             queryKey: qk.assignmentAttempt(attemptId),
           });
+        }
       return after;
     },
     queryKey: qk.assignmentReport(id),
@@ -4094,7 +4297,14 @@ export function useDeletePaper() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.del<void>(`/papers/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.itemsRoot }),
+    onSuccess: (_data, id) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'submission' && row.submission.id === id
+      );
+      invalidateItemLists(qc, qk.itemsRoot);
+    },
   });
 }
 
@@ -4131,11 +4341,30 @@ export function useMarkAssignmentAnswer(
         `/assignment-attempts/${attemptId}/marks`,
         mark
       ),
+    // The answer is the attempt as marked. A mark also moves the report's rows
+    // and totals, the assignment's staff counts and the members' overall
+    // marks, read again here. To do and the class's assignment lists follow
+    // the stream's `todo` event, which the server sends staff on every mark;
+    // the rest of study is read again when next shown.
     onSuccess: (attempt) => {
       qc.setQueryData(qk.assignmentAttempt(attempt.id), attempt);
+      if (workspaceId)
+        qc.invalidateQueries({
+          queryKey: qk.study(workspaceId),
+          refetchType: 'none',
+        });
       return Promise.all([
-        refreshAssignment(qc, workspaceId, assignmentId),
         qc.invalidateQueries({ queryKey: qk.assignmentReport(assignmentId) }),
+        // The assignment alone: its report sits under its key.
+        qc.invalidateQueries({
+          exact: true,
+          queryKey: qk.assignment(assignmentId),
+        }),
+        workspaceId
+          ? qc.invalidateQueries({
+              queryKey: qk.membersProgress(workspaceId),
+            })
+          : undefined,
       ]);
     },
   });
@@ -4724,43 +4953,38 @@ export function useDeleteTask() {
 }
 
 /* ---------------- explore ---------------- */
-// Explore lists come 50 at a time, most cloned first.
-export const exploreWorkspacesQuery = () => ({
-  ...persisted,
-  getNextPageParam: (last: PublicWorkspacePage) => last.nextCursor || undefined,
-  initialPageParam: '',
-  queryFn: ({ pageParam }: { pageParam: string }) =>
-    api.get<PublicWorkspacePage>(
-      `/explore/workspaces${listSearch({}, pageParam)}`
-    ),
-  queryKey: qk.exploreWorkspaces,
-});
-export const useExploreWorkspaces = () =>
-  useInfiniteQuery(exploreWorkspacesQuery());
-
-export const exploreQuizzesQuery = () => ({
-  ...persisted,
-  getNextPageParam: (last: PublicQuizPage) => last.nextCursor || undefined,
-  initialPageParam: '',
-  queryFn: ({ pageParam }: { pageParam: string }) =>
-    api.get<PublicQuizPage>(`/explore/quizzes${listSearch({}, pageParam)}`),
-  queryKey: qk.exploreQuizzes,
-});
-export const useExploreQuizzes = () => useInfiniteQuery(exploreQuizzesQuery());
-
-export const exploreFlashcardSetsQuery = () => ({
-  ...persisted,
-  getNextPageParam: (last: PublicFlashcardSetPage) =>
-    last.nextCursor || undefined,
-  initialPageParam: '',
-  queryFn: ({ pageParam }: { pageParam: string }) =>
-    api.get<PublicFlashcardSetPage>(
-      `/explore/flashcards${listSearch({}, pageParam)}`
-    ),
-  queryKey: qk.exploreFlashcardSets,
-});
-export const useExploreFlashcardSets = () =>
-  useInfiniteQuery(exploreFlashcardSetsQuery());
+/** Explore (Epo 2026-12-03): one kind or all of them, newest first unless
+ * `sort` says otherwise, 50 a page unless `limit` says fewer; `author` keeps
+ * one account's. The list without a query is kept across visits, searches
+ * are not. */
+export const exploreQuery = (params: ExploreParams) =>
+  infiniteQueryOptions({
+    ...(params.q ? {} : persisted),
+    getNextPageParam: (last: ExplorePage) => last.nextCursor || undefined,
+    initialPageParam: '',
+    queryFn: ({ pageParam, signal }) =>
+      api.get<ExplorePage>(
+        `/explore${listSearch(
+          {
+            author: params.author,
+            kind: params.kind,
+            limit: params.limit ? String(params.limit) : undefined,
+            q: params.q,
+            sort: params.sort,
+          },
+          pageParam
+        )}`,
+        { signal }
+      ),
+    queryKey: qk.explore(params),
+  });
+/** `enabled` false while Explore is off (a public bank's More from). */
+export const useExplore = (params: ExploreParams, enabled = true) =>
+  useInfiniteQuery({
+    ...exploreQuery(params),
+    enabled,
+    meta: { errorBoundary: false },
+  });
 
 /* ---------------- sharing & cloning ---------------- */
 
@@ -4776,7 +5000,6 @@ export function useCloneWorkspace(options?: MutationUiOptions) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['workspaces'] });
       invalidateOwnedMaterials(qc);
-      qc.invalidateQueries({ queryKey: qk.exploreWorkspaces });
     },
   });
 }
@@ -4805,6 +5028,7 @@ export function useUpdateFlashcardSetSharing() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
       invalidateAllMaterials(qc);
+      qc.invalidateQueries({ queryKey: qk.exploreAll });
     },
   });
 }

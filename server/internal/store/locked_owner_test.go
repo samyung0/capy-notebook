@@ -25,7 +25,8 @@ func lockOwner(t *testing.T, s *Store, userID, state string) {
 
 // A suspended owner's public workspace and its content answer not found to a
 // member, as a deletion-pending owner's do (Epo 2026-10-16): the workspace,
-// the lists (workspaces, search, member-scope files and materials, Explore),
+// the lists (workspaces, search, member-scope files and materials, Explore,
+// where the owner's public bank goes too),
 // the note read the room token mint takes, chat (whose lock comes before its
 // role read), comments and copying the owner's editor assets. The owner keeps
 // the locked-account answer. Security regression: fails if any of these
@@ -59,11 +60,10 @@ func TestLockedOwnerHidesWorkspaceContentFromMembers(t *testing.T) {
 				t.Fatal(err)
 			}
 			asset := f.ready(owner, ws.ID, note.ID)
-			quiz, err := s.CreateMaterial(ctx, Material{
+			if _, err := s.CreateMaterial(ctx, Material{
 				CreatedBy: owner, WorkspaceID: ws.ID, WorkspaceName: ws.Name,
 				Kind: "quiz", Title: "Hidden quiz", Content: quizWithImages(t),
-			})
-			if err != nil {
+			}); err != nil {
 				t.Fatal(err)
 			}
 			deck, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: uid("card"), Front: "A", Back: "B"}})
@@ -92,6 +92,17 @@ func TestLockedOwnerHidesWorkspaceContentFromMembers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			bank, err := s.CreateItemBank(ctx, owner, "Hidden bank", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			public := BankPublic
+			if _, err := s.UpdateItemBank(ctx, owner, bank.ID, ItemBankPatch{Privacy: &public}); err != nil {
+				t.Fatal(err)
+			}
+			if explore := explored(t, s, ExploreFilter{Kind: "all", Author: owner}); len(explore) != 4 {
+				t.Fatalf("explore before the lock = %v, want the workspace, its quiz and set and the bank", exploreIDs(explore))
+			}
 			lockOwner(t, s, owner, state)
 
 			if _, err := s.WorkspaceAccess(ctx, member, ws.ID); !errors.Is(err, ErrNotFound) {
@@ -113,17 +124,8 @@ func TestLockedOwnerHidesWorkspaceContentFromMembers(t *testing.T) {
 			if err != nil || slices.ContainsFunc(materials.Items, func(m MaterialListItem) bool { return m.WorkspaceID == ws.ID }) {
 				t.Fatalf("member materials = %v (%v), want the owner's left out", materials.Items, err)
 			}
-			exploreWorkspaces, _, err := s.ListPublicWorkspaces(ctx, member, "")
-			if err != nil || slices.ContainsFunc(exploreWorkspaces, func(w PublicWorkspace) bool { return w.ID == ws.ID }) {
-				t.Fatalf("explore workspaces = %v (%v), want the workspace left out", exploreWorkspaces, err)
-			}
-			exploreQuizzes, _, err := s.ListPublicQuizzes(ctx, member, "")
-			if err != nil || slices.ContainsFunc(exploreQuizzes, func(q PublicQuiz) bool { return q.ID == quiz.ID }) {
-				t.Fatalf("explore quizzes = %v (%v), want the quiz left out", exploreQuizzes, err)
-			}
-			exploreCards, _, err := s.ListPublicFlashcardSets(ctx, member, "")
-			if err != nil || slices.ContainsFunc(exploreCards, func(c PublicFlashcardSet) bool { return c.ID == cards.ID }) {
-				t.Fatalf("explore flashcards = %v (%v), want the set left out", exploreCards, err)
+			if explore := explored(t, s, ExploreFilter{Kind: "all", Author: owner}); len(explore) != 0 {
+				t.Fatalf("explore = %v, want the workspace, its quiz and set and the bank left out", exploreIDs(explore))
 			}
 			if _, err := s.MaterialEffectiveRole(ctx, member, note.ID); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("note read = %v, want not found", err)

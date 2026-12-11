@@ -20,7 +20,7 @@ pub const BOARD_ROOT: &str = "blocks";
 /// A board's first state, made by the editor's own code under Yjs client id
 /// 1 (`src/features/blocksuite/boardFirstState.ts`, which pins these bytes):
 /// a page block holding a surface block.
-const BOARD_FIRST_STATE: &[u8] = include_bytes!("../fixtures/board-first-state.bin");
+pub(crate) const BOARD_FIRST_STATE: &[u8] = include_bytes!("../fixtures/board-first-state.bin");
 
 /// The bytes a split adds to a board's state: the header of the piece it
 /// makes (an info byte, an origin and a right origin of at most ten bytes of

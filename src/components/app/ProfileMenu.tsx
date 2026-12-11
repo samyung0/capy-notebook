@@ -204,7 +204,8 @@ function ProfileRowButton({
 }) {
   return (
     <button
-      aria-label={m.profile_menu_account()}
+      // Named by the name it shows; the label only while that is loading.
+      aria-label={name ? undefined : m.profile_menu_account()}
       className={cn(
         BASE_BUTTON_STYLE,
         'flex h-9 w-full min-w-10.5 items-center justify-start gap-2.5 overflow-hidden px-2 text-fg hover:bg-page-hover sm:h-8'

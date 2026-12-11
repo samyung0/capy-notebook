@@ -184,8 +184,9 @@ test('account deletion: an owner with an Office file, a note image, a member and
   assert((await contentText(run, clone)).includes(copy.id));
   expect(await blobRefs(run, image.object_path)).toBe(2);
   const kept = Number((await account(cloner)).storageUsedBytes);
+  // The copy carries the image's thumbnail, charged to the cloner with it.
   expect(kept - before).toBe(
-    Number(cloneRow.size_bytes) + Number(copy.size_bytes)
+    Number(cloneRow.size_bytes) + Number(copy.size_bytes) + copy.thumbnail_bytes
   );
   await noProviderCalls(run, workspaceId);
 

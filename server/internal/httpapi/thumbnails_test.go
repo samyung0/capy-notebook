@@ -138,6 +138,14 @@ func TestListThumbnailsFollowReadAccess(t *testing.T) {
 
 	want(get("u_owner", "/api/files?limit=100", http.StatusOK), private, link, public)
 	want(get("u_owner", "/api/trash", http.StatusOK), trashed)
+
+	// The upload panel's ingest poll names its files: only those, and only
+	// those the caller's lists hold.
+	byID := "/api/files?scope=all&id=" + private.id + "," + link.id
+	polled := get("u_owner", byID, http.StatusOK)
+	want(polled, private, link)
+	none(polled, public)
+	none(get("u_other", byID, http.StatusOK), private, link)
 }
 
 // TestCloneCopiesThumbnails (security regression: review 1 S1): a thumbnail

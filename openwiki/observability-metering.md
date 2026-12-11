@@ -136,7 +136,13 @@ sessionStorage and replaces the address (`history.replaceState`, no reload)
 with a `-` placeholder; the page reads the token from there, a refresh too,
 and drops it once redeemed, accepted or refused (`urlTokenStash.ts`). A share
 dialog's workspace preview link can still appear in a DOM frame (text is
-masked, link targets are not). Cloudflare Workers Logs keep
+masked, link targets are not). A drawing board's BlockSuite part
+(`.capy-board > editor-host`: its canvas, cards and toolbars) is blocked, each
+element inside named as well, so rrweb drops a moved card's change before
+parsing its style (Epo 2026-12-08): recording each card moved by a pan or drag
+took 300-500 ms a gesture at 4x CPU, and the drawing is a canvas, which a
+replay never held. The board's menu, save status and card editors are recorded
+as before. Cloudflare Workers Logs keep
 the site Worker's request URLs (`/w/*`, `/share/*`, `/p/*`), accepted as a
 trusted platform log (Sam 2026-10-19).
 
@@ -442,6 +448,17 @@ region host (`https://de.sentry.io/`); the US default uploads nothing an EU
 organization can resolve. Without maps, every browser stack trace is minified.
 The ops bundle is built inside its Docker image and uploads nothing.
 
+The SPA names its release in `Sentry.init` from the page's `capy-release`
+meta (`src/lib/release.ts`, which the build fills from `RELEASE_SHA`, not a
+`VITE_` variable so that it stays out of `import.meta.env`),
+and the plugin's release injection is off (`release.inject: false`): both a
+compiled release and the plugin's per-chunk `SENTRY_RELEASE` changed every
+chunk's bytes, and so its name, on each deploy, and returning visitors
+downloaded the whole app again (bench/app-load, 2026-12-06). Error-only
+Replay is not in the entry: `startReplay` adds it once the router has
+resolved the first page and the browser is idle (40 KB brotli, 131 KB to
+parse), so a replay on error holds only what happened after it loaded.
+
 ---
 
 ## 4. Product analytics (PostHog)
@@ -512,7 +529,7 @@ Pageviews fire once per parameterized TanStack route pattern
 | `subscription_checkout_started` | Checkout returns a `url`, before redirect. |
 | `note_created` | `useCreateNote` succeeds. |
 | `flashcards_study_finished` | Session queue empties after `sessionTotal > 0`. Once per session. |
-| `item_cloned` | Clone succeeds. `source` is `share`, `explore`, or `app` (`/quizzes`, `/flashcards`, and their child routes). Workspace clones still fire only from share or explore call sites. |
+| `item_cloned` | Clone succeeds. `source` is `share` or `app` (`/quizzes`, `/flashcards`, and their child routes). Explore offers no Clone (Epo 2026-12-03), so workspace clones fire only from share call sites. |
 | `invite_accepted` | `useAcceptWorkspaceInvite` succeeds. |
 
 Buckets live in `src/lib/analytics.ts`. Size is bytes. Duration is
@@ -1777,6 +1794,17 @@ it never sees the identity. `server/internal/ratelimit` uses Redis GCRA so
 limits hold across replicas — the in-process counters it replaces only ever
 worked with one.
 
+**Base class** (`Authenticated` in `ratelimit.go`): every signed-in request
+takes one bucket per user (`user:<id>`), shared by all their tabs and devices,
+180 a minute with a burst of 180; a route class comes on top of it, not
+instead (the share page class replaces it). Epo lowered it from 300 on
+2026-12-01, once the browser's per-item fan-outs were cut to one request per
+action (an upload wave's ingest polls, a note's image resolves, a selection's
+list refetches, a saved mark's refetches) and external agents were to share
+it: browsing peaks under 70 a minute
+([browser request rates](../bench/gateway/reports/2026-12-01-browser-request-rates.md)).
+Signed-out callers take the anonymous class, 60 a minute per address.
+
 **Route classes** (`middleware.go`): request cost across this API varies by four
 orders of magnitude. Listing workspaces touches one index. A chat turn gets
 12 responses before its first write, 4 tool calls per response and 160 per
@@ -2293,7 +2321,7 @@ the likelihood grew every time the registry was reconfigured.
 | `SENTRY_DSN` | gateway, retrieval, worker, collaboration | empty disables |
 | `VITE_SENTRY_DSN` | SPA | separate DSN, it is public |
 | `SENTRY_TRACES_SAMPLE_RATE` | gateway, retrieval | default `0.1` |
-| `RELEASE_SHA` / `VITE_RELEASE_SHA` | all | ties errors to a deploy |
+| `RELEASE_SHA` / `VITE_RELEASE_SHA` (Ops) | all | ties errors to a deploy |
 | `VITE_POSTHOG_KEY` / `VITE_POSTHOG_HOST` | SPA | empty disables |
 | `LOG_FORMAT` | all | `json` \| `text` |
 | `LOG_LEVEL` | all | default `info` |

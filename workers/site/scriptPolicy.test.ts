@@ -219,6 +219,7 @@ describe('the SPA script report', () => {
       'https://clerk.uat.capynotebook.com/npm/@clerk/',
       'https://challenges.cloudflare.com',
       'https://apis.google.com',
+      "'wasm-unsafe-eval'",
     ]);
     expect(found['script-src-attr']).toEqual(["'none'"]);
     expect(found['report-uri']).toEqual([REPORT]);

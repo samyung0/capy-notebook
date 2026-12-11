@@ -69,16 +69,11 @@ export function AppShell() {
 
   return (
     <div className="page-frame t-body relative flex h-dvh overflow-hidden bg-page text-fg">
-      {/* Phones open the nav from the page panel's menu button instead. */}
+      {/* Below lg the nav opens from the page panel's menu button instead. */}
       {!hideSidebar && (
-        <>
-          <div className="hidden sm:flex lg:hidden">
-            <Sidebar rail />
-          </div>
-          <div className="hidden lg:flex">
-            <Sidebar account />
-          </div>
-        </>
+        <div className="hidden lg:flex">
+          <Sidebar account />
+        </div>
       )}
       <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden p-1.5 sm:p-2.5">
         <InShellMain.Provider value>

@@ -475,14 +475,14 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 		props["media"] != "true" {
 		t.Fatalf("MCP's image block = %v", props)
 	}
-	if want := []store.InspectedImage{{ID: "img2", AssetID: "ea_left", Name: "left.png"},
-		{ID: "img3", AssetID: "ea_right", Name: "right.png", Caption: "Right"}}; !slices.Equal(mcp[2].Images, want) {
+	if want := []store.InspectedImage{{ID: "img2", Type: "img", AssetID: "ea_left", Name: "left.png"},
+		{ID: "img3", Type: "img", AssetID: "ea_right", Name: "right.png", Caption: "Right"}}; !slices.Equal(mcp[2].Images, want) {
 		t.Fatalf("MCP's column images = %+v", mcp[2].Images)
 	}
-	if want := []store.InspectedImage{{ID: "img4", AssetID: "ea_callout", Name: "callout.png", Caption: "Inside"}}; !slices.Equal(mcp[3].Images, want) {
+	if want := []store.InspectedImage{{ID: "img4", Type: "img", AssetID: "ea_callout", Name: "callout.png", Caption: "Inside"}}; !slices.Equal(mcp[3].Images, want) {
 		t.Fatalf("MCP's callout images = %+v", mcp[3].Images)
 	}
-	if want := []store.InspectedImage{{ID: "img5", AssetID: "ea_cell2", Name: "cell2.png"}}; !slices.Equal(mcp[4].Images, want) {
+	if want := []store.InspectedImage{{ID: "img5", Type: "img", AssetID: "ea_cell2", Name: "cell2.png"}}; !slices.Equal(mcp[4].Images, want) {
 		t.Fatalf("MCP's table images = %+v", mcp[4].Images)
 	}
 	chat := inspect(false)

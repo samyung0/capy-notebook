@@ -492,15 +492,6 @@ func TestAcceptedInviteNotifiesInviter(t *testing.T) {
 		data["code"] != "workspace_invite_accepted" || data["memberName"] != "Blob Test" {
 		t.Fatalf("inviter notification data = %s", n.Data)
 	}
-	var mails int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM email_outbox
-		WHERE template='workspace-invite-accepted' AND idempotency_key=$1`,
-		"workspace-invite-accepted:"+inviteID).Scan(&mails); err != nil {
-		t.Fatal(err)
-	}
-	if mails != 1 {
-		t.Fatalf("invite accepted emails = %d, want 1", mails)
-	}
 }
 
 func TestEmailLessInviteeGetsInAppMembershipEventsWithoutEmail(t *testing.T) {

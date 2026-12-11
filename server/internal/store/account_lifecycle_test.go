@@ -593,12 +593,8 @@ func TestCancelDeletionRestoresOwnedWorkspaceAccessAndSharing(t *testing.T) {
 	if !slices.ContainsFunc(listed, func(item Workspace) bool { return item.ID == workspace.ID }) {
 		t.Fatalf("restored workspace missing from member listing: %#v", listed)
 	}
-	public, _, err := s.ListPublicWorkspaces(ctx, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(public, func(item PublicWorkspace) bool { return item.ID == workspace.ID }) {
-		t.Fatalf("restored workspace missing from Explore: %#v", public)
+	if public := exploreIDs(explored(t, s, ExploreFilter{Kind: "workspace", Author: ownerID})); !slices.Contains(public, workspace.ID) {
+		t.Fatalf("restored workspace missing from Explore: %v", public)
 	}
 	name := "Restored and editable"
 	if _, err := s.UpdateWorkspace(ctx, ownerID, workspace.ID, WorkspacePatch{Name: &name}); err != nil {
@@ -902,14 +898,8 @@ func TestDeletionPendingHidesContentAndCancelsAsyncWork(t *testing.T) {
 	if _, err := s.WorkspaceAccess(ctx, viewerID, workspace.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("direct shared access error=%v, want not found", err)
 	}
-	public, _, err := s.ListPublicWorkspaces(ctx, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range public {
-		if item.ID == workspace.ID {
-			t.Fatal("deletion-pending workspace remained in Explore")
-		}
+	if public := exploreIDs(explored(t, s, ExploreFilter{Kind: "workspace", Author: ownerID})); slices.Contains(public, workspace.ID) {
+		t.Fatal("deletion-pending workspace remained in Explore")
 	}
 	if _, err := s.CloneWorkspace(ctx, viewerID, workspace.ID, WorkspaceCreate{Name: "Clone"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("clone error=%v, want not found", err)

@@ -8,11 +8,13 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 import { DEV_SHARE_LINK_SECRET } from './src/lib/shareLink';
 import { summaryVitePlugin } from './src/summary/vite';
+import { benchSourceSha } from './vite-bench-sha';
 import { canvasFiles } from './vite-canvas-files';
 import { clerkScript } from './vite-clerk-script';
 import { embedFrame } from './vite-embed';
 import { bucketOrigin, policyHeaders } from './vite-image-policy';
 import { mathliveFonts } from './vite-mathlive';
+import { officePrefetch } from './vite-office-prefetch';
 
 const BETTEROFFICE_DOCX_SUBPATH = /^@betteroffice\/docx\/(.+)$/;
 /** Modules the share renderer imports but never runs: components load them
@@ -288,15 +290,26 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
               ? '\0no-mocks'
               : undefined,
         },
+      // The build's release (RELEASE_SHA, the deployed commit) in the pages'
+      // `capy-release` meta, where the app reads it (src/lib/release.ts).
+      // Not a VITE_ variable: Vite writes the whole `import.meta.env` into
+      // every chunk that reads it as an object (zustand's devtools does), and
+      // a release there renamed those chunks and their importers on each
+      // deploy (bench/app-load, 2026-12-06). Empty without one (dev, MSW).
+      {
+        name: 'release-meta',
+        transformIndexHtml: (html: string) =>
+          html.replaceAll('%RELEASE_SHA%', env.RELEASE_SHA ?? ''),
+      },
       // The release an open tab compares with its own when it regains focus
       // (src/lib/appRelease.ts); public/_headers serves it uncached.
       !isSsrBuild && {
         apply: 'build' as const,
         generateBundle() {
-          if (env.VITE_RELEASE_SHA)
+          if (env.RELEASE_SHA)
             this.emitFile({
               fileName: 'release.txt',
-              source: env.VITE_RELEASE_SHA,
+              source: env.RELEASE_SHA,
               type: 'asset',
             });
         },
@@ -327,7 +340,10 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
               }))
             : [],
       },
+      // The Office frame's files, which the app fetches before a file opens.
+      !isSsrBuild && officePrefetch(),
       react(),
+      benchSourceSha(benchMsw),
       !isSsrBuild && canvasFiles(),
       mathliveFonts(),
       embedFrame(env.VITE_EMBED_ORIGIN),
@@ -355,7 +371,9 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
           authToken: env.SENTRY_AUTH_TOKEN,
           org: env.SENTRY_ORG,
           project: env.SENTRY_PROJECT,
-          release: { name: env.VITE_RELEASE_SHA },
+          // Not written into every chunk (the default): it renamed every file
+          // on each deploy. Sentry.init names the release (src/lib/release.ts).
+          release: { inject: false, name: env.RELEASE_SHA },
           sourcemaps: { filesToDeleteAfterUpload: ['./dist/**/*.map'] },
           // The EU region has its own API host; the US default silently
           // uploads nothing an EU organization can resolve.

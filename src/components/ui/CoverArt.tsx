@@ -17,6 +17,36 @@ export const coverBackground = (paint: CoverPaint) => ({
   backgroundSize: paint.repeat ? 'auto' : 'cover',
 });
 
+/** A cover's fill: its art, or an image cover's image cropped around its
+ * focal point over its colour. */
+export function CoverFill({
+  paint,
+  className,
+}: {
+  paint: CoverPaint;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn('absolute inset-0 overflow-hidden', className)}
+      style={coverBackground(paint)}
+    >
+      {paint.photo && (
+        <img
+          alt=""
+          className="size-full object-cover"
+          decoding="async"
+          draggable={false}
+          loading="lazy"
+          src={paint.photo.src}
+          style={{ objectPosition: paint.photo.position }}
+        />
+      )}
+    </span>
+  );
+}
+
 /**
  * A cover's art filling its positioned parent, with the bottom shade busy
  * art needs under a one-line label (`paint.shade`). Covers look the same in
@@ -31,11 +61,7 @@ export function CoverArt({
 }) {
   return (
     <>
-      <span
-        aria-hidden
-        className={cn('absolute inset-0', className)}
-        style={coverBackground(paint)}
-      />
+      <CoverFill className={className} paint={paint} />
       {paint.shade && (
         <span
           aria-hidden

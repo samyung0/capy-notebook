@@ -1,8 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { qk } from '@/api/client';
 import { AccountState, StorageUsageLevel } from '@/api/types';
 import { m } from '@/i18n';
 import { AccountStatusBanner } from './AccountStatusBanner';
@@ -21,13 +19,8 @@ vi.mock('@/api/hooks', () => ({
 }));
 vi.mock('@/lib/online', () => ({ useOnlineStatus: () => state.online }));
 
-const render = (node: ReactNode, stream: 'connected' | 'disconnected') => {
-  const client = new QueryClient();
-  client.setQueryData(qk.eventStream, { status: stream });
-  return renderToStaticMarkup(
-    <QueryClientProvider client={client}>{node}</QueryClientProvider>
-  ).replaceAll('&#x27;', "'");
-};
+const render = (node: ReactNode) =>
+  renderToStaticMarkup(node).replaceAll('&#x27;', "'");
 const storage = (storageUsage: string) => ({
   state: AccountState.active,
   storageLimitBytes: 100_000_000,
@@ -61,7 +54,7 @@ it('shows one state, frozen before the rest', () => {
   ] as const) {
     state.account = account;
     state.online = false;
-    const html = render(<AccountStatusBanner />, 'disconnected');
+    const html = render(<AccountStatusBanner />);
     expect(html).toContain(title);
     expect(html).toContain('href="/billing"');
   }
@@ -69,18 +62,14 @@ it('shows one state, frozen before the rest', () => {
 
 it('the connection comes after the account, with no links', () => {
   state.online = false;
-  const offline = render(<AccountStatusBanner />, 'connected');
+  const offline = render(<AccountStatusBanner />);
   expect(offline).toContain(m.connection_offline_title());
   expect(offline).not.toContain('<a ');
-  state.online = true;
-  expect(render(<AccountStatusBanner />, 'disconnected')).toContain(
-    m.connection_reconnecting_title()
-  );
 });
 
 it('says how much storage is used and links to the subscription', () => {
   state.account = storage(StorageUsageLevel.near_limit);
-  const small = render(<AccountStatusBanner />, 'connected');
+  const small = render(<AccountStatusBanner />);
   expect(small).toContain('data-kind="near"');
   expect(small).toContain(m.account_banner_subscription());
   expect(small).toContain(
@@ -90,6 +79,6 @@ it('says how much storage is used and links to the subscription', () => {
 
 it('shows nothing with nothing wrong', () => {
   state.account = storage(StorageUsageLevel.ok);
-  const healthy = render(<AccountStatusBanner />, 'connected');
+  const healthy = render(<AccountStatusBanner />);
   expect(healthy).toBe('');
 });

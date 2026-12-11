@@ -153,6 +153,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('names a one-mark question in the singular', async () => {
+  await show(attempt());
+  const line = [...host.querySelectorAll('p')].find((p) =>
+    p.textContent?.startsWith('Question 1 ·')
+  );
+  expect(line?.textContent?.endsWith(' · 1 mark')).toBe(true);
+});
+
 it('saves again once a save that a change came during ends', async () => {
   let finish = () => {};
   api.save.mockImplementationOnce(

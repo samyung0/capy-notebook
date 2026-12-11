@@ -6,6 +6,8 @@ import { pngFromSvg } from '@/lib/svgImage';
 export interface FitRequest {
   file: File;
   maxBytes: number;
+  /** The long side, when smaller than the gateway's. */
+  maxSide?: number;
   /** The file is an SVG drawn as a PNG, which stays PNG (Q364). */
   png: boolean;
   /** The first lossy encode's quality, when not fitImage's own. */
@@ -23,7 +25,7 @@ export type FitResponse =
 export async function fitImageOffThread(
   picked: File,
   maxBytes: number,
-  { quality }: { quality?: number } = {}
+  { maxSide, quality }: { maxSide?: number; quality?: number } = {}
 ) {
   const png = await pngFromSvg(picked).catch((error: unknown) => {
     throw error instanceof ImageUnreadableError
@@ -57,6 +59,7 @@ export async function fitImageOffThread(
     worker.postMessage({
       file,
       maxBytes,
+      maxSide,
       png: png !== null,
       quality,
     } satisfies FitRequest);

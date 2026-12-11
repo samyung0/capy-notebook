@@ -39,6 +39,18 @@ export async function clickTextEnd(text: Locator) {
   await text.click({ position: { x: box.width - 1, y: box.height / 2 } });
 }
 
+/**
+ * An image asks for its link only as it nears the note's scroll area
+ * (MediaAssetView, Epo 2026-12-01), so a test that needs one far down the note
+ * passes every figure on the way.
+ */
+export async function bringUpEditorImages(editor: Locator) {
+  const figures = editor.locator('figure');
+  const count = await figures.count();
+  for (let index = 0; index < count; index += 1)
+    await figures.nth(index).scrollIntoViewIfNeeded();
+}
+
 /** A note's Edit opens with its toolbar as this browser last left it,
  * hidden at first (Q461); the Tools toggle shows it when hidden. */
 export async function showNoteToolbar(page: Page): Promise<void> {

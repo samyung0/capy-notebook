@@ -26,16 +26,6 @@ func logPractice(t *testing.T, f assignmentFixture, material, user, attempt, que
 	}
 }
 
-// fillStorage puts a member at their Free plan's storage limit.
-func fillStorage(t *testing.T, f assignmentFixture, user string) {
-	t.Helper()
-	if _, err := f.s.pool.Exec(context.Background(), `INSERT INTO user_storage (user_id, used_bytes) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET used_bytes=EXCLUDED.used_bytes`,
-		user, mustPlanLimits(t, f.s, PlanFree).StorageBytes); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // ownPractice makes a member's own practice quiz in the class ("In class, only
 // them"): it has no workspace.
 func ownPractice(t *testing.T, f assignmentFixture, user string) Material {
@@ -51,7 +41,7 @@ func ownPractice(t *testing.T, f assignmentFixture, user string) Material {
 }
 
 // TestMembersProgress: staff read every viewer member's line, from the
-// submission that counts, practice counted over the week and storage full;
+// submission that counts and practice counted over the week;
 // members and outsiders are refused.
 func TestMembersProgress(t *testing.T) {
 	f := newAssignmentFixture(t, "members-progress")
@@ -74,7 +64,6 @@ func TestMembersProgress(t *testing.T) {
 	logPractice(t, f, f.quiz.ID, f.viewer, "pa1", "q1", 1, now.Add(-24*time.Hour))
 	logPractice(t, f, f.quiz.ID, f.viewer, "pa1", "q2", 0, now.Add(-24*time.Hour))
 	logPractice(t, f, f.quiz.ID, f.viewer, "pa0", "q1", 1, now.Add(-10*24*time.Hour))
-	fillStorage(t, f, f.other)
 
 	later := now.Add(2 * time.Hour)
 	for _, staff := range []string{f.user, f.editor} {
@@ -93,11 +82,11 @@ func TestMembersProgress(t *testing.T) {
 		if v.Assigned != 1 || v.Done != 1 || v.Missing != 0 || v.Overall == nil || *v.Overall != 1.0/3 {
 			t.Fatalf("the viewer = %+v overall %v", v.MemberMarks, v.Overall)
 		}
-		if v.PracticeWeek != 2 || v.StorageFull {
-			t.Fatalf("the viewer's practice %d, storage full %v", v.PracticeWeek, v.StorageFull)
+		if v.PracticeWeek != 2 {
+			t.Fatalf("the viewer's practice %d", v.PracticeWeek)
 		}
-		if o.Assigned != 1 || o.Done != 0 || o.Missing != 1 || o.Overall != nil || !o.StorageFull {
-			t.Fatalf("the other member = %+v, storage full %v", o.MemberMarks, o.StorageFull)
+		if o.Assigned != 1 || o.Done != 0 || o.Missing != 1 || o.Overall != nil {
+			t.Fatalf("the other member = %+v", o.MemberMarks)
 		}
 		// An assigned quiz counts only what was answered, as Summary does.
 		if len(v.Topics) != 1 || v.Topics[0].Asked != 2 || len(got.Topics) != 1 || got.Topics[0].Questions != 2 {
@@ -233,7 +222,6 @@ func TestMembersProgressQueriesStayFlat(t *testing.T) {
 			t.Fatal(err)
 		}
 		logPractice(t, f, f.quiz.ID, member, "pa"+label, "q1", float64(i%2), now)
-		fillStorage(t, f, member)
 	}
 	if five := queries(5); five != two {
 		t.Fatalf("five members took %d queries, two took %d", five, two)
@@ -241,7 +229,7 @@ func TestMembersProgressQueriesStayFlat(t *testing.T) {
 }
 
 // TestMemberProfile: the profile lists the assignment with its counted mark,
-// the question still missed with its prompt, recent work and full storage;
+// the question still missed with its prompt and recent work;
 // only staff read it, and only of the class's own viewer member.
 func TestMemberProfile(t *testing.T) {
 	f := newAssignmentFixture(t, "member-profile")
@@ -261,7 +249,6 @@ func TestMemberProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	logPractice(t, f, f.quiz.ID, f.viewer, "pa1", "q2", 0, now.Add(2*time.Minute))
-	fillStorage(t, f, f.viewer)
 
 	got, err := f.s.WorkspaceMemberProfile(ctx, f.editor, f.ws.ID, f.viewer, now.Add(3*time.Minute))
 	if err != nil {
@@ -274,8 +261,8 @@ func TestMemberProfile(t *testing.T) {
 	if a.AttemptID == nil || *a.AttemptID != run.ID || a.Mark == nil || *a.Mark != 1 || a.Total == nil || *a.Total != 6 || a.DoneAt == nil {
 		t.Fatalf("the assignment = %+v", a)
 	}
-	if got.Overall == nil || got.LastActiveAt == nil || len(got.Topics) != 1 || !got.StorageFull {
-		t.Fatalf("overall %v, last active %v, topics %+v, storage full %v", got.Overall, got.LastActiveAt, got.Topics, got.StorageFull)
+	if got.Overall == nil || got.LastActiveAt == nil || len(got.Topics) != 1 {
+		t.Fatalf("overall %v, last active %v, topics %+v", got.Overall, got.LastActiveAt, got.Topics)
 	}
 	if len(got.Missed) != 1 || got.Missed[0].QuestionID != "q2" || got.Missed[0].Text != "Name it" || got.Missed[0].Misses != 2 {
 		t.Fatalf("missed = %+v, want q2 missed twice", got.Missed)

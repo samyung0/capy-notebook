@@ -21,7 +21,15 @@ Object.assign(window, {
     return idleId;
   },
 });
-Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
+Object.assign(globalThis, {
+  // The page's own listeners (the plane editor's idle preload) go where a
+  // browser's would.
+  addEventListener: window.addEventListener.bind(window),
+  document,
+  IS_REACT_ACT_ENVIRONMENT: true,
+  removeEventListener: window.removeEventListener.bind(window),
+  window,
+});
 
 type MountOptions = {
   answerArea?: { label: string; movable?: boolean };

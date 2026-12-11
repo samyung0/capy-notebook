@@ -215,4 +215,11 @@ func TestTableViewRefusesBrokenStructure(t *testing.T) {
 			t.Errorf("%s is accepted", name)
 		}
 	}
+	// A refused cell names its row and column, as Rust's does (2026-12-06).
+	block := smallTableView()
+	block["rows"].([]any)[0].(map[string]any)["c_title"] = strings.Repeat("x", embeds.TableViewCellMax+1)
+	err := validateAs(embeds.Note, reparse(t, []map[string]any{tableViewNode("tv", block)}))
+	if err == nil || !strings.Contains(err.Error(), "table view row r_1, column c_title: a cell must be") {
+		t.Errorf("a long cell's refusal = %v", err)
+	}
 }

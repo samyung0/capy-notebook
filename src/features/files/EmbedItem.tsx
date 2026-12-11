@@ -10,9 +10,12 @@ import { fileKindLabel } from './fileKindLabel';
 import { formatFileSize } from './fileUtils';
 
 /** An image or audio clip the caller pays for (M16) in the Files page's list,
- * named by its block (note, quiz or set), or by the item bank its question sits
- * in (Epo 2026-11-14, nothing to open), and drawn as the image's thumbnail,
- * else the image or audio icon. One in a block the caller can open opens it.
+ * named by its block (note, quiz or set), or as a question bank's when its
+ * question sits in one (Epo 2026-11-14, nothing to open), and drawn as the image's thumbnail,
+ * else the image or audio icon. A cover image (Epo 2026-12-05) is named by
+ * its item ("Cover of …": workspace, bank, quiz or set) and drawn as the
+ * image icon. One whose block, workspace or bank the caller can open opens
+ * it.
  * Any can be deleted for good (Q273), since nothing restores it, and its note
  * then shows it as removed. */
 export const EmbedItem = memo(function EmbedItem({
@@ -31,7 +34,12 @@ export const EmbedItem = memo(function EmbedItem({
   workspaceIconId?: string;
 }) {
   const kind = item.purpose === 'audio' ? 'audio' : 'image';
+  // A cover image's item; a quiz's or set's is its material.
+  const cover = item.coverOf;
   const open = !item.lostAccess && item.materialId;
+  const workspaceCover =
+    cover === 'workspace' && !item.lostAccess && item.workspaceId;
+  const bankCover = cover === 'bank' && !item.lostAccess && item.bankId;
   return (
     <ItemCard
       actions={
@@ -64,20 +72,41 @@ export const EmbedItem = memo(function EmbedItem({
                 params: { materialId: open },
                 to: '/materials/$materialId',
               })
-          : undefined
+          : workspaceCover
+            ? linkOptions({
+                params: { workspaceId: workspaceCover },
+                to: '/workspaces/$workspaceId',
+              })
+            : bankCover
+              ? linkOptions({
+                  params: { bankId: bankCover },
+                  to: '/question-banks/$bankId',
+                })
+              : undefined
       }
       meta={relativeTime(item.createdAt)}
       pickKey={pickKey}
       selected={selected}
       thumbnail={{ fileKind: kind, thumbnailUrl: item.thumbnailUrl }}
       title={
-        item.bank
-          ? item.workspaceName
-            ? m.bank_workspace_bank({ name: item.workspaceName })
-            : item.lostAccess
+        cover
+          ? m.files_cover_of({
+              name:
+                item.materialTitle ||
+                {
+                  // A default bank has no name of its own: its owner's (the
+                  // payer's) My bank.
+                  bank: m.bank_my_bank(),
+                  flashcards: m.files_note_unavailable(),
+                  quiz: m.files_note_unavailable(),
+                  workspace: m.files_workspace_unavailable(),
+                }[cover],
+            })
+          : item.bank
+            ? item.lostAccess
               ? m.files_note_unavailable()
-              : m.bank_my_bank()
-          : item.materialTitle || m.files_note_unavailable()
+              : m.question_ui_question_bank()
+            : item.materialTitle || m.files_note_unavailable()
       }
       view={view}
       workspace={item.workspaceName}

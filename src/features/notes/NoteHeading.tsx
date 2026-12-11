@@ -1,13 +1,27 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { updateMaterialBodyTitleMax } from '@/api/gen/validatorLimits';
-import { useMoveMaterial, useTopics, useUpdateMaterial } from '@/api/hooks';
+import { useUpdateMaterial } from '@/api/hooks';
 import type { Material } from '@/api/types';
-import { buttonVariants } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
-import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
+import { Icon, type IconName } from '@/components/ui/Icon';
+import {
+  EditDetailsAction,
+  ItemAction,
+  ItemActionRow,
+  MaterialMeta,
+} from '@/features/materials/ItemActions';
+import { MaterialBanner } from '@/features/materials/MaterialBanner';
+import { EditorIcon } from '@/features/notes/EditorIcon';
+import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
@@ -31,62 +45,37 @@ const autosize = (element: HTMLTextAreaElement | null) => {
   element.style.height = `${element.scrollHeight}px`;
 };
 
-/* Which notes have Info open, shared by a note's views (its painted copy, the
-   editor, Preview): open in one, it is open in the next, so the note does not
-   jump by Info's height as one takes over from another. */
-const openInfo = new Set<string>();
-const infoWatchers = new Set<() => void>();
-const watchInfo = (watch: () => void) => {
-  infoWatchers.add(watch);
-  return () => {
-    infoWatchers.delete(watch);
-  };
-};
-
-function useInfoOpen(id: string | undefined) {
-  const open = useSyncExternalStore(
-    watchInfo,
-    () => id !== undefined && openInfo.has(id),
-    // Closed where a note is rendered to a string.
-    () => false
-  );
-  const setOpen = (next: boolean) => {
-    if (id === undefined) return;
-    if (next) openInfo.add(id);
-    else openInfo.delete(id);
-    for (const watch of infoWatchers) watch();
-  };
-  return [open, setOpen] as const;
+/** The note's Preview (or, open, Edit and Close), from the page that holds
+ * its preview (NoteBody); none where a note only reads. */
+export interface NotePreviewAction {
+  busy: boolean;
+  disabled: boolean;
+  icon: IconName;
+  label: string;
+  onClick: () => void;
+  onPointerDown?: () => void;
 }
+export const NotePreviewActionContext = createContext<NotePreviewAction | null>(
+  null
+);
 
-/** A note's text, block after block, for its word count. */
-export function noteText(node: unknown): string {
-  if (Array.isArray(node)) return node.map(noteText).join('\n');
-  if (!node || typeof node !== 'object') return '';
-  const { children, text } = node as { children?: unknown; text?: unknown };
-  return typeof text === 'string' ? text : noteText(children);
-}
-
-/** Words as the reader's language counts them (a CJK run is several). */
-export function countWords(text: string) {
-  let count = 0;
-  for (const part of new Intl.Segmenter(undefined, {
-    granularity: 'word',
-  }).segment(text))
-    if (part.isWordLike) count++;
-  return count;
-}
+/** Edit's toolbar toggle (NoteEditorCore), held in place by the paint before
+ * it; none in View, which has no toolbar. */
+export const NoteToolbarToggleContext = createContext<{
+  onToggle: () => void;
+  shown: boolean;
+} | null>(null);
 
 /**
- * The top of a note's body (Epo 2026-11-10, mocks P1 and I1), in every view of
- * a note: the file's name as the title, and a collapsed Info row with what the
- * file carries.
+ * The top of a note's body (Epo 2026-11-10, mocks P1 and I1; 2026-12-08,
+ * board Note B; NoteTags), in every view of a note: the quiet row of Preview,
+ * Toolbar, Full width and Edit details, the file's name as the title, and
+ * under it one line of who last edited it and when, then its tags.
  *
  * The title is the file's name, not text in the note: typing there and leaving
  * the field (or Enter) renames the file, and a rename from the header, the tree
- * or another tab shows here. `words` counts the note's words when Info opens.
- * A note painted before its read answers has only its `title`: the same box,
- * read-only, with nothing under Info yet.
+ * or another tab shows here. A note painted before its read answers has only
+ * its `title`: the same box, read-only, with no line under it yet.
  *
  * Its column is the body's `note-column`, capped at 912px unless the note is
  * full width.
@@ -97,7 +86,6 @@ export const NoteHeading = memo(function NoteHeading({
   onEnter,
   readonly,
   title,
-  words,
 }: {
   fullWidth: boolean;
   /** Undefined until the file's read answers. */
@@ -106,33 +94,47 @@ export const NoteHeading = memo(function NoteHeading({
   onEnter?: () => void;
   readonly: boolean;
   title: string;
-  words: () => number;
 }) {
   return (
     // `note-editor` gives the title its body's font; the body's top 16px is
-    // taken back, with the Info row kept above the editable that now reaches
-    // under it. Only the title and the Info row take the pointer: the padding
-    // around them lies over the note's corner buttons (NoteDisplayToggles) and
-    // the editable's top edge, which keep their clicks.
+    // taken back, with the line under the title kept above the editable that
+    // now reaches under it. Only the row, the title and that line take the pointer:
+    // the padding around them lies over the editable's top edge, which keeps
+    // its clicks.
     <div
       className="note-editor pointer-events-none relative z-10 -mb-4"
       data-note-heading=""
     >
+      {/* The note's banner, across the note's area (board NoteBanner). */}
+      {material && (
+        <MaterialBanner className="pointer-events-auto" material={material} />
+      )}
       <div
         className={cn(
           // No query container here (`note-column-head`): one inside the
           // note's scroller stops WebKit holding a reader's place.
-          'note-column note-column-head',
+          'note-column',
+          // Under a banner the row sits 22px below it (board NoteBanner).
+          material?.cover ? 'pt-[22px]' : 'note-column-head',
           !fullWidth && 'max-w-[912px]'
         )}
       >
+        <NoteActions material={material} />
         <NoteTitle
           material={material}
           onEnter={onEnter}
           readonly={readonly}
           title={title}
         />
-        <NoteInfo material={material} readonly={readonly} words={words} />
+        {/* Its height held before the read answers, so nothing jumps. */}
+        {material ? (
+          <MaterialMeta
+            className="pointer-events-auto mt-3 mb-3"
+            material={material}
+          />
+        ) : (
+          <div className="mt-3 mb-3 h-5" />
+        )}
       </div>
     </div>
   );
@@ -243,86 +245,49 @@ function NoteTitle({
   );
 }
 
-function NoteInfo({
-  material,
-  readonly,
-  words,
-}: {
-  material: Material | undefined;
-  readonly: boolean;
-  words: () => number;
-}) {
-  const [open, setOpen] = useInfoOpen(material?.id);
-  const [moving, setMoving] = useState(false);
-  const [count, setCount] = useState(0);
-  // Counted when Info opens, here or in another view of this note.
-  useEffect(() => {
-    if (open) setCount(words());
-  }, [open]);
-  const workspaceId = material?.workspaceId ?? '';
-  // A failed topics read leaves Topic blank: it never takes the note down.
-  const { data: topics } = useTopics(workspaceId, { errorBoundary: false });
-  const { mutate: move } = useMoveMaterial(workspaceId);
-  const topic = topics?.find(({ id }) => id === material?.topicId);
-  const topicName = material?.topicId
-    ? (topic?.name ?? '')
-    : m.topic_other_files();
-  // A standalone note has no topics to move between, as its header has no Move.
-  const canMove =
-    !readonly && !!material?.capabilities.canEdit && Boolean(workspaceId);
+/** The row above the title; Full width only from md, where half narrows;
+ * Edit details once the file is known, for its editors. */
+function NoteActions({ material }: { material: Material | undefined }) {
+  const preview = useContext(NotePreviewActionContext);
+  const toolbar = useContext(NoteToolbarToggleContext);
+  const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
+  const setDisplayWidth = useNoteEditorPrefs((state) => state.setDisplayWidth);
   return (
-    // Quiet (Epo 2026-11-17): no rules above and below, a ghost button as
-    // wide as its label, muted until hovered. Pulled left by its padding so
-    // the label lines up with the title.
-    <div className="pointer-events-auto mt-2 mb-2 py-1 text-sm">
-      <button
-        aria-expanded={open}
-        className={cn(
-          buttonVariants({ size: 'sm', variant: 'ghost-hover' }),
-          '-ml-2 gap-1 px-2 font-normal text-fg-muted hover:text-fg'
-        )}
-        onClick={() => setOpen(!open)}
-        type="button"
+    <ItemActionRow className="pointer-events-auto mb-2">
+      {preview && (
+        <ItemAction
+          busy={preview.busy}
+          disabled={preview.disabled}
+          icon={<Icon name={preview.icon} size={16} />}
+          onClick={preview.onClick}
+          onPointerDown={preview.onPointerDown}
+        >
+          {preview.label}
+        </ItemAction>
+      )}
+      {toolbar && (
+        <ItemAction
+          aria-label={
+            toolbar.shown ? m.editor_toolbar_hide() : m.editor_toolbar_show()
+          }
+          aria-pressed={toolbar.shown}
+          icon={<EditorIcon name="pencil" />}
+          onClick={toolbar.onToggle}
+        >
+          {m.note_toolbar()}
+        </ItemAction>
+      )}
+      <ItemAction
+        aria-pressed={displayWidth === 'full'}
+        className="max-md:hidden"
+        icon={<EditorIcon name="width" />}
+        onClick={() =>
+          setDisplayWidth(displayWidth === 'half' ? 'full' : 'half')
+        }
       >
-        {m.note_info()}
-        <Icon
-          className={cn('transition-transform', open && 'rotate-180')}
-          name="chevronDown"
-        />
-      </button>
-      {open && material && (
-        <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 pb-3 sm:grid-cols-[140px_1fr]">
-          <dt className="text-fg-secondary">{m.source_upload_topic()}</dt>
-          <dd>
-            {canMove ? (
-              <button
-                className="rounded-sm text-left hover:bg-surface-hover-bg"
-                onClick={() => setMoving(true)}
-                type="button"
-              >
-                {topicName}
-              </button>
-            ) : (
-              topicName
-            )}
-          </dd>
-          <dt className="text-fg-secondary">{m.common_created()}</dt>
-          <dd>{new Date(material.createdAt).toLocaleDateString()}</dd>
-          <dt className="text-fg-secondary">{m.note_info_updated()}</dt>
-          <dd>{new Date(material.updatedAt).toLocaleString()}</dd>
-          <dt className="text-fg-secondary">{m.note_info_words()}</dt>
-          <dd>{count.toLocaleString()}</dd>
-        </dl>
-      )}
-      {moving && material && (
-        <MoveToTopicDialog
-          currentTopicId={material.topicId}
-          onClose={() => setMoving(false)}
-          onSelect={(topicId) => move({ id: material.id, topicId })}
-          open
-          topics={topics ?? []}
-        />
-      )}
-    </div>
+        {m.note_full_width()}
+      </ItemAction>
+      {material && <EditDetailsAction material={material} />}
+    </ItemActionRow>
   );
 }

@@ -830,13 +830,19 @@ fn element_entry(id: &str, value: &Any) -> Result<(), String> {
             if matches!(inner.get("id"), Some(Any::String(own)) if own.as_ref() == id)
                 && q::identifier(&json!(id), "id").is_ok() =>
         {
-            let element =
-                json::any_to_value(element).map_err(|_| "a graph element that is not plain")?;
-            q::figure_caps("graph", &json!({ "elements": [&element] }))?;
-            q::graph_element_shape(&element)
+            check_element(element)
         }
         _ => Err("a graph element that is not {element, order} under its id".into()),
     }
+}
+
+/// One graph element on its own, as a writer writes it, within the graph's
+/// caps: a plane's entry's element, or a canvas shape's mark without its
+/// place (`shapeMarks.ts` `isShapeMark`).
+pub fn check_element(element: &Any) -> Result<(), String> {
+    let element = json::any_to_value(element).map_err(|_| "a graph element that is not plain")?;
+    q::figure_caps("graph", &json!({ "elements": [&element] }))?;
+    q::graph_element_shape(&element)
 }
 
 /// A figure map as a room holds it, every entry one a writer could write

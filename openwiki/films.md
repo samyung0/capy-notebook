@@ -15,7 +15,7 @@ exporter is queued in `todo-queue.md`.
 | Preview | `cmv-manimgx preview` and `inspect` in cmv-manim, on a build of this player (`bench/manim/scripts/preview`) | A local page playing a film, or a scene exported again on each save, in Capy's own player; `inspect` writes storyboard PNGs of the frames it shows (headless Chrome). Capy stays the source; cmv-manim ships the build under its MIT license (Epo 2026-12-01). `FilmView`'s `onPlayer` is the build's only hook. |
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
-| Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
+| Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film as it downloads; video films play in `<video>`, drawn films on ManimGX's player from their first second on (below), both under Capy's own controls (`FilmPlayer`, below). |
 | Engine | `public/vendor/manimgx/0.1.1-capy.8/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/players` (on `capy/interactive`): 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `livePoints`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
@@ -106,6 +106,45 @@ whole ADTS frames end to end.
   or the GPU is blocklisted; a yes is kept for the page, a no asked again) the viewer says so, and the
   first such film in a tab's session also raises an error toast (no
   per-browser steps yet).
+
+## Playing as it downloads
+
+Epo 2026-12-10. The worker reads the response as a stream (`FilmIntake`,
+`intake.ts`): the header and index first, which give the film's length in
+bytes and where each second's chunk ends, then every chunk as its last byte
+arrives. One GET, read in order; no range requests, so the read link's 300 s
+only has to cover its start.
+
+- **Drawn films** play from their first second. The header reaches the page
+  at once, so the engine loads while the film downloads, and each chunk is
+  converted and fed to the player as it arrives (`DrawnPlayer.feed(bytes,
+  last)`). A film's first second is a median 20 KB of the 40 example films
+  under 30 MiB. Playing into a second that isn't here yet, the engine holds
+  its last frame and runs on when it is. A seek past what has arrived (the
+  line, Next, a slide's row) is kept, not cut short: the picture stays, the
+  clock and knob show the time asked for, and the film goes there, playing
+  on if it was, once that second is in (`wanted` in `DrawnPlayer`). There is
+  no sign on the film that it is waiting (a decision for a mock).
+- **Video films** still wait for the whole file: their MP4 is made in one
+  piece for a `<video>` (Media Source Extensions would be the way to stream
+  them).
+- A file that ends short of its index, or runs past it, fails the film as a
+  failed fetch does.
+
+**Kept on the device** (Epo 2026-12-10, `todo-asset-loader.md`). A film whose
+link names its SHA-256 is kept beside Office bytes (`sourceCache.ts`): the page
+reads that copy first and hands the worker its bytes, which it reads as one
+arrival. Otherwise the worker streams the download as above and, once its
+last take or its video is made, hands the whole file back (`file`); the page
+lets the worker go only then, and keeps the file once it hashes to its
+SHA-256. The `/links` call stays the film's access check. Where a film was is
+kept by its file id, not its link, so a film shown again with a new link
+opens where it was.
+
+Measured (`bench/manim/reports/2026-12-10-open-wait-and-fps.md`): a 10 MB
+drawn film's first picture, read straight from UAT's bucket, at 1.2–1.7 s
+against 3.0–5.7 s for the whole download; on a 200 KB/s link 2.0 s against
+52 s.
 
 ## The controls
 

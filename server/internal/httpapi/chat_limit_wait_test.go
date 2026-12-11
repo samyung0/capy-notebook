@@ -64,7 +64,7 @@ func TestChatSendShowsItsLimitWait(t *testing.T) {
 	t.Cleanup(retrieval.Close)
 	h, st, _, _ := openInternalHTTPWithRedis(t, pipeline.New(retrieval.URL, ""), rdb, func(_ *store.Store, cfg *httpapi.Config) {
 		cfg.RateLimit = ratelimit.Config{
-			Authenticated: ratelimit.Rule{Limit: 300, Window: time.Minute},
+			Authenticated: ratelimit.Rule{Limit: 180, Window: time.Minute},
 			AI:            ratelimit.Rule{Limit: 1, Window: 8 * time.Second, Burst: 1},
 			AIBurst:       ratelimit.Rule{Limit: 100, Window: time.Minute},
 			Clock:         &limitClock{now: time.Now()},

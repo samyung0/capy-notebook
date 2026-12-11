@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { uploadCoverImage } from '@/api/covers';
 import {
   CreateWorkspaceBody,
   createWorkspaceBodyDescriptionMax,
@@ -24,7 +25,9 @@ import { IconPicker } from '@/components/ui/IconPicker';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { TagSelect } from '@/components/ui/TagSelect';
 import { Textarea } from '@/components/ui/TextArea';
+import { WorkspaceCardFace } from '@/components/ui/WorkspaceCard';
 import { m } from '@/i18n';
+import { coverPaint, shownCover } from '@/lib/coverArt';
 import { unexpectedErrorId } from '@/lib/errors';
 import { iconStyles, iconUrl } from '@/lib/icon-catalog';
 import { textLength } from '@/lib/textLength';
@@ -43,6 +46,23 @@ export type WorkspaceFormValues = Omit<CreateWorkspaceReq, 'cover'> & {
 const WorkspaceFormBody = CreateWorkspaceBody.extend({
   cover: UpdateWorkspaceBody.shape.cover.nullable(),
 });
+
+/** What a submit sends. A new workspace's seedless art cover takes the seed
+ * its preview drew with; an image cover takes none (the API refuses one). An
+ * edit leaves out a cover it did not change, so saving other fields never
+ * rewrites it. */
+export function submittedValues(
+  values: WorkspaceFormValues,
+  mode: 'create' | 'clone' | 'edit',
+  coverDirty: boolean,
+  draftSeed: string
+): WorkspaceFormValues {
+  const { cover, ...rest } = values;
+  if (mode === 'edit') return coverDirty ? values : rest;
+  return cover && cover.style !== 'image' && !cover.seed
+    ? { ...values, cover: { ...cover, seed: draftSeed } }
+    : values;
+}
 
 export function WorkspaceFormDialog({
   open,
@@ -70,7 +90,7 @@ export function WorkspaceFormDialog({
   const formId = useId();
   const phone = useIsPhone();
   const {
-    formState: { isDirty, isValid, isSubmitting },
+    formState: { dirtyFields, isDirty, isValid, isSubmitting },
     handleSubmit,
     control,
     reset,
@@ -118,11 +138,8 @@ export function WorkspaceFormDialog({
   const submit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      const { cover } = values;
       await onSubmit(
-        mode !== 'edit' && cover && !cover.seed
-          ? { ...values, cover: { ...cover, seed: draftSeed } }
-          : values
+        submittedValues(values, mode, !!dirtyFields.cover, draftSeed)
       );
       setOpen(false);
     } catch (error) {
@@ -134,6 +151,14 @@ export function WorkspaceFormDialog({
         });
     }
   });
+  // The card the cover picker previews, as the form now has it.
+  const card = {
+    iconId: iconId ?? workspace.iconId ?? '',
+    name: name || workspace.name,
+    privacy: workspace.privacy ?? 'private',
+    tags: tags ?? [],
+    topicCount: workspace.topicCount ?? 0,
+  };
   const fields = (
     <div className="flex flex-col gap-4">
       <Controller
@@ -169,16 +194,28 @@ export function WorkspaceFormDialog({
           <div className="flex flex-col gap-1.5">
             <InputTitle>{m.cover_label()}</InputTitle>
             <CoverField
-              card={{
-                iconId: iconId ?? workspace.iconId ?? '',
-                name: name || workspace.name,
-                privacy: workspace.privacy ?? 'private',
-                tags: tags ?? [],
-                topicCount: workspace.topicCount ?? 0,
-              }}
               disabled={isSubmitting}
+              name={card.name}
               onChange={field.onChange}
               ownerId={ownerId}
+              preview={(cover) => {
+                const shown = shownCover(cover);
+                return (
+                  <WorkspaceCardFace
+                    paint={shown ? coverPaint(ownerId, card.name, shown) : null}
+                    workspace={card}
+                  />
+                );
+              }}
+              upload={
+                mode === 'edit' && workspace.id
+                  ? (file) =>
+                      uploadCoverImage(
+                        { id: workspace.id ?? '', kind: 'workspace' },
+                        file
+                      )
+                  : undefined
+              }
               value={field.value ?? null}
             />
           </div>

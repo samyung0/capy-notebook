@@ -89,7 +89,6 @@ import { MaterialAttributionFooter } from '@/features/materials/MaterialAttribut
 import { MaterialPreview } from '@/features/materials/MaterialPreview';
 import { parsedDocument, seedValue } from '@/features/materials/NoteBody';
 import { embedKey, useNoteFooter } from '@/features/materials/useNoteFooter';
-import { NoteDisplayToggles } from '@/features/notes/NoteDisplayToggles';
 import '@/features/notes/figureBinding';
 import { NoteToolbar } from '@/features/notes/toolbar/NoteToolbar';
 import { m } from '@/i18n';
@@ -165,7 +164,7 @@ import {
   piecesFromDrafts,
 } from './merge/pieces';
 import type { MergePiece } from './merge/types';
-import { countWords, NoteHeading, noteText } from './NoteHeading';
+import { NoteHeading, NoteToolbarToggleContext } from './NoteHeading';
 import { noteComponents } from './nodeComponents';
 import { useNoteEditorPrefs } from './noteEditorPrefs';
 import { sendCaret, sendPointer } from './notePresence';
@@ -395,19 +394,12 @@ const EditorNoteHeading = memo(function EditorNoteHeading({
       }}
       readonly={locked}
       title={material.title}
-      words={() => countWords(noteText(editor.children))}
     />
   );
 });
 
 /** The same over the own copy shown in the editor's place. */
-function LateCopyHeading({
-  material,
-  value,
-}: {
-  material: Material;
-  value: MaterialValue;
-}) {
+function LateCopyHeading({ material }: { material: Material }) {
   const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
   return (
     <NoteHeading
@@ -415,7 +407,6 @@ function LateCopyHeading({
       material={material}
       readonly
       title={material.title}
-      words={() => countWords(noteText(value))}
     />
   );
 }
@@ -2680,69 +2671,74 @@ export function NoteEditorCore({
                     data-note-scroll=""
                     ref={setScrollArea}
                   >
-                    <NoteDisplayToggles toolbar={toolbarToggle} />
-                    <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col">
-                      {/* The static paint in front (NoteBody) shows the note while
-                       * this builds: painting the projection here too would render
-                       * the whole document twice, seconds of it on a near-limit
-                       * note. Anything other than a healthy handshake still
-                       * paints: past the join's 30 s the saved copy, editable
-                       * (Q229). */}
-                      {lateCopy &&
-                      lateMerging &&
-                      (phase === 'live' || lateUnloaded) ? (
-                        // The own copy, where no paused note shows it (Q295).
-                        <div data-testid="late-copy">
-                          <LateCopyHeading
-                            material={material}
-                            value={lateCopy.value}
-                          />
-                          <MaterialPreview
-                            content={lateCopy}
-                            isStandalone={!material.workspaceId}
-                            kind={material.kind}
-                            title={material.title}
-                          />
-                        </div>
-                      ) : handshaking || lateMerging ? null : (
-                        <>
-                          <EditorNoteHeading
-                            locked={
-                              offlineLimit || copyFull || outdated || accessLost
-                            }
-                            material={material}
-                          />
-                          <EditorScrollAreaContext.Provider value={scrollArea}>
-                            <CollaborationHold>
-                              <NoteEditorContent
-                                discussions={discussions}
-                                presence={presence}
-                                readOnly={
-                                  offlineLimit ||
-                                  copyFull ||
-                                  outdated ||
-                                  accessLost ||
-                                  draftsSending
-                                }
-                                shouldShowStats={shouldShowDocumentStats(
-                                  documentStats
-                                )}
-                              />
-                            </CollaborationHold>
-                          </EditorScrollAreaContext.Provider>
-                          <NoteAttribution
-                            beforeStats={shouldShowDocumentStats(documentStats)}
-                            embedCredits={material.embedCredits}
-                            embeds={embeds}
-                            provenance={material.provenance}
-                          />
-                          <DocumentStatsFooter
-                            limitError={documentLimitError}
-                            stats={documentStats}
-                          />
-                        </>
-                      )}
-                    </div>
+                    <NoteToolbarToggleContext.Provider value={toolbarToggle}>
+                      <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col">
+                        {/* The static paint in front (NoteBody) shows the note while
+                         * this builds: painting the projection here too would render
+                         * the whole document twice, seconds of it on a near-limit
+                         * note. Anything other than a healthy handshake still
+                         * paints: past the join's 30 s the saved copy, editable
+                         * (Q229). */}
+                        {lateCopy &&
+                        lateMerging &&
+                        (phase === 'live' || lateUnloaded) ? (
+                          // The own copy, where no paused note shows it (Q295).
+                          <div data-testid="late-copy">
+                            <LateCopyHeading material={material} />
+                            <MaterialPreview
+                              content={lateCopy}
+                              isStandalone={!material.workspaceId}
+                              kind={material.kind}
+                              title={material.title}
+                            />
+                          </div>
+                        ) : handshaking || lateMerging ? null : (
+                          <>
+                            <EditorNoteHeading
+                              locked={
+                                offlineLimit ||
+                                copyFull ||
+                                outdated ||
+                                accessLost
+                              }
+                              material={material}
+                            />
+                            <EditorScrollAreaContext.Provider
+                              value={scrollArea}
+                            >
+                              <CollaborationHold>
+                                <NoteEditorContent
+                                  discussions={discussions}
+                                  presence={presence}
+                                  readOnly={
+                                    offlineLimit ||
+                                    copyFull ||
+                                    outdated ||
+                                    accessLost ||
+                                    draftsSending
+                                  }
+                                  shouldShowStats={shouldShowDocumentStats(
+                                    documentStats
+                                  )}
+                                />
+                              </CollaborationHold>
+                            </EditorScrollAreaContext.Provider>
+                            <NoteAttribution
+                              beforeStats={shouldShowDocumentStats(
+                                documentStats
+                              )}
+                              embedCredits={material.embedCredits}
+                              embeds={embeds}
+                              provenance={material.provenance}
+                            />
+                            <DocumentStatsFooter
+                              limitError={documentLimitError}
+                              stats={documentStats}
+                            />
+                          </>
+                        )}
+                      </div>
+                    </NoteToolbarToggleContext.Provider>
                   </div>
                   {/* Window-wide listeners: only the editor on screen. */}
                   {!locked && phase === 'live' && <EditorCommandPalette />}

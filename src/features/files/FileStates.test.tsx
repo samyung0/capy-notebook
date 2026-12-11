@@ -10,12 +10,11 @@ const strip = (status: 'ready' | 'failed' | 'processing') =>
     />
   ).replaceAll('&#x27;', "'");
 
-// A legacy Office name alone says nothing: a hand-in's .doc is stored and
-// never converted, and reads as any file without an index.
-it('says a ready .doc is not indexed, and only a failed one that it was not converted', () => {
-  expect(strip('ready')).toContain(m.files_not_indexed());
-  expect(strip('ready')).toContain('role="status"');
+// Only a failed file has a strip (Epo 2026-12-10); a failed file still named
+// .doc failed in its conversion.
+it('shows a strip only when processing failed', () => {
   expect(strip('failed')).toContain(m.files_convert_failed());
   expect(strip('failed')).toContain('role="alert"');
+  expect(strip('ready')).toBe('');
   expect(strip('processing')).toBe('');
 });

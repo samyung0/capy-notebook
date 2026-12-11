@@ -592,7 +592,7 @@ operator.
 - The `/mcp` chain sits outside the global limiter, so no MCP call lands in the
   per-IP anonymous bucket that every Claude.ai user would share. After the
   token check each call counts once against the user's general allowance,
-  shared with the app (`user:base`, 300 a minute), and against an `mcp` class
+  shared with the app (`user:base`, 180 a minute), and against an `mcp` class
   per user on top, as the app's class buckets sit on top of the general one:
   reads 600/h burst 60, writes 300/h burst 30, heavy (view_pages,
   create_upload_link, retry_processing, and get_assignment with `pages`,
@@ -804,6 +804,9 @@ operator.
   same mechanism"): settled on a session with surface `mcp` as a chat's
   query embedding is, no provider-session lease, refused at zero credits.
   Settlement prices embeddings at 0 credits today, for chat too (§7).
+  Replaced 2026-12-08 (Epo, "mcp should not use any credits"): a search is
+  never refused for credits and the Usage tab has no Connected apps area
+  (openwiki/mcp.md, Search's credits).
 - **D11b. No cap on connections** (Epo 2026-12-01). A connection is one app
   the user allowed and has not revoked or left unused for 30 days (D22).
 - **D12. No search_web** (Epo 2026-12-01).

@@ -211,8 +211,10 @@ fn validate_row(row: &Node) -> Check {
             _ => false,
         };
         if !fits {
+            // Named by row and column, so a writer of many rows finds it.
+            let row_id = row.get("id").and_then(Value::as_str).unwrap_or("");
             return Err(format!(
-                "table view cell must be a string of at most {TABLE_VIEW_CELL_MAX} characters, a number of at most {TABLE_VIEW_NUMBER_MAX} or a boolean"
+                "table view row {row_id}, column {key}: a cell must be a string of at most {TABLE_VIEW_CELL_MAX} characters, a number of at most {TABLE_VIEW_NUMBER_MAX} or a boolean"
             ));
         }
     }

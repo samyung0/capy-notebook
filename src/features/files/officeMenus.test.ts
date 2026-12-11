@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   ariaKeyShortcut,
   fitOfficeMenus,
-  isOfficeMenus,
   type OfficeMenu,
   officeCommandNeeds,
 } from './officeMenus';
+import { isOfficeMenus } from './officeRuntimeChecks';
 
 describe('Office menu items on the host', () => {
   it('drops an oversized submenu, not the menu bar', () => {

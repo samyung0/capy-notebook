@@ -71,7 +71,8 @@ test('a new workspace lists first', async ({ page }) => {
     .first()
     .fill('Newest workspace');
   await page.keyboard.press('Enter');
-  await expect(page.locator('h3').first()).toHaveText('Newest workspace', {
-    timeout: 30_000,
-  });
+  // The cards' names are the page's h2s, under its h1.
+  await expect(
+    page.getByRole('main').getByRole('heading', { level: 2 }).first()
+  ).toHaveText('Newest workspace', { timeout: 30_000 });
 });

@@ -4,6 +4,7 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 import type { MaterialAuthor } from './materialAuthor.ts';
 import type { Privacy } from './privacy.ts';
 import type { Provenance } from './provenance.ts';
@@ -15,6 +16,8 @@ export interface Quiz {
   author?: MaterialAuthor;
   canEdit: boolean;
   canEditContent: boolean;
+  /** The card's cover art; absent means none */
+  cover?: Cover;
   createdAt: string;
   id: string;
   isOwner: boolean;

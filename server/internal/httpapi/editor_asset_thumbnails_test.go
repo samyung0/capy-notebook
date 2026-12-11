@@ -56,8 +56,8 @@ func TestEditorImageUploadMakesItsThumbnail(t *testing.T) {
 		t.Fatalf("thumbnail key %q stored=%v as %q, want a JPEG", key, ok, contentType)
 	}
 	thumb, err := jpeg.DecodeConfig(bytes.NewReader(data))
-	if err != nil || thumb.Width != 200 || thumb.Height != 150 {
-		t.Fatalf("thumbnail %dx%d (%v), want 200x150", thumb.Width, thumb.Height, err)
+	if err != nil || thumb.Width != 480 || thumb.Height != 360 {
+		t.Fatalf("thumbnail %dx%d (%v), want 480x360", thumb.Width, thumb.Height, err)
 	}
 
 	list := doAsUser(t, th.h, http.MethodGet, "/api/items?kind=image", "u_owner", nil)

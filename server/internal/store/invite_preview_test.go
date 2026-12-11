@@ -8,7 +8,8 @@ import (
 
 // The invite page reads an invite before Accept (Epo 2026-11-19) for its own
 // invitee alone, with the workspace's name and owner (Epo 2026-11-25),
-// answering not found wherever Accept would.
+// answering not found wherever Accept would, but for a live link opened in
+// another account, which says so (Epo 2026-12-06).
 func TestInvitePreviewIsTheInviteesAlone(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
@@ -45,12 +46,23 @@ func TestInvitePreviewIsTheInviteesAlone(t *testing.T) {
 		t.Fatalf("preview = %+v, want %+v", got, want)
 	}
 	if _, err := s.PreviewWorkspaceInvite(ctx, inviteID, stranger); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("stranger's preview err = %v, want not found", err)
+		t.Fatalf("stranger's preview by id err = %v, want not found", err)
+	}
+	const token = "tok_preview_link"
+	hash := inviteTokenHash(token)
+	if _, err := s.pool.Exec(ctx, `UPDATE workspace_invites SET token_hash=$2 WHERE id=$1`, inviteID, hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PreviewWorkspaceInvite(ctx, token, stranger); !errors.Is(err, ErrInviteOtherAccount) {
+		t.Fatalf("the link in another account err = %v, want ErrInviteOtherAccount", err)
 	}
 	if _, err := s.AcceptWorkspaceInvite(ctx, inviteID, invitee); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.PreviewWorkspaceInvite(ctx, inviteID, invitee); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("accepted invite's preview err = %v, want not found", err)
+	}
+	if _, err := s.PreviewWorkspaceInvite(ctx, token, stranger); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an accepted link in another account err = %v, want not found", err)
 	}
 }

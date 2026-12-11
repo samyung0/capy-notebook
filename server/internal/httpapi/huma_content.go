@@ -48,13 +48,15 @@ type workspaceRecentOutput struct {
 type filesListInput struct {
 	Kind        string `query:"kind" doc:"Comma-separated file kinds"`
 	WorkspaceID string `query:"workspaceId" doc:"Comma-separated workspace ids"`
-	Location    string `query:"location" doc:"Comma-separated locations: workspace, standalone"`
-	Query       string `query:"q" maxLength:"120" doc:"Keeps files whose name holds this text, any case"`
-	Scope       string `query:"scope" enum:"owned,all,member" default:"owned" doc:"owned: the files the caller pays for, wherever they sit (the Files page's My files); all: those plus every file in its own workspaces and those it is a member of (All files); member: the files the caller can open, in its workspaces, those it is a member of and link or public ones it opened"`
-	Sort        string `query:"sort" enum:"added,name,size,kind,workspace" default:"added"`
-	Dir         string `query:"dir" enum:"asc,desc" default:"desc"`
-	Limit       int    `query:"limit" minimum:"1" maximum:"100" default:"40"`
-	Cursor      string `query:"cursor" doc:"Opaque cursor from the previous page"`
+	// The upload panel asks for the files still ingesting in one request.
+	IDs      []string `query:"id" maxItems:"100" uniqueItems:"true" doc:"Comma-separated file ids: only these"`
+	Location string   `query:"location" doc:"Comma-separated locations: workspace, standalone"`
+	Query    string   `query:"q" maxLength:"120" doc:"Keeps files whose name holds this text, any case"`
+	Scope    string   `query:"scope" enum:"owned,all,member" default:"owned" doc:"owned: the files the caller pays for, wherever they sit (the Files page's My files); all: those plus every file in its own workspaces and those it is a member of (All files); member: the files the caller can open, in its workspaces, those it is a member of and link or public ones it opened"`
+	Sort     string   `query:"sort" enum:"added,name,size,kind,workspace" default:"added"`
+	Dir      string   `query:"dir" enum:"asc,desc" default:"desc"`
+	Limit    int      `query:"limit" minimum:"1" maximum:"100" default:"40"`
+	Cursor   string   `query:"cursor" doc:"Opaque cursor from the previous page"`
 }
 type filePageOutput struct {
 	Body apimodel.FilePage
@@ -185,7 +187,7 @@ func (a *api) listOwnedFiles(ctx context.Context, in *filesListInput) (*filePage
 		}
 	}
 	page, err := a.s.ListOwnedFiles(ctx, userID(ctx), store.FileListFilter{
-		Kinds: csv(in.Kind), WorkspaceIDs: csv(in.WorkspaceID), Locations: csv(in.Location), Query: strings.TrimSpace(in.Query), Member: in.Scope == "member", All: in.Scope == "all",
+		Kinds: csv(in.Kind), WorkspaceIDs: csv(in.WorkspaceID), IDs: in.IDs, Locations: csv(in.Location), Query: strings.TrimSpace(in.Query), Member: in.Scope == "member", All: in.Scope == "all",
 		Sort: in.Sort, Ascending: in.Dir == "asc", Limit: in.Limit, Cursor: in.Cursor,
 	})
 	if err != nil {
@@ -226,6 +228,9 @@ func (a *api) listWorkspaceRecent(ctx context.Context, in *workspaceIDInput) (*w
 	}
 	if err := a.signFileThumbnails(ctx, res.Files); err != nil {
 		return nil, hErr(err)
+	}
+	if err := a.signMaterialCovers(ctx, res.Materials); err != nil {
+		return nil, err
 	}
 	return &workspaceRecentOutput{Body: res}, nil
 }
@@ -279,7 +284,37 @@ func (a *api) getFile(ctx context.Context, in *fileIDInput) (*fileOutput, error)
 		return &fileOutput{Body: res}, nil
 	}
 	res.IsPayer = res.PayerID == userID(ctx)
+	if res.ThumbnailNeeded, err = a.thumbnailNeeded(ctx, res); err != nil {
+		return nil, hErr(err)
+	}
 	return &fileOutput{Body: res}, nil
+}
+
+// thumbnailNeeded: the caller may draw the file's card and it needs one (Epo
+// 2026-12-08). Only editors set a card, as only they capture edits.
+func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
+	if f.Status != store.FileReady ||
+		!takesThumbnailCapture(store.ThumbnailTarget{Name: f.Name, Kind: string(f.Kind)}) {
+		return false, nil
+	}
+	// A reader FileEffectiveRole does not know (a graded quiz's hidden paper,
+	// let in by FileReadRole) draws nothing; that is no error for the read.
+	role, err := a.s.FileEffectiveRole(ctx, userID(ctx), f.ID)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
+		return false, nil
+	}
+	if err != nil || !store.RoleCanEdit(role) {
+		return false, err
+	}
+	if needed, err := a.s.ThumbnailNeeded(ctx, f.ID); err != nil || !needed {
+		return false, err
+	}
+	// A capture the route would refuse is not asked for on every open.
+	target, err := a.s.ThumbnailTarget(ctx, f.ID)
+	if err != nil {
+		return false, err
+	}
+	return a.fileCaptureAllowed(ctx, target)
 }
 
 type fileLinksOutput struct {

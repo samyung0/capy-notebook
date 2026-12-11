@@ -439,34 +439,28 @@ export function ChatPanel({
   // The account chat and the workspace's Chat page keep a readable column.
   const centred = fill || dock?.layout === 'page';
   const sendKey = me?.chatSendKey ?? 'enter';
-  // Dock only: the chat page is open, or a chip leads back to it after a
-  // citation or a created file took the learner to the file.
+  // Dock only: the chat page is open. Leaving it for a file leaves no way back
+  // but the dock's history (Epo 2026-12-08 removed the back chip).
   const urlPageOpen = !!dock?.pageOpen;
   // Shown at once for the view transition; the URL follows and can close it.
   const [pageOpen, setPageShown] = useState(urlPageOpen);
-  const [backShown, setBackShown] = useState(false);
   function setPageOpen(open: boolean) {
     setPageShown(open);
     dock?.onPageOpen(open);
   }
-  // Back and forward move the URL: the page follows, leaving the chip when
-  // there is a conversation to return to.
+  // Back and forward move the URL: the page follows.
   const urlWasOpen = useRef(urlPageOpen);
-  const hasMessages = messages.length > 0;
   useEffect(() => {
     if (urlWasOpen.current === urlPageOpen) return;
     urlWasOpen.current = urlPageOpen;
     setPageShown(urlPageOpen);
-    if (urlPageOpen) setBackShown(false);
-    else setBackShown(hasMessages);
-  }, [hasMessages, urlPageOpen]);
+  }, [urlPageOpen]);
   function toFile() {
     // From lg the file opens under the chat's window, which stays (the URL
     // keeps the chat open).
     if (dock?.layout !== 'overlay') return;
     // Opening the file drops the URL's flag.
     setPageShown(false);
-    setBackShown(true);
   }
   const openCitation =
     onOpenCitation &&
@@ -714,7 +708,6 @@ export function ChatPanel({
       setText('');
       void send(trimmed, chatTurn(workspaceOnly, openResource));
       setPageOpen(true);
-      setBackShown(false);
     });
   }
 
@@ -1020,7 +1013,6 @@ export function ChatPanel({
   const closePage = () =>
     withViewTransition(() => {
       setPageOpen(false);
-      setBackShown(messages.length > 0);
     });
   // Over the viewer: the chat page when open, else the dock on the file.
   return (
@@ -1134,36 +1126,16 @@ export function ChatPanel({
       </div>
       {!(pageOpen || hidden || dock.off) && (
         <ChatDock
-          back={
-            backShown
-              ? {
-                  onClose: () => setBackShown(false),
-                  onOpen: () =>
-                    withViewTransition(() => {
-                      setPageOpen(true);
-                      setBackShown(false);
-                    }),
-                  title,
-                }
-              : undefined
-          }
           fieldRef={dockFieldRef}
           office={dock.office}
           // From lg the button opens the chat's window over the file.
           onButton={
             dock.layout === 'window'
-              ? () =>
-                  withViewTransition(() => {
-                    setPageOpen(true);
-                    setBackShown(false);
-                  })
+              ? () => withViewTransition(() => setPageOpen(true))
               : undefined
           }
           onOpenHistory={() => {
-            withViewTransition(() => {
-              setPageOpen(true);
-              setBackShown(false);
-            });
+            withViewTransition(() => setPageOpen(true));
             setHistoryOpen(true);
           }}
           onSend={sendFromDock}

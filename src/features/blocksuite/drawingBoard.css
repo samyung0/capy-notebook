@@ -1466,3 +1466,204 @@ html.dark:not([data-board-light]) .capy-board {
     padding: 0 10px;
   }
 }
+
+/* A solid open full screen (Epo 2026-12-05, B1/R1, artboard 4): its panel at the
+   top left (Solid, its sizes, Hidden edges), the menu and Done at the top right,
+   and the tools then Reset, Front, Side and Top along the bottom. A drag on the
+   paper turns it. On a phone too narrow for the panel beside the menu, the panel
+   goes under it. */
+.capy-solid-editor[data-tool="select"] canvas {
+  cursor: grab;
+}
+
+.capy-solid-editor[data-turning] canvas {
+  cursor: grabbing;
+}
+
+.capy-solid-panel {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 230px;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--affine-text-primary-color);
+  background: var(--affine-background-overlay-panel-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: var(--radius-toolbar);
+  box-shadow: var(--shadow-pop);
+}
+
+@container viewport (width < 380px) {
+  .capy-solid-panel {
+    top: 56px;
+  }
+}
+
+.capy-solid-panel label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.capy-solid-panel select,
+.capy-solid-panel input {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--affine-background-primary-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+}
+
+.capy-solid-panel input {
+  width: 76px;
+}
+
+/* A stacked part (Epo 2026-12-06, C1, board 12's panel): "On top" in the quiet
+   colour, then + Solid under the fields, as wide as them. */
+.capy-solid-on-top > span {
+  color: var(--affine-text-secondary-color);
+}
+
+.capy-solid-add {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.capy-solid-add-button {
+  box-sizing: border-box;
+  width: 76px;
+  height: 28px;
+  padding: 0 6px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--affine-background-primary-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+}
+
+.capy-solid-add-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.capy-solid-add-button:focus-visible {
+  outline: 2px solid var(--affine-primary-color);
+  outline-offset: -1px;
+}
+
+.capy-solid-panel select:focus-visible,
+.capy-solid-panel input:focus-visible {
+  outline: 2px solid var(--affine-primary-color);
+  outline-offset: -1px;
+}
+
+/* The tools, a divider, then the views as words; a narrow phone takes the views
+   onto a second row. */
+.capy-solid-row {
+  align-items: center;
+}
+
+.capy-solid-divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--affine-border-color);
+}
+
+.capy-solid-views {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+/* Too narrow for one row: the editor's views go under its tools, without the
+   divider. (Wrapping wider would let the centred bar shrink to half the screen.) */
+@container viewport (width < 420px) {
+  .capy-solid-row:has(.capy-solid-views) {
+    flex-wrap: wrap;
+  }
+
+  .capy-solid-views {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+
+  .capy-solid-divider {
+    display: none;
+  }
+}
+
+.capy-plane-editor .capy-solid-view {
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+/* Look around's caption, level with Done (artboard 5). */
+.capy-solid-caption {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  font-size: 12.5px;
+  color: var(--affine-text-secondary-color);
+}
+
+/* Look around, at a locked solid's top right (Epo 2026-12-05, K1): 12px above
+   it and 12px past its right, as the mock has it. */
+.capy-solid-look {
+  position: absolute;
+  z-index: 2;
+  translate: calc(12px - 100%) -12px;
+}
+
+.capy-solid-look[hidden] {
+  display: none;
+}
+
+.capy-board .capy-solid-look button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--affine-text-primary-color);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--affine-background-overlay-panel-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: var(--radius-toolbar);
+  box-shadow: var(--shadow-pop);
+}
+
+.capy-board .capy-solid-look button:hover {
+  background: linear-gradient(
+      var(--affine-hover-color),
+      var(--affine-hover-color)
+    )
+    var(--affine-background-overlay-panel-color);
+}
+
+.capy-board .capy-solid-look button:focus-visible {
+  outline: 2px solid var(--affine-primary-color);
+}
+
+.capy-solid-look svg {
+  width: 18px;
+  height: 18px;
+}

@@ -1624,8 +1624,9 @@ Two content security policies, both built once per SPA build by
   host decoded from `VITE_CLERK_PUBLISHABLE_KEY`, and a key that names no plain
   host fails the build; no page the Worker renders loads Clerk, Epo 2026-11-06,
   Q668), `https://challenges.cloudflare.com` (Clerk's Turnstile on sign-up) and
-  `https://apis.google.com` (the Drive picker), to learn what the app itself
-  would need before anything there is enforced.
+  `https://apis.google.com` (the Drive picker) and `'wasm-unsafe-eval'`
+  (ManimGX's film engine compiles WebAssembly in `/films/engine-frame.html`),
+  to learn what the app itself would need before anything there is enforced.
 
 Go's own HTML behind `/api/*` (the unsubscribe page) has no images and no
 policy. The values reach the pages two ways:
@@ -2138,8 +2139,8 @@ re-embedding stays on the parse path and is handled later by ingest.
    variables `SENTRY_ORG`, `SENTRY_PROJECT=capy-web`, and
    `SENTRY_URL=https://de.sentry.io/`. The EU region needs that host; the US
    default uploads nothing the organization can resolve. Without maps every
-   browser stack trace is minified and useless. `RELEASE_SHA` /
-   `VITE_RELEASE_SHA` must be set for the upload to attach to a release.
+   browser stack trace is minified and useless. `RELEASE_SHA` must be set
+   for the upload to attach to a release.
 5. Turn on **"Prevent Storing of IP Addresses"** in Security & Privacy. The
    SDK's `send_default_pii: false` stops the client sending one; confirm the
    server is not inferring it from the request.
@@ -3793,7 +3794,7 @@ nothing; share and comment mentions are in-app only.
 | Template | Sent when | Opt-out |
 | --- | --- | --- |
 | `welcome` | the starter workspace is provisioned, once per account; skipped for Clerk test addresses (`+clerk_test@`, the UAT journey actors and seeds) | none |
-| `workspace-invite`, `workspace-invite-accepted` | an owner invites someone; the invitee accepts (to the owner) | workspace invitations |
+| `workspace-invite` | an owner invites someone (an acceptance tells the owner in-app only) | workspace invitations |
 | `subscription-started` | a Pro subscription first entitles, once per subscription | billing |
 | `subscription-cancelled` | cancel-at-period-end turns on, once per period end | billing |
 | `subscription-over-quota`, `subscription-frozen` | the over-quota sweep: lapse, T-7 and T-3, then freeze | billing |
@@ -4005,20 +4006,31 @@ Prefer a version bump or a commented `overrides` entry (the developer's rule,
 the entry says what. Drop an entry when its fix lands.
 
 **Image scan.** The same workflow's daily run (and a manual dispatch) builds
-the five app images (server, ops, collaboration, pipeline, parser) and pulls
-the upstream images `deploy/docker-compose.prod.yml` runs as they are
+the six app images (server, ops, collaboration, layout, pipeline, parser) and
+pulls the upstream images `deploy/docker-compose.prod.yml` runs as they are
 (Postgres, Redis), and scans their OS packages with Trivy
 (`scripts/ci/trivy-image.sh`, the `aquasec/trivy` image pinned by digest, not
 `trivy-action`). A fixed HIGH or CRITICAL advisory fails; the language
-dependencies are left to the jobs above. The usual fix is a newer base image
-digest. An advisory that has to wait goes in `.trivyignore` with its reason,
-or with `exp:YYYY-MM-DD` when an upstream rebuild is expected.
+dependencies are left to the jobs above.
+
+The app images upgrade their OS packages at build (`apk upgrade`,
+`apt-get upgrade`), so the usual fix is a date: bump `ARG OS_PACKAGES` in the
+flagged image's Dockerfile (server, ops, collaboration, layout, pipeline). The
+date keys the deploy registry layer cache, which would otherwise keep the
+first upgrade forever. The parser installs from a dated Debian snapshot
+(`parser/debian.sources`) and upgrades within it, so its fix is a newer
+snapshot. A newer base image digest works too.
+
+An advisory that has to wait goes on an ignore list with its reason, and with
+`exp:YYYY-MM-DD` when an upstream rebuild is expected: `.trivyignore` for the
+app images, `.trivyignore.upstream` for Postgres and Redis. The upstream list
+is kept apart so it never hides the same advisory in an app image.
 
 **Secret rotation.** Which secrets to rotate, how often and in what order:
 `openwiki/secret-rotation.md`.
 
-**Go release.** `server/go.mod`'s `go` line names the exact Go release (1.26.11
-since 2026-11-11). `server/Dockerfile` and `ops/Dockerfile` pin the same
+**Go release.** `server/go.mod`'s `go` line names the exact Go release (1.26.12
+since 2026-12-11). `server/Dockerfile` and `ops/Dockerfile` pin the same
 `golang` Alpine image and the Alpine runtime by version and digest, and both CI
 Go jobs read the version from `go.mod`. A Go upgrade moves the three together;
 the `golang` image sets `GOTOOLCHAIN=local`, so an image older than `go.mod`

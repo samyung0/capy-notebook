@@ -20,6 +20,7 @@ import {
   encodeCaret,
   readBoardPresence,
 } from '@/features/canvas/boardPresence';
+import { MAX_PRESENCE_BYTES } from '@/features/collaboration/awarenessWire';
 import {
   type ItemProvider,
   registerMockItemProvider,
@@ -53,7 +54,6 @@ import {
   COLLABORATION_UNASSIGNED_ID_REASON,
 } from '@/features/notes/collaborationEvents';
 import '@/features/notes/figureBinding';
-import { MAX_PRESENCE_BYTES } from '@/features/notes/notePresence';
 import { withoutBlanks } from '@/features/questions/types';
 import { validateQuestion } from '@/features/questions/validation';
 import {

@@ -364,12 +364,13 @@ fn an_ambiguous_text_source_span_lists_the_lines_it_occurs_in() {
 }
 
 /// A library figure arrives as an `img` naming the editor asset Go stored for
-/// the note before the edit (`figure:<id>` in agent markdown): an edit may
-/// insert it, at the top level or inside a block. Any other media (a URL
-/// image, an audio block, an asset id on a non-image) is still
-/// refused, as Node refused all of it.
+/// the note before the edit (`figure:<id>` in agent markdown), and an MCP
+/// client's audio clip as an `audio` naming the note's own upload
+/// (`asset:<id>`): an edit may insert either, at the top level or inside a
+/// block. Any other media (a URL image, an asset id on a non-media node) is
+/// still refused, as Node refused all of it.
 #[test]
-fn an_edit_inserts_a_figure_image_and_no_other_media() {
+fn an_edit_inserts_a_named_image_or_audio_and_no_other_media() {
     let value = [json!({ "type": "p", "id": "b1", "children": [{ "text": "intro" }] })];
     let insert = |block: Value| {
         let doc = common::doc(&notes::slate_yjs::state_from_value(&value, 3), 4);
@@ -394,11 +395,17 @@ fn an_edit_inserts_a_figure_image_and_no_other_media() {
     insert(figure.clone()).unwrap();
     insert(json!({ "children": [figure.clone(), { "text": "" }], "id": "p2", "type": "p" }))
         .unwrap();
+    // As Go's ResolveAssetRefs writes an audio clip (mediaNodeFromAsset).
+    insert(json!({
+        "assetId": "ea_clip", "caption": [{ "text": "A tone" }], "children": [{ "text": "" }],
+        "contentType": "audio/wav", "id": "a1", "name": "tone.wav", "sizeBytes": 20, "type": "audio",
+    }))
+    .unwrap();
     let refused = "media nodes cannot be inserted by an edit";
     for media in [
         json!({ "children": [{ "text": "" }], "id": "f2", "type": "img", "url": "https://x.test/a.png" }),
         json!({ "assetId": "", "children": [{ "text": "" }], "id": "f3", "type": "img" }),
-        json!({ "assetId": "ea_1", "children": [{ "text": "" }], "id": "f4", "type": "audio" }),
+        json!({ "children": [{ "text": "" }], "id": "f4", "type": "audio", "url": "https://x.test/a.mp3" }),
         json!({ "assetId": "ea_1", "children": [{ "text": "x" }], "id": "f5", "type": "p" }),
     ] {
         assert_eq!(insert(media.clone()), Err(refused.to_owned()), "{media}");
@@ -444,8 +451,8 @@ fn undo_removes_the_figure_its_edit_inserted() {
 /// An agent edit removes or replaces any note block, media included (Epo
 /// 2026-10-21): an image or placed figure, audio and a YouTube video, and
 /// the last block, which leaves the root empty here (the server's compute
-/// adds the note's empty paragraph). Inserting media other than a library
-/// figure stays refused. Fails if the media refusal comes back.
+/// adds the note's empty paragraph). Inserting media other than an image or
+/// audio clip naming an asset (a video here) stays refused. Fails if the media refusal comes back.
 #[test]
 fn an_edit_removes_or_replaces_media_and_the_last_block() {
     let media = [
@@ -502,7 +509,7 @@ fn an_edit_removes_or_replaces_media_and_the_last_block() {
         DocumentCommand::ReplaceBlock {
             block_id: "b1".into(),
             expected_text: "kept".into(),
-            blocks: vec![media[1].clone()],
+            blocks: vec![media[2].clone()],
         },
     );
     assert!(

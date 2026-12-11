@@ -98,7 +98,8 @@ describe('analytics helpers', () => {
 
   it('classifies clone source from the path', () => {
     expect(cloneSourceFromPath('/share/quizzes/q_1')).toBe('share');
-    expect(cloneSourceFromPath('/explore')).toBe('explore');
+    // Explore offers no Clone (Epo 2026-12-03).
+    expect(cloneSourceFromPath('/explore')).toBeNull();
     expect(cloneSourceFromPath('/quizzes')).toBe('app');
     expect(cloneSourceFromPath('/quizzes/q_1/attempt')).toBe('app');
     expect(cloneSourceFromPath('/flashcards')).toBe('app');

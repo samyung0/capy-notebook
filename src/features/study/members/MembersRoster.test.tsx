@@ -43,13 +43,9 @@ vi.mock('@/features/workspace/WorkspaceMemberManager', () => ({
   },
 }));
 
-const render = (
-  role: 'owner' | 'editor' | 'viewer',
-  storageFull?: ReadonlySet<string>
-) =>
+const render = (role: 'owner' | 'editor' | 'viewer') =>
   renderToStaticMarkup(
     <MembersRoster
-      storageFull={storageFull}
       workspace={
         {
           capabilities: { canManageMembers: role === 'owner' },
@@ -92,15 +88,6 @@ it('shows everyone else the people and their roles', () => {
   expect(viewer).not.toContain('data-link-sharing');
   // An editor shares the workspace, so sets its link sharing too.
   expect(render('editor')).toContain('data-link-sharing="false"');
-});
-
-// Epo 2026-11-12: a full storage shows on Manage alone, where the owner acts.
-it('marks a member whose storage is full on their row', () => {
-  const html = render('owner', new Set(['u_noor']));
-  expect(html.match(new RegExp(m.members_storage_full(), 'g'))).toHaveLength(1);
-  expect(html.indexOf(m.members_storage_full())).toBeGreaterThan(
-    html.indexOf('Noor Haddad')
-  );
 });
 
 // Epo 2026-11-12: a class's role names leave no room on a phone row, so its

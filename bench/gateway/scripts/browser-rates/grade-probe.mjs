@@ -1,0 +1,12 @@
+import { chromium, devices, initScript, sleep } from './core.mjs';
+const browser = await chromium.launch();
+const context = await browser.newContext({ ...devices['Desktop Chrome'], viewport: { height: 900, width: 1440 } });
+await context.addInitScript(initScript);
+const page = await context.newPage();
+await page.goto('http://127.0.0.1:4630/workspaces/ws_bio/assignments?assignment=as_paper');
+await sleep(6000);
+await page.getByRole('tab', { name: 'Grading' }).first().click();
+await sleep(5000);
+const snap = await page.locator('main').ariaSnapshot();
+console.log(snap.split('\n').filter((l) => /button|textbox|spinbutton|Grade/.test(l)).slice(0, 80).join('\n'));
+await browser.close();

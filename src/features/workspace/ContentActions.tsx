@@ -21,6 +21,7 @@ import { Menu, type MenuItem, type MenuProps } from '@/components/ui/Menu';
 import { NameFormDialog } from '@/components/ui/NameFormDialog';
 import { PropertyList, PropertyRow } from '@/components/ui/PropertyList';
 import { userToast } from '@/components/ui/userToast';
+import { MaterialCoverDialog } from '@/features/explore/ItemCoverDialog';
 import { downloadFile, downloadNote } from '@/features/files/downloadItem';
 import { fileIsTranscribing, formatFileSize } from '@/features/files/fileUtils';
 import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
@@ -171,6 +172,12 @@ export function ContentActions({
   const [moveOpen, setMoveOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
   const [moveToOpen, setMoveToOpen] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
+  const coverKind =
+    content?.type === 'material' &&
+    (content.kind === 'quiz' || content.kind === 'flashcards')
+      ? content.kind
+      : undefined;
   const moveTo = canMoveTo && content?.type === 'file';
   const queryClient = useQueryClient();
   // Deleted, it keeps only what needs no server: Properties and the page's
@@ -184,8 +191,8 @@ export function ContentActions({
       : []);
 
   // One order on every item menu (cards, rows, the open item's header):
-  // open or view, Rename, Share, Move, Shared with members, Clone, Download,
-  // Properties, Delete.
+  // open or view, Rename, Change cover, Share, Move, Shared with members,
+  // Clone, Download, Properties, Delete.
   const items: MenuItem[] = [
     ...leadingItems,
     ...(changes && canRename && content
@@ -194,6 +201,17 @@ export function ContentActions({
             icon: 'pencil' as const,
             label: m.action_rename(),
             onClick: () => setRenameOpen(true),
+          },
+        ]
+      : []),
+    // A quiz's or set's card cover, which Files and Explore show (Epo
+    // 2026-12-05): its editors'.
+    ...(changes && coverKind
+      ? [
+          {
+            icon: 'image' as const,
+            label: m.cover_change(),
+            onClick: () => setCoverOpen(true),
           },
         ]
       : []),
@@ -373,6 +391,12 @@ export function ContentActions({
               }}
               onClose={() => setMoveToOpen(false)}
               onMoved={onMoved}
+            />
+          )}
+          {coverOpen && coverKind && (
+            <MaterialCoverDialog
+              item={{ id: content.id, kind: coverKind, title: content.name }}
+              onClose={() => setCoverOpen(false)}
             />
           )}
           {renameOpen && (

@@ -209,7 +209,24 @@ there. Local runs on the Windows developer PC use it (Q788 A): its antivirus
 (ESET) holds the last 100 KiB of every plain-HTTP answer until the answer ends
 and scans the packed `.zst` faces 0.15-0.5 s more, a different amount each run,
 and leaves HTTPS alone (harness `2026-11-11-q691/ja-link/repro/results.txt`).
-CI runs plain HTTP. It covers one small and one large file per format:
+CI runs plain HTTP. Since Q877 A each origin listens on both loopback
+addresses, `::1` and `127.0.0.1`: Chromium tries localhost's `[::1]` first, and
+on Windows a server listening on IPv4 alone cost every new connection its
+300 ms fallback (two on an open's path, 0.31 s each in the 2026-12-02 View-open
+net logs; Linux refuses at once). The build's app page (`index.html`) also
+gets a 2 px compositor-only repaint animation in its top-left corner, added by
+the web server after the build and never in product code, so a screencast
+gets a frame every vsync and catches first content when it paints instead of
+at the next change on screen (0.3-0.4 s late on DOCX before). The mock link
+read keeps its API delay. Since Q889 A a bench build's mock link names each
+Office file's bytes SHA-256, as the gateway's does for every Office upload
+(hashed once at build time by `?sha256` imports, [`vite-bench-sha.ts`](../vite-bench-sha.ts),
+Q895 A, so a cold open pays nothing for it; dev and e2e links name none), and
+the build names its release (`RELEASE_SHA=bench`, as
+kept pages hold for one), so a warm reopen reads the device's byte copy and,
+for a DOCX, the View pages kept for those bytes (Q792 A) as production does; the warm
+budgets are refreshed from Performance runs after that landing. It covers one
+small and one large file per format:
 
 | Format | Small | Large |
 | --- | --- | --- |
@@ -515,6 +532,70 @@ file), then gate it from three CI runs.
 A laptop run is faster than the runner on typing and slower under load, so a
 local miss is not a regression by itself.
 
+### View open on the PC: the Q877 A baseline
+
+The View-open rounds (harness `2026-12-02-view-open`) time a deep link's open
+to first content as the 2026-11-21 Google gap did (`frames.mjs`: the first
+screencast frame holding half the settled frame's ink in the document region;
+the mark is DOCX `painted`, else `ready`), on `bench:office`'s production
+build served with production compression and caching. Since Q877 A the
+servers listen on both loopback addresses and the app page carries the
+repaint animation (above); the 2026-12-02 table (harness `REPORT.md`) is the
+last in the old method. A session opens cold (fresh profile), then reopens
+warm after 10 s on `about:blank`; the mock API delay is 340 ms (this PC's round
+trip to UAT) or its 1.0-1.22 s default, the link read included. Sessions start
+only with CPU at or below 25%, no game and no Rust build running.
+
+The baseline, 2026-12-04, main `893764930` with View engines built at
+BetterOffice `eb36664fc` (the pin `fa3495f81` adds only yrs fixes), medians of 3 (seconds, first content cold / warm; ranges and marks
+in harness `land/baseline-table.md`, scripts in `land/scripts/`):
+
+| File | 340 ms | 1.0-1.22 s |
+| --- | --- | --- |
+| DOCX exchange plan (14 p) | 2.88 / 2.63 | 4.51 / 4.23 |
+| DOCX 62 p | 3.24 / 3.05 | 4.74 / 4.60 |
+| DOCX 248 p | 3.88 / 3.64 | 5.22 / 5.17 |
+| DOCX 496 p | 4.65 / 4.48 | 6.29 / 5.84 |
+| XLSX course guide | 2.25 / 1.97 | 3.59 / 3.38 |
+| XLSX gradebook | 2.61 / 2.44 | 4.39 / 3.79 |
+| PPTX lecture | 2.30 / 2.17 | 3.78 / 3.54 |
+| PPTX 30 pictures | 2.52 / 2.45 | 4.01 / 3.89 |
+
+The Q875 A landing (link read beside the row, no Suspense hold for loaded
+views), alternated with that base for 4 rounds at 340 ms, opened first
+content 0.29-0.35 s sooner on the small DOCX, XLSX and PPTX, cold and warm
+(harness `land/ab-table.md`), almost all of it inside the frame: the bytes
+now arrive about 0.3 s before the runtime frame boots, so the frame, not the
+link, is the open's critical path. On 2 of those 4 cold DOCX opens the viewer
+chunk landed about 10 ms after the file and Suspense's 0.3 s hold returned;
+with Q883 A and Q884 A, against the merge base `15302b952`, the small DOCX
+opened first content 0.47 s sooner cold and 0.49 s warm (paired medians, 4
+rounds, ranges -0.89 to -0.44 and -0.57 to -0.33; harness
+`land/ab2-table.md`), and in every landed open the viewer started 2-7 ms
+after the file reached the frame (the base: 305-319 ms).
+
+View-open train 2 (Q880 A's profile cuts and Q792 A's kept DOCX View pages,
+with the review fixes Q890 B-Q895 A), alternated with its base `38759798b`
+for 4 rounds at 340 ms, both builds hashing the mock links' SHA-256 at build
+time (Q895 A; the base through an uncommitted patch, harness `train2/ab/`,
+tag `fix`), paired medians of first content [range], seconds:
+
+| File | Cold | Warm |
+| --- | --- | --- |
+| DOCX exchange plan (14 p) | -0.30 [-0.32, -0.09] | -0.20 [-0.73, -0.07] |
+| DOCX 496 p | -0.16 [-0.30, -0.01] | -1.98 [-2.02, -1.90] |
+| XLSX course guide | -0.08 [-0.20, +0.02] | +0.11 [-0.05, +0.24] |
+| PPTX lecture | +0.00 [-0.11, +0.06] | +0.04 [-0.13, +0.21] |
+
+Every warm DOCX reopen drew its kept pages 241-559 ms after the link
+answered, never before; XLSX and PPTX read and drew none. The records were
+4.6 MB (14 p, most of it CJK outlines) and 21.9 MB (496 p). Warm DOCX time in
+the frame fell 0.28 s at 14 pages and 1.91 s at 496. XLSX and PPTX open as on
+the base (warm time in the frame -25 and -29 ms): XLSX's warm +0.11 s is the
+runtime frame's boot, which came at about 1.17 or 1.40 s from navigation in
+both builds (the base's early in 2 of 4 rounds, train 2's in none), with the
+link and bytes no later.
+
 ## Drawing board (`pnpm bench:canvas`)
 
 [`bench/editor/scripts/board.canvas.ts`](../bench/editor/scripts/board.canvas.ts)
@@ -561,9 +642,12 @@ What it measures:
   long animation frame within 5 s) and the blocking time in that window.
 - **Inputs, on the typical and the large board at `CPU_RATE`:** typing 30 keys
   in a note card (100 ms apart), a pen stroke of 40 moves (32 ms apart), 20
-  wheel pans and 20 Ctrl+wheel zooms (100 ms apart). Each input is timed from
-  its first event to the first task after its next frame, as Office times
-  keys; the p50, p90 and maximum are reported.
+  wheel pans and 20 Ctrl+wheel zooms (100 ms apart), then (2026-12-08) a
+  shape in view dragged by its middle and a drag-pan with Space held, 60
+  moves each (16 ms apart, a 60 Hz mouse). Each input is timed from its first
+  event to the first task after its next frame, as Office times keys; the
+  p50, p90 and maximum are reported. The large board's 200 strokes make it
+  the stroke-heavy case.
 - **Draw, as a drawing question runs it (fix 4), on the typical board at
   `CPU_RATE`:** three fresh contexts load the module without mounting
   (`/dev/drawing?unmounted`), mount the board with its answer area out of sight
@@ -574,15 +658,46 @@ What it measures:
 - **The dense board at `CPU_RATE`:** its cold open (three, as the others),
   and, each on a fresh page at the open's fit (every element in view), 30 keys
   typed into a canvas label, a note card and a formula card on the first
-  answer (`startTyping` in `canvasBoards.ts`), and 40 moves (32 ms apart)
-  dragging the first point of a plane card in the plane's editor.
+  answer (`startTyping` in `canvasBoards.ts`), 40 moves (32 ms apart)
+  dragging the first point of a plane card in the plane's editor, and
+  (2026-12-08) the first answer's plane card dragged by its middle and a
+  drag-pan, 60 moves each (16 ms apart).
 - **Bytes:** the JS and CSS each cold open requested, raw and gzipped from the
   build, with the five largest chunks.
 
 Gated: the blank and typical cold opens, the typical board's four input
 p90s, the cold hidden mount's longest frame, Draw's first frame and the dense
 board's five figures (`denseOpenMs`, `denseLabelP90Ms`, `denseNoteP90Ms`,
-`denseFormulaP90Ms`, `densePlaneDragP90Ms`).
+`denseFormulaP90Ms`, `densePlaneDragP90Ms`) and the three drag-pans
+(`dragPanP90Ms`, `largeDragPanP90Ms`, `denseDragPanP90Ms`). The drag-pans are
+the medians of three `canvas` runs on 5ae020ed3 (2026-12-09), 48111919656,
+48111940992 and 48111959032: typical 30/26/32, large 17/14/16 and dense
+37/32/38 ms, so the budgets are 40, 30 and 50 ms. The element drags
+(`largeShapeDragP90Ms`, `denseCardDragP90Ms`) are reported as `uncalibrated`.
+Most of their moves take 5-9 ms and a few at the drag's start 60-100 ms (the
+toolbar), so the p90 lands on that edge and swung on the same code: 59/13/13
+and 17/11/26 ms. A 30 ms budget would fail one run in three.
+
+Why the drags were added (2026-12-08): pans and drags lagged on UAT canvases,
+and the bench timed only wheel pans on the 40-stroke typical board (p90 39 ms
+against its 60 ms budget). Every pan, zoom or drag frame draws every element
+in view again. A profile of UAT canvases from the Mac at 4x CPU found frames
+at about 30 fps and drag starts and ends of 130-470 ms, the time in the
+redraw: each pen stroke parsing its path again (about half the frame on a
+200-stroke board), plane cards drawing their graph from scratch (27% of the
+dense board's) and formula cards replaying their glyphs (20%), plus Sentry
+Replay's buffer recording each moved card in sampled sessions (300-500 ms a
+gesture). The fixes: vendored local change 90 keeps each stroke's `Path2D`,
+plane and formula cards are copied from a bitmap while nothing they show
+changes ([`cardBitmap.ts`](../src/features/blocksuite/cardBitmap.ts)), and
+Replay leaves the board's BlockSuite part out (`src/lib/observability.ts`). On
+the M1 at 4x against origin/main, the dense board's drag-pan p90 went from 44
+to 10 ms, the large board's wheel pan from 42 to 28 and its zoom from 51 to 38;
+opens and typing were unchanged. On UAT at 4x from the Mac, before and after
+the deploy, a drag-pan went from frames p90 33-35 ms to 18 ms (60 fps) on both
+boards and each move's delay p50 from 42-50 ms to 24-25 ms; element drags halved
+their delay. Findings, the UAT runs and the bench runs:
+[report](../bench/editor/reports/2026-12-08-canvas-pan-drag.md).
 
 The dense board's figures come from three `canvas`-only Performance runs on
 0ec9f8134 (2026-11-24), 45296309908, 45296327983 and 45296345446, dispatched

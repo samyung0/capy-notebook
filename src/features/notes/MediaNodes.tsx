@@ -312,14 +312,8 @@ export function MediaAssetElement(props: PlateElementProps) {
   // An editing note shows only its own assets (MediaAssetView).
   const runtime = useOptionalEditorRuntime();
   const ownerId = readOnly ? undefined : runtime?.materialId;
-  if (element.type !== KEYS.img) {
-    return (
-      <PlateElement {...props} className="my-3">
-        <MediaAssetView element={element} ownerId={ownerId} />
-        {props.children}
-      </PlateElement>
-    );
-  }
+  // Audio takes the block's width (it refuses `width`), so only images resize.
+  const resizable = !readOnly && element.type === KEYS.img;
   return (
     <PlateElement {...props} className="my-3">
       <MediaAssetView
@@ -341,19 +335,22 @@ export function MediaAssetElement(props: PlateElementProps) {
         }
         element={element}
         onWidthChange={
-          readOnly
-            ? undefined
-            : (width) => props.editor.tf.setNodes({ width }, { at: props.path })
+          resizable
+            ? (width) => props.editor.tf.setNodes({ width }, { at: props.path })
+            : undefined
         }
         ownerId={ownerId}
-        toolbar={<ImageToolbar node={props.element} readOnly={readOnly} />}
+        shield={!readOnly}
+        toolbar={<MediaToolbar node={props.element} readOnly={readOnly} />}
       />
       {props.children}
     </PlateElement>
   );
 }
 
-function ImageToolbar({
+/** An image's or audio clip's toolbar: its caption and opening it in a new
+ * tab, and for an image, replacing the picture. */
+function MediaToolbar({
   node,
   readOnly,
 }: {
@@ -362,7 +359,52 @@ function ImageToolbar({
 }) {
   const editor = useEditorRef();
   const element = node as unknown as MediaAssetNode;
-  const { materialId, allowExternalAssets } = useEditorRuntime();
+  const { allowExternalAssets } = useEditorRuntime();
+  return (
+    <>
+      {!readOnly && (
+        <ToolbarButton
+          label={m.editor_caption_add()}
+          onClick={() => {
+            // Mount the caption field, then let CaptionTextarea focus itself.
+            editor.setOption(CaptionPlugin, 'visibleId', node.id as string);
+            const path = editor.api.findPath(node);
+            setTimeout(() => {
+              if (path) editor.setOption(CaptionPlugin, 'focusEndPath', path);
+            });
+          }}
+          tooltipSide="top"
+        >
+          <EditorIcon name="closedCaption" />
+        </ToolbarButton>
+      )}
+      {element.assetId && (
+        <ToolbarButton
+          label={m.media_open_new_tab()}
+          onClick={() => openEditorAsset(element.assetId!)}
+          tooltipSide="top"
+        >
+          <EditorIcon name="externalLink" />
+        </ToolbarButton>
+      )}
+      {allowExternalAssets && element.type === KEYS.img && (
+        <ReplaceImageButton node={node} readOnly={readOnly} />
+      )}
+    </>
+  );
+}
+
+/** Mounted while the note is read-only too, so a replacement still uploading
+ * when it turns read-only lands as it did before; only the button hides. */
+function ReplaceImageButton({
+  node,
+  readOnly,
+}: {
+  node: TElement;
+  readOnly: boolean;
+}) {
+  const editor = useEditorRef();
+  const { materialId } = useEditorRuntime();
   const [replacing, setReplacing] = useState(false);
   // Deleting the block cancels a replacement still waiting in the line.
   const replaceAbort = useRef<AbortController | null>(null);
@@ -413,44 +455,16 @@ function ImageToolbar({
     },
   });
 
+  if (readOnly) return null;
   return (
-    <>
-      {!readOnly && (
-        <ToolbarButton
-          label={m.editor_caption_add()}
-          onClick={() => {
-            // Mount the caption field, then let CaptionTextarea focus itself.
-            editor.setOption(CaptionPlugin, 'visibleId', node.id as string);
-            const path = editor.api.findPath(node);
-            setTimeout(() => {
-              if (path) editor.setOption(CaptionPlugin, 'focusEndPath', path);
-            });
-          }}
-          tooltipSide="top"
-        >
-          <EditorIcon name="closedCaption" />
-        </ToolbarButton>
-      )}
-      {element.assetId && (
-        <ToolbarButton
-          label={m.media_open_new_tab()}
-          onClick={() => openEditorAsset(element.assetId!)}
-          tooltipSide="top"
-        >
-          <EditorIcon name="externalLink" />
-        </ToolbarButton>
-      )}
-      {!readOnly && allowExternalAssets && (
-        <ToolbarButton
-          disabled={replacing}
-          label={m.editor_image_replace()}
-          onClick={openFilePicker}
-          tooltipSide="top"
-        >
-          {replacing ? <Spinner /> : <EditorIcon name="pencil" />}
-        </ToolbarButton>
-      )}
-    </>
+    <ToolbarButton
+      disabled={replacing}
+      label={m.editor_image_replace()}
+      onClick={openFilePicker}
+      tooltipSide="top"
+    >
+      {replacing ? <Spinner /> : <EditorIcon name="pencil" />}
+    </ToolbarButton>
   );
 }
 
@@ -478,6 +492,7 @@ export function YouTubeEmbedElement(props: PlateElementProps) {
                 : (width) =>
                     props.editor.tf.setNodes({ width }, { at: props.path })
             }
+            shield={!readOnly}
             toolbar={
               <>
                 <ToolbarButton

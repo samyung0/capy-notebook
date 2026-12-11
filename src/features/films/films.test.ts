@@ -4,6 +4,7 @@ import { compress, init } from '@bokuweb/zstd-wasm';
 import { decompress } from 'fzstd';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Film } from './cmv';
+import { FilmIntake } from './intake';
 import { muxMp4 } from './mp4';
 import { codeValues, planes, TakeWriter } from './take';
 
@@ -132,5 +133,74 @@ describe('CMV films', () => {
     const frames = view.getUint32(audio + 12);
     expect(view.getUint32(audio + 16)).toBe(1024);
     expect((frames * 1024) / 48_000).toBeCloseTo(film.meta.frames / fps, 0);
+  });
+});
+
+describe('a film taken in as it arrives', () => {
+  const file = (path: string) => new Uint8Array(readFileSync(path));
+  /** Converts a film's chunks, in the order asked for, to take messages. */
+  const converter = (film: Film) => {
+    const writer = new TakeWriter(film.meta, (bytes) => compress(bytes, 1));
+    return (chunks: number[]) =>
+      chunks.map((c) => {
+        writer.startChunk(c);
+        film.chunk(c, writer);
+        return writer.drain();
+      });
+  };
+
+  it('hands out each second once its last byte is in, and converts to the same take', () => {
+    // 18 chunks, drawn
+    const bytes = file('src/mocks/fixtures/films/grab_triangle.cmv');
+    const whole = new Film(bytes);
+    const expected = converter(whole)(whole.chunks.map((_, c) => c));
+
+    const intake = new FilmIntake();
+    const got: Uint8Array[] = [];
+    const order: number[] = [];
+    let convert: ((chunks: number[]) => Uint8Array[]) | undefined;
+    for (let at = 0; at < bytes.length; at += 997) {
+      intake.push(bytes.subarray(at, at + 997));
+      const film = intake.film;
+      if (!film) continue;
+      convert ??= converter(film);
+      const chunks = intake.take();
+      // none before its last byte: each ends within what has arrived
+      for (const c of chunks) {
+        const chunk = film.chunks[c];
+        expect(
+          film.body + (chunk?.offset ?? 0) + (chunk?.draw ?? 0)
+        ).toBeLessThanOrEqual(at + 997);
+      }
+      order.push(...chunks);
+      got.push(...convert(chunks));
+    }
+    expect(order).toEqual(whole.chunks.map((_, c) => c));
+    expect(got).toEqual(expected);
+    expect(intake.end().meta).toEqual(whole.meta);
+  });
+
+  it('knows the film only once its header and index are in', () => {
+    const bytes = file('server/internal/cmvfile/testdata/drawn.cmv');
+    const film = new Film(bytes);
+    const intake = new FilmIntake();
+    intake.push(bytes.subarray(0, film.body - 1));
+    expect(intake.film).toBeUndefined();
+    expect(intake.take()).toEqual([]);
+    intake.push(bytes.subarray(film.body - 1, film.body));
+    expect(intake.film?.meta).toEqual(film.meta);
+    expect(intake.take()).toEqual([]);
+    intake.push(bytes.subarray(film.body));
+    expect(intake.take()).toEqual([0]);
+  });
+
+  it("counts a video film's sound in its length, and refuses a short or long file", () => {
+    const bytes = file('server/internal/cmvfile/testdata/video-sound.cmv');
+    const short = new FilmIntake();
+    short.push(bytes.subarray(0, bytes.length - 1));
+    expect(() => short.end()).toThrow('ended early');
+    short.push(bytes.subarray(bytes.length - 1));
+    expect(short.end().sound()?.length).toBe(short.end().meta.sound?.bytes);
+    expect(() => short.push(new Uint8Array(1))).toThrow('longer');
   });
 });

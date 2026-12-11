@@ -10,7 +10,7 @@ import (
 )
 
 type listTagsInput struct {
-	Kind string `query:"kind" doc:"Tag kind: workspace | quiz | card"`
+	Kind string `query:"kind" doc:"Tag kind: workspace | material | quiz | card"`
 }
 type tagsOutput struct {
 	Body []apimodel.Tag `nullable:"false"`

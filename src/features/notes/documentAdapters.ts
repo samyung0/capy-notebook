@@ -1,8 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Descendant } from 'platejs';
 import type { PlateEditor } from 'platejs/react';
-import { resolveEditorAsset } from '@/api/editorAssets';
 import { cardsQuery, quizEditQuery } from '@/api/hooks';
+import { AssetGone, checkAssets } from '@/features/materials/assetLoader';
 import {
   assertMaterialDocument,
   clampIndents,
@@ -145,8 +145,10 @@ export async function exportNoteValue(
     });
   visit(value);
   const assetUrls: Record<string, string> = {};
-  for (const id of ids)
-    assetUrls[id] = (await resolveEditorAsset(id, signal)).url;
+  for (const [id, asset] of await checkAssets([...ids], signal)) {
+    if (!asset) throw new AssetGone(id);
+    assetUrls[id] = asset.url;
+  }
   const { runExportWorker } = await import('./export/client');
   noteUrl.searchParams.set('mode', 'view');
   return runExportWorker(

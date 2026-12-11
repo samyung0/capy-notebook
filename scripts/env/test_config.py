@@ -539,6 +539,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(build["VITE_BENCH_MSW"], "false")
         self.assertEqual(build["VITE_BENCH_ROUTES"], "false")
         self.assertEqual(build["VITE_APP_ENV"], "production")
+        # The page's capy-release meta; not VITE_, so no chunk holds it.
+        self.assertEqual(build["RELEASE_SHA"], "a" * 40)
 
     def test_ops_render_needs_only_ops_config_and_excludes_app_secrets(self):
         values = {

@@ -11,12 +11,8 @@ import {
   usePluginOption,
 } from 'platejs/react';
 import { useEffect, useMemo } from 'react';
-import {
-  blockIndex,
-  blockRuns,
-  setNotePresence,
-  throttled,
-} from './notePresence';
+import { throttled } from '@/features/collaboration/awarenessWire';
+import { blockIndex, blockRuns, setNotePresence } from './notePresence';
 import { editorAwareness } from './uploadPresence';
 
 /** Ported from plate-playground-template block-selection.tsx: only blocks the

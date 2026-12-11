@@ -18,6 +18,11 @@ RUN python quantise.py float.onnx int8.onnx
 
 # The runtime image: the int8 model alone, with no quantisation package.
 FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+# OS packages take their repository's security fixes at build. The date keys the
+# deploy layer cache: bump it when the daily image scan flags a fixed advisory
+# (openwiki/deployment-runbook.md, Image scan).
+ARG OS_PACKAGES=2026-12-06
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

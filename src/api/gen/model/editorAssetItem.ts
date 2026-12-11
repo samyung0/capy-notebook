@@ -4,12 +4,16 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { EditorAssetItemCoverOf } from './editorAssetItemCoverOf.ts';
 import type { EditorAssetItemPurpose } from './editorAssetItemPurpose.ts';
 import type { MaterialKind } from './materialKind.ts';
 
 export interface EditorAssetItem {
   assetId: string;
   bank?: boolean;
+  bankId?: string;
+  /** A cover image's item: workspace, bank, quiz or flashcards; materialTitle is its name */
+  coverOf?: EditorAssetItemCoverOf;
   createdAt: string;
   lostAccess: boolean;
   materialId?: string;

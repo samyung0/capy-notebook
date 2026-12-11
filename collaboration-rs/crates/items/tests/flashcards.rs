@@ -394,6 +394,7 @@ fn agent_card_commands_apply_and_undo_in_the_room() {
             back: Some("a2".into()),
             expected_front: Some("A".into()),
             expected_back: Some("a".into()),
+            image: None,
         },
         DocumentCommand::InsertChild {
             parent_type: "flashcards".into(),
@@ -465,6 +466,7 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
         back: None,
         expected_front: Some("Osmosis".into()),
         expected_back: None,
+        image: None,
     };
     Kind::Flashcards
         .apply_commands(&mut doc.transact_mut(), &[replace("Osmosis (cells)")])
@@ -484,6 +486,7 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
             back: Some("Water crosses".into()),
             expected_front: None,
             expected_back: Some("Water moves".into()),
+            image: None,
         }],
     );
     match stale {
@@ -537,6 +540,7 @@ fn typing_on_the_front_never_makes_a_back_only_replace_card_stale() {
                 back: Some("Water crosses a membrane".into()),
                 expected_front: Some("Osmosis".into()),
                 expected_back: Some("Water moves".into()),
+                image: None,
             }],
         )
         .unwrap();
@@ -578,6 +582,7 @@ fn a_card_with_a_quote_and_a_line_break_round_trips_through_inspect() {
                 back: Some("Pfeffer\n1877".into()),
                 expected_front: sides["front"].as_str().map(Into::into),
                 expected_back: sides["back"].as_str().map(Into::into),
+                image: None,
             }],
         )
         .unwrap();
@@ -658,4 +663,29 @@ fn an_emptied_set_gets_a_blank_card() {
     assert_eq!(left[0].id, "card_fresh");
     // A set holding a card is left alone.
     assert!(!flashcards::repair(&mut room.transact_mut(), "card_other"));
+}
+
+/// MCP's save_flashcards sets a card's image by asset id and removes it with
+/// "" (Epo 2026-12-05), leaving its sides as they are.
+#[test]
+fn replace_card_sets_and_removes_the_image() {
+    let (doc, _client) = room(&set_value(&[("c1", "Osmosis", "Water moves")]));
+    let image = |image: &str| DocumentCommand::ReplaceCard {
+        card_id: "c1".into(),
+        front: None,
+        back: None,
+        expected_front: None,
+        expected_back: None,
+        image: Some(image.into()),
+    };
+    Kind::Flashcards
+        .apply_commands(&mut doc.transact_mut(), &[image("a1")])
+        .unwrap();
+    let after = cards(&doc);
+    assert_eq!(after[0].image.as_deref(), Some("a1"));
+    assert_eq!(after[0].front, "Osmosis");
+    Kind::Flashcards
+        .apply_commands(&mut doc.transact_mut(), &[image("")])
+        .unwrap();
+    assert_eq!(cards(&doc)[0].image, None);
 }

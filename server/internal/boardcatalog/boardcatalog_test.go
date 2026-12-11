@@ -6,23 +6,28 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 )
 
-func TestGeneratedFileIsCurrent(t *testing.T) {
-	want, err := boardcatalog.TypeScript()
+func TestGeneratedFilesAreCurrent(t *testing.T) {
+	ts, err := boardcatalog.TypeScript()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join("..", "..", "..", filepath.FromSlash(boardcatalog.TypeScriptPath))
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v (run pnpm gen:openapi)", boardcatalog.TypeScriptPath, err)
-	}
-	if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
-		t.Errorf("%s is stale; run pnpm gen:openapi", boardcatalog.TypeScriptPath)
+	for path, want := range map[string][]byte{
+		boardcatalog.TypeScriptPath: ts,
+		boardcatalog.RustPath:       boardcatalog.Rust(),
+	} {
+		got, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatalf("read %s: %v (run pnpm gen:openapi)", path, err)
+		}
+		if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
+			t.Errorf("%s is stale; run pnpm gen:openapi", path)
+		}
 	}
 }
 
@@ -62,6 +67,62 @@ func TestCatalogIsConsistent(t *testing.T) {
 			t.Errorf("prop %s is on unlisted %s", p.Name, p.Flavour)
 		}
 	}
+	// Each key is listed once and names a value (Values), or an enum, a limit or a
+	// keyed list's item the catalog lists.
+	keys := func(kind string, list []boardcatalog.Key) {
+		seen := map[string]bool{}
+		for _, k := range list {
+			if seen[k.Name] {
+				t.Errorf("%s lists %s twice", kind, k.Name)
+			}
+			seen[k.Name] = true
+			if !valueFits(c, k.Value) {
+				t.Errorf("%s.%s names value %q", kind, k.Name, k.Value)
+			}
+			if k.Required && k.Unset {
+				t.Errorf("%s.%s is required yet may be unset", kind, k.Name)
+			}
+		}
+	}
+	for _, e := range c.Elements {
+		keys(e.Type, e.Keys)
+	}
+	for _, b := range c.Blocks {
+		keys(b.Flavour, b.Keys)
+	}
+	// A default is for a listed element's own key, never one its add takes or Yjs
+	// holds.
+	elementKeys := map[string]map[string]string{}
+	for _, e := range c.Elements {
+		elementKeys[e.Type] = map[string]string{}
+		for _, k := range e.Keys {
+			elementKeys[e.Type][k.Name] = k.Value
+		}
+	}
+	for kind, fields := range c.Defaults {
+		listed, ok := elementKeys[kind]
+		if !ok {
+			t.Errorf("defaults for unlisted element %s", kind)
+		}
+		for key := range fields {
+			value, ok := listed[key]
+			switch {
+			case !ok:
+				t.Errorf("default %s.%s is not one of its keys", kind, key)
+			case slices.Contains([]string{"id", "type", "index", "seed", "xywh"}, key) || yjsValue(value):
+				t.Errorf("default %s.%s is left out of defaults", kind, key)
+			}
+		}
+	}
+	for name, values := range c.Enums {
+		for _, v := range values {
+			switch v.(type) {
+			case string, int:
+			default:
+				t.Errorf("enum %s holds %T", name, v)
+			}
+		}
+	}
 	// Each emoji is written as its code points, lowercase hex joined by "_" (the
 	// names of its files under public/emoji/noto; the files are not checked).
 	for _, code := range c.Emoji {
@@ -72,3 +133,24 @@ func TestCatalogIsConsistent(t *testing.T) {
 }
 
 var emojiCode = regexp.MustCompile(`^[0-9a-f]{4,5}(_[0-9a-f]{4,5})*$`)
+
+func valueFits(c boardcatalog.Catalog, value string) bool {
+	parts := strings.Split(value, ":")
+	limit := func(name string) bool { _, ok := c.Limits[name]; return ok }
+	switch {
+	case parts[0] == "enum" && len(parts) == 2:
+		_, ok := c.Enums[parts[1]]
+		return ok
+	case parts[0] == "upTo" && len(parts) == 2:
+		return limit(parts[1])
+	case parts[0] == "keyed" && len(parts) == 3:
+		return limit(parts[1]) && slices.Contains(boardcatalog.KeyedItems, parts[2])
+	}
+	return slices.Contains(boardcatalog.Values, value)
+}
+
+// yjsValue: a key's value is a Yjs type, which an add writes from its inputs.
+func yjsValue(value string) bool {
+	return value == "text" || strings.HasPrefix(value, "keyed:") ||
+		slices.Contains([]string{"groupChildren", "mindmapChildren", "booleanMap", "surfaceElements", "children"}, value)
+}

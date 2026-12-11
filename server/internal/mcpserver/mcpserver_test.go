@@ -23,7 +23,6 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
-	"github.com/samyung0/capy-notebook/server/internal/bank"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -97,15 +96,16 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 
 // fakeStore is the account and connection state: accounts maps a user to its
 // lock code ("" for a live account); connErr is AdmitMCPConnection's and
-// MCPConnectionUser's answer; reads collects the read log; sessionErr is
-// BeginMCPSession's answer, and sessions the sessions begun and settled.
+// MCPConnectionUser's answer; reads collects the read log; sessions are the
+// sessions begun and settled.
 type fakeStore struct {
-	accounts   map[string]string
-	connErr    error
-	reads      []loggedRead
-	sessionErr error
-	sessions   []string
-	settled    []string
+	// placeKind is the kind MCPItemPlace gives a material.
+	placeKind string
+	accounts  map[string]string
+	connErr   error
+	reads     []loggedRead
+	sessions  []string
+	settled   []string
 	// readsErr is RecordMCPReads' answer.
 	readsErr error
 	// writes are the write rows recorded.
@@ -185,9 +185,6 @@ func (f *fakeStore) AccountScope(context.Context, string) ([]store.ScopeWorkspac
 }
 
 func (f *fakeStore) BeginMCPSession(context.Context, string) (string, error) {
-	if f.sessionErr != nil {
-		return "", f.sessionErr
-	}
 	id := fmt.Sprintf("cr_%d", len(f.sessions)+1)
 	f.sessions = append(f.sessions, id)
 	return id, nil
@@ -256,7 +253,7 @@ func (f *fakeStore) RecordMCPWrite(_ context.Context, call store.MCPCallRef, w s
 }
 
 func (f *fakeStore) MCPItemPlace(context.Context, store.MCPItem) (store.MCPPlace, error) {
-	return store.MCPPlace{WorkspaceID: "ws_1"}, nil
+	return store.MCPPlace{WorkspaceID: "ws_1", Kind: f.placeKind}, nil
 }
 
 func (f *fakeStore) MCPAssignmentsHolding(context.Context, store.MCPItem) ([]store.MCPAssignmentRef, error) {
@@ -304,6 +301,9 @@ func testApp() http.Handler {
 	})
 	mux.HandleFunc("GET /api/workspaces/ws_1/members", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, []any{map[string]any{"userId": "user_mcp", "name": "Ada", "role": owner, "createdAt": time.Unix(0, 0)}})
+	})
+	mux.HandleFunc("GET /api/editor-assets/as_1/resolve", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"assetId": "as_1", "url": "https://bucket.example.test/as_1?signed"})
 	})
 	mux.HandleFunc("GET /api/files/f_1/links", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"url": "https://bucket.example.test/f_1?signed"})
@@ -582,7 +582,13 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func connect(t *testing.T, url, token string) *mcp.ClientSession {
 	t.Helper()
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
+	return connectWith(t, url, token, nil)
+}
+
+// connectWith is connect for a client with options, such as its capabilities.
+func connectWith(t *testing.T, url, token string, opts *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, opts)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint: url, HTTPClient: &http.Client{Transport: bearer{token}}, DisableStandaloneSSE: true,
 	}, nil)
@@ -614,6 +620,10 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 	}
 	var names, writes []string
 	for _, entry := range agenttools.MCPTools() {
+		if entry.AppOnly {
+			// This client shows no MCP Apps (withoutApps).
+			continue
+		}
 		names = append(names, entry.Name)
 		if !entry.ReadOnly {
 			writes = append(writes, entry.Name)
@@ -722,21 +732,40 @@ func TestLargeReadsPageUnderTheBudget(t *testing.T) {
 			"kind": "class", "capabilities": map[string]bool{}, "tags": []any{}})
 	}
 	mux.HandleFunc("GET /api/workspaces", func(w http.ResponseWriter, _ *http.Request) { write(w, workspaces) })
-	var exams []bank.Exam
-	for e := range 3 {
-		exam := bank.Exam{ID: fmt.Sprintf("e%d", e), Label: "Exam", Subjects: []bank.Subject{}}
-		for s := range 20 {
-			subject := bank.Subject{ID: fmt.Sprintf("e%d-s%d", e, s), Label: "Subject"}
-			for tp := range 40 {
-				subject.Topics = append(subject.Topics, bank.BankTopic{ID: fmt.Sprintf("e%d-s%d-t%d", e, s, tp), Label: "A topic label"})
-			}
-			exam.Subjects = append(exam.Subjects, subject)
-		}
-		exams = append(exams, exam)
+	var banks []store.ItemBank
+	for i := range 120 {
+		banks = append(banks, store.ItemBank{ID: fmt.Sprintf("ib_%d", i), Name: "Bank", Description: long[:500],
+			Role: store.BankOwner, Privacy: store.BankPrivate, Owner: store.ExploreAuthor{ID: "user_mcp", Name: "Me"}})
 	}
-	mux.HandleFunc("GET /api/bank/syllabus", func(w http.ResponseWriter, _ *http.Request) { write(w, bank.Syllabus{Exams: exams}) })
-	mux.HandleFunc("GET /api/bank/progress", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, map[string]any{"topics": []bank.TopicProgress{{TopicID: "e0-s0-t0", TopicLabel: "A topic label"}}})
+	mux.HandleFunc("GET /api/item-banks", func(w http.ResponseWriter, _ *http.Request) { write(w, map[string]any{"items": banks}) })
+	mux.HandleFunc("GET /api/item-banks/ib_0", func(w http.ResponseWriter, _ *http.Request) { write(w, banks[0]) })
+	mux.HandleFunc("GET /api/item-banks/ib_0/tags", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"tags": []store.ItemBankTag{{Name: "cells", Count: 30}}})
+	})
+	// Two route pages of questions, 20 and 10, each question about 4 KB; one
+	// question alone is over the budget and comes back cut.
+	question := func(n int) store.ItemBankQuestion {
+		text := strings.Repeat("A cell divides. ", 250)
+		if n == 5 {
+			text = strings.Repeat("A long one. ", 6_000)
+		}
+		return store.ItemBankQuestion{ID: fmt.Sprintf("bq_%d", n), Tags: []string{"cells"},
+			Question: map[string]any{"id": "q", "stem": []any{map[string]any{"type": "text", "text": text}}}}
+	}
+	mux.HandleFunc("GET /api/item-banks/ib_0/questions", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("limit") != "20" {
+			http.Error(w, "limit", http.StatusBadRequest)
+			return
+		}
+		page := store.ItemBankPage{Total: 30, NextCursor: "c2"}
+		first := 0
+		if r.URL.Query().Get("cursor") == "c2" {
+			page.NextCursor, first = "", 20
+		}
+		for n := first; n < min(first+20, 30); n++ {
+			page.Items = append(page.Items, question(n))
+		}
+		write(w, page)
 	})
 	quoted := strings.Repeat(`"quoted" \path\ <b> `, 40)
 	var nodes []map[string]any
@@ -785,16 +814,31 @@ func TestLargeReadsPageUnderTheBudget(t *testing.T) {
 	if seen != 50 {
 		t.Fatalf("list_workspaces pages hold %d workspaces, want 50", seen)
 	}
-	subjects, answered := 0, 0
+	listed := 0
 	pages := readAll("browse_bank", map[string]any{}, "cursor")
 	for _, page := range pages {
-		for _, exam := range page["exams"].([]any) {
-			subjects += len(exam.(map[string]any)["subjects"].([]any))
-		}
-		answered += len(page["answered_topics"].([]any))
+		listed += len(page["banks"].([]any))
 	}
-	if len(pages) < 2 || subjects != 60 || answered != 1 {
-		t.Fatalf("browse_bank: %d pages, %d subjects, %d answered", len(pages), subjects, answered)
+	if len(pages) < 2 || listed != 120 {
+		t.Fatalf("browse_bank: %d pages, %d banks", len(pages), listed)
+	}
+	var banked []string
+	pages = readAll("browse_bank", map[string]any{"bank_id": "ib_0"}, "cursor")
+	for _, page := range pages {
+		for _, raw := range page["questions"].([]any) {
+			q := raw.(map[string]any)
+			if q["id"] == "bq_5" && (q["cut"] != true || q["json"] == nil) {
+				t.Fatalf("the long question = %.200v", q)
+			}
+			banked = append(banked, q["id"].(string))
+		}
+	}
+	want := make([]string, 30)
+	for i := range want {
+		want[i] = fmt.Sprintf("bq_%d", i)
+	}
+	if len(pages) < 4 || !slices.Equal(banked, want) {
+		t.Fatalf("bank questions: %d pages read %v", len(pages), banked)
 	}
 	var read []map[string]any
 	for _, page := range readAll("fetch", map[string]any{"id": "m_1", "format": "plate"}, "cursor") {
@@ -816,7 +860,6 @@ func TestFitsNamesOnlyArgumentsTheToolTakes(t *testing.T) {
 	over := strings.Repeat("x", resultBudget)
 	want := map[string]string{
 		"list_files":      "the result is over 16,000 tokens: ask for fewer with a smaller limit",
-		"browse_bank":     "the result is over 16,000 tokens: name fewer question_ids",
 		"list_workspaces": "the result is over 16,000 tokens",
 	}
 	for _, entry := range agenttools.MCPTools() {
@@ -840,10 +883,13 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"list_files":           reflect.TypeFor[listFilesIn](),
 		"download_file":        reflect.TypeFor[downloadFileIn](),
 		"browse_bank":          reflect.TypeFor[browseBankIn](),
+		"explore":              reflect.TypeFor[exploreIn](),
+		"save_bank":            reflect.TypeFor[saveBankIn](),
 		"list_chats":           reflect.TypeFor[listChatsIn](),
 		"list_notifications":   reflect.TypeFor[listNotificationsIn](),
 		"get_account":          reflect.TypeFor[getAccountIn](),
 		"send_feedback":        reflect.TypeFor[sendFeedbackIn](),
+		"get_guide":            reflect.TypeFor[getGuideIn](),
 		"save_workspace":       reflect.TypeFor[saveWorkspaceIn](),
 		"save_topic":           reflect.TypeFor[saveTopicIn](),
 		"update_item":          reflect.TypeFor[updateItemIn](),
@@ -861,12 +907,20 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"set_marks":            reflect.TypeFor[setMarksIn](),
 		"get_study":            reflect.TypeFor[getStudyIn](),
 		"list_attempts":        reflect.TypeFor[listAttemptsIn](),
+		"edit_canvas":          reflect.TypeFor[editCanvasIn](),
+		"create_canvas":        reflect.TypeFor[createCanvasIn](),
+		"view_canvas":          reflect.TypeFor[viewCanvasIn](),
 	}
 	var entries []agenttools.MCPEntry
 	for _, entry := range agenttools.MCPTools() {
 		if !entry.Pipeline {
 			entries = append(entries, entry)
 		}
+	}
+	// save_questions stays a pipeline tool, with a Go handler that takes its
+	// bank_id calls (todo-question-banks-mcp.md §3.3).
+	if (&tools{}).handlers()["save_questions"] == nil {
+		t.Error("save_questions has no Go handler")
 	}
 	if len(entries) != len(inputs) {
 		t.Fatalf("%d catalog tools, %d inputs here", len(entries), len(inputs))
@@ -972,7 +1026,9 @@ func TestCallTokenSignsOneCall(t *testing.T) {
 // file's read access on every fetch, then redirects to a fresh presigned URL.
 func TestDownloadRoute(t *testing.T) {
 	now := time.Now()
-	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, assets: map[string]store.EditorAsset{
+		"as_1": {ID: "as_1", MaterialID: "m_note", Purpose: "image", Status: "ready"},
+	}}
 	h := New(Options{Background: inline, Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
 	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
 	get := func(link string) *httptest.ResponseRecorder {
@@ -990,6 +1046,12 @@ func TestDownloadRoute(t *testing.T) {
 	if rec := get(paper); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/f_p?signed" {
 		t.Fatalf("a paper's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
+	// An image of a note resolves through the app's asset resolve route.
+	asset, _ := links.mint(dlTarget{kind: dlAsset, file: "as_1"}, "conn_1")
+	if rec := get(asset); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/as_1?signed" {
+		t.Fatalf("an asset's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	gone, _ := links.mint(dlTarget{kind: dlAsset, file: "as_gone"}, "conn_1")
 	unreadable, _ := links.mint(dlTarget{file: "f_2"}, "conn_1")
 	unknown, _ := links.mint(dlTarget{file: "f_1"}, "conn_9")
 	otherPaper, _ := links.mint(dlTarget{kind: dlPaper, owner: "at_2", file: "f_p"}, "conn_1")
@@ -1001,6 +1063,7 @@ func TestDownloadRoute(t *testing.T) {
 		"file not readable":  {unreadable, http.StatusNotFound},
 		"unknown connection": {unknown, http.StatusNotFound},
 		"another attempt":    {otherPaper, http.StatusNotFound},
+		"asset gone":         {gone, http.StatusNotFound},
 	} {
 		if rec := get(tc.link); rec.Code != tc.status {
 			t.Errorf("%s: %d, want %d (%s)", name, rec.Code, tc.status, rec.Body)
@@ -1016,9 +1079,13 @@ func TestDownloadRoute(t *testing.T) {
 	}
 	// Held back since the mint (a graded quiz gone live), the link is refused
 	// at the fetch.
-	st.connErr, st.live = nil, map[string]bool{"f_1": true}
+	st.connErr, st.live = nil, map[string]bool{"f_1": true, "m_note": true}
 	if rec := get(link); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graded quiz") {
 		t.Fatalf("held back: %d %s", rec.Code, rec.Body)
+	}
+	// An asset is held back as the material it belongs to is.
+	if rec := get(asset); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graded quiz") {
+		t.Fatalf("held back asset: %d %s", rec.Code, rec.Body)
 	}
 	st.live, now = nil, now.Add(time.Hour)
 	if rec := get(link); rec.Code != http.StatusGone {

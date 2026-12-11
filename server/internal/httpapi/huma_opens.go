@@ -86,6 +86,9 @@ func (a *api) listRecent(ctx context.Context, in *recentInput) (*recentOutput, e
 		if err != nil {
 			return nil, hErr(err)
 		}
+		if err := a.signMaterialCovers(ctx, page.Items); err != nil {
+			return nil, err
+		}
 		for i := range page.Items {
 			materials[page.Items[i].ID] = &page.Items[i]
 		}

@@ -4,20 +4,17 @@ import {
   useParams,
   useRouter,
 } from '@tanstack/react-router';
-import { useState } from 'react';
 import {
   useAttempt,
   useCards,
   useFlashcardSet,
   useMe,
   useRateReviewItem,
-  useWorkspace,
 } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
 import { PagePanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { WorkspaceError } from '@/components/app/WorkspaceError';
-import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
 import { userToast } from '@/components/ui/userToast';
 import { useKeptFlashcardRun } from '@/features/flashcards/flashcardRun';
@@ -30,8 +27,6 @@ import {
 } from '@/features/materials/MediaAssetView';
 import { blockHomeCrumb } from '@/features/quizzes/crumbs';
 import { useTopicNames } from '@/features/study/useTopicNames';
-import { CloneItemDialog } from '@/features/workspace/CloneItemDialog';
-import { useAccountFrozen } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cardCountBucket, flashcardsStudySource, track } from '@/lib/analytics';
 import { SRS_RATINGS } from '@/lib/srs';
@@ -67,14 +62,7 @@ function Study({ setId }: { setId: string }) {
   const { data: me } = useMe();
   const kept = useKeptFlashcardRun(me?.id ?? '', setId, liveCards);
   const { mutateAsync: rateItem } = useRateReviewItem();
-  const [cloning, setCloning] = useState(false);
-  // In a workspace only its members and editors clone, and an embedded item
-  // goes with its note.
-  const { data: workspace } = useWorkspace(set?.workspaceId ?? '', {
-    errorBoundary: false,
-  });
   const topic = useTopicNames(set?.workspaceId)(setId);
-  const frozen = useAccountFrozen();
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();
@@ -103,37 +91,8 @@ function Study({ setId }: { setId: string }) {
 
   return (
     <RemovedAssetsContext.Provider value={removed}>
+      {/* No Clone here (Epo 2026-12-03, "hide clone on flashcard as well"). */}
       <StudyBody
-        actions={
-          !set.canEdit &&
-          !set.parentMaterialId &&
-          (!set.workspaceId || workspace?.canClone) && (
-            <>
-              <Button
-                disabled={frozen}
-                iconLeft="plus"
-                onClick={() => setCloning(true)}
-                rounded="large"
-                size="sm"
-                variant="outline"
-              >
-                {m.action_clone_flashcards()}
-              </Button>
-              {cloning && (
-                <CloneItemDialog
-                  item={{
-                    id: set.id,
-                    kind: 'flashcards',
-                    name: set.name,
-                    type: 'material',
-                    workspaceId: set.workspaceId,
-                  }}
-                  onClose={() => setCloning(false)}
-                />
-              )}
-            </>
-          )
-        }
         cards={liveCards}
         frame={PagePanel}
         name={set.name}

@@ -35,6 +35,8 @@ export type DrawingBoardOptions = {
   onChange?: () => void;
   onEditor?: (cardId: string | null) => void;
   openPlane?: import('@/features/graph/planeEditing').PlaneOpener;
+  /** A student's answer: its planes offer no measured sizes or lengths. */
+  answering?: boolean;
   plane?: boolean;
   readOnly?: boolean;
   locked?: boolean;

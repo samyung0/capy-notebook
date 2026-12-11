@@ -98,7 +98,10 @@ export function deleteCopy(targets: Item[]): { title: string; body: string } {
   const [only] = targets;
   if (targets.length === 1 && only.type === 'embed')
     return {
-      body: m.files_lost_media_delete_body({ name: only.embed.name }),
+      // A cover image is no note's: its item loses the image.
+      body: only.embed.coverOf
+        ? m.files_cover_delete_body({ name: only.embed.name })
+        : m.files_lost_media_delete_body({ name: only.embed.name }),
       title: m.trash_delete_confirm_title(),
     };
   if (targets.length === 1 && only.type === 'submission')
@@ -213,7 +216,7 @@ export function ItemsList({
       case 'material':
         return deleteMaterial(item.material);
       case 'embed':
-        return deleteEmbed(item.embed.assetId);
+        return deleteEmbed(item.embed);
       case 'submission':
         return deletePaper(item.submission.id);
     }

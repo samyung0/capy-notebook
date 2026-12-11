@@ -14,7 +14,6 @@ export interface MemberProgress {
   name: string;
   overall?: number;
   practiceWeek: number;
-  storageFull: boolean;
   topics: SummaryTopic[];
   userId: string;
 }

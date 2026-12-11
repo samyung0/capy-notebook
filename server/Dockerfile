@@ -1,5 +1,5 @@
 # Build the gateway as a small static binary.
-FROM golang:1.26.11-alpine3.24@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS build
+FROM golang:1.26.12-alpine3.24@sha256:f473c015711368d851c672cbbffac9492ca04923772cac4ca142e41a1c18f183 AS build
 WORKDIR /src
 # Cache mounts keep compiled output across builds even when the layer cache
 # misses. The image takes no build argument: the deploy's images job sets the
@@ -18,7 +18,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go build -trimpath -o /out/migrate ./cmd/migrate
 
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-RUN adduser -D -u 10001 app
+# OS packages take their repository's security fixes at build. The date keys the
+# deploy layer cache: bump it when the daily image scan flags a fixed advisory
+# (openwiki/deployment-runbook.md, Image scan).
+ARG OS_PACKAGES=2026-12-06
+RUN apk upgrade --no-cache && adduser -D -u 10001 app
 USER app
 COPY --from=build /out/api /api
 COPY --from=build /out/reconcile /app/reconcile

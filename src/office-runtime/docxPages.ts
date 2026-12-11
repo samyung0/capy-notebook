@@ -21,35 +21,64 @@ let fflate:
  * as a page needs and dropped after the last page of a packing. */
 let scratch = new Uint8Array(0);
 
+/** A page's place and size, which a packed page keeps unpacked. */
+export type PageSize = Pick<DisplayPage, 'height' | 'pageIndex' | 'width'>;
+
 /** A page View keeps (Q864 A): the page as the worker sent it until it is
  * packed, then its JSON deflated (about a fifth of the page's objects),
- * decoded afresh whenever the page is drawn, printed, copied or read. */
+ * decoded afresh whenever the page is drawn, printed, copied or read. A page
+ * kept on the device (Q792 A) comes packed, with what to call if it fails to
+ * unpack (Q892 A): it then reads as a blank page of its size, and the viewer
+ * deletes the record and lays the file out again. */
 export class DocxPage implements CompactDisplayPage {
   readonly height: number;
   readonly pageIndex: number;
   readonly width: number;
   private page: DisplayPage | null;
   private bytes = new Uint8Array(0);
+  private readonly broken?: () => void;
 
-  constructor(page: DisplayPage) {
+  constructor(page: DisplayPage);
+  constructor(
+    size: PageSize,
+    packed: Uint8Array<ArrayBuffer>,
+    broken?: () => void
+  );
+  constructor(
+    page: DisplayPage | PageSize,
+    packed?: Uint8Array<ArrayBuffer>,
+    broken?: () => void
+  ) {
     this.height = page.height;
     this.pageIndex = page.pageIndex;
     this.width = page.width;
-    this.page = page;
+    this.page = packed ? null : (page as DisplayPage);
+    if (packed) this.bytes = packed;
+    this.broken = broken;
   }
 
   get packed() {
     return this.page === null;
   }
 
+  /** The page's deflated JSON, once packed. */
+  get packedBytes() {
+    return this.bytes;
+  }
+
   decode(): DisplayPage {
+    if (this.page) return this.page;
     // A page is packed only once fflate is in.
-    return (
-      this.page ??
-      (JSON.parse(
+    try {
+      return JSON.parse(
         decoder.decode(fflate!.inflateSync(this.bytes))
-      ) as DisplayPage)
-    );
+      ) as DisplayPage;
+    } catch (error) {
+      if (!this.broken) throw error;
+      this.broken();
+      const { height, pageIndex, width } = this;
+      return { height, pageIndex, primitives: [], width };
+    }
   }
 
   /** Deflates the page's JSON at the fastest level (2-3 ms for a page of
@@ -96,19 +125,36 @@ export function idleSlices<T>(
   };
 }
 
+/** Loads fflate, which packed pages decode with. */
+export async function loadPacking() {
+  const { deflateSync, inflateSync } = await import('fflate');
+  fflate = { deflateSync, inflateSync };
+}
+
 /** Loads fflate, then packs `pages` at idle time until every page is packed
- * or the returned function stops it; the scratch buffer goes after either.
- * If fflate fails to load, the pages stay as the worker sent them (Q872 A). */
-export function packDocxPages(pages: readonly DocxPage[]) {
+ * or the returned function stops it, then calls `onPacked`; the scratch
+ * buffer goes after either. If fflate fails to load, the pages stay as the
+ * worker sent them (Q872 A). */
+export function packDocxPages(
+  pages: readonly DocxPage[],
+  onPacked?: () => void
+) {
   let stopped = false;
   let stop = () => {};
   const drop = () => {
     scratch = new Uint8Array(0);
   };
-  void import('fflate').then(
-    ({ deflateSync, inflateSync }) => {
-      fflate = { deflateSync, inflateSync };
-      if (!stopped) stop = idleSlices(pages, (page) => page.pack(), drop);
+  void loadPacking().then(
+    () => {
+      if (stopped) return;
+      stop = idleSlices(
+        pages,
+        (page) => page.pack(),
+        () => {
+          drop();
+          onPacked?.();
+        }
+      );
     },
     () => {}
   );

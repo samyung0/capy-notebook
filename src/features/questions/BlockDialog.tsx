@@ -89,6 +89,8 @@ export function BlockDialog({
             descriptionMax={
               bank ? limits.QUESTION_TEXT_MAX : limits.QUESTION_DESCRIPTION_MAX
             }
+            // A teacher's figure shows measured sizes (Epo 2026-12-05, L1).
+            measures
             onDone={onClose}
             onRemove={removeBlock}
           />

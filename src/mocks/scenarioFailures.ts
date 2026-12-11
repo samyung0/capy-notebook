@@ -521,11 +521,7 @@ export const failureScenarios = [
     id: 'explore',
     label: 'Explore GET 503',
     method: 'get',
-    paths: [
-      '/api/explore/workspaces',
-      '/api/explore/quizzes',
-      '/api/explore/flashcards',
-    ],
+    paths: ['/api/explore'],
     status: 503,
   },
   {

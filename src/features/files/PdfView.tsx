@@ -1,3 +1,4 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   useCallback,
@@ -185,12 +186,15 @@ export default function PdfView({
   regions,
   annotationFile,
   annotationsReadOnly = false,
+  onDocument,
   onRetry,
 }: {
   annotationFile?: { id: string; revision: number };
   /** A frozen account (the reader's or the owner's), or an owner at its
    * storage limit, keeps the marks visible but draws no new ones. */
   annotationsReadOnly?: boolean;
+  /** The opened document, for its list card's page 1 (cardDrawing.ts). */
+  onDocument?: (pdf: PDFDocumentProxy) => void;
   onRetry?: () => void;
   url: string;
   /** 1-based page to scroll to once rendered, from a chat citation. */
@@ -506,6 +510,7 @@ export default function PdfView({
                 loading={<Skeleton className="h-full w-full" />}
                 onLoadSuccess={async (pdf) => {
                   loadingPdf.current = pdf;
+                  onDocument?.(pdf);
                   try {
                     const first = (await pdf.getPage(1)).getViewport({
                       scale: 1,

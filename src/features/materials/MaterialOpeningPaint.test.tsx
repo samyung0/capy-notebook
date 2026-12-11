@@ -40,7 +40,7 @@ vi.mock('./NoteBody', async (original) => ({
 
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { MaterialContent } = await import('./CenterContent');
+const { MaterialContent } = await import('./MaterialBody');
 const { FileActionsTarget } = await import('@/features/files/fileModeContext');
 
 // A note is painted once (Epo 2026-11-04): the paint from a device copy stays, DOM

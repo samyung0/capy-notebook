@@ -664,7 +664,7 @@ pub(crate) async fn live_source(app: &Shared, room: &str) -> Option<Vec<u8>> {
 /// The client ids bound to a loaded room's live channels (r2 N7): a
 /// session's id is unrecorded until its first write, and a scratch id avoids
 /// it too. An unloaded room has none.
-async fn live_ids(app: &Shared, room: &str) -> HashSet<u64> {
+pub(crate) async fn live_ids(app: &Shared, room: &str) -> HashSet<u64> {
     let Some(handle) = app.rooms.get(room) else {
         return HashSet::new();
     };
@@ -870,7 +870,7 @@ impl Scratch {
 
 /// The client ids assigned to users in a material's documents (Q213): a
 /// server edit's scratch id avoids them (Q226).
-async fn assigned_ids<C: deadpool_postgres::GenericClient>(
+pub(crate) async fn assigned_ids<C: deadpool_postgres::GenericClient>(
     client: &C,
     material_id: &str,
 ) -> Result<HashSet<u64>, DocumentError> {
@@ -1553,7 +1553,16 @@ async fn material_stored(
         crate::children::queue(app, room, &actor, row);
     }
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    match projection::project(app, material_id, version, &content, computed.asset_ids).await {
+    match projection::project(
+        app,
+        material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await
+    {
         Ok(()) => {
             if let Ok(client) = app.db.get().await {
                 let _ = client
@@ -1749,7 +1758,7 @@ async fn stored_step<C: deadpool_postgres::GenericClient>(
 /// another request's reversing the same step). The caller holds the lock
 /// from here to the room's answer, so a retry waits for the first request's
 /// answer and no store commits the receipt in between.
-async fn known(
+pub(crate) async fn known(
     app: &Shared,
     tx: &deadpool_postgres::Transaction<'_>,
     room: &str,
@@ -1798,7 +1807,7 @@ async fn known_now(
 
 /// A room-path refusal from the compute: a request racing one that landed
 /// meanwhile answers with that one's receipt instead (Q432).
-async fn refused_unless_known(
+pub(crate) async fn refused_unless_known(
     app: &Shared,
     room: &str,
     operation: &Operation,
@@ -1884,7 +1893,7 @@ fn still_loaded(app: &Shared, room: &str) -> Result<Option<Value>, DocumentError
 /// Hands an agent edit to its loaded room and waits for the answer (Q402).
 /// None when the room unloaded before it took the edit (nothing admitted):
 /// the caller writes it directly.
-async fn admit(
+pub(crate) async fn admit(
     app: &Shared,
     room: &str,
     load: Option<&str>,
@@ -2444,6 +2453,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
     assigned.extend(live_ids(app, &room).await);
     assigned.extend(live_ids(app, &keys_room).await);
+    let actor = command.actor_user_id.clone();
     let computed = tokio::task::spawn_blocking(move || -> Result<Option<Computed>, String> {
         replace_on(base, rows, live, kind, &command, quiz, &assigned)
     })
@@ -2479,7 +2489,15 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     drop(pooled);
     send_writes(app, &room, &keys_room, computed.writes, &versions).await;
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    projection::project(app, &material_id, version, &content, computed.asset_ids).await?;
+    projection::project(
+        app,
+        &material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await?;
     if let Some(handle) = app.rooms.get(&room) {
         let _ = handle
             .tx
@@ -3075,6 +3093,77 @@ mod tests {
         );
     }
 
+    /// MCP's update_block holds a table view's lists to their caps as an
+    /// editor does: one at its row cap takes no new row, while one a merge
+    /// took past its view cap takes an edit that adds no view, and refuses
+    /// one that does. Fails if an update may grow a list past its cap, or
+    /// refuses a block a merge left past one.
+    #[test]
+    fn an_updated_table_view_grows_no_list_past_its_cap() {
+        use notes::catalog::{TABLE_VIEW_ROWS_MAX, TABLE_VIEW_VIEWS_MAX};
+        let table = |rows: usize, views: usize| {
+            json!({
+                "type": "table_view", "id": "tv", "children": [{ "text": "" }],
+                "block": {
+                    "title": "Topics",
+                    "columns": [{ "id": "name", "name": "Name", "kind": "title" }],
+                    "rows": (0..rows).map(|i| json!({ "id": format!("r{i}"), "name": "x" })).collect::<Vec<_>>(),
+                    "views": (0..views).map(|i| json!({ "id": format!("v{i}"), "name": "V", "kind": "table" })).collect::<Vec<_>>(),
+                },
+            })
+        };
+        let update = |held: serde_json::Value, block: serde_json::Value| {
+            compute(
+                Model::Note.state_from_value(&[held]),
+                Vec::new(),
+                None,
+                "note".into(),
+                Change::Commands(vec![notes::edit::DocumentCommand::UpdateBlock {
+                    block_id: "tv".into(),
+                    block: block.as_object().cloned(),
+                    remove: None,
+                }]),
+                None,
+                &HashSet::new(),
+                false,
+            )
+        };
+        let refused = |result: Result<_, DocumentError>, want: String| {
+            let refusal = result.err();
+            assert!(
+                matches!(&refusal, Some(DocumentError::Edit { code, message, .. })
+                    if code == "invalid_input" && *message == want),
+                "{refusal:?}"
+            );
+        };
+        let row = json!({ "rows": [{ "id": "new", "name": "New" }] });
+        refused(
+            update(table(TABLE_VIEW_ROWS_MAX, 1), row.clone()),
+            format!(
+                "invalid material document: {} table view rows over {TABLE_VIEW_ROWS_MAX}",
+                TABLE_VIEW_ROWS_MAX + 1
+            ),
+        );
+        let past = TABLE_VIEW_VIEWS_MAX + 2;
+        let kept = update(table(1, past), row).map(|computed| computed.value);
+        assert!(
+            kept.as_ref().is_ok_and(|value| {
+                let block = &value[0]["block"];
+                block["views"].as_array().unwrap().len() == past
+                    && block["rows"][1] == json!({ "id": "new", "name": "New" })
+            }),
+            "{kept:?}"
+        );
+        let view = json!({ "views": [{ "id": "vn", "name": "V", "kind": "table" }] });
+        refused(
+            update(table(1, past), view),
+            format!(
+                "invalid material document: {} views in a table view over {TABLE_VIEW_VIEWS_MAX}",
+                past + 1
+            ),
+        );
+    }
+
     /// An agent's replace_card holds a face to its cap against what the card
     /// held: a front two people's typing took to 250 characters may be cut to
     /// 240, while a front at the cap may not grow. Fails if the card's held
@@ -3101,6 +3190,7 @@ mod tests {
                     back: None,
                     expected_front: Some("f".repeat(held)),
                     expected_back: None,
+                    image: None,
                 }]),
                 None,
                 &HashSet::new(),
@@ -3161,7 +3251,7 @@ mod tests {
         assert!(
             matches!(&refusal, Some(DocumentError::Edit { code, message, .. })
                 if code == "invalid_input"
-                    && message == &format!("an answer list holds at most {cap}")),
+                    && message == &format!("part q1-p: an answer list: at most {cap}")),
             "{refusal:?}"
         );
         assert!(replace(cap + 2, cap + 2).is_ok());
@@ -3508,6 +3598,7 @@ mod tests {
                     back: Some("new back ".repeat(60)),
                     expected_front: Some("front ".repeat(words.min(30))),
                     expected_back: Some("back ".repeat(words)),
+                    image: None,
                 }),
             );
             check(
@@ -3552,6 +3643,73 @@ mod tests {
         );
         assert!(kept.is_some(), "the captioned rewrite was refused");
         check("replace_block", kept);
+
+        // An update (MCP) writes what differs from the block it names: a
+        // table view's long cell, a new row, a removed row and a removed
+        // column with its cells; a graph's moved point and removed segment.
+        let rows: Vec<_> = (0..40)
+            .map(|i| json!({ "id": format!("r{i}"), "name": format!("Topic {i}"), "notes": "Read it. ".repeat(20) }))
+            .collect();
+        let tables = Model::Note.state_from_value(&[json!({
+            "type": "table_view", "id": "tv", "children": [{ "text": "" }],
+            "block": {
+                "title": "Topics",
+                "columns": [
+                    { "id": "name", "name": "Name", "kind": "title" },
+                    { "id": "notes", "name": "Notes", "kind": "text" },
+                ],
+                "rows": rows, "views": [{ "id": "v1", "name": "All", "kind": "table" }],
+            },
+        })]);
+        let changed = cost_and_sent(
+            "note",
+            &tables,
+            None,
+            vec![DocumentCommand::UpdateBlock {
+                block_id: "tv".into(),
+                block: json!({ "rows": [
+                    { "id": "r1", "name": "A much longer name. ".repeat(40) },
+                    { "id": "rn", "name": "New" },
+                ] })
+                .as_object()
+                .cloned(),
+                remove: Some(
+                    [
+                        ("rows".to_owned(), vec!["r2".to_owned()]),
+                        ("columns".to_owned(), vec!["notes".to_owned()]),
+                    ]
+                    .into(),
+                ),
+            }],
+        );
+        assert!(changed.is_some(), "the table view update was refused");
+        check("update_block", changed);
+        let graph = Model::Note.state_from_value(&[json!({
+            "type": "graph", "id": "g1", "children": [{ "text": "" }],
+            "block": {
+                "type": "graph", "width": 320, "height": 190,
+                "board": { "bbox": [-5, 5, 5, -5], "axis": true, "grid": true },
+                "elements": [
+                    { "type": "point", "id": "p1", "coords": [0, 0] },
+                    { "type": "point", "id": "p2", "coords": [1, 1] },
+                    { "type": "segment", "id": "s1", "points": ["p1", "p2"] },
+                ],
+            },
+        })]);
+        let moved = cost_and_sent(
+            "note",
+            &graph,
+            None,
+            vec![DocumentCommand::UpdateBlock {
+                block_id: "g1".into(),
+                block: json!({ "elements": [{ "id": "p2", "coords": [3, 2] }] })
+                    .as_object()
+                    .cloned(),
+                remove: Some([("elements".to_owned(), vec!["s1".to_owned()])].into()),
+            }],
+        );
+        assert!(moved.is_some(), "the graph update was refused");
+        check("update_block", moved);
 
         let question = |id: &str, words: usize| {
             json!({
@@ -3609,6 +3767,7 @@ mod tests {
         for name in [
             "remove_block",
             "replace_block",
+            "update_block",
             "insert_block",
             "replace_text",
             "replace_card",

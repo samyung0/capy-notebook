@@ -128,6 +128,13 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_account_deletion_busy_body(),
         title: m.error_account_deletion_busy_title(),
       };
+    // The per-user request limit (180 a minute): no Retry, which would only
+    // be refused again within the minute.
+    case 'rate_limited':
+      return {
+        description: m.error_rate_limited_body(),
+        title: m.error_rate_limited_title(),
+      };
     case 'subscription_exists':
       return {
         description: m.error_subscription_exists_body(),
@@ -330,6 +337,29 @@ function codeCopy(code: string): ErrorDescription | null {
       return {
         description: m.error_event_limit_body(),
         title: m.error_event_limit_title(),
+      };
+    case 'item_bank_limit':
+      return {
+        action: 'subscription',
+        description: m.error_item_bank_limit_body({
+          free: PLAN_LIMITS.free.itemBanksPerUser,
+          pro: PLAN_LIMITS.pro.itemBanksPerUser,
+        }),
+        title: m.error_item_bank_limit_title(),
+      };
+    case 'item_bank_share_limit':
+      return {
+        description: m.error_item_bank_share_limit_body(),
+        title: m.error_item_bank_share_limit_title(),
+      };
+    case 'bank_question_limit':
+      return {
+        action: 'subscription',
+        description: m.error_bank_question_limit_body({
+          free: PLAN_LIMITS.free.questionsPerItemBank,
+          pro: PLAN_LIMITS.pro.questionsPerItemBank,
+        }),
+        title: m.error_bank_question_limit_title(),
       };
     case 'assignment_limit':
       return {

@@ -208,11 +208,14 @@ export async function fitImage(
   maxBytes: number,
   {
     maxPixels = 0,
+    maxSide = IMAGE_MAX_SIDE,
     office = maxPixels > 0,
     png = false,
     quality = QUALITY,
   }: {
     maxPixels?: number;
+    /** A smaller long side than the gateway's (a card cover's). */
+    maxSide?: number;
     office?: boolean;
     png?: boolean;
     quality?: number;
@@ -222,7 +225,7 @@ export async function fitImage(
   try {
     const target = maxPixels
       ? fitArea(bitmap.width, bitmap.height, maxPixels)
-      : fitSize(bitmap.width, bitmap.height, IMAGE_MAX_SIDE);
+      : fitSize(bitmap.width, bitmap.height, maxSide);
     const resized =
       target.width !== bitmap.width || target.height !== bitmap.height;
     // By its bytes, whatever its name: an AVIF named .webp is still AVIF.

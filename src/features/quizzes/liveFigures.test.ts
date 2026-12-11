@@ -11,7 +11,6 @@ import {
   addChartItem,
   deleteGraphElement,
   liveFigure,
-  moveGraphElement,
   type QuizDocs,
   removeChartItem,
   setChartCell,
@@ -207,22 +206,6 @@ it('merges an added element with another removed, in a solution figure', () => {
     );
   expect(ids(a)).toEqual(['A', 'B', 'C']);
   expect(ids(b)).toEqual(['A', 'B', 'C']);
-});
-
-it('reorders an element by its order key, and two moves at once keep it once', () => {
-  const a = seeded();
-  const b = peer(a);
-  const at = stemGraph(a);
-  moveGraphElement(a, at, 's', 0);
-  moveGraphElement(b, at, 's', 1);
-  sync(a, b);
-  const ids =
-    (liveFigure(a, at)?.block as GraphBlock | undefined)?.elements.map(
-      (e) => e.id
-    ) ?? [];
-  expect(ids.filter((id) => id === 's')).toHaveLength(1);
-  expect(ids).toHaveLength(3);
-  expect(liveFigure(b, at)?.block).toEqual(liveFigure(a, at)?.block);
 });
 
 it('merges two editors changing different cells, series and labels of one chart', () => {

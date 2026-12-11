@@ -1,10 +1,13 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { prefetchSourceOpen, rows } = vi.hoisted(() => ({
-  prefetchSourceOpen: vi.fn(),
-  rows: new Map<string, () => Promise<unknown>>(),
-}));
+const { prefetchOfficeRuntime, prefetchSourceOpen, prefetchSourceView, rows } =
+  vi.hoisted(() => ({
+    prefetchOfficeRuntime: vi.fn(),
+    prefetchSourceOpen: vi.fn(),
+    prefetchSourceView: vi.fn(),
+    rows: new Map<string, () => Promise<unknown>>(),
+  }));
 // Each row answers when the test says so.
 vi.mock('@/api/hooks', () => ({
   fileQuery: (id: string) => ({
@@ -20,7 +23,8 @@ vi.mock('@/api/hooks', () => ({
     queryKey: ['workspace', id],
   }),
 }));
-vi.mock('./sourceOpen', () => ({ prefetchSourceOpen }));
+vi.mock('./sourceOpen', () => ({ prefetchSourceOpen, prefetchSourceView }));
+vi.mock('./officeRuntimePrefetch', () => ({ prefetchOfficeRuntime }));
 vi.mock('./DocxView', () => ({}));
 vi.mock('./PptxView', () => ({}));
 vi.mock('./SheetView', () => ({}));
@@ -52,6 +56,7 @@ const WORKSPACE = { capabilities: { canEditContent: true } };
 
 beforeEach(() => {
   prefetchSourceOpen.mockReset();
+  prefetchSourceView.mockReset();
   rows.clear();
   rows.set('workspace:ws_1', async () => WORKSPACE);
   rows.set('me', async () => ({
@@ -71,6 +76,8 @@ describe("an Office file's open from its route", () => {
     await vi.waitFor(() =>
       expect(prefetchSourceOpen).toHaveBeenCalledWith('f_deck', true)
     );
+    // The deck viewer's frame files too.
+    expect(prefetchOfficeRuntime).toHaveBeenCalledWith(true);
     rows.set('workspace:ws_1', async () => ({
       capabilities: { canEditContent: false },
     }));
@@ -118,6 +125,24 @@ describe("an Office file's open from its route", () => {
     await vi.waitFor(() =>
       expect(prefetchSourceOpen).toHaveBeenLastCalledWith('f_own', false)
     );
+  });
+
+  // Q875 A: the View read starts beside the row; its bytes wait for the row
+  // to say the file is an Office file, and another file's view takes the
+  // link alone.
+  it('starts the View read before the row arrives, for the bytes or the link the row names', async () => {
+    const file = deferred<unknown>();
+    rows.set('file:f_early', () => file.promise);
+    load('f_early');
+    expect(prefetchSourceView).toHaveBeenCalledWith(
+      'f_early',
+      expect.any(Promise)
+    );
+    file.resolve(DECK);
+    expect(await prefetchSourceView.mock.lastCall?.[1]).toBe('bytes');
+    rows.set('file:f_pdf', async () => ({ ...DECK, name: 'notes.pdf' }));
+    load('f_pdf');
+    expect(await prefetchSourceView.mock.lastCall?.[1]).toBe('link');
   });
 
   it("starts nothing for a hover's preload, a file that is not Office or one without bytes", async () => {

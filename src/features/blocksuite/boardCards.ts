@@ -13,6 +13,7 @@ import {
   type GfxController,
   GfxViewInteractionExtension,
 } from '@blocksuite/affine/std/gfx';
+import { RANGE_SYNC_EXCLUDE_ATTR } from '@blocksuite/affine/std/inline';
 import {
   BlockModel,
   BlockSchemaExtension,
@@ -304,6 +305,10 @@ class MaterialBlockComponent extends GfxBlockComponent<MaterialBlockModel> {
   private adopt() {
     const { kind, materialId } = this.model.props;
     this.body = adoptMaterialHost(this.model.id, { kind, materialId });
+    // The runner's own fields (a long answer is a Plate editor) keep their
+    // caret: BlockSuite's text selection would otherwise read a caret outside
+    // its own lines as invalid and remove it at each key.
+    this.body.setAttribute(RANGE_SYNC_EXCLUDE_ATTR, 'true');
     return this.body;
   }
 

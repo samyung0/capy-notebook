@@ -26,9 +26,10 @@ export const isColour = (value: unknown) => {
 };
 
 /** Most elements one plane holds, a label's length and a curve's points: every
- * graph's (Epo 2026-11-16, D7), the question bounds. */
+ * graph's (Epo 2026-11-16, D7), the question bounds (the board catalog holds the
+ * plane's elements' for its key table). */
+export const { ELEMENTS_MAX } = BOARD_CATALOG.limits;
 export {
-  QUESTION_GRAPH_ELEMENTS_MAX as ELEMENTS_MAX,
   QUESTION_GRAPH_LABEL_MAX as PLANE_LABEL_MAX,
   QUESTION_GRAPH_PATH_MAX as PATH_MAX,
 } from '@/api/limits.generated';

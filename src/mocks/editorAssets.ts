@@ -1,6 +1,7 @@
 import { HttpResponse, http } from 'msw';
 import type { EditorAssetItem } from '@/api/types';
 import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
+import { coverEmbed, forgetCoverImage } from './covers';
 import {
   cancelMockUpload,
   openMockUpload,
@@ -85,7 +86,8 @@ export const mockImageAssets = (materialId: string) =>
     .map(([id]) => id);
 
 /** The viewer's images and audio (M16) as GET /api/items lists them: one in a
- * set it can open, one in a note it can no longer open. Deletes splice it. */
+ * set it can open, one in a note it can no longer open, and a cover image.
+ * Deletes splice it. */
 export const embeds: EditorAssetItem[] = [
   {
     assetId: 'asset_mock_cell_diagram',
@@ -111,6 +113,7 @@ export const embeds: EditorAssetItem[] = [
     sizeBytes: 482_000,
     workspaceName: 'Study group',
   },
+  coverEmbed,
 ];
 
 export const editorAssetHandlers = [
@@ -165,32 +168,52 @@ export const editorAssetHandlers = [
     const i = embeds.findIndex((item) => item.assetId === params.id);
     if (i < 0) return new HttpResponse(null, { status: 404 });
     embeds.splice(i, 1);
+    forgetCoverImage(String(params.id));
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('/api/editor-assets/:id/resolve', async ({ params }) => {
-    const id = String(params.id);
-    const board = mockBoardAssets.get(id);
-    if (board !== undefined)
-      return HttpResponse.json({
-        assetId: id,
-        contentType: 'application/gzip',
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        name: 'sample.board',
-        purpose: 'board',
-        sizeBytes: board.length,
-        url: await boardUrl(board),
-      });
-    const asset = assets[id];
-    if (!asset) return new HttpResponse(null, { status: 404 });
-    return HttpResponse.json({
-      assetId: id,
-      contentType: uploads.get(id)?.contentType ?? 'image/svg+xml',
-      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      materialId: uploads.get(id)?.materialId,
-      name: asset.name,
-      purpose: uploads.get(id)?.purpose ?? 'image',
-      sizeBytes: asset.url.length,
-      url: asset.url,
-    });
+    const resolved = await resolveMockAsset(String(params.id));
+    return resolved
+      ? HttpResponse.json(resolved)
+      : new HttpResponse(null, { status: 404 });
+  }),
+  http.post('/api/editor-assets/check', async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const assets = await Promise.all(
+      [...new Set(ids)].map(async (assetId) => {
+        const resolved = await resolveMockAsset(assetId);
+        return resolved
+          ? { ...resolved, readable: true }
+          : { assetId, readable: false };
+      })
+    );
+    return HttpResponse.json({ assets });
   }),
 ];
+
+/** An asset as `resolve` answers it, or null where it 404s. */
+async function resolveMockAsset(id: string) {
+  const board = mockBoardAssets.get(id);
+  if (board !== undefined)
+    return {
+      assetId: id,
+      contentType: 'application/gzip',
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      name: 'sample.board',
+      purpose: 'board',
+      sizeBytes: board.length,
+      url: await boardUrl(board),
+    };
+  const asset = assets[id];
+  if (!asset) return null;
+  return {
+    assetId: id,
+    contentType: uploads.get(id)?.contentType ?? 'image/svg+xml',
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    materialId: uploads.get(id)?.materialId,
+    name: asset.name,
+    purpose: uploads.get(id)?.purpose ?? 'image',
+    sizeBytes: asset.url.length,
+    url: asset.url,
+  };
+}

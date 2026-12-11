@@ -81,8 +81,9 @@ export function ListToolbar<V extends string>({
   inPage?: boolean;
   /** Left out where every sort lives in the table's header. */
   sortMenu?: SortMenuProps<V>;
-  filters: FilterSection[];
-  onResetFilters: () => void;
+  /** Left out where the list has nothing to filter by (Explore). */
+  filters?: FilterSection[];
+  onResetFilters?: () => void;
   view?: ListView;
   onViewChange?: (view: ListView) => void;
   /** Primary action rendered at the right edge. */
@@ -129,7 +130,12 @@ export function ListToolbar<V extends string>({
                 <SortMenu {...sortMenu} />
               </div>
             )}
-            <FilterPopover filters={filters} onResetFilters={onResetFilters} />
+            {filters && onResetFilters && (
+              <FilterPopover
+                filters={filters}
+                onResetFilters={onResetFilters}
+              />
+            )}
           </div>
           {after}
         </div>

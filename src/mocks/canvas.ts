@@ -32,6 +32,9 @@ type MockCanvas = {
   role?: WorkspaceRole;
   shared: boolean;
   title: string;
+  /** The card a browser drew of its board (POST .../thumbnail), as an
+   * object URL. */
+  thumbnailUrl?: string;
   /** In its maker's Trash: the episode Restore names. */
   trash?: TrashItem;
   updatedAt: string;
@@ -230,6 +233,9 @@ const body = (canvas: MockCanvas): CanvasBody => {
     role,
     shared: canvas.shared,
     storageFull: full,
+    // As Go: an editor's read of a canvas with no card yet. (The mock keeps
+    // no saved-board time, so a drawn card stays until the next edit.)
+    thumbnailNeeded: canEdit && !full && !trashed && !canvas.thumbnailUrl,
     title: canvas.title,
     trash: trashed && {
       canRestore: trashed.canRestore,
@@ -446,6 +452,7 @@ export const canvasHandlers = (
                 id: canvas.id,
                 own: !canvas.creatorName,
                 shared: canvas.shared,
+                thumbnailUrl: canvas.thumbnailUrl,
                 title: canvas.title,
                 updatedAt: canvas.updatedAt,
                 ...(canvas.creatorName
@@ -494,6 +501,16 @@ export const canvasHandlers = (
       return canvas.trash && roleOn({ ...canvas, trash: undefined })
         ? deletedCanvas(canvas)
         : notFound();
+    }),
+    // A browser's drawing of the board, by whoever may edit it.
+    http.post('/api/canvases/:id/thumbnail', async ({ params, request }) => {
+      const canvas = canvases.get(String(params.id));
+      if (!(canvas && body(canvas).capabilities.canEditContent))
+        return notFound();
+      canvas.thumbnailUrl = URL.createObjectURL(
+        new Blob([await request.arrayBuffer()], { type: 'image/webp' })
+      );
+      return new HttpResponse(null, { status: 204 });
     }),
     // A trashed canvas's stored board; none for a live one.
     http.get('/api/canvases/:id/board', ({ params }) => {

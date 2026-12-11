@@ -1,6 +1,7 @@
 // Package assetthumb makes the list-card thumbnail of an editor image, the
-// Embeds tab's picture of it (openwiki/thumbnails.md, Sam 2026-10-29): 200 px
-// wide (narrower images are not enlarged), cut at 400 px tall from the top,
+// Embeds tab's picture of it (openwiki/thumbnails.md, Sam 2026-10-29): 480 px
+// wide (narrower images are not enlarged; 200 px until Epo 2026-12-08), cut
+// at 960 px tall from the top,
 // flattened on white, JPEG. One attempt per image: a failure leaves the card
 // with its icon and nothing retries.
 package assetthumb
@@ -30,8 +31,8 @@ import (
 )
 
 const (
-	Width     = 200
-	MaxHeight = 400
+	Width     = 480
+	MaxHeight = 960
 	quality   = 70
 	// The one put gets this long; recording it or queueing a failed put's
 	// key never runs out of time, or the object would be left behind.
@@ -194,7 +195,7 @@ func Key(assetID string, thumb []byte) string {
 // Recorder points an asset at its thumbnail and queues an object no row
 // takes for the reaper (store.Store).
 type Recorder interface {
-	SetEditorAssetThumbnail(ctx context.Context, assetID, key string) error
+	SetEditorAssetThumbnail(ctx context.Context, assetID, key string, bytes int) error
 	EnqueueBlobDeletion(ctx context.Context, path string) error
 }
 
@@ -216,7 +217,7 @@ func Store(ctx context.Context, objects blob.Store, rec Recorder, assetID string
 	_, err = objects.PutObjectOnce(putCtx, key, bytes.NewReader(thumb), "image/jpeg", cacheControl)
 	cancel()
 	if err == nil {
-		err = rec.SetEditorAssetThumbnail(ctx, assetID, key)
+		err = rec.SetEditorAssetThumbnail(ctx, assetID, key, len(thumb))
 	}
 	if err != nil {
 		return errors.Join(err, rec.EnqueueBlobDeletion(ctx, key))

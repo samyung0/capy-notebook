@@ -90,6 +90,10 @@ type projectMaterialReq struct {
 	AssetIDs   []string             `json:"assetIds,omitempty"`
 	Content    materialdoc.Envelope `json:"content"`
 	YjsVersion int64                `json:"yjsVersion" minimum:"1"`
+	// EditedBy is the member whose update the room took last, for the page's
+	// "Last edited by" (Epo 2026-12-08); absent from a projection the room
+	// did not run (one from the store at start-up or catch-up).
+	EditedBy string `json:"editedBy,omitempty"`
 }
 
 type projectMaterialInput struct {
@@ -392,6 +396,11 @@ func (a *api) projectMaterialYjsDocument(
 	if err != nil {
 		return nil, collaborationError(err)
 	}
+	if body.EditedBy != "" {
+		if err := a.s.SetMaterialEditor(ctx, in.ID, body.EditedBy); err != nil {
+			return nil, hErr(err)
+		}
+	}
 	return &projectMaterialOutput{Body: apimodel.MaterialUpdateResult{
 		ID: material.ID, Revision: material.Revision, ContentBytes: int(material.SizeBytes),
 		NodeCount: material.NodeCount, MaxDepth: material.MaxDepth,
@@ -421,6 +430,7 @@ func decodeProjectionBody(raw []byte) (projectMaterialReq, error) {
 			Value         *[]map[string]any `json:"value"`
 		} `json:"content"`
 		YjsVersion *int64 `json:"yjsVersion"`
+		EditedBy   string `json:"editedBy"`
 	}
 	body.Content.Value = &nodes
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -446,7 +456,7 @@ func decodeProjectionBody(raw []byte) (projectMaterialReq, error) {
 	if body.Content.SchemaVersion == nil {
 		return invalid("content.schemaVersion is required")
 	}
-	req := projectMaterialReq{AssetIDs: body.AssetIDs, YjsVersion: *body.YjsVersion}
+	req := projectMaterialReq{AssetIDs: body.AssetIDs, YjsVersion: *body.YjsVersion, EditedBy: body.EditedBy}
 	req.Content.SchemaVersion = *body.Content.SchemaVersion
 	if body.Content.Value != nil {
 		req.Content.Value = *body.Content.Value

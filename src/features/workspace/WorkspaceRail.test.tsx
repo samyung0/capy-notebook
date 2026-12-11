@@ -13,9 +13,6 @@ vi.mock('@/components/app/ProfileMenu', () => ({ ProfileMenu: () => null }));
 vi.mock('@/features/study/assignments/useAssignmentCount', () => ({
   useAssignmentCount: () => undefined,
 }));
-vi.mock('@/features/study/members/membersAttention', () => ({
-  useMembersNeedAction: () => false,
-}));
 
 // As FileBanner.test: the locale first, then the document react-dom/client reads.
 getLocale();

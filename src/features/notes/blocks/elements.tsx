@@ -802,6 +802,7 @@ export function HtmlEmbedElement(props: PlateElementProps) {
           caption={element.caption}
           html={element.html}
           id={element.id}
+          shield={!readOnly}
           toolbar={
             <>
               {sourceFailed ? (

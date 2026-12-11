@@ -455,9 +455,9 @@ fn figure(block: &Value) -> String {
     lines.join("\n")
 }
 
-/// One graph element as stored: its type, then a formula row's LaTeX as
-/// typed, its points (by name, else coordinates), text, label or formula's
-/// LaTeX. An element naming a
+/// One graph element as stored: its type (with a segment's or angle's label,
+/// and "reflex" for a reflex angle), then a formula row's LaTeX as typed, its
+/// points (by name, else coordinates), text, label or formula's LaTeX. An element naming a
 /// point that is gone is left out, as a merged graph is repaired on read, and
 /// so is a mark without text (a stroke, curve or ellipse).
 fn graph_element(e: &Value, points: &[(&str, String)]) -> String {
@@ -486,12 +486,15 @@ fn graph_element(e: &Value, points: &[(&str, String)]) -> String {
             }
             body
         }
-        "line" | "segment" | "polygon" => refs(&strings(&e["points"])),
-        "angle" => {
+        "line" | "polygon" => refs(&strings(&e["points"])),
+        "segment" | "angle" => {
             let label = field(e, "label");
             if !label.is_empty() {
                 typ.push(' ');
                 typ.push_str(label);
+            }
+            if e["reflex"].as_bool() == Some(true) {
+                typ.push_str(" reflex");
             }
             refs(&strings(&e["points"]))
         }

@@ -144,10 +144,12 @@ export function SlideFilm({
               >
                 <FilmView
                   embedded
+                  id={fileId}
                   key={links.url}
                   name={file?.name ?? ''}
                   onClose={() => onClose(true)}
                   onRetry={() => void refetch()}
+                  sha={links.sourceSHA256}
                   url={links.url}
                 />
               </Suspense>

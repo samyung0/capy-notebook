@@ -108,9 +108,11 @@ export function SlideFilmPicker({
               <FilmView
                 embedded
                 fresh
+                id={picked ?? ''}
                 key={links.url}
                 name={name}
                 onRetry={() => void refetch()}
+                sha={links.sourceSHA256}
                 url={links.url}
               />
             </Suspense>

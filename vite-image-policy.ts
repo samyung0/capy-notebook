@@ -145,8 +145,9 @@ export function pagePolicy(env: Env): string {
 /**
  * The SPA's report-only policy: the image sources, and the share pages'
  * script sources plus what only the app loads (Clerk's packages and its
- * Turnstile on sign-up, Google's file picker), so reports show what else the app would need before
- * its scripts are enforced.
+ * Turnstile on sign-up, Google's file picker) and WebAssembly (ManimGX's film
+ * engine, src/features/films/engine.ts), so reports show what else the app
+ * would need before its scripts are enforced.
  */
 export function appPolicy(env: Env): string {
   return withReport(env, [
@@ -156,6 +157,7 @@ export function appPolicy(env: Env): string {
       ...clerkScriptSources(env),
       'https://challenges.cloudflare.com',
       'https://apis.google.com',
+      "'wasm-unsafe-eval'",
     ].join(' ')}`,
     "script-src-attr 'none'",
     "worker-src 'self' blob:",

@@ -11,6 +11,7 @@ import type {
   AssignmentFormReq,
   CloneFileReq,
   CloneMaterialReq,
+  CoverConfig,
   CreateBlankFileReq,
   CreateWorkspaceReq,
   CreditSettings,
@@ -39,6 +40,8 @@ import type {
   Topic,
   TrashItem,
   UpdateConversationReq,
+  UpdateFlashcardSetReq,
+  UpdateQuizMetadataReq,
   Workspace,
   WorkspaceActivity,
   WorkspaceDashboard,
@@ -99,6 +102,13 @@ import {
   sourceRoomState,
   sourceSessionHeld,
 } from './collaboration';
+import {
+  coverUploadHandlers,
+  coverWrite,
+  materialCover,
+  signedCover,
+  writeMaterialCover,
+} from './covers';
 import * as db from './db';
 import { uid } from './db';
 import {
@@ -108,8 +118,13 @@ import {
   takeMockUpload,
 } from './directUploads';
 import { editorAssetHandlers, embeds } from './editorAssets';
+import { exploreHandlers } from './explore';
 import { extractionHandlers, seedExtractionFiles } from './extraction';
-import { itemBankHandlers } from './itemBanks';
+import {
+  exploreMockBanks,
+  itemBankHandlers,
+  redeemMockBank,
+} from './itemBanks';
 import { mcpHandlers } from './mcp';
 import { membersHandlers } from './members';
 import { convertMockLegacyFile, mockConvertedEvent } from './officeFixtures';
@@ -188,8 +203,10 @@ const fileListRow = (f: SourceFile) => ({
 
 /** A material the lists show: one of these kinds and not embedded in a note
  * (an embedded item lives only inside its note). */
+/** In the caller's lists: not embedded, and not another author's public
+ * quiz or set they reach only from Explore. */
 const listedMaterial = (mt: Material, kinds: string[]) =>
-  kinds.includes(mt.kind) && !mt.parentMaterialId;
+  kinds.includes(mt.kind) && !mt.parentMaterialId && !db.publicOnlyMaterial(mt);
 
 const materialListRow = (mt: Material) => db.materialListItem(mt);
 
@@ -773,29 +790,6 @@ function mockCloneTopic(
   return topic.id;
 }
 
-/** Explore's public quizzes and flashcards, as material clone sources. */
-function publicCloneSource(id: string): Material | undefined {
-  const quiz = db.publicQuizzes.find((q) => q.id === id);
-  if (quiz) {
-    return db.makeMaterial({
-      ...ownerMaterialAccess,
-      content: quizDocument(quiz.questions),
-      createdAt: new Date().toISOString(),
-      id,
-      kind: 'quiz',
-      privacy: 'public',
-      scopeFileNames: [],
-      scopeTopics: [],
-      title: quiz.name,
-      topicId: null,
-      workspaceId: '',
-      workspaceName: '',
-    });
-  }
-  const index = db.publicFlashcardSets.findIndex((set) => set.id === id);
-  return index >= 0 ? db.flashcardSetMaterials()[index] : undefined;
-}
-
 /** Purchased-credit controls the billing mocks read and the PUT mocks edit. */
 const mockCreditSettings: CreditSettings = {
   autoReload: true,
@@ -1028,6 +1022,12 @@ export const generateHandler = (own: boolean) =>
     });
   });
 
+/** Go's `takesThumbnailCapture`: Office files that open in an editor, PDFs,
+ * images and films. */
+const mockTakesCapture = (f: { kind: string; name: string }) =>
+  ['pdf', 'image', 'film'].includes(f.kind) ||
+  /\.(docx|xlsx|pptx)$/i.test(f.name);
+
 /** Go's refusal of a file edit while files are view-only: ErrForbidden, which
  * reads as not found. */
 const viewOnlyAnswer = () => new HttpResponse(null, { status: 404 });
@@ -1039,7 +1039,6 @@ export const handlers = [
         http.post('/api/files/:id/collaboration-token', viewOnlyAnswer),
         http.get('/api/files/:id/source-session', viewOnlyAnswer),
         http.post('/api/files/:id/process-changes', viewOnlyAnswer),
-        http.post('/api/files/:id/thumbnail', viewOnlyAnswer),
         http.post('/api/workspaces/:id/files/blank', viewOnlyAnswer),
         http.post('/api/files/blank', viewOnlyAnswer),
       ]),
@@ -1073,12 +1072,12 @@ export const handlers = [
   }),
   ...questionBankHandlers,
   ...editorAssetHandlers,
+  ...coverUploadHandlers,
   ...mockBucketHandlers,
   ...canvasHandlers((id) => db.workspaces.find((ws) => ws.id === id)),
   ...itemBankHandlers(
     () => db.workspaces,
-    (id) =>
-      db.topics.filter((topic) => topic.workspaceId === id).map((t) => t.id),
+    { ...db.mockAuthor, id: db.user.id },
     ({ hidden, questions, title, workspaceId }) => {
       const mt = db.makeMaterial({
         ...ownerMaterialAccess,
@@ -1104,7 +1103,8 @@ export const handlers = [
         (mt) => mt.id === quizId && mt.kind === 'quiz'
       );
       return quiz && (quiz.workspaceId ?? '');
-    }
+    },
+    () => db.user.planTier
   ),
   ...voiceInputHandlers,
   http.get('/api/files/:id/annotations', ({ params }) => {
@@ -1518,7 +1518,11 @@ export const handlers = [
     // Every material by title, as on the server: embedded ones live only
     // inside their note; canvases are the canvas mock's, below.
     for (const mt of db.materials)
-      if (!mt.parentMaterialId && mt.title.toLowerCase().includes(q))
+      if (
+        !mt.parentMaterialId &&
+        !db.publicOnlyMaterial(mt) &&
+        mt.title.toLowerCase().includes(q)
+      )
         results.push({
           href:
             mt.kind === 'flashcards'
@@ -1784,6 +1788,7 @@ export const handlers = [
       shareRole: 'viewer',
       tags: resolveTags('workspace', body.tags),
       topicCount: 0,
+      ...(body.cover ? { cover: signedCover(body.cover) } : {}),
     };
     db.workspaces.unshift(ws);
     return HttpResponse.json(ws, { status: 201 });
@@ -1808,8 +1813,7 @@ export const handlers = [
     if (body.name !== undefined) ws.name = body.name;
     if (body.description !== undefined) ws.description = body.description;
     if (body.iconId !== undefined) ws.iconId = body.iconId;
-    if (body.cover !== undefined) ws.cover = body.cover;
-    if (body.clearCover) ws.cover = undefined;
+    ws.cover = coverWrite(body, ws.cover);
     return HttpResponse.json(ws);
   }),
   http.patch('/api/workspaces/:id/sharing', async ({ params, request }) => {
@@ -2060,6 +2064,25 @@ export const handlers = [
     return HttpResponse.json(ws);
   }),
   http.get('/api/workspace-invites/:token', ({ params }) => {
+    // A live link opened in another account says so, as the gateway's does
+    // (Epo 2026-12-06): `mock-other-account` and a token sent to someone else.
+    const otherAccount =
+      params.token === 'mock-other-account' ||
+      mockWorkspaceInvites.some(
+        (item) =>
+          item.token === params.token &&
+          pendingInvite(item) &&
+          !!item.invitedUserId &&
+          item.invitedUserId !== db.user.id
+      );
+    if (otherAccount)
+      return HttpResponse.json(
+        {
+          code: 'invite_other_account',
+          message: 'this invitation is for another account',
+        },
+        { status: 403 }
+      );
     // Scenario and spec links (mock-…) open as any invite would; what
     // Accept answers is the scenario's.
     if (String(params.token).startsWith('mock-'))
@@ -2130,6 +2153,7 @@ export const handlers = [
       db.publicWorkspaces.some((row) => row.id === id)
     )
       return HttpResponse.json({ id, kind: 'workspace' });
+    if (redeemMockBank(id)) return HttpResponse.json({ id, kind: 'bank' });
     const material = db.materials.find(
       (row) => row.id === id && !row.workspaceId
     );
@@ -2151,7 +2175,7 @@ export const handlers = [
     const newId = uid('ws');
     const workspace: Workspace = {
       ...source,
-      cover: body.cover,
+      cover: signedCover(body.cover),
       createdAt: new Date().toISOString(),
       description: body.description ?? '',
       iconId: body.iconId ?? source.iconId,
@@ -2441,10 +2465,14 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('/api/files', async ({ request }) => {
-    const { asc, limit, offset, sort } = listParams(request.url);
+    const { asc, limit, list, offset, sort } = listParams(request.url);
     const filter = listFilter(request.url);
+    // The upload panel's status poll names its files.
+    const ids = list('id');
     const rows = db.files
-      .filter((f) => matchesFilter(filter, f))
+      .filter(
+        (f) => matchesFilter(filter, f) && (!ids.length || ids.includes(f.id))
+      )
       .sort(
         sortBy(
           (f) =>
@@ -2654,7 +2682,14 @@ export const handlers = [
   ),
   http.get('/api/files/:id', async ({ params }) => {
     const f = db.files.find((x) => x.id === params.id);
-    if (f) return HttpResponse.json(f);
+    // As Go: a ready file a browser draws, with no card yet (the mock keeps
+    // no card sizes, so every card it has counts as current).
+    if (f)
+      return HttpResponse.json({
+        ...f,
+        thumbnailNeeded:
+          f.status === 'ready' && !f.thumbnailUrl && mockTakesCapture(f),
+      });
     const trashed = trashedEntry(params.id);
     return trashed?.file
       ? HttpResponse.json({ ...trashed.file, trash: trashed.trash })
@@ -2685,7 +2720,8 @@ export const handlers = [
     }
     return HttpResponse.json(f);
   }),
-  // A browser capture of an edited Office file: the cards show it from here.
+  // A browser capture of a file's page 1 or first frame: the cards show it
+  // from here.
   http.post('/api/files/:id/thumbnail', async ({ params, request }) => {
     const f = db.files.find((x) => x.id === params.id);
     if (!f) return new HttpResponse(null, { status: 404 });
@@ -2990,7 +3026,11 @@ export const handlers = [
           },
           trash: trashed.trash,
         }
-      : { ...db.learnerMaterial(mt), sharePath: db.mockSharePath(mt) };
+      : {
+          ...db.learnerMaterial(mt),
+          ...materialCover(mt.id),
+          sharePath: db.mockSharePath(mt),
+        };
     return HttpResponse.json(
       new URL(request.url).searchParams.get('noContent') === 'true'
         ? { ...read, content: { ...read.content, value: [] } }
@@ -3052,8 +3092,17 @@ export const handlers = [
       topicId?: string;
       scopeTopics?: string[];
       scopeFileNames?: string[];
+      clearCover?: boolean;
+      cover?: CoverConfig;
+      tags?: TagInput[];
     };
     if (body.title != null) mt.title = body.title;
+    // Tags from the editor's own list; a rename or new tags is their edit.
+    if (body.tags !== undefined) mt.tags = resolveTags('material', body.tags);
+    if (body.title != null || body.tags !== undefined)
+      mt.lastEditedBy = 'Kate Malone';
+    // A note's, quiz's or set's banner (Edit details).
+    if (body.cover || body.clearCover) writeMaterialCover(mt.id, body);
     // Empty-string sentinel unfiles; a real id files it; omitted leaves it.
     if (body.topicId != null)
       mt.topicId = body.topicId === '' ? null : body.topicId;
@@ -3550,7 +3599,7 @@ export const handlers = [
     const quiz = db.quizFromMaterial(mt);
     return HttpResponse.json({
       ...quiz,
-      author: db.mockAuthor,
+      author: db.materialAuthor(mt),
       questions: quiz.questions.map(learnerView),
     });
   }),
@@ -3568,9 +3617,10 @@ export const handlers = [
       (item) => item.id === params.id && item.kind === 'quiz'
     );
     if (!material) return new HttpResponse(null, { status: 404 });
-    const body = (await request.json()) as Partial<EditableQuiz>;
+    const body = (await request.json()) as UpdateQuizMetadataReq;
     if (body.name !== undefined) material.title = body.name;
     if (body.topics !== undefined) material.scopeTopics = body.topics;
+    writeMaterialCover(material.id, body);
     return HttpResponse.json(db.quizFromMaterial(material));
   }),
   http.patch('/api/quizzes/:id/sharing', async ({ params, request }) => {
@@ -3588,15 +3638,14 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
   // A material copies into a workspace (a taken title refuses it, as the
-  // server does) or standalone; Explore's public items clone too.
+  // server does) or standalone.
   http.post('/api/materials/:id/clone', async ({ params, request }) => {
     const body = (await request.json()) as CloneMaterialReq;
     const workspaceId = body.workspaceId ?? '';
     const workspace = db.workspaces.find((ws) => ws.id === workspaceId);
-    const source =
-      db.materials.find(
-        (material) => material.id === params.id && !material.parentMaterialId
-      ) ?? publicCloneSource(String(params.id));
+    const source = db.materials.find(
+      (material) => material.id === params.id && !material.parentMaterialId
+    );
     if (!source || (workspaceId && !workspace))
       return new HttpResponse(null, { status: 404 });
     const title = body.title.trim();
@@ -3745,7 +3794,7 @@ export const handlers = [
     return mt
       ? HttpResponse.json({
           ...db.flashcardSetFromMaterial(mt),
-          author: db.mockAuthor,
+          author: db.materialAuthor(mt),
         })
       : new HttpResponse(null, { status: 404 });
   }),
@@ -3754,9 +3803,10 @@ export const handlers = [
       (item) => item.id === params.id && item.kind === 'flashcards'
     );
     if (!material) return new HttpResponse(null, { status: 404 });
-    const body = (await request.json()) as Partial<FlashcardSet>;
+    const body = (await request.json()) as UpdateFlashcardSetReq;
     if (body.name !== undefined) material.title = body.name;
     if (body.color !== undefined) material.color = body.color;
+    writeMaterialCover(material.id, body);
     return HttpResponse.json(db.flashcardSetFromMaterial(material));
   }),
   http.patch('/api/flashcards/:id/sharing', async ({ params, request }) => {
@@ -3846,19 +3896,13 @@ export const handlers = [
   }),
 
   /* ---------------- explore ---------------- */
-  http.get('/api/explore/workspaces', async () =>
-    HttpResponse.json({ items: db.publicWorkspaces })
-  ),
-  http.get('/api/explore/quizzes', async () =>
-    HttpResponse.json({
-      items: db.publicQuizzes.map(({ questions, ...quiz }) => ({
-        ...quiz,
-        questionCount: questions.length,
-      })),
-    })
-  ),
-  http.get('/api/explore/flashcards', async () =>
-    HttpResponse.json({ items: db.publicFlashcardSets })
+  ...exploreHandlers(
+    () => ({
+      avatarUrl: db.user.avatarUrl,
+      id: db.user.id,
+      name: db.user.name,
+    }),
+    exploreMockBanks
   ),
 
   /* ---------------- billing ---------------- */

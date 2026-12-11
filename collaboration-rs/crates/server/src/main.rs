@@ -9,6 +9,10 @@ mod access;
 mod app;
 mod auth;
 mod board;
+mod board_agent;
+// Generated (server/internal/boardcatalog); collab's board writer reads it.
+#[allow(dead_code)]
+mod board_catalog;
 mod children;
 mod client_ids;
 mod config;
@@ -232,6 +236,7 @@ async fn serve(config: Config) -> Result<(), String> {
         projection_failures: Default::default(),
         projection_refused: Default::default(),
         projection_slots: Default::default(),
+        board_edits: Default::default(),
         pubsub: Default::default(),
         next_connection: Default::default(),
         next_channel: Default::default(),

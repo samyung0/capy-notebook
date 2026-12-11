@@ -260,8 +260,9 @@ func (s *Store) PurgeUser(ctx context.Context, userID string) error {
 		"question_extractions",
 		// Assignments given to it and its ticks; its attempts went above.
 		"assignment_assignees", "assignment_done", "assignment_todo_checks", "assignment_todo_hidden", "assignment_grades",
-		// Its own item bank, with that bank's images.
-		"item_bank_questions",
+		// Its item banks, with their questions, images and shares, and the
+		// bank links it redeemed.
+		"item_banks", "item_bank_link_grants",
 		// The outside agents it let act as it (todo-mcp.md §3), and the
 		// feedback they sent.
 		"mcp_feedback", "mcp_connections"} {

@@ -3,8 +3,8 @@
 import pymupdf
 
 # The list-card thumbnail ingest stores (openwiki/thumbnails.md): page 1 this
-# many pixels wide, cut from the top at twice that.
-THUMBNAIL_WIDTH = 200
+# many pixels wide, cut from the top at twice that (200 until 2026-12-08).
+THUMBNAIL_WIDTH = 480
 
 
 def page_thumbnail(pdf: bytes) -> bytes:

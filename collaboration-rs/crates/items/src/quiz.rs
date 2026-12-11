@@ -2491,9 +2491,11 @@ fn check_text(text: &str, cap: usize, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A count's refusal reads "a question's parts: at most 7", which stays
+/// right whatever the count names.
 fn check_count(count: usize, cap: usize, what: &str) -> Result<(), String> {
     if count > cap {
-        return Err(format!("{what} holds at most {cap}"));
+        return Err(format!("{what}: at most {cap}"));
     }
     Ok(())
 }
@@ -2525,6 +2527,21 @@ pub struct Measure<'a> {
 impl Measure<'_> {
     fn key(&self) -> String {
         format!("{}/{}", self.at, self.field)
+    }
+
+    /// As [check_count] and [check_text] word it, after the question or part
+    /// it is about ("question q1: a question's parts: at most 7"), so a
+    /// writer sending several finds it (Epo 2026-12-08).
+    fn refusal(&self) -> String {
+        let what = match self.at.split('/').next() {
+            Some(whose) if !whose.is_empty() => format!("{whose}: {}", self.what),
+            _ => self.what.to_owned(),
+        };
+        if self.unit.is_empty() {
+            format!("{what}: at most {}", self.cap)
+        } else {
+            format!("{what} holds at most {}{}", self.cap, self.unit)
+        }
     }
 }
 
@@ -2573,12 +2590,13 @@ fn measure_text(
 
 /// A section's blocks, each typed text and list up to twice its cap (Epo
 /// 2026-11-22), its canvases too (one, Epo 2026-11-23; a solution holds
-/// none); a figure's plain fields at theirs, as they came. `at` names the
-/// section.
+/// none); a figure's plain fields at theirs, as they came. `at` keys the
+/// section; `whose` names it in a refusal ("the stem", "group g1").
 fn check_blocks<T: ReadTxn>(
     txn: &T,
     map: Option<&MapRef>,
     at: &str,
+    whose: &str,
     visit: Visit,
 ) -> Result<(), String> {
     let blocks = ordered(txn, map);
@@ -2586,7 +2604,7 @@ fn check_blocks<T: ReadTxn>(
         visit,
         at,
         "blocks",
-        "a section",
+        &format!("{whose}'s blocks"),
         blocks.len(),
         q::QUESTION_BLOCKS_MAX,
     )?;
@@ -2598,7 +2616,7 @@ fn check_blocks<T: ReadTxn>(
         visit,
         at,
         "canvases",
-        "a section's canvases",
+        &format!("{whose}'s canvases"),
         canvases,
         q::PART_CANVASES_MAX,
     )?;
@@ -2729,11 +2747,12 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
     )?;
     let (mut parts, mut open) = (0usize, 0usize);
     for question in &questions {
-        let at = &question.id;
+        let at = &format!("question {}", question.id);
         check_blocks(
             txn,
             map_at(txn, &question.map, "stem").as_ref(),
             &format!("{at}/stem"),
+            "the stem",
             visit,
         )?;
         let groups = ordered(txn, map_at(txn, &question.map, "groups").as_ref());
@@ -2750,6 +2769,7 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
                 txn,
                 map_at(txn, &group.map, "blocks").as_ref(),
                 &format!("{at}/groups/{}", group.id),
+                &format!("group {}", group.id),
                 visit,
             )?;
         }
@@ -2769,9 +2789,15 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
         })?;
         parts += question_parts.len();
         for part in &question_parts {
-            let at = &part.id;
+            let at = &format!("part {}", part.id);
             let blocks = map_at(txn, &part.map, "blocks");
-            check_blocks(txn, blocks.as_ref(), &format!("{at}/blocks"), visit)?;
+            check_blocks(
+                txn,
+                blocks.as_ref(),
+                &format!("{at}/blocks"),
+                "the part",
+                visit,
+            )?;
             let marks = num_at(txn, &part.map, "marks");
             check_marks(marks, MAX_PART_MARKS, "a part")?;
             if let Some(marks) = marks {
@@ -2841,14 +2867,16 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
     )?;
     for (part, value) in root.iter(txn) {
         let Out::YMap(key) = value else { continue };
+        let at = format!("part {part}");
         check_blocks(
             txn,
             map_at(txn, &key, "solution").as_ref(),
-            &format!("{part}/solution"),
+            &format!("{at}/solution"),
+            "the solution",
             visit,
         )?;
         let open = str_at(txn, &key, "type").as_deref() == Some("open");
-        let accepted = format!("{part}/accepted");
+        let accepted = format!("{at}/accepted");
         if open {
             // An open part's one sample answer is a single field in its
             // editor, so its count stays at its cap.
@@ -2879,7 +2907,7 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
             if let Some(map) = map_at(txn, &key, list) {
                 measure_count(
                     visit,
-                    &format!("{part}/{list}"),
+                    &format!("{at}/{list}"),
                     "count",
                     "an answer list",
                     map.len(txn) as usize,
@@ -2894,11 +2922,11 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
                 q::QUESTION_ANSWERS_MAX,
                 q::QUESTION_TEXT_MAX,
                 "an answer list",
-                &format!("{part}/{list}"),
+                &format!("{at}/{list}"),
                 visit,
             )?;
         }
-        let scheme_at = format!("{part}/markscheme");
+        let scheme_at = format!("{at}/markscheme");
         let scheme = ordered(txn, map_at(txn, &key, "markscheme").as_ref());
         measure_count(
             visit,
@@ -2933,7 +2961,7 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
                         q::QUESTION_ANSWERS_MAX,
                         q::QUESTION_TEXT_MAX,
                         "a gap's accepted answers",
-                        &format!("{part}/gaps/{gap}"),
+                        &format!("{at}/gaps/{gap}"),
                         visit,
                     )?;
                 }
@@ -2974,7 +3002,9 @@ pub fn held<C: ReadTxn, K: ReadTxn>(content: &C, keys: &K) -> (Held, Held) {
                 .iter()
                 .map(|item| num_at(keys, &item.map, "marks").unwrap_or(1.0))
                 .sum();
-            let marks = content_held.entry(format!("{part}/marks")).or_default();
+            let marks = content_held
+                .entry(format!("part {part}/marks"))
+                .or_default();
             match marks.first_mut() {
                 Some(own) => *own = (*own).max(total as usize),
                 None => marks.push(total as usize),
@@ -3006,13 +3036,9 @@ fn within(held: &Held, walk: &dyn Fn(Visit) -> Result<(), String>) -> Result<(),
     // Place -> (the refusal, the cap, its values now).
     let mut now: BTreeMap<String, (String, usize, Vec<usize>)> = BTreeMap::new();
     walk(&mut |measure: &Measure| {
-        let place = now.entry(measure.key()).or_insert_with(|| {
-            let refusal = format!(
-                "{} holds at most {}{}",
-                measure.what, measure.cap, measure.unit
-            );
-            (refusal, measure.cap, Vec::new())
-        });
+        let place = now
+            .entry(measure.key())
+            .or_insert_with(|| (measure.refusal(), measure.cap, Vec::new()));
         place.2.push(measure.value);
         Ok(())
     })?;

@@ -19,8 +19,11 @@ ENV PYTHONUNBUFFERED=1 \
     HOME=/run/capy-parser/home \
     PYTHONPATH=/app/parser
 
+# The snapshot date in debian.sources is this image's OS package date: the
+# upgrade takes the base's packages to it, and bumping it takes up a fix.
 COPY parser/debian.sources /etc/apt/sources.list.d/debian.sources
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         curl \
         fonts-dejavu-core \

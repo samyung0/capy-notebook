@@ -7,7 +7,6 @@ import type { MenuItem } from '@/components/ui/Menu';
 import { PendingDot } from '@/components/ui/PendingDot';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { useAssignmentCount } from '@/features/study/assignments/useAssignmentCount';
-import { useMembersNeedAction } from '@/features/study/members/membersAttention';
 import { type StudyPage, studyView } from '@/features/study/practice/studyView';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -97,10 +96,10 @@ export function workspaceSections(
 
 /* A rail item: the icon over its label, as the app sidebar's rows look. */
 const ITEM =
-  'flex w-[62px] cursor-pointer flex-col items-center gap-0.5 rounded-button-lg px-0.5 pt-2 pb-1.5 font-medium text-[11px] text-fg leading-[1.1] outline-none transition-colors hover:bg-fg/6 focus-visible:ring-2 focus-visible:ring-action';
+  'flex w-[66px] cursor-pointer flex-col items-center gap-0.5 rounded-button px-0.5 pt-2 pb-1.5 font-medium text-[11px] text-fg leading-[1.1] outline-none transition-colors hover:bg-fg/6 focus-visible:ring-2 focus-visible:ring-action';
 
 /** An item's label; the long ones (Assignments, Workspaces) a size smaller so
- * they fit the 62px rail (Epo 2026-11-24). */
+ * they fit the 66px rail (Epo 2026-11-24). */
 function RailLabel({ label }: { label: string }) {
   return (
     <span
@@ -182,13 +181,13 @@ export function WorkspaceRail({
 }) {
   const { data: unread } = useUnreadNotificationCount({ errorBoundary: false });
   const assignmentCount = useAssignmentCount(workspace);
-  const membersNeedAction = useMembersNeedAction(workspace);
   return (
     // No panel of its own: on the shell like the app sidebar's background, so a
-    // page frame shows straight through.
+    // page frame shows straight through. Its items reach 4px into the shell's
+    // padding, closer to the window's edge (Epo 2026-12-07).
     <nav
       aria-label={m.workspace_rail_label()}
-      className="flex h-full w-[62px] shrink-0 flex-col items-center gap-2 overflow-y-auto overflow-x-hidden py-3"
+      className="-ml-1 flex h-full w-[66px] shrink-0 flex-col items-center gap-2 overflow-y-auto overflow-x-hidden py-3"
     >
       <Link className={cn(ITEM, 'mb-1')} preload="intent" to="/">
         <Icon name="navigationBack" size={20} />
@@ -198,7 +197,6 @@ export function WorkspaceRail({
         <RailItem
           active={active === section.value}
           count={section.value === 'todo' ? assignmentCount : undefined}
-          dot={section.value === 'members' && membersNeedAction}
           icon={section.icon}
           key={section.value}
           label={section.label}

@@ -153,12 +153,6 @@ export type {
   PaperFile,
   PaymentMethod,
   PendingWorkspaceInvite,
-  PublicFlashcardSet,
-  PublicFlashcardSetPage,
-  PublicQuiz,
-  PublicQuizPage,
-  PublicWorkspace,
-  PublicWorkspacePage,
   Ref as ModelRef,
   Region,
   ReloadState,
@@ -328,7 +322,9 @@ export type TrashItem = Omit<GenTrashItem, 'preview'> & {
 /** A file the viewer has resolved through GET /files/{id}/links: `url` is a
  * short-lived presigned read, the only URL the browser ever holds for file
  * bytes; `previewUrl` is a presence marker for PDF sources. */
-export type ViewableFile = SourceFile & { url: string };
+/** A file as a view shows it: its link, and its SHA-256 where the link names
+ * one (a device copy's key, sourceCache.ts). */
+export type ViewableFile = SourceFile & { sha?: string; url: string };
 
 export type SearchResult = GenSearchResult;
 
@@ -863,19 +859,47 @@ export type MCPCallFilters = Pick<
   'clientId' | 'userId'
 >;
 
-/* Item banks (todo-graded-quizzes.md): the caller's own (`me`) and a class
-   workspace's; a question carries its keys, since only its editors read it. */
+/* Item banks (todo-question-banks.md): banks of people's own, shared with
+   workspaces and by link; a question carries its keys, which every reader of
+   its bank sees. */
 export type {
   BankQuestionsCopyReq,
   BankQuizReq,
+  CopyItemBankQuestionsReq,
+  CreateItemBankReq,
   ItemBank,
+  ItemBankPrivacy,
   ItemBankQuestionReq,
+  ItemBankRole,
+  ItemBankShare,
+  ItemBankShareRole,
+  ItemBankTag,
   ListItemBankQuestionsParams,
+  UpdateItemBankReq,
 } from './gen/model';
 export type ItemBankQuestion = Omit<
   import('./gen/model').ItemBankQuestion,
   'question'
 > & { question: Question };
+
+/* Explore (Epo 2026-12-03, the Gallery mock): one list of what accounts share
+   with every signed-in account. A bank's newest question comes answer-free in
+   the question format; a quiz's and a set's preview is Files' MaterialPreview. */
+export type {
+  ExploreAuthor,
+  ExploreCounts,
+  ExploreItemKind,
+  ExploreKind,
+  ExploreParams,
+  ExploreSort,
+} from './gen/model';
+export type ExploreItem = Omit<
+  import('./gen/model').ExploreItem,
+  'preview' | 'question'
+> & { preview?: MaterialPreview; question?: LearnerQuestion };
+export type ExplorePage = Omit<import('./gen/model').ExplorePage, 'items'> & {
+  items: ExploreItem[];
+};
 export type ItemBankPage = Omit<import('./gen/model').ItemBankPage, 'items'> & {
   items: ItemBankQuestion[];
 };

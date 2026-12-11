@@ -149,33 +149,27 @@ test('chat docks as a button, keeps a draft, and grows into its page on send', a
   await expect(chat).toBeHidden();
   await expect(page).toHaveURL(/material=mat_note_1/);
   await expect(page).not.toHaveURL(/view=/);
-  await dock.getByRole('button').first().click();
-  await expect(chat).toBeVisible();
-
-  // Back leaves a chip that reopens the conversation, or closes.
-  await chat.getByRole('button', { name: m.action_back() }).click();
-  await expect(chat).toBeHidden();
-  const close = dock.getByRole('button', { name: m.action_close() });
-  await expect(close).toBeVisible();
-  await dock.getByRole('button').first().click();
-  await expect(chat).toBeVisible();
-  await chat.getByRole('button', { name: m.action_back() }).click();
-  await close.click();
-  await expect(close).toHaveCount(0);
+  // No chip leads back (Epo 2026-12-08): the dock is its button again.
   await expect(button).toBeVisible();
+  await expect(
+    dock.getByRole('button', { name: m.action_close() })
+  ).toHaveCount(0);
 });
 
-// A personal workspace: a class's owner and editors have no Study.
-test('⋮ reaches Study, as phones have no rail', async ({ page }) => {
-  await page.goto('/workspaces/ws_calc?material=f_7');
+// A personal workspace: a class's owner and editors have no Study. A phone's
+// pages are on the workspace home, which a file's ← Files and the Files
+// page's ← lead back to (Epo 2026-12-08).
+test('the workspace home reaches Study, as phones have no rail', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/ws_calc');
   await page.addStyleTag({
     content: '[data-testid=mock-scenario-panel] { display: none }',
   });
   await page
-    .getByTestId('content-header')
-    .getByRole('button', { name: m.a11y_open_menu() })
+    .getByRole('navigation', { name: m.workspace_rail_label() })
+    .getByRole('button', { exact: true, name: m.workspace_tab_study() })
     .click({ timeout: 60_000 });
-  await page.getByRole('menuitem', { name: m.workspace_tab_study() }).click();
   await expect(
     page.getByRole('heading', { level: 1, name: m.workspace_tab_study() })
   ).toBeVisible();

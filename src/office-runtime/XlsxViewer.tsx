@@ -34,11 +34,17 @@ import type {
   OfficeMenuReporter,
   OfficePositioner,
   OfficeRenderer,
+  OfficeThumbnailer,
 } from './runtimeMenus';
 import { type CellCitation, xlsxCitation } from './xlsxCitation';
 import { xlsxViewMenus } from './xlsxMenus';
 import { nameBoxTarget, revealedExtent, scrollSize } from './xlsxNameBox';
-import { sheetPages, viewportPage } from './xlsxRender';
+import {
+  sheetPages,
+  sheetThumbnail,
+  THUMBNAIL_AREA,
+  viewportPage,
+} from './xlsxRender';
 import './xlsx-runtime.css';
 
 interface Cell {
@@ -68,6 +74,7 @@ export function XlsxViewer({
   onMenus,
   onPositioner,
   onRenderer,
+  onThumbnailer,
   onZoomChange,
 }: {
   bytes: Uint8Array;
@@ -82,6 +89,10 @@ export function XlsxViewer({
   onMenus: OfficeMenuReporter;
   onPositioner: (positioner: OfficePositioner | null) => void;
   onRenderer: (renderer: OfficeRenderer | null) => void;
+  /** The first sheet's top-left for the list cards, when an open finds the
+   * card needed; nothing while another sheet is shown (the engine draws
+   * only the active one). */
+  onThumbnailer: (thumbnailer: OfficeThumbnailer | null) => void;
   onZoomChange: (zoom: number) => void;
 }) {
   const highlightRef = useRef<CellCitation | null>(null);
@@ -441,6 +452,14 @@ export function XlsxViewer({
     });
     return () => onRenderer(null);
   }, [onRenderer]);
+  useEffect(() => {
+    onThumbnailer(async () => {
+      const handle = handleRef.current;
+      if (!handle || activeSheetRef.current !== 0) return null;
+      return sheetThumbnail(handle.displayList(THUMBNAIL_AREA));
+    });
+    return () => onThumbnailer(null);
+  }, [onThumbnailer]);
 
   // Where the reader is, for the editor after View (Q608 A): the selected
   // cell and its sheet by name. View's sheet ids count the opened file's

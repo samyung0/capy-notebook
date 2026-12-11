@@ -11,4 +11,5 @@ export type EditorAssetItemPurpose = typeof EditorAssetItemPurpose[keyof typeof 
 export const EditorAssetItemPurpose = {
   image: 'image',
   audio: 'audio',
+  cover: 'cover',
 } as const;

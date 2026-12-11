@@ -723,9 +723,10 @@ func TestReservedSessionTakesNoLLMLease(t *testing.T) {
 	}
 }
 
-// An MCP search's session (todo-mcp.md §7, D10) opens beside five chat
-// streams and leaves room for them, is refused at zero credits, and its query
-// embedding settles under the mcp surface as a chat's does.
+// An MCP search's session opens beside five chat streams and leaves room for
+// them, and its query embedding settles under the mcp surface at zero
+// credits. MCP spends no credits (Epo 2026-12-08), so a user whose credits
+// are used up still opens one.
 func TestMCPSessionTakesNoLeaseAndSettlesAsMCP(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
@@ -760,13 +761,14 @@ func TestMCPSessionTakesNoLeaseAndSettlesAsMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	var surface, status string
-	if err := s.pool.QueryRow(ctx, `SELECT e.surface, p.status FROM usage_events e
+	var credits int64
+	if err := s.pool.QueryRow(ctx, `SELECT e.surface, e.credit_micros, p.status FROM usage_events e
 		JOIN provider_sessions p ON p.id = e.reservation_id WHERE e.provider_call_id=$1`,
-		call.CallID).Scan(&surface, &status); err != nil {
+		call.CallID).Scan(&surface, &credits, &status); err != nil {
 		t.Fatal(err)
 	}
-	if surface != SurfaceMCP || status != "settled" {
-		t.Fatalf("MCP embedding = %s on a %s session", surface, status)
+	if surface != SurfaceMCP || credits != 0 || status != "settled" {
+		t.Fatalf("MCP embedding = %s at %d credits on a %s session", surface, credits, status)
 	}
 
 	usedID := newCreditsTestUser(t, s)
@@ -774,9 +776,8 @@ func TestMCPSessionTakesNoLeaseAndSettlesAsMCP(t *testing.T) {
 		VALUES ($1, $2, 0)`, usedID, mustPlanLimits(t, s, PlanFree).CreditMicros); err != nil {
 		t.Fatal(err)
 	}
-	var exhausted *CreditsExhaustedError
-	if _, err := s.BeginMCPSession(ctx, usedID); !errors.As(err, &exhausted) {
-		t.Fatalf("MCP search at zero credits: %v", err)
+	if _, err := s.BeginMCPSession(ctx, usedID); err != nil {
+		t.Fatalf("MCP search with credits used up: %v", err)
 	}
 }
 

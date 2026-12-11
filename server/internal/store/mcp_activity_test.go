@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -188,5 +189,56 @@ func TestMCPWriteAimWithOverlongID(t *testing.T) {
 	var itemID *string
 	if err := s.pool.QueryRow(ctx, `SELECT item_id FROM mcp_activity WHERE user_id=$1`, user).Scan(&itemID); err != nil || itemID != nil {
 		t.Fatalf("item_id = %v, %v; want none", itemID, err)
+	}
+}
+
+// Decision 14 (Epo 2026-12-06, "Stop logging them"): a read by someone who is
+// not a member of the workspace (a visitor of a public one) leaves no row
+// there, a member's does; a bank write names its bank as the reader sees it
+// (todo-question-banks-mcp.md §5 item 5).
+func TestMCPActivityMembersAndBanks(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	owner := newBlobTestUser(t, s, "u_mcp_owner")
+	visitor := newBlobTestUser(t, s, "u_mcp_visitor")
+	member := newBlobTestUser(t, s, "u_mcp_member")
+	ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Open class", Tags: []TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'viewer')`, ws.ID, member); err != nil {
+		t.Fatal(err)
+	}
+	for i, user := range []string{visitor, member} {
+		conn, _, err := s.AdmitMCPConnection(ctx, user, "client_dcr_members", []string{"capy:read", "capy:write"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := MCPCallRef{UserID: user, ConnectionID: conn, CallID: fmt.Sprintf("mcall_00000000000000000000000%d", i), Tool: "fetch"}
+		if err := s.RecordMCPReads(ctx, ref, []MCPRead{{WorkspaceID: ws.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := s.ListMCPCalls(ctx, owner, MCPCallFilter{WorkspaceID: ws.ID}, "", 10)
+	if err != nil || len(page.Items) != 1 || page.Items[0].UserID != member {
+		t.Fatalf("the class's reads = %+v, %v", page.Items, err)
+	}
+
+	var mine string
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM item_banks WHERE user_id=$1 AND is_default`, owner).Scan(&mine); err != nil {
+		t.Fatal(err)
+	}
+	conn, _, err := s.AdmitMCPConnection(ctx, owner, "client_dcr_banks", []string{"capy:read", "capy:write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordMCPWrite(ctx, MCPCallRef{UserID: owner, ConnectionID: conn, CallID: "mcall_000000000000000000000009", Tool: "save_questions"},
+		MCPWrite{Operation: "save_bank_questions", Item: MCPItem{Kind: MCPItemBank, ID: mine}}, MCPWriteSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	page, err = s.ListMCPCalls(ctx, owner, MCPCallFilter{UserID: owner, ClientID: "client_dcr_banks"}, "", 10)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ItemName == nil || *page.Items[0].ItemName != "My bank" ||
+		*page.Items[0].ItemKind != MCPItemBank || page.Items[0].WorkspaceID != nil {
+		t.Fatalf("the bank write = %+v, %v", page.Items, err)
 	}
 }

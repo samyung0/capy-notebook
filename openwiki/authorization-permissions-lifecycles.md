@@ -95,7 +95,7 @@ at two levels:
   file or material in it. `CanCloneFrom(kind, member, effective)` is the one rule:
   in a class an effective editor grant is needed, so owners, teaching assistants and
   link or public editors keep cloning, and a viewer member who also holds a link's
-  editor grant counts as an editor. `canClone`, Explore's `canClone`, a file row's
+  editor grant counts as an editor. `canClone`, a file row's
   `rights.clone` and `assertCloneSourceTx` agree with it. A personal workspace
   doesn't change, viewers included. A refusal answers the usual non-disclosing 404.
 - **Graded quiz** (Epo 2026-11-14). A quiz a marked assignment owns
@@ -323,8 +323,10 @@ resource exists.
 
 ### Link and public workspaces
 
-Public workspaces are open to every signed-in user and listed in Explore,
-which also requires authentication. Link sharing copies Google's "anyone with
+Public workspaces are open to every signed-in user and listed in Explore
+(`GET /api/explore`), which also requires authentication; so are public
+standalone quizzes and flashcard sets and public item banks
+([Item banks](#item-banks)). Link sharing copies Google's "anyone with
 the link" plus resource key (Sam 2026-10-18): a signed-in nonmember reaches a
 link workspace, or a standalone link material, only after presenting its signed
 link once (`/w/{id}.{signature}`, the summary's Open going through
@@ -332,7 +334,8 @@ link once (`/w/{id}.{signature}`, the summary's Open going through
 page's Clone, which carries the token as `?clone=<kind>:<token>`). `POST
 /api/share/redeem` verifies the token, checks the resource is link or public
 now, and records the grant (`workspace_link_grants`, `material_link_grants`,
-migration 0096); later calls use the bare id. Members and owners never need it.
+migration 0096; an item bank's `item_bank_link_grants`, migration 0211, see
+Item banks); later calls use the bare id. Members and owners never need it.
 Making the workspace or material private deletes every grant, so sharing it
 again needs the link again; so does filing a standalone material into a
 workspace, which turns it private from a BEFORE trigger (the clearing triggers
@@ -376,14 +379,14 @@ Important boundaries:
   any file or material in it one by one (Epo 2026-10-11); members of any role
   and share-role editors can, except a class's viewer members
   ([below](#class-clones)). Workspaces are large and cloning is kept rare;
-  sources remain downloadable one file at a time. Workspace responses, Explore
-  rows included, carry `canClone` computed server-side from the caller's
-  effective grant (`CanCloneFrom`); the client offers the workspace action in
-  the workspace card menu, the settings General tab, and Explore, and Clone on
-  file and material rows, only when it is true. Explore's quiz and flashcard
-  rows carry their own `canClone` (true for a standalone public item, else the
-  caller's grant on its workspace) and show Clone only when it is true. A viewer member's otherwise empty row
-  menu then holds Clone alone.
+  sources remain downloadable one file at a time. Workspace responses carry
+  `canClone` computed server-side from the caller's effective grant
+  (`CanCloneFrom`); the client offers the workspace action in the workspace
+  card menu and the settings General tab, and Clone on file and material rows,
+  only when it is true. Explore offers no Clone and shows no clone counts (Epo
+  2026-12-03, "i dont want to promote cloning"): its items carry no
+  `canClone`. A viewer member's otherwise empty row menu then holds Clone
+  alone.
 - The share URL is the permanent `ws_` identifier so bookmarks and search
   listings keep working. Revoking access means setting privacy to `private`;
   re-enabling link sharing re-arms the same URL.
@@ -698,17 +701,24 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   A live account without a nonblank email still receives the in-app invite
   notification, but no email-outbox row is created. Role changes and removals
   are in-app notifications only; they never email. An acceptance tells the
-  owner who sent the invite (a `system` notification coded
-  `workspace_invite_accepted` plus the `workspace-invite-accepted` email under
-  the invitation opt-out); after an ownership transfer the old owner is not
-  told.
+  owner who sent the invite in-app only (a `system` notification coded
+  `workspace_invite_accepted`, no email); after an ownership transfer the old
+  owner is not told.
   Invite acceptance joins the workspace owner lifecycle, so a missing,
   frozen, suspended, deletion-pending, deleted, expired, revoked, or
   otherwise invalid invite uses the same non-disclosing unavailable-workspace
   response as a missing shared workspace. A frozen recipient is refused with
-  `account_over_quota`, since joining is an edit. An invite that belongs to
-  another account answers the same 404 as a missing one, by invite id or by
-  token, so neither is an existence oracle. Before Accept the invite page reads
+  `account_over_quota`, since joining is an edit. Accept answers an invite that
+  belongs to another account with the same 404 as a missing one, by invite id
+  or by token. The invite page's read is the one exception (Epo 2026-12-06): a
+  live invite's token (pending, unexpired, sent to an account, its owner
+  available) read by another account answers 403 `invite_other_account`, and
+  the page says "Account mismatch" with Log in, which signs this account out
+  and returns to the invite after sign-in, its token held in the tab's stash
+  (`holdStashedToken`), never in the address bar. Only the invited account is
+  ever sent the link, so this tells the inviter nothing; it tells the link's
+  holder only that the link is live. An invite id read by another account
+  still answers 404, so no id is an existence oracle. Before Accept the invite page reads
   the invite (`GET /api/workspace-invites/{token}`: its role, the workspace's
   kind and name and its owner's name and avatar, so the invitee sees what they
   join and a class's viewer can agree to what they share) under the same rules, the
@@ -810,6 +820,22 @@ Sources: [membership handlers](../server/internal/httpapi/huma_membership.go#L39
   links carry no overrides ([thumbnails.md](thumbnails.md)). The e2e stack's
   blob server answers its links the same way. The bank's public figures are
   not presigned and keep their server-detected type.
+- Editor assets are checked per file and kept on the device (Epo 2026-12-10,
+  `todo-asset-loader.md`). `POST /api/editor-assets/check` answers up to 200
+  ids at once, each `readable` with a fresh read link or not, by the rules of
+  `GET /api/editor-assets/{id}/resolve` (one function for both; resolve stays
+  for one id, which the MCP server reads assets through). The browser's
+  loader (`assetLoader.ts`) asks for every id a page wants within a few
+  milliseconds in one check, and checks first unless the asset was confirmed
+  readable in the last 5 minutes, so a trashed or refused file never shows;
+  files on screen are checked again every 5 minutes. An image or board it
+  may read shows from the device copy (`assetStore.ts`: 100 MB of the
+  account's own, least recently used out first, deleted at sign-out or when
+  another account signs in) or downloads once and is kept; a clip streams
+  from its link and is never kept. A refused or gone answer deletes the copy;
+  no answer (offline, a 5xx, a 429, a 401) shows the copy until the next
+  check. A film's file is kept by its SHA-256 beside Office bytes
+  (`sourceCache.ts`), its `/links` call being its check.
 - The ingest worker signs one other read link: a GET for the one audio source
   object it is transcribing, valid for the ten minutes Alibaba has to fetch
   it, handed only to that Alibaba Filetrans task. It is never stored, logged
@@ -1287,7 +1313,7 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   editor grant alone ([below](#class-clones)); refusals answer 404.
 - One file or material clones through `CloneItemDialog` (file and material row
   menus in the workspace, Files and Blocks lists, quiz and flashcard pages,
-  Explore, the public page link): a destination workspace the cloner edits
+  the public page link): a destination workspace the cloner edits
   plus a topic (existing, none, or new by name), or "No workspace"; and the
   copy's name. `POST /api/files/{id}/clone` takes `{workspaceId?, topicId?,
   topicName?, name}`, `POST /api/materials/{id}/clone` takes `{workspaceId?, topicId?,
@@ -1325,12 +1351,17 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   the cloner). Scope topics and file names are kept only in the source's own
   workspace. References to embedded rows point at their fresh copies; one whose
   row was not copied is dropped.
-- Every workspace Clone (card menu, Explore, settings, the workspace picker, the
+- Every workspace Clone (card menu, settings, the workspace picker, the
   public page link) opens `CloneWorkspaceDialog`: the create form prefilled with
   the source's icon, cover, description, tags and name (an owner's copy suffixed
   "(copy)"). `POST /api/workspaces/{id}/clone` takes the create body and the copy
   uses those values; tags travel by value, since their ids are the source
   owner's.
+- A material's own tags (`PATCH /api/materials/{id}/metadata` `tags`, at most
+  5) are set by whoever may change its metadata, from that editor's own
+  `material` tag catalog, and shown under the title, on Explore and public
+  pages only: study and search ignore them. A clone or copy does not carry
+  them.
 - A material whose stored content the current rules refuse (a later rule
   tightening, e.g. a void element holding text), or that is over the
   material size caps, is not copied (Epo 2026-10-20): a single material clone
@@ -1363,10 +1394,9 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   a workspace or standalone copy, the target workspace's owner otherwise).
   Copies of one source, and copies one account pays for, therefore run one
   after another and never meet on blob reference counts or the payer's
-  storage counter. The clone counter is bumped after the copy commits, in its
-  own statement under the fence, so it cannot fail the copy; a crash in
-  between loses one count. Source-owner and target account locks are acquired
-  in canonical ID order.
+  storage counter. Nothing counts clones (the counters went with Explore's
+  clone order, migration 0211). Source-owner and target account locks are
+  acquired in canonical ID order.
 - Writers outside clones still meet a clone's snapshot. The one that matters
   is the payer's storage counter (`user_storage`): an upload reservation or
   release of the payer committing while the clone runs fails the clone's
@@ -1442,26 +1472,101 @@ Sources: [study routes](../server/internal/httpapi/huma_study.go) and
 
 ### Item banks
 
-Details live in [question-bank.md](question-bank.md#item-banks).
+Details live in [question-bank.md](question-bank.md#item-banks). Banks belong to
+people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
 
-- My bank (`/api/item-banks/me/…`) is its owner's alone. A class's bank (the
-  workspace id in place of `me`) is read and written by the class's owner and
-  editor members by persisted membership (`assignmentStaff`); viewer members,
-  share-role editors, link and public visitors, and any personal workspace get
-  404 (`itemBankScope`).
-- Writes need an editable account (`requireAccountEdit`; delete takes
-  `requireAccountMutate`), and a class bank write takes the workspace's editor
-  lock first (`lockItemBankTx`).
-- Its images are charged to whoever added them (Who pays, below), listed in
-  their Files page (`bank` rows, unreachable once they are no longer the
-  class's staff), and resolve for the bank's readers only (`bankAssetReadable`).
-  A class's bank and its images go with the workspace; `PurgeUser` deletes My
-  bank and clears `created_by` on class questions the account added, whose
+- **Roles** (`itemBankRole`, `bankRoleSQL`): `owner` is the bank's `user_id`;
+  `editor` or `viewer` comes from a workspace share (`item_bank_shares`) when
+  the caller is that workspace's staff (its owner, or an owner or editor
+  member by persisted membership, in any workspace kind; never viewer members,
+  share-role editors, link or public visitors); `viewer` also comes from a
+  link grant while the bank's privacy is `link` or `public`, and from the
+  bank being `public` alone. The highest wins. A caller with none gets 404;
+  one without the role a route needs gets 403.
+- **What each role may do.** Viewers read the bank, answer keys included,
+  copy its questions into quizzes and into banks they edit, and duplicate it.
+  Editors also add, edit, delete and move out questions. The owner alone
+  renames and describes it, sets its cover (Covers, below), changes its
+  privacy and shares, and deletes it.
+  Every account has one default bank (My bank), made by a trigger on `users`,
+  which cannot be renamed or deleted (422) but shares like any other.
+- **Sharing with a workspace** needs the owner to be that workspace's staff
+  when sharing (`workspaceStaff`); the share then stands until the owner
+  removes it or the workspace goes. A workspace's Study › Question bank tab
+  (`GET /api/workspaces/{id}/item-banks`) is for its staff only.
+- **Link.** A bank's signed link is `/open/{ib_id}.{signature}` (`ShareToken`).
+  Redeeming it (`POST /api/share/redeem`, kind `bank`) records an
+  `item_bank_link_grants` row while the bank is `link` or `public`; going
+  back to `private` clears the grants (trigger, as migration 0096).
+- **Public** (Epo 2026-12-03, the Explore redesign). A `public` bank admits
+  every signed-in account (whose own account may read, as for a link) as a
+  viewer with no grant row, under a live owner: it reads the bank, keys
+  included, copies its questions into its quizzes and banks, and duplicates
+  it, exactly as a link holder. It is listed on Explore, but not in that
+  account's `GET /api/item-banks` unless it reaches the bank another way (it
+  owns it, staffs a workspace it is shared with, or redeemed its link before);
+  `GET /api/item-banks/{bankId}` answers `publicOnly: true` when public is the
+  caller's only way in (`bankPublicRole`, `bankListedSQL`). Its link keeps
+  working while public, and redeeming it then records a grant as while it is
+  `link` (unlike a public workspace's): the bank joins that account's list
+  and stays readable to it if the owner narrows it back to `link`. Grants
+  stand while it stays link or public. A privacy change is weighed against
+  the privacy read under the bank's row lock (`ItemBankPatch.adds`): private
+  to link or public, and link to public, add exposure and need an editable
+  account, as a new name or description does; public to link and anything to
+  private only narrow it, which a frozen account keeps. Making it private
+  clears the grants.
+- **Owner lifecycle** (`liveBankOwnerSQL`): a deleted or deletion-pending
+  owner's banks reach nobody; a suspended owner's reach only the owner, and
+  Explore lists none of them.
+- **Writes** need an editable account (`requireAccountEdit`; deletes and the
+  settings `PATCH` take `requireAccountMutate`, the store refusing what adds),
+  take the caller's account lock, then lock the bank row and re-read the role
+  under it (`lockItemBankTx`).
+- **Images** are charged to whoever added or copied them (Who pays, below),
+  listed in their Files page, and resolve for the bank's viewers and up
+  (`bankAssetReadable`). Deleting a bank deletes its questions and their image
+  rows. `PurgeUser` deletes the account's banks, shares and link grants and
+  clears `created_by` on questions it added to other people's banks, whose
   images go with everything else it pays for; a quiz copied from such a
   question afterwards drops the missing image (`CreateQuizFromBank`).
 
 Sources: [item bank routes](../server/internal/httpapi/huma_item_banks.go) and
 [item bank store](../server/internal/store/item_banks.go).
+
+### Covers
+
+Workspaces, item banks, notes, quizzes and flashcard sets take cover art, a
+style or an uploaded image (Epo 2026-12-05, notes 2026-12-08; thumbnails.md
+Cover images; storage in backend-storage-quota.md Cover images). No other
+material takes one (422).
+
+- **Who sets it**: whoever edits the item's details, through its details
+  patch (`cover` sets it, `clearCover: true` removes it, both at once is 422):
+  a workspace's owner and editor members (`PATCH /api/workspaces/{id}`), a
+  bank's owner (`PATCH /api/item-banks/{bankId}`), a note's, quiz's or set's
+  owners and effective editors (`PATCH /api/materials/{id}/metadata`,
+  `PATCH /api/quizzes/{id}/metadata`, `PATCH /api/flashcards/{id}/metadata`). The item's cover-uploads route
+  admits the same people, and an image cover must name a finished cover upload
+  of the same item (422 otherwise), so no item shows another's image; saving
+  the cover it already has passes even once that image is gone. Others get
+  the routes' usual 403 or 404.
+- **Frozen accounts** may remove a cover, a recovery action, but neither set
+  one nor upload an image (`account_over_quota`), on what they or a frozen
+  payer own.
+- **Reading**: the cover comes with every read of the item, and an image
+  cover's link is signed only for items the caller reads, so it follows the
+  item's read rule (a stranger gets a public item's).
+- **Payer**: the uploader pays for an uploaded image; a clone or duplicate
+  keeps it as its own row charged to whoever copies it. The uploader sees each
+  on their Files page, named after its item, and deletes it there, also after
+  losing access to the item (an editor member removed from the workspace).
+  Item editors remove an image by changing or removing the cover.
+
+Sources: [cover store](../server/internal/store/covers.go),
+[cover uploads](../server/internal/httpapi/editor_assets.go),
+[store test](../server/internal/store/covers_test.go),
+[route test](../server/internal/httpapi/covers_test.go).
 
 ### Drawing answers
 
@@ -1909,7 +2014,9 @@ their own drafts are kept. Copies other users already made belong to them and
 stay readable. The 404 applies to new requests: presigned links handed out
 before stay valid until they expire (about five minutes for file and asset
 links, up to two hours for thumbnail links), and shared pages the edge cached
-are served for up to five minutes.
+are served for up to five minutes. An editor asset kept on a member's device
+stops showing at its next check: on the next load after 5 minutes, or within
+5 minutes while shown; offline it shows until the connection is back.
 
 Grace and frozen accounts may still open a Pro Checkout session: resubscribing
 is a recovery action, not content creation. Checkout completion retrieves the
@@ -2181,11 +2288,10 @@ instead, so the phone mic is not covered. The question step opens the workspace'
 lighting the centre panel and outlining the header's Undo, Redo and save state
 and the open card (the tour opens the first); without a quiz it opens the
 welcome note's embedded one, whose first question opens in place, the
-block's Undo, Redo, live state and open card lit instead. The last step lights the mic that opens the
-account voice overlay: the voice card on the rail or the full sidebar. A step
-whose part this width lacks (side panels on phones, and this mic, since the
-phone top row has none since Epo 2026-11-11) or whose note is missing is
-passed over.
+block's Undo, Redo, live state and open card lit instead. The last step, centred,
+says the tour is done; it lit the sidebar's voice card until that card was
+hidden for now (Epo 2026-12-04). A step whose part this width lacks (side
+panels on phones) or whose note is missing is passed over.
 
 Where the starter workspace has nothing yet, the tour shows examples
 (`guide/tourSamples.ts`, labelled Example) only while it runs for that
@@ -2249,9 +2355,12 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   quiz or set row is the exception: it is charged to its note's payer.
 - A member who leaves or is removed keeps paying for those images and audio
   and deletes them from its Files page, where they are listed under a note it
-  can no longer open, or under a class's item bank it no longer reads (Epo
+  can no longer open, or under an item bank it no longer edits (Epo
   2026-11-14); deleting its account deletes them. The
-  note, and study screens, then show each as removed by its uploader.
+  note, and study screens, then show each as removed by its uploader. A cover
+  image it uploaded (Covers, above) is listed the same way under its
+  workspace, bank, quiz or set; once deleted, the item keeps its cover's
+  colour.
 - Nobody adds bytes to another user's bill, except the embedded quiz or set
   row itself, charged to its note's payer; the images in it are the account's
   that added them, pasted copies included, and members' submitted work, which
@@ -2265,7 +2374,9 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   though organizing it still works; the rest of the workspace stays editable.
   A material's view-only state follows only its own payer: an editor at its
   limit just cannot add images or audio to it, and nobody adds them to a
-  material whose payer is frozen or at its limit.
+  material whose payer is frozen or at its limit. A cover image is no content:
+  a quiz or set whose payer is at its limit still takes an editor's cover,
+  charged to that editor.
 
 ### What the gate checks
 
@@ -2570,8 +2681,12 @@ deletion, plus Empty trash, which loads every page and confirms the collected
 item count before deleting that snapshot. Items arriving after confirmation are
 not included. Trash targets retain their episode IDs. Actions use the existing
 per-item endpoints sequentially, stop at the first failure, and remove only
-successful items from the selection. The error toast explains the failed
-operation; remaining items stay selected for a manual retry.
+successful items from the selection. Each done item leaves the shown list at
+once, and the lists are read once after the run or its failure, not after
+every item (`holdListRefetches`, Epo 2026-12-01: one request per item). The
+error toast explains the failed operation (a 429 from the per-user allowance,
+code `rate_limited`, has no copy of its own and reads as the generic error);
+remaining items stay selected for a manual retry.
 
 Listing scopes outside a workspace (Sam 2026-10-19). `GET /api/files`,
 `GET /api/materials` and `GET /api/trash` list by default what the caller pays
@@ -2975,7 +3090,8 @@ room token (`AssertOfficeEditable`), refuses every source-room join and writer
 recheck (`CheckSourceAccess`, so a token issued before the switch is refused
 too), room saves (`SaveSourceCheckpoint`), edit-driven processing
 (`RequestSourceRefresh`, the room service's automatic requests included),
-Blank DOCX/XLSX and edit thumbnail captures, as forbidden (read as not found);
+Blank DOCX/XLSX, as forbidden (read as not found); an editor's viewer still
+posts a missing or old card (thumbnails.md, Viewer captures, Epo 2026-12-08);
 every session it serves reads (`access: read`), and `/api/me` says
 `filesEditable: false`, which the browser follows. Chat's file edits are in
 [agentic-retrieval](agentic-retrieval.md#tools). Uploads, View, Download, PDF

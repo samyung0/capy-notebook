@@ -25,6 +25,7 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { fileIconName } from '@/lib/fileIcons';
+import { watchIngest } from './ingestPoll';
 import {
   dismissSourceTransfers,
   removeSourceTransfer,
@@ -193,6 +194,27 @@ function useElementLimitToasts(
   });
 }
 
+/** The rows' files still ingesting are asked after together (ingestPoll.ts):
+ * the event stream follows only the open workspace. */
+function useIngestWatches(
+  rows: { file: SourceFile | undefined; transfer: SourceTransfer }[]
+) {
+  const ingesting = rows
+    .flatMap(({ file, transfer }) =>
+      transfer.fileId && (!file || fileIsIngesting(file.status))
+        ? [transfer.fileId]
+        : []
+    )
+    .join(',');
+  useEffect(() => {
+    if (!ingesting) return;
+    const unwatches = ingesting.split(',').map((id) => watchIngest(id));
+    return () => {
+      for (const unwatch of unwatches) unwatch();
+    };
+  }, [ingesting]);
+}
+
 /** Bottom-right list of every upload and import, from the first byte to the
  * parsed file. Closing it only hides the rows; the transfers keep running. */
 export function SourceTransferPanel() {
@@ -214,19 +236,8 @@ export function SourceTransferPanel() {
       fileId,
     ]);
   }
-  const workspaceIds = [...fileIdsByWorkspace.keys()];
   const fileLists = useQueries({
-    queries: workspaceIds.map((workspaceId) => ({
-      ...filesQuery(workspaceId),
-      // The event stream only follows the open workspace; poll the others.
-      refetchInterval: (query: { state: { data?: SourceFile[] } }) =>
-        fileIdsByWorkspace.get(workspaceId)?.some((id) => {
-          const file = query.state.data?.find((entry) => entry.id === id);
-          return !file || fileIsIngesting(file.status);
-        })
-          ? 4000
-          : false,
-    })),
+    queries: [...fileIdsByWorkspace.keys()].map(filesQuery),
   });
   const standaloneFiles = useQueries({
     queries: standaloneIds.map((fileId) => fileQuery(fileId)),
@@ -247,6 +258,7 @@ export function SourceTransferPanel() {
     };
   });
   useElementLimitToasts(rows);
+  useIngestWatches(rows);
   const quizRuns = useQuizRuns((state) => state.runs);
   const quizWaits = useQuizWaitStates();
   // Waits the panel's close hid while they read: they come back when they end.

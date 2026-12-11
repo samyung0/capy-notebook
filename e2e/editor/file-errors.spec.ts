@@ -60,7 +60,12 @@ for (const kind of ['text', 'csv', 'image'] as const) {
           }),
           http.get(`/api/files/mock-preview-${kind}/links`, () => {
             performance.mark('preview-links');
-            return HttpResponse.json({ url });
+            // An unexpired link, as the gateway sends: the view takes the
+            // read its route started instead of reading again.
+            return HttpResponse.json({
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              url,
+            });
           })
         );
       },

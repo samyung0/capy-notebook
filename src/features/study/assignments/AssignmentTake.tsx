@@ -26,7 +26,7 @@ import {
   useRemovedAssets,
 } from '@/features/materials/MediaAssetView';
 import { answerLabels } from '@/features/questions/editorFields';
-import { TextView } from '@/features/questions/QuestionView';
+import { marksText, TextView } from '@/features/questions/QuestionView';
 import {
   type LearnerQuestion,
   type Question,
@@ -121,7 +121,7 @@ export function TakeQuestion({
     <div className="motion-safe:motion-text-in mx-auto flex w-full max-w-180 flex-col gap-3">
       <p className="t-meta text-fg-secondary">
         {m.assignment_question_meta({
-          marks: questionMarks(question),
+          marks: marksText(questionMarks(question)),
           number,
           type: type ? answerLabels[type]() : '',
         })}

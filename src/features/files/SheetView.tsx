@@ -1,7 +1,11 @@
 import type { SourceFile } from '@/api/types';
-import { Skeleton } from '@/components/ui/feedback';
 import { m } from '@/i18n';
-import { FileError, FileUnavailable, SourceBanners } from './FileStates';
+import {
+  FileError,
+  FileUnavailable,
+  OfficeStageLoading,
+  SourceBanners,
+} from './FileStates';
 import { useReportEditorStatus } from './fileModeContext';
 import { OfficeHeader } from './OfficeMenuBar';
 import type { OfficeCitation } from './officeProtocol';
@@ -107,9 +111,6 @@ export default function SheetView({
         runtime={runtime}
       />
       <div className="relative min-h-0 flex-1">
-        {!runtime.analysis && runtime.mode === 'view' && (
-          <Skeleton className="absolute inset-0 h-full w-full" />
-        )}
         <iframe
           allow={runtime.iframeAllow}
           className="h-full w-full border-0"
@@ -119,6 +120,7 @@ export default function SheetView({
           src={runtime.iframeUrl}
           title={m.files_office_workbook_frame_title({ name: file.name })}
         />
+        {!runtime.analysis && runtime.mode === 'view' && <OfficeStageLoading />}
       </div>
     </div>
   );

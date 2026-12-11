@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { useCopyBankQuestions, useCreateBankQuiz } from '@/api/hooks';
 import {
   useItemBankQuestions,
@@ -12,51 +12,49 @@ import type {
   Question,
 } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
+import { ItemGrid, ItemPick } from '@/components/app/ItemCard';
 import { ListEnd } from '@/components/app/ListEnd';
+import { FilterPopover, toggleValue } from '@/components/app/ListToolbar';
 import { Button } from '@/components/ui/Button';
-import { CheckRow } from '@/components/ui/Checkbox';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { SkeletonList, Spinner } from '@/components/ui/feedback';
 import { SearchInput } from '@/components/ui/SearchInput';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
-import { TwoWaySwitch } from '@/components/ui/TwoWaySwitch';
 import { userToast } from '@/components/ui/userToast';
-import { collectSelectionPages } from '@/features/files/useFileSelection';
+import {
+  collectSelectionPages,
+  type PickContext,
+} from '@/features/files/useFileSelection';
 import { questionMarks } from '@/features/questions/types';
 import { quizCapsIssue, quizCounts } from '@/features/questions/validation';
-import { questionSummary } from '@/features/quizzes/QuizSplit';
 import type { GradedSource } from '@/features/study/assignments/gradedSource';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useDebounced } from '@/lib/useDebounced';
-import { questionTypes } from './bankText';
-import {
-  BankFilter,
-  hasTopicOrTags,
-  TopicAndTags,
-  useBankTopics,
-} from './TopicAndTags';
+import { BankQuestionCard } from './BankQuestionItems';
+import { bankName } from './bankText';
 
 /** The questions picked from one bank, in the order picked. */
 interface Picked {
-  bank: string;
+  bankId: string;
   items: ItemBankQuestion[];
 }
 
 /**
- * New quiz's From the bank (Epo 2026-11-14, board BankPicker): the banks the
- * caller may use here (the class's and My bank, switched; My bank alone has no
- * switch), Search, a class bank's Topic, Tags, Select all and a box per
- * question, its topic's badge before its tags. The primary button
- * copies the picked questions, images and all, into a new quiz: the server's
+ * New quiz's From the bank (Epo 2026-12-03, board Picker): every bank the
+ * caller reaches, theirs then those shared with them, each with its count;
+ * Search, Filter by tag, Select all, and the bank's questions as its page's
+ * cards, a click picking or unpicking one. The primary button copies the
+ * picked questions, images and all, into a new quiz: the server's
  * `POST /api/item-banks/{bank}/quizzes`, so a later bank edit never reaches
  * it. Picks belong to the bank shown: switching banks starts them over. The
  * body mounts on the tab's first visit, so the banks load only then.
@@ -80,10 +78,7 @@ export function useBankPicker({
   title: () => string;
   workspaceId: string;
 }) {
-  const { body, note, picked, tooLarge } = useBankPicks({
-    active,
-    workspaceId,
-  });
+  const { body, note, picked, tooLarge } = useBankPicks({ active });
   const { isPending: creating, mutateAsync: create } = useCreateBankQuiz(
     workspaceId,
     graded ? { errorToast: false } : undefined
@@ -92,7 +87,7 @@ export function useBankPicker({
   // Made with its graded quiz when there is one, else on its own.
   const make = (name: string, gradedQuiz?: AssignmentFormReq) =>
     create({
-      bank: picked.bank,
+      bankId: picked.bankId,
       gradedQuiz,
       questionIds: picked.items.map((item) => item.id),
       title: name,
@@ -128,7 +123,6 @@ export function BankQuestionsDialog({
   onClose,
   open,
   quizId,
-  workspaceId,
 }: {
   /** The quiz's questions now. */
   existing: Question[];
@@ -136,14 +130,11 @@ export function BankQuestionsDialog({
   onClose: () => void;
   open: boolean;
   quizId: string;
-  /** The quiz's workspace ('' for none: My bank alone). */
-  workspaceId: string;
 }) {
   const { body, note, picked, tooLarge } = useBankPicks({
     active: open,
     existing,
     freshOnOpen: true,
-    workspaceId,
   });
   const { isPending: copying, mutate: copy } = useCopyBankQuestions(quizId);
   const count = picked.items.length;
@@ -155,7 +146,7 @@ export function BankQuestionsDialog({
           onClick={() =>
             copy(
               {
-                bank: picked.bank,
+                bankId: picked.bankId,
                 questionIds: picked.items.map((item) => item.id),
               },
               { onSuccess: ({ questions }) => onAdd(questions) }
@@ -196,7 +187,7 @@ export function BankQuestionsDialog({
   );
 }
 
-const NO_PICKS: Picked = { bank: '', items: [] };
+const NO_PICKS: Picked = { bankId: '', items: [] };
 
 /** The picker's body and the note under it (count and marks, or the quiz
  * bound the picks break with `existing`, the quiz's questions). */
@@ -204,14 +195,12 @@ function useBankPicks({
   active,
   existing = [],
   freshOnOpen = false,
-  workspaceId,
 }: {
   active: boolean;
   existing?: Question[];
   /** Each time `active` turns on, the picks, bank, search and filters start
    * over, so a dialog opened again never adds the last picks twice. */
   freshOnOpen?: boolean;
-  workspaceId: string;
 }) {
   // `opens` counts the fresh starts; 0 while never shown.
   const [shown, setShown] = useState({ active, opens: active ? 1 : 0 });
@@ -250,31 +239,26 @@ function useBankPicks({
       </>
     );
   const body = shown.opens ? (
-    <BankPickerBody
-      key={shown.opens}
-      onPick={setPicked}
-      picked={picked}
-      workspaceId={workspaceId}
-    />
+    <BankPickerBody key={shown.opens} onPick={setPicked} picked={picked} />
   ) : null;
   return { body, note, picked, tooLarge };
 }
 
-/** The switch says just "Personal" or the class's name, without "bank"
- * (Epo 2026-11-16). */
-const switchName = (bank: ItemBank) =>
-  bank.kind === 'personal' ? m.bank_personal() : bank.name;
+/** A column's heading over a group of banks, as a menu's. */
+function GroupHeading({ children }: { children: ReactNode }) {
+  return (
+    <h3 className="t-meta px-2.5 pt-1 pb-1.5 text-fg-muted">{children}</h3>
+  );
+}
 
 function BankPickerBody({
   onPick,
   picked,
-  workspaceId,
 }: {
   onPick: (picked: Picked) => void;
   picked: Picked;
-  workspaceId: string;
 }) {
-  const { data: banks, error, isError, refetch } = useItemBanks(workspaceId);
+  const { data: banks, error, isError, refetch } = useItemBanks();
   if (isError)
     return (
       <ErrorState
@@ -286,79 +270,81 @@ function BankPickerBody({
       />
     );
   if (!banks) return <SkeletonList count={6} rowHeight={52} />;
-  const bank = picked.bank || banks[0].id;
-  const pickBank = (next: string) => onPick({ bank: next, items: [] });
-  const options = banks.map((option) => ({
-    label: switchName(option),
-    value: option.id,
-  }));
-  // A wide dialog (Epo 2026-11-20) keeps the banks in a column on the left,
-  // each with its question count (Epo 2026-11-21), and the questions in three
-  // columns; a narrow one, a phone's, a switch of two banks or a select of
-  // more above one column.
+  const bankId = picked.bankId || banks[0].id;
+  const pickBank = (next: string) => onPick({ bankId: next, items: [] });
+  // The caller's banks, then those shared with them (Epo 2026-12-03).
+  const groups = [
+    {
+      banks: banks.filter((bank) => bank.role === 'owner'),
+      label: m.bank_my_banks(),
+    },
+    {
+      banks: banks.filter((bank) => bank.role !== 'owner'),
+      label: m.bank_shared_with_me(),
+    },
+  ].filter((group) => group.banks.length > 0);
+  const tab = (bank: ItemBank) => ({
+    label: (
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate">{bankName(bank)}</span>
+        <span className="shrink-0 font-normal text-fg-muted">{bank.count}</span>
+      </span>
+    ),
+    value: bank.id,
+  });
+  // A wide dialog keeps the banks in a column on the left, grouped, each with
+  // its question count, and the questions as cards; a narrow one, a phone's,
+  // a select above them.
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 @3xl:flex-row flex-col @3xl:gap-6">
-        {banks.length === 2 && (
-          <TwoWaySwitch
-            className="mb-3 @3xl:hidden"
-            label={m.practice_tab_bank()}
-            onChange={pickBank}
-            options={[options[0], options[1]]}
-            value={bank}
-          />
-        )}
-        {banks.length > 2 && (
+        {banks.length > 1 && (
           <div className="mb-3 @3xl:hidden">
-            <Select onValueChange={pickBank} value={bank}>
+            <Select onValueChange={pickBank} value={bankId}>
               <SelectTrigger aria-label={m.practice_tab_bank()}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {banks.map((option) => (
-                  <SelectItem
-                    hint={option.count}
-                    key={option.id}
-                    value={option.id}
-                  >
-                    {switchName(option)}
-                  </SelectItem>
+                {groups.map((group) => (
+                  <SelectGroup key={group.label}>
+                    <SelectLabel>{group.label}</SelectLabel>
+                    {group.banks.map((bank) => (
+                      <SelectItem
+                        hint={bank.count}
+                        key={bank.id}
+                        value={bank.id}
+                      >
+                        {bankName(bank)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
                 ))}
               </SelectContent>
             </Select>
           </div>
         )}
-        {banks.length > 1 && (
-          <div className="scroll-fade-y @3xl:block hidden w-44 shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <Tabs
-              // Its rows' text closer to the column's edge (Epo 2026-11-20).
-              className="[&>[role=tab]]:px-2.5"
-              onChange={pickBank}
-              orientation="vertical"
-              tabs={banks.map((option) => ({
-                label: (
-                  <span className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate">
-                      {switchName(option)}
-                    </span>
-                    <span className="shrink-0 font-normal text-fg-muted">
-                      {option.count}
-                    </span>
-                  </span>
-                ),
-                value: option.id,
-              }))}
-              value={bank}
-            />
-          </div>
-        )}
+        <div className="scroll-fade-y @3xl:block hidden w-52 shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {groups.map((group) => (
+            <section className="not-first:mt-2" key={group.label}>
+              <GroupHeading>{group.label}</GroupHeading>
+              <Tabs
+                // Its rows' text closer to the column's edge (Epo 2026-11-20).
+                className="[&>[role=tab]]:px-2.5"
+                onChange={pickBank}
+                orientation="vertical"
+                tabs={group.banks.map(tab)}
+                value={bankId}
+              />
+            </section>
+          ))}
+        </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* Keyed, so a bank's search and tags start over with it. */}
           <BankQuestions
-            bank={bank}
-            key={bank}
-            onPick={(items) => onPick({ bank, items })}
-            picked={picked.bank === bank ? picked.items : []}
+            bankId={bankId}
+            key={bankId}
+            onPick={(items) => onPick({ bankId, items })}
+            picked={picked.bankId === bankId ? picked.items : []}
           />
         </div>
       </div>
@@ -367,19 +353,17 @@ function BankPickerBody({
 }
 
 function BankQuestions({
-  bank,
+  bankId,
   onPick,
   picked,
 }: {
-  bank: string;
+  bankId: string;
   onPick: (items: ItemBankQuestion[]) => void;
   picked: ItemBankQuestion[];
 }) {
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
   const [tags, setTags] = useState<string[]>([]);
-  const [topicIds, setTopicIds] = useState<string[]>([]);
-  const topics = useBankTopics(bank);
   const {
     data,
     error,
@@ -390,8 +374,8 @@ function BankQuestions({
     isFetchNextPageError,
     isPending,
     refetch,
-  } = useItemBankQuestions(bank, { q, tags, topics: topicIds });
-  const { data: bankTags = [] } = useItemBankTags(bank);
+  } = useItemBankQuestions(bankId, { q, tags });
+  const { data: bankTags = [] } = useItemBankTags(bankId);
   const scroller = useRef<HTMLDivElement>(null);
   const [loadingAll, setLoadingAll] = useState(false);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
@@ -402,16 +386,31 @@ function BankQuestions({
     items.length > 0 &&
     items.every((item) => pickedIds.has(item.id));
 
-  const toggle = (item: ItemBankQuestion, on: boolean) =>
-    onPick(
-      on
-        ? [...picked, item]
-        : picked.filter((current) => current.id !== item.id)
-    );
+  // A click on a card, with or without keys, picks it or unpicks it: the
+  // picker has nothing to open.
+  const latest = useRef({ items, onPick, picked });
+  latest.current = { items, onPick, picked };
+  const pickContext = useMemo<PickContext>(
+    () => ({
+      active: true,
+      busy: false,
+      pick: (key) => {
+        const { items: shown, onPick: send, picked: now } = latest.current;
+        const item = shown.find((current) => current.id === key);
+        if (!item) return;
+        send(
+          now.some((current) => current.id === key)
+            ? now.filter((current) => current.id !== key)
+            : [...now, item]
+        );
+      },
+    }),
+    []
+  );
   // Every match, every page loaded first; picks outside the filter stay.
-  const toggleAll = async (on: boolean) => {
+  const toggleAll = async () => {
     if (loadingAll) return;
-    if (!on) {
+    if (allPicked) {
       const shown = new Set(items.map((item) => item.id));
       onPick(picked.filter((item) => !shown.has(item.id)));
       return;
@@ -444,65 +443,24 @@ function BankQuestions({
   else if (items.length === 0)
     list = (
       <p className="t-meta mt-3 text-fg-muted">
-        {q || tags.length > 0 || topicIds.length > 0
-          ? m.common_no_matches()
-          : m.common_nothing_yet()}
+        {q || tags.length > 0 ? m.common_no_matches() : m.common_nothing_yet()}
       </p>
     );
   else
     list = (
       <>
-        <div>
-          <CheckRow
-            // Level with its one line of smaller text (Epo 2026-11-21).
-            boxClassName="mt-px"
-            checked={allPicked}
-            className="@3xl:mb-2 @3xl:border-b-0 py-2 font-semibold text-sm"
-            onChange={(on) => void toggleAll(on)}
-          >
-            {m.bank_select_all({ count: total })}
-            {loadingAll && <Spinner className="ml-2 text-fg-muted" />}
-          </CheckRow>
-          {/* Rows when narrow; cards three to a row when wide. */}
-          <div className="@3xl:grid @3xl:grid-cols-3 @3xl:gap-2">
-            {items.map((item) => {
-              const on = pickedIds.has(item.id);
-              return (
-                <CheckRow
-                  checked={on}
-                  className={cn(
-                    '@3xl:rounded-card @3xl:border @3xl:p-3',
-                    on && '@3xl:border-solid-accent-1'
-                  )}
-                  key={item.id}
-                  onChange={(next) => toggle(item, next)}
-                >
-                  <span className="@3xl:line-clamp-3 line-clamp-2">
-                    {questionSummary(item.question)}
-                  </span>
-                  <span className="t-meta mt-1 flex flex-wrap gap-x-1.5 text-fg-secondary">
-                    <span>{questionTypes(item.question)}</span>
-                    <span>·</span>
-                    <span>
-                      {questionMarks(item.question) === 1
-                        ? m.question_ui_one_mark()
-                        : m.question_ui_marks({
-                            count: questionMarks(item.question),
-                          })}
-                    </span>
-                  </span>
-                  {hasTopicOrTags(item, topics) && (
-                    <TopicAndTags
-                      className="t-meta mt-1.5 text-fg-secondary"
-                      item={item}
-                      topics={topics}
-                    />
-                  )}
-                </CheckRow>
-              );
-            })}
-          </div>
-        </div>
+        <ItemPick.Provider value={pickContext}>
+          <ItemGrid>
+            {items.map((item) => (
+              <BankQuestionCard
+                item={item}
+                key={item.id}
+                onOpen={noop}
+                selected={pickedIds.has(item.id)}
+              />
+            ))}
+          </ItemGrid>
+        </ItemPick.Provider>
         <ListEnd
           fetchNextPage={fetchNextPage}
           hasNextPage={hasNextPage}
@@ -521,22 +479,44 @@ function BankQuestions({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={m.bank_search()}
           value={query}
-          wrapperClassName="h-8 min-w-0 flex-1"
+          wrapperClassName="h-8 min-w-0 flex-1 sm:max-w-80"
         />
-        <BankFilter
-          bankTags={bankTags}
-          onTags={setTags}
-          onTopicIds={setTopicIds}
-          tags={tags}
-          topicIds={topicIds}
-          topics={topics}
+        <FilterPopover
+          filters={[
+            {
+              emptyLabel: m.common_nothing_yet(),
+              key: 'tags',
+              label: m.common_tags(),
+              onToggle: (value) => setTags(toggleValue(tags, value)),
+              options: bankTags.map(({ name }) => ({
+                label: name,
+                value: name,
+              })),
+              selected: tags,
+            },
+          ]}
+          onResetFilters={() => setTags([])}
         />
+        {items.length > 0 && (
+          <Button
+            aria-pressed={allPicked}
+            className="ml-auto"
+            disabled={loadingAll}
+            onClick={() => void toggleAll()}
+            variant="outline"
+          >
+            {m.bank_select_all({ count: total })}
+            {loadingAll && <Spinner className="text-fg-muted" />}
+          </Button>
+        )}
       </div>
       {/* Its own scroller, filling the dialog's fixed height, so the dialog
           keeps its size across banks and filters. */}
-      <div className="mt-2 min-h-60 flex-1 overflow-y-auto" ref={scroller}>
+      <div className="mt-3 min-h-60 flex-1 overflow-y-auto" ref={scroller}>
         {list}
       </div>
     </>
   );
 }
+
+const noop = () => {};

@@ -12,6 +12,8 @@ import { useState } from 'react';
 export const PREF_KEYS = {
   /** An assignment's Files: grid or list (AssignmentFiles.tsx). */
   assignmentFilesView: 'capy.assignmentFiles.view',
+  /** A bank's questions: grid or list (BankQuestions.tsx). */
+  bankQuestionsView: 'capy.bankQuestions.view',
   /** Each canvas's last view on this device, with the account it belongs to
    * (canvasViews.ts). */
   canvasViews: 'capy.canvas.views',

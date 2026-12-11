@@ -198,6 +198,36 @@ test("a layout's sliced faces are registered for it and deleted with it", async 
   expect(fonts.size).toBe(0);
 });
 
+test("a later batch's faces load off the main thread from one blob URL per face", async () => {
+  const sources: unknown[] = [];
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  vi.stubGlobal(
+    'FontFace',
+    class {
+      constructor(_family: string, source: unknown) {
+        sources.push(source);
+      }
+      async load() {}
+    }
+  );
+  vi.stubGlobal('document', { fonts: { add() {}, delete() {} } });
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:face');
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+  const bytes = new ArrayBuffer(1);
+  const face = {
+    bytes,
+    families: [{ family: 'BetterOffice Sliced 1.0' }, { family: 'MS Gothic' }],
+    id: 'BetterOffice Sliced 1.0',
+  };
+  await registerSlicedFaces([face]);
+  await registerSlicedFaces([face], { offThread: true });
+  expect(sources).toEqual([bytes, bytes, 'url(blob:face)', 'url(blob:face)']);
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:face');
+});
+
 test('a slice that fails the View open names its file', () => {
   // What a slice fetch throws when the network fails: the fetch's own error.
   const failure = Object.assign(new TypeError('Failed to fetch'), {

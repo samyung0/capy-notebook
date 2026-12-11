@@ -45,4 +45,8 @@ limit?: number;
  * Opaque cursor from the previous page
  */
 cursor?: string;
+/**
+ * Also the canvases the caller holds, kind canvas: its own, and with scope all the ones shared with its workspaces (MCP's list_files; the Files page lists them on their own page)
+ */
+canvases?: boolean;
 };

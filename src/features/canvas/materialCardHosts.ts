@@ -1,4 +1,3 @@
-import type { UndoTarget } from '@/features/collaboration/undo';
 /** The hosts the workspace canvas lends the page for its placed quizzes and sets
  * (Epo 2026-11-09): a placed card is the runner itself, rendered by the page into
  * the element its block adopts. Kept apart from the board's own code so the page
@@ -77,12 +76,9 @@ export const MATERIAL_CARD_SIZE: Record<CardMaterialKind, [number, number]> = {
   quiz: [440, 500],
 };
 
-/** The cards whose material the person may edit, as the page reads it, and the one
- * card being edited (Epo 2026-11-13): the board's toolbar offers Edit or Done from
- * them, and the page draws that card's editor. */
+/** The cards whose material the person may edit, as the page reads it (Epo
+ * 2026-11-13): the board's toolbar offers Edit from them. */
 const editableCards = new Set<string>();
-export type EditingCard = { id: string; materialId: string };
-let editingCard: EditingCard | null = null;
 const stateWatchers = new Set<() => void>();
 const tellState = () => {
   for (const watch of stateWatchers) watch();
@@ -102,28 +98,4 @@ export const setCardEditable = (blockId: string, editable: boolean) => {
   if (editable) editableCards.add(blockId);
   else editableCards.delete(blockId);
   tellState();
-};
-
-export const cardEditing = () => editingCard;
-
-export const setCardEditing = (next: EditingCard | null) => {
-  if (editingCard?.id === next?.id) return;
-  editingCard = next;
-  tellState();
-};
-
-/** The edited card's own Undo and Redo (its quiz's or set's history, Epo
- * 2026-11-13): while a card is being edited the board's Undo and Redo act on it,
- * as the plane's editor takes them while open. */
-let editingUndo: UndoTarget | null = null;
-
-export const cardUndo = () => (editingCard ? editingUndo : null);
-
-/** Lent by the edited card's editor (`UndoSink`); taking it back leaves a newer
- * card's alone. */
-export const lendCardUndo = (target: UndoTarget) => {
-  editingUndo = target;
-  return () => {
-    if (editingUndo === target) editingUndo = null;
-  };
 };

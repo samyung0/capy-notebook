@@ -4,9 +4,10 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { ItemBankTag } from './itemBankTag.ts';
 
 export interface ItemBankTagsOutputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  tags: string[];
+  tags: ItemBankTag[];
 }

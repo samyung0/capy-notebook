@@ -1,0 +1,232 @@
+
+## Entry (index.html): 42 files, raw 1508 KB, br5 416 KB, br11 377 KB
+
+Files (largest first):
+  assets/main-DNNWBb3L.js                              raw   379.7  br5  119.3  br11  107.9
+  assets/feedback-D0nWA8xd.js                          raw   368.9  br5  101.1  br11   90.9
+  assets/__vite-browser-external-BL00w4VT.css          raw   296.2  br5   45.6  br11   39.7
+  assets/types-DThDjsJ8.js                             raw   115.8  br5   35.9  br11   33.0
+  assets/hooks-_uwU3_Lf.js                             raw    88.2  br5   23.5  br11   21.3
+  assets/index-CHbIJYFt.js                             raw    69.3  br5   24.0  br11   22.1
+  assets/analytics-D-OWgEWZ.js                         raw    35.9  br5   11.3  br11   10.2
+  assets/queryClient-BJDVFZHF.js                       raw    33.1  br5   10.1  br11    9.4
+  assets/Menu-BLjfWUMx.js                              raw    27.1  br5    8.2  br11    7.7
+  assets/appRelease-xg1AFmUd.js                        raw    13.4  br5    4.6  br11    4.3
+  assets/Switch-BXOYtiqW.js                            raw     8.7  br5    3.5  br11    3.3
+  assets/Dialog-B9Q8Kv_a.js                            raw     7.7  br5    2.8  br11    2.6
+  assets/index-Da0TYOEr.js                             raw     7.6  br5    2.8  br11    2.6
+  assets/types-rj9BvlAj.css                            raw     6.2  br5    1.8  br11    1.7
+  assets/index-B1ggSHgk.js                             raw     4.4  br5    1.6  br11    1.5
+  assets/SearchInput-CtUyExt6.js                       raw     4.3  br5    0.7  br11    0.7
+  assets/Input-DjdVTTCO.js                             raw     4.1  br5    1.5  br11    1.5
+  assets/fitImage-BEc8Atn5.js                          raw     4.1  br5    1.9  br11    1.8
+  assets/_commonjs-dynamic-modules-CN0NCn51.js         raw     3.9  br5    1.7  br11    1.6
+  assets/useMediaQuery-DaQPqkDt.js                     raw     2.8  br5    1.2  br11    1.1
+  assets/fitImageOffThread-DiN3VHgx.js                 raw     2.6  br5    1.4  br11    1.3
+  assets/main-BhVTreuh.css                             raw     2.2  br5    0.8  br11    0.7
+  assets/catppuccin-ClIp6XO_.js                        raw     1.9  br5    0.9  br11    0.8
+  assets/IconButton-I3tiDenc.js                        raw     1.8  br5    0.7  br11    0.8
+  assets/QuizPageHeader-BBfpLslW.js                    raw     1.7  br5    0.8  br11    0.7
+  assets/Popover-CSwv6RvQ.js                           raw     1.5  br5    0.7  br11    0.7
+  assets/Card-CC_U7Tb1.js                              raw     1.5  br5    0.7  br11    0.6
+  assets/localPrefs-Do3STfkc.js                        raw     1.4  br5    0.7  br11    0.7
+  assets/__vite-browser-external-DMwqtHge.js           raw     1.4  br5    0.7  br11    0.6
+  assets/useNear-BOGy05Jv.js                           raw     1.4  br5    0.6  br11    0.6
+  assets/ToolbarButton-O0lz4gSi.js                     raw     1.1  br5    0.6  br11    0.6
+  assets/libheif-bundle-CedPa_L8.js                    raw     1.1  br5    0.6  br11    0.6
+  assets/feedback-XDcTNHYr.css                         raw     1.0  br5    0.4  br11    0.4
+  assets/drawingBoards-p58bVnS9.js                     raw     1.0  br5    0.5  br11    0.5
+  assets/whileVisible-Qr1iPK7u.js                      raw     0.9  br5    0.5  br11    0.4
+  assets/connectResume-CXcVbFw9.js                     raw     0.9  br5    0.5  br11    0.5
+  assets/UnderlineLink-D3HPcHCH.js                     raw     0.7  br5    0.4  br11    0.4
+  assets/answerClipboard-b6bTiaLG.js                   raw     0.6  br5    0.3  br11    0.3
+  assets/index.browser-CvSUABJO.js                     raw     0.6  br5    0.4  br11    0.4
+  assets/previewHeight-B4Gdp9ua.js                     raw     0.4  br5    0.3  br11    0.3
+  assets/a11y_open_menu-C8jKEfe1.js                    raw     0.2  br5    0.2  br11    0.2
+  assets/action_copy-CzwWEEs0.js                       raw     0.2  br5    0.2  br11    0.2
+
+Modules by group (estimated minified KB, modules):
+    266.8    10  react-dom
+    133.6   200  @hugeicons/core-free-icons
+    130.5   119  @base-ui/react
+    100.3   405  src/i18n/paraglide
+     56.5    18  @tanstack/router-core
+     52.7    32  src/components/ui
+     40.9    19  src/components/app
+       40    21  @tanstack/query-core
+     39.1     1  src/api/hooks.ts
+       28     1  tailwind-merge
+     26.6     4  @clerk/react
+       23    14  src/features/workspace
+     16.2    26  @tanstack/react-router
+     13.6    32  @base-ui/utils
+     13.3     1  src/api/embeds.generated.ts
+     12.8     1  @radix-ui/react-menu
+     12.3    24  @sentry/core
+     11.8    10  react
+     11.5    13  @clerk/shared
+     11.3     5  src/features/guide
+     10.9     1  @floating-ui/core
+     10.6     7  src/features/makeQuiz
+      8.7     1  src/router.ts
+        8     1  src/lib/errors.ts
+      7.4     1  @floating-ui/dom
+      7.3     1  @radix-ui/react-collection
+      6.6     4  scheduler
+      6.2     7  react-remove-scroll
+      5.4     1  @radix-ui/react-dismissable-layer
+      5.2     1  src/api/client.ts
+      5.2     1  @radix-ui/react-popover
+      5.1    13  @tanstack/react-query
+        5     1  tslib
+      4.9     1  @radix-ui/react-popper
+      4.8     1  @radix-ui/react-dialog
+      4.3     2  @floating-ui/utils
+      4.2     1  src/lib/icon-catalog.json
+      4.1     1  @radix-ui/react-dropdown-menu
+      4.1     2  @tanstack/store
+      4.1     4  src/features/voice
+
+## src/routes/Canvas.tsx past the entry: 98 files, raw 1111 KB, br5 377 KB, br11 348 KB
+
+Files (largest first):
+  assets/index.es-BftK4qgb.js                          raw   115.1  br5   23.8  br11   20.8
+  assets/ResetButton-D7-h5FR6.js                       raw    91.4  br5   24.9  br11   22.8
+  assets/index-c9PqeZ8T.js                             raw    90.0  br5   30.1  br11   27.5
+  assets/document-D72N_qkq.js                          raw    86.9  br5   29.1  br11   26.8
+  assets/yjs-BU1M0-kJ.js                               raw    86.8  br5   25.9  br11   23.8
+  assets/toolIcons-DcU2td7d.js                         raw    44.0  br5   16.2  br11   14.8
+  assets/GraphEditor-ChjkK05_.js                       raw    40.9  br5   14.3  br11   13.2
+  assets/draw-CwKg8fQO.js                              raw    38.3  br5   15.1  br11   14.0
+  assets/itemRoom-C_kL55jL.js                          raw    38.0  br5   12.2  br11   11.2
+  assets/useCanvasPicker--oQl-tSw.js                   raw    37.9  br5   14.8  br11   13.6
+  assets/zod-BlLetT8p.js                               raw    35.8  br5   12.6  br11   11.7
+  assets/QuestionView-BOFwvo4a.js                      raw    24.6  br5    8.6  br11    8.0
+  assets/roomProvider-BPOMtucW.js                      raw    24.6  br5    7.6  br11    7.0
+  assets/index-meU95Qlr.js                             raw    22.7  br5    7.3  br11    6.9
+  assets/editDrafts-Cur_7cpc.js                        raw    22.7  br5    9.3  br11    8.7
+  assets/editorFields-2dT1GLu-.js                      raw    21.0  br5    6.6  br11    6.1
+  assets/ThumbnailPanel-DPZUwNBK.js                    raw    20.5  br5    7.9  br11    7.5
+  assets/index-CGlLAp9A.js                             raw    19.7  br5    6.6  br11    6.2
+  assets/liveQuiz-HkCLTlR4.js                          raw    17.7  br5    6.5  br11    6.0
+  assets/saveFailure-zxnkxGxZ.js                       raw    14.0  br5    5.1  br11    4.8
+  assets/Canvas-DChb1A92.js                            raw    13.0  br5    5.1  br11    4.6
+  assets/core-C5rX8lu9.js                              raw    12.0  br5    4.2  br11    3.9
+  assets/PlotChart-CLKMmtC1.js                         raw    11.4  br5    4.2  br11    3.9
+  assets/Mermaid-6SUz9cRu.js                           raw    10.7  br5    4.8  br11    4.5
+  assets/staticViews-DzFfqDoz.js                       raw     9.9  br5    4.0  br11    3.6
+  assets/blockCode-BXSomTOP.js                         raw     8.1  br5    3.7  br11    3.4
+  assets/ItemCard-Dpd55enw.js                          raw     8.1  br5    2.8  br11    2.7
+  assets/protocol-wZTV1CxK.js                          raw     7.9  br5    3.0  br11    2.9
+  assets/MediaAssetView-Bx60M_zg.js                    raw     7.3  br5    3.1  br11    2.9
+  assets/figureMap-CALz8d39.js                         raw     6.3  br5    2.4  br11    2.3
+  assets/WorkspaceHealth-DTj7_xD3.js                   raw     6.3  br5    2.6  br11    2.4
+  assets/renameClient-oFP056vo.js                      raw     6.2  br5    2.4  br11    2.3
+  assets/middleware-BndUSShg.js                        raw     6.1  br5    2.6  br11    2.4
+  assets/notePresence-HinIIeea.js                      raw     6.1  br5    2.6  br11    2.5
+  assets/ThumbnailPanel-BHIUZusB.css                   raw     6.0  br5    1.6  br11    1.5
+  assets/groups-8z-y4bM5.js                            raw     5.2  br5    1.9  br11    1.9
+  assets/deletedEditsToast-BKnK6v5R.js                 raw     5.1  br5    2.0  br11    1.8
+  assets/Select-DGlgUN5G.js                            raw     4.9  br5    1.6  br11    1.6
+  assets/FilmEmbed-BqmYQN2v.js                         raw     4.6  br5    1.9  br11    1.7
+  assets/MediaFrame-95op8UaQ.js                        raw     4.0  br5    1.8  br11    1.7
+  assets/noteEditorPrefs-Ct9M-Fs7.js                   raw     3.8  br5    1.4  br11    1.3
+  assets/textChunks-CY0Mg4W9.js                        raw     3.6  br5    1.8  br11    1.7
+  assets/expiredDrafts-T0HZ6HL4.js                     raw     3.5  br5    1.6  br11    1.5
+  assets/nodeStyles-Kc7DRTZ2.js                        raw     3.4  br5    1.4  br11    1.3
+  assets/FileStates-Bn3iaVqX.js                        raw     3.3  br5    1.5  br11    1.4
+  assets/deviceCopy-BGX8Vf6b.js                        raw     3.2  br5    1.5  br11    1.4
+  assets/lostEdits-CsEP7Xx5.js                         raw     3.1  br5    1.5  br11    1.4
+  assets/orderKey-CYq1mmsb.js                          raw     2.7  br5    1.2  br11    1.2
+  assets/liveSet-GnqgsTit.js                           raw     2.4  br5    1.1  br11    1.1
+  assets/boardAsset-CYU7X18W.js                        raw     2.2  br5    1.1  br11    1.0
+  assets/mathField-DbH1jRAL.js                         raw     2.1  br5    0.7  br11    0.7
+  assets/LiveItemControls-CEDbm8R7.js                  raw     1.8  br5    0.9  br11    0.8
+  assets/MaterialListCard-Cks94e44.js                  raw     1.7  br5    0.9  br11    0.9
+  assets/undo-LKymtiab.js                              raw     1.7  br5    0.8  br11    0.7
+  assets/ToolbarPopover-39-VsxXX.js                    raw     1.6  br5    0.7  br11    0.6
+  assets/yText-BVDL21RO.js                             raw     1.5  br5    0.7  br11    0.7
+  assets/NameFormDialog-BNDnbwaM.js                    raw     1.4  br5    0.8  br11    0.7
+  assets/scrollToCenter-C659Mwqu.js                    raw     1.2  br5    0.7  br11    0.7
+  assets/idle-CUpX02F-.js                              raw     1.2  br5    0.5  br11    0.5
+  assets/SortHeader-mLCCFaoo.js                        raw     1.1  br5    0.5  br11    0.5
+  assets/Accordion-CE7_MGIW.js                         raw     1.0  br5    0.6  br11    0.5
+  assets/mermaidThemes-CahOIar4.js                     raw     1.0  br5    0.5  br11    0.5
+  assets/materialCardHosts-B--Z-TZ9.js                 raw     1.0  br5    0.5  br11    0.5
+  assets/PlaneEditorHost-DtcXcoDY.js                   raw     1.0  br5    0.5  br11    0.5
+  assets/keyed-DJ8X2B3g.js                             raw     0.9  br5    0.5  br11    0.5
+  assets/ChoiceMarker-wd1Gg2zL.js                      raw     0.9  br5    0.5  br11    0.5
+  assets/HtmlEmbed-2UAaRVmp.js                         raw     0.9  br5    0.5  br11    0.5
+  assets/TrashConfirmDialog-BR8PoUgb.js                raw     0.9  br5    0.5  br11    0.5
+  assets/ListEnd-DWUJP3Vy.js                           raw     0.8  br5    0.5  br11    0.5
+  assets/Separator-Bui66h6m.js                         raw     0.8  br5    0.4  br11    0.4
+  assets/countLabels-Bf4iyXPG.js                       raw     0.8  br5    0.3  br11    0.3
+  assets/rng-COAsQqqh.js                               raw     0.8  br5    0.5  br11    0.5
+  assets/TrashBanner-jcWvQrEh.js                       raw     0.8  br5    0.5  br11    0.5
+  assets/Toolbar-Bq1kB5i4.js                           raw     0.8  br5    0.4  br11    0.4
+  assets/base64-Clqa5FDP.js                            raw     0.8  br5    0.5  br11    0.4
+  assets/openLink-BWqwS5V_.js                          raw     0.7  br5    0.3  br11    0.3
+  assets/align-C2FKl-rk.js                             raw     0.7  br5    0.4  br11    0.4
+  assets/canvas-dsDcCK7T.js                            raw     0.7  br5    0.4  br11    0.3
+  assets/useHorizontalWheelScroll-93fJTS0U.js          raw     0.6  br5    0.4  br11    0.3
+  assets/viewToggles-D3mzoiQ0.js                       raw     0.6  br5    0.3  br11    0.3
+  assets/SlowedOpen-BvFowPTG.js                        raw     0.6  br5    0.4  br11    0.4
+  assets/make_quiz_pages_unavailable-BzxXw-GM.js       raw     0.5  br5    0.3  br11    0.3
+  assets/FormAlert-CHpJbaQO.js                         raw     0.5  br5    0.3  br11    0.3
+  assets/assignment_open-D9xDTVd7.js                   raw     0.4  br5    0.2  br11    0.3
+  assets/inertTex-pc5dtwzs.js                          raw     0.4  br5    0.3  br11    0.3
+  assets/result_points-BU7ooUDe.js                     raw     0.3  br5    0.2  br11    0.2
+  assets/editor_flashcards-CcPqO-VH.js                 raw     0.3  br5    0.2  br11    0.2
+  assets/question_ui_false-CJnNCFCO.js                 raw     0.3  br5    0.2  br11    0.2
+  assets/material_rename-CzfJuuMM.js                   raw     0.3  br5    0.2  br11    0.2
+  assets/film_cannot_show-rlVWmimh.js                  raw     0.3  br5    0.2  br11    0.2
+  assets/content_share_with_members-BDThk9ti.js        raw     0.3  br5    0.2  br11    0.2
+  assets/tour_example-DrlajQ3y.js                      raw     0.3  br5    0.2  br11    0.2
+  assets/action_rename-D1ywozMh.js                     raw     0.3  br5    0.2  br11    0.2
+  assets/action_download-Cv7KtATB.js                   raw     0.2  br5    0.1  br11    0.2
+  assets/result_marks-BceCkrsW.js                      raw     0.2  br5    0.2  br11    0.2
+  assets/common_title-Bm3zK5Ms.js                      raw     0.2  br5    0.2  br11    0.2
+  assets/generate_kind_diagram-DlFx06A5.js             raw     0.2  br5    0.2  br11    0.2
+  assets/editor_redo-DA8vy5mF.js                       raw     0.2  br5    0.2  br11    0.2
+
+Modules by group (estimated minified KB, modules):
+    115.3     1  slate
+    114.7    18  zod
+     93.9    22  src/features/questions
+     82.5   351  src/i18n/paraglide
+     71.5     1  yjs
+     56.8    35  yaml
+     55.7    25  src/features/collaboration
+     45.5    25  src/features/materials
+     39.9   129  lodash
+     36.5    14  src/features/graph
+       33     1  @platejs/slate
+       32     1  react-hook-form
+     27.7     1  slate-dom
+     24.4    30  lib0
+     23.3     1  @slate-yjs/core
+     20.4    12  src/features/canvas
+     19.7     1  @radix-ui/react-select
+     12.2     5  src/features/quizzes
+       12    11  src/features/notes
+     11.5    10  src/components/ui
+     11.3     3  src/components/charts
+       10     1  src/lib/editDrafts.ts
+      9.4     8  vendor/blocksuite/framework
+      9.3     6  src/components/app
+      5.9     1  zustand
+      3.7     1  src/features/workspace
+      3.6     3  src/features/figures
+      3.3     2  @hookform/resolvers
+      2.9     4  src/features/files
+      2.9     1  compute-scroll-into-view
+      2.8     1  y-protocols
+      2.7     2  src/components/banners
+      2.6     1  src/routes/Canvas.tsx
+      2.5     3  is-hotkey
+      2.5     1  @radix-ui/react-collapsible
+      2.1     1  vendor/betteroffice/packages
+      1.7     1  src/lib/orderKey.ts
+      1.3     2  src/features/blocksuite
+      1.3     1  src/features/flashcards
+      1.2     1  @udecode/utils

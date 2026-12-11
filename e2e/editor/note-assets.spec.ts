@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { m } from '../i18n';
-import { openEditorNote } from './helpers';
+import { bringUpEditorImages, openEditorNote } from './helpers';
 
 // The server keeps a removed image in its trash for a day, so undo brings the
 // same asset back; the browser keeps no bytes of its own.
@@ -11,6 +11,7 @@ test('a deleted image comes back on undo', async ({ page }) => {
     'Editor feature matrix'
   );
   const image = editor.getByRole('img', { name: 'animal-cell.svg' });
+  await bringUpEditorImages(editor);
   await expect(image).toHaveCount(1);
 
   await image.click({ button: 'right' });

@@ -36,6 +36,8 @@ export interface File {
   rights?: FileRights;
   sizeBytes: number;
   status?: FileStatus;
+  /** Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail */
+  thumbnailNeeded?: boolean;
   /** Hour-stable presigned GET of the page-1 thumbnail; list rows only */
   thumbnailUrl?: string;
   /** @nullable */

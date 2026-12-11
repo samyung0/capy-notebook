@@ -37,13 +37,15 @@ vi.mock('@/api/auth', () => ({
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { api } = await import('@/api/client');
-const { countWords, NoteHeading, noteText } = await import('./NoteHeading');
+const { NoteHeading } = await import('./NoteHeading');
 afterEach(() => vi.restoreAllMocks());
 
 const material = {
   capabilities: { canEdit: true },
   createdAt: '2026-11-02T08:00:00Z',
   id: 'mat_1',
+  lastEditedBy: 'Kate Malone',
+  tags: [{ id: 'tag_1', value: 'cell biology' }],
   title: 'Cellular respiration',
   topicId: null,
   updatedAt: '2026-11-10T06:02:00Z',
@@ -61,7 +63,6 @@ async function show(file: Material | null = material) {
           onEnter={() => undefined}
           readonly={false}
           title={material.title}
-          words={() => 412}
         />
       </QueryClientProvider>
     )
@@ -89,15 +90,14 @@ it('renames the file when the title is changed and left', async () => {
   await act(async () => root.unmount());
 });
 
-// Info opens what the file carries (mock I1): no topic reads as Other files.
-it("opens the Info row with the file's own details", async () => {
-  vi.spyOn(api, 'get').mockResolvedValue([]);
+// Under the title, one line of who last edited it and when, then its tags
+// (Epo 2026-12-08, board NoteTags); an editor gets Add tag.
+it('shows who last edited the note, when, and its tags', async () => {
   const root = await show();
-  const info = document.querySelector('button') as HTMLButtonElement;
-  await act(async () => info.click());
-  const text = document.querySelector('dl')?.textContent ?? '';
-  expect(text).toContain('Other files');
-  expect(text).toContain('412');
+  const text = document.querySelector('[data-note-heading]')?.textContent ?? '';
+  expect(text).toContain('Last edited by Kate Malone on Nov 10, 2026');
+  expect(text).toContain('# cell biology');
+  expect(text).toContain('Add tag');
   expect(reported).toEqual([]);
   await act(async () => root.unmount());
 });
@@ -112,19 +112,4 @@ it('shows the name read-only until the file is known', async () => {
   expect(field.hasAttribute('readOnly')).toBe(true);
   expect(reported).toEqual([]);
   await act(async () => root.unmount());
-});
-
-// Info's Words, from a Plate note's blocks.
-it("counts a note's words block by block", () => {
-  const value = [
-    {
-      children: [{ text: 'Cells make ' }, { bold: true, text: 'ATP' }],
-      type: 'p',
-    },
-    {
-      children: [{ children: [{ text: 'in mitochondria' }], type: 'p' }],
-      type: 'callout',
-    },
-  ];
-  expect(countWords(noteText(value))).toBe(5);
 });

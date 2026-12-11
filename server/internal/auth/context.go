@@ -39,3 +39,9 @@ func dispatchedUser(ctx context.Context) string {
 	v, _ := ctx.Value(dispatchedUserKey).(string)
 	return v
 }
+
+// Dispatched reports whether ctx is an in-process request from the MCP chain,
+// for a route only its tools call.
+func Dispatched(ctx context.Context) bool {
+	return dispatchedUser(ctx) != ""
+}

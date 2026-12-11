@@ -8,15 +8,13 @@ import (
 	"path"
 	"slices"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/models"
-	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 )
 
@@ -651,91 +649,6 @@ func (s *Store) GetWorkspaceShared(ctx context.Context, id string) (Workspace, e
 	return w, err
 }
 
-/* ------------------------------------------------------------------- explore
-
-Explore reads live rows: everything with privacy='public' plus its author name
-and clone counter, ExplorePageSize at a time, most cloned first, then newest.
-Quizzes are read from their stored preview, never their content. */
-
-// ExplorePageSize is how many items one Explore page holds.
-const ExplorePageSize = 50
-
-// exploreKey is where an Explore row sits in the order.
-type exploreKey struct {
-	clones    int
-	createdAt time.Time
-	id        string
-}
-
-// exploreAfter is the keyset predicate resuming after cursor (columns named
-// by the query), arguments numbered from next, and the page's order and
-// limit: one row past the page tells whether another follows.
-func exploreAfter(cursor string, next int, clones, createdAt, id string) (string, []any, error) {
-	order := fmt.Sprintf(" ORDER BY %s DESC, %s DESC, %s DESC LIMIT %d", clones, createdAt, id, ExplorePageSize+1)
-	primary, lastID, ok, err := decodeListCursor(cursor)
-	if err != nil || !ok {
-		return order, nil, err
-	}
-	count, at, found := strings.Cut(primary, ",")
-	n, countErr := strconv.Atoi(count)
-	t, atErr := time.Parse(time.RFC3339Nano, at)
-	if !found || countErr != nil || atErr != nil {
-		return "", nil, ErrInvalidCursor
-	}
-	clause := fmt.Sprintf(" AND (%s, %s, %s) < ($%d::bigint, $%d::timestamptz, $%d::text)", clones, createdAt, id, next, next+1, next+2)
-	return clause + order, []any{n, t, lastID}, nil
-}
-
-// explorePage drops the row past the page and names the cursor after the
-// last row kept ("" on the last page).
-func explorePage[T any](items []T, keys []exploreKey) ([]T, string) {
-	if len(items) <= ExplorePageSize {
-		return items, ""
-	}
-	last := keys[ExplorePageSize-1]
-	return items[:ExplorePageSize], encodeListCursor(strconv.Itoa(last.clones)+","+last.createdAt.UTC().Format(time.RFC3339Nano), last.id)
-}
-
-// ListPublicWorkspaces lists a page of Explore rows with the caller's
-// persisted membership on each, so the response can carry their real
-// capabilities, and the cursor of the next page.
-func (s *Store) ListPublicWorkspaces(ctx context.Context, userID, cursor string) ([]PublicWorkspace, string, error) {
-	after, args, err := exploreAfter(cursor, 2, "COALESCE(cc.clone_count,0)", "w.created_at", "w.id")
-	if err != nil {
-		return nil, "", err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+wsCols+`, COALESCE(u.name,'Unknown'), COALESCE(cc.clone_count,0), `+memberRoleCol+`
-		FROM workspaces w LEFT JOIN users u ON u.id=w.user_id
-		LEFT JOIN workspace_clone_counts cc ON cc.workspace_id=w.id
-		LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1
-		WHERE w.privacy='public'
-		  AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL AND u.suspended_at IS NULL`+after,
-		append([]any{userID}, args...)...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	out := []PublicWorkspace{}
-	keys := []exploreKey{}
-	for rows.Next() {
-		var w PublicWorkspace
-		var member WorkspaceRole
-		workspace, err := s.scanWorkspace(rows, &w.Author, &w.Clones, &member)
-		if err != nil {
-			return nil, "", err
-		}
-		workspace.MemberRole = member
-		w.Workspace = workspace
-		out = append(out, w)
-		keys = append(keys, exploreKey{w.Clones, w.CreatedAt, w.ID})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	out, next := explorePage(out, keys)
-	return out, next, nil
-}
-
 // CanCloneFrom is who may copy what sits in a workspace, on roles already read
 // (assertCloneSourceTx): members of any role and effective editors; of a class,
 // effective editors alone (Epo 2026-11-04), so never a viewer member.
@@ -744,104 +657,6 @@ func CanCloneFrom(kind WorkspaceKind, member, effective WorkspaceRole) bool {
 		return RoleCanEdit(effective)
 	}
 	return member != "" || RoleCanEdit(effective)
-}
-
-// exploreCloneCols reads, after a materials row m joined to its workspace w
-// and the caller's ($1) membership me, whether the caller may clone it: a
-// standalone public item is open to every reader (exploreCanClone).
-const exploreCloneCols = memberRoleCol + `, COALESCE(w.privacy,'private'), COALESCE(w.share_role,'viewer'), COALESCE(w.kind,'personal')`
-
-func exploreCanClone(workspaceID string, kind WorkspaceKind, member WorkspaceRole, privacy Privacy, shareRole ShareRole) bool {
-	return workspaceID == "" || CanCloneFrom(kind, member, EffectiveRole(member, privacy, shareRole))
-}
-
-// ListPublicQuizzes lists a page of Explore quizzes, read from their stored
-// preview, with whether userID may clone each, and the next page's cursor.
-func (s *Store) ListPublicQuizzes(ctx context.Context, userID, cursor string) ([]PublicQuiz, string, error) {
-	after, args, err := exploreAfter(cursor, 2, "COALESCE(cc.clone_count,0)", "m.created_at", "m.id")
-	if err != nil {
-		return nil, "", err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, COALESCE(m.workspace_id,''), (m.preview->>'questionCount')::int, m.created_at,
-			COALESCE(u.name,'Unknown'), COALESCE(cc.clone_count,0), `+exploreCloneCols+`
-		FROM materials m LEFT JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN users u ON u.id=COALESCE(w.user_id, m.owner_user_id)
-		LEFT JOIN material_clone_counts cc ON cc.material_id=m.id
-		LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1
-		WHERE m.kind='quiz' AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL AND NOT m.hidden
-		  AND ((m.workspace_id IS NULL AND m.privacy='public') OR w.privacy='public')
-		  AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL AND u.suspended_at IS NULL`+after,
-		append([]any{userID}, args...)...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	out := []PublicQuiz{}
-	keys := []exploreKey{}
-	for rows.Next() {
-		var q PublicQuiz
-		var createdAt time.Time
-		var member WorkspaceRole
-		var privacy Privacy
-		var shareRole ShareRole
-		var kind WorkspaceKind
-		if err := rows.Scan(&q.ID, &q.Name, &q.WorkspaceID, &q.QuestionCount, &createdAt, &q.Author, &q.Clones,
-			&member, &privacy, &shareRole, &kind); err != nil {
-			return nil, "", err
-		}
-		q.CanClone = exploreCanClone(q.WorkspaceID, kind, member, privacy, shareRole)
-		out = append(out, q)
-		keys = append(keys, exploreKey{q.Clones, createdAt, q.ID})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	out, next := explorePage(out, keys)
-	return out, next, nil
-}
-
-// ListPublicFlashcardSets lists a page of Explore flashcards with whether
-// userID may clone each, and the next page's cursor.
-func (s *Store) ListPublicFlashcardSets(ctx context.Context, userID, cursor string) ([]PublicFlashcardSet, string, error) {
-	after, args, err := exploreAfter(cursor, 2, "COALESCE(cc.clone_count,0)", "m.created_at", "m.id")
-	if err != nil {
-		return nil, "", err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+flashcardSetCols+`,
-			COALESCE(u.name,'Unknown'), COALESCE(cc.clone_count,0), `+exploreCloneCols+`, m.created_at
-		FROM materials m LEFT JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN users u ON u.id=COALESCE(w.user_id, m.owner_user_id)
-		LEFT JOIN material_clone_counts cc ON cc.material_id=m.id
-		LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1
-		WHERE m.kind='flashcards' AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND NOT m.hidden
-		  AND ((m.workspace_id IS NULL AND m.privacy='public') OR w.privacy='public')
-		  AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL AND u.suspended_at IS NULL`+after,
-		append([]any{userID}, args...)...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	out := []PublicFlashcardSet{}
-	keys := []exploreKey{}
-	for rows.Next() {
-		var item PublicFlashcardSet
-		var member WorkspaceRole
-		var privacy Privacy
-		var shareRole ShareRole
-		var kind WorkspaceKind
-		var createdAt time.Time
-		set, err := scanFlashcardSetRow(rows, &item.Author, &item.Clones, &member, &privacy, &shareRole, &kind, &createdAt)
-		if err != nil {
-			return nil, "", err
-		}
-		item.FlashcardSet = set
-		item.CanClone = exploreCanClone(set.WorkspaceID, kind, member, privacy, shareRole)
-		out = append(out, item)
-		keys = append(keys, exploreKey{item.Clones, createdAt, item.ID})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	out, next := explorePage(out, keys)
-	return out, next, nil
 }
 
 /* -------------------------------------------------------------------- cloning */
@@ -892,9 +707,9 @@ func snapshotStandaloneCloneAssets(
 	// A standalone note's assets may hang off its embedded rows, so every
 	// material whose content was scanned is an acceptable home.
 	rows, err := tx.Query(ctx, `SELECT id, name, purpose, object_path, content_type,
-		size_bytes, status, COALESCE(etag,''), created_at, completed_at
+		size_bytes, thumbnail_bytes, status, COALESCE(etag,''), created_at, completed_at
 		FROM editor_assets
-		WHERE id=ANY($1) AND status='ready' AND trashed_at IS NULL AND (
+		WHERE id=ANY($1) AND status='ready' AND trashed_at IS NULL AND purpose<>'cover' AND (
 			($2 <> '' AND workspace_id=$2) OR
 			($2 = '' AND material_id=ANY($3))
 		)`, ids, source.WorkspaceID, materialIDs)
@@ -908,7 +723,7 @@ func snapshotStandaloneCloneAssets(
 		var asset workspaceCloneAsset
 		if err := rows.Scan(
 			&asset.oldID, &asset.name, &asset.purpose, &asset.objectPath,
-			&asset.contentType, &asset.sizeBytes, &asset.status, &asset.etag,
+			&asset.contentType, &asset.sizeBytes, &asset.thumbnailBytes, &asset.status, &asset.etag,
 			&asset.createdAt, &asset.completedAt,
 		); err != nil {
 			return nil, nil, 0, err
@@ -916,7 +731,7 @@ func snapshotStandaloneCloneAssets(
 		asset.newID = uid("asset")
 		asset.materialID = referencedBy[asset.oldID]
 		assetMap[asset.oldID] = asset.newID
-		bytes += asset.sizeBytes
+		bytes += asset.sizeBytes + asset.thumbnailBytes
 		assets = append(assets, asset)
 	}
 	if err := rows.Err(); err != nil {
@@ -944,6 +759,7 @@ type workspaceCloneFile struct {
 	indexLimit                  *string
 	provenance                  []byte
 	thumbnailKey                *string
+	thumbnailBytes              int32
 	preview                     []byte
 	revision                    int64
 	// scopeFileNames is its made-from line, which a copy keeps as a material
@@ -964,7 +780,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 		`SELECT f.id, f.topic_id, f.position, f.name, f.kind, f.size_bytes, f.status,
 			i.served, f.parser, f.blob_path, f.source_etag,
 			f.content_hash, f.source_sha256, f.parse_mode, f.ever_parsed_successfully,
-			f.index_limit, f.provenance, f.thumbnail_key, f.preview, f.revision, f.scope_file_names,
+			f.index_limit, f.provenance, f.thumbnail_key, f.thumbnail_bytes, f.preview, f.revision, f.scope_file_names,
 			d.base_blob_path, COALESCE(d.storage_bytes, 0), f.hidden
 		 FROM files f LEFT JOIN source_documents d ON d.file_id=f.id
 		 CROSS JOIN LATERAL (SELECT f.indexed AND EXISTS (
@@ -987,7 +803,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 			&file.sizeBytes, &file.status, &file.indexed, &file.parser,
 			&file.blobPath, &file.sourceETag, &file.contentHash, &file.sourceSHA256,
 			&file.parseMode, &file.everParsed, &file.indexLimit, &file.provenance,
-			&file.thumbnailKey, &file.preview, &file.revision, &file.scopeFileNames,
+			&file.thumbnailKey, &file.thumbnailBytes, &file.preview, &file.revision, &file.scopeFileNames,
 			&file.sourceBasePath, &file.sourceBytes, &file.hidden,
 		); err != nil {
 			return nil, err
@@ -1061,7 +877,7 @@ func insertCloneFileTx(
 		return nil, nil
 	}
 	return &ThumbnailCopy{
-		FileID: newID, From: *f.thumbnailKey,
+		FileID: newID, From: *f.thumbnailKey, Bytes: f.thumbnailBytes,
 		To: "thumbs/" + newID + "/" + path.Base(*f.thumbnailKey),
 	}, nil
 }
@@ -1072,9 +888,12 @@ type workspaceCloneAsset struct {
 	name, purpose, objectPath, contentType string
 	status                                 string
 	sizeBytes                              int64
-	etag                                   string
-	createdAt                              time.Time
-	completedAt                            *time.Time
+	// thumbnailBytes: its card, copied with it and charged beside its bytes
+	// (migration 0212), so the storage gate counts it too.
+	thumbnailBytes int64
+	etag           string
+	createdAt      time.Time
+	completedAt    *time.Time
 }
 
 type workspaceCloneMaterial struct {
@@ -1224,9 +1043,11 @@ func (s *Store) snapshotWorkspaceForClone(
 	// A trashed material is not cloned, so neither are its assets.
 	rows, err = tx.Query(ctx,
 		`SELECT id, COALESCE(material_id,''), name, purpose, object_path, content_type, size_bytes,
-			status, COALESCE(etag,''), created_at, completed_at
+			thumbnail_bytes, status, COALESCE(etag,''), created_at, completed_at
 		 FROM editor_assets a
-		 WHERE workspace_id=$1 AND status='ready' AND trashed_at IS NULL AND assignment_id IS NULL AND (material_id IS NULL OR EXISTS (
+		 -- Covers copy with what they cover (copyCoverTx).
+		 WHERE workspace_id=$1 AND status='ready' AND trashed_at IS NULL AND assignment_id IS NULL AND purpose<>'cover'
+		   AND (material_id IS NULL OR EXISTS (
 			SELECT 1 FROM materials m LEFT JOIN materials p ON p.id=m.parent_material_id
 			WHERE m.id=a.material_id AND m.trashed_at IS NULL AND ($2 OR NOT COALESCE(p.hidden, m.hidden))
 				AND COALESCE(p.assignment_id, m.assignment_id) IS NULL))
@@ -1246,6 +1067,7 @@ func (s *Store) snapshotWorkspaceForClone(
 			&asset.objectPath,
 			&asset.contentType,
 			&asset.sizeBytes,
+			&asset.thumbnailBytes,
 			&asset.status,
 			&asset.etag,
 			&asset.createdAt,
@@ -1255,7 +1077,7 @@ func (s *Store) snapshotWorkspaceForClone(
 			return workspaceCloneSnapshot{}, err
 		}
 		asset.newID = uid("asset")
-		snapshot.bytes += asset.sizeBytes
+		snapshot.bytes += asset.sizeBytes + asset.thumbnailBytes
 		snapshot.assets = append(snapshot.assets, asset)
 	}
 	if err := rows.Err(); err != nil {
@@ -1273,7 +1095,7 @@ func (s *Store) snapshotWorkspaceForClone(
 		return workspaceCloneSnapshot{}, err
 	}
 	for _, file := range snapshot.files {
-		snapshot.bytes += file.sizeBytes + file.sourceBytes
+		snapshot.bytes += file.sizeBytes + file.sourceBytes + int64(file.thumbnailBytes)
 	}
 
 	rows, err = tx.Query(ctx,
@@ -1464,6 +1286,9 @@ type ThumbnailCopy struct {
 	FileID string // the clone's file
 	From   string // the source file's key
 	To     string // thumbs/{FileID}/{same hash}.webp
+	// Bytes is the source's charged size, which the copy is charged too: 0
+	// for a thumbnail from before migration 0212, redrawn on its next open.
+	Bytes int32
 }
 
 // CloneWorkspaceThumbnails is CloneWorkspace, also returning the thumbnails
@@ -1487,16 +1312,10 @@ func (s *Store) CloneWorkspaceThumbnails(ctx context.Context, userID, srcID stri
 			return err
 		}
 		defer unlock()
-		if err := retryClone(ctx, func() (err error) {
+		return retryClone(ctx, func() (err error) {
 			newID, copies, skipped, err = s.cloneWorkspaceOnce(ctx, conn, userID, srcID, input)
 			return err
-		}); err != nil {
-			return err
-		}
-		bumpCloneCount(context.WithoutCancel(ctx), conn, `INSERT INTO workspace_clone_counts (workspace_id, clone_count)
-			VALUES ($1,1) ON CONFLICT (workspace_id) DO UPDATE
-			SET clone_count=workspace_clone_counts.clone_count+1`, srcID)
-		return nil
+		})
 	}()
 	if err != nil {
 		return Workspace{}, nil, 0, err
@@ -1508,17 +1327,18 @@ func (s *Store) CloneWorkspaceThumbnails(ctx context.Context, userID, srcID stri
 	return workspace, copies, skipped, err
 }
 
-// SetCloneThumbnail points a cloned file at its copied thumbnail. A file that
-// is gone, trashed or already captured takes nothing, and the copy is queued
-// for deletion at once.
-func (s *Store) SetCloneThumbnail(ctx context.Context, fileID, key string) error {
+// SetCloneThumbnail points a cloned file at its copied thumbnail, charged to
+// the clone's payer. A file that is gone, trashed or already captured takes
+// nothing, and the copy is queued for deletion at once.
+func (s *Store) SetCloneThumbnail(ctx context.Context, copied ThumbnailCopy) error {
+	fileID, key := copied.FileID, copied.To
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=$2
-		WHERE id=$1 AND thumbnail_key IS NULL AND trashed_at IS NULL`, fileID, key)
+	tag, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=$2, thumbnail_bytes=$3
+		WHERE id=$1 AND thumbnail_key IS NULL AND trashed_at IS NULL`, fileID, key, copied.Bytes)
 	if err != nil {
 		return err
 	}
@@ -1559,24 +1379,6 @@ func retryClone(ctx context.Context, once func() error) error {
 		if err := waitCloneRetry(ctx, attempt); err != nil {
 			return err
 		}
-	}
-}
-
-// bumpCloneCount counts a committed clone on its source in its own statement,
-// still under the clone fence, so a source deletion's counter cleanup runs
-// after it. Outside the copy's transaction the counter cannot make a clone
-// fail. A crash or error between the copy's commit and this loses one count,
-// which is acceptable for a counter; the error is logged and the copy stands.
-func bumpCloneCount(ctx context.Context, starter cloneTxStarter, query, sourceID string) {
-	tx, err := starter.BeginTx(ctx, pgx.TxOptions{})
-	if err == nil {
-		defer tx.Rollback(ctx)
-		if _, err = tx.Exec(ctx, query, sourceID); err == nil {
-			err = tx.Commit(ctx)
-		}
-	}
-	if err != nil {
-		obs.Log(ctx).Warn("clone count not bumped", "source_id", sourceID, "error", err)
 	}
 }
 
@@ -1701,6 +1503,19 @@ func (s *Store) cloneWorkspaceOnce(
 	if err := s.insertWorkspaceTx(ctx, tx, newID, userID, input.Name, input.Tags, cloneKind(src.Kind, member), srcEmbed); err != nil {
 		return "", nil, 0, err
 	}
+	// The dialog prefills the source's cover; an image one must be the
+	// source's, which the copy gets as its own row (copyCoverTx). Once that
+	// image is gone the copy has no cover and shows its default look.
+	if input.Cover.IsImage() {
+		if !keepsImage(src.Cover, input.Cover) {
+			return "", nil, 0, ErrCoverImage
+		}
+		copied, err := s.copyCoverTx(ctx, tx, input.Cover, coverOwner{workspaceID: srcID}, coverOwner{workspaceID: newID}, userID)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		input.Cover = copied
+	}
 	if err := setWorkspaceAppearanceTx(ctx, tx, newID, input); err != nil {
 		return "", nil, 0, err
 	}
@@ -1809,6 +1624,9 @@ func (s *Store) cloneWorkspaceOnce(
 				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, materialSnapshot.preview, mt.Hidden); err != nil {
 				return "", nil, 0, err
 			}
+			if err := s.cloneMaterialCoverTx(ctx, tx, mt, coverOwner{workspaceID: newID, materialID: nid}, userID); err != nil {
+				return "", nil, 0, err
+			}
 			for _, cid := range materialSnapshot.cardIDs {
 				if _, err := tx.Exec(ctx, `INSERT INTO flashcard_cards (card_id, material_id) VALUES ($1,$2)`,
 					cid, nid); err != nil {
@@ -1825,9 +1643,10 @@ func (s *Store) cloneWorkspaceOnce(
 	for _, asset := range snapshot.assets {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key)
+			 content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,$11,$12,
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$13))`,
 			asset.newID, newID, nullStr(snapshot.materialIDs[asset.materialID]), userID, asset.name, asset.purpose,
 			asset.objectPath, asset.contentType, asset.sizeBytes, asset.etag,
 			asset.createdAt, asset.completedAt, asset.oldID); err != nil {
@@ -2291,7 +2110,7 @@ func (s *Store) cloneFileOnce(ctx context.Context, starter cloneTxStarter, userI
 	if fileCap := limits.FileBytes(f.name); f.sizeBytes > fileCap {
 		return "", nil, &FileTooLargeError{LimitBytes: fileCap, Text: sourceupload.IsTextFile(f.name)}
 	}
-	if err := s.gateStorageTx(ctx, tx, dest.payerID, f.sizeBytes+f.sourceBytes); err != nil {
+	if err := s.gateStorageTx(ctx, tx, dest.payerID, f.sizeBytes+f.sourceBytes+int64(f.thumbnailBytes)); err != nil {
 		return "", nil, err
 	}
 	nid := uid("f")
@@ -2398,16 +2217,10 @@ func (s *Store) CloneMaterial(ctx context.Context, userID, matID string, target 
 			return err
 		}
 		defer unlock()
-		if err := retryClone(ctx, func() (err error) {
+		return retryClone(ctx, func() (err error) {
 			newID, err = s.cloneMaterialOnce(ctx, conn, userID, matID, target)
 			return err
-		}); err != nil {
-			return err
-		}
-		bumpCloneCount(context.WithoutCancel(ctx), conn, `INSERT INTO material_clone_counts (material_id, clone_count)
-			VALUES ($1,1) ON CONFLICT (material_id) DO UPDATE
-			SET clone_count=material_clone_counts.clone_count+1`, matID)
-		return nil
+		})
 	}()
 	if err != nil {
 		return Material{}, err
@@ -2602,6 +2415,9 @@ func (s *Store) cloneMaterialOnce(
 	if err := insert(root, target.Name, dest.topicID, nil, scopeTopics, scopeFileNames); err != nil {
 		return "", err
 	}
+	if err := s.cloneMaterialCoverTx(ctx, tx, src, coverOwner{workspaceID: dest.workspaceID, materialID: root.newID}, dest.payerID); err != nil {
+		return "", err
+	}
 	if err := markCreatedTx(ctx, tx, userID, OpenMaterial, root.newID); err != nil {
 		return "", err
 	}
@@ -2618,9 +2434,10 @@ func (s *Store) cloneMaterialOnce(
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose,
-			 object_path, content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key)
+			 object_path, content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,$11,$12,
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$13))`,
 			asset.newID, nullStr(dest.workspaceID), home, userID, asset.name, asset.purpose, asset.objectPath,
 			asset.contentType, asset.sizeBytes, asset.etag, asset.createdAt,
 			asset.completedAt, asset.oldID); err != nil {
@@ -2724,9 +2541,11 @@ func lockCloneAccountsTx(
 
 // FlashcardSetPatch carries the mutable flashcardSet fields (the flashcardSet is a flashcards material).
 type FlashcardSetPatch struct {
-	Name      *string
-	Color     *UserColor
-	UpdatedBy string
+	Name       *string
+	Color      *UserColor
+	Cover      *cover.Cover
+	ClearCover bool
+	UpdatedBy  string
 }
 
 // UpdateFlashcardSet changes relational metadata only. Flashcard content and
@@ -2747,7 +2566,7 @@ func (s *Store) UpdateFlashcardSet(ctx context.Context, id string, p FlashcardSe
 	if p.Color != nil {
 		color = *p.Color
 	}
-	materialPatch := MaterialPatch{UpdatedBy: p.UpdatedBy}
+	materialPatch := MaterialPatch{Cover: p.Cover, ClearCover: p.ClearCover, UpdatedBy: p.UpdatedBy}
 	if p.Name != nil && *p.Name != mt.Title {
 		materialPatch.Title = &title
 	}

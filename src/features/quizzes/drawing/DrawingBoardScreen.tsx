@@ -94,6 +94,7 @@ const outsideCopy = {
  * is the Canvas area, and it takes no pictures.
  */
 export default function DrawingBoardScreen({
+  answering = false,
   canvas = false,
   draft,
   hidden = false,
@@ -107,6 +108,9 @@ export default function DrawingBoardScreen({
   saved,
   store,
 }: {
+  /** A student taking the question: its planes offer no measured sizes or
+   * lengths (Epo 2026-12-05, L1). */
+  answering?: boolean;
   /** The teacher's question canvas, not an answer. */
   canvas?: boolean;
   /** The device key a board being drawn is kept under, when the page has one. */
@@ -239,6 +243,7 @@ export default function DrawingBoardScreen({
             answerArea: canvas
               ? { label: m.question_canvas_area(), movable: true }
               : { label: m.drawing_answer_area() },
+            answering,
             board: 'question',
             fitPadding: fitPadding(readOnly),
             images: {
@@ -311,7 +316,7 @@ export default function DrawingBoardScreen({
       board.current?.unmount('save');
       board.current = null;
     };
-  }, [canvas, draft, pictureless, question, readOnly, saved]);
+  }, [answering, canvas, draft, pictureless, question, readOnly, saved]);
   useEffect(() => {
     if (!failed) return;
     userToast({

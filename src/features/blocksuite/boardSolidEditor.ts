@@ -1,0 +1,1476 @@
+import { DefaultTool } from '@blocksuite/affine/blocks/surface';
+import { ThemeProvider } from '@blocksuite/affine/shared/services';
+import type { GfxController } from '@blocksuite/affine/std/gfx';
+import { RefreshIcon } from '@hugeicons/core-free-icons';
+import { html, nothing, render } from 'lit';
+import { live } from 'lit/directives/live.js';
+import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import { userToast } from '@/components/ui/userToast';
+import { degreesText } from '@/features/graph/measure';
+import { drawNameChip, drawTagChip } from '@/features/graph/overlay';
+import {
+  type Caught,
+  catchAt,
+  faceAt,
+  faceRef,
+  lineAt,
+  NEAR,
+  offLine,
+  samePoint,
+  type Tag,
+} from '@/features/solid/catch';
+import {
+  type Box,
+  DEFAULT_TURN,
+  degreesAt,
+  type Figure,
+  type FigureMark,
+  facesBend,
+  figureOf,
+  HIDDEN_EDGES,
+  type HiddenEdges,
+  lineOnFace,
+  type Projection,
+  project,
+  settledTurn,
+  sideOutlines,
+  TURN_PER_PIXEL,
+  type Turn,
+  type Vec,
+  VIEWS,
+} from '@/features/solid/figure';
+import {
+  type CornerRef,
+  clearedMarks,
+  type FaceRef,
+  freeName,
+  isSolidForm,
+  type LengthAt,
+  NEW_PARTS,
+  NEW_TOPS,
+  newPartId,
+  type PlacedMark,
+  type PointRef,
+  partSizes,
+  placedMarks,
+  restack,
+  SIZE_STEP,
+  type SizeKey,
+  SOLID_KINDS,
+  SOLID_MARKS_KEPT_MAX,
+  SOLID_MARKS_MAX,
+  SOLID_SIZE_MAX,
+  SOLID_SIZE_MIN,
+  SOLID_TEXT_MAX,
+  type SolidBase,
+  type SolidForm,
+  type SolidKind,
+  type SolidMark,
+  type SolidPart,
+  type SolidTop,
+  sizeOf,
+  storedMark,
+  TOPS,
+  type TopKind,
+  topFaceOf,
+  topsFor,
+} from '@/features/solid/form';
+import { flatOf, length3, pointOf, sub } from '@/features/solid/mesh';
+import { FONT, paintFigure } from '@/features/solid/paint';
+import { m } from '@/i18n';
+import { PAPER } from './boardData';
+import { holdBoardViewer, openBoardEditor, toolTip } from './boardEditorShell';
+import { isId } from './boardRules';
+import {
+  HIDDEN_EDGE_NAMES,
+  SOLID_KIND_NAMES,
+  SolidElementModel,
+  setSolidEditor,
+  solidInk,
+} from './boardSolid';
+import { hugeIcon, mathsIcon } from './boardTools';
+
+type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
+
+/** How far a press goes before it turns the solid rather than clicks. */
+const PIXELS_TO_DRAG = 4;
+/** Room the editor leaves round the solid for names and lengths. */
+const PAD = 44;
+const BLUE = '#1e96eb';
+/** A face lit for an angle, as the plane lights a polygon. */
+const LIT_FACE = 'rgba(30, 150, 235, 0.12)';
+
+const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
+  cone: { h: m.drawing_board_solid_height, r: m.drawing_board_solid_radius },
+  cube: { a: m.drawing_board_solid_side },
+  cuboid: {
+    d: m.drawing_board_solid_depth,
+    h: m.drawing_board_solid_height,
+    w: m.drawing_board_solid_width,
+  },
+  cylinder: {
+    h: m.drawing_board_solid_height,
+    r: m.drawing_board_solid_radius,
+  },
+  frustum: {
+    h: m.drawing_board_solid_height,
+    r: m.drawing_board_solid_bottom_radius,
+    t: m.drawing_board_solid_top_radius,
+  },
+  hemisphere: { r: m.drawing_board_solid_radius },
+  prism: {
+    h: m.drawing_board_solid_height,
+    l: m.drawing_board_solid_length,
+    w: m.drawing_board_solid_base,
+  },
+  pyramid: { h: m.drawing_board_solid_height, w: m.drawing_board_solid_base },
+  sphere: { r: m.drawing_board_solid_radius },
+};
+
+/** With their keys, shown in their tooltips: the mock's bar (S1). */
+const TOOLS: { icon: string; id: Tool; key: string; label: () => string }[] = [
+  {
+    icon: 'select',
+    id: 'select',
+    key: 'V',
+    label: m.drawing_board_solid_select,
+  },
+  { icon: 'point', id: 'point', key: 'P', label: m.drawing_board_solid_point },
+  {
+    icon: 'segment',
+    id: 'segment',
+    key: 'S',
+    label: m.drawing_board_solid_segment,
+  },
+  { icon: 'angle', id: 'angle', key: 'N', label: m.drawing_board_solid_angle },
+  { icon: 'label', id: 'label', key: 'T', label: m.drawing_board_solid_label },
+  { icon: 'erase', id: 'erase', key: 'E', label: m.drawing_board_solid_erase },
+];
+
+/** The views a button sets: Reset's is the editor's own, Look around's the
+ * stored turn. */
+const VIEW_BUTTONS = [
+  { label: m.drawing_board_solid_front, turn: VIEWS.front },
+  { label: m.drawing_board_solid_side_view, turn: VIEWS.side },
+  { label: m.drawing_board_solid_top, turn: VIEWS.top },
+];
+
+const offPolyline = (at: Vec, line: Vec[]) =>
+  Math.min(...line.slice(1).map((to, i) => offLine(at, [line[i], to]).off));
+
+/** `list` with `mark` in place of the one with its id, or added at the end;
+ * null past the cap of marks in view on `form`, or of marks the card keeps,
+ * which is said as a full plane says it. */
+const withMark = (list: SolidMark[], mark: SolidMark, form: SolidForm) => {
+  if (list.some(({ id }) => id === mark.id))
+    return list.map((one) => (one.id === mark.id ? mark : one));
+  const full =
+    placedMarks(form, list).length >= SOLID_MARKS_MAX
+      ? m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX })
+      : list.length >= SOLID_MARKS_KEPT_MAX
+        ? m.drawing_board_solid_marks_kept_max({ max: SOLID_MARKS_KEPT_MAX })
+        : null;
+  if (!full) return [...list, mark];
+  userToast({ title: full, variant: 'error' });
+  return null;
+};
+/** `list` without the mark, and a segment's length labels with it. */
+const withoutMark = (list: SolidMark[], id: string) =>
+  list.filter(
+    (one) =>
+      one.id !== id &&
+      !(one.type === 'length' && 'segment' in one.at && one.at.segment === id)
+  );
+
+/** A size as its field shows it: whole, or to the half its step gives. */
+const shownLength = (value: number) => String(Number(value.toFixed(2)));
+
+/** What a tag names, as board 11's tags say it. */
+function tagText(tag: Tag) {
+  switch (tag.type) {
+    case 'midpoint':
+      return m.drawing_board_catch_midpoint({ name: tag.of });
+    case 'on':
+      return m.drawing_board_catch_on({ name: tag.of });
+    case 'centre':
+      return tag.of
+        ? m.drawing_board_solid_catch_centre_of({ name: tag.of })
+        : m.drawing_board_solid_catch_centre();
+    case 'perpendicular':
+      return tag.of
+        ? m.drawing_board_catch_perpendicular({ name: tag.of })
+        : m.drawing_board_solid_catch_perpendicular();
+    case 'rim':
+      return m.drawing_board_catch_on_circle();
+    case 'face':
+      return m.drawing_board_solid_catch_on_face();
+    case 'up':
+      return m.drawing_board_solid_catch_up();
+  }
+}
+
+/** Two length places alike. */
+const sameLengthAt = (a: LengthAt, b: LengthAt) => {
+  if ('segment' in a || 'segment' in b)
+    return 'segment' in a && 'segment' in b && a.segment === b.segment;
+  if ('side' in a || 'side' in b)
+    return 'side' in a && 'side' in b && a.part === b.part && a.side === b.side;
+  const [x, y] = [a.edge, b.edge];
+  return (
+    a.part === b.part &&
+    ((x[0] === y[0] && x[1] === y[1]) || (x[0] === y[1] && x[1] === y[0]))
+  );
+};
+
+/** Matches a canvas to its box on the screen; the size to draw at. */
+function fitCanvas(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  root: HTMLElement
+) {
+  const { height, width } = root.getBoundingClientRect();
+  const scale = window.devicePixelRatio || 1;
+  if (
+    canvas.width !== Math.round(width * scale) ||
+    canvas.height !== Math.round(height * scale)
+  ) {
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+  }
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  return { height, width };
+}
+
+/** The room the solid takes on the screen: the editor less its top row, its
+ * tools and, beside it or above it (whichever leaves more), its panel. */
+function roomOf(
+  root: HTMLElement,
+  panel: Element | null,
+  tools: Element | null
+) {
+  const box = root.getBoundingClientRect();
+  const bottom = (tools?.getBoundingClientRect().top ?? box.bottom) - box.top;
+  const full: Box = { h: bottom - 56, w: box.width, x: 0, y: 56 };
+  if (!panel) return full;
+  const sides = panel.getBoundingClientRect();
+  const right = sides.right - box.left;
+  const below = sides.bottom - box.top;
+  const beside: Box = { ...full, w: full.w - right, x: right };
+  const under: Box = { ...full, h: bottom - below, y: below };
+  const side = (room: Box) => Math.min(room.w, room.h);
+  return side(beside) >= side(under) ? beside : under;
+}
+
+/** A press that moves turns the solid, half a degree a pixel, as Desmos 3D and
+ * GeoGebra's 3D view do; one that doesn't is a click. Turning writes nothing. */
+function turnByDrag(
+  canvas: HTMLCanvasElement,
+  root: HTMLElement,
+  hooks: {
+    click?: (at: Vec) => void;
+    hover?: (at: Vec | null) => void;
+    turn: () => Turn;
+    turned: (turn: Turn) => void;
+  }
+) {
+  const local = (event: PointerEvent): Vec => {
+    const rect = root.getBoundingClientRect();
+    return [event.clientX - rect.left, event.clientY - rect.top];
+  };
+  let press: { at: Vec; id: number; moved: boolean; turn: Turn } | null = null;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button || press) return;
+    canvas.setPointerCapture(event.pointerId);
+    press = {
+      at: local(event),
+      id: event.pointerId,
+      moved: false,
+      turn: hooks.turn(),
+    };
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    const at = local(event);
+    if (press?.id !== event.pointerId) {
+      if (event.pointerType !== 'touch') hooks.hover?.(at);
+      return;
+    }
+    const [dx, dy] = [at[0] - press.at[0], at[1] - press.at[1]];
+    if (!press.moved && Math.hypot(dx, dy) < PIXELS_TO_DRAG) return;
+    press.moved = true;
+    root.toggleAttribute('data-turning', true);
+    hooks.turned(
+      settledTurn({
+        pitch: press.turn.pitch + dy * TURN_PER_PIXEL,
+        yaw: press.turn.yaw + dx * TURN_PER_PIXEL,
+      })
+    );
+  });
+  const end = (event: PointerEvent, click: boolean) => {
+    if (press?.id !== event.pointerId) return;
+    const { at, moved } = press;
+    press = null;
+    root.removeAttribute('data-turning');
+    if (click && !moved) hooks.click?.(at);
+  };
+  canvas.addEventListener('pointerup', (event) => end(event, true));
+  canvas.addEventListener('pointercancel', (event) => end(event, false));
+  canvas.addEventListener('pointerleave', () => hooks.hover?.(null));
+}
+
+/** The Reset, Front, Side and Top buttons. */
+const viewButtons = (reset: () => Turn, set: (turn: Turn) => void) =>
+  html`${[
+    { label: m.drawing_board_solid_reset, turn: reset },
+    ...VIEW_BUTTONS.map(({ label, turn }) => ({ label, turn: () => turn })),
+  ].map(
+    ({ label, turn }) =>
+      html`<button
+        class="capy-solid-view"
+        type="button"
+        @click=${() => set(turn())}
+      >
+        ${label()}
+      </button>`
+  )}`;
+
+/** What an Angle has picked so far: points, a line, or a face. */
+type Picked =
+  | { refs: PointRef[]; type: 'points' }
+  | { line: [PointRef, PointRef]; screen: [Vec, Vec]; type: 'line' }
+  | { face: FaceRef; type: 'face' };
+
+/**
+ * A solid full screen (Epo 2026-12-05, R1; 2026-12-06, S1/C1): a drag on the
+ * paper turns it, as Reset, Front, Side and Top do, none of it an undo step (as
+ * a plane's view isn't); leaving writes the turn. The panel sets its parts (the
+ * bottom one's kind and sizes, each stacked part's kind and height, + Solid) and
+ * hidden edges. Point places a point where it catches on the solid; Segment
+ * joins two points; Angle marks three points, a line and a face, or two faces;
+ * Label puts a length on an edge, a segment or a round side's outline; a click
+ * on a name renames it; Erase takes an added mark away. While placing, the
+ * pointer catches as board 11's does, with its tag and the angle reading. Each
+ * change is one undo step, written at once onto the marks as they are then (a
+ * peer's merged in).
+ */
+function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
+  let frame = 0;
+  let tool: Tool = 'select';
+  let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
+  /** Whether it was turned here: only then does leaving write the turn. */
+  let turned = false;
+  let picked: Picked | null = null;
+  const stackKey = () =>
+    model.form.map(({ id, kind }) => `${id}:${kind}`).join(' ');
+  let pickedOn = stackKey();
+  /** The added mark Select picked, by id: Delete removes it. */
+  let chosen: string | null = null;
+  let pointer: Vec | null = null;
+  /** A name or label being typed, where it sits, and what writes it. A new
+   * length label (`fresh`) writes its offered text even when left as it is. */
+  let typing: {
+    at: Vec;
+    commit: (text: string) => void;
+    font: string;
+    fresh: boolean;
+    text: string;
+  } | null = null;
+  const theme = gfx.std.get(ThemeProvider);
+  /** The marks made on its parts as they are now, placed on them. */
+  const shown = () => placedMarks(model.form, model.markList);
+  const letGo = () => {
+    picked = null;
+    chosen = null;
+    typing = null;
+  };
+
+  const shell = openBoardEditor(gfx, model.id, {
+    // The marks in view and those of removed parts: those of a part's other
+    // kinds stay for a change back.
+    clear: {
+      empty: () =>
+        clearedMarks(model.form, model.markList).length ===
+        model.markList.length,
+      run: () => {
+        letGo();
+        writeMarks(clearedMarks(model.form, model.markList));
+        drawControls();
+      },
+    },
+    onDelete: () => {
+      if (!chosen) return false;
+      writeMarks(withoutMark(model.markList, chosen));
+      chosen = null;
+      return true;
+    },
+    onEscape: () => {
+      if (typing) {
+        typing = null;
+        drawControls();
+      } else if (picked) picked = null;
+      else if (chosen) chosen = null;
+      else return false;
+      redraw();
+      return true;
+    },
+    onLeave: () => {
+      cancelAnimationFrame(frame);
+      resizes.disconnect();
+      removed?.unsubscribe();
+      // Where it was left, outside the undo history, as a plane's view; not
+      // turned here, a peer's turn stays.
+      if (
+        turned &&
+        gfx.getElementById(model.id) &&
+        (turn.yaw !== model.yaw || turn.pitch !== model.pitch)
+      )
+        gfx.doc.withoutTransact(() => {
+          model.yaw = turn.yaw;
+          model.pitch = turn.pitch;
+        });
+    },
+    onShortcut: (key) => {
+      const found = TOOLS.find((each) => each.key === key);
+      if (found) pick(found.id);
+      return !!found;
+    },
+    onUpdate: () => {
+      // Undo or a peer changed the parts: what was half picked, chosen or being
+      // typed belongs to another solid.
+      if (stackKey() !== pickedOn) {
+        pickedOn = stackKey();
+        letGo();
+      }
+      drawControls();
+      redraw();
+    },
+  });
+  if (!shell) return;
+  const { canvas, controls, ctx, root } = shell;
+  root.classList.add('capy-solid-editor');
+  // A peer removing the card closes it.
+  const removed = gfx.surface?.elementRemoved.subscribe(({ id }) => {
+    if (id === model.id) shell.close();
+  });
+
+  const writeMarks = (next: SolidMark[] | null, join = false) => {
+    if (next) shell.write(() => model.writeMarks(next), join);
+  };
+  /** A placed mark stored on its parts and added. */
+  const addMark = (mark: PlacedMark | SolidMark, join = false) => {
+    const stored = 'on' in mark ? mark : storedMark(model.form, mark);
+    const next = withMark(model.markList, stored, model.form);
+    writeMarks(next, join);
+    return next;
+  };
+  const projection = (): Projection =>
+    project(
+      model.form,
+      turn,
+      roomOf(
+        root,
+        controls.querySelector('.capy-solid-panel'),
+        controls.querySelector('.capy-plane-tools')
+      ),
+      'ball',
+      PAD
+    );
+  const figureNow = (p: Projection) =>
+    figureOf(p, model.hiddenEdges, model.markList);
+  // ------------------------------------------------------------ hit tests
+
+  const labelBox = (at: Vec, text: string, font: string) => {
+    ctx.save();
+    ctx.font = font;
+    const w = ctx.measureText(text).width + 8;
+    ctx.restore();
+    return { h: 22, w, x: at[0] - w / 2, y: at[1] - 11 };
+  };
+  const inBox = ([x, y]: Vec, box: Box) =>
+    x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+  const labelFont = ({ type }: FigureMark) =>
+    type === 'length' ? FONT.length : FONT.angle;
+  /** The added mark under a pixel: its lines, arc, square, dot or label. */
+  const markAt = (figure: Figure, at: Vec) =>
+    figure.marks.find(
+      (mark) =>
+        mark.lines?.some(({ line }) => offLine(at, line).off <= NEAR) ||
+        (mark.arc && offPolyline(at, mark.arc) <= NEAR) ||
+        mark.squares?.some((square) => offPolyline(at, square) <= NEAR) ||
+        (mark.dot &&
+          Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR) ||
+        (mark.label &&
+          inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark))))
+    ) ?? null;
+  const nameAt = (figure: Figure, at: Vec) =>
+    figure.names.find(({ at: place, text }) =>
+      inBox(at, labelBox(place, text, FONT.name))
+    ) ?? null;
+  /** What Label puts a length on under a pixel: a segment, an edge, or a round
+   * side's outline, with its length and its line on the screen. */
+  const lengthTargetAt = (p: Projection, figure: Figure, at: Vec) => {
+    const marks = shown();
+    for (const mark of figure.marks) {
+      const line = mark.type === 'segment' && mark.lines?.[0]?.line;
+      const segment = marks.find(({ id }) => id === mark.id);
+      if (
+        !(line && segment?.type === 'segment') ||
+        offLine(at, line).off > NEAR
+      )
+        continue;
+      const [a, b] = [
+        pointOf(p.solid, segment.from),
+        pointOf(p.solid, segment.to),
+      ];
+      if (a && b)
+        return {
+          at: { segment: segment.id } as LengthAt,
+          length: length3(sub(a, b)),
+          screen: line,
+        };
+    }
+    for (const [, { edge, part }] of p.solid.markable) {
+      const [a, b] = edge.map((corner) => p.solid.parts[part].corners[corner]);
+      const screen: [Vec, Vec] = [p.points[a], p.points[b]];
+      if (offLine(at, screen).off <= NEAR)
+        return {
+          at: { edge, part } as LengthAt,
+          length: length3(sub(p.solid.vertices[a], p.solid.vertices[b])),
+          screen,
+        };
+    }
+    for (const part of p.solid.parts.keys())
+      for (const outline of sideOutlines(p, part))
+        if (offLine(at, outline.line).off <= NEAR)
+          return {
+            at: { part, side: outline.side } as LengthAt,
+            length: outline.length,
+            screen: outline.line,
+          };
+    return null;
+  };
+
+  // ------------------------------------------------------------ typing
+
+  const openField = (
+    at: Vec,
+    text: string,
+    font: string,
+    commit: (text: string) => void,
+    fresh = false
+  ) => {
+    typing = { at, commit, font, fresh, text };
+    drawControls();
+    const field = controls.querySelector<HTMLInputElement>('.capy-chart-label');
+    field?.focus();
+    field?.select();
+  };
+  const commitTyping = (field: HTMLInputElement) => {
+    const open = typing;
+    if (!open) return;
+    typing = null;
+    const text = field.value.trim().slice(0, SOLID_TEXT_MAX);
+    if (open.fresh || text !== open.text) open.commit(text);
+    drawControls();
+    redraw();
+  };
+  /** A label's or point's text typed onto its mark as it reads now: none takes
+   * a length away and leaves an angle its arc and a point its dot. */
+  const relabel =
+    (id: string, join = false) =>
+    (text: string) => {
+      const marks = model.markList;
+      const mark = marks.find((one) => one.id === id);
+      if (!mark || !('text' in mark)) return;
+      writeMarks(
+        !text && mark.type === 'length'
+          ? withoutMark(marks, id)
+          : withMark(marks, { ...mark, text }, model.form),
+        join
+      );
+    };
+  /** A corner's name typed onto the name it shows (`named`), else a new one
+   * stored as marks are; its letter back takes the name away. */
+  const rename =
+    (corner: CornerRef, letter: string, named: string | undefined) =>
+    (text: string) => {
+      if (named && text === letter)
+        writeMarks(withoutMark(model.markList, named));
+      else if (named) relabel(named)(text);
+      else if (text !== letter)
+        addMark({ at: corner, id: '', text, type: 'name' });
+    };
+  /** A new angle's label typed at once, into the same step. */
+  const nameAngle = (next: SolidMark[] | null, id: string) => {
+    const label = next
+      ? figureOf(projection(), model.hiddenEdges, next).marks.find(
+          (one) => one.id === id
+        )?.label
+      : null;
+    if (label) openField(label.at, label.text, FONT.angle, relabel(id, true));
+  };
+
+  // ------------------------------------------------------------ clicks
+
+  /** What the pointer catches with the tool in hand: Segment's second point
+   * catches from its first; Angle's first takes points alone. */
+  const caughtAt = (p: Projection, figure: Figure, at: Vec): Caught | null => {
+    const first =
+      picked?.type === 'points' && tool === 'segment'
+        ? pointOf(p.solid, picked.refs[0])
+        : null;
+    return catchAt(p, figure, shown(), at, {
+      from: first,
+      points: tool === 'angle' && !picked,
+    });
+  };
+  /** The faces an Angle's next click may take, from what it picked. */
+  const takesFace = (p: Projection) => {
+    if (picked?.type === 'line') {
+      const [a, b] = picked.line.map((ref) => pointOf(p.solid, ref));
+      return (flat: Parameters<typeof lineOnFace>[2]) =>
+        !!(a && b && lineOnFace(p.solid, [a, b], flat));
+    }
+    if (picked?.type === 'face') {
+      const first = flatOf(p.solid, picked.face);
+      return (flat: Parameters<typeof lineOnFace>[2]) =>
+        !!(first && facesBend(p.solid, first, flat));
+    }
+    // A first face: one with straight sides, for an angle with another.
+    return (flat: Parameters<typeof lineOnFace>[2]) => flat.radius === null;
+  };
+
+  const clickSelect = (figure: Figure, at: Vec) => {
+    const mark = markAt(figure, at);
+    const name = mark ? null : nameAt(figure, at);
+    if (tool === 'erase') {
+      const marks = model.markList;
+      if (mark) writeMarks(withoutMark(marks, mark.id));
+      else if (name?.mark) writeMarks(withoutMark(marks, name.mark));
+      return;
+    }
+    chosen = mark?.id ?? (name?.corner ? null : name?.mark) ?? null;
+    const label = mark?.label;
+    const p = projection();
+    if (name?.corner) {
+      const { corner } = name;
+      const letter =
+        p.solid.corners.find(
+          ({ ref }) => ref.part === corner.part && ref.corner === corner.corner
+        )?.letter ?? '';
+      openField(
+        name.at,
+        name.text,
+        FONT.name,
+        rename(corner, letter, name.mark)
+      );
+    } else if (name?.mark)
+      openField(name.at, name.text, FONT.name, relabel(name.mark));
+    else if (
+      mark &&
+      label &&
+      inBox(at, labelBox(label.at, label.text, labelFont(mark)))
+    )
+      openField(label.at, label.text, labelFont(mark), relabel(mark.id));
+    redraw();
+  };
+
+  const clickLabel = (p: Projection, figure: Figure, at: Vec) => {
+    const target = lengthTargetAt(p, figure, at);
+    if (!target) return;
+    const on = shown().find(
+      (one) => one.type === 'length' && sameLengthAt(one.at, target.at)
+    );
+    if (on) {
+      const label = figure.marks.find(({ id }) => id === on.id)?.label;
+      if (label) openField(label.at, label.text, FONT.length, relabel(on.id));
+      return;
+    }
+    const text = m.drawing_board_solid_length_is({
+      length: shownLength(target.length),
+    });
+    // A label on a segment stands on the segment's parts.
+    const { at: where } = target;
+    // A label on a segment stands where the segment does; the segment is
+    // what was clicked, so it is there.
+    const segmentOn = (segment: string) => {
+      const on = model.markList.find((one) => one.id === segment)?.on;
+      if (!on) throw new Error(`No segment ${segment} to label`);
+      return on;
+    };
+    const id = crypto.randomUUID();
+    const labelled = (typed: string): SolidMark => {
+      const mark = { at: where, id, text: typed, type: 'length' as const };
+      return 'segment' in where
+        ? { ...mark, on: segmentOn(where.segment) }
+        : storedMark(model.form, mark);
+    };
+    const place = figureOf(p, model.hiddenEdges, [
+      ...model.markList,
+      labelled(text),
+    ]).marks.find((one) => one.id === id)?.label?.at;
+    if (place)
+      openField(
+        place,
+        text,
+        FONT.length,
+        (typed) => {
+          if (typed) addMark(labelled(typed));
+        },
+        true
+      );
+  };
+
+  const clickPoint = (p: Projection, figure: Figure, at: Vec) => {
+    const caught = caughtAt(p, figure, at);
+    if (!caught || caught.named) return;
+    const taken = new Set(figure.names.map(({ text }) => text));
+    addMark({
+      at: caught.ref,
+      id: crypto.randomUUID(),
+      text: freeName(taken, caught.of),
+      type: 'point',
+    });
+  };
+
+  const clickSegment = (p: Projection, figure: Figure, at: Vec) => {
+    const caught = caughtAt(p, figure, at);
+    if (!caught) {
+      picked = null;
+      return;
+    }
+    if (picked?.type !== 'points') {
+      picked = { refs: [caught.ref], type: 'points' };
+      return;
+    }
+    const [from] = picked.refs;
+    const to = caught.ref;
+    if (samePoint(p, from, to)) return;
+    picked = null;
+    const twin = shown().some(
+      (one) =>
+        one.type === 'segment' &&
+        ((samePoint(p, one.from, from) && samePoint(p, one.to, to)) ||
+          (samePoint(p, one.from, to) && samePoint(p, one.to, from)))
+    );
+    if (!twin) addMark({ from, id: crypto.randomUUID(), to, type: 'segment' });
+  };
+
+  const clickAngle = (p: Projection, figure: Figure, at: Vec) => {
+    if (!picked) {
+      const caught = caughtAt(p, figure, at);
+      const line = caught ? null : lineAt(p, figure, shown(), at);
+      const flat = caught || line ? null : faceAt(p, at, takesFace(p));
+      if (caught) picked = { refs: [caught.ref], type: 'points' };
+      else if (line) picked = { ...line, type: 'line' };
+      else if (flat) picked = { face: faceRef(p, flat), type: 'face' };
+      return;
+    }
+    const id = crypto.randomUUID();
+    if (picked.type === 'points') {
+      const caught = caughtAt(p, figure, at);
+      if (!caught) {
+        picked = null;
+        return;
+      }
+      if (picked.refs.some((ref) => samePoint(p, ref, caught.ref))) return;
+      const refs = [...picked.refs, caught.ref];
+      if (refs.length < 3) {
+        picked = { refs, type: 'points' };
+        return;
+      }
+      picked = null;
+      const angle = refs as [PointRef, PointRef, PointRef];
+      nameAngle(addMark({ at: angle, id, text: 'θ', type: 'angle' }), id);
+      return;
+    }
+    const flat = faceAt(p, at, takesFace(p));
+    const was = picked;
+    picked = null;
+    if (!flat) return;
+    const face = faceRef(p, flat);
+    nameAngle(
+      addMark(
+        was.type === 'line'
+          ? { face, id, line: was.line, text: 'θ', type: 'lineFace' }
+          : { faces: [was.face, face], id, text: 'θ', type: 'faceAngle' }
+      ),
+      id
+    );
+  };
+
+  const click = (at: Vec) => {
+    if (tool === 'select' || tool === 'erase') {
+      clickSelect(figureNow(projection()), at);
+      return;
+    }
+    const p = projection();
+    const figure = figureNow(p);
+    if (tool === 'label') clickLabel(p, figure, at);
+    else if (tool === 'point') clickPoint(p, figure, at);
+    else if (tool === 'segment') clickSegment(p, figure, at);
+    else clickAngle(p, figure, at);
+    redraw();
+  };
+
+  const pick = (id: Tool) => {
+    tool = id;
+    picked = null;
+    chosen = null;
+    pointer = null;
+    drawControls();
+    redraw();
+  };
+  const setTurn = (next: Turn) => {
+    turn = settledTurn(next);
+    turned = true;
+    redraw();
+  };
+
+  turnByDrag(canvas, root, {
+    click,
+    hover: (at) => {
+      pointer = at;
+      redraw();
+    },
+    turn: () => turn,
+    turned: setTurn,
+  });
+
+  // ------------------------------------------------------------ drawing
+
+  const strokeLine = (line: Vec[]) => {
+    ctx.beginPath();
+    ctx.moveTo(...line[0]);
+    for (const point of line.slice(1)) ctx.lineTo(...point);
+    ctx.stroke();
+  };
+  const fillFace = (p: Projection, face: FaceRef | null) => {
+    const flat = face && flatOf(p.solid, face);
+    if (!flat) return;
+    ctx.save();
+    ctx.fillStyle = LIT_FACE;
+    ctx.beginPath();
+    const corners = flat.corners.map((id) => p.points[id]);
+    ctx.moveTo(...corners[0]);
+    for (const corner of corners.slice(1)) ctx.lineTo(...corner);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  const dotAt = ([x, y]: Vec, r = 4) => {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  /** What a placing tool shows: the points picked, the line to what the
+   * pointer catches, its ring and tag, and the angle reading. */
+  const drawPlacing = (p: Projection, figure: Figure, width: number) => {
+    const caught = pointer && caughtAt(p, figure, pointer);
+    const pickedPoints =
+      picked?.type === 'points'
+        ? picked.refs.flatMap((ref) => {
+            const at = pointOf(p.solid, ref);
+            return at ? [at] : [];
+          })
+        : [];
+    const chain = pickedPoints.map(p.onScreen);
+    ctx.lineWidth = 1.5;
+    if (chain.length && (tool === 'segment' || tool === 'angle')) {
+      const end = caught?.at ?? pointer;
+      strokeLine([...chain, ...(end ? [end] : [])]);
+    }
+    for (const point of chain) dotAt(point);
+    if (caught) {
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(caught.at[0], caught.at[1], 7, 0, Math.PI * 2);
+      ctx.stroke();
+      if (caught.tag)
+        drawNameChip(ctx, tagText(caught.tag), ...caught.at, width);
+    }
+    // The angle reading: a segment's to level, an angle's as it would be.
+    let reading: { at: Vec; degrees: number } | null = null;
+    if (caught && tool === 'segment' && pickedPoints[0]) {
+      const d = sub(caught.p, pickedPoints[0]);
+      const run = Math.hypot(d[0], d[2]);
+      if (length3(d) > 1e-9)
+        reading = {
+          at: chain[0],
+          degrees: (Math.atan2(Math.abs(d[1]), run) * 180) / Math.PI,
+        };
+    }
+    if (caught && tool === 'angle' && pickedPoints.length === 2) {
+      const [a, v] = pickedPoints;
+      reading = { at: chain[1], degrees: degreesAt(v, a, caught.p) };
+    }
+    if (reading)
+      drawTagChip(
+        ctx,
+        degreesText(reading.degrees),
+        reading.at[0],
+        reading.at[1] + 22,
+        width
+      );
+  };
+
+  /** What Angle shows over lines and faces: the line or face picked, the face
+   * the pointer is over and the angle it would mark. */
+  const drawAngleFaces = (p: Projection, figure: Figure, width: number) => {
+    if (picked?.type === 'points') return;
+    if (picked?.type === 'line') {
+      ctx.lineWidth = 3;
+      strokeLine(picked.screen);
+    }
+    if (picked?.type === 'face') fillFace(p, picked.face);
+    if (!pointer) return;
+    if (!picked) {
+      if (caughtAt(p, figure, pointer)) return;
+      const line = lineAt(p, figure, shown(), pointer);
+      ctx.lineWidth = 3;
+      if (line) strokeLine(line.screen);
+      else {
+        const flat = faceAt(p, pointer, takesFace(p));
+        if (flat) fillFace(p, faceRef(p, flat));
+      }
+      return;
+    }
+    const flat = faceAt(p, pointer, takesFace(p));
+    if (!flat) return;
+    fillFace(p, faceRef(p, flat));
+    let reading: { at: Vec; degrees: number } | null = null;
+    if (picked.type === 'line') {
+      const [a, b] = picked.line.map((ref) => pointOf(p.solid, ref));
+      const found = a && b && lineOnFace(p.solid, [a, b], flat);
+      if (found)
+        reading = {
+          at: p.onScreen(found.near),
+          degrees: degreesAt(found.near, found.far, found.foot),
+        };
+    } else {
+      const first = flatOf(p.solid, picked.face);
+      const bend = first && facesBend(p.solid, first, flat);
+      if (bend)
+        reading = {
+          at: p.onScreen(bend.middle),
+          degrees: degreesAt(bend.middle, ...bend.arms),
+        };
+    }
+    if (reading)
+      drawTagChip(
+        ctx,
+        degreesText(reading.degrees),
+        reading.at[0],
+        reading.at[1] + 22,
+        width
+      );
+  };
+
+  const draw = () => {
+    frame = 0;
+    const { height, width } = shell.sizeCanvas();
+    const paper = PAPER[theme.theme];
+    ctx.fillStyle = paper.paper;
+    ctx.fillRect(0, 0, width, height);
+    const p = projection();
+    const figure = figureNow(p);
+    paintFigure(ctx, figure, solidInk(paper));
+    ctx.save();
+    ctx.strokeStyle = BLUE;
+    ctx.fillStyle = BLUE;
+    ctx.lineCap = 'round';
+    // What a click would pick, and what Select picked.
+    const lit = new Set<string>();
+    if (chosen) lit.add(chosen);
+    if (pointer && (tool === 'select' || tool === 'erase')) {
+      const hovered = markAt(figure, pointer);
+      const name = hovered ? null : nameAt(figure, pointer);
+      if (hovered) lit.add(hovered.id);
+      else if (name?.mark && tool === 'erase') lit.add(name.mark);
+    }
+    ctx.lineWidth = 3;
+    for (const mark of figure.marks) {
+      if (!lit.has(mark.id)) continue;
+      for (const { line } of mark.lines ?? []) strokeLine(line);
+      for (const line of [
+        ...(mark.arc ? [mark.arc] : []),
+        ...(mark.squares ?? []),
+      ])
+        strokeLine(line);
+      if (mark.dot) {
+        ctx.beginPath();
+        ctx.arc(mark.dot[0], mark.dot[1], 7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (mark.label) {
+        const box = labelBox(mark.label.at, mark.label.text, labelFont(mark));
+        ctx.lineWidth = 1;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.lineWidth = 3;
+      }
+    }
+    if (pointer && tool === 'label') {
+      const target = lengthTargetAt(p, figure, pointer);
+      if (target) strokeLine(target.screen);
+    }
+    if (tool === 'angle') drawAngleFaces(p, figure, width);
+    if (
+      tool === 'point' ||
+      tool === 'segment' ||
+      (tool === 'angle' && (!picked || picked.type === 'points'))
+    )
+      drawPlacing(p, figure, width);
+    ctx.restore();
+  };
+  const redraw = () => {
+    frame ||= requestAnimationFrame(draw);
+  };
+
+  // ------------------------------------------------------------ the panel
+
+  /** The parts written as one value, alone: the marks on a part that came off
+   * stay hidden, so a peer's form winning or Undo shows them again, and Clear
+   * all takes them. */
+  const writeForm = (next: SolidForm) => {
+    if (!isSolidForm(next, isId)) return;
+    letGo();
+    shell.write(() => {
+      model.form = next;
+    });
+  };
+  const tops = () => model.form.slice(1) as SolidTop[];
+  /** The parts from `base` and `rest`: those that no longer fit come off too,
+   * as a toast says. */
+  const restackTo = (base: SolidBase, rest: SolidTop[]) => {
+    const next = restack(base, rest);
+    writeForm(next);
+    if (next.length <= rest.length)
+      userToast({
+        title: m.drawing_board_solid_parts_dropped(),
+        variant: 'warning',
+      });
+  };
+  /** The bottom part's kind, keeping its id, so the marks made on its other
+   * kind stay for a change back. */
+  const setKind = (event: Event) => {
+    const kind = (event.target as HTMLSelectElement).value as SolidKind;
+    if (kind !== model.form[0].kind)
+      restackTo({ ...NEW_PARTS[kind], id: model.form[0].id }, tops());
+  };
+  /** A stacked part's kind, keeping its id and height; None takes it away. */
+  const setTop = (index: number, event: Event) => {
+    const value = (event.target as HTMLSelectElement).value;
+    const rest = tops();
+    const was = rest[index - 1];
+    if (value === was.kind) return;
+    if (value) {
+      const next = { ...NEW_TOPS[value as TopKind], id: was.id };
+      if ('h' in next && 'h' in was) next.h = was.h;
+      rest[index - 1] = next;
+    } else rest.splice(index - 1, 1);
+    restackTo(model.form[0], rest);
+  };
+  const addTop = () => {
+    const [kind] = topsFor(model.form);
+    if (kind)
+      writeForm(
+        restack(model.form[0], [
+          ...tops(),
+          { ...NEW_TOPS[kind], id: newPartId() },
+        ])
+      );
+  };
+  /** A size typed, kept in range; what isn't a number puts the size back. */
+  const setSize = (index: number, key: SizeKey, field: HTMLInputElement) => {
+    const { form } = model;
+    const part = form[index];
+    const was = sizeOf(part, key);
+    const typed = field.value.trim() ? Number(field.value) : Number.NaN;
+    const value = Math.max(SOLID_SIZE_MIN, Math.min(SOLID_SIZE_MAX, typed));
+    const next = form.map((one, i) =>
+      i === index ? { ...one, [key]: value } : one
+    ) as unknown as SolidForm;
+    const fits = isSolidForm(next, isId);
+    field.value = shownLength(fits ? value : (was ?? value));
+    if (fits && value !== was) writeForm(next);
+  };
+  const setLook = (event: Event) => {
+    const look = (event.target as HTMLSelectElement).value as HiddenEdges;
+    if (look !== model.hiddenEdges)
+      shell.write(() => {
+        model.hiddenEdges = look;
+      });
+  };
+
+  const sizeRows = (form: SolidForm, index: number) => {
+    const part: SolidPart = form[index];
+    return partSizes(form, index).map(
+      (key) =>
+        html`<label>
+          <span>${SIZE_NAMES[part.kind][key]?.()}</span>
+          <input
+            inputmode="decimal"
+            max=${SOLID_SIZE_MAX}
+            min=${SOLID_SIZE_MIN}
+            step=${SIZE_STEP}
+            type="number"
+            .value=${shownLength(sizeOf(part, key) ?? 0)}
+            @change=${(event: Event) =>
+              setSize(index, key, event.target as HTMLInputElement)}
+            @keydown=${(event: KeyboardEvent) => {
+              if (event.key === 'Enter')
+                (event.target as HTMLInputElement).blur();
+            }}
+          />
+        </label>`
+    );
+  };
+  /** A stacked part's row: what its face below takes, or None. */
+  const topRow = (form: SolidForm, index: number) => {
+    const face = topFaceOf(form[index - 1].kind);
+    const kind = form[index].kind;
+    return html`<label class="capy-solid-on-top">
+        <span>${m.drawing_board_solid_on_top()}</span>
+        <select .value=${live(kind)} @change=${(event: Event) => setTop(index, event)}>
+          <option value="">${m.drawing_board_solid_none()}</option>
+          ${(face ? TOPS[face] : []).map(
+            (one) =>
+              html`<option value=${one} ?selected=${one === kind}>
+                ${SOLID_KIND_NAMES[one]()}
+              </option>`
+          )}
+        </select>
+      </label>
+      ${sizeRows(form, index)}`;
+  };
+
+  const drawControls = () => {
+    root.dataset.tool = tool;
+    const { form } = model;
+    render(
+      html`<div class="capy-solid-panel">
+          <label>
+            <span>${m.drawing_board_solid_kind()}</span>
+            <select .value=${live(form[0].kind)} @change=${setKind}>
+              ${SOLID_KINDS.map(
+                (kind) =>
+                  html`<option value=${kind} ?selected=${kind === form[0].kind}>
+                    ${SOLID_KIND_NAMES[kind]()}
+                  </option>`
+              )}
+            </select>
+          </label>
+          ${sizeRows(form, 0)}
+          ${form.slice(1).map((_, i) => topRow(form, i + 1))}
+          <div class="capy-solid-add">
+            <button
+              class="capy-solid-add-button"
+              type="button"
+              ?disabled=${!topsFor(form).length}
+              @click=${addTop}
+            >
+              ${m.drawing_board_solid_add()}
+            </button>
+          </div>
+          <label>
+            <span>${m.drawing_board_solid_hidden_edges()}</span>
+            <select .value=${live(model.hiddenEdges)} @change=${setLook}>
+              ${HIDDEN_EDGES.map(
+                (look) =>
+                  html`<option
+                    value=${look}
+                    ?selected=${look === model.hiddenEdges}
+                  >
+                    ${HIDDEN_EDGE_NAMES[look]()}
+                  </option>`
+              )}
+            </select>
+          </label>
+        </div>
+        ${
+          typing
+            ? html`<input
+                aria-label=${m.drawing_board_chart_label()}
+                class="capy-chart-label"
+                maxlength=${SOLID_TEXT_MAX}
+                style="left:${typing.at[0]}px;top:${typing.at[1]}px;font:${typing.font}"
+                type="text"
+                .value=${typing.text}
+                @blur=${(event: FocusEvent) =>
+                  commitTyping(event.target as HTMLInputElement)}
+                @keydown=${(event: KeyboardEvent) => {
+                  if (event.key === 'Enter')
+                    (event.target as HTMLInputElement).blur();
+                }}
+              />`
+            : nothing
+        }
+        <div class="capy-plane-tools">
+          <div class="capy-plane-row capy-solid-row">
+            ${TOOLS.map(
+              ({ icon, id, key, label }) =>
+                html`<button
+                  aria-label=${label()}
+                  aria-pressed=${tool === id}
+                  type="button"
+                  @click=${() => pick(id)}
+                >
+                  ${unsafeSVG(mathsIcon(icon))} ${toolTip(label(), key)}
+                </button>`
+            )}
+            <span class="capy-solid-views">
+              <span class="capy-solid-divider"></span>
+              ${viewButtons(() => DEFAULT_TURN, setTurn)}
+            </span>
+          </div>
+        </div>`,
+      controls
+    );
+  };
+  drawControls();
+  const resizes = new ResizeObserver(redraw);
+  resizes.observe(root);
+  draw();
+}
+
+setSolidEditor(openSolidEditor);
+
+/**
+ * Look around (Epo 2026-12-05, K1): a locked solid, or one on a board that takes
+ * no edits, turned in a viewer with no tools: a drag turns it, Reset goes back to
+ * its stored turn, Front, Side and Top set the view, Done closes it. Nothing is
+ * written, so the board, the marking image and thumbnails keep the stored turn.
+ */
+function openLookAround(gfx: GfxController, model: SolidElementModel) {
+  const board = gfx.std.host.closest<HTMLElement>('.capy-board');
+  if (!board || board.hasAttribute('data-editor-open')) return;
+  const root = document.createElement('div');
+  root.className = 'capy-plane-editor capy-solid-editor';
+  root.dataset.tool = 'select';
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-label', m.drawing_board_solid_look_around());
+  const controls = document.createElement('div');
+  root.append(canvas, controls);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  gfx.selection.clear();
+  board.setAttribute('data-editor-open', '');
+  board.append(root);
+  const theme = gfx.std.get(ThemeProvider);
+  const stored = () => settledTurn({ pitch: model.pitch, yaw: model.yaw });
+  let turn = stored();
+  let frame = 0;
+
+  const draw = () => {
+    frame = 0;
+    const { height, width } = fitCanvas(canvas, ctx, root);
+    const paper = PAPER[theme.theme];
+    ctx.fillStyle = paper.paper;
+    ctx.fillRect(0, 0, width, height);
+    const room = roomOf(
+      root,
+      null,
+      controls.querySelector('.capy-plane-tools')
+    );
+    paintFigure(
+      ctx,
+      figureOf(
+        project(model.form, turn, room, 'ball', PAD),
+        model.hiddenEdges,
+        model.markList
+      ),
+      solidInk(paper)
+    );
+  };
+  const redraw = () => {
+    frame ||= requestAnimationFrame(draw);
+  };
+  const setTurn = (next: Turn) => {
+    turn = settledTurn(next);
+    redraw();
+  };
+  turnByDrag(canvas, root, { turn: () => turn, turned: setTurn });
+
+  // The board's shortcuts stop here; Escape leaves.
+  const onKey = (event: KeyboardEvent) => {
+    const { target } = event;
+    if (
+      target instanceof Element &&
+      target !== document.body &&
+      !root.contains(target)
+    )
+      return;
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+  };
+  window.addEventListener('keydown', onKey, true);
+  const updates = gfx.surface?.elementUpdated.subscribe(({ id }) => {
+    if (id === model.id) redraw();
+  });
+  const removed = gfx.surface?.elementRemoved.subscribe(({ id }) => {
+    if (id === model.id) close();
+  });
+  const unwatchTheme = theme.theme$.subscribe(redraw);
+  const resizes = new ResizeObserver(redraw);
+  resizes.observe(root);
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    cancelAnimationFrame(frame);
+    window.removeEventListener('keydown', onKey, true);
+    updates?.unsubscribe();
+    removed?.unsubscribe();
+    unwatchTheme();
+    resizes.disconnect();
+    unhold();
+    render(nothing, controls);
+    root.remove();
+    board.removeAttribute('data-editor-open');
+  };
+  const unhold = holdBoardViewer(gfx, close);
+
+  render(
+    html`<div class="capy-solid-caption">
+        ${m.drawing_board_solid_drag_to_turn()}
+      </div>
+      <div class="capy-editor-top">
+        <button class="capy-editor-done" type="button" @click=${close}>
+          ${m.drawing_board_done()}
+        </button>
+      </div>
+      <div class="capy-plane-tools">
+        <div class="capy-plane-row capy-solid-row">
+          ${viewButtons(stored, setTurn)}
+        </div>
+      </div>`,
+    controls
+  );
+  draw();
+}
+
+/** How far a finger may move and still tap. */
+const TAP_SLOP = 8;
+
+/**
+ * The Look around button (Epo 2026-12-05, K1): over a solid the board shows but
+ * won't edit (locked, as a question's parts are on a student's copy, or on a
+ * board that takes no edits: a viewer's, a teacher reading an answer), it sits at
+ * the card's top right and opens `openLookAround`. A mouse or pen shows it by
+ * hovering (under Select on a board that takes edits, so a pen stroke over the
+ * card is never in its way); a finger by a tap. Returns its removal.
+ */
+export function watchLookAround(gfx: GfxController, board: HTMLElement) {
+  const bar = document.createElement('div');
+  bar.className = 'capy-solid-look';
+  bar.hidden = true;
+  render(
+    html`<button
+      type="button"
+      @click=${() => {
+        const model = shown;
+        hide();
+        if (model) openLookAround(gfx, model);
+      }}
+    >
+      ${hugeIcon(RefreshIcon)} ${m.drawing_board_solid_look_around()}
+    </button>`,
+    bar
+  );
+  board.append(bar);
+
+  let shown: SolidElementModel | null = null;
+  const lookable = (model: unknown): model is SolidElementModel =>
+    model instanceof SolidElementModel &&
+    (gfx.doc.readonly ||
+      (model.isLocked() &&
+        gfx.tool.currentToolName$.peek() === DefaultTool.toolName));
+  const solidAt = (clientX: number, clientY: number) => {
+    // A hit test only where a solid could be looked around: none on most
+    // boards, none under another tool, none past an open editor.
+    if (
+      board.hasAttribute('data-editor-open') ||
+      !gfx.surface?.getElementsByType('solid').length ||
+      !(
+        gfx.doc.readonly ||
+        gfx.tool.currentToolName$.peek() === DefaultTool.toolName
+      )
+    )
+      return null;
+    const [x, y] = gfx.viewport.toModelCoordFromClientCoord([clientX, clientY]);
+    return gfx.getElementByPoint(x, y, { all: true }).find(lookable) ?? null;
+  };
+  const place = () => {
+    if (!shown) return;
+    const bound = shown.elementBound;
+    const [right, top] = gfx.viewport.toViewCoord(bound.x + bound.w, bound.y);
+    bar.style.left = `${right}px`;
+    bar.style.top = `${top}px`;
+  };
+  const show = (model: SolidElementModel) => {
+    if (board.hasAttribute('data-editor-open')) return;
+    shown = model;
+    place();
+    bar.hidden = false;
+  };
+  const hide = () => {
+    shown = null;
+    bar.hidden = true;
+  };
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' || bar.contains(event.target as Node))
+      return;
+    const found = !event.buttons && solidAt(event.clientX, event.clientY);
+    if (found) show(found);
+    else hide();
+  };
+  let pressed: Vec | null = null;
+  const onDown = (event: PointerEvent) => {
+    pressed =
+      event.pointerType === 'touch' ? [event.clientX, event.clientY] : null;
+  };
+  const onUp = (event: PointerEvent) => {
+    if (!pressed || bar.contains(event.target as Node)) return;
+    const tapped =
+      Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) <=
+      TAP_SLOP;
+    pressed = null;
+    const found = tapped && solidAt(event.clientX, event.clientY);
+    if (found) show(found);
+    else hide();
+  };
+  // Caught on the way down, a leave is every inner element's too: only the
+  // board's own counts. A finger leaves as it lifts, so a tap's button stays
+  // until the next tap.
+  const onLeave = (event: PointerEvent) => {
+    if (event.target === board && event.pointerType !== 'touch') hide();
+  };
+  const listeners = [
+    ['pointermove', onMove],
+    ['pointerdown', onDown],
+    ['pointerup', onUp],
+    ['pointerleave', onLeave],
+  ] as const;
+  for (const [type, listener] of listeners)
+    board.addEventListener(type, listener, { capture: true, passive: true });
+  const panned = gfx.viewport.viewportUpdated.subscribe(place);
+  const updated = gfx.surface?.elementUpdated.subscribe(({ id }) => {
+    if (id === shown?.id) place();
+  });
+  const removed = gfx.surface?.elementRemoved.subscribe(({ id }) => {
+    if (id === shown?.id) hide();
+  });
+  return () => {
+    for (const [type, listener] of listeners)
+      board.removeEventListener(type, listener, { capture: true });
+    panned.unsubscribe();
+    updated?.unsubscribe();
+    removed?.unsubscribe();
+    render(nothing, bar);
+    bar.remove();
+  };
+}

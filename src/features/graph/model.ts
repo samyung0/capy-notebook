@@ -8,6 +8,33 @@ export type Vec = [number, number];
 
 type Style = { dash?: boolean; hidden?: boolean };
 
+/** What keeps a point where it was caught (Epo 2026-12-06, P3–P5); its
+ * `coords` are written where the rule puts it, so a reader that knows no rule
+ * still draws it there.
+ * - `on`: on a segment, line or polygon (`t` the side's number plus the share
+ *   of it; a segment's or line's from its first point), or a circle, arc or
+ *   sector (`t` degrees round its centre).
+ * - `cross`: where two of those cross, at the crossing nearest where it is.
+ * - `touch`: where a tangent from point `from` touches circle `of`; `pick`
+ *   which of the two.
+ * - `equal`: as far from point `from` as points `of` are apart, `turn`
+ *   degrees round from it.
+ * - `angle`: at vertex `at`, turned from point `from` by angle `of`'s size
+ *   (clockwise or not), `far` from the vertex. */
+export type PointRule =
+  | { kind: 'on'; of: string; t: number }
+  | { kind: 'cross'; of: [string, string] }
+  | { kind: 'touch'; of: string; from: string; pick: number }
+  | { kind: 'equal'; of: [string, string]; from: string; turn: number }
+  | {
+      kind: 'angle';
+      of: string;
+      at: string;
+      from: string;
+      far: number;
+      clockwise?: boolean;
+    };
+
 /** The constructions: a formula row, points, and what is built on points
  * named by id. A segment may take an arrowhead at its second point and a
  * label a text size in pixels, as the plane's vector and label do. A formula
@@ -21,7 +48,10 @@ type Construction =
       id: string;
       name?: string;
       coords: Vec;
+      /** Its name without the dot, as exam figures print vertices. */
+      dotless?: boolean;
       hidden?: boolean;
+      rule?: PointRule;
     }
   | ({ type: 'line'; id: string; points: [string, string] } & Style)
   | ({
@@ -31,6 +61,9 @@ type Construction =
       /** 1 to 3 hatch marks; segments with the same count are equal in length. */
       ticks?: number;
       arrow?: boolean;
+      /** Typed text by its middle, or with `measure` its length. */
+      label?: string;
+      measure?: boolean;
     } & Style)
   | ({ type: 'circle'; id: string; center: string; radius: number } & Style)
   | {
@@ -42,25 +75,35 @@ type Construction =
       hidden?: boolean;
     }
   | {
-      /** The non-reflex angle at the middle point; 90° draws the square mark. */
+      /** The non-reflex angle at the middle point, or with `reflex` the one
+       * round the other way; a right angle draws the square mark. Its label is
+       * typed text, or with `measure` its size in degrees; 2 or 3 `arcs` mark
+       * equal angles, as ticks mark equal sides. */
       type: 'angle';
       id: string;
       points: [string, string, string];
       label?: string;
+      measure?: boolean;
+      arcs?: number;
+      reflex?: boolean;
       hidden?: boolean;
     }
   | ({
-      /** Counterclockwise from the first point to the second around `center`. */
+      /** Counterclockwise from the first point to the second around `center`,
+       * or with `clockwise` the other way round (the bar's Swap ends, Epo
+       * 2026-12-05), at the first point's distance. */
       type: 'arc';
       id: string;
       center: string;
       points: [string, string];
+      clockwise?: boolean;
     } & Style)
   | ({
       type: 'sector';
       id: string;
       center: string;
       points: [string, string];
+      clockwise?: boolean;
       shade?: boolean;
     } & Style)
   | ({

@@ -29,11 +29,14 @@ export function OneColumnTitle({ children }: { children: ReactNode }) {
 /** The center pane with no file open: the workspace header over its page
  * (a phone's Dashboard or Study page) or a prompt to pick a file. */
 export function EmptyCenter({
+  actions,
   leading,
   oneColumn,
   page,
   workspaceId,
 }: {
+  /** Buttons before ⋮ (a phone's workspace home: Search). */
+  actions?: ReactNode;
   leading?: ReactNode;
   oneColumn?: OneColumnChrome;
   page?: ReactNode;
@@ -89,16 +92,19 @@ export function EmptyCenter({
             <WorkspaceStatusButton />
           </>
         )}
-        {menuItems.length > 0 && (
+        {(actions || menuItems.length > 0) && (
           <div className="ml-auto flex items-center">
-            <Menu
-              items={menuItems}
-              trigger={
-                <ToolbarButton label={m.a11y_open_menu()}>
-                  <Icon name="moreVertical" />
-                </ToolbarButton>
-              }
-            />
+            {actions}
+            {menuItems.length > 0 && (
+              <Menu
+                items={menuItems}
+                trigger={
+                  <ToolbarButton label={m.a11y_open_menu()}>
+                    <Icon name="moreVertical" />
+                  </ToolbarButton>
+                }
+              />
+            )}
           </div>
         )}
       </div>

@@ -1,21 +1,30 @@
 /**
- * Reads a film off the main thread: a video film becomes an MP4 file for the
- * page's <video>; a drawn film becomes ManimGX take messages, posted a chunk
- * at a time so the player starts before the whole film is read. An image
- * track's frames are decoded with WebCodecs, a chunk at a time.
+ * Reads a film off the main thread, as its bytes arrive (intake.ts): its
+ * header first, so the page can ready its player while the rest downloads.
+ * A drawn film becomes ManimGX take messages, posted a chunk (a second of
+ * film) at a time as each arrives, so it plays from its first second on; an
+ * image track's frames are decoded with WebCodecs, a chunk at a time. A
+ * video film becomes an MP4 file for the page's <video> once it is all here.
  */
 import { compress, init } from '@bokuweb/zstd-wasm';
-import { Film, type FilmMeta } from './cmv';
+import type { Film, FilmMeta } from './cmv';
+import { FilmIntake } from './intake';
 import { muxMp4, nalUnits } from './mp4';
 import { TakeWriter } from './take';
 
-export type FilmRequest = { url: string };
+/** A film to read: downloaded from `url`, handed back whole at the end when
+ * the page keeps it (`keep`), or this device's copy (`bytes`). */
+export type FilmRequest =
+  | { bytes?: undefined; keep: boolean; url: string }
+  | { bytes: ArrayBuffer; keep?: undefined; url?: undefined };
 
 export type FilmReply =
   | { meta: FilmMeta; type: 'meta' }
   | { mp4: ArrayBuffer; type: 'video' }
   | { bytes: ArrayBuffer; done: boolean; type: 'take' }
-  | { message: string; type: 'error' };
+  | { message: string; type: 'error' }
+  /** The whole file, downloaded, for the page to keep (sourceCache.ts). */
+  | { bytes: ArrayBuffer; type: 'file' };
 
 /** zstd level of the take's arrays: ManimGX's writer uses 3; 1 is as small
  * on the example films, and faster. */
@@ -69,7 +78,8 @@ async function decode(
   return frames;
 }
 
-async function drawn(film: Film) {
+/** What turns a drawn film's chunks, in order, into take messages. */
+async function drawer(film: Film) {
   // the browser build finds its wasm next to itself (vite.config.ts keeps
   // it out of the dependency pre-bundle)
   await init();
@@ -84,7 +94,7 @@ async function drawn(film: Film) {
       return frame;
     }
   );
-  for (let c = 0; c < film.chunks.length; c++) {
+  return async (c: number) => {
     shown = new Map();
     for (const segment of film.segments(c)) {
       const track = film.meta.tracks[segment.track];
@@ -113,7 +123,7 @@ async function drawn(film: Film) {
       },
       [bytes.buffer as ArrayBuffer]
     );
-  }
+  };
 }
 
 function video(film: Film) {
@@ -134,12 +144,42 @@ function video(film: Film) {
 
 self.addEventListener('message', async (event: MessageEvent<FilmRequest>) => {
   try {
-    const response = await fetch(event.data.url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const film = new Film(new Uint8Array(await response.arrayBuffer()));
-    post({ meta: film.meta, type: 'meta' });
+    const request = event.data;
+    const intake = new FilmIntake();
+    let draw: ((c: number) => Promise<void>) | undefined;
+    let told = false;
+    const take = async (part: Uint8Array) => {
+      intake.push(part);
+      const film = intake.film;
+      if (!film) return;
+      if (!told) {
+        told = true;
+        post({ meta: film.meta, type: 'meta' });
+        if (film.meta.form === 'drawn') draw = await drawer(film);
+      }
+      // a chunk is converted before more is read: what arrives meanwhile
+      // waits in the browser
+      if (draw) for (const c of intake.take()) await draw(c);
+    };
+    if (request.url === undefined) await take(new Uint8Array(request.bytes));
+    else {
+      const response = await fetch(request.url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.body) throw new Error('the film has no body to read');
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await take(value);
+      }
+    }
+    const film = intake.end();
     if (film.meta.form === 'video') video(film);
-    else await drawn(film);
+    // After the MP4 is made from them: handing them over empties them here.
+    if (request.keep)
+      post({ bytes: film.bytes.buffer as ArrayBuffer, type: 'file' }, [
+        film.bytes.buffer as ArrayBuffer,
+      ]);
   } catch (error) {
     post({
       message: error instanceof Error ? error.message : String(error),

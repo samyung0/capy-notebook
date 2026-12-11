@@ -20,9 +20,6 @@ vi.mock('@/features/notes/NoteEditor', () => {
   return { NoteEditor: () => null };
 });
 vi.mock('./MaterialPreview', () => ({ MaterialPreview: () => null }));
-vi.mock('@/features/notes/NoteDisplayToggles', () => ({
-  NoteDisplayToggles: () => null,
-}));
 
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');

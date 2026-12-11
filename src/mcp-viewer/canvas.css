@@ -1,0 +1,114 @@
+/* The canvas viewer's page: the host's colours and fonts where it gives them (MCP Apps
+ * style variables), the app's otherwise. The board itself is always on white paper,
+ * as the marking image is. */
+:root {
+  --viewer-bg: var(--color-background-primary, light-dark(#fff, #191919));
+  --viewer-fg: var(--color-text-primary, light-dark(#1d1d1f, #eaeaea));
+  --viewer-hover: var(
+    --color-background-secondary,
+    light-dark(#f1f1ef, #2e2e2e)
+  );
+  --viewer-line: var(--color-border-primary, light-dark(#e4e4e2, #3a3a3a));
+  --viewer-radius: var(--border-radius-md, 8px);
+  color-scheme: light dark;
+}
+
+/* Not on KaTeX's layout host, which formula.ts adds to the body: its boxes are content-box. */
+.viewer,
+.viewer * {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font:
+    14px / 1.4
+    var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  color: var(--viewer-fg);
+  background: var(--viewer-bg);
+}
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 32px;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.open {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--viewer-fg);
+  cursor: pointer;
+  background: var(--viewer-bg);
+  border: 1px solid var(--viewer-line);
+  border-radius: var(--viewer-radius);
+}
+
+.open:hover {
+  background: var(--viewer-hover);
+}
+
+.open:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #4f6bed);
+  outline-offset: 2px;
+}
+
+.open[hidden] {
+  display: none;
+}
+
+.open svg {
+  width: 16px;
+  height: 16px;
+}
+
+.paper {
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--viewer-line);
+  border-radius: var(--viewer-radius);
+}
+
+.paper > svg {
+  display: block;
+}
+
+.message {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  padding: 16px;
+  margin: 0;
+  color: #6f6f6c;
+  text-align: center;
+}

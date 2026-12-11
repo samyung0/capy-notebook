@@ -6,15 +6,18 @@ import { prewarmDocxViewerWorker } from './docxViewerWorker';
 type RuntimeKey = `${OfficeFormat}:${OfficeMode}`;
 
 /** `load` once, marking `<name>:start` and `:end`; a failure is forgotten, so
- * the next caller loads again (a boot head start that failed costs nothing). */
+ * the next caller loads again (a boot head start that failed costs nothing).
+ * `loaded` is the value once it is in. */
 function once<T>(name: string, load: () => Promise<T>) {
   let loading: Promise<T> | undefined;
-  return () => {
+  let value: T | undefined;
+  const start = () => {
     if (!loading) {
       officeMark(`${name}:start`);
-      const started = load().then((value) => {
+      const started = load().then((result) => {
         officeMark(`${name}:end`);
-        return value;
+        value = result;
+        return result;
       });
       loading = started;
       started.catch(() => {
@@ -23,6 +26,7 @@ function once<T>(name: string, load: () => Promise<T>) {
     }
     return loading;
   };
+  return Object.assign(start, { loaded: () => value });
 }
 
 /** Each viewer's and editor's module, imported once. */

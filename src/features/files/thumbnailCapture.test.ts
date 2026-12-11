@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAuthTokenGetter } from '@/api/auth';
 import {
+  CANVAS_TIMING,
+  type CaptureTiming,
   createThumbnailCapture,
   DRAW_AFTER_MS,
   type DrawnThumbnail,
+  MAX_KEEPALIVE_BYTES,
   MAX_UPLOAD_BYTES,
   NOT_DRAWN_YET,
   openedOn,
@@ -24,11 +27,20 @@ const sent = (keepalive: boolean) => [
   keepalive,
 ];
 
+const drawStub = vi.fn(
+  async (): Promise<DrawnThumbnail | null | typeof NOT_DRAWN_YET> => drawn
+);
+
 function setup({
   allowed = true,
   draw = vi.fn(
     async (): Promise<DrawnThumbnail | null | typeof NOT_DRAWN_YET> => drawn
   ),
+  timing,
+}: {
+  allowed?: boolean;
+  draw?: typeof drawStub;
+  timing?: CaptureTiming;
 } = {}) {
   const upload = vi.fn(
     async (_drawn: DrawnThumbnail, _keepalive: boolean) => {}
@@ -37,6 +49,7 @@ function setup({
   const capture = createThumbnailCapture({
     allowed: () => state.allowed,
     draw,
+    timing,
     upload,
   });
   return { capture, draw, state, upload };
@@ -64,6 +77,36 @@ describe('thumbnail capture scheduling', () => {
     expect(upload).toHaveBeenCalledExactlyOnceWith(...sent(false));
     await vi.advanceTimersByTimeAsync(UPLOAD_WITHIN_MS);
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws a canvas only when it uploads: 60 s quiet, or 5 minutes into edits', async () => {
+    const { capture, draw, upload } = setup({ timing: CANVAS_TIMING });
+    capture.edited();
+    await vi.advanceTimersByTimeAsync(CANVAS_TIMING.uploadAfterMs - 1);
+    expect(draw).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(...sent(false));
+
+    for (
+      let elapsed = 0;
+      elapsed < CANVAS_TIMING.uploadWithinMs;
+      elapsed += 2000
+    ) {
+      capture.edited();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it('draws and sends what is not captured when the document is left in the app', async () => {
+    const { capture, draw, upload } = setup({ timing: CANVAS_TIMING });
+    capture.edited();
+    await vi.advanceTimersByTimeAsync(1000);
+    await capture.flush();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(...sent(false));
   });
 
   it('waits while edits keep coming, and draws again after a later edit', async () => {
@@ -198,6 +241,27 @@ describe('thumbnail capture scheduling', () => {
     fits.capture.edited();
     await vi.advanceTimersByTimeAsync(UPLOAD_AFTER_MS);
     expect(fits.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves with keepalive only under its 64 KiB budget', async () => {
+    for (const [size, keepalive] of [
+      [MAX_KEEPALIVE_BYTES - 1, true],
+      [MAX_KEEPALIVE_BYTES, false],
+    ] as const) {
+      const { capture, upload } = setup({
+        draw: vi.fn(async () => ({
+          bytes: new ArrayBuffer(size),
+          headers: {},
+        })),
+      });
+      capture.edited();
+      await vi.advanceTimersByTimeAsync(DRAW_AFTER_MS);
+      capture.leave();
+      expect(upload).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        keepalive
+      );
+    }
   });
 
   it('ends quietly when there is nothing to capture', async () => {
@@ -415,7 +479,7 @@ describe('thumbnail upload', () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetch);
     setAuthTokenGetter(async () => 'fresh');
-    void uploadThumbnail('f_1', drawn, true);
+    void uploadThumbnail({ fileId: 'f_1' }, drawn, true);
     // Called before anything is awaited: the page may be going away.
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       '/api/files/f_1/thumbnail',
@@ -428,11 +492,22 @@ describe('thumbnail upload', () => {
     });
   });
 
+  it('posts a canvas capture to its canvas', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    setAuthTokenGetter(async () => 'fresh');
+    await uploadThumbnail({ canvasId: 'mat_1' }, drawn, false);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/canvases/mat_1/thumbnail',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
   it('fetches fresh headers for any other upload', async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetch);
     setAuthTokenGetter(async () => 'fresh');
-    await uploadThumbnail('f_1', drawn, false);
+    await uploadThumbnail({ fileId: 'f_1' }, drawn, false);
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.headers).toMatchObject({ Authorization: 'Bearer fresh' });
   });
@@ -442,8 +517,50 @@ describe('thumbnail upload', () => {
       'fetch',
       vi.fn(async () => new Response(null, { status: 429 }))
     );
-    await expect(uploadThumbnail('f_1', drawn, false)).rejects.toEqual(
-      new ThumbnailUploadRefused(429)
+    await expect(
+      uploadThumbnail({ fileId: 'f_1' }, drawn, false)
+    ).rejects.toEqual(new ThumbnailUploadRefused(429));
+  });
+});
+
+describe('a capture on open', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    setAuthTokenGetter(null);
+  });
+
+  it('draws when the page is idle and posts the card once', async () => {
+    vi.resetModules();
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return {};
+        }
+        async convertToBlob() {
+          return new Blob([], { type: 'image/webp' });
+        }
+      }
     );
+    const idle: (() => void)[] = [];
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => idle.push(run));
+    vi.stubGlobal('cancelIdleCallback', () => {});
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    setAuthTokenGetter(async () => 'fresh');
+    const { captureOnOpen } = await import('./thumbnailCapture');
+    const draw = vi.fn(async () => bytes);
+
+    captureOnOpen({ fileId: 'f_1' }, draw);
+    expect(draw).not.toHaveBeenCalled();
+    for (const run of idle) run();
+    await vi.waitFor(() =>
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        '/api/files/f_1/thumbnail',
+        expect.objectContaining({ body: bytes, method: 'POST' })
+      )
+    );
+    expect(draw).toHaveBeenCalledTimes(1);
   });
 });

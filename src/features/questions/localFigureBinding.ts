@@ -167,18 +167,6 @@ export function localFigureBinding(
         ...block,
         elements: block.elements.filter((element) => element.id !== id),
       })),
-    moveElement: (id, index) =>
-      graph((block) => {
-        const from = block.elements.findIndex((element) => element.id === id);
-        if (from < 0) return block;
-        const elements = block.elements.filter((_, i) => i !== from);
-        elements.splice(
-          Math.max(0, Math.min(index, elements.length)),
-          0,
-          block.elements[from]
-        );
-        return { ...block, elements };
-      }),
     read: () => (gone ? null : figure),
     receive: (next) => {
       if (gone || next === figure.block) return;

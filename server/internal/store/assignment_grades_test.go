@@ -214,3 +214,46 @@ func TestGradedAssignmentPendingForStaff(t *testing.T) {
 		t.Fatalf("released, still pending = %+v", got)
 	}
 }
+
+// Releasing grades refuses a draft and one whose grades show automatically;
+// released already, it changes nothing and tells no one.
+func TestReleaseGradesNeedsGradesWaiting(t *testing.T) {
+	f := newAssignmentFixture(t, "release-refused")
+	ctx := context.Background()
+	now := time.Now().UTC()
+	release := func(form AssignmentForm) error {
+		t.Helper()
+		made, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = f.s.ReleaseAssignmentGrades(ctx, f.user, made.ID, now)
+		if err != nil {
+			return err
+		}
+		// Released already: nothing changes, and no one is told again.
+		_, told, err := f.s.ReleaseAssignmentGrades(ctx, f.user, made.ID, now)
+		if len(told) != 0 {
+			t.Fatalf("a second release told %+v", told)
+		}
+		return err
+	}
+	draft := f.gradedForm(now.Add(time.Hour), 10)
+	draft.ShowGrades, draft.Draft = GradesManual, true
+	manual := f.gradedForm(now.Add(time.Hour), 10)
+	manual.ShowGrades = GradesManual
+	for _, tc := range []struct {
+		form AssignmentForm
+		want string
+	}{
+		{draft, "a draft has no grades to release: publish it first"},
+		{f.gradedForm(now.Add(time.Hour), 10), "its grades show on their own: only grades shown manually are released"},
+		{manual, ""},
+	} {
+		var refused *AssignmentInputError
+		err := release(tc.form)
+		if tc.want == "" && err != nil || tc.want != "" && (!errors.As(err, &refused) || refused.Detail != tc.want) {
+			t.Fatalf("release = %v, want %q", err, tc.want)
+		}
+	}
+}

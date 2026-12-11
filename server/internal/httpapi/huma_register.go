@@ -130,6 +130,9 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrInvalidCursor) {
 		return huma.Error400BadRequest(err.Error())
 	}
+	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) {
+		return huma.Error422UnprocessableEntity(err.Error())
+	}
 	// An upload whose session expired (the sweeper) or changed state (its
 	// payer changed) before its complete.
 	if errors.Is(err, store.ErrUploadExpired) || errors.Is(err, store.ErrEditorAssetUploadExpired) {
@@ -320,6 +323,14 @@ func mapHTTPError(err error) error {
 			Title:  http.StatusText(http.StatusConflict),
 			Detail: errSourceChanged.Error(),
 			Errors: []*huma.ErrorDetail{{Message: "source_changed"}},
+		}
+	}
+	if errors.Is(err, store.ErrInviteOtherAccount) {
+		return &huma.ErrorModel{
+			Status: http.StatusForbidden,
+			Title:  http.StatusText(http.StatusForbidden),
+			Detail: store.ErrInviteOtherAccount.Error(),
+			Errors: []*huma.ErrorDetail{{Message: "invite_other_account"}},
 		}
 	}
 	if errors.Is(err, store.ErrOfficeEditingPaused) {
@@ -618,6 +629,7 @@ func registerRoutes(api huma.API, a *api) {
 	a.registerHidden(api)
 	a.registerMaterials(api)
 	a.registerCanvas(api)
+	a.registerCanvasBoard(api)
 	a.registerOpens(api)
 	a.registerQuizzes(api)
 	a.registerFlashcards(api)

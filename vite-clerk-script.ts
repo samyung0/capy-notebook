@@ -10,6 +10,12 @@ import { clerkFrontendApi } from './vite-image-policy';
  * already in the page. A signed-out visitor gets no tag: the sign-in form
  * draws without Clerk, whose bytes would only compete with the entry
  * (2026-12-03).
+ *
+ * A classic tag, without `crossorigin`: Chrome fetches it with credentials,
+ * so Clerk's session calls (sent with credentials) reuse its connection
+ * instead of opening a second one, ~0.5 s on a cold load from Japan
+ * (bench/app-load, 2026-12-02). Errors thrown inside clerk-js then reach
+ * Sentry's global handler as "Script error." without a stack.
  */
 export function clerkScriptCode(src: string, publishableKey: string): string {
   return `for (const [, v] of document.cookie.matchAll(/(?:^|;\\s*)__client_uat(?:_[\\w-]+)?=([^;]*)/g))
@@ -17,7 +23,6 @@ export function clerkScriptCode(src: string, publishableKey: string): string {
     const s = document.createElement('script');
     s.src = ${JSON.stringify(src)};
     s.async = true;
-    s.crossOrigin = 'anonymous';
     s.dataset.clerkJsScript = '';
     s.dataset.clerkPublishableKey = ${JSON.stringify(publishableKey)};
     document.head.append(s);

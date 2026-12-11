@@ -28,6 +28,10 @@ import { ShapeOverlay } from './overlay/shape-overlay.js';
 
 export type ShapeToolOption = {
   shapeName: ShapeName;
+  /** Capy (local change 88): a `polygon`'s corners, as fractions of its box
+   * in the board's mark order, and the size a click places it at. */
+  corners?: [number, number][];
+  size?: [number, number];
 };
 
 export class ShapeTool extends BaseTool<ShapeToolOption> {
@@ -62,7 +66,7 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
     centred = false
   ): string {
     const { viewport } = this.gfx;
-    const { shapeName } = this.activatedOption;
+    const { corners, shapeName } = this.activatedOption;
     const attributes =
       this.std.get(EditPropsStore).lastProps$.value[`shape:${shapeName}`];
 
@@ -81,6 +85,8 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
       shapeType: getShapeType(shapeName),
       xywh: bound.serialize(),
       radius: attributes.radius,
+      // Capy (local change 88)
+      ...(shapeName === ShapeType.Polygon && { corners }),
     });
 
     this.std.getOptional(TelemetryProvider)?.track('CanvasElementAdded', {
@@ -192,8 +198,10 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
 
     this.doc.captureSync();
 
-    // Capy (local change 46): placed at its own size, as its overlay shows it.
-    const [width, height] = getShapeSize(this.activatedOption.shapeName);
+    // Capy (local change 46): placed at its own size, as its overlay shows it
+    // (87: the tool's own, a `polygon`'s).
+    const { shapeName, size } = this.activatedOption;
+    const [width, height] = size ?? getShapeSize(shapeName);
     const id = this._addNewShape(e, width, height, true);
 
     const element = this.gfx.getElementById(id);
@@ -236,7 +244,8 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
       default:
         options.strokeLineDash = [];
     }
-    this._shapeOverlay = new ShapeOverlay(this.gfx, shapeName, options, {
+    // Capy (local change 88): with the tool's corners and size.
+    this._shapeOverlay = new ShapeOverlay(this.gfx, this.activatedOption, options, {
       shapeStyle: attributes.shapeStyle,
       fillColor: attributes.fillColor,
       strokeColor: attributes.strokeColor,

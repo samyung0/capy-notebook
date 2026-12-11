@@ -36,7 +36,7 @@ func decodeThumb(t *testing.T, data []byte) image.Image {
 	return img
 }
 
-// 200 px wide, cut at 400 from the top, narrower images kept at their size,
+// 480 px wide, cut at 960 from the top, narrower images kept at their size,
 // and transparency flattened on white.
 func TestMakeScalesCutsAndFlattens(t *testing.T) {
 	for _, tc := range []struct {
@@ -44,8 +44,8 @@ func TestMakeScalesCutsAndFlattens(t *testing.T) {
 		w, h         int
 		wantW, wantH int
 	}{
-		{"landscape", 2400, 1350, 200, 113},
-		{"tall", 600, 2400, 200, 400},
+		{"landscape", 2400, 1350, 480, 270},
+		{"tall", 600, 2400, 480, 960},
 		{"narrow", 120, 80, 120, 80},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,19 +64,19 @@ func TestMakeScalesCutsAndFlattens(t *testing.T) {
 // The cut keeps the top: a tall image black above and white below shows
 // only black.
 func TestMakeKeepsTheTop(t *testing.T) {
-	src := image.NewRGBA(image.Rect(0, 0, 200, 1000))
-	for y := 0; y < 1000; y++ {
-		for x := 0; x < 200; x++ {
+	src := image.NewRGBA(image.Rect(0, 0, 480, 2400))
+	for y := 0; y < 2400; y++ {
+		for x := 0; x < 480; x++ {
 			c := color.RGBA{A: 255}
-			if y >= 500 {
+			if y >= 1200 {
 				c = color.RGBA{255, 255, 255, 255}
 			}
 			src.Set(x, y, c)
 		}
 	}
 	img := decodeThumb(t, encodePNG(t, src))
-	if r, _, _, _ := img.At(100, 390).RGBA(); r>>8 > 30 {
-		t.Fatalf("row 390 is %d, want black (the white half was cut)", r>>8)
+	if r, _, _, _ := img.At(240, 950).RGBA(); r>>8 > 30 {
+		t.Fatalf("row 950 is %d, want black (the white half was cut)", r>>8)
 	}
 }
 
@@ -141,7 +141,7 @@ type recorder struct {
 	queued  []string
 }
 
-func (r *recorder) SetEditorAssetThumbnail(_ context.Context, _, key string) error {
+func (r *recorder) SetEditorAssetThumbnail(_ context.Context, _, key string, _ int) error {
 	if r.failSet {
 		return errors.New("record failed")
 	}

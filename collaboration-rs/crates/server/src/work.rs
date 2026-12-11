@@ -53,6 +53,9 @@ pub enum WorkKind {
     /// The answer to a joiner holding part of a board's base: a diff of
     /// the whole base (`board::Board::join`).
     Rejoin,
+    /// An agent's read or edit of a board, on a copy of the whole board
+    /// (`board_agent.rs`).
+    Agent,
 }
 
 impl WorkKind {
@@ -64,6 +67,7 @@ impl WorkKind {
             WorkKind::Projection => "projection",
             WorkKind::Trial => "trial",
             WorkKind::Rejoin => "rejoin",
+            WorkKind::Agent => "agent",
         }
     }
 }

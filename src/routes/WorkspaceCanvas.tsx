@@ -132,7 +132,7 @@ function CanvasBoard({
   const { materials, readAt } = useCanvasMaterials(workspaceId);
   // The item dialog's saves go through its live room, not the cards' snapshot
   // query: when the dialog closes or moves on, the material it showed is read
-  // again by any card in view (a card's own Edit does the same on Done).
+  // again by any card in view (a card's Edit opens it there too).
   const qc = useQueryClient();
   const lastOpen = useRef(openMaterialId);
   useEffect(() => {

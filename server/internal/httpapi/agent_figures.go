@@ -88,22 +88,26 @@ func (f *agentFigures) resolve(content string) (string, error) {
 }
 
 // placeAssetImages points a converted note's `asset:<id>` images at the
-// note's own uploaded images for an MCP write (Epo 2026-12-02, "images only
-// and leave html-embed out"): each a ready image of materialID, one a save
+// note's own uploaded images and audio clips for an MCP write (Epo
+// 2026-12-02, "images only and leave html-embed out"; audio, Epo 2026-12-05, "Place it in notes"): each a ready image of materialID, one a save
 // trashed restored ("" for a note not made yet, which has none), else the
-// write is refused naming it; an html-embed block is refused. A chat write
-// keeps what the converter made of such an image before
-// (materialdoc.LinkAssetRefs, D17).
+// write is refused naming it; an html-embed block is refused, and so is a
+// ```table-view fence the converter kept as code, saying why (Epo
+// 2026-12-05). A chat write keeps what the converter made of such an image
+// before (materialdoc.LinkAssetRefs, D17).
 func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID, content string) (string, error) {
 	if actor.mcp {
 		doc, err := materialdoc.Parse(content)
 		if err != nil {
 			return "", err
 		}
-		for _, node := range doc.Value {
+		for _, node := range materialdoc.Nodes(doc.Value) {
 			if node["type"] == materialdoc.HTMLEmbedType {
 				return "", refusal(agenttools.ErrInvalidInput, "html-embed fences are not offered over MCP: write "+
 					"the content as markdown")
+			}
+			if problem, kept := materialdoc.KeptTableViewFence(node); kept {
+				return "", refusal(agenttools.ErrInvalidInput, "the ```table-view fence is not a table view: %s", problem)
 			}
 		}
 	}
@@ -118,7 +122,7 @@ func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID
 		return "", refusal(agenttools.ErrInvalidInput, "a new note has no images yet: create it, upload each image "+
 			"with create_upload_link and the note's id as material_id, then place it with edit_document")
 	}
-	assets, err := a.s.PlaceMaterialImageAssets(ctx, materialID, refs)
+	assets, err := a.s.PlaceMaterialMediaAssets(ctx, materialID, refs)
 	if err != nil {
 		return "", err
 	}
@@ -131,10 +135,10 @@ func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID
 			continue
 		}
 		resolved[ref] = materialdoc.FigureAsset{ID: asset.ID, Name: asset.Name, ContentType: asset.ContentType,
-			SizeBytes: asset.SizeBytes}
+			SizeBytes: asset.SizeBytes, Audio: asset.Purpose == "audio"}
 	}
 	if len(missing) > 0 {
-		return "", refusal(agenttools.ErrInvalidInput, "%s: not an image uploaded to this note (create_upload_link "+
+		return "", refusal(agenttools.ErrInvalidInput, "%s: not an image or audio clip uploaded to this note (create_upload_link "+
 			"with its material_id; the PUT answers the asset's id once it lands)", strings.Join(missing, ", "))
 	}
 	return materialdoc.ResolveAssetRefs(content, resolved)

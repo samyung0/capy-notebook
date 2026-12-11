@@ -11,8 +11,9 @@ import { MemoryBlobSource } from '@blocksuite/affine/sync';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-// BlockSuite's surface snapshot transformer, which its store entry doesn't export.
 import { SurfaceBlockTransformer } from '../../../vendor/blocksuite/affine/blocks/surface/src/surface-transformer';
+// BlockSuite's surface snapshot transformer, which its store entry doesn't export.
+import { strokePath } from '../../../vendor/blocksuite/affine/gfx/brush/src/renderer/element/stroke-path';
 import { boardFirstState } from './boardFirstState';
 import { savedCopy } from './boardKeep';
 import { unknownStore } from './boardUnknown';
@@ -221,6 +222,26 @@ it("resizes a stroke with its points this tab's until the resize ends, then writ
     [42, 32, 0.75],
     [102, 22, 0.25],
   ]);
+});
+
+it("keeps a stroke's parsed path until its outline changes (local change 90)", () => {
+  vi.stubGlobal(
+    'Path2D',
+    class {
+      readonly commands: string;
+      constructor(commands: string) {
+        this.commands = commands;
+      }
+    }
+  );
+  const { id, stroke, surface } = drawn();
+  const path = strokePath(stroke);
+  expect(strokePath(stroke)).toBe(path);
+  // Moved, the outline is the same: drawn at the box's corner.
+  surface.updateElement(id, { xywh: '[108,8,54,19]' });
+  expect(strokePath(stroke)).toBe(path);
+  surface.updateElement(id, { lineWidth: 8 });
+  expect(strokePath(stroke)).not.toBe(path);
 });
 
 it('pastes a stroke at its place with its points', () => {

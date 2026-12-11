@@ -22,6 +22,7 @@ func TestClassifySplitsEditorFromChat(t *testing.T) {
 		"/api/learning/history":                              classDefault,
 		"/api/review/check":                                  classAI,
 		"/api/bank/questions/q_1/check":                      classAI,
+		"/api/editor-assets/check":                           classDefault,
 		"/api/public/quizzes/mat_1.sig/grade":                classDefault,
 		"/api/workspaces/ws_1/ai/copilot":                    classEditor,
 		"/api/workspaces/ws_1/sources/uploads":               classDefault,
@@ -81,6 +82,9 @@ func TestClassifyNamesTheLimiterRules(t *testing.T) {
 
 func TestDefaultConfigRaisesAIAndAddsBurst(t *testing.T) {
 	cfg := DefaultConfig()
+	if cfg.Authenticated.Limit != 180 || cfg.Authenticated.Window != time.Minute || cfg.Authenticated.burst() != 180 {
+		t.Fatalf("authenticated = %+v", cfg.Authenticated)
+	}
 	if cfg.AI.Limit != 200 || cfg.AI.Window != time.Hour || cfg.AI.Burst != 15 {
 		t.Fatalf("AI hourly = %+v", cfg.AI)
 	}

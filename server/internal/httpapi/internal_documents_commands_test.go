@@ -47,6 +47,27 @@ func TestReplaceBlockConvertsItsMarkdown(t *testing.T) {
 	}
 }
 
+// update_block (MCP, Epo 2026-12-05) reaches the collaboration server as
+// sent, its block and removals for it to merge; only a note takes it.
+func TestUpdateBlockPassesItsChangeThrough(t *testing.T) {
+	sent := `{"type":"update_block","block_id":"tv","block":{"rows":[{"id":"r1","c":null}]},"remove":{"views":["v2"]}}`
+	commands, err := normalizeMaterialCommands("note", []json.RawMessage{json.RawMessage(sent)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"block":{"rows":[{"c":null,"id":"r1"}]},"blockId":"tv","remove":{"views":["v2"]},"type":"update_block"}`
+	if string(commands[0]) != want {
+		t.Fatalf("normalized = %s", commands[0])
+	}
+	for _, kind := range []string{"quiz", "diagram"} {
+		_, err := normalizeMaterialCommands(kind, []json.RawMessage{json.RawMessage(sent)}, nil)
+		var refused *store.EditRefusal
+		if !errors.As(err, &refused) || refused.Code != agenttools.ErrUnsupportedOperation {
+			t.Fatalf("%s: %v", kind, err)
+		}
+	}
+}
+
 // A mindmap's or diagram's Mermaid block changes through replace_block, as a
 // note's does; set_mermaid is gone and nothing else edits them (Epo
 // 2026-10-21). The converted markdown must be that one mermaid block: a
@@ -165,6 +186,32 @@ func TestReplaceCardSendsOnlyItsSidesWithTheirExpectations(t *testing.T) {
 			refused.Message != "replace_card: send expected_"+side+" with "+side {
 			t.Fatalf("%s without its expectation: %v", side, err)
 		}
+	}
+}
+
+// MCP's card images (Epo 2026-12-05): add_card's image goes on the new card,
+// replace_card's is sent as the room takes it, "" for null.
+func TestCardCommandsCarryTheirImage(t *testing.T) {
+	commands, err := normalizeMaterialCommands("flashcards", []json.RawMessage{
+		json.RawMessage(`{"type":"add_card","card_id":"c2","front":"Cell","back":"Unit","image":"ea_1"}`),
+		json.RawMessage(`{"type":"replace_card","card_id":"c1","image":null}`),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var add, replace map[string]any
+	if err := json.Unmarshal(commands[0], &add); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(commands[1], &replace); err != nil {
+		t.Fatal(err)
+	}
+	node, _ := add["node"].(map[string]any)
+	if image, _ := node["image"].(map[string]any); image["assetId"] != "ea_1" {
+		t.Fatalf("added card = %v", add)
+	}
+	if image, ok := replace["image"]; !ok || image != "" {
+		t.Fatalf("replace = %v", replace)
 	}
 }
 

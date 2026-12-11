@@ -24,6 +24,7 @@ import type {
   Viewport,
 } from '@blocksuite/std/gfx';
 import {
+  figureOf,
   getEffectiveDpr,
   getPostGestureRecoveryDelay,
   GfxControllerIdentifier,
@@ -182,7 +183,8 @@ function extentOf(model: object, turned: Bound) {
  * `xywh` (`elementBound` parses it again on every call), and a connector's
  * label. */
 function reachOf(element: SurfaceElementModel | GfxLocalElementModel) {
-  const turned = Bound.from(getBoundWithRotation(element));
+  // Capy (local change 89): with what it draws past its box (a shape's marks).
+  const turned = Bound.from(getBoundWithRotation(figureOf(element)));
   const label =
     element instanceof ConnectorElementModel && element.hasLabel()
       ? element.shownLabelXYWH
@@ -633,7 +635,8 @@ export class CanvasRenderer {
         continue;
       }
 
-      const elementBound = Bound.from(getBoundWithRotation(element));
+      // Capy (local change 89): with what it draws past its box.
+      const elementBound = Bound.from(getBoundWithRotation(figureOf(element)));
 
       if (!intersects(elementBound, viewportBounds)) {
         continue;
@@ -1367,7 +1370,9 @@ export class CanvasRenderer {
       const display = (element.display ?? true) && !element.hidden;
       if (
         display &&
-        intersects(getBoundWithRotation(element), cullBound) &&
+        // Capy (local change 89): drawn while what it draws past its box (a
+        // shape's marks) is in view.
+        intersects(getBoundWithRotation(figureOf(element)), cullBound) &&
         (!cleared || intersects(reachOf(element), cleared))
       ) {
         renderStats && (renderStats.visibleElementCount += 1);

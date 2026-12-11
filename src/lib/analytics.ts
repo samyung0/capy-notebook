@@ -23,7 +23,7 @@ export type SizeBucket =
 export type DurationBucket = 'lt10s' | '10to60s' | '1to5m' | 'gte5m';
 export type ScoreBucket = 'lt50' | '50to69' | '70to89' | 'gte90';
 export type CardCountBucket = '1' | '2to10' | '11to30' | '31to100' | 'gt100';
-export type CloneSource = 'share' | 'explore' | 'app';
+export type CloneSource = 'share' | 'app';
 
 export function sizeBucket(bytes: number): SizeBucket {
   if (bytes < MIB) return 'lt1mb';
@@ -65,9 +65,6 @@ export function pageviewPath(routePattern: string): string {
 
 export function cloneSourceFromPath(pathname: string): CloneSource | null {
   if (pathname.includes('/share/')) return 'share';
-  if (pathname === '/explore' || pathname.startsWith('/explore/')) {
-    return 'explore';
-  }
   if (
     ['/files', '/learning', '/materials', '/quizzes', '/flashcards'].some(
       (root) => pathname === root || pathname.startsWith(`${root}/`)
@@ -239,7 +236,7 @@ export type AnalyticsEvent =
       name: 'item_cloned';
       props: {
         kind: 'workspace' | 'quiz' | 'flashcards' | 'material' | 'file';
-        source: 'share' | 'explore' | 'app';
+        source: CloneSource;
       };
     }
   | { name: 'invite_accepted'; props: { role: string } }

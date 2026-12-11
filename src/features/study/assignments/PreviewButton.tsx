@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Button, PageButton } from '@/components/ui/Button';
-import { usePhoneMenuItem } from '@/features/files/fileModeContext';
+import { Icon } from '@/components/ui/Icon';
+import { ItemAction } from '@/features/materials/ItemActions';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
@@ -41,21 +42,18 @@ export function PreviewButton({
   );
 }
 
-/** A practice quiz's Preview in its header: its questions as members get
- * them, the dialog loading as it opens. Phones have it in ⋮ (Epo 2026-11-16). */
+/** A practice quiz's Preview in the row above its title: its questions as
+ * members get them, the dialog loading as it opens. */
 export function QuizPreviewButton({ quizId }: { quizId: string }) {
   const [open, setOpen] = useState(false);
-  usePhoneMenuItem('preview', {
-    icon: 'view',
-    label: m.assignment_preview(),
-    onClick: () => setOpen(true),
-  });
   return (
     <>
-      <PreviewButton
-        className="max-sm:hidden sm:mr-1"
+      <ItemAction
+        icon={<Icon name="view" size={16} />}
         onClick={() => setOpen(true)}
-      />
+      >
+        {m.assignment_preview()}
+      </ItemAction>
       {open && (
         <Suspense fallback={null}>
           <QuizPreviewDialog onClose={() => setOpen(false)} quizId={quizId} />

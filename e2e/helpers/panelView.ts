@@ -11,17 +11,24 @@ const railSection = (page: Page, name: string) =>
 const fileOpen = (page: Page) => /[?&](file|material)=/.test(page.url());
 
 /** Shows Files or the chat in an lg viewport. Files is the tree beside the
- * rail (the Files page's side panel, already shown while a file is open).
- * The chat opens as a window over an open file from its chat button, else on
- * the Chat page; on the chat it shows, else a new one. Pressing the page that
- * already shows would fold its side panel. */
+ * rail (the Files page's side panel, already shown while a file is open; its
+ * code may still be loading). The chat opens as a window over an open file
+ * from its chat button, else on the Chat page; on the chat it shows, else a
+ * new one. Pressing the page that already shows would fold its side panel,
+ * so the rail's current page decides, not what the panel shows yet. */
 export async function showPanelView(page: Page, name: string) {
   if (name === m.workspace_tab_files()) {
     const files = railSection(page, name);
     await files.waitFor();
-    const tree = page.locator('[data-workspace-file-tree]');
-    if (!(await tree.first().isVisible())) await files.click();
-    await tree.first().waitFor();
+    if ((await files.getAttribute('aria-current')) !== 'page')
+      await files.click();
+    await expect(files).toHaveAttribute('aria-current', 'page');
+    // Files pressed on its own page folds the tree away or back; folded, the
+    // panel is empty.
+    const panel = page.locator('[data-workspace-left-panel]');
+    if (await panel.evaluate((el) => !el.childElementCount))
+      await files.click();
+    await page.locator('[data-workspace-file-tree]').first().waitFor();
     return;
   }
   const chat = page.locator('[data-workspace-chat-page]');

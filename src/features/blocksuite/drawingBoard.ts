@@ -87,6 +87,7 @@ import {
   ColorScheme,
   ImageBlockModel,
   MindmapElementModel,
+  ShapeElementModel,
 } from '@blocksuite/affine/model';
 import { ImageAdapter } from '@blocksuite/affine/shared/adapters';
 import {
@@ -136,7 +137,7 @@ import { render } from 'lit';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { userToast } from '@/components/ui/userToast';
-import { cardUndo, onCardState } from '@/features/canvas/materialCardHosts';
+import { onCardState } from '@/features/canvas/materialCardHosts';
 import type { PlaneOpener } from '@/features/graph/planeEditing';
 import { contentSizeKilobytes } from '@/features/notes/documentStats';
 import { m } from '@/i18n';
@@ -192,6 +193,9 @@ import { setPlaneOpener } from './boardPlaneEditor';
 import { boardPresenceView } from './boardPresenceView';
 import { readOnlyCopy, TapPanTool } from './boardReadOnly';
 import type { BoardKind } from './boardRules';
+import { marksOpenOn, openShapeMarks } from './boardShapeMarks';
+import { openSolid, SolidElementModel, solidExtensions } from './boardSolid';
+import { watchLookAround } from './boardSolidEditor';
 import {
   boardToolbar,
   markBoard,
@@ -208,6 +212,7 @@ import {
 import { unknownStore } from './boardUnknown';
 import { unknownViews } from './boardUnknownView';
 import { BoardUploads, boardUploads } from './boardUploads';
+import { forgetBoard } from './cardBitmap';
 import {
   guardQuestion,
   holdsQuestion,
@@ -411,6 +416,9 @@ export type DrawingBoardOptions = {
   /** Shows a plane card in the page's graph editor; a board that can be edited
    * needs it. */
   openPlane?: PlaneOpener;
+  /** A student's answer (Epo 2026-12-05, L1): its planes offer no measured
+   * angle sizes or lengths, which would answer the question. */
+  answering?: boolean;
   /** A fresh board starts with a plane card: the dev pages. Every answer starts on the
    * same plain board (Epo 2026-11-06). */
   plane?: boolean;
@@ -686,6 +694,7 @@ export function mountDrawingBoard(
     ...formulaExtensions,
     ...planeExtensions,
     ...chartExtensions,
+    ...solidExtensions,
     ...unknownViews,
     NoFrameOverlay,
   ];
@@ -723,6 +732,28 @@ export function mountDrawingBoard(
         ],
     store,
   });
+  // An image whose read was refused while the board is open loses its
+  // picture and asks its file again, refused now too, so it draws as missing
+  // (boardBlobs.ts `onLost`). BlockSuite keeps the last URL when a file comes
+  // back empty, so it is taken off here first.
+  blobs.onLost = (key) => {
+    for (const model of imageBlocks()) {
+      if (model.props.sourceId !== key) continue;
+      const block = std.view.getBlock(model.id) as {
+        refreshData?: () => void;
+        resourceController?: {
+          blobUrl$: { peek(): string | null; value: string | null };
+        };
+      } | null;
+      const shown = block?.resourceController?.blobUrl$;
+      const url = shown?.peek();
+      if (shown && url) {
+        shown.value = null;
+        URL.revokeObjectURL(url);
+      }
+      block?.refreshData?.();
+    }
+  };
   markBoard(std, options.board, !options.images?.none);
   if (options.workspace) lendWorkspace(std, options.workspace);
   // The board is one element of its own in the container, which goes with it:
@@ -744,7 +775,8 @@ export function mountDrawingBoard(
   const gfx = std.get(GfxControllerIdentifier);
   // A step stores the sizes its selected notes show (an align's), no others.
   selectNoteSizes(store, () => gfx.selection.selectedElements);
-  if (options.openPlane) setPlaneOpener(gfx, options.openPlane);
+  if (options.openPlane)
+    setPlaneOpener(gfx, options.openPlane, !options.answering);
   const unguard = tools
     ? keepToCatalog(store, gfx.surface, options.board)
     : null;
@@ -752,6 +784,8 @@ export function mountDrawingBoard(
   // (questionLock.ts); what is left is the board's own.
   const question = options.board === 'question';
   const own = (model: GfxModel) => !(question && isQuestionPart(model));
+  // Look around over a solid the board shows but won't edit (Epo 2026-12-05, K1).
+  const unwatchSolids = watchLookAround(gfx, board);
   const unguardQuestion =
     tools && question && holdsQuestion(store.spaceDoc)
       ? guardQuestion(std, gfx, board, options.question?.tip)
@@ -787,21 +821,19 @@ export function mountDrawingBoard(
       ...(readOnly
         ? []
         : [
-            // A card being edited takes them: its quiz's or set's own history
-            // (Epo 2026-11-13).
             {
-              disabled: !(cardUndo()?.canUndo() ?? store.canUndo),
+              disabled: !store.canUndo,
               icon: Undo03Icon,
               keepsOpen: true,
               label: m.drawing_board_undo(),
-              run: () => (cardUndo() ?? store).undo(),
+              run: () => store.undo(),
             },
             {
-              disabled: !(cardUndo()?.canRedo() ?? store.canRedo),
+              disabled: !store.canRedo,
               icon: Redo03Icon,
               keepsOpen: true,
               label: m.drawing_board_redo(),
-              run: () => (cardUndo() ?? store).redo(),
+              run: () => store.redo(),
             },
           ]),
       { label: m.drawing_board_fit_to_screen(), run: () => gfx.fitToScreen() },
@@ -977,27 +1009,6 @@ export function mountDrawingBoard(
     event.stopPropagation();
   };
   document.addEventListener('keydown', slotKeys);
-  // While a card is edited, ⌘Z and ⇧⌘Z (Ctrl+Y) on the board reach its quiz's or
-  // set's history, not the canvas's (Epo 2026-11-13). A field keeps its own undo,
-  // and a dialog over the page (a question's) its own.
-  const cardKeys = (event: KeyboardEvent) => {
-    const history = cardUndo();
-    if (!history || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    const key = event.key.toLowerCase();
-    const redo = key === 'y' || (key === 'z' && event.shiftKey);
-    if (!redo && key !== 'z') return;
-    const path = event.composedPath();
-    const [target] = path;
-    const onBoard = target === document.body || path.includes(board);
-    if (!onBoard || (target instanceof Element && target.closest(TYPING)))
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (redo) history.redo();
-    else history.undo();
-    if (menu.open) menu.draw();
-  };
-  window.addEventListener('keydown', cardKeys, true);
   const unwatchEditor = options.onEditor
     ? watchBoardEditor(gfx, options.onEditor)
     : null;
@@ -1029,9 +1040,8 @@ export function mountDrawingBoard(
   const symbols = tools ? mountSymbolRow(gfx) : null;
   if (symbols) board.append(symbols.element);
   const unwatchLinks = watchNoteLinks(gfx, board);
-  // A card's toolbar reads who may edit it and which card is edited, which the page
-  // learns after the card is selected: the selection is set again so its toolbar
-  // follows (Edit appears, Edit turns to Done).
+  // A card's toolbar reads who may edit it, which the page learns after the card
+  // is selected: the selection is set again so its toolbar follows (Edit appears).
   const unwatchCards = onCardState(() => {
     const { selection } = gfx;
     const elements = [...selection.selectedIds];
@@ -1353,14 +1363,19 @@ export function mountDrawingBoard(
       [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ].map((id) => ({ file: blobs.held(id), id })),
-    /** Opens the full-board editor of the plane or chart card `id`: false when
-     * the board has no such card (or opens nothing for editing). */
+    /** Opens the full-board editor of the plane, chart or solid card `id`, or
+     * a shape's marks: false when the board has no such card (or opens nothing
+     * for editing). */
     openEditor: (id: string) => {
       const element = gfx.getElementById(id);
       if (element instanceof PlaneElementModel) openPlane(gfx, element);
       else if (element instanceof ChartElementModel) openChart(gfx, element);
+      else if (element instanceof SolidElementModel) openSolid(gfx, element);
+      else if (element instanceof ShapeElementModel && marksOpenOn(element))
+        openShapeMarks(gfx, element);
       else return false;
-      // A plane's editor (the page's, `.capy-graph-editor`) or a chart's.
+      // A plane's editor or a shape's marks (the page's, `.capy-graph-editor`),
+      // a chart's or a solid's.
       return !!board.querySelector('.capy-graph-editor, .capy-plane-editor');
     },
     /** Whether anything on a question board but the question's own parts lies
@@ -1512,7 +1527,6 @@ export function mountDrawingBoard(
       for (const type of ['paste', 'drop', 'keydown', 'pointerdown'])
         board.removeEventListener(type, refuseAdd, true);
       ungateWrites();
-      window.removeEventListener('keydown', cardKeys, true);
       unwatchEditor?.();
       unfollow?.();
       menu.dispose();
@@ -1524,12 +1538,15 @@ export function mountDrawingBoard(
       symbols?.unmount();
       area?.dispose();
       unguardQuestion?.();
+      unwatchSolids();
       unwatchLinks();
       unwatchCards();
       themeWatch.disconnect();
       document.fonts.removeEventListener('loadingdone', redrawOnFont);
       closeBoardEditor(gfx);
       forgetFormulas();
+      const renderer = surfaceOf(gfx)?.renderer;
+      if (renderer) forgetBoard(renderer);
       render(null, board, { renderBefore: drawnEnd });
       board.remove();
       closeStore?.();

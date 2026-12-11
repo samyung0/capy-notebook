@@ -15,6 +15,8 @@ import {
 } from '../selection/index.js';
 import type { GfxController } from './controller.js';
 import { GfxExtension, GfxExtensionIdentifier } from './extension.js';
+// Capy (local change 89)
+import { figureOf } from './figure.js';
 import type { GfxModel } from './model/model.js';
 import { GfxGroupLikeElementModel } from './model/surface/element-model.js';
 
@@ -109,7 +111,8 @@ export class GfxSelectionManager extends GfxExtension {
   }
 
   get selectedBound() {
-    return getCommonBoundWithRotation(this.selectedElements);
+    // Capy (local change 89): each element's figure.
+    return getCommonBoundWithRotation(this.selectedElements.map(figureOf));
   }
 
   get selectedElements() {
@@ -208,7 +211,8 @@ export class GfxSelectionManager extends GfxExtension {
     const selected = this.selectedElements;
     if (!selected.length) return false;
 
-    const commonBound = getCommonBoundWithRotation(selected);
+    // Capy (local change 89): each element's figure.
+    const commonBound = getCommonBoundWithRotation(selected.map(figureOf));
     if (commonBound && commonBound.isPointInBound([modelX, modelY])) {
       return true;
     }

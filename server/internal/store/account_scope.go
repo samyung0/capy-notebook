@@ -304,18 +304,19 @@ type Author struct {
 // the author only to the author and to the owner and members of the item's
 // workspace, as the app does: a link reader who is no member sees no author
 // (the material API hides CreatedBy, the Dashboard blanks actors). Zero when
-// hidden or when that account is gone. It checks no other access: the caller
-// already read the item through its route.
+// hidden or when that account is gone. A canvas's workspace is the one it
+// was drawn in. It checks no other access: the caller already read the item
+// through its route.
 func (s *Store) ItemAuthor(ctx context.Context, kind agenttools.ResourceKind, id, callerID string) (Author, error) {
-	table := "materials"
+	table, workspace := "materials", "COALESCE(NULLIF(t.workspace_id, ''), t.canvas_workspace_id)"
 	if kind == agenttools.KindSourceFile {
-		table = "files"
+		table, workspace = "files", "t.workspace_id"
 	}
 	var a Author
 	err := s.pool.QueryRow(ctx, `SELECT u.id, u.name FROM `+table+` t JOIN users u ON u.id = t.created_by
-		LEFT JOIN workspaces w ON w.id = t.workspace_id
+		LEFT JOIN workspaces w ON w.id = `+workspace+`
 		WHERE t.id = $1 AND (t.created_by = $2 OR w.user_id = $2
-			OR EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = t.workspace_id AND wm.user_id = $2))`,
+			OR EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = w.id AND wm.user_id = $2))`,
 		id, callerID).Scan(&a.ID, &a.Name)
 	if isNoRows(err) {
 		return Author{}, nil

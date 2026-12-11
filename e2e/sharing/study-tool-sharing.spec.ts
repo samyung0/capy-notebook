@@ -16,7 +16,7 @@ const kinds = [
     clone: m.action_clone_quiz(),
     // A standalone quiz is deleted through its own route.
     deletePath: (id: string) => `/api/quizzes/${id}`,
-    explore: { api: '/api/explore/quizzes', tab: m.explore_tab_quizzes() },
+    explore: { kind: 'quiz', tab: m.explore_tab_quizzes() },
     kind: 'quiz',
     link: { ...seed.linkQuiz, text: seed.linkQuiz.prompt },
     private: { ...seed.privateQuiz, text: seed.privateQuiz.prompt },
@@ -27,10 +27,7 @@ const kinds = [
     api: '/api/flashcards',
     clone: m.action_clone_flashcards(),
     deletePath: (id: string) => `/api/materials/${id}`,
-    explore: {
-      api: '/api/explore/flashcards',
-      tab: m.explore_tab_flashcards(),
-    },
+    explore: { kind: 'flashcards', tab: m.explore_tab_flashcards() },
     kind: 'flashcards',
     link: { ...seed.linkFlashcardSet, text: seed.linkFlashcardSet.front },
     private: {
@@ -214,8 +211,13 @@ for (const kind of kinds) {
     });
 
     test('only public ones appear on Explore', async ({ otherPage }) => {
-      const explore = waitForApi(otherPage, apiEndsWith(kind.explore.api));
       await otherPage.goto('/explore');
+      const explore = waitForApi(
+        otherPage,
+        (url, method) =>
+          apiEndsWith('/api/explore')(url, method) &&
+          new URL(url).searchParams.get('kind') === kind.explore.kind
+      );
       await otherPage.getByRole('tab', { name: kind.explore.tab }).click();
       expect((await explore).status()).toBe(200);
       await expect(otherPage.getByText(kind.public.name)).toBeVisible();

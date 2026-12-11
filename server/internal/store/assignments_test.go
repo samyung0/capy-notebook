@@ -93,6 +93,20 @@ func TestApplyPartMarks(t *testing.T) {
 			t.Fatalf("mark %+v: err = %v", bad, err)
 		}
 	}
+	// A mark out of range names its part and what it is out of.
+	over := 2.0
+	for _, c := range []struct {
+		question map[string]any
+		mark     AssignmentPartMark
+		want     string
+	}{
+		{open, AssignmentPartMark{PartID: "p3", Items: []float64{3, 0}}, "part p3: marking point 1 is 0 to 2 with at most one decimal place"},
+		{graded[0], AssignmentPartMark{PartID: "p1", Mark: &over}, "part p1: a mark is 0 to 1 with at most one decimal place"},
+	} {
+		if _, err := applyPartMarks(c.question, []AssignmentPartMark{c.mark}, "owner", now); err == nil || err.Error() != c.want {
+			t.Fatalf("mark %+v: err = %v", c.mark, err)
+		}
+	}
 }
 
 // TestGradedWithoutKeys: with Show answers off, a member gets marks and comments
@@ -2696,6 +2710,43 @@ func TestAssignmentSaysItsQuizChanged(t *testing.T) {
 	// Its Settings' Last edited: the quiz's last save.
 	if got.Manage.QuizUpdatedAt == nil || !got.Manage.QuizUpdatedAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("quizUpdatedAt = %v, want %v", got.Manage.QuizUpdatedAt, now.Add(time.Minute))
+	}
+	republished, err := f.s.RepublishAssignment(ctx, f.user, created.ID, frozenFixture(t), now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if republished.Manage.QuizChanged {
+		t.Fatal("a republished quiz reads as changed")
+	}
+	// A graded quiz made with its quiz in one transaction: the quiz takes the
+	// database's clock, later than the handler's now.
+	copied, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		SourceID: f.quiz.ID, Questions: frozenFixture(t), Title: "Copy", Form: *gradedForm(now.Add(time.Hour))}, now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copied.Manage.QuizChanged {
+		t.Fatal("a graded quiz made with its quiz reads as changed")
+	}
+}
+
+// An assignment attaches no canvas, as in the app, and says so: MCP's
+// list_files lists canvases beside the class's files.
+func TestAssignmentAttachesNoCanvas(t *testing.T) {
+	f := newAssignmentFixture(t, "assignment-canvas")
+	ctx := context.Background()
+	now := time.Now().UTC()
+	canvas, err := f.s.CreateCanvas(ctx, f.user, "Board", f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := AssignmentForm{Kind: AssignmentUnmarked, Title: "Read it", Attempts: 1, AssignAll: true, Assignees: []string{},
+		Marking: MarkingAIApprove, ShowAnswers: AnswersAfterClose, ShowGrades: GradesAutomatic,
+		Files: []AssignmentFileRef{{MaterialID: canvas.ID}}}
+	var refused *AssignmentInputError
+	if _, err := f.s.CreateAssignment(ctx, f.user, f.ws.ID, form, now); !errors.As(err, &refused) ||
+		refused.Detail != "a canvas can't be attached to an assignment" {
+		t.Fatalf("attaching a canvas = %v", err)
 	}
 }
 

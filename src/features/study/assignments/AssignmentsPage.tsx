@@ -417,13 +417,18 @@ function AssignmentList({
                   {/* Title and progress (a member's status) only, two lines
                         (Epo 2026-11-20): the kind is the wide table's column. */}
                   <StaffTitle row={row} />
-                  <div className="mt-1">
-                    {manages ? (
+                  {manages ? (
+                    <div className="mt-1">
                       <Progress bar row={row} />
-                    ) : (
+                    </div>
+                  ) : (
+                    // A member's score beside their status once it shows
+                    // (Epo 2026-12-06): the wide table's Grade column.
+                    <div className="mt-1 flex items-center gap-2">
                       <MineStatus row={row} />
-                    )}
-                  </div>
+                      {scoreShows(row) && <MineGrade row={row} />}
+                    </div>
+                  )}
                 </div>
                 {/* The due date at the row's end, not the average (Epo
                       2026-11-16); the wide table keeps both columns. */}
@@ -539,6 +544,10 @@ function MineStatus({ row }: { row: Assignment }) {
     </span>
   );
 }
+
+/** Whether MineGrade shows a score, not Waiting or a dash. */
+const scoreShows = ({ mine }: Assignment) =>
+  mine?.mark !== undefined && mine.waitingMarks === 0;
 
 /** A member's grade once they may see it: its marks, Waiting while some are
  * still to be given, else a dash. */

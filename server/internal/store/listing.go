@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 )
 
 // ErrInvalidCursor is a malformed or foreign page cursor: a client error.
@@ -283,6 +285,7 @@ type MaterialListItem struct {
 	QuestionCount *int            `json:"questionCount,omitempty"`
 	CardCount     *int            `json:"cardCount,omitempty"`
 	Preview       MaterialPreview `json:"preview,omitempty"`
+	Cover         *cover.Cover    `json:"cover,omitempty" doc:"A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none"`
 	LostAccess    bool            `json:"lostAccess,omitempty" doc:"The item sits in a workspace the caller no longer owns or belongs to; they still pay for it and may only delete it"`
 	// Hidden from members (Material.Hidden).
 	Hidden bool `json:"hidden,omitempty"`
@@ -358,7 +361,7 @@ func (s *Store) ListOwnedMaterials(ctx context.Context, ownerID string, f Materi
 			CASE WHEN m.kind='quiz' THEN (SELECT (SELECT count(*) FROM jsonb_array_elements(elem->'children') child WHERE child->>'type'='quiz_question')
 				FROM jsonb_array_elements(m.content->'value') elem WHERE elem->>'type'='quiz' LIMIT 1) END,
 			CASE WHEN m.kind='flashcards' THEN (SELECT count(*) FROM flashcard_cards fc WHERE fc.material_id=m.id) END,
-			m.preview, `+lostMaterialSQL+`, m.hidden, m.owner_user_id=$1
+			m.preview, m.cover, `+lostMaterialSQL+`, m.hidden, m.owner_user_id=$1
 		FROM materials m
 		LEFT JOIN topics c ON c.id=m.topic_id`+where+
 		orderClause(sort, "m.id", f.Ascending)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
@@ -372,7 +375,7 @@ func (s *Store) ListOwnedMaterials(ctx context.Context, ownerID string, f Materi
 		if err := rows.Scan(&item.ID, &item.Kind, &item.Title, &item.WorkspaceID, &item.WorkspaceName,
 			&item.TopicID, &item.TopicName,
 			&item.Privacy, &item.CreatedAt, &item.UpdatedAt, &item.SizeBytes,
-			&item.QuestionCount, &item.CardCount, &item.Preview, &item.LostAccess, &item.Hidden,
+			&item.QuestionCount, &item.CardCount, &item.Preview, &item.Cover, &item.LostAccess, &item.Hidden,
 			&item.IsOwner); err != nil {
 			return MaterialPage{}, err
 		}
@@ -606,7 +609,7 @@ func (s *Store) ListWorkspaceRecent(ctx context.Context, userID, wsID string, li
 		return out, err
 	}
 	rows, err = s.pool.Query(ctx, `SELECT m.id, m.kind, m.title, m.workspace_id, m.workspace_name,
-			m.topic_id, m.privacy, m.created_at, m.updated_at, m.size_bytes, m.preview, m.hidden
+			m.topic_id, m.privacy, m.created_at, m.updated_at, m.size_bytes, m.preview, m.cover, m.hidden
 		FROM materials m
 		WHERE m.workspace_id=$1 AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
 			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $3)
@@ -618,7 +621,7 @@ func (s *Store) ListWorkspaceRecent(ctx context.Context, userID, wsID string, li
 	for rows.Next() {
 		var item MaterialListItem
 		if err := rows.Scan(&item.ID, &item.Kind, &item.Title, &item.WorkspaceID, &item.WorkspaceName,
-			&item.TopicID, &item.Privacy, &item.CreatedAt, &item.UpdatedAt, &item.SizeBytes, &item.Preview, &item.Hidden); err != nil {
+			&item.TopicID, &item.Privacy, &item.CreatedAt, &item.UpdatedAt, &item.SizeBytes, &item.Preview, &item.Cover, &item.Hidden); err != nil {
 			return out, err
 		}
 		out.Materials = append(out.Materials, item)

@@ -18,6 +18,12 @@ kind?: string;
  */
 workspaceId?: string;
 /**
+ * Comma-separated file ids: only these
+ * @maxItems 100
+ * @nullable
+ */
+id?: string[] | null;
+/**
  * Comma-separated locations: workspace, standalone
  */
 location?: string;

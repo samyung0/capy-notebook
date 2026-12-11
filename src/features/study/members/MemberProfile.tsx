@@ -32,7 +32,6 @@ import { BackLink, PracticeFrame } from '../practice/studyPage';
 import { assignmentsLink, studyLink } from '../studyRoutes';
 import { LabelChip, TopicSquares } from '../topicLabels';
 import { topicName } from './membersRows';
-import { StorageFullChip } from './StorageFullChip';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -168,7 +167,6 @@ export function MemberProfilePage({
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="t-page-title truncate">{data.name}</h1>
-              {data.storageFull && <StorageFullChip />}
             </div>
             <span className="t-meta text-fg-muted">
               {[

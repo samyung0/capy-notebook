@@ -110,8 +110,11 @@ type Config struct {
 // per-tier rules belong here rather than at the call sites.
 func DefaultConfig() Config {
 	return Config{
-		Anonymous:     Rule{Limit: 60, Window: time.Minute},
-		Authenticated: Rule{Limit: 300, Window: time.Minute},
+		Anonymous: Rule{Limit: 60, Window: time.Minute},
+		// Epo 2026-12-01: browsing peaks under 70 a minute and every per-item
+		// fan-out is one request per action (bench/gateway/reports/
+		// 2026-12-01-browser-request-rates.md); external agents share it.
+		Authenticated: Rule{Limit: 180, Window: time.Minute},
 		AI:            Rule{Limit: 200, Window: time.Hour, Burst: 15},
 		AIBurst:       Rule{Limit: 15, Window: time.Minute, Burst: 15},
 		Editor:        Rule{Limit: 120, Window: time.Minute, Burst: 30},

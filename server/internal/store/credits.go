@@ -238,8 +238,9 @@ const (
 	SurfaceQuiz     = "quiz"
 	SurfaceIngest   = "ingest"
 	SurfaceSystem   = "system"
-	// SurfaceMCP is an outside agent's call through /mcp: its search's query
-	// embedding, charged as chat's is (todo-mcp.md §7, D10).
+	// SurfaceMCP is an outside agent's search through /mcp: its query
+	// embedding and rerank, recorded at zero credits. MCP spends no credits
+	// (Epo 2026-12-08), so its session is never refused for them.
 	SurfaceMCP = "mcp"
 )
 
@@ -471,11 +472,11 @@ func (s *Store) BeginReservedSession(ctx context.Context, actorUserID, workspace
 		TokenRates{}, TokenRates{}, "", reserveMicros)
 }
 
-// BeginMCPSession opens the session an MCP search's query embedding settles
-// on (todo-mcp.md §7, D10): charged to the user as a chat's embeddings are,
-// refused at zero credits, with no embedding pin (it searches every
-// workspace's, as account chat does) and neither taking nor counting as one
-// of the ConcurrentLLMLeases.
+// BeginMCPSession opens the session an MCP search's query embedding and
+// rerank settle on, at zero credits: MCP spends no credits (Epo 2026-12-08),
+// so it opens however many are left. It holds no embedding pin (it searches
+// every workspace's, as account chat does) and neither takes nor counts as
+// one of the ConcurrentLLMLeases.
 func (s *Store) BeginMCPSession(ctx context.Context, actorUserID string) (string, error) {
 	return s.beginProviderSession(ctx, actorUserID, "", SurfaceMCP, TokenRates{}, TokenRates{}, "", 0)
 }
@@ -505,16 +506,20 @@ func (s *Store) beginProviderSession(
 		return "", err
 	}
 
-	usage, err := s.lockedCreditUsageTx(ctx, tx, actorUserID)
-	if err != nil {
-		return "", err
-	}
-	if err := admit(ctx, tx, usage); err != nil {
-		return "", err
+	// An MCP search spends no credits and takes no lease (BeginMCPSession),
+	// so it reads neither the allowance nor the open sessions.
+	if surface != SurfaceMCP {
+		usage, err := s.lockedCreditUsageTx(ctx, tx, actorUserID)
+		if err != nil {
+			return "", err
+		}
+		if err := admit(ctx, tx, usage); err != nil {
+			return "", err
+		}
 	}
 	if reserveMicros == 0 && surface != SurfaceMCP {
-		// Reserved sessions (voice input) and MCP searches are left out: see
-		// BeginReservedSession and BeginMCPSession.
+		// Reserved sessions (voice input) are left out: see
+		// BeginReservedSession.
 		var open int64
 		if err := tx.QueryRow(ctx, `
 			SELECT count(*) FROM provider_sessions

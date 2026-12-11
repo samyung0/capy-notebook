@@ -48,9 +48,7 @@ vi.mock('@/api/hooks', () => ({
 }));
 // Manage's own page: its test is MembersRoster.test.tsx.
 vi.mock('./MembersRoster', () => ({
-  MembersRoster: ({ header }: { header: ReactNode }) => (
-    <div data-roster>{header}</div>
-  ),
+  MembersRoster: () => <div data-roster />,
 }));
 vi.mock('@/features/workspace/WorkspaceHealth', () => ({
   useStorageBlock: () => () => false,
@@ -112,7 +110,6 @@ const member = (
   name,
   overall: 0.8,
   practiceWeek: 0,
-  storageFull: false,
   topics: [topic('familiar', 7, 10)],
   userId,
   ...extra,
@@ -159,7 +156,7 @@ beforeEach(() => {
         practiceWeek: 12,
         topics: [topic('needs_practice', 2, 6)],
       }),
-      member('ben', 'Ben', { storageFull: true }),
+      member('ben', 'Ben'),
     ],
     topics: [{ group: 'topic', name: 'Osmosis', questions: 10, topicId: 't1' }],
   };
@@ -185,8 +182,7 @@ it('lays out a table where it fits and a plain list on phones', async () => {
 it("gives a class's staff the people alone on Members", async () => {
   const root = createRoot(host);
   await act(async () => root.render(<MembersPage workspaceId="ws" />));
-  const roster = host.querySelector('[data-roster]');
-  expect(roster?.textContent).toBe(m.study_panel_members());
+  expect(host.querySelector('[data-roster]')).not.toBeNull();
   expect(host.querySelector('[role="tab"]')).toBeNull();
   act(() => root.unmount());
 });
@@ -212,7 +208,6 @@ const profile = (): MemberProfile => ({
   missed: [],
   missing: 0,
   name: 'Ann',
-  storageFull: false,
   topics: [
     topic('needs_practice', 1, 4),
     { ...topic('mastered', 9, 10), topicId: 't2' },

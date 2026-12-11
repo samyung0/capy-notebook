@@ -355,16 +355,18 @@ test('CSV row over the column cap: the file opens unindexed and never publishes 
   );
   assert.equal(row.indexed, false);
   assert.equal(row.index_limit, 'tabular_column_limit');
-  // It still opens: the owner gets its bytes and the file page says why it is
-  // not searchable.
+  // It still opens: the owner gets its bytes and its file page.
   const links = object(await api(run.owner, `/api/files/${fileId}/links`));
   const source = await fetch(string(links.url));
   assert.equal(source.status, 200);
   assert.equal(sha256(Buffer.from(await source.arrayBuffer())), sha256(bytes));
   await openFile(run, run.owner, workspaceId, fileId);
-  await expect(run.owner.page.getByTestId('file-not-indexed')).toHaveText(
-    m.files_not_indexed_too_large()
-  );
+  await expect(
+    run.owner.page.getByRole('heading', {
+      exact: true,
+      name: 'column-limit.csv',
+    })
+  ).toBeVisible();
   await run.poll(
     'CSV job finalized',
     () =>

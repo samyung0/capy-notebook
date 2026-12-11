@@ -13,9 +13,7 @@ import {
   continueQuery,
   conversationsQuery,
   eventsQuery,
-  exploreFlashcardSetsQuery,
-  exploreQuizzesQuery,
-  exploreWorkspacesQuery,
+  exploreQuery,
   fileQuery,
   filesQuery,
   flashcardSetQuery,
@@ -36,6 +34,11 @@ import {
   workspaceQuery,
   workspacesQuery,
 } from '@/api/hooks';
+import {
+  itemBankQuery,
+  itemBankQuestionsQuery,
+  itemBanksQuery,
+} from '@/api/itemBanks';
 import { queryClient } from '@/api/queryClient';
 import {
   RouteErrorComponent,
@@ -44,8 +47,16 @@ import {
 import { AuthShellRoute, RootRoute } from '@/components/app/RouteComponents';
 import { parseThemeSearch } from '@/components/app/themeDrawerSearch';
 import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
-import { prefetchOffice } from '@/features/files/prefetchOffice';
-import { loadCenterContent } from '@/features/materials/loadCenterContent';
+import { exploreParams } from '@/features/explore/exploreParams';
+import {
+  leaveOfficeFile,
+  prefetchOffice,
+  stayOnOfficeFile,
+} from '@/features/files/prefetchOffice';
+import {
+  loadCenterContent,
+  materialBodyChunk,
+} from '@/features/materials/loadCenterContent';
 import {
   openItemFromSearch,
   parseDocumentModeSearch,
@@ -70,6 +81,7 @@ import {
   prefetchDashboard,
   prefetchMembers,
   prefetchStudy,
+  preloadShownPanels,
 } from '@/features/workspace/workspacePreload';
 import { checkReleaseOnFocus, loadUpdateOnPathChange } from '@/lib/appRelease';
 import { OfflineError } from '@/lib/errors';
@@ -270,14 +282,21 @@ const workspaceRoute = createRoute({
     const search = parseWorkspaceOpenSearch(location.search);
     if (opensDashboard(location.pathname, search)) prefetchDashboard(qc, id);
     // A link naming a file or material starts the file pane's code with the
-    // page's, which otherwise loads when a file opens (2026-12-03).
-    if (openItemFromSearch(search)) loadCenterContent().catch(() => undefined);
+    // page's, which otherwise loads when a file opens (2026-12-03), and a
+    // material's its body's editors, which a file never loads (2026-12-07).
+    const open = openItemFromSearch(search);
+    if (open) loadCenterContent().catch(() => undefined);
+    if (open?.kind === 'material') materialBodyChunk().catch(() => undefined);
+    preloadShownPanels(location.pathname, search);
     // The open file rides the first wave instead of waiting for the page to
     // render. An open material is left out on purpose: its body is the
     // document itself, and the heavy-document gate must see the list first.
     // An Office file's open (started above) starts once its row arrives.
     if (deps.file) qc.prefetchQuery(fileQuery(deps.file));
   },
+  // Leaving the file stops the open the loader started (Q884 A).
+  onLeave: ({ loaderDeps }) => leaveOfficeFile(loaderDeps.file),
+  onStay: ({ loaderDeps }) => stayOnOfficeFile(loaderDeps.file),
   path: '/workspaces/$workspaceId',
   staticData: { hideSidebar: true },
   validateSearch: parseWorkspaceOpenSearch,
@@ -479,6 +498,7 @@ const appRoutes = [
     getParentRoute: () => authShellRoute,
     loader: ({ context: { queryClient }, params }) => {
       void queryClient.prefetchQuery(materialQuery(params.materialId));
+      materialBodyChunk().catch(() => undefined);
     },
     path: '/materials/$materialId',
     validateSearch: parseMaterialPageSearch,
@@ -495,6 +515,8 @@ const appRoutes = [
       prefetchOffice(qc, params.fileId, { abortController, preload });
       qc.prefetchQuery(fileQuery(params.fileId));
     },
+    onLeave: ({ params }) => leaveOfficeFile(params.fileId),
+    onStay: ({ params }) => stayOnOfficeFile(params.fileId),
     path: '/files/$fileId',
     validateSearch: parseDocumentModeSearch,
   }),
@@ -592,9 +614,7 @@ const appRoutes = [
           '/explore',
           () => import('@/routes/Explore'),
           ({ context: { queryClient: qc } }) => {
-            qc.prefetchInfiniteQuery(exploreWorkspacesQuery());
-            qc.prefetchInfiniteQuery(exploreQuizzesQuery());
-            qc.prefetchInfiniteQuery(exploreFlashcardSetsQuery());
+            qc.prefetchInfiniteQuery(exploreQuery(exploreParams('all', '')));
           }
         ),
       ]
@@ -606,6 +626,20 @@ const appRoutes = [
     getParentRoute: () => authShellRoute,
     path: '/support',
   }),
+  // Question banks of one's own and shared with one (Epo 2026-12-03).
+  page(
+    '/question-banks',
+    () => import('@/routes/ItemBanks'),
+    ({ context: { queryClient: qc } }) => qc.prefetchQuery(itemBanksQuery())
+  ),
+  page(
+    '/question-banks/$bankId',
+    () => import('@/routes/ItemBank'),
+    ({ context: { queryClient: qc }, params }) => {
+      qc.prefetchQuery(itemBankQuery(params.bankId));
+      qc.prefetchInfiniteQuery(itemBankQuestionsQuery(params.bankId));
+    }
+  ),
   page('/notifications', () => import('@/routes/Notifications')),
   page('/help-and-legal', () => import('@/routes/HelpAndLegal')),
   page('/help-and-legal/credits', () => import('@/routes/Credits')),

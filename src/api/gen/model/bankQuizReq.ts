@@ -23,6 +23,11 @@ export interface BankQuizReq {
      */
   title: string;
   /**
+     * File the quiz in this topic of the workspace
+     * @maxLength 64
+     */
+  topicId?: string;
+  /**
      * The workspace the quiz is made in; the caller edits it
      * @minLength 1
      * @maxLength 64

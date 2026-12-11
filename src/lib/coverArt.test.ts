@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import type { CoverConfig } from '@/api/types';
-import { coverPaint } from './coverArt';
+import {
+  coverPaint,
+  coverPatch,
+  focalPosition,
+  hexColor,
+  shownCover,
+} from './coverArt';
 
 const SVG_URL = /^url\(["']data:image\/svg\+xml[,;]/;
 // A raw & or < in text breaks the whole image, as the latin glyph set's & once did.
@@ -24,4 +30,41 @@ it('draws every cover style and escapes text inside the SVG', () => {
     expect(svg).not.toMatch(RAW_AMPERSAND);
     expect(svg).not.toContain('<x>');
   }
+});
+
+const image: CoverConfig = {
+  asset: 'asset_1',
+  color: '#2a78d6',
+  imageUrl: 'https://bucket.example/cover.webp',
+  style: 'image',
+  x: 0.5,
+  y: 0.125,
+};
+
+it('crops an image cover around its focal point', () => {
+  expect(focalPosition(0, 1)).toBe('0% 100%');
+  expect(focalPosition(1 / 3, 0.125)).toBe('33.3% 12.5%');
+  expect(coverPaint('bank', 'Bank', image)).toMatchObject({
+    color: '#2a78d6',
+    light: false,
+    photo: { position: '50% 12.5%', src: image.imageUrl },
+  });
+});
+
+it('shows a cover unless its image is gone', () => {
+  const { imageUrl: _gone, ...lost } = image;
+  const style: CoverConfig = { color: '#7866cf', style: 'type' };
+  expect(shownCover(image)).toBe(image);
+  expect(shownCover(style)).toBe(style);
+  expect(shownCover(lost)).toBeUndefined();
+});
+
+it('writes a cover without its read link, and none as clearCover', () => {
+  const { imageUrl: _link, ...stored } = image;
+  expect(coverPatch(image)).toEqual({ cover: stored });
+  expect(coverPatch(null)).toEqual({ clearCover: true });
+});
+
+it('stores a sampled colour as #rrggbb', () => {
+  expect(hexColor(20, 112, 138)).toBe('#14708a');
 });

@@ -15,11 +15,7 @@ import type { IconName } from '@/components/ui/Icon';
 import { useSlowedLine } from '@/features/collaboration/SlowedOpen';
 import { m } from '@/i18n';
 import { useOnlineStatus } from '@/lib/online';
-import {
-  failedNotIndexedMessage,
-  fileIsIngesting,
-  notIndexedMessage,
-} from './fileUtils';
+import { failedNotIndexedMessage } from './fileUtils';
 
 export function FileLoading({
   message = m.files_loading_preview(),
@@ -36,6 +32,21 @@ export function FileLoading({
       detail={line ? m.editor_open_slowed() : undefined}
       message={online ? message : m.connection_waiting()}
     />
+  );
+}
+
+/** Over an Office view's frame until its first page or slide is painted, so
+ * the open shows this one loader from the click on: none of the frame's own
+ * loading, nor its viewer drawn empty while its engine downloads. */
+export function OfficeStageLoading() {
+  return (
+    <div className="absolute inset-0 flex bg-surface">
+      {/* Up by half the file header (h-12, sm:h-14), where `FileLoading`
+          showed before the view mounted, as `FileError` sits. */}
+      <div className="flex flex-1 -translate-y-6 sm:-translate-y-7">
+        <FileLoading />
+      </div>
+    </div>
   );
 }
 
@@ -147,19 +158,20 @@ export function SourceReplacedBanner({ paused }: { paused?: boolean }) {
   );
 }
 
-/** Shown under the file header when ingest did not write retrieval chunks. */
+/** Shown under the file header only when processing failed and left no
+ * retrieval chunks; a ready file without an index shows nothing (Epo
+ * 2026-12-10). */
 export function FileNotIndexedBanner({
   file,
 }: {
-  file: Pick<SourceFile, 'indexed' | 'indexLimit' | 'name' | 'status'>;
+  file: Pick<SourceFile, 'indexed' | 'name' | 'status'>;
 }) {
-  if (fileIsIngesting(file.status) || file.indexed) return null;
-  const failed = file.status === 'failed';
+  if (file.status !== 'failed' || file.indexed) return null;
   return (
     <FileBanner
-      message={failed ? failedNotIndexedMessage(file) : notIndexedMessage(file)}
+      message={failedNotIndexedMessage(file)}
       testId="file-not-indexed"
-      tone={failed ? 'error' : 'neutral'}
+      tone="error"
     />
   );
 }

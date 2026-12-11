@@ -4,12 +4,17 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 import type { UserColor } from './userColor.ts';
 
 export interface UpdateFlashcardSetReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** true removes the cover; refused together with cover */
+  clearCover?: boolean;
   color?: UserColor;
+  /** Replaces the card's cover art */
+  cover?: Cover;
   /**
      * @minLength 1
      * @maxLength 120

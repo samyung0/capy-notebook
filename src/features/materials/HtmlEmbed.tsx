@@ -133,11 +133,15 @@ export function HtmlEmbed({
   caption,
   html,
   id,
+  shield = false,
   toolbar,
 }: {
   caption?: string;
   html: string;
   id: string;
+  /** The frame takes its first tap on a touch screen to show the toolbar
+   * (`MediaFrame`). */
+  shield?: boolean;
   toolbar?: ReactNode;
 }) {
   const origin: string | undefined = import.meta.env.VITE_EMBED_ORIGIN;
@@ -162,7 +166,7 @@ export function HtmlEmbed({
   }, [id]);
   return (
     <div ref={ref}>
-      <MediaFrame fill toolbar={toolbar}>
+      <MediaFrame fill shield={shield} toolbar={toolbar}>
         {!origin || stopped === html ? (
           <p className="p-3 text-fg-muted text-sm">
             {origin ? m.html_embed_navigated() : m.html_embed_not_configured()}

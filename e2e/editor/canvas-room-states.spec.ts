@@ -1553,9 +1553,10 @@ test('a shape moved offline that another person moved meanwhile ends at one of t
   await expect(strip(page)).toHaveCount(0);
 });
 
-// Review b1 finding 3: a canvas taken back while this person drew on its copy
-// offline keeps their strokes on screen, for copying.
-test('a canvas refused at the join keeps the strokes drawn on its copy for copying', async ({
+// Epo 2026-12-09: a canvas taken back while this person drew on its copy
+// offline drops their strokes, as a note's edits go: painted from the copy,
+// it says it is unavailable with no lost-access toast, as a note does.
+test('a canvas refused at the join drops the strokes drawn on its copy', async ({
   page,
   context,
 }) => {
@@ -1588,9 +1589,19 @@ test('a canvas refused at the join keeps the strokes drawn on its copy for copyi
   await expect.poll(() => drawn(page)).toHaveLength(2);
   await room(page, 'mockRevokeBoard', theirs);
   await context.setOffline(false);
-  await expect(strip(page)).toContainText('Download a copy or discard them');
-  await expect.poll(() => drawn(page)).toHaveLength(2);
-  await expect(page.locator('edgeless-pen-tool-button')).toHaveCount(0);
+  await expect(page.getByText('This item is unavailable')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(strip(page)).toHaveCount(0);
+  const stored = () =>
+    page.evaluate(async (id) => {
+      const draftsPath = '/src/lib/editDrafts.ts';
+      const dbPath = '/src/mocks/db.ts';
+      const { draftKey, readDrafts } = await import(draftsPath);
+      const { user } = await import(dbPath);
+      return (await readDrafts(draftKey(user.id, 'material', id))).length;
+    }, theirs);
+  await expect.poll(stored).toBe(0);
 });
 
 test("a viewer's copy opened offline takes no edits", async ({

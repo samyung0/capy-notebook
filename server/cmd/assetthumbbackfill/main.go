@@ -1,8 +1,9 @@
 // Command assetthumbbackfill makes the Embeds tab thumbnails of editor images
-// stored before migration 0133 (openwiki/thumbnails.md). One-shot and
-// idempotent: it reads only ready images still without a thumbnail, makes
-// one attempt each (a failure is logged and the card keeps its icon), and can
-// be rerun. Nothing runs it at startup.
+// stored before migration 0133, and redraws at 480 px the 200 px ones from
+// before 0212 (openwiki/thumbnails.md). Idempotent: it reads only ready
+// images without a thumbnail or with an old one, makes one attempt each (a
+// failure is logged and the card keeps its icon), and can be rerun. Nothing
+// runs it at startup.
 //
 // Usage (the server container already has these variables):
 //

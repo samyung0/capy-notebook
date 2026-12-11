@@ -244,7 +244,7 @@ function TrashTab({
   onViewChange: (view: ListView) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const tab = useTabFilters({ kinds: true });
+  const tab = useTabFilters('trash');
   const {
     data,
     error,

@@ -110,6 +110,6 @@ func answerCheck(method, path string) bool {
 		return false
 	}
 	return (strings.HasPrefix(path, "/api/quizzes/") && strings.HasSuffix(path, "/attempts")) ||
-		strings.HasSuffix(path, "/check") ||
+		(strings.HasSuffix(path, "/check") && path != editorAssetCheck) ||
 		(strings.HasPrefix(path, "/api/public/") && strings.HasSuffix(path, "/grade"))
 }

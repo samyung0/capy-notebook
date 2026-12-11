@@ -133,11 +133,13 @@ test.describe('workspace invitations', () => {
       expect(member).not.toHaveProperty('email');
     }
 
-    // Members is a page of its own in the URL, so the reload reopens it.
+    // Members is a page of its own in the URL, so the reload reopens it: its
+    // page title, over the Members section of the same name.
     await ownerPage.reload();
     await expect(
       ownerPage.getByRole('heading', {
         exact: true,
+        level: 1,
         name: m.study_panel_members(),
       })
     ).toBeVisible();

@@ -13,12 +13,20 @@ import {
 } from 'react';
 import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { useNearScreen } from '@/features/collaboration/useNearScreen';
 import { onChildrenReady } from '@/features/notes/childrenReady';
+import { useEditorScrollArea } from '@/features/notes/editorScrollArea';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import {
+  assetUrl,
+  holdAsset,
+  type LoadedAsset,
+  loadAsset,
+  peekAsset,
+} from './assetLoader';
 import { mediaWidth } from './document';
-import { MediaFrame } from './MediaFrame';
-import { assetLink, heldAssetLink } from './resolvedAssetLinks';
+import { AudioFrame, MediaFrame } from './MediaFrame';
 
 // Loaded when used: the authenticated resolve (with the app's query client
 // behind it) only where no AssetUrlContext answers, which is never on a shared
@@ -89,19 +97,19 @@ export function useRemovedAssets(
   );
 }
 
-const assetReady = (asset: Awaited<ReturnType<typeof assetLink>>) =>
-  ({
-    contentType: asset.contentType,
-    materialId: asset.materialId,
-    name: asset.name,
-    status: 'ready',
-    url: asset.url,
-  }) as const;
+type Loaded =
+  | { status: 'loading' }
+  | { asset: LoadedAsset; status: 'ready' }
+  | { kind: 'missing' | 'failed'; status: 'error' };
 
-export function useResolvedAsset(assetId: string | undefined) {
-  const [state, setState] = useState<AssetState>(() => {
-    const held = assetId && heldAssetLink(assetId);
-    return held ? assetReady(held) : { status: 'loading' };
+/** The asset to show (assetLoader.ts): checked first unless confirmed in the
+ * last 5 minutes, and kept in the 5-minute recheck while shown. `wanted` false
+ * holds the load back (one confirmed lately still shows): a note mounts every
+ * block, so its images ask as they near the screen. */
+export function useResolvedAsset(assetId: string | undefined, wanted = true) {
+  const [loaded, setLoaded] = useState<Loaded>(() => {
+    const held = assetId && peekAsset(assetId);
+    return held ? { asset: held, status: 'ready' } : { status: 'loading' };
   });
   const [generation, setGeneration] = useState(0);
   const resolveUrl = useContext(AssetUrlContext);
@@ -115,40 +123,61 @@ export function useResolvedAsset(assetId: string | undefined) {
   const failedOffline = useRef(false);
 
   useEffect(() => {
-    const controller = new AbortController();
     if (override || removed) return;
     if (!assetId) {
-      setState({ kind: 'missing', status: 'error' });
-      return () => controller.abort();
+      setLoaded({ kind: 'missing', status: 'error' });
+      return;
     }
     const again = generation > 0;
-    const held = again ? undefined : heldAssetLink(assetId);
-    setState(held ? assetReady(held) : { status: 'loading' });
+    const held = again ? undefined : peekAsset(assetId);
+    setLoaded(held ? { asset: held, status: 'ready' } : { status: 'loading' });
+    if (held || !wanted) return;
+    let live = true;
     const askedOffline = !navigator.onLine;
-    void assetLink(assetId, controller.signal, again)
-      .then((asset) => setState(assetReady(asset)))
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          failedOffline.current = askedOffline;
-          setState({
-            kind: 'failed',
-            status: 'error',
-          });
-          onFailure();
-        }
-      });
-    return () => controller.abort();
-  }, [assetId, generation, override, removed]);
+    loadAsset(assetId, { fresh: again }).then(
+      (asset) => {
+        if (live) setLoaded({ asset, status: 'ready' });
+      },
+      () => {
+        if (!live) return;
+        failedOffline.current = askedOffline;
+        setLoaded({ kind: 'failed', status: 'error' });
+        onFailure();
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [assetId, generation, override, removed, wanted]);
+
+  // Shown: checked again every 5 minutes, and taken away if found gone.
+  const shown = loaded.status === 'ready' ? loaded.asset : undefined;
+  useEffect(() => {
+    if (!(assetId && shown) || override || removed) return;
+    return holdAsset(assetId, shown.blob, () => {
+      setLoaded({ kind: 'failed', status: 'error' });
+      onFailure();
+    });
+  }, [assetId, shown, override, removed]);
+  const state: AssetState = shown
+    ? {
+        contentType: shown.contentType,
+        materialId: shown.materialId,
+        name: shown.name,
+        status: 'ready',
+        url: shown.link ?? assetUrl(assetId ?? '', shown.blob),
+      }
+    : (loaded as AssetState);
 
   const reload = useCallback(() => setGeneration((value) => value + 1), []);
-  // An image its link can't load asks once for another, then shows as failed, and
-  // tries again when the connection comes back.
+  // An image whose file can't show is loaded once more, fresh, then shows as
+  // failed, and tries again when the connection comes back.
   const retried = useRef(false);
   const failed = state.status === 'error' && state.kind === 'failed';
   const onImageError = useCallback(() => {
     if (retried.current) {
       failedOffline.current = !navigator.onLine;
-      setState({ kind: 'failed', status: 'error' });
+      setLoaded({ kind: 'failed', status: 'error' });
       return;
     }
     retried.current = true;
@@ -216,8 +245,9 @@ export function openEditorAsset(assetId: string) {
 }
 
 /** Presentational media renderer shared by the editable node component and the
- * static preview. Resolves the asset URL and renders by media type. Images get
- * the hover `toolbar`, optional resize handles and a `caption` slot.
+ * static preview. Resolves the asset URL and renders by media type. Images and
+ * audio get the hover `toolbar` and a `caption` slot, images also optional
+ * resize handles.
  *
  * A node is a skeleton while its asset resolves (so a finished upload's
  * skeleton gives way to the image itself). In an editable note (`ownerId`) it
@@ -230,15 +260,27 @@ export function MediaAssetView({
   element,
   onWidthChange,
   ownerId,
+  shield = false,
   toolbar,
 }: {
   caption?: ReactNode;
   element: MediaAssetNode;
   onWidthChange?: (width: string) => void;
   ownerId?: string;
+  /** An audio clip's player takes its first tap on a touch screen to show the
+   * toolbar (`AudioFrame`). */
+  shield?: boolean;
   toolbar?: ReactNode;
 }) {
-  const [asset, reload, onImageError] = useResolvedAsset(element.assetId);
+  // Resolved as it nears the screen, as embeds join their rooms; in a note,
+  // as it nears the note's own scroll area.
+  const box = useRef<HTMLElement>(null);
+  const scrollArea = useEditorScrollArea();
+  const { entered, near } = useNearScreen(box, { root: scrollArea });
+  const [asset, reload, onImageError] = useResolvedAsset(
+    element.assetId,
+    near || entered > 0
+  );
   const { assetId } = element;
   useEffect(() => {
     if (!(ownerId && assetId)) return;
@@ -270,7 +312,7 @@ export function MediaAssetView({
     reload();
   };
   return (
-    <figure className="group relative m-0" contentEditable={false}>
+    <figure className="group relative m-0" contentEditable={false} ref={box}>
       {(asset.status === 'loading' || waiting) && (
         <Skeleton className="h-24 w-full rounded-card" />
       )}
@@ -338,13 +380,15 @@ export function MediaAssetView({
           </Suspense>
         )}
       {asset.status === 'ready' && !waiting && element.type === 'audio' && (
-        <audio
-          className="w-full"
-          controls
-          key={`${asset.url} ${retried}`}
-          onError={onMediaError}
-          src={asset.url}
-        />
+        <AudioFrame shield={shield} toolbar={toolbar}>
+          <audio
+            className="w-full"
+            controls
+            key={`${asset.url} ${retried}`}
+            onError={onMediaError}
+            src={asset.url}
+          />
+        </AudioFrame>
       )}
       {caption}
     </figure>

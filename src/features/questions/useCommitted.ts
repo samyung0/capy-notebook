@@ -11,7 +11,8 @@ import {
  * typed in and hands it to `commit` once left, on Enter, or when the dialog
  * closes, so a co-editor's change elsewhere never moves its caret and the
  * room keeps one write per edit. Untyped, it shows `value`. Spread `input`
- * on the field; `text` is what it shows (for its character count).
+ * on the field; `text` is what it shows (for its character count); `cancel`
+ * drops what was typed (Escape on the graph's mark bar).
  */
 export function useCommitted(value: string, commit: (text: string) => void) {
   const [typed, setTyped] = useState<string | null>(null);
@@ -25,13 +26,20 @@ export function useCommitted(value: string, commit: (text: string) => void) {
     },
     []
   );
+  // Read through the ref, so a `cancel` just before a blur leaves nothing.
   const done = () => {
-    if (typed === null) return;
+    const text = latest.current.typed;
+    if (text === null) return;
     latest.current.typed = null;
     setTyped(null);
-    commit(typed);
+    commit(text);
+  };
+  const cancel = () => {
+    latest.current.typed = null;
+    setTyped(null);
   };
   return {
+    cancel,
     input: {
       onBlur: done,
       onChange: (event: ChangeEvent<HTMLInputElement>) =>

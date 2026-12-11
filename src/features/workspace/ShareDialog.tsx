@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { Privacy, WorkspaceRole } from '@/api/types';
 import { WarningBanner } from '@/components/banners/WarningBanner';
 import { Button } from '@/components/ui/Button';
@@ -30,7 +30,10 @@ type PendingDangerousChange =
   | { kind: 'privacy'; value: Privacy }
   | { kind: 'shareRole'; value: SharedRole };
 
-function privacyOptions(forWorkspace: boolean): {
+function privacyOptions(
+  forWorkspace: boolean,
+  hints: Partial<Record<Privacy, string>>
+): {
   value: Privacy;
   label: string;
   icon: IconName;
@@ -38,19 +41,21 @@ function privacyOptions(forWorkspace: boolean): {
 }[] {
   return [
     {
-      hint: forWorkspace ? m.share_invite_only_hint() : m.share_private_hint(),
+      hint:
+        hints.private ??
+        (forWorkspace ? m.share_invite_only_hint() : m.share_private_hint()),
       icon: 'lock',
       label: forWorkspace ? m.share_invite_only() : m.share_private(),
       value: 'private',
     },
     {
-      hint: m.share_link_hint(),
+      hint: hints.link ?? m.share_link_hint(),
       icon: 'link',
       label: m.share_link(),
       value: 'link',
     },
     {
-      hint: m.share_public_hint(),
+      hint: hints.public ?? m.share_public_hint(),
       icon: 'globe',
       label: m.share_public(),
       value: 'public',
@@ -101,7 +106,8 @@ function toastShareError(err: unknown) {
 }
 
 /** Generic share dialog: pick a visibility (private / link / public) and copy
- * the share link. Used by workspaces, quizzes, and standalone flashcards. */
+ * the share link. Used by workspaces, quizzes, standalone flashcards and item
+ * banks (their workspaces below). */
 export function ShareDialog({
   open,
   onClose,
@@ -116,8 +122,17 @@ export function ShareDialog({
   canManageMembers = false,
   embedded = false,
   members = true,
+  privacies,
+  hints = {},
+  extra,
 }: {
   embedded?: boolean;
+  /** The visibilities offered; every one without it. */
+  privacies?: Privacy[];
+  /** Hints in place of the generic ones (a bank's). */
+  hints?: Partial<Record<Privacy, string>>;
+  /** A section under a line at the dialog's foot (a bank's workspaces). */
+  extra?: ReactNode;
   /** Off where the people are listed beside it (the Members page). */
   members?: boolean;
   open: boolean;
@@ -141,7 +156,9 @@ export function ShareDialog({
   const [pendingDangerous, setPendingDangerous] =
     useState<PendingDangerousChange | null>(null);
   const busy = Boolean(saving) || savingField !== null;
-  const options = privacyOptions(!!workspaceId);
+  const options = privacyOptions(!!workspaceId, hints).filter(
+    (option) => !privacies || privacies.includes(option.value)
+  );
   const roleOptions = sharedRoleOptions();
   const current = options.find((o) => o.value === privacy) ?? options[0];
   const currentRole =
@@ -352,6 +369,12 @@ export function ShareDialog({
               canManage={canManageMembers}
               workspaceId={workspaceId}
             />
+          </>
+        )}
+        {extra && (
+          <>
+            <Separator />
+            {extra}
           </>
         )}
       </div>

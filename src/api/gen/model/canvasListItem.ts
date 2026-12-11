@@ -13,6 +13,8 @@ export interface CanvasListItem {
   own: boolean;
   /** Shared with its workspace: the members hold it by their workspace role */
   shared: boolean;
+  /** Hour-stable presigned GET of the board as an editor last drew it */
+  thumbnailUrl?: string;
   title: string;
   updatedAt: string;
   workspaceIconId?: string;

@@ -162,11 +162,16 @@ test.describe('workspace sharing', () => {
       await summaryPath(seed.linkWorkspace.id)
     );
     expect(linkRes?.status()).toBe(200);
+    await otherPage.goto('/explore');
     const exploreRes = waitForApi(
       otherPage,
-      apiEndsWith('/api/explore/workspaces')
+      (url, method) =>
+        apiEndsWith('/api/explore')(url, method) &&
+        new URL(url).searchParams.get('kind') === 'workspace'
     );
-    await otherPage.goto('/explore');
+    await otherPage
+      .getByRole('tab', { name: m.explore_tab_workspaces() })
+      .click();
     expect((await exploreRes).status()).toBe(200);
     await expect(otherPage.getByText(seed.publicWorkspace.name)).toBeVisible();
     await expect(otherPage.getByText(seed.linkWorkspace.name)).toHaveCount(0);

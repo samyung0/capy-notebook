@@ -1026,9 +1026,9 @@ it('lands a move of a shape a peer moved meanwhile: one of the two places stands
   room.destroy();
 });
 
-// Review b1 finding 3: a canvas gone or no longer theirs keeps the strokes
-// drawn on its copy on the screen, for copying.
-it('keeps early strokes visible for copying when the token is refused', async () => {
+// Epo 2026-12-09: a canvas gone or no longer theirs drops the strokes drawn
+// on its copy, as a note's edits go, and shows nothing to copy.
+it('drops early strokes when the token is refused', async () => {
   const id = canvas();
   const { copy } = await drewAndLeft(id);
   const room = await offlineFrom(id, copy);
@@ -1036,10 +1036,10 @@ it('keeps early strokes visible for copying when the token is refused', async ()
   token.failing = new ApiError(404, 'Not Found');
   room.retry();
   await vi.waitUntil(() => room.getSnapshot().status === 'unavailable');
-  const { recovery } = room.getSnapshot();
-  expect(recovery?.refused).toBe(true);
-  expect(drawn(recovery?.doc ?? new Y.Doc())).toEqual(['a', 'b']);
-  expect(userToast).toHaveBeenCalled();
+  expect(room.getSnapshot().recovery).toBeNull();
+  await vi.waitUntil(
+    async () => (await settledDrafts(`u_mock:material:${id}`)).length === 0
+  );
   room.destroy();
 });
 
@@ -1360,15 +1360,13 @@ it('tries the merge again at once when its token answered while the first try ra
 
 // So is a refusal, whether it comes while the merge's first try runs or
 // while it waits for its code (it gives up at once), or after a merge that
-// failed once loaded: with no join to offer them, the rows the board did not
-// paint show for copying, the copy and both tabs' strokes, under the
-// copy-only strip and a toast (re-check 3 m6).
+// failed once loaded: the merge ends, and every early row goes, both tabs'.
 for (const arrives of [
   'while the first try runs',
   'while the merge waits for its code',
   'after the merge failed',
 ])
-  it(`shows the early rows it did not paint for copying when the token is refused ${arrives}`, async () => {
+  it(`drops the early rows when the token is refused ${arrives}`, async () => {
     const { id, opened } = await sideBySide(2000, 3000);
     let room: InstanceType<typeof ItemRoom>;
     if (arrives === 'while the first try runs') {
@@ -1394,82 +1392,20 @@ for (const arrives of [
       answer();
     }
     await vi.waitUntil(() => room.getSnapshot().status === 'unavailable');
-    const { recovery, unloaded } = room.getSnapshot();
-    expect(unloaded).toBe(false);
-    expect(recovery?.refused).toBe(true);
-    expect(drawn(recovery?.doc ?? new Y.Doc())).toEqual(['a', 'one', 'two']);
-    // Offered once.
-    expect(userToast).toHaveBeenCalledOnce();
-    expect(userToast).toHaveBeenCalledWith(
-      expect.objectContaining({ id: `item-refused-${id}` })
-    );
+    expect(room.getSnapshot()).toMatchObject({
+      recovery: null,
+      unloaded: false,
+    });
     expect(merges).toMatchObject({ runs: 0, tried: 1 });
-    // Stored as they were, until Discard, their sessions this tab's while
-    // they show.
-    const rows = await settledDrafts(`u_mock:material:${id}`);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => row.late && !row.refused)).toBe(true);
-    const held = [...new Set(rows.map((row) => row.session))].map(
-      (session) => `capy-draft-session:${session}`
+    await vi.waitUntil(
+      async () => (await settledDrafts(`u_mock:material:${id}`)).length === 0
     );
-    expect(held.every((lock) => locks.has(lock))).toBe(true);
     room.destroy();
-    await vi.waitUntil(() => !held.some((lock) => locks.has(lock)));
   });
 
-// Rows a session left under its token's id paint with the copy (Q326); a
-// refusal before the join keeps them for copying though nothing was drawn
-// here (re-check 3).
-it('keeps the rows an early board painted for copying when the token is refused, though nothing was drawn on it', async () => {
-  const id = canvas();
-  const { copy } = await drewAndLeft(id);
-  const second = copyOf(id, copy.doc);
-  joins.held = [];
-  const first = await open(id, copy);
-  await vi.waitUntil(() => joins.held?.length);
-  draw(first.doc, 'b', 20);
-  await vi.waitUntil(async () =>
-    (await readDrafts(`u_mock:material:${id}`)).some((row) => !row.late)
-  );
-  first.destroy();
-  joins.held = null;
-  const room = await offlineFrom(id, second);
-  expect(drawn(room.doc)).toEqual(['a', 'b']);
-  token.failing = new ApiError(404, 'Not Found');
-  room.retry();
-  await vi.waitUntil(() => room.getSnapshot().status === 'unavailable');
-  const { recovery } = room.getSnapshot();
-  expect(recovery?.refused).toBe(true);
-  expect(drawn(recovery?.doc ?? new Y.Doc())).toEqual(['a', 'b']);
-  room.destroy();
-});
-
-// A group left to copy (a refused board's row) keeps an early board from
-// painting; a refusal at that open shows it, as the join would (re-check 3).
-it('shows a group left to copy when the token is refused at the next open', async () => {
-  const id = canvas();
-  const { copy } = await drewAndLeft(id);
-  const second = copyOf(id, copy.doc);
-  const one = await offlineFrom(id, copy);
-  draw(one.doc, 'b', 20);
-  token.failing = new ApiError(404, 'Not Found');
-  one.retry();
-  await vi.waitUntil(async () =>
-    (await readDrafts(`u_mock:material:${id}`)).some((row) => row.refused)
-  );
-  one.destroy();
-  const room = await open(id, second);
-  await vi.waitUntil(() => room.getSnapshot().status === 'unavailable');
-  const { recovery } = room.getSnapshot();
-  expect(recovery?.refused).toBe(true);
-  expect(drawn(recovery?.doc ?? new Y.Doc())).toEqual(['a', 'b']);
-  room.destroy();
-});
-
 // Review re-check 4, m7: a room that is not early (no copy on this device)
-// refused before its first sync keeps the rows `restore` applied for copying:
-// the refusal drops any copy, so no later open could show them.
-it('keeps the restored rows for copying when the join is refused before the first sync', async () => {
+// refused before its first sync drops the rows `restore` applied.
+it('drops the restored rows when the join is refused before the first sync', async () => {
   const id = canvas();
   const key = `u_mock:material:${id}`;
   const first = await open(id);
@@ -1494,13 +1430,8 @@ it('keeps the restored rows for copying when the join is refused before the firs
   joins.held = null;
   for (const connect of held) connect();
   await vi.waitUntil(() => room.getSnapshot().status === 'unavailable');
-  const { recovery } = room.getSnapshot();
-  expect(recovery?.refused).toBe(true);
-  expect(drawn(recovery?.doc ?? new Y.Doc())).toEqual(['a', 'b']);
-  expect(userToast).toHaveBeenCalledOnce();
-  expect(userToast).toHaveBeenCalledWith(
-    expect.objectContaining({ id: `item-refused-${id}` })
-  );
+  expect(room.getSnapshot().recovery).toBeNull();
+  await vi.waitUntil(async () => (await settledDrafts(key)).length === 0);
   room.destroy();
 });
 

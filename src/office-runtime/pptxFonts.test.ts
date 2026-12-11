@@ -34,4 +34,23 @@ describe('the faces a deck viewer loads', () => {
       'Arial bold',
     ]);
   });
+
+  it('cuts Arial to Latin for text in Latin, Greek and common symbols', () => {
+    const urls = pptxDeckFaces([
+      '<a:buChar char="•"/><a:t>Café: α + β ≤ π → 5 €</a:t>',
+      '<a:font script="Jpan" typeface="游ゴシック"/>',
+    ]).map(({ url }) => url);
+    expect(urls).toHaveLength(2);
+    for (const url of urls) expect(url).toContain('CapySansLatin');
+  });
+
+  it('loads the full Arial faces for text only they cover', () => {
+    for (const part of [
+      '<a:t>Привет</a:t>',
+      '<a:t>&#x416;</a:t>',
+      '<a:buChar char="ʃ"/>',
+    ])
+      for (const { url } of pptxDeckFaces([part]))
+        expect(url).toContain('LiberationSans');
+  });
 });

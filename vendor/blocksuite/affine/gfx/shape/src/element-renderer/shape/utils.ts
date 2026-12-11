@@ -10,8 +10,8 @@ import {
   wrapTextDeltas,
 } from '@blocksuite/affine-gfx-text';
 import {
+  cornersOf,
   type LocalShapeElementModel,
-  POLYGON_SHAPES,
   type ShapeElementModel,
   type TextAlign,
   type TextVerticalAlign,
@@ -52,8 +52,8 @@ export function drawGeneralShape(
       drawTriangle(ctx, 0, 0, w, h);
       break;
     default: {
-      // Capy (local change 46): the board's polygons.
-      const corners = POLYGON_SHAPES[shapeModel.shapeType];
+      // Capy (local change 46): the board's polygons (87: a `polygon`'s own).
+      const corners = cornersOf(shapeModel);
       if (corners) drawPolygon(ctx, corners, w, h);
     }
   }

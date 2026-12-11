@@ -5,7 +5,12 @@ import type {
   SourceSession,
 } from '@/api/types';
 import { clearOfficeMarks, officeMark } from '@/lib/officeMarks';
-import { cacheSource, readCachedSource } from '@/lib/sourceCache';
+import {
+  cacheSource,
+  hashesTo,
+  readCachedSource,
+  readKeptPages,
+} from '@/lib/sourceCache';
 import { retireUndoPayloads, sawRoom } from '@/lib/undoPayloads';
 import { warmSourceSocket } from './sourceProvider';
 
@@ -16,14 +21,32 @@ export type SourceOpenMode = 'view' | 'edit';
  * download reads it, then the file's own bytes (Epo 2026-11-30: views show
  * no saved edits).
  */
-export interface SourceView {
+export interface SourceView extends SourceBytes {
+  /** Whether the bytes are known to hash to `sha`: this device's copy, or a
+   * download that passed the device cache's hash check. A View keeps pages
+   * only for those (Q893 A). */
+  checked: Promise<boolean>;
+  /** The pages a DOCX View kept for these bytes on this device (Q792 A),
+   * read only now that the link has named their SHA-256; null when none are. */
+  kept: () => Promise<ArrayBuffer | null>;
+  /** The SHA-256 the link names, '' when it names none. */
+  sha: string;
+}
+
+/** Bytes read for a part, and whether they hash to the SHA-256 named. */
+interface SourceRead {
+  bytes: Uint8Array<ArrayBuffer>;
+  checked: Promise<boolean>;
+}
+
+interface SourceBytes {
   /** The bytes; rejects with the download's failure. */
   base: Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** What opening a source reads for Edit: the editing session and its room
  * token, then the session's base bytes as soon as the session names them. */
-export interface SourceEdit extends SourceView {
+export interface SourceEdit extends SourceBytes {
   credentials: SourceCollaborationToken;
   session: SourceSession;
 }
@@ -36,16 +59,28 @@ interface Opens {
 /** One mode's part of an open; aborting `controller` stops its requests. */
 interface Part<T> {
   controller: AbortController;
+  /** A View part's link read. */
+  links?: Promise<FileLinks>;
   open: Promise<T>;
 }
 
+/** What a file's row says the route's early read is for: an Office file's
+ * View open (its link, then its bytes), another file's view (its link alone,
+ * `readSourceLinks`), or nothing (no bytes, or the route left). */
+export type EarlyRead = 'bytes' | 'link' | null;
+
 type Parts = { [M in SourceOpenMode]?: Part<Opens[M]> };
+
+/** One open's parts, and `add` for a part that joins it later. */
+interface Open {
+  add: (mode: SourceOpenMode) => void;
+  parts: Parts;
+}
 
 /** An open the route started that a view or editor has not taken: View for
  * everyone, Edit beside it for an editor, each part taken on its own. */
-interface Pending {
+interface Pending extends Open {
   fileId: string;
-  parts: Parts;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -72,36 +107,45 @@ export function holdSource(fileId: string) {
 }
 
 /** The bytes at `url`: this device's copy when it still hashes to `sha`,
- * else the download, kept for the next open. Bytes named by no hash (a link
- * without one) are only downloaded. */
+ * else the download, kept for the next open once it passes the hash check.
+ * Bytes named by no hash (a link without one) are only downloaded. */
 async function sourceBytes(
   sha: string,
   url: string,
   signal?: AbortSignal
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<SourceRead> {
   const cached = sha ? await readCachedSource(sha) : null;
   if (cached) {
     officeMark('base', { bytes: cached.byteLength, cached: true });
-    return cached;
+    return { bytes: cached, checked: Promise.resolve(true) };
   }
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   officeMark('base', { bytes: bytes.byteLength, cached: false });
-  if (sha) void cacheSource(sha, bytes);
-  return bytes;
+  const checked = sha ? hashesTo(sha, bytes) : Promise.resolve(false);
+  void checked.then((ok) => {
+    if (ok) void cacheSource(sha, bytes, undefined, true);
+  });
+  return { bytes, checked };
 }
 
 /**
  * Starts the parts of one open together (Q608 A). Bytes both parts name by
  * one hash are downloaded once, and that download stops only once every part
- * has stopped.
+ * has stopped. A View part started before the file's row arrives (`early`)
+ * reads the link at once but downloads only once the row says the file is an
+ * Office file.
  */
-function startOpen(fileId: string, modes: readonly SourceOpenMode[]): Parts {
+function startOpen(
+  fileId: string,
+  modes: readonly SourceOpenMode[],
+  early?: Promise<EarlyRead>
+): Open {
   clearOfficeMarks();
   officeMark('open', { modes: modes.join(',') });
   const download = new AbortController();
-  const bases = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+  const bases = new Map<string, Promise<SourceRead>>();
   // Bytes named by no hash share nothing.
   const bytes = (sha: string, url: string) => {
     const started = sha ? bases.get(sha) : undefined;
@@ -110,9 +154,10 @@ function startOpen(fileId: string, modes: readonly SourceOpenMode[]): Parts {
     if (sha) bases.set(sha, read);
     return read;
   };
-  let running = modes.length;
+  let running = 0;
   const parts: Parts = {};
-  for (const mode of modes) {
+  const add = (mode: SourceOpenMode) => {
+    running += 1;
     const controller = new AbortController();
     const { signal } = controller;
     signal.addEventListener(
@@ -130,16 +175,31 @@ function startOpen(fileId: string, modes: readonly SourceOpenMode[]): Parts {
           officeMark('links');
           return value;
         });
-      const base = links.then((value) =>
-        bytes(value.sourceSHA256 ?? '', value.url)
-      );
+      const read = links.then(async (value) => {
+        if (early && (await early) !== 'bytes')
+          throw new Error('Not an Office file');
+        return bytes(value.sourceSHA256 ?? '', value.url);
+      });
+      const base = read.then((value) => value.bytes);
       // A caller that stops before awaiting the bytes leaves them unhandled.
       base.catch(() => {});
-      const open = links.then(() => ({ base }));
+      const checked = read.then(
+        (value) => value.checked,
+        () => false
+      );
+      const open = links.then((value) => {
+        const sha = value.sourceSHA256 ?? '';
+        return {
+          base,
+          checked,
+          kept: () => (sha ? readKeptPages(sha) : Promise.resolve(null)),
+          sha,
+        };
+      });
       // So does a part nobody takes.
       open.catch(() => {});
-      parts.view = { controller, open };
-      continue;
+      parts.view = { controller, links, open };
+      return;
     }
     const session = api
       .get<SourceSession>(`/files/${fileId}/source-session`, { signal })
@@ -163,9 +223,9 @@ function startOpen(fileId: string, modes: readonly SourceOpenMode[]): Parts {
         return value;
       });
     // The download starts with the session, not after the token.
-    const base = session.then((value) =>
-      bytes(value.baseSourceSHA256, value.sourceURL)
-    );
+    const base = session
+      .then((value) => bytes(value.baseSourceSHA256, value.sourceURL))
+      .then((value) => value.bytes);
     base.catch(() => {});
     const open = Promise.all([session, credentials]).then(([value, token]) => ({
       base,
@@ -174,8 +234,9 @@ function startOpen(fileId: string, modes: readonly SourceOpenMode[]): Parts {
     }));
     open.catch(() => {});
     parts.edit = { controller, open };
-  }
-  return parts;
+  };
+  for (const mode of modes) add(mode);
+  return { add, parts };
 }
 
 function link(signal: AbortSignal | undefined, controller: AbortController) {
@@ -194,13 +255,41 @@ function link(signal: AbortSignal | undefined, controller: AbortController) {
  * taking it.
  */
 export function prefetchSourceOpen(fileId: string, canEdit: boolean) {
-  if (held.has(fileId) || pending?.fileId === fileId) return;
+  if (held.has(fileId)) return;
+  if (pending?.fileId === fileId) {
+    // The View read started with the row: an editor's Edit part joins it.
+    if (canEdit && !pending.parts.edit) pending.add('edit');
+    return;
+  }
   dropPending();
   pending = {
+    ...startOpen(fileId, canEdit ? ['view', 'edit'] : ['view']),
     fileId,
-    parts: startOpen(fileId, canEdit ? ['view', 'edit'] : ['view']),
     timer: setTimeout(dropPending, PENDING_MS),
   };
+}
+
+/**
+ * Starts the View read as soon as the route names a file, beside its row:
+ * the link needs no row, and the bytes wait for `early` to say the file is an
+ * Office file. Another file's view takes the link alone (`readSourceLinks`);
+ * a row naming no bytes, or failing, drops the read.
+ */
+export function prefetchSourceView(fileId: string, early: Promise<EarlyRead>) {
+  if (held.has(fileId) || pending?.fileId === fileId) return;
+  dropPending();
+  const started: Pending = {
+    ...startOpen(fileId, ['view'], early),
+    fileId,
+    timer: setTimeout(dropPending, PENDING_MS),
+  };
+  pending = started;
+  const drop = () => {
+    if (pending === started) dropPending();
+  };
+  early.then((read) => {
+    if (!read) drop();
+  }, drop);
 }
 
 function dropPending() {
@@ -208,6 +297,18 @@ function dropPending() {
   clearTimeout(pending.timer);
   for (const part of Object.values(pending.parts)) part.controller.abort();
   pending = null;
+}
+
+/** The route left `fileId` (Q884 A): the open it started for it stops, its
+ * download included, unless a view took it. */
+export function leaveSourceOpen(fileId: string) {
+  if (pending?.fileId === fileId) dropPending();
+}
+
+/** The route stays, now naming `fileId` or no file (Q884 A): an open it
+ * started for another file stops, unless a view took it. */
+export function keepSourceOpen(fileId: string | undefined) {
+  if (pending && pending.fileId !== fileId) dropPending();
 }
 
 /** Another account signed in (or none): the open started for the previous
@@ -234,15 +335,31 @@ export function takeSourceOpen<M extends SourceOpenMode>(
     delete pending.parts[mode];
     if (mode === 'edit' || !pending.parts.edit) dropPending();
   }
-  part ??= startOpen(fileId, [mode])[mode]!;
+  part ??= startOpen(fileId, [mode]).parts[mode]!;
   link(controller.signal, part.controller);
   // A refused read or token stops the download it started.
   part.open.catch(() => controller.abort());
   return part.open;
 }
 
+/**
+ * A file's link for its view (a PDF, image, text or any file that is no
+ * Office file): the read its route started beside the row when that link is
+ * unexpired, taken once, else a read of its own.
+ */
+export async function readSourceLinks(fileId: string) {
+  const links = pending?.fileId === fileId ? pending.parts.view?.links : null;
+  if (links) {
+    delete pending?.parts.view;
+    dropPending();
+    const early = await links;
+    if (Date.parse(early.expiresAt) > Date.now()) return early;
+  }
+  return api.get<FileLinks>(`/files/${encodeURIComponent(fileId)}/links`);
+}
+
 /** The file's bytes, read on their own, never a part the route started:
  * Download saves them (Q818 A). */
 export function readSourceBytes(fileId: string) {
-  return startOpen(fileId, ['view']).view!.open.then(({ base }) => base);
+  return startOpen(fileId, ['view']).parts.view!.open.then(({ base }) => base);
 }

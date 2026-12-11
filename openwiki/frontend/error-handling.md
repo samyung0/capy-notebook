@@ -227,7 +227,10 @@ carries already-localized copy. A 409 always names its conflict:
 `revision_conflict` (a stale revision: someone else changed it first, with
 Reload) is distinct from `account_deletion_busy`, `subscription_exists`,
 `subscription_active`, `account_state_changed`, `clone_source_changed`,
-`transfer_self` and `nothing_to_process`. The Go store's
+`transfer_self` and `nothing_to_process`. A 429 `rate_limited` (the
+per-user request limit, 180 a minute) reads "Too many requests. Wait a
+minute, then try again.", in the error toast and on an error screen, with
+no Retry. The Go store's
 specific conflicts wrap `ErrConflict`, so internal callers still see a
 conflict. Zod's own messages follow the UI locale: `src/main.tsx` loads zod's
 Chinese messages for a Chinese UI once the browser is idle after boot (at
@@ -310,7 +313,8 @@ not offline use: without a service worker the app itself does not load offline.
   the dashboard recents, notifications and the unread count,
   the review overview, quiz attempts (the quiz page resumes its open one from
   it), calendar events, labels, tasks, tags, notification preferences,
-  integrations, models, Explore, and the question bank's syllabus and progress.
+  integrations, models, Explore without a search, and the question bank's
+  syllabus and progress.
   Infinite lists keep their first page.
 - Chat messages (account and workspace chat) are stored for the 10
   conversations fetched most recently, each with its latest 40 messages (10
@@ -328,13 +332,14 @@ not offline use: without a service worker the app itself does not load offline.
   does nothing. Undo and Redo answered in the tab outlive a seed. A failed
   refetch's kept data is stored like any other (every persisted query).
 - Never stored in this cache: file, note, quiz and card bodies (a device keeps
-  those apart, as [device copies](plate-editor.md#device-copies)), collaboration tokens,
+  those apart, as [device copies](plate-editor.md#device-copies), and keeps
+  editor assets in their own store, `assetStore.ts`), collaboration tokens,
   presigned links, review sessions,
   answer keys (quiz and bank edit views), ingest slots, workspace stats, upload
   policy, billing, usage, account deletion preflight, searches, members and
   discussions.
 - One IndexedDB entry (`keyval-store`, key `capy-query-cache`), written at most
-  once a second and at `pagehide`. Its buster is `VITE_RELEASE_SHA` plus the
+  once a second and at `pagehide`. Its buster is the release (`RELEASE_SHA`) plus the
   user ID: a new release, another account, or an entry older than 7 days is
   discarded. Signing out deletes it. Edit drafts live in their own database and
   are not touched.
@@ -467,7 +472,9 @@ fails says nothing: only an open the user asked for shows a toast.
   first idle after the workspace's read, with the chat's Markdown
   (`preloadWhenIdle`), so the page's reads go first and these open at once
   afterwards, offline too. Opened before then, one waits for its code (the
-  Files tree behind `PaneLoading`). A dialog whose code won't load closes with
+  Files tree behind `PaneLoading`); a link that shows the Files tree or a chat
+  starts that panel's code with the page's, from the route's loader
+  (`preloadShownPanels` in `workspacePreload.ts`). A dialog whose code won't load closes with
   the offline toast or the update toast and tries again as it next opens
   (`DialogCodeBoundary`); the Files tree and the chat show the error in their
   own pane (`AppErrorBoundary`), never in place of the workspace. The open
@@ -485,7 +492,7 @@ canvas part's Answer in Canvas or Open canvas, a quiz editor's Edit canvas and a
 sample's button, wherever the board's code failed (a canvas only looked at drops its Open
 canvas), and the same places, a looked-at canvas's corner included, when the board itself
 could not be fetched (`useBoardAsset`); an HTML embed's View source, in Preview and in the
-editor. The
+editor; a canvas plane card's editor, over the board. The
 mutation error toast (`showErrorToast`) shows too, once a chunk, a stale or missing
 chunk's with Reload: the browser keeps the failed import, so only a reload brings it. A
 load that failed offline waits for the window's `online` event, then shows "Some blocks
@@ -508,7 +515,11 @@ invalid link or unavailable workspace. Network and server failures keep the
 invitation panel visible with inline error copy and a retry action. The mutation
 does not also emit a global toast, except at the workspace cap
 (`workspace_limit_exceeded`), which toasts the limit and keeps the panel and
-its stashed invite for another try. On the owner's side, sending an invite and
+its stashed invite for another try. A live link opened in another account
+(`invite_other_account`, Epo 2026-12-06) shows "Account mismatch" with Cancel
+and Log in; Log in holds the stashed token past the page and signs out to
+`/sign-in?redirect_url=/workspace-invites/-`, so the invite opens again after
+sign-in (authorization §). On the owner's side, sending an invite and
 cancelling a pending one render their failures inline under the form and the
 pending list (`FormAlert`) instead of the global toast, and a pending list
 that fails to load shows an inline error with Retry in its section rather than
@@ -527,11 +538,14 @@ stays a 500.
 Nothing app-wide sits above the page, so connection and account state never
 shift the layout. `AccountStatusBanner` shows only the viewer's own account, one
 tinted card with a faint icon at a time, and is empty otherwise: frozen,
-over-quota grace, storage full (red), storage near the limit (amber), offline,
-reconnecting (stream disconnected). The full and near cards read
+over-quota grace, storage full (red), storage near the limit (amber), offline
+(`navigator.onLine`). A dropped events stream shows nothing (Epo 2026-12-03):
+it reconnects by itself and reads its lists again, a failed read or save shows
+its own error, and Safari cuts the stream the moment a tab starts leaving for
+another site, which painted a Reconnecting card while the next site loaded.
+The full and near cards read
 `account.storageUsage` from `/me` and show "You've used X of Y" (whole
-megabytes, "96 MB of 100 MB") with a Subscription link. The connection card carries `[data-connection-status="offline"]`
-or `"reconnecting"`. Suspended, deleted and deletion-pending accounts keep the
+megabytes, "96 MB of 100 MB") with a Subscription link. The offline card carries `[data-connection-status="offline"]`. Suspended, deleted and deletion-pending accounts keep the
 full-screen `AccountBlockedScreen`.
 
 It sits inside the page below the title of Workspaces and of a workspace's
@@ -584,11 +598,11 @@ error code shows (the offline toast when offline); a refetch that shows no
 status refusing writes (none, or near the limit) also shows the plain toast.
 Outside a workspace the toast keeps the
 own-account copy ("Account frozen"). Outside workspaces the pages read `/me`
-(`useAccountFrozen`): Workspaces, Create, Thinking, Schedule and Explore
-disable their create controls, Schedule hides event and label Edit, the Canvas
-page is read-only, the dashboard calendar stops creating slots, and their page
-headers show the same red triangle (`AccountStatusButton`) that opens the
-storage details dialog. Flashcard study and quiz attempts only disable
+(`useAccountFrozen`): Workspaces, Create, Thinking and Schedule disable their
+create controls, Schedule hides event and label Edit, the Canvas page is
+read-only, the dashboard calendar stops creating slots, and their page headers,
+and Explore's (which creates nothing), show the same red triangle
+(`AccountStatusButton`) that opens the storage details dialog. Flashcard study and quiz attempts only disable
 cloning. A room that turns read-only while open for a storage, frozen or
 lapsed-plan refusal or a demotion (`room-read-only` on the writer's next update,
 or a read token or `collaboration-read-only` refusal on rejoining) drops the
@@ -680,9 +694,11 @@ reconnects without the banner. An ingest `pending` or
 `processing` event updates the file row in place; a `failed` event updates
 the affected file state and triggers a refetch. A file that finished without
 retrieval chunks (`indexed: false`, including ingest failure and
-`parseMode=none` store-only uploads) still renders its viewer. The center pane
-shows a status strip (`[data-testid="file-not-indexed"]`) under the header
-instead of replacing the body with a full-page error.
+`parseMode=none` store-only uploads) still renders its viewer. Only a failed
+file gets a strip (`[data-testid="file-not-indexed"]`, an alert) under the
+header instead of a full-page error; a ready file without an index shows none
+(Epo 2026-12-10). The transfer panel still says why a ready file is not
+indexed.
 
 A legacy Office file (`.doc`, `.xls`, `.ppt`) is converted before it is
 parsed, and the conversion is read from the file's name
@@ -748,7 +764,12 @@ Stripe published its event before the stream subscribed, after the page had
 read billing (Epo 2026-11-28, Q918, undoing Q917's skip of lists that answered
 while the stream connected). A read still in flight is sent again, as it may
 predate the subscription, and one call covers every key, so the unread count
-(also under the notifications' key) is read once. A connection that succeeds after a failed attempt (a redeploy, a
+(also under the notifications' key) is read once. TanStack resends only a read
+of data a query already holds; a first read still out is joined, and its answer
+clears any invalidation, so `readAgainOnLanding` reads it once more when it
+lands, for the connect and for a `billing` event alike (UAT 2026-12-04: with
+Clerk starting with the page, billing's first read left 26 ms before Stripe's
+webhook saved the card, and the card never showed). A connection that succeeds after a failed attempt (a redeploy, a
 dropped network) also refetches every active query in error, so the error
 states above recover without Retry. There is no polling while disconnected; the workspace lists keep only
 `refetchOnWindowFocus`. A list read carries the client-only `ingestPct` over
@@ -773,7 +794,7 @@ preload, `freshAnswer`, whatever the read's stale time), or the stream
 connected with it; a row cached from the persisted store or an earlier visit
 does not count, so opening a workspace the person was removed from while away says only
 that it is unavailable, whichever read lands first. A refused
-workspace stream is no fault: no Reconnecting card, and the stream
+workspace stream is no fault: no backoff, and the stream
 reconnects without `?workspace=`, so notifications keep arriving until the
 person leaves the page.
 
@@ -868,7 +889,7 @@ room; the editor drops to view and discards the typed edit. Mock text saves do
 not publish: the journeys read them from the mock room (`savedSourceState` in
 `src/mocks/collaboration.ts`), while view mode shows the file's link.
 
-Offline and reconnecting buttons only preview application status. Real network
+The offline button only previews application status. Real network
 loss requires Playwright browser offline emulation; the collaboration mock
 follows it (its providers leave the room while the browser is offline), and
 `setCollaborationReachable(false)` in `src/mocks/collaboration.ts` keeps the
@@ -885,12 +906,11 @@ See the [coverage audit](msw-scenarios-audit.md) for those limits.
 - Error surface: `[data-error-surface="page"]`,
   `[data-error-surface="panel"]` or `[data-error-surface="inline"]`, also
   carrying `role="alert"`.
-- Offline/reconnecting status: `[data-connection-status="offline"]` or
-  `[data-connection-status="reconnecting"]`.
+- Offline status: `[data-connection-status="offline"]`.
 - Non-disclosing shared-resource state:
   `[data-testid="private-or-unavailable"]`.
 - Development panel: `[data-testid="mock-scenario-panel"]`.
-- Unindexed/failed source file banner: `[data-testid="file-not-indexed"]`.
+- Failed source file banner: `[data-testid="file-not-indexed"]`.
 
 Playwright tests should use `expectErrorSurface(page, variant, text?)` from
 `e2e/helpers/errors.ts` instead of duplicating selector details.
@@ -1172,9 +1192,17 @@ upload. A failed one is labelled "Error processing file"
 (`files_processing_error`, the file tree's label, since nothing was parsed)
 with the conversion message as its detail (`files_convert_failed`), and a
 `ready` one still named as legacy reads "not searchable".
-Each status label takes its icon's colour. The event stream only follows the open workspace,
-so the panel polls the files list every four seconds for other workspaces with
-unfinished rows, and the runner's wave gate polls every five. Closing the panel
+Each status label takes its icon's colour. The event streams patch a file's
+status as it goes (the open workspace's, and the owner's notifications for a
+standalone file). For everything else (another workspace, a missed event) one
+poll asks after every file still ingesting in a single
+`GET /api/files?scope=all&id=…` every 10 s (`ingestPoll.ts`, Epo 2026-12-01:
+the request carries the ids, not one request per file), for the panel's rows,
+the runner's wave gate and a Make a quiz wait's files alike. It asks nothing
+from a hidden tab, unless an upload's next wave waits on a file, and asks at
+once when the tab shows again; a file it finds ready, failed or gone ends its
+wait, and a list holding a file that ended is read once. A Make a quiz wait
+whose list read failed reads it again at the same 10 s pace. Closing the panel
 clears its rows only; the transfers continue, and the `beforeunload` guard
 follows the store's separate unsent count.
 

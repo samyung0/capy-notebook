@@ -11,16 +11,21 @@ export abstract class Shape {
 
   xywh: XYWH;
 
+  /** Capy (local change 88): a `polygon`'s own corners. */
+  corners?: [number, number][];
+
   constructor(
     xywh: XYWH,
     type: string,
     options: Options,
-    shapeStyle: ShapeStyle
+    shapeStyle: ShapeStyle,
+    corners?: [number, number][]
   ) {
     this.xywh = xywh;
     this.type = type;
     this.options = options;
     this.shapeStyle = shapeStyle;
+    this.corners = corners;
   }
 
   abstract draw(ctx: CanvasRenderingContext2D, rc: RoughCanvas): void;

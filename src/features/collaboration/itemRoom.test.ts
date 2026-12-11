@@ -135,6 +135,9 @@ vi.mock('@/lib/editDrafts', async (load) => ({
     };
   }),
   dropExpiredGroup: vi.fn(),
+  dropLostDrafts: vi.fn(async () => {
+    drafts.rows = [];
+  }),
   heldDraftSessions: async () => new Set<string>(),
   holdDraftDocument: () => () => undefined,
   readDrafts: vi.fn(async () => drafts.rows),
@@ -212,7 +215,7 @@ vi.mock('@/lib/sourceCache', async (load) => ({
 const { beginItemRoom, ItemRoom, openItemRoom } = await import('./itemRoom');
 const { collectedSize } = await import('./collectedSize');
 const { NoteSeat } = await import('./noteSeat');
-const { applyDrafts } = await import('@/lib/editDrafts');
+const { applyDrafts, dropLostDrafts } = await import('@/lib/editDrafts');
 const { itemEditingStopped } = await import('./itemRoom');
 const { markUpdateAvailable } = await import('@/lib/appRelease');
 const { draftMaterials, draftSender, dropExpiredGroup } = await import(
@@ -552,6 +555,12 @@ it('asks for the read when refused with no access change first', async () => {
   expect(invalidateQueries).toHaveBeenCalledWith({
     queryKey: qk.material('q'),
   });
+  // Its unsent edits go, as a note's do (Epo 2026-12-09).
+  expect(dropLostDrafts).toHaveBeenCalledWith(
+    'u:material:q',
+    'not_found',
+    expect.any(Function)
+  );
   invalidateQueries.mockClear();
   room.destroy();
 });
