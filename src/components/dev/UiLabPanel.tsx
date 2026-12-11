@@ -12,6 +12,7 @@ import {
   type UiLabSidebarActive,
   type UiLabToggleStyle,
   type UiLabTypeScale,
+  type UiLabWeights,
   useUiLab,
 } from './uiLabStore';
 
@@ -58,6 +59,10 @@ const FONT_OPTS: { label: string; value: UiLabFont }[] = [
   { label: 'GSF', value: 'gsf' },
   { label: 'GSF Soft', value: 'gsf-round' },
   { label: 'Fustat', value: 'fustat' },
+];
+const WEIGHT_OPTS: { label: string; value: UiLabWeights }[] = [
+  { label: 'Calibrated', value: 'calibrated' },
+  { label: 'Raw 500–800', value: 'raw' },
 ];
 const TYPE_OPTS: { label: string; value: UiLabTypeScale }[] = [
   { label: 'Calm 400/600', value: 'calm' },
@@ -214,6 +219,12 @@ export default function UiLabPanel() {
               onChange={(v) => lab.setKnob('font', v)}
               options={FONT_OPTS}
               value={lab.font}
+            />
+            <PillRow
+              label="GSF weight calibration"
+              onChange={(v) => lab.setKnob('weights', v)}
+              options={WEIGHT_OPTS}
+              value={lab.weights}
             />
             <PillRow
               label="Type scale"

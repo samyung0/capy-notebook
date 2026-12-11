@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 export type UiLabPreset = 'direction-a' | 'current' | 'custom';
 export type UiLabFont = 'gsf' | 'gsf-round' | 'fustat';
+export type UiLabWeights = 'calibrated' | 'raw';
 export type UiLabTypeScale = 'calm' | 'current';
 export type UiLabDensity = '32' | '34' | '40';
 export type UiLabRadius = 'tight' | 'soft' | 'pill';
@@ -24,6 +25,7 @@ export interface UiLabKnobs {
   sidebarActive: UiLabSidebarActive;
   toggleStyle: UiLabToggleStyle;
   typeScale: UiLabTypeScale;
+  weights: UiLabWeights;
 }
 
 export interface UiLabState extends UiLabKnobs {
@@ -45,6 +47,7 @@ export const DIRECTION_A_KNOBS: UiLabKnobs = {
   sidebarActive: 'dark',
   toggleStyle: 'card-track',
   typeScale: 'calm',
+  weights: 'calibrated',
 };
 
 /** Exact current Capy baseline from main. */
@@ -58,6 +61,7 @@ export const CURRENT_CAPY_KNOBS: UiLabKnobs = {
   sidebarActive: 'dark',
   toggleStyle: 'current',
   typeScale: 'current',
+  weights: 'raw',
 };
 
 function applyToDocument(knobs: UiLabKnobs, preset: UiLabPreset) {
@@ -65,6 +69,7 @@ function applyToDocument(knobs: UiLabKnobs, preset: UiLabPreset) {
   const { dataset } = document.documentElement;
   dataset.uiPreset = preset;
   dataset.uiFont = knobs.font;
+  dataset.uiWeights = knobs.weights;
   dataset.uiTypescale = knobs.typeScale;
   dataset.uiDensity = knobs.density;
   dataset.uiRadius = knobs.radius;
@@ -133,6 +138,10 @@ function loadInitial(): { knobs: UiLabKnobs; preset: UiLabPreset } {
           parsed.typeScale === 'calm' || parsed.typeScale === 'current'
             ? parsed.typeScale
             : DIRECTION_A_KNOBS.typeScale,
+        weights:
+          parsed.weights === 'calibrated' || parsed.weights === 'raw'
+            ? parsed.weights
+            : DIRECTION_A_KNOBS.weights,
       };
       const preset: UiLabPreset =
         parsed.preset === 'direction-a' ||
@@ -180,6 +189,7 @@ export const useUiLab = create<UiLabState>((set, get) => ({
       sidebarActive: state.sidebarActive,
       toggleStyle: state.toggleStyle,
       typeScale: state.typeScale,
+      weights: state.weights,
       [key]: value,
     };
     applyToDocument(nextKnobs, 'custom');

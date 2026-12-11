@@ -78,6 +78,23 @@
   font-optical-sizing: auto;
 }
 
+/* Fustat runs ~100 weight units lighter than Google Sans Flex, so existing
+   components use font-semibold (600) for nav/buttons, font-bold (700) for card
+   titles/tabs/badges, and font-extrabold (800) for headings/brand. Remapping
+   Tailwind v4's --font-weight-* scale on Google Sans Flex's continuous variable
+   axis keeps every component visually balanced without looking extrabold. */
+[data-style="capy"]:is(
+  [data-ui-font="gsf"],
+  [data-ui-font="gsf-round"]
+)[data-ui-weights="calibrated"] {
+  --font-weight-normal: 400;
+  --font-weight-medium: 450;
+  --font-weight-semibold: 485;
+  --font-weight-bold: 550;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 650;
+}
+
 /* ----------------------------------------------------------------------------
    3. Type scale (Calm 400/500/600 vs Current 500/800)
    ---------------------------------------------------------------------------- */
@@ -120,6 +137,17 @@
   --label-font-size: 0.6875rem;
   --label-font-weight: 600;
   --label-letter-spacing: 0.05em;
+}
+
+[data-style="capy"]:is(
+  [data-ui-font="gsf"],
+  [data-ui-font="gsf-round"]
+)[data-ui-weights="calibrated"][data-ui-typescale="calm"] {
+  --page-title-font-weight: 560;
+  --large-card-title-font-weight: 550;
+  --card-title-font-weight: 540;
+  --subtitle-font-weight: 530;
+  --label-font-weight: 520;
 }
 
 /* ----------------------------------------------------------------------------
@@ -212,7 +240,7 @@
 [data-slot="select-trigger"][data-variant="border"] {
   padding-inline: 11px 9px;
   font-size: 0.84rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   background-color: var(--ui-control-bg);
   border-color: transparent;
   border-radius: var(--ui-select-radius, var(--radius-input));
@@ -241,7 +269,7 @@
   [data-slot="select-trigger"][data-variant="border"] {
   padding-inline: 11px 9px;
   font-size: 0.84rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   background-color: var(--ui-group-bg);
   border-color: var(--ui-border-soft);
   border-radius: var(--ui-select-radius, var(--radius-input));
@@ -292,7 +320,7 @@
 }
 [data-style="capy"]:is([data-ui-select="tonal"], [data-ui-select="soft-box"])
   [data-slot="select-item"][data-state="checked"] {
-  font-weight: 600;
+  font-weight: var(--font-weight-bold);
   color: var(--tint-accent-1-fg);
   background-color: color-mix(
     in srgb,
@@ -328,7 +356,7 @@
   height: 100%;
   padding-inline: 11px;
   font-size: 0.82rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--text-muted);
   background-color: transparent;
   border-left: 0;
@@ -356,14 +384,14 @@
     [data-ui-toggle="pill-track"]
   )
   [data-slot="segmented-item"][aria-pressed="true"] {
-  font-weight: 600;
+  font-weight: var(--font-weight-bold);
   color: var(--text-primary);
   background-color: var(--ui-thumb-bg);
   box-shadow: var(--ui-thumb-shadow);
 }
 [data-style="capy"][data-ui-toggle="tint-track"]
   [data-slot="segmented-item"][aria-pressed="true"] {
-  font-weight: 600;
+  font-weight: var(--font-weight-bold);
   color: var(--tint-accent-1-fg);
   background-color: var(--tint-accent-1-bg);
   box-shadow: inset 0 0 0 1px
@@ -472,14 +500,24 @@
   background-color: var(--action-accent-bg);
 }
 
+/* Keep active sidebar label subtly crisper than idle when calibrated */
+[data-style="capy"]:is(
+    [data-ui-font="gsf"],
+    [data-ui-font="gsf-round"]
+  )[data-ui-weights="calibrated"]
+  [data-sidebar-active="true"]
+  [data-label] {
+  font-weight: 530;
+}
+
 /* Optional Sidebar active highlight overrides (default is 'dark' — keeps bg-action!) */
 [data-style="capy"][data-ui-sidebar="neutral"] [data-sidebar-active="true"] {
-  font-weight: 600;
+  font-weight: var(--font-weight-bold);
   color: var(--text-primary);
   background-color: var(--surface-page-hover);
 }
 [data-style="capy"][data-ui-sidebar="tint"] [data-sidebar-active="true"] {
-  font-weight: 600;
+  font-weight: var(--font-weight-bold);
   color: var(--tint-accent-1-fg);
   background-color: var(--tint-accent-1-bg);
 }
