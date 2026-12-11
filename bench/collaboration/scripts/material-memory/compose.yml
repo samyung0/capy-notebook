@@ -1,0 +1,42 @@
+# The material-memory run (2026-12-11), layered on deploy/docker-compose.e2e.yml
+# as Compose project cm-mem: the collaboration server under test on
+# production's cores 2-3 with production's glibc settings and engine pool
+# (deploy/docker-compose.prod.yml, scripts/env/config.py render), Postgres,
+# Redis and the gateway on core 1, the peer client on core 0 (run.py). The
+# per-user allowances are raised as the stress overlay raises them: every
+# peer is u_owner on one address. Postgres and Redis publish no ports; the
+# gateway and collaboration keep the e2e file's loopback ports.
+services:
+  db:
+    cpuset: "1"
+    ports: !reset []
+  redis:
+    cpuset: "1"
+    ports: !reset []
+  server:
+    image: cm-mem-server:a
+    cpuset: "1"
+  collaboration:
+    image: cm-mem-collaboration:a
+    cpuset: "2,3"
+    environment:
+      LOG_FORMAT: json
+      COLLABORATION_ALLOWED_ORIGINS: http://memory.test
+      COLLABORATION_ENGINE_SAVE_PROCESSES: "2"
+      COLLABORATION_ENGINE_BACKGROUND_PROCESSES: "1"
+      COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES: "4294967296"
+      COLLABORATION_SOURCE_DISK_BYTES: "10737418240"
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_TRIM_THRESHOLD_: "131072"
+      MALLOC_MMAP_THRESHOLD_: "131072"
+      # run.py sets it empty for the run without the markdown converter.
+      COLLABORATION_MARKDOWN_BUNDLE: ${CM_MARKDOWN_BUNDLE:-/usr/local/share/capy/markdown.bundle.js}
+      COLLABORATION_UPDATE_BURST: "100000000"
+      COLLABORATION_UPDATES_PER_SECOND: "1000000"
+      COLLABORATION_UPDATE_BURST_BYTES: "107374182400"
+      COLLABORATION_UPDATE_BYTES_PER_SECOND: "10737418240"
+      COLLABORATION_OPEN_BYTES: "107374182400"
+      COLLABORATION_OPEN_REFILL_SECONDS: "1"
+      COLLABORATION_SOCKETS_PER_ADDRESS: "100000"
+      COLLABORATION_JOINED_PER_USER: "100000"
+      COLLABORATION_CONNECTIONS_PER_DOCUMENT: "100000"

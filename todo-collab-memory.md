@@ -1,0 +1,351 @@
+# Collaboration memory budget
+
+Status 2026-12-11: plan only, nothing built. It answers Epo's direction of
+2026-12-11 (end of `human/deployment-runbook.md`). The direction is:
+
+- give the collaboration server a large share of the host's memory, swap
+  included, with a reserve inside it for rooms that grow;
+- admit rooms until the share is full;
+- after that, materials open locally with a server-busy notice, without
+  blocking edits;
+- count server picture draws inside the share.
+
+The numbers come from
+[`bench/collaboration/reports/2026-12-11-material-memory.md`](bench/collaboration/reports/2026-12-11-material-memory.md).
+They were measured on the production app host at `4de759709`, with
+production's cores and glibc settings. The decisions for Epo are at the end,
+simplest option first.
+
+**Before building:** this branch's collaboration image does not build. The
+Dockerfile runs `fonts.py` as `/fonts.py`, whose `parents[1]` raises (report,
+"Dockerfile bug"). The picture crate's owner fixes that first.
+
+## What the memory goes to
+
+Resident memory above an idle process of 78 MiB:
+
+| | small, loaded | at its cap, loaded | written live | per extra client |
+|---|---:|---:|---:|---:|
+| note | 0.13 MiB | 3.5× stored (6.6 MiB) | 19× loaded, 41× while typed; +58 B a typed char | ~0 resident; the join's encode is transient |
+| flashcard set | 0.25 MiB | 8.3× (15.1 MiB) | 26× loaded, 38× while typed | ~0 to 0.25 MiB |
+| quiz (two rooms) | 0.65 MiB | 5.7× (10.5 MiB) | +315 B a typed char | ~0 |
+| canvas | 0.87 MiB, 2.0× | 1.3× (5.1 MiB), plus ~11 MiB once per process | no growth at a person's pace; up to +153 MiB when drawn faster than its folds, given back by the fold | ~0 resident; +41 MiB transient for 30 joiners on 4 MB |
+
+Transients (peak above idle):
+
+| | peak | notes |
+|---|---:|---|
+| question picture, 10 pictures at 2400 px | 260–291 MiB | under the whole-board permit |
+| board agent edit, 4 MB board | 100–152 MiB | loads the room; under the permit |
+| board fold | ~40 MiB (92 MiB worst, 2026-11-25) | under the permit |
+| no-room agent edit, 2 MB note or quiz | 20–30 MiB | kept untrimmed today |
+| markdown conversion, 1 MB | +109 MiB | V8 keeps it; limit 512 MiB |
+
+Every unload returns to within 1–18 MiB of idle.
+
+Other users of collab memory:
+
+- The **Office engine processes** are not started while files are view-only,
+  except the background lane for the agent's `inspect_office_document` reads.
+  Each is capped at 4 GiB on prod and 3 GiB on UAT.
+- **The rest** is small: picture fonts 15 MiB, presence, rate tables,
+  sessions, and the Postgres pool's buffers (about 10 × 3 MiB at most).
+
+## Budget
+
+The share is RAM plus swap per host. Everything else on the host is counted
+first, at the most it may take (est. from UAT's read and the compose limits):
+
+| | prod (7.6 GiB RAM, 12 GiB swap) | UAT (3.8 GiB RAM, 6 GiB swap) |
+|---|---:|---:|
+| OS, Docker, journald (UAT: dockerd 229, journald 139, containerd 71 MiB) | 0.5 GiB | 0.45 GiB |
+| Postgres (128 MB shared buffers plus backends; its page cache is apart) | 1.0 GiB | 0.6 GiB |
+| gateway | 0.5 GiB | 0.3 GiB |
+| retrieval (its container limit) | 3.0 GiB | 1.5 GiB |
+| Redis, ops | 0.1 GiB | 0.05 GiB |
+| page cache kept for Postgres and the API's picture cache | 0.5 GiB | 0.3 GiB |
+| **left for collab in RAM** | **2.0 GiB** | **0.6 GiB** |
+| **collab share, RAM plus swap (proposed)** | **6 GiB** (2 RAM + 4 swap) | **2.5 GiB** (0.6 RAM + 1.9 swap) |
+
+- **Swap's speed cost.** Measured on prod's swap file: a 4 KiB page comes back
+  in 0.25 ms (p99 0.5 ms), and an in-order read runs at 85–88 MiB/s.
+  - Joining a room whose pages are in swap reads it whole: 0.08 s for a cap
+    note, 0.12 s for 10 MiB, 1.7 s for a fast-drawn 150 MiB board.
+  - Typing touches a few pages, a millisecond each the first time.
+  - Idle loaded rooms (open tabs nobody types in) are the pages the kernel
+    swaps first, which is what the swap part is for.
+  - The cost turns bad only if the rooms people type in outgrow the RAM part.
+    The reserve and the admission keep the total inside the share, not inside
+    RAM; the decisions below choose how strictly RAM is held.
+- **The Office engine processes stay outside the share.** Their own cap
+  (`RLIMIT_DATA`) bounds them, and decision 8 takes the save lane's out of
+  play.
+- **What the share holds** (est.): the prod rooms' part (6 − 1.1 = 4.9 GiB)
+  holds about 750 notes at the content cap, 330 cap sets, 470 cap quizzes or
+  960 loaded 4 MB boards. At typical sizes it holds tens of thousands of
+  rooms: the budget guards against cap-sized documents and fast live drawing,
+  not against many people.
+
+## Reserve
+
+The reserve is the part of the share that only transients and growth may use;
+loading a room may not. It is the sum of:
+
+1. **One whole-board transient: 300 MiB.** The largest measured is a picture
+   draw of 10 pictures at 2400 px (291 MiB). Board work and picture draws take
+   turns (`BOARD_WORK = 1`), so one counts.
+2. **One markdown conversion: 150 MiB.** 956 KB grew V8 by 109 MiB. It runs on
+   its own thread, one at a time.
+3. **Joins and no-room edits in flight: 100 MiB.** 30 joiners on a 4 MB board
+   took 41 MiB transient; a no-room edit of a 2 MB note 20–30 MiB.
+4. **Growth headroom: 10% of the share.** This covers rooms growing between
+   readings: typing (58–315 B a character) and a fold queue falling behind on
+   fast-drawn boards (measured up to +153 MiB on one 4 MB board).
+
+That makes the reserve 1.1 GiB on prod (300 + 150 + 100 + 600 MiB) and 0.8 GiB
+on UAT (300 + 150 + 100 + 250 MiB). Items 1–3 are fixed by the measurements
+and move only when they are measured again, for example after a picture-crate
+change. Item 4 scales with the share.
+
+## Admission
+
+**What is counted.** "Used" is collab's process RSS plus its swap (`VmRSS`
+and `VmSwap` from `/proc/self/status`). The Office engine children are left
+out (see Budget). It is read at most every 100 ms. Every load in flight adds
+its estimate until it finishes, since its memory is not in RSS yet:
+
+- note, set, quiz or keys room: 0.5 MiB + 26 × stored bytes (the highest
+  loaded multiple measured, a typed set);
+- canvas: 0.5 MiB + 2 × stored bytes;
+- stored bytes are known before the load (`room.rs` `stored_bytes`: base plus
+  log rows).
+
+The estimate only has to hold while the load runs. Once loaded, the room is
+in RSS as it really is.
+
+**Rules:**
+
+1. **A room load** (a JOIN that spawns it, a draft send, a no-room agent edit,
+   a board agent read or edit) is admitted while used + in flight + its
+   estimate ≤ share − reserve.
+   - The check sits at the spawn branch of `rooms.get_or_spawn` and at the
+     no-room line in `edits.rs`.
+   - Refused, it gets reason `collaboration-busy`, class `Unavailable`. It is
+     not abuse and starts no timeout.
+2. **Joining a room already loaded is always admitted.** The resident cost is
+   ~0, and the encode transient is in the reserve.
+3. **Transients may use the reserve.** A picture draw, a board agent edit's
+   replica and a markdown conversion are admitted while used + their charge ≤
+   share. The charges are:
+   - a picture: 40 MiB plus 4 × width × height for each picture, read from the
+     file headers before any decode;
+   - board work: 25 × board bytes;
+   - a conversion: 150 MiB.
+
+   A fold is never refused, because it gives memory back.
+4. **Nothing loaded is unloaded or blocked for memory.** Rooms past the share
+   keep working, and only new loads wait. Idle eviction stays as it is.
+5. **Trim before a refusal.** When a load would be refused and the last trim
+   is over 1 s old, collab trims once (15–30 ms) and reads used again.
+   - No-room edits and markdown conversions ask for a trim when they finish,
+     as unloads do. Today their freed 20–140 MiB stays in RSS.
+
+**The one-at-a-time whole-board limit stays** (decision 3 A). It is what
+lets the reserve hold one 300 MiB transient instead of several. Picture draws
+keep taking the same permit (`WorkKind::Agent`). A memory-weighted permit
+would let small folds run beside a picture draw (decision 3 B).
+
+**Agent edits and picture draws take their share as follows:**
+
+- A no-room note or item edit is a room load under rule 1 (estimate from its
+  stored bytes) and asks for a trim after.
+- An edit of a room already loaded goes through the room and needs no
+  admission.
+- A board agent edit is a room load (rule 1) plus a transient (rule 3).
+- A question picture draw is a transient (rule 3).
+
+## Budget full
+
+On the server, a JOIN that would load a room gets REFUSED with reason
+`collaboration-busy`; the socket and its other rooms stay. What each kind
+does:
+
+- **Notes (writers).**
+  - Today a join that never succeeds shows, at 30 s, the editable saved copy
+    (Q229) with a red `Cloud unavailable` status and the Retry strip.
+  - On `collaboration-busy` the editor shows the editable saved copy at once,
+    with no 30 s wait.
+  - The status is neutral, not red: "Server busy" with the tooltip "Your
+    edits are kept on this device and sync when the server has room" (a new
+    key; wording for Epo).
+  - The join keeps retrying on the existing jittered backoff (up to 30 s).
+  - Edits are kept as today's copy row (`capy-edit-drafts`): written each
+    second and at `pagehide`, bounded at 2 MiB of growth and 7 days. They
+    merge by block id when the room joins (`src/features/notes/merge/`).
+  - Closing the tab keeps the copy row for the note's next open, since no
+    sweep sends copy rows.
+- **Notes (viewers).** They stay on the paint from the device copy or the
+  projection, as when the server is down, with the busy status. Nothing else
+  changes.
+- **Quizzes, flashcard sets, diagrams.**
+  - Today an item room stays read-only until it joins.
+  - With a device copy, they take edits before the join as canvases do
+    (`early` in `itemRoom.ts`): Yjs updates on the copy's own document. These
+    are kept as offline drafts (`capy-edit-drafts`, 2 MiB) and sent at the
+    join, or by the drafts sweep after the tab closes.
+  - Without a device copy, they stay read-only under the busy notice
+    (decision 5 A).
+- **Canvases.** With a device copy, early edits as today, up to 4 MiB of
+  drafts. Without one, read-only under the notice.
+- **Embeds in a note** (a quiz or set) are rooms of their own. A refused one
+  shows its painted copy under the same rules.
+- **Drafts sent without an editor** (`POST /drafts`, the sweep). A refused load
+  answers class `Busy` (409), which the sweep retries after 10 s
+  (decision 6 A). It does not answer `Unavailable`, which waits for the next
+  page load.
+- **Agent edits.**
+  - A refused no-room edit or board edit is not applied and leaves no receipt.
+    Collab answers 503 `collaboration_busy`.
+  - Go turns that into the tool's error: "The server is busy; nothing was
+    changed. Try again in a minute."
+  - What the in-app agent is sent changes only with Epo's approval. MCP gets
+    the same text.
+  - Nothing retries automatically: the model or the user does (AGENTS.md: no
+    retries for calls a user can retry).
+- **Picture draws at publishing.** Go already waits up to 8 s for the
+  pictures, then refuses the publish with the pictures-drawing answer
+  (`store.ErrCanvasPicturesDrawing`). A busy refusal ends in that same answer,
+  and publishing again retries.
+- **Markdown conversion.** A refusal is the agent edit's busy error above.
+
+## Watching it
+
+- **`collab_health`**, every 60 s, gets a `memory` object:
+  - `rss_kib`, `swap_kib`, `used_kib`, `share_kib`, `reserve_kib`, `in_flight_kib`;
+  - refusals since the last line, by path: `join`, `drafts`, `edit`,
+    `picture`, `markdown`.
+- **`/metrics`** adds:
+  - `capy_collaboration_memory_used_bytes`;
+  - `capy_collaboration_swap_bytes`;
+  - `capy_collaboration_memory_share_bytes`;
+  - `capy_collaboration_memory_refusals_total{path}`.
+  
+  Today's `capy_collaboration_process_rss_bytes` stays.
+- **One `info` log line per refusal**, at most one a second per path, naming
+  the room, the estimate, used and the share.
+- **Sentry:**
+  - a warning "collaboration memory share full" at most once per 10 minutes
+    while refusals happen;
+  - an error when used passes the share itself (growth outran the reserve).
+- **Ops:** the Health page gets a collaboration memory card: used against the
+  share, swap, and refusals in the last 24 h. The ops backend reads collab's
+  `/metrics` for it.
+
+## Build steps
+
+Sizes: S is under half a day, M is one to two days.
+
+1. **Settings and the reading (S).**
+   - `COLLABORATION_MEMORY_SHARE_BYTES` and `COLLABORATION_MEMORY_RESERVE_BYTES`
+     are required, with no defaults. `scripts/env/config.py` renders them per
+     environment, as it does the engine settings.
+   - Add `used`: RSS plus swap, cached for 100 ms. Add the health fields and
+     the metrics above.
+   - Tests: config refuses a missing or unparsable value (`config.rs` unit);
+     the health line and `/metrics` carry the new names (`health.rs` unit);
+     `scripts/env` renders both per environment (its pytest).
+2. **Give memory back (S).**
+   - No-room edits and markdown conversions ask for a trim when they finish.
+   - The V8 converter calls `low_memory_notification` after each conversion,
+     or drops its isolate after one past a size (decision 7).
+   - Tests: a no-room edit requests a trim (`trim.rs` request counter, rooms
+     test); a conversion of 1 MB leaves the converter's heap below a bound
+     (`notes::markdown` test).
+   - Re-run `material-memory/run.py markdown agent` on a Linux box.
+3. **Admission (M).**
+   - In-flight estimates and the rules above. The refusal reason
+     `collaboration-busy` goes in `socket.rs`'s list of reasons. Drafts map it
+     to `Class::Busy`; edits and the board routes answer 503
+     `collaboration_busy`.
+   - Tests (`server/tests/rooms.rs`, with a share set small for the test):
+     - a JOIN that would load a new room is refused with the reason, while a
+       second client still joins a loaded room;
+     - after an unload, the next load is admitted;
+     - a draft send answers 409 `busy`, and a no-room edit 503;
+     - a picture draw is admitted into the reserve and refused past the
+       share;
+     - a fold is never refused.
+4. **Client (M).**
+   - Notes show the saved copy at once on `collaboration-busy`, with the
+     neutral status (new `editor_status_busy` keys, English only).
+   - Item rooms with a device copy take early edits on it.
+   - The reconnector keeps its backoff.
+   - Tests (Vitest):
+     - `roomConnection.test.ts`: busy reaches the stuck state without the
+       30 s grace and keeps retrying;
+     - `editorMode`: the busy status text;
+     - `itemRoom.test.ts`: a quiz with a device copy refused busy takes edits,
+       keeps them as drafts and sends them at the join;
+     - `earlyBoard.test.ts`: unchanged canvases.
+   - The e2e spec is written but not run, while e2e runs wait.
+5. **Agent and publishing (S).**
+   - Go maps 503 `collaboration_busy` to the tool error text and the MCP
+     error, and publishing's draw refusal to the existing answer.
+   - Tests: Go unit tests in `store` (collaboration documents) and
+     `boardpictures`. The tool text needs Epo's approval.
+6. **Sentry and ops card (S).**
+   - Tests: the ops backend's metrics parsing (Go unit), the ops page (Vitest).
+7. **Deploy (S).**
+   - Prod and UAT values in `scripts/env/config.py`. With decision 4 B, the
+     compose limits too.
+   - A runbook line for Epo to add to `human/`, and a check in
+     `openwiki/uat-activation-checklist.md`: `/metrics` shows the share and
+     used.
+   - Re-run `material-memory/run.py picture` at the deployed commit, since the
+     picture crate changed after the measured `4de759709`: lossy WebP past
+     400 KiB adds encoder buffers.
+
+## Decisions for Epo
+
+1. **The share's size.**
+   - A: prod 6 GiB (2 GiB RAM + 4 GiB swap) with a 1.1 GiB reserve; UAT
+     2.5 GiB (0.6 + 1.9) with 0.8 GiB.
+   - B: RAM only (prod 2 GiB, UAT 0.6 GiB), no swap counted.
+   - C: more swap (prod 10 GiB).
+2. **What admission counts.**
+   - A: what collab actually holds (RSS + swap) plus estimates for loads in
+     flight. Simplest, and it counts everything, fragmentation included.
+   - B: a charge per loaded room from stored bytes × the measured multiple,
+     summed. This needs no `/proc` reads, but it misses whatever the multiples
+     miss.
+3. **The whole-board limit.**
+   - A: keep `BOARD_WORK = 1`; the reserve holds one 300 MiB transient.
+   - B: a permit weighted by each work's estimate over a work part of the
+     share, so small folds run beside a picture draw.
+4. **Keeping other services out of swap.**
+   - A: no container limit (as since 2026-10-08); the share is enforced by
+     admission only.
+   - B: the collaboration container gets `mem_limit` = its RAM part and
+     `memswap_limit` = the share. Collab then swaps its own pages, never
+     Postgres's or the gateway's. A collab past the whole share is killed
+     instead of the host swapping others.
+5. **Items without a device copy when busy.**
+   - A: read-only under the notice.
+   - B: a new read of the stored Yjs state, so they can be edited locally and
+     sent as drafts.
+6. **Draft sends refused for memory.**
+   - A: `Busy` (409), retried every 10 s.
+   - B: `Unavailable`, retried at the next page load.
+7. **The markdown converter.**
+   - A: keep it in collab, counted, with a low-memory notification after each
+     conversion.
+   - B: a new isolate after any conversion that grew it past 64 MiB.
+   - C: move it out of collab into a process of its own.
+8. **Office engine processes while files are view-only.**
+   - A: save processes to 0 on both hosts; the background lane stays for
+     inspect reads.
+   - B: keep 2 + 1 on prod and 1 + 1 on UAT.
+9. **The notice's wording.**
+   - A: "Server busy", with the tooltip "Your edits are kept on this device
+     and sync when the server has room".
+   - B: other words.
