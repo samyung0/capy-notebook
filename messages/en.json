@@ -3734,6 +3734,7 @@
   "drawing_answer_show_question": "Show question",
   "drawing_picture_refused": "The picture couldn't be added.",
   "drawing_pictures_too_many": "A drawing can hold at most {max} pictures. Remove one to add another.",
+  "drawing_pictures_and_films_too_many": "A drawing can hold at most {max} pictures and films. Remove one to add another.",
   "drawing_answer_too_big": "This drawing is too big to save. Remove some of it, then press Done again.",
   "canvas_none": "You have no canvas of your own yet.",
   "canvas_new": "New canvas",

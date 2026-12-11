@@ -22,7 +22,7 @@ use yrs::{
 };
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
-use super::{area, rules, settle, shape_marks, solid};
+use super::{area, rules, server_drawn, settle, shape_marks, solid};
 use crate::board_catalog::{self, Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
@@ -265,8 +265,12 @@ pub fn apply<R: rand::Rng + ?Sized>(
         rng,
     };
     apply.check(ops)?;
-    if board == rules::Board::Question {
-        drawable(ops)?;
+    // Every text an op writes on a board the server draws holds only
+    // characters its picture draws, as the browser's Done checks the board.
+    if server_drawn::drawn(board)
+        && let Some((n, refused)) = server_drawn::characters(ops)
+    {
+        return Err(at_op(n, Refusal::invalid(refused.message())));
     }
     let update = {
         let mut txn = doc.transact_mut();
@@ -315,36 +319,6 @@ pub fn apply<R: rand::Rng + ?Sized>(
             "removed": apply.removed,
         }),
     })
-}
-
-/// Every text an op writes on a question's canvas holds only characters
-/// its picture draws, as the browser's Done checks the board
-/// (`picture::refused`: right-to-left and complex scripts, and what no face
-/// has). Refused at the first op with one, naming it.
-fn drawable(ops: &[Op]) -> Result<(), Refusal> {
-    fn first(value: &Value) -> Option<char> {
-        match value {
-            Value::String(text) => picture::refused(text),
-            Value::Array(items) => items.iter().find_map(first),
-            Value::Object(map) => map.values().find_map(first),
-            _ => None,
-        }
-    }
-    for (n, op) in ops.iter().enumerate() {
-        let written = match op {
-            Op::Add { record } | Op::Replace { record, .. } => record,
-            Op::Edit { set, .. } => set,
-            Op::Remove { .. } => continue,
-        };
-        if let Some(c) = written.values().find_map(first) {
-            return Err(Refusal::invalid(format!(
-                "op {}: Capy can't draw {c} (U+{:04X}) on a canvas yet",
-                n + 1,
-                u32::from(c)
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// `refusal` naming the op it came from, `n` counted from 0 (ops are
@@ -498,7 +472,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
     fn not_held(&self, kind: &str) -> Refusal {
         match (self.board, kind) {
             (rules::Board::Question, _) if target(rules::Board::Workspace, kind).is_some() => {
-                Refusal::invalid(format!("a question's canvas holds no {kind}"))
+                Refusal::invalid(server_drawn::Refused::Kind(kind.to_owned()).message())
             }
             _ => Refusal::invalid(format!("{kind} is not a record type")),
         }
@@ -525,27 +499,24 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         }
     }
 
-    /// A question's canvas holds at most BOARD_IMAGES_MAX pictures, on the
-    /// canvas and in notes together (Epo 2026-12-10, P8, the answer board's
-    /// rule), or the call is refused at the op that first wrote a picture it
-    /// added (or the note holding it).
+    /// A question's canvas holds at most its pictures
+    /// ([notes::server_drawn::PICTURES_MAX]), on the canvas and in notes together
+    /// (Epo 2026-12-10, P8, the answer board's rule), or the call is refused
+    /// at the op that first wrote a picture it added (or the note holding
+    /// it).
     fn images_within(&self, doc: &Doc, before: &HashSet<String>) -> Result<(), Refusal> {
         let txn = doc.transact();
         let layout = records::layout(&txn).map_err(Refusal::broken)?;
         let held = images(&txn, &layout);
-        let max = board_catalog::limits::BOARD_IMAGES_MAX;
-        if i64::try_from(held.len()).unwrap_or(i64::MAX) <= max {
+        let Err(refused) = server_drawn::pictures(held.len()) else {
             return Ok(());
-        }
+        };
         let added: Vec<String> = held
             .into_iter()
             .filter(|(id, _)| !before.contains(id))
             .flat_map(|(_, holders)| holders)
             .collect();
-        Err(self.by_op(
-            &added,
-            Refusal::invalid(format!("a question's canvas holds at most {max} images")),
-        ))
+        Err(self.by_op(&added, Refusal::invalid(refused.message())))
     }
 
     /// `refusal` of the board after the call, naming the first op that
@@ -1753,9 +1724,10 @@ fn parent_of(block: &Block, layout: &records::Layout) -> String {
     }
 }
 
-/// The board's pictures (`affine:image` blocks, on the canvas or in notes),
-/// each by its id with the blocks holding it, itself first, then its parent
-/// and theirs.
+/// The board's pictures (blocks whose catalog row counts them,
+/// [server_drawn::counts]: `affine:image`, on the canvas or in notes), each
+/// by its id with the blocks holding it, itself first, then its parent and
+/// theirs.
 fn images<T: ReadTxn>(txn: &T, layout: &records::Layout) -> BTreeMap<String, Vec<String>> {
     let mut parents: HashMap<String, String> = HashMap::new();
     let mut found = Vec::new();
@@ -1766,7 +1738,7 @@ fn images<T: ReadTxn>(txn: &T, layout: &records::Layout) -> BTreeMap<String, Vec
         for child in records::child_ids(txn, &block) {
             parents.insert(child, id.to_owned());
         }
-        if matches!(block.get(txn, "sys:flavour"), Some(Out::Any(Any::String(flavour))) if &*flavour == "affine:image")
+        if matches!(block.get(txn, "sys:flavour"), Some(Out::Any(Any::String(flavour))) if server_drawn::counts(&flavour))
         {
             found.push(id.to_owned());
         }
@@ -1942,7 +1914,7 @@ fn write_runs(txn: &mut TransactionMut, text: &yrs::TextRef, runs: &Texts) {
 
 /// An agent's inline formula in a note within the formula card's length
 /// (`LATEX_MAX`, in UTF-16 units), refused with the renderer's words; its
-/// characters are checked with the op's ([drawable]) and KaTeX reads it
+/// characters are checked with the op's ([server_drawn::characters]) and KaTeX reads it
 /// where its picture is drawn, as a formula card's.
 fn formula_fits(latex: &str) -> Result<(), Refusal> {
     let max = board_catalog::limits::LATEX_MAX;

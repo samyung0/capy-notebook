@@ -1,9 +1,6 @@
 import { setLatexOptions } from '@blocksuite/affine/inlines/latex';
 import * as Y from 'yjs';
 import { formulaOptions } from '@/features/graph/katexOptions';
-import { m } from '@/i18n';
-import { refusedIn } from './boardCharacters';
-import { LATEX_MAX } from './boardData';
 import { loadKatex } from './boardFormulaDraw';
 
 /* Inline formulas in a board's notes: AFFiNE's `affine-latex-node`, its editor
@@ -105,20 +102,3 @@ export async function inlineFormulasDrawn(host: HTMLElement) {
 export const leftOutOfCopy = (element: Element) =>
   element.localName === 'affine-latex-node' &&
   (element as Partial<{ deltaLatex: string }>).deltaLatex === '';
-
-/** Why Done refuses `latex` on a question's canvas, the formula card's rule
- * (plan §5a): past LATEX_MAX, a character the picture can't draw, or what
- * KaTeX refuses with the board's options (its 32-level guard too). An empty
- * one passes: it draws nothing. */
-export async function formulaRefusal(latex: string) {
-  if (latex.length > LATEX_MAX) return m.drawing_board_formula_too_long();
-  const char = refusedIn(latex);
-  if (char) return m.drawing_board_character_refused({ char });
-  const katex = await loadKatex();
-  try {
-    katex.renderToString(latex, formulaOptions());
-    return null;
-  } catch {
-    return m.drawing_board_formula_error();
-  }
-}

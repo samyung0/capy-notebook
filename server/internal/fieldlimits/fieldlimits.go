@@ -224,7 +224,6 @@ var QuestionBounds = map[string]int{
 	"DRAWING_BOARD_MAX":              DrawingBoardBytes,
 	"DRAWING_IMAGE_MAX":              DrawingImageBytes,
 	"DRAWING_IMAGE_SIDE_MAX":         DrawingImageSide,
-	"CANVAS_PICTURES_MAX":            BoardPictures,
 	"SUBMISSION_FILES_MAX":           SubmissionFiles,
 	"SUBMISSION_FILE_MAX":            SubmissionFileBytes,
 	"SUBMISSION_BYTES_MAX":           SubmissionBytes,

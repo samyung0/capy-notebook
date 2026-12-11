@@ -300,14 +300,16 @@ none. A drawn one may also hold the pictures pasted on its board (Epo
 canvases"): `pictures` names each picture's id on the board (its image block's
 `sourceId`, BlockSuite's hash or the asset id an agent's image named;
 `questions.PictureID`) to the image asset holding its file, at most
-`CANVAS_PICTURES_MAX` (10, `fieldlimits.BoardPictures`), never on an empty
+10 (`fieldlimits.BoardPictures`: `boardcatalog.PicturesMax`, the browser's
+`PICTURES_MAX`, collab's `notes::server_drawn`), never on an empty
 canvas and never empty; no other key. The ids stay with the board, so a copy
 changes only the assets they name. Each picture follows the answer board's
 rule: a PNG, JPEG, GIF (animated too) or WebP of at most `BOARD_IMAGE_MAX`
 (1 MiB) after the paste fits it (`fitImage.ts`); the workspace canvas keeps its
 own sizes. Every save reads each named picture's row, never its file, and
 refuses the question naming the first that is not an image of its own, is
-over 1 MiB or another type (`checkCanvasPicturesTx`, `ErrCanvasPicture`, 422):
+over 1 MiB or another type (`checkCanvasPicturesTx`, `ErrCanvasPicture`, 422,
+in `boardcatalog` `drawn.go`'s words):
 a quiz's content save and its live room's projection (the quiz's images) and
 a bank question's write (its images after adoption). A save never fails on a
 reference it cannot resolve (Epo 2026-12-10, "dont fail the save simply
@@ -325,7 +327,11 @@ and emoji, never right-to-left or complex scripts. Done on the board refuses the
 first other one ("Capy can't draw {char} on a canvas yet", the board stays
 open), and collab refuses an agent's op on a question's canvas whose text holds
 one, naming it (`op 2: Capy can't draw ש (U+05E9) on a canvas yet`,
-`board_agent::write::drawable`). A canvas part answers on one canvas, which
+`board_agent::server_drawn`). These rules, the picture count and sizes and the
+kinds a canvas takes are one module per side, the browser's `serverDrawn.ts`,
+collab's one table (`notes::server_drawn`, which agents' writes and the
+question validators read) and Go's `boardcatalog` `drawn.go`, with every
+refusal's words there (Epo 2026-12-11, todo-canvas-picture-renderer.md §12). A canvas part answers on one canvas, which
 `partAnswerCanvas` (`questions/types.ts`, authored or learner questions) and
 Go's `questions.PartAnswerCanvas` return with where it sits (the stem, the
 group by id or the part) and its index there: the first of its own blocks, or,
@@ -1455,8 +1461,9 @@ plane's free marks, which hold their own coordinates (D1): a `polyline` (one
 point while it is drawn, at most `QUESTION_GRAPH_PATH_MAX` 100; `arrow` puts a
 head on its last point), a `curve` through its points with optional [in, out]
 Bézier `handles`, one pair a point, an upright `ellipse` (`center`, `radii`)
-and a `formula` (non-blank LaTeX up to `QUESTION_GRAPH_LATEX_MAX` 2000 code
-points at `coords`, D6). A segment takes `arrow`, a label and a formula a
+and a `formula` (non-blank LaTeX up to `QUESTION_GRAPH_LATEX_MAX` 2000 UTF-16
+units, as the server's picture counts a formula, Epo 2026-12-11; at
+`coords`, D6). A segment takes `arrow`, a label and a formula a
 whole-pixel `size` of 8–96 (`QUESTION_GRAPH_TEXT_SIZE_MIN/MAX`), the board
 `polar`. One element check serves every surface: `graphElementSchema` and
 `graphElementsIssue` (`validation.ts`) in the browser, run by the graph

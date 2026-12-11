@@ -12,7 +12,7 @@ import {
   type PlaneElementModel,
   setPlaneEditor,
 } from './boardPlane';
-import { boardKindOf } from './boardTools';
+import { boardKindOf, serverDrawnBoard } from './boardTools';
 
 const openers = new WeakMap<
   GfxController,
@@ -184,6 +184,7 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
       else fitView(model);
       session.close();
     },
+    drawn: serverDrawnBoard(gfx.std),
     history: session.history,
     list: boardKindOf(gfx.std) === 'workspace',
     measures: opener.measures,

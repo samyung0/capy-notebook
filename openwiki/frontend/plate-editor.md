@@ -7261,7 +7261,20 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     element's defaults only as it adds one, never on load (a block's missing props are
     filled on load), and its renderer reads them unchecked (rough.js draws NaN from a
     rect with no `radius`), so collab's board writer writes them on an agent's add; the
-    corpus test holds them equal to BlockSuite's own. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
+    corpus test holds them equal to BlockSuite's own. Each element and block also
+    says what it brings onto a board, how a kept picture draws it and how a
+    workspace list card draws it (todo-canvas-picture-renderer.md §12, Epo
+    2026-12-11): `assets` (`file`: `none`, `picture` for a file named by
+    `sourceId`, `film`, `material` or `outside`; `counts`: one of a board's 10
+    pictures, today `affine:image` alone), `picture` (`itself`, `frame`,
+    `nothing` for a group, the page and surface, `refused` exactly where the
+    question board lacks the kind) and `card` (`sketch`, `frame`, `titled` for a
+    material card, `nothing` for a group, a mind map, the page and surface, a
+    link or picture card).
+    `frame` and `film` are for films, on no row yet; `TestRowsSayWhatTheyBringAndHowTheyDraw`
+    holds the lists. The list card places what its `card` draws, the MCP viewer
+    adding link and picture cards; the server's picture renderer dispatches on
+    `picture`; collab counts a board's pictures by `counts`. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
     (`BOARD_CATALOG`) and, for collab's board writer, to
     `collaboration-rs/crates/server/src/board_catalog.rs` (canvas over MCP,
     todo-canvas-mcp.md §6.1); `TestGeneratedFilesAreCurrent` fails when either is
@@ -8345,7 +8358,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Mac at any device scale (Chrome that zooms for the device scale, on Windows and
   Android, rounds metrics in device pixels: up to half a pixel off). Where the board
   leaves a formula undrawn, the picture is refused instead (plan §5a): past 2,000
-  characters, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
+  UTF-16 units, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
   which Chrome draws in the device's face) is drawn in the next face of its chain:
   Liberation Serif, the Noto faces, then the server's CJK and emoji faces (below);
   an ideograph keeps the em advance both have, so only its shapes differ. The
@@ -8384,17 +8397,33 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   gradients and layers), which live in the collab image only (`fonts.py server`,
   pinned commits and SHA-256s; `pnpm run fonts:picture` for the tests). Each
   grapheme cluster draws in the first face of its chain that has all of it (an
-  emoji presentation selector asks the emoji face first). Done on a question's canvas
-  checks the board once (`refused()` on the board): a character outside the table
+  emoji presentation selector asks the emoji face first). Every rule of a board the
+  server may draw, and what each refusal says, lives in one module per side (Epo
+  2026-12-11, todo-canvas-picture-renderer.md §12): `src/features/blocksuite/serverDrawn.ts`
+  in the browser (`isServerDrawn`, the character table's `drawable`, `refusedIn`,
+  `refusedValue`, `formulaRefusal`, the picture count's `pictureAddRefusal`,
+  `picturesRefusal` and `tooManyPictures`, `findings` over a board's own items, and
+  `cardOf` for the list card) and, in collab, one `Refused` table in
+  `notes::server_drawn` (a kind the question board lacks, a character, too many
+  pictures and films, a picture too big), which agents' writes and the question
+  route (`board_agent::server_drawn`) and the question validators read; Go's picture
+  checks are `boardcatalog`'s `drawn.go`. The board counts its picture blocks
+  against the 10 (`pictureCount()`), as collab counts an agent's; Go and the
+  question validators count the files a canvas names (Epo 2026-12-11). Past
+  them, a board the server draws says "…10 pictures and films…", a student's
+  answer, which never holds a film, "…10 pictures…". Done on a question's canvas checks the board once (`refused()` on the
+  board, the module's `refusal` over its own items): a character outside the table
   shows "Capy can't draw {char} on a canvas yet" and the board stays open. A note's
-  inline formulas then take the formula card's rule (`formulaRefusal` in
-  `boardLatex.ts`): past 2,000 characters, a refused character in its source, one KaTeX
-  refuses with `formulaOptions()` each show the formula card's toast; an empty one
-  passes, drawing nothing. An agent writes an inline formula as `$...$` in a
+  inline formulas then take the formula card's rule: past 2,000 UTF-16 units,
+  a refused character in its source, one KaTeX refuses with `formulaOptions()`
+  each show the formula card's toast (KaTeX that fails to load fails Done
+  instead); an empty one passes, drawing nothing. Every formula's length counts
+  UTF-16 units, as the server's picture counts it (Epo 2026-12-11). An agent writes an inline formula as `$...$` in a
   note's text (Epo 2026-12-11, mcp.md); on a question canvas its characters are
   checked with the op's and the redraw refuses one KaTeX can't read
   (`picture_refused`), as it refuses a person's formula on a board an agent edits. The
-  formula card and a question canvas plane's formula refuse one at their Save, and
+  formula card and a plane's formula refuse one at their Save on a board the server
+  may draw only (the screen's `serverDrawn`, kept per editor by `markBoard`), and
   the server refuses an agent's op holding one (question-bank.md, Canvas parts). A
   drawn sample answer is checked at Done as a question's canvas is, since
   publishing may redraw it (Epo 2026-12-11: every board the server may draw;

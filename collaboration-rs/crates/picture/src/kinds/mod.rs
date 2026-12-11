@@ -29,7 +29,7 @@ use crate::board::{AREA_H, AREA_W, Item, Layer, Read, Value};
 use crate::display::{self, DisplayList, GlyphRun, PlacedGlyph};
 use crate::geometry::{Matrix, intersects, overlaps, turned_bound};
 use crate::text::Font;
-use crate::{Fonts, ImageSource, Refusal};
+use crate::{Fonts, ImageSource, Refusal, catalog};
 
 /// The longest side of Done's picture (`IMAGE_SIDE_MAX`).
 const IMAGE_SIDE_MAX: f64 = 1568.0;
@@ -174,18 +174,35 @@ fn bound(item: &Item, read: &Read) -> Result<Option<[f64; 4]>, Refusal> {
     Ok(Some(turned_bound(figure, props.number("rotate", 0.0)?)))
 }
 
+/// How the board catalog's row says a kind draws in the picture
+/// (todo-canvas-picture-renderer.md §12): an element's type or a block's
+/// flavour; none for a kind it does not list.
+fn picture_of(kind: &str, block: bool) -> Option<&'static str> {
+    if block {
+        catalog::BLOCKS
+            .iter()
+            .find(|row| row.flavour == kind)
+            .map(|row| row.picture)
+    } else {
+        catalog::ELEMENTS
+            .iter()
+            .find(|row| row.kind == kind)
+            .map(|row| row.picture)
+    }
+}
+
 fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
-    match item.kind.as_str() {
-        "shape" => shape::draw(item, ctx),
-        "brush" | "highlighter" => stroke::draw(item, ctx),
-        "text" => text::draw(item, ctx),
-        "group" => Ok(Vec::new()),
-        "connector" => connector::draw(item, ctx),
-        "plane" => plane::draw(item, ctx),
-        "chart" => chart::draw(item, ctx),
-        "formula" => formula::draw(item, ctx),
-        "solid" => solid::draw(item, ctx),
-        other => Err(Refusal::Unsupported(format!("{other} elements"))),
+    match (picture_of(&item.kind, false), item.kind.as_str()) {
+        (Some("nothing"), _) => Ok(Vec::new()),
+        (Some("itself"), "shape") => shape::draw(item, ctx),
+        (Some("itself"), "brush" | "highlighter") => stroke::draw(item, ctx),
+        (Some("itself"), "text") => text::draw(item, ctx),
+        (Some("itself"), "connector") => connector::draw(item, ctx),
+        (Some("itself"), "plane") => plane::draw(item, ctx),
+        (Some("itself"), "chart") => chart::draw(item, ctx),
+        (Some("itself"), "formula") => formula::draw(item, ctx),
+        (Some("itself"), "solid") => solid::draw(item, ctx),
+        (_, other) => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
 }
 
@@ -197,10 +214,16 @@ pub fn joined_bound(item: &Item) -> Result<([f64; 4], f64), Refusal> {
 }
 
 fn block(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
-    match item.kind.as_str() {
-        "affine:image" => image::draw(item, ctx),
-        "affine:note" => note::draw(item, ctx),
-        other => Err(Refusal::Unsupported(format!("{other} blocks"))),
+    match (picture_of(&item.kind, true), item.kind.as_str()) {
+        // The board's own page and surface are no items: a second one met
+        // here is refused, as before the rows (review 2026-12-11).
+        (_, other @ ("affine:page" | "affine:surface")) => {
+            Err(Refusal::Unsupported(format!("{other} blocks")))
+        }
+        (Some("nothing"), _) => Ok(Vec::new()),
+        (Some("itself"), "affine:image") => image::draw(item, ctx),
+        (Some("itself"), "affine:note") => note::draw(item, ctx),
+        (_, other) => Err(Refusal::Unsupported(format!("{other} blocks"))),
     }
 }
 
@@ -359,5 +382,64 @@ mod tests {
         assert_eq!((x, y), (0.0, 0.0));
         let (x, y) = frame.origin(2020.0, 1150.0).apply(0.0, 0.0);
         assert!((x - 1568.0).abs() < 1e-9 && (y - 980.0).abs() < 1e-9);
+    }
+
+    /// Every kind a question's board holds draws itself, or nothing (a
+    /// group), as its catalog row says (plan §12); a mind map, whose row is
+    /// `refused`, is refused as a kind the renderer does not draw, and so is
+    /// a stray second surface, though its row is `nothing`.
+    #[test]
+    fn kinds_draw_as_their_catalog_rows_say() {
+        for row in catalog::ELEMENTS {
+            let want = match (row.boards.contains(&"question"), row.kind) {
+                (true, "group") => "nothing",
+                (true, _) => "itself",
+                (false, _) => "refused",
+            };
+            assert_eq!(picture_of(row.kind, false), Some(want), "{}", row.kind);
+        }
+        assert_eq!(picture_of("affine:image", true), Some("itself"));
+        assert_eq!(picture_of("affine:note", true), Some("itself"));
+        assert_eq!(
+            picture_of("affine:embed-capy-material", true),
+            Some("refused")
+        );
+        assert_eq!(picture_of("unicorn", false), None);
+
+        let fonts = Fonts::load().unwrap();
+        let read = Read {
+            area: [0.0, 0.0],
+            items: Vec::new(),
+            layers: Vec::new(),
+        };
+        let images = std::collections::HashMap::<String, Vec<u8>>::new();
+        let ctx = Ctx {
+            frame: Frame::of(read.area),
+            fonts: &fonts,
+            images: &images,
+            read: &read,
+        };
+        let item = |kind: &str| Item {
+            id: "x".into(),
+            kind: kind.into(),
+            block: false,
+            props: Default::default(),
+            locked: false,
+            index: "a0".into(),
+            groups: Vec::new(),
+        };
+        assert!(element(&item("group"), &ctx).unwrap().is_empty());
+        let block = Item {
+            block: true,
+            ..item("affine:surface")
+        };
+        assert!(matches!(
+            super::block(&block, &ctx),
+            Err(Refusal::Unsupported(what)) if what == "affine:surface blocks"
+        ));
+        assert!(matches!(
+            element(&item("mindmap"), &ctx),
+            Err(Refusal::Unsupported(what)) if what == "mindmap elements"
+        ));
     }
 }

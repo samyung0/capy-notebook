@@ -15,24 +15,25 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::limits::merged_cap;
+use crate::server_drawn;
 
 // The question bounds every validator shares, from the embed catalog
 // (Go `fieldlimits.QuestionBounds`).
 pub use crate::catalog::{
-    CANVAS_PICTURES_MAX, QUESTION_ANSWERS_MAX, QUESTION_ASSET_URL_MAX, QUESTION_BLOCKS_MAX,
-    QUESTION_CANVASES_MAX, QUESTION_CHART_LABEL_MAX, QUESTION_CHART_LABELS_MAX,
-    QUESTION_CHART_SERIES_MAX, QUESTION_CHART_SERIES_NAME_MAX, QUESTION_CHART_TITLE_MAX,
-    QUESTION_CHART_VALUE_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_GRAPH_DIMENSION_MAX,
-    QUESTION_GRAPH_DIMENSION_MIN, QUESTION_GRAPH_ELEMENTS_MAX, QUESTION_GRAPH_EXPRESSION_MAX,
-    QUESTION_GRAPH_LABEL_MAX, QUESTION_GRAPH_LATEX_MAX, QUESTION_GRAPH_NAME_MAX,
-    QUESTION_GRAPH_PATH_MAX, QUESTION_GRAPH_POLYGON_MAX, QUESTION_GRAPH_TEXT_SIZE_MAX,
-    QUESTION_GRAPH_TEXT_SIZE_MIN, QUESTION_ID_MAX, QUESTION_IMAGE_DIMENSION_MAX,
-    QUESTION_IMAGES_MAX, QUESTION_MARK_ITEM_MAX, QUESTION_MARKS_MAX, QUESTION_MARKSCHEME_MAX,
-    QUESTION_METADATA_MAX, QUESTION_PARTS_MAX, QUESTION_PLOT_LABEL_MAX, QUESTION_PLOT_MARKS_MAX,
-    QUESTION_PLOT_POINTS_MAX, QUESTION_PLOT_SERIES_MAX, QUESTION_PLOT_TITLE_MAX,
-    QUESTION_TABLE_COLUMNS_MAX, QUESTION_TABLE_ROWS_MAX, QUESTION_TEXT_MAX, QUESTION_TOPICS_MAX,
-    QUESTION_UNIT_MAX, QUIZ_MARKSCHEME_MAX, QUIZ_OPEN_ANSWER_MAX, QUIZ_OPEN_PARTS_MAX,
-    QUIZ_PARTS_MAX, QUIZ_QUESTION_PARTS_MAX,
+    QUESTION_ANSWERS_MAX, QUESTION_ASSET_URL_MAX, QUESTION_BLOCKS_MAX, QUESTION_CANVASES_MAX,
+    QUESTION_CHART_LABEL_MAX, QUESTION_CHART_LABELS_MAX, QUESTION_CHART_SERIES_MAX,
+    QUESTION_CHART_SERIES_NAME_MAX, QUESTION_CHART_TITLE_MAX, QUESTION_CHART_VALUE_MAX,
+    QUESTION_DESCRIPTION_MAX, QUESTION_GRAPH_DIMENSION_MAX, QUESTION_GRAPH_DIMENSION_MIN,
+    QUESTION_GRAPH_ELEMENTS_MAX, QUESTION_GRAPH_EXPRESSION_MAX, QUESTION_GRAPH_LABEL_MAX,
+    QUESTION_GRAPH_LATEX_MAX, QUESTION_GRAPH_NAME_MAX, QUESTION_GRAPH_PATH_MAX,
+    QUESTION_GRAPH_POLYGON_MAX, QUESTION_GRAPH_TEXT_SIZE_MAX, QUESTION_GRAPH_TEXT_SIZE_MIN,
+    QUESTION_ID_MAX, QUESTION_IMAGE_DIMENSION_MAX, QUESTION_IMAGES_MAX, QUESTION_MARK_ITEM_MAX,
+    QUESTION_MARKS_MAX, QUESTION_MARKSCHEME_MAX, QUESTION_METADATA_MAX, QUESTION_PARTS_MAX,
+    QUESTION_PLOT_LABEL_MAX, QUESTION_PLOT_MARKS_MAX, QUESTION_PLOT_POINTS_MAX,
+    QUESTION_PLOT_SERIES_MAX, QUESTION_PLOT_TITLE_MAX, QUESTION_TABLE_COLUMNS_MAX,
+    QUESTION_TABLE_ROWS_MAX, QUESTION_TEXT_MAX, QUESTION_TOPICS_MAX, QUESTION_UNIT_MAX,
+    QUIZ_MARKSCHEME_MAX, QUIZ_OPEN_ANSWER_MAX, QUIZ_OPEN_PARTS_MAX, QUIZ_PARTS_MAX,
+    QUIZ_QUESTION_PARTS_MAX,
 };
 
 /// `QuestionPolicy`, plus the host a quiz figure may link: the TS reads
@@ -457,7 +458,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         // it draws, so no grammar is checked here.
         "expression" => {
             strict(map, what, &["id", "latex", "type"], &["dash", "hidden"])?;
-            latex(map, QUESTION_GRAPH_EXPRESSION_MAX, what)?;
+            latex(map, QUESTION_GRAPH_EXPRESSION_MAX, code_points, what)?;
             style(map, what)?;
             "expression"
         }
@@ -639,7 +640,9 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 &["hidden", "size"],
             )?;
             coords(&map["coords"], what)?;
-            latex(map, QUESTION_GRAPH_LATEX_MAX, what)?;
+            // In UTF-16 units, as the server's picture counts a formula
+            // (Epo 2026-12-11, todo-canvas-picture-renderer.md §12).
+            latex(map, QUESTION_GRAPH_LATEX_MAX, utf16_len, what)?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "size", |v| text_size(v, what))?;
             "formula"
@@ -713,12 +716,9 @@ fn point_rule(value: &Value) -> Check {
 }
 
 /// A formula row's or a formula's LaTeX: not blank, within the cap.
-fn latex(map: &Map<String, Value>, cap: usize, what: &str) -> Check {
+fn latex(map: &Map<String, Value>, cap: usize, length: fn(&str) -> usize, what: &str) -> Check {
     text(&map["latex"], what, QUESTION_TEXT_MAX)?;
-    if map["latex"]
-        .as_str()
-        .is_some_and(|raw| code_points(raw) > cap)
-    {
+    if map["latex"].as_str().is_some_and(|raw| length(raw) > cap) {
         return fail(format!("{what}: Text is too long."));
     }
     Ok(())
@@ -1069,6 +1069,14 @@ fn cap_chars(map: &Map<String, Value>, key: &str, max: usize, what: &str) -> Che
     }
 }
 
+/// A string past `max` UTF-16 units.
+fn cap_units(map: &Map<String, Value>, key: &str, max: usize, what: &str) -> Check {
+    match map.get(key).and_then(Value::as_str) {
+        Some(raw) if utf16_len(raw) > max => fail(format!("{what}: {key} too long")),
+        _ => Ok(()),
+    }
+}
+
 /// A question text past its cap.
 fn cap_text(value: Option<&Value>, what: &str) -> Check {
     match value.and_then(Value::as_str) {
@@ -1175,7 +1183,9 @@ pub fn figure_caps(kind: &str, value: &Value) -> Check {
                 cap_meta(element, "name", what)?;
                 cap_meta(element, "label", what)?;
                 cap_text(element.get("text"), what)?;
-                cap_chars(element, "latex", QUESTION_GRAPH_LATEX_MAX, what)?;
+                // A formula's, in UTF-16 units as the server's picture counts
+                // it; an expression row's own cap is far below.
+                cap_units(element, "latex", QUESTION_GRAPH_LATEX_MAX, what)?;
                 cap_list(element.get("points"), QUESTION_GRAPH_POLYGON_MAX, what)?;
                 cap_list(element.get("coords"), QUESTION_GRAPH_PATH_MAX, what)?;
                 cap_list(element.get("handles"), QUESTION_GRAPH_PATH_MAX, what)?;
@@ -1513,18 +1523,15 @@ pub fn picture_id(id: &str) -> bool {
 
 /// A drawn canvas's pictures (Epo 2026-12-10, P8): each picture's id on the
 /// board ([picture_id]) to the image asset holding its file, at least one
-/// and at most CANVAS_PICTURES_MAX; answers the assets, in the ids' order.
-/// The ids stay with the board, so a copy changes only the assets.
+/// and at most the server-drawn board's ([server_drawn::pictures], counting
+/// files as Go's save does); answers the assets, in the ids' order. The ids
+/// stay with the board, so a copy changes only the assets.
 pub fn canvas_pictures(value: &Value) -> Result<Vec<String>, String> {
     let what = "block";
     let Some(pictures) = value.as_object().filter(|map| !map.is_empty()) else {
         return fail(format!("{what}: invalid canvas pictures"));
     };
-    if pictures.len() > CANVAS_PICTURES_MAX {
-        return fail(format!(
-            "A canvas holds at most {CANVAS_PICTURES_MAX} pictures."
-        ));
-    }
+    server_drawn::pictures(pictures.len()).map_err(|refused| refused.message())?;
     pictures
         .iter()
         .map(|(id, asset)| {

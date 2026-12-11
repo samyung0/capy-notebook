@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import * as limits from '@/api/limits.generated';
 import { mergedCap, passesCap } from '@/api/mergedCap';
+import {
+  PICTURES_MAX,
+  tooManyPictures,
+} from '@/features/blocksuite/serverDrawn';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import { quantityValuePattern } from './quantity';
@@ -155,11 +159,13 @@ export function validQuantityValue(value: string): boolean {
   );
 }
 
-// A formula row's or a formula's LaTeX: not blank, within its cap.
-const graphLatex = (cap: number) =>
+// A formula row's or a formula's LaTeX: not blank, within its cap, `length`
+// counting it: a row's in characters, a formula's in UTF-16 units as the
+// server's picture counts it (Epo 2026-12-11).
+const graphLatex = (cap: number, length: (value: string) => number) =>
   z
     .string()
-    .refine((value) => value.trim().length > 0 && [...value].length <= cap, {
+    .refine((value) => value.trim().length > 0 && length(value) <= cap, {
       error: () => m.question_validation_text_too_long(),
     });
 const textSize = z
@@ -214,7 +220,10 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   // where it is drawn, so no grammar is checked here.
   z.strictObject({
     id: identifier,
-    latex: graphLatex(limits.QUESTION_GRAPH_EXPRESSION_MAX),
+    latex: graphLatex(
+      limits.QUESTION_GRAPH_EXPRESSION_MAX,
+      (value) => [...value].length
+    ),
     type: z.literal('expression'),
     ...style,
   }),
@@ -328,7 +337,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     coords,
     hidden: z.boolean().optional(),
     id: identifier,
-    latex: graphLatex(limits.QUESTION_GRAPH_LATEX_MAX),
+    latex: graphLatex(limits.QUESTION_GRAPH_LATEX_MAX, (value) => value.length),
     size: textSize.optional(),
     type: z.literal('formula'),
   }),
@@ -510,7 +519,7 @@ function questionSchemas(held: Held, sampleMax: number) {
   const graph = graphSchema(held);
   /** A canvas (Epo 2026-11-23): empty, or its board and picture together,
    * both the quiz's editor assets, and a drawn one's pictures (P8), each id
-   * on its board to an image asset, at most CANVAS_PICTURES_MAX. Every block
+   * on its board to an image asset, at most PICTURES_MAX. Every block
    * list takes one, so the rules after the schema say where it may go
    * (`ruleIssues`, never an explanation); notes hold none (the store refuses
    * one). */
@@ -523,14 +532,11 @@ function questionSchemas(held: Held, sampleMax: number) {
         .refine(
           (pictures) => {
             const count = Object.keys(pictures).length;
-            return count > 0 && count <= limits.CANVAS_PICTURES_MAX;
+            return count > 0 && count <= PICTURES_MAX;
           },
-          {
-            error: () =>
-              m.drawing_pictures_too_many({
-                max: limits.CANVAS_PICTURES_MAX,
-              }),
-          }
+          // The rule of a board the server may draw (serverDrawn.ts), as a
+          // question's canvas says it.
+          { error: () => tooManyPictures(true) }
         )
         .optional(),
       type: z.literal('canvas'),

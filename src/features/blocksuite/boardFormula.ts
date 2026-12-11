@@ -26,7 +26,6 @@ import { SYMBOLS, symbolLabel } from '@/features/graph/tools';
 import { inertTex } from '@/features/materials/inertTex';
 import mathFieldStyles from '@/features/questions/mathField.css?inline';
 import { getLocale, m } from '@/i18n';
-import { refusedIn } from './boardCharacters';
 import { LATEX_MAX } from './boardData';
 import {
   type Drawn,
@@ -37,8 +36,13 @@ import {
 } from './boardFormulaDraw';
 import { refusesAdds } from './boardFull';
 import type { PlaneElementModel } from './boardPlane';
-import { boardKindOf, type FormulaStart, setFormulaOpener } from './boardTools';
+import {
+  type FormulaStart,
+  serverDrawnBoard,
+  setFormulaOpener,
+} from './boardTools';
 import { drawCard } from './cardBitmap';
+import { formulaRefusal } from './serverDrawn';
 
 export class FormulaElementModel extends GfxPrimitiveElementModel<{
   index: string;
@@ -259,22 +263,18 @@ export async function openFormulaCard(
       done('');
       return;
     }
-    if (typed.length > LATEX_MAX) {
-      fail(m.drawing_board_formula_too_long());
-      return;
-    }
-    // A question's canvas holds only what its picture draws (Done's check).
-    const char = boardKindOf(gfx.std) === 'question' ? refusedIn(typed) : null;
-    if (char) {
-      fail(m.drawing_board_character_refused({ char }));
-      return;
-    }
-    let drawn: Drawn;
-    try {
-      // Refused when KaTeX can't read it (its 32-level nesting guard too).
-      drawn = await drawing(typed);
-    } catch {
-      fail(m.drawing_board_formula_error());
+    let drawn: Drawn | undefined;
+    // The rule of a board the server may draw (serverDrawn.ts): its
+    // characters only there (Epo 2026-12-11), and KaTeX laying it out (its
+    // 32-level nesting guard too).
+    const refusal = await formulaRefusal(typed, {
+      characters: serverDrawnBoard(gfx.std),
+      read: async (latex) => {
+        drawn = await drawing(latex);
+      },
+    });
+    if (refusal) {
+      fail(refusal);
       return;
     }
     close();

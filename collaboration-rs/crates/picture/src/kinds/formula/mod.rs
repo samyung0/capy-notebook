@@ -38,9 +38,10 @@ thread_local! {
 /// A plane formula's size without one (`FORMULA_SIZE`).
 pub const FORMULA_SIZE: f64 = 18.0;
 
-/// The longest LaTeX a formula card or a plane formula holds (`LATEX_MAX`,
-/// `QUESTION_GRAPH_LATEX_MAX`), in UTF-16 units as JavaScript counts.
-const LATEX_MAX: usize = 2000;
+/// The longest LaTeX a formula card or a plane formula holds (the board
+/// catalog's `LATEX_MAX`, as `QUESTION_GRAPH_LATEX_MAX`), in UTF-16 units as
+/// every layer counts a formula (Epo 2026-12-11, plan §12).
+const LATEX_MAX: usize = crate::catalog::limits::LATEX_MAX as usize;
 
 /// `KATEX_OPTIONS` (`graph/katexOptions.ts`): what MathLive writes that
 /// KaTeX has no command for.

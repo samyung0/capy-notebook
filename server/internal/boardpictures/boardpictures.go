@@ -6,7 +6,7 @@
 // gone (§7, P7; samples Epo 2026-12-11).
 //
 // A board's pictures are read from their rows first: past the limits a board
-// may hold (fieldlimits.BoardPictures, each at most BoardPictureBytes) the
+// may hold (boardcatalog.PicturesMax, each at most PictureBytesMax) the
 // draw is refused naming the picture before any file is read. Each file then
 // comes through the disk cache (assetcache, BOARD_ASSET_CACHE_BYTES). A
 // picture whose row or file is gone is left out and drawn as missing (Epo
@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -115,9 +116,8 @@ func (r *Refusal) Error() string { return "picture " + r.Picture + " " + r.Reaso
 // *Refusal naming the picture, before any file is read.
 func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[string][]byte, error) {
 	ids := slices.Sorted(maps.Keys(pictures))
-	if len(ids) > fieldlimits.BoardPictures {
-		return nil, &Refusal{Picture: pictures[ids[fieldlimits.BoardPictures]],
-			Reason: fmt.Sprintf("is one more than the %d pictures a canvas holds", fieldlimits.BoardPictures)}
+	if len(ids) > boardcatalog.PicturesMax {
+		return nil, &Refusal{Picture: pictures[ids[boardcatalog.PicturesMax]], Reason: boardcatalog.PictureOneMore()}
 	}
 	assets := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -134,10 +134,9 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 		case !ok:
 			continue
 		case asset.Purpose != "image":
-			return nil, &Refusal{Picture: asset.ID, Reason: "is not an image"}
-		case asset.SizeBytes > fieldlimits.BoardPictureBytes:
-			return nil, &Refusal{Picture: asset.ID, Reason: fmt.Sprintf("is %d bytes, over a canvas picture's %d",
-				asset.SizeBytes, fieldlimits.BoardPictureBytes)}
+			return nil, &Refusal{Picture: asset.ID, Reason: boardcatalog.PictureNotImage()}
+		case asset.SizeBytes > boardcatalog.PictureBytesMax:
+			return nil, &Refusal{Picture: asset.ID, Reason: boardcatalog.PictureOver(asset.SizeBytes)}
 		}
 		paths[id] = asset.ObjectPath
 	}
@@ -149,7 +148,7 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 	reads := make(chan read, len(paths))
 	for id, path := range paths {
 		go func() {
-			data, err := p.cache.Read(ctx, path, fieldlimits.BoardPictureBytes)
+			data, err := p.cache.Read(ctx, path, boardcatalog.PictureBytesMax)
 			reads <- read{id, data, err}
 		}()
 	}

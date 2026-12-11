@@ -14,6 +14,12 @@ import { Icon } from '@/components/ui/Icon';
 import { InDialog, OverDialog } from '@/components/ui/OverDialog';
 import { userToast } from '@/components/ui/userToast';
 import { mountDrawingBoard } from '@/features/blocksuite/drawingBoard';
+import {
+  isServerDrawn,
+  PICTURE_BYTES_MAX,
+  pictureAddRefusal,
+  picturesRefusal,
+} from '@/features/blocksuite/serverDrawn';
 import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -28,8 +34,6 @@ import {
 } from '@/lib/localDb';
 import { whenIdle } from './boardPrefetch';
 import {
-  BOARD_IMAGE_MAX,
-  BOARD_IMAGES_MAX,
   DRAWING_BOARD_MAX,
   type DrawingPicture,
   type DrawingValue,
@@ -279,20 +283,20 @@ export default function DrawingBoardScreen({
                   variant: 'error',
                 }),
               // Compressed as it lands, under the answer board's cap, and
-              // refused past the board's count.
+              // refused past the board's count (serverDrawn.ts).
               shrink: (file) => {
-                if (sample) throw new CopyError(m.drawing_sample_no_pictures());
-                const held = (board.current?.images().length ?? 0) + landing;
-                if (held >= BOARD_IMAGES_MAX)
-                  throw new CopyError(
-                    m.drawing_pictures_too_many({ max: BOARD_IMAGES_MAX })
-                  );
+                const refusal = pictureAddRefusal(
+                  (board.current?.pictureCount() ?? 0) + landing,
+                  { canvas, sample }
+                );
+                if (refusal) throw new CopyError(refusal);
                 landing += 1;
-                return fitImageOffThread(file, BOARD_IMAGE_MAX);
+                return fitImageOffThread(file, PICTURE_BYTES_MAX);
               },
             },
             onChange: readOnly ? undefined : keep,
             openPlane,
+            serverDrawn: isServerDrawn({ canvas, sample }),
             ...(question && {
               question: { board: question, tip: m.question_canvas_tip() },
             }),
@@ -374,12 +378,13 @@ export default function DrawingBoardScreen({
     if (readOnly || !onDone) return onClose();
     const stats = current.stats();
     const empty = stats.canvas.length === 0 && stats.blocks.length === 0;
-    // A board the server may draw (a question's canvas, a drawn sample: Epo
-    // 2026-12-11) holds only what its picture renderer draws (plan §5a); a
-    // student's answer never is. What it can't draw keeps the board open.
-    const serverDrawn = canvas || sample;
+    // A board the server may draw holds only what its picture renderer
+    // draws (plan §5a, serverDrawn.ts); a student's answer never is. What it
+    // can't draw keeps the board open.
     const refusal =
-      !serverDrawn || empty || anyway ? null : await current.refused();
+      !isServerDrawn({ canvas, sample }) || empty || anyway
+        ? null
+        : await current.refused();
     if (refusal) {
       userToast({ title: refusal, variant: 'error' });
       return;
@@ -394,12 +399,9 @@ export default function DrawingBoardScreen({
       userToast({ title: m.drawing_answer_too_big(), variant: 'error' });
       return;
     }
-    // A board opened from an older draft may hold more than a paste allows.
-    if (current.images().length > BOARD_IMAGES_MAX) {
-      userToast({
-        title: m.drawing_pictures_too_many({ max: BOARD_IMAGES_MAX }),
-        variant: 'error',
-      });
+    const tooMany = picturesRefusal(current.pictureCount(), { canvas, sample });
+    if (tooMany) {
+      userToast({ title: tooMany, variant: 'error' });
       return;
     }
     setBusy(true);

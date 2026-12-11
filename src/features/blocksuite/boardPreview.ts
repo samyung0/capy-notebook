@@ -31,6 +31,7 @@ import { AREA_PROP, areaBox, type Box, unite, type Vec } from './boardGeometry';
 import { BoardLoadError, checkSavedBoard } from './boardLoad';
 import { type BoardKind, type Fields, isPlace } from './boardRules';
 import { isPolygonCorners } from './polygonShape';
+import { cardOf } from './serverDrawn';
 import {
   isMarkedShape,
   isMarksFrame,
@@ -72,24 +73,27 @@ export function drawBoardPreview(
     throw new BoardLoadError('unreadable', { cause });
   }
   const { blocks, elements } = checkSavedBoard(update, board);
-  // Where each card, shape, note and image sits, for the connectors' ends. A group,
-  // a connector and a mind map store no place (a mind map's nodes are its shapes).
+  /** Whether the preview draws a kind: its catalog row's card (serverDrawn.ts
+   * `cardOf`), or the MCP viewer draws it (`detail`): a link or picture card. */
+  const drawn = (kind: unknown) =>
+    cardOf(String(kind)) !== 'nothing' ||
+    (detail !== undefined && VIEWER_CARDS.has(String(kind)));
+  // Where each card, shape, note and image sits, for the connectors' ends. A
+  // connector sits where its ends are (below); a group and a mind map draw
+  // nothing of their own (a mind map's nodes are its shapes).
+  const canvas = onCanvas(blocks);
   const placed = [
     ...Object.entries(elements).filter(
-      ([, element]) => !UNPLACED.has(element.type as string)
+      ([, element]) => element.type !== 'connector' && drawn(element.type)
     ),
+    // A block on the canvas, at a place: not a note's paragraph or picture, nor
+    // a note kept for page mode only.
     ...Object.entries(blocks).filter(
       ([id, block]) =>
-        // A note kept for page mode only isn't on the canvas.
-        (block['sys:flavour'] === 'affine:note' &&
-          block['prop:displayMode'] !== 'doc') ||
-        block['sys:flavour'] === MATERIAL_CARD ||
-        (detail !== undefined &&
-          (block['sys:flavour'] === LINK_CARD ||
-            block['sys:flavour'] === PICTURE_CARD)) ||
-        (block['sys:flavour'] === 'affine:image' &&
-          isOnCanvas(blocks, id) &&
-          isPlace(block['prop:xywh']))
+        drawn(block['sys:flavour']) &&
+        canvas.has(id) &&
+        isPlace(block['prop:xywh']) &&
+        block['prop:displayMode'] !== 'doc'
     ),
   ];
   const boxById = new Map(
@@ -252,9 +256,11 @@ function figureOf(item: Item): Box {
 /** A placed quiz or flashcard set, named as the board catalog names it: this module
  * draws without the board's own code, which the app imports it without. */
 const MATERIAL_CARD = 'affine:embed-capy-material';
-/** A web link (boardCards) and an emoji or GIF (boardPicture), named the same way. */
+/** A web link (boardCards) and an emoji or GIF (boardPicture), named the same way:
+ * the MCP viewer draws them, the list card nothing (their rows' `card`). */
 const LINK_CARD = 'affine:embed-capy-link';
 const PICTURE_CARD = 'affine:embed-capy-picture';
+const VIEWER_CARDS = new Set([LINK_CARD, PICTURE_CARD]);
 /** A mind map's lines: BlockSuite colours them by style and branch; one grey here. */
 const BRANCH = '#929292';
 
@@ -792,17 +798,20 @@ function colour(value: unknown, fallback: string): string {
 }
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i;
 
-const UNPLACED = new Set(['group', 'connector', 'mindmap']);
-
 /** Whether two boxes meet, edges included. */
 const overlaps = (a: Box, b: Box) =>
   a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 
-function isOnCanvas(blocks: Record<string, Fields>, id: string) {
-  return Object.values(blocks).some(
-    (block) =>
-      block['sys:flavour'] === 'affine:surface' &&
-      (block['sys:children'] as string[]).includes(id)
+/** The blocks on the canvas, read once per preview: the page's (notes) and the
+ * surface's (pictures, cards), not a note's. */
+function onCanvas(blocks: Record<string, Fields>) {
+  return new Set(
+    Object.values(blocks).flatMap((block) =>
+      block['sys:flavour'] === 'affine:page' ||
+      block['sys:flavour'] === 'affine:surface'
+        ? (block['sys:children'] as string[])
+        : []
+    )
   );
 }
 

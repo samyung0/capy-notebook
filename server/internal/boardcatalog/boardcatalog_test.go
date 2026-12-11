@@ -134,6 +134,37 @@ func TestCatalogIsConsistent(t *testing.T) {
 
 var emojiCode = regexp.MustCompile(`^[0-9a-f]{4,5}(_[0-9a-f]{4,5})*$`)
 
+// Each kind's row names its assets, its picture and its card from their lists
+// (todo-canvas-picture-renderer.md §12): only a file the server resolves when
+// it draws counts toward a board's pictures, and a kind the renderer refuses
+// is exactly one no board the server draws (the question board) holds.
+func TestRowsSayWhatTheyBringAndHowTheyDraw(t *testing.T) {
+	c := boardcatalog.Get()
+	row := func(kind string, boards []string, assets boardcatalog.Assets, picture, card string) {
+		if !slices.Contains(boardcatalog.AssetFiles, assets.File) {
+			t.Errorf("%s brings %q", kind, assets.File)
+		}
+		if assets.Counts != (assets.File == "picture" || assets.File == "film") {
+			t.Errorf("%s: a %s counts toward the pictures: %t", kind, assets.File, assets.Counts)
+		}
+		if !slices.Contains(boardcatalog.Pictures, picture) {
+			t.Errorf("%s's picture is %q", kind, picture)
+		}
+		if (picture == "refused") == slices.Contains(boards, boardcatalog.Question) {
+			t.Errorf("%s's picture is %q on boards %v", kind, picture, boards)
+		}
+		if !slices.Contains(boardcatalog.Cards, card) {
+			t.Errorf("%s's card is %q", kind, card)
+		}
+	}
+	for _, e := range c.Elements {
+		row(e.Type, e.Boards, e.Assets, e.Picture, e.Card)
+	}
+	for _, b := range c.Blocks {
+		row(b.Flavour, b.Boards, b.Assets, b.Picture, b.Card)
+	}
+}
+
 func valueFits(c boardcatalog.Catalog, value string) bool {
 	parts := strings.Split(value, ":")
 	limit := func(name string) bool { _, ok := c.Limits[name]; return ok }

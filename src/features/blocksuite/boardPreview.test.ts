@@ -375,6 +375,36 @@ function withNote(
   return toBase64(Y.encodeStateAsUpdate(doc));
 }
 
+// The list card reads which blocks sit on the canvas once per preview (review
+// 2026-12-11): read per block, a note of 5,000 paragraphs took 3.5 s on that
+// alone.
+it('draws a note of 5,000 paragraphs in linear time', () => {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, fromBase64(withNote('transparent', {})));
+  const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+  const note = blocks.get('note');
+  if (!note) throw new Error('the board has no note');
+  const ids = Array.from({ length: 5000 }, (_, i) => `line${i}`);
+  doc.transact(() => {
+    for (const id of ids) {
+      const map = new Y.Map<unknown>();
+      map.set('sys:id', id);
+      map.set('sys:flavour', 'affine:paragraph');
+      map.set('sys:children', new Y.Array());
+      map.set('prop:text', new Y.Text('Line'));
+      map.set('prop:type', 'text');
+      blocks.set(id, map);
+    }
+    (note.get('sys:children') as Y.Array<string>).push(ids);
+  });
+  const saved = toBase64(Y.encodeStateAsUpdate(doc));
+  const start = performance.now();
+  const svg = drawBoardPreview(saved, SIZE, 'workspace');
+  // About 0.1 s here; per block it was 3.5 s.
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect(svg).toContain('>Osmosis<');
+});
+
 // P1/I1 (Epo 2026-11-13): an inline note is its text alone, a card its padded box
 // with its corner and edge.
 it('draws an inline note as text and a card with its corner and edge', () => {

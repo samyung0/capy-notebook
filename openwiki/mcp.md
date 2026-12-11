@@ -1200,15 +1200,21 @@ gets nothing new.
   the ops to the board's bytes under the question board's rules
   (`rules::Board::Question`: the question catalog's kinds, image records and
   note images included since P8 with at most `BOARD_IMAGES_MAX` (10) on the
-  board, `write::apply`'s area check) and answers the whole board, the
+  board, `write::apply`'s area check; the kinds, characters and pictures and
+  their refusals are collab's one table, `notes::server_drawn`, read through
+  `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 10
+  pictures and films: "a question's canvas holds at most 10 pictures and films
+  together") and answers the whole board, the
   area, the version and every record. Without ops it reads.
 - **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
   before collab sees an op, every `asset` the ops name must be a ready
   `image` the question may use (`opPictures`): the quiz's own (uploaded with
   `create_upload_link` and the quiz's id), or for a bank question one the
   user can open (its resolve route), which the bank write copies in; at most
-  1 MiB (`BoardPictureBytes`), a PNG, JPEG, GIF or WebP; else refused naming
-  it. After the edit the block's `pictures` names every picture the board
+  1 MiB, a PNG, JPEG, GIF or WebP (`boardcatalog`'s `drawn.go`, with the
+  refusals' words); else refused naming it (a big one as "picture X is N
+  bytes; a canvas picture is at most 1 MiB: upload a smaller one", the words
+  of every agent path, Epo 2026-12-11). After the edit the block's `pictures` names every picture the board
   holds (`boardPictures`): a kept one by the asset the block's sent
   `pictures` gave, a new one by its own id; a picture the board holds that
   neither names is refused naming it. An asset that is gone is kept as

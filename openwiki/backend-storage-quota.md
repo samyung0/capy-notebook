@@ -440,8 +440,8 @@ objects for the reaper.
   photos"): they are never sent, stored or charged with the answer, and
   still count in the board's 10.
 - **Pictures on a question's canvas (Epo 2026-12-10, P8).** A quiz's or bank
-  question's drawn canvas holds at most `CANVAS_PICTURES_MAX` (10,
-  `BoardPictures`), each an ordinary `image` editor asset of the quiz or bank
+  question's drawn canvas holds at most 10 pictures (`BoardPictures`,
+  `boardcatalog.PicturesMax`), each an ordinary `image` editor asset of the quiz or bank
   question of at most `BoardPictureBytes` (1 MiB), a PNG, JPEG, GIF or WebP,
   named in the block's `pictures` (question-bank.md). They are charged, copied
   (a new row over the same object, the copier paying), adopted, trashed and

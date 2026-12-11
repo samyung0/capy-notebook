@@ -11,6 +11,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -92,6 +98,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -173,6 +185,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -392,6 +410,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -539,6 +563,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -650,6 +680,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "nothing",
+      "card": "nothing",
       "keys": [
         {
           "name": "comments",
@@ -713,6 +749,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -812,6 +854,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -911,6 +959,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -980,6 +1034,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "comments",
@@ -1072,6 +1132,12 @@ export const BOARD_CATALOG = {
       "boards": [
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "refused",
+      "card": "nothing",
       "keys": [
         {
           "name": "comments",
@@ -1144,6 +1210,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "nothing",
+      "card": "nothing",
       "keys": [
         {
           "name": "sys:children",
@@ -1186,6 +1258,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "nothing",
+      "card": "nothing",
       "keys": [
         {
           "name": "sys:children",
@@ -1228,6 +1306,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "sys:children",
@@ -1320,6 +1404,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "sys:children",
@@ -1412,6 +1502,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "sys:children",
@@ -1518,6 +1614,12 @@ export const BOARD_CATALOG = {
         "question",
         "workspace"
       ],
+      "assets": {
+        "file": "picture",
+        "counts": true
+      },
+      "picture": "itself",
+      "card": "sketch",
       "keys": [
         {
           "name": "sys:children",
@@ -1643,6 +1745,12 @@ export const BOARD_CATALOG = {
       "boards": [
         "workspace"
       ],
+      "assets": {
+        "file": "outside",
+        "counts": false
+      },
+      "picture": "refused",
+      "card": "nothing",
       "keys": [
         {
           "name": "sys:children",
@@ -1720,6 +1828,12 @@ export const BOARD_CATALOG = {
       "boards": [
         "workspace"
       ],
+      "assets": {
+        "file": "outside",
+        "counts": false
+      },
+      "picture": "refused",
+      "card": "nothing",
       "keys": [
         {
           "name": "sys:children",
@@ -1791,6 +1905,12 @@ export const BOARD_CATALOG = {
       "boards": [
         "workspace"
       ],
+      "assets": {
+        "file": "material",
+        "counts": false
+      },
+      "picture": "refused",
+      "card": "titled",
       "keys": [
         {
           "name": "sys:children",

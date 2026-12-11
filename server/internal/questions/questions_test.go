@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 )
 
 func TestSharedFixtures(t *testing.T) {
@@ -677,6 +679,29 @@ func TestCanvasPartRefusalSaysWhatToAdd(t *testing.T) {
 	}
 	if err := Validate(question(own, map[string]any{"type": "canvas"}), Policy{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A drawn canvas names at most the server-drawn board's pictures, refused
+// past them in its words (boardcatalog's drawn.go).
+func TestADrawnCanvasHoldsUpToItsPictures(t *testing.T) {
+	question := func(count int) map[string]any {
+		pictures := map[string]any{}
+		for i := range count {
+			pictures[fmt.Sprintf("hash_%02d", i)] = fmt.Sprintf("p_%02d", i)
+		}
+		return map[string]any{"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters", "parts": []any{
+			map[string]any{"id": "a", "blocks": []any{map[string]any{"type": "canvas", "board": "c_board", "image": "c_image", "pictures": pictures}},
+				"answer": map[string]any{"type": "canvas"}, "marks": 1,
+				"solution": []any{}, "markscheme": []any{map[string]any{"text": "A cell", "marks": 1}}},
+		}}
+	}
+	if err := Validate(question(boardcatalog.PicturesMax), Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(question(boardcatalog.PicturesMax+1), Policy{}); err == nil ||
+		err.Error() != "invalid question: part a: "+boardcatalog.CanvasPicturesOver() {
+		t.Fatalf("eleven = %v", err)
 	}
 }
 

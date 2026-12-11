@@ -1827,7 +1827,8 @@ fn a_question_canvas_holds_up_to_ten_pictures() {
     .expect("refused");
     assert_eq!(
         refused.message,
-        "op 2: a question's canvas holds at most 10 images"
+        // Epo's wording for pictures and films together (2026-12-11).
+        "op 2: a question's canvas holds at most 10 pictures and films together"
     );
 }
 

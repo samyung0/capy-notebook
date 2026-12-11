@@ -16,6 +16,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
@@ -251,21 +252,15 @@ func (t *tools) opPictures(ctx context.Context, d *drawing, rules drawRules) (ma
 			switch {
 			case asset.Purpose != "image", asset.Status != "ready", !rules.picture(ctx, d.question, asset):
 				return nil, refusal(fmt.Sprintf("%s: asset %q %s; nothing was saved", d.where(), id, rules.refused))
-			case asset.SizeBytes > fieldlimits.BoardPictureBytes:
-				return nil, refusal(fmt.Sprintf("%s: picture %s is %d bytes, over a canvas picture's %d: upload a smaller one; nothing was saved",
-					d.where(), id, asset.SizeBytes, fieldlimits.BoardPictureBytes))
-			case !canvasPictureTypes[asset.ContentType]:
-				return nil, refusal(fmt.Sprintf("%s: picture %s is not a PNG, JPEG, GIF or WebP; nothing was saved", d.where(), id))
+			case asset.SizeBytes > boardcatalog.PictureBytesMax:
+				return nil, refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), boardcatalog.OpPictureOver(id, asset.SizeBytes)))
+			case !boardcatalog.PictureType(asset.ContentType):
+				return nil, refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), boardcatalog.OpPictureType(id)))
 			}
 			named[id] = true
 		}
 	}
 	return named, nil
-}
-
-// canvasPictureTypes are the pictures a board takes.
-var canvasPictureTypes = map[string]bool{
-	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
 }
 
 // opAssets are the assets an op names: an image record's, or an image block's

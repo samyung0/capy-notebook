@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -239,15 +241,21 @@ func TestFilesRefusePastTheLimits(t *testing.T) {
 	st.assets["big"] = store.EditorAsset{ID: "big", Purpose: "image", ObjectPath: "editor/big", SizeBytes: fieldlimits.BoardPictureBytes + 1}
 	_, err := p.Files(context.Background(), map[string]string{"a": "photo", "b": "big"})
 	var refused *Refusal
-	if !errors.As(err, &refused) || refused.Picture != "big" {
+	if !errors.As(err, &refused) || *refused != (Refusal{Picture: "big", Reason: boardcatalog.PictureOver(fieldlimits.BoardPictureBytes + 1)}) {
 		t.Fatalf("over a picture's bytes: %v", err)
 	}
 	many := map[string]string{}
 	for i := range fieldlimits.BoardPictures + 1 {
-		many[string(rune('a'+i))] = "photo"
+		many[string(rune('a'+i))] = fmt.Sprintf("p_%02d", i)
 	}
-	if _, err := p.Files(context.Background(), many); !errors.As(err, &refused) {
+	// The eleventh by its id on the board, in the server-drawn board's words.
+	_, err = p.Files(context.Background(), many)
+	if !errors.As(err, &refused) || *refused != (Refusal{Picture: "p_10", Reason: boardcatalog.PictureOneMore()}) {
 		t.Fatalf("over the count: %v", err)
+	}
+	_, err = p.Files(context.Background(), map[string]string{"a": "board1"})
+	if !errors.As(err, &refused) || *refused != (Refusal{Picture: "board1", Reason: boardcatalog.PictureNotImage()}) {
+		t.Fatalf("no image: %v", err)
 	}
 	files, err := p.Files(context.Background(), map[string]string{"a": "photo", "b": "asset_gone"})
 	if err != nil || !reflect.DeepEqual(files, map[string][]byte{"a": []byte("photo bytes")}) {

@@ -620,9 +620,9 @@ later "pick an existing canvas as the question's or the sample's canvas"
 (Epo: "a check is needed to make sure that certain asset like
 quiz/flashcards need to be removed ... with proper warning message that some
 things are removed") runs the same check in a mode that removes what the
-board may not hold and lists it in one warning. Built so far: Done checks a
-drawn sample as a question canvas (`DrawingBoardScreen` `sample`); the
-module itself is the next step of this section, with the catalog rows.
+board may not hold and lists it in one warning. Built (2026-12-11): Done
+checks a drawn sample as a question canvas (`DrawingBoardScreen` `sample`),
+and the catalog rows and the module per side below.
 
 **Films.**
 
@@ -643,3 +643,127 @@ module itself is the next step of this section, with the catalog rows.
 - **Needs a mock first:** where a teacher picks a film on a question canvas
   (Misc's "From the workspace" group shows only Film there) and which films a
   bank question, which has no workspace, can pick from.
+
+**The rules module (built 2026-12-11).** Every board accepted or refused
+before it still is, except where Epo decided otherwise (below).
+
+- **Catalog rows** (`boardcatalog.go`, generated to `board.generated.ts` and
+  `board_catalog.rs`). Every element and block gains:
+  - `assets {file, counts}`: `file` is `none`, `picture` (a file it names by
+    `sourceId`), `film` (no row yet), `material` (a workspace quiz, set or
+    film by id) or `outside` (an emoji of the app's, a KLIPY GIF, a link's
+    page: never kept with the board); `counts` says it is one of a board's
+    10 pictures and films. Today only `affine:image` counts.
+  - `picture`: how Done and the renderer draw it: `itself`, `frame` (no row
+    yet), `nothing` (a group, the page and surface), or `refused` (no board
+    the server draws holds it, so the renderer refuses it).
+  - `card`: how the workspace list card draws it: `sketch` (a note's
+    paragraphs and lists too, drawn inside their note), `frame` (no row
+    yet), `titled` (a material card), or `nothing` (a group, a mind map, the
+    page and surface, a link card, a picture card; the MCP viewer still
+    places link and picture cards).
+
+  `TestRowsSayWhatTheyBringAndHowTheyDraw` holds the vocabularies, `counts`
+  only on a picture or film, and `refused` exactly on the kinds the question
+  board lacks.
+- **Browser: `src/features/blocksuite/serverDrawn.ts`.** It holds every rule
+  and reads the rows.
+  - `isServerDrawn({canvas, sample})`; the screen passes it to the board
+    (`serverDrawn`), which keeps it per editor (`markBoard`,
+    `serverDrawnBoard`) for the formula card's and the plane's Save.
+  - Characters: `drawable`, `refusedIn`, `refusedValue`.
+  - `formulaRefusal(latex, {characters, read})`: past `LATEX_MAX` UTF-16
+    units, a character (when asked), or what `read` refuses.
+  - Pictures: `PICTURES_MAX`, `PICTURE_BYTES_MAX`, `PICTURE_KINDS`,
+    `pictureAddRefusal(held, {canvas, sample})`, `picturesRefusal(count,
+    {canvas, sample})` and `tooManyPictures(drawn)`; the board counts its
+    picture blocks (`pictureCount()`).
+  - `boardItems(own, blocks, formulas)`: a board's own items as Done checks
+    them; `findings(items)`: an async generator of `{id, message}`, every
+    character first, then every inline formula; `refusal(items)`: the first.
+  - `cardOf(kind)`.
+
+  Its messages stay `m.*` keys. Its callers: Done's paste, count and
+  `refused()` (`DrawingBoardScreen`, `drawingBoard.ts`), the formula card's
+  Save (`boardFormula.ts`), the plane's and a shape's marks' formula card
+  (`GraphEditor.tsx` `FormulaCard`, through `PlaneEditing.drawn`), the
+  question validator's canvas picture count (`validation.ts`) and the list
+  card (`drawBoardPreview`, reading `card`). A source scan in
+  `serverDrawn.test.ts` holds that no other file says these messages or reads
+  the character table, that each caller imports the module, and the formula
+  cards' flags.
+- **Collab: one table, `crates/notes/src/server_drawn.rs`** (the lowest crate
+  the question validators and the server share). `Refused::message` with
+  `Kind`, `Character`, `Pictures` and `PictureBytes`, plus `pictures(count)`
+  and `picture_bytes(id, bytes)`. Its callers:
+  - `crates/server/src/board_agent/server_drawn.rs`, which re-exports it and
+    adds what reads a board: `drawn(board)`, `characters(ops)` (the first op
+    writing a character `picture::refused` names) and `counts(flavour)` from
+    the rows. Through it: `write.rs` (`not_held`, the image count in
+    `images_within`, `images`' kinds) and `mod.rs` (`question_images`).
+  - The question validator (`questions::canvas_pictures`) and the live quiz
+    room's drawn value (`items::quiz` `drawn_value`), which count the files
+    a canvas names, as Go's save does.
+
+  The renderer reads the `picture` row in its dispatch (`kinds::element` and
+  `block`) and the catalog's `LATEX_MAX`. Its own refusals stay
+  `picture::Refusal`'s; the route passes them on as `picture_refused`.
+  `callers_say_them_through_the_table` holds that `write.rs` and `mod.rs`
+  keep none of the table's words.
+- **Go: `server/internal/boardcatalog/drawn.go`.** `PicturesMax`,
+  `PictureBytesMax`, `PictureType` and every wording Go uses for them. Its
+  callers: `questions.canvas`, `boardpictures.Files`,
+  `store.checkCanvasPicturesTx` and `mcpserver.opPictures`.
+  `TestCallersSayThemThroughDrawnGo` holds that none of the four keeps the
+  words. A student's answer upload (`httpapi.checkedPictures`) is not a board
+  the server draws and stays as it is.
+- **Not server-drawn rules, left where they are** (review, 2026-12-11): the
+  MCP ops' ownership refusals (`mcpserver/drawn.go`'s "not an image uploaded
+  to this quiz", `bank.go`'s), which check who may use an asset, not what a
+  drawn board holds; `MAX_QUESTION_BODY` (`board_agent/mod.rs`), the
+  request's size bound; and the answer area (`area.rs`, `outside()`).
+- **"Pick an existing canvas" later.** `findings` grows one pass before the
+  characters: every item whose kind the question board lacks (a quiz or set
+  card, a mind map, a link or picture card), from the catalog rows. Then
+  picture blocks past the 10th in z-order, then films missing a first frame.
+  A `removeRefused()` beside `refused()` on the board deletes every finding's
+  item, and one toast lists them, with one new message (wording to Epo
+  then). Collab needs nothing until agents can pick a canvas.
+- **Epo's decisions on where the layers disagreed** (2026-12-11,
+  human/question-bank.md):
+  1. Formula characters are checked only on boards the server draws, as
+     Done does: the formula card's and the plane's Save no longer check a
+     student's answer board. It follows that a shape's marks' formula card
+     on a workspace canvas, which checked every board before, no longer
+     checks either.
+  2. A formula's length counts UTF-16 units everywhere, as the renderer
+     does: a formula card, a note's inline formula, a plane's formula card,
+     the graph element checks (browser `graphLatex`, collab `questions.rs`
+     `latex` and its merge caps, which `figure_map` reads, Go `questions`) and
+     the browser's plane drawing (`graph/formula.ts`, already so). The
+     shared fixture `graph-formula-latex-utf16-rejected.json` holds it.
+     A graph's expression rows (`y=0.5x^{2}-3`, their own cap
+     `QUESTION_GRAPH_EXPRESSION_MAX`) keep counting characters (Epo
+     2026-12-11, "Yes, your picks"): KaTeX never lays them out and the
+     renderer refuses them, so no renderer count applies.
+  3. No KaTeX check at an agent's write: the redraw in the same request
+     refuses an unreadable formula with nothing saved, and stays the one
+     place (Epo: the server may later export the board itself).
+  4. The character message keeps its code point for agents only, unchanged.
+  5. The browser and collab count a board's pictures by its blocks (two
+     blocks showing one file count twice); Go and the question validators
+     count the files a canvas names.
+  6. The count reads "A drawing can hold at most 10 pictures and films.
+     Remove one to add another." for people on a board the server draws
+     (`drawing_pictures_and_films_too_many`); a student's answer, which never
+     holds a film, keeps "A drawing can hold at most 10 pictures. Remove one
+     to add another." (`drawing_pictures_too_many`). Every agent path reads
+     "a question's canvas holds at most 10 pictures and films together", Go's
+     draw as "picture X is one too many; a question's canvas holds at most 10
+     pictures and films together" (Epo approved both).
+  7. Agents' size refusal reads "picture X is N bytes; a canvas picture is
+     at most 1 MiB: upload a smaller one" on every agent path (Go's draw,
+     save and MCP op, collab's route); the browser keeps fitting a paste.
+  8. Picture types stay checked at save (Go's MCP op and a question's save)
+     only; collab draws an unreadable one as missing.
+  9. The answer area stays refused for agents and asked of people.

@@ -28,6 +28,7 @@ pub mod area;
 mod cache;
 pub mod records;
 pub mod rules;
+pub mod server_drawn;
 pub mod settle;
 pub mod shape_marks;
 pub mod solid;
@@ -691,8 +692,9 @@ const QUESTION_WORK: &str = "question-board";
 /// canvas, worked on as its bytes alone, with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
 /// With ops they are applied as a canvas edit's are, under the question
-/// board's rules (no mind map or card, at most BOARD_IMAGES_MAX images, and
-/// everything written inside the answer area, [area]), and the answer carries
+/// board's rules (no mind map or card, at most 10 pictures and films
+/// ([server_drawn::pictures]), and everything written inside the answer
+/// area, [area]), and the answer carries
 /// the whole board after them (`board`, base64), the edit's answer
 /// (`edited`) and the board's picture (Epo 2026-12-10: every agent write
 /// redraws); without, the board is read, and with `picture` drawn. Either way
@@ -734,34 +736,26 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
 }
 
 /// The pictures' files a question request sent, decoded: at most a board's
-/// `BOARD_IMAGES_MAX`, each at most `BOARD_IMAGE_MAX` bytes (Go refuses a
-/// board past them, naming the picture, before it reads any). Only a draw
-/// takes them.
+/// pictures, each within their bytes ([server_drawn]; Go refuses a board
+/// past them, naming the picture, before it reads any). Only a draw takes
+/// them.
 fn question_images(
     sent: &HashMap<String, String>,
     draw: bool,
 ) -> Result<HashMap<String, Vec<u8>>, DocumentError> {
-    use crate::board_catalog::limits::{BOARD_IMAGE_MAX, BOARD_IMAGES_MAX};
+    let refused = |refused: server_drawn::Refused| DocumentError::Invalid(refused.message());
     if !draw && !sent.is_empty() {
         return Err(DocumentError::Invalid(
             "images are sent only with a draw".into(),
         ));
     }
-    if sent.len() > BOARD_IMAGES_MAX as usize {
-        return Err(DocumentError::Invalid(format!(
-            "at most {BOARD_IMAGES_MAX} pictures are sent with a board"
-        )));
-    }
+    server_drawn::pictures(sent.len()).map_err(refused)?;
     sent.iter()
         .map(|(id, file)| {
             let bytes = BASE64
                 .decode(file)
                 .map_err(|_| DocumentError::Invalid(format!("picture {id} is not base64")))?;
-            if bytes.len() > BOARD_IMAGE_MAX as usize {
-                return Err(DocumentError::Invalid(format!(
-                    "picture {id} is over {BOARD_IMAGE_MAX} bytes"
-                )));
-            }
+            server_drawn::picture_bytes(id, bytes.len()).map_err(refused)?;
             Ok((id.clone(), bytes))
         })
         .collect()

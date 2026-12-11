@@ -1,5 +1,4 @@
 import { createContext } from 'react';
-import { BOARD_CATALOG } from '@/api/board.generated';
 import { toBase64 } from '@/features/blocksuite/base64';
 import { copyLocalDrawingDrafts } from '@/lib/localDb';
 import type { Answer, Answers } from '../grade';
@@ -17,11 +16,6 @@ export type DrawingValue = {
 
 /** A picture pasted on an answer board, by the id its image block names. */
 export type DrawingPicture = { file: Blob; id: string };
-
-/** An answer board's pictures: each at most this many bytes after the
- * browser's compression, and at most this many (Epo 2026-11-09). */
-export const BOARD_IMAGE_MAX = BOARD_CATALOG.limits.BOARD_IMAGE_MAX;
-export const BOARD_IMAGES_MAX = BOARD_CATALOG.limits.BOARD_IMAGES_MAX;
 
 /** The pictures of each part's last Done, until a store takes them or the
  * page goes: a practice check may send them again (Check again). `missing`

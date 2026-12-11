@@ -186,7 +186,7 @@ func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	kept := map[string]any{"hash_kept": "asset_old"}
 	for asset, refused := range map[string]string{
 		"asset_other": `asset "asset_other" is not an image uploaded to this quiz`,
-		"asset_big":   "picture asset_big is 2097152 bytes, over a canvas picture's 1048576",
+		"asset_big":   "picture asset_big is 2097152 bytes; a canvas picture is at most 1 MiB: upload a smaller one",
 	} {
 		if res := save(asset, kept); !res.IsError || !strings.Contains(resultText(res), refused) {
 			t.Fatalf("%s: %s", asset, resultText(res))
@@ -261,8 +261,8 @@ func TestSaveQuestionsRefusedDrawingSavesNothing(t *testing.T) {
 		"over the 307200 a picture may be; nothing was saved" {
 		t.Fatalf("picture refusal = %s", text)
 	}
-	pictures.refuse = &boardpictures.Refusal{Picture: "asset_big", Reason: "is 2097152 bytes, over a canvas picture's 1048576"}
-	if text := draw(); text != "question 1's canvas: picture asset_big is 2097152 bytes, over a canvas picture's 1048576; nothing was saved" {
+	pictures.refuse = &boardpictures.Refusal{Picture: "asset_big", Reason: "is 2097152 bytes; a canvas picture is at most 1 MiB: upload a smaller one"}
+	if text := draw(); text != "question 1's canvas: picture asset_big is 2097152 bytes; a canvas picture is at most 1 MiB: upload a smaller one; nothing was saved" {
 		t.Fatalf("pictures refusal = %s", text)
 	}
 	if len(pipe.bodies) != 0 || len(blobs) != 0 || len(st.ensured) != 0 {

@@ -1914,14 +1914,16 @@ impl Tally<'_> {
 
 /// A drawn canvas's one plain value: its board and picture asset ids, and
 /// optionally its pictures, each picture's id on the board to an asset id,
-/// one to CANVAS_PICTURES_MAX of them (`q::canvas_pictures` is the
-/// validators' rule).
+/// at least one and within the server-drawn board's count
+/// (`notes::server_drawn::pictures`; `q::canvas_pictures` is the validators'
+/// rule).
 fn drawn_value(drawn: &HashMap<String, Any>) -> bool {
     let id = |value: Option<&Any>| matches!(value, Some(Any::String(id)) if id.chars().count() <= q::QUESTION_ID_MAX);
     let pictures = match drawn.get("pictures") {
         None => true,
         Some(Any::Map(pictures)) => {
-            (1..=q::CANVAS_PICTURES_MAX).contains(&pictures.len())
+            !pictures.is_empty()
+                && notes::server_drawn::pictures(pictures.len()).is_ok()
                 && pictures
                     .iter()
                     .all(|(key, asset)| q::picture_id(key) && id(Some(asset)))

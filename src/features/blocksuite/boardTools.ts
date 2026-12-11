@@ -3958,17 +3958,23 @@ export const sheetTools = (board: BoardKind) => [
 
 const boardKinds = new WeakMap<
   BlockStdScope,
-  { board: BoardKind; images: boolean }
+  { board: BoardKind; drawn: boolean; images: boolean }
 >();
-/** Says which board a mounted editor is and whether it takes images, for what
- * its Misc panel offers. */
+/** Says which board a mounted editor is, whether it takes images, for what
+ * its Misc panel offers, and whether the server may draw it (serverDrawn.ts),
+ * for the formula cards' rule. */
 export const markBoard = (
   std: BlockStdScope,
   board: BoardKind,
-  images: boolean
-) => boardKinds.set(std, { board, images });
+  images: boolean,
+  drawn: boolean
+) => boardKinds.set(std, { board, drawn, images });
 /** The board a std belongs to, as `markBoard` set it. */
 export const boardKindOf = (std: BlockStdScope) => boardKinds.get(std)?.board;
+/** Whether the server may draw the board a std belongs to: a question's
+ * canvas or a drawn sample answer, as `markBoard` set it. */
+export const serverDrawnBoard = (std: BlockStdScope) =>
+  boardKinds.get(std)?.drawn === true;
 
 /** Whether a Misc tile is for this board (board catalog): an answer board holds
  * the charts and images (its formulas have their slot); the mind map, the
