@@ -95,6 +95,9 @@ type Config struct {
 	// MCP is the MCP endpoint for outside agents (openwiki/mcp.md). The zero
 	// value serves no MCP host; the MCP paths answer 404 on every host.
 	MCP mcpserver.Config
+	// BoardPictures reads the files of the pictures on a question canvas an
+	// MCP agent draws, through the disk cache (boardpictures.Pictures).
+	BoardPictures mcpserver.Pictures
 	// mcpBackground replaces the MCP activity goroutine in tests
 	// (mcpserver.Options.Background), and mcpReadClient a new connection's
 	// client metadata read (mcpserver.Options.ReadClient).
@@ -314,6 +317,11 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 		r.Post(base+"/{uploadId}/complete", a.completeAssetUpload(scopeFor))
 		r.Delete(base+"/{uploadId}", a.cancelAssetUpload(scopeFor))
 	}
+	// A bank question's images and boards (Epo 2026-12-08): the same flow, then
+	// the question's Save names the finished uploads.
+	r.Post("/api/item-banks/{id}/question-uploads", a.createAssetUpload(a.bankQuestionScope))
+	r.Post("/api/item-banks/{id}/question-uploads/{uploadId}/complete", a.completeAssetUpload(a.bankQuestionScope))
+	r.Delete("/api/item-banks/{id}/question-uploads/{uploadId}", a.cancelAssetUpload(a.bankQuestionScope))
 	r.Post("/api/workspaces/{id}/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	// The same flow with no workspace: a standalone file (Epo 2026-10-27).
 	r.Post("/api/sources/uploads", a.createSourceUpload)
@@ -367,7 +375,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled() {
 		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL, Blob: a.blob,
-			Background: cfg.mcpBackground, ReadClient: cfg.mcpReadClient}
+			Pictures: cfg.BoardPictures, Background: cfg.mcpBackground, ReadClient: cfg.mcpReadClient}
 		if pipe != nil {
 			opts.Pipeline = pipe
 		}

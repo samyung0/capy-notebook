@@ -1,9 +1,9 @@
 //! Environment configuration (the Node server's `config.ts`): the same names
 //! and local-dev values, plus the Rust server's own (projection idle, folds,
-//! the Office engine pool, the markdown bundle, the source disk store). The
-//! engine pool and the disk store have no default: each environment sets
-//! them (scripts/env/config.py, the compose files, the image), as Epo decided
-//! their sizes per environment.
+//! the Office engine pool, the markdown bundle, the source disk store, the
+//! picture renderer's faces). The engine pool, the disk store and the faces
+//! have no default: each environment sets them (scripts/env/config.py, the
+//! compose files, the image), as Epo decided their sizes per environment.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -43,7 +43,9 @@ pub struct Config {
     /// `true`.
     pub gc_collect: bool,
     /// Office engine child processes per lane and each one's memory cap
-    /// (Epo 2026-10-07: production 2 + 1 at 4 GiB, UAT 1 + 1 at 3 GiB).
+    /// (Epo 2026-10-07: production 2 + 1 at 4 GiB, UAT 1 + 1 at 3 GiB). A
+    /// lane of 0 starts no process: while files are view-only both are 0
+    /// (Epo 2026-12-11).
     pub engine_save_processes: u64,
     pub engine_background_processes: u64,
     pub engine_memory_limit_bytes: u64,
@@ -57,6 +59,11 @@ pub struct Config {
     /// 10 GiB, UAT 5 GiB). No default.
     pub source_disk_dir: std::path::PathBuf,
     pub source_disk_bytes: u64,
+    /// The picture renderer's server faces (Noto Sans CJK, Noto Color Emoji;
+    /// `crates/picture/scripts/fonts.py server`), a folder the image sets
+    /// (`COLLABORATION_PICTURE_FONTS`). No default: the server does not start
+    /// without them.
+    pub picture_fonts: std::path::PathBuf,
     /// Each user's update allowance (Epo 2026-10-18, `rate.rs`), the same
     /// everywhere: sized from what editors send
     /// (bench/collaboration/reports/2026-10-18-update-rates.md), the burst
@@ -165,6 +172,17 @@ fn required(env: &HashMap<String, String>, name: &str) -> Result<u64, ConfigErro
     match env.get(name) {
         None => Err(ConfigError(format!("{name} is required"))),
         Some(_) => positive(env, name, 0),
+/// A required count that may be 0.
+fn required_count(env: &HashMap<String, String>, name: &str) -> Result<u64, ConfigError> {
+    match env.get(name).map(|raw| raw.trim().parse::<u64>()) {
+        None => Err(ConfigError(format!("{name} is required"))),
+        Some(Ok(value)) => Ok(value),
+        Some(Err(_)) => Err(ConfigError(format!(
+            "{name} must be 0 or a positive integer"
+        ))),
+    }
+}
+
     }
 }
 
@@ -276,8 +294,8 @@ impl Config {
             fold_min_bytes: positive(env, "COLLABORATION_FOLD_MIN_BYTES", 256 * 1024)?,
             fold_max_rows: positive(env, "COLLABORATION_FOLD_MAX_ROWS", 1000)?,
             gc_collect: flag(env, "COLLABORATION_GC_COLLECT")?,
-            engine_save_processes: required(env, "COLLABORATION_ENGINE_SAVE_PROCESSES")?,
-            engine_background_processes: required(
+            engine_save_processes: required_count(env, "COLLABORATION_ENGINE_SAVE_PROCESSES")?,
+            engine_background_processes: required_count(
                 env,
                 "COLLABORATION_ENGINE_BACKGROUND_PROCESSES",
             )?,
@@ -299,6 +317,14 @@ impl Config {
                 }
             },
             source_disk_bytes: required(env, "COLLABORATION_SOURCE_DISK_BYTES")?,
+            picture_fonts: match env.get("COLLABORATION_PICTURE_FONTS").map(|dir| dir.trim()) {
+                Some(dir) if !dir.is_empty() => dir.into(),
+                _ => {
+                    return Err(ConfigError(
+                        "COLLABORATION_PICTURE_FONTS is required".into(),
+                    ));
+                }
+            },
             update_limits,
             sockets_per_address: positive(
                 env,
@@ -342,6 +368,7 @@ mod tests {
             ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "3221225472"),
             ("COLLABORATION_SOURCE_DISK_DIR", "/var/lib/capy/sources"),
             ("COLLABORATION_SOURCE_DISK_BYTES", "5368709120"),
+            ("COLLABORATION_PICTURE_FONTS", "/usr/local/share/capy/fonts"),
         ]
         .iter()
         .chain(pairs)
@@ -451,6 +478,25 @@ mod tests {
         );
         let config = Config::load(&env(&[])).unwrap();
         assert_eq!(
+        // While files are view-only no engine process starts (Epo 2026-12-11).
+        let config = Config::load(&env(&[
+            ("COLLABORATION_ENGINE_SAVE_PROCESSES", "0"),
+            ("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "0"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            (
+                config.engine_save_processes,
+                config.engine_background_processes
+            ),
+            (0, 0)
+        );
+        assert_eq!(
+            Config::load(&env(&[("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "-1")]))
+                .unwrap_err()
+                .to_string(),
+            "COLLABORATION_ENGINE_BACKGROUND_PROCESSES must be 0 or a positive integer"
+        );
             (
                 config.engine_save_processes,
                 config.engine_background_processes,
@@ -465,6 +511,7 @@ mod tests {
         for name in [
             "COLLABORATION_SOURCE_DISK_DIR",
             "COLLABORATION_SOURCE_DISK_BYTES",
+            "COLLABORATION_PICTURE_FONTS",
         ] {
             let mut values = env(&[]);
             values.remove(name);

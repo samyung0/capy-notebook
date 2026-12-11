@@ -14,6 +14,7 @@ A card of text:
 ```
 
 - blocks, each one of: `paragraph`, `quote` or `h1` to `h6`, with text; `bulleted`, `numbered`, `todo` (with checked) or `toggle`, with text; `image`, with asset (an image uploaded to this canvas) and caption. A text block may hold children, blocks nested under it, up to 8 deep. No other keys.
+- In a note's text, `$...$` is an inline formula, as in notes; write `\$` for a dollar sign.
 - Its height follows its text in the editor, whatever h says; the editor makes one 498 wide. The background is white unless set, such as yellow `{"light": "#fde68a", "dark": "#704200"}` and blue `{"light": "#ceecff", "dark": "#004b7b"}`.
 - edgeless.style sets its border and shadow: borderRadius, borderSize, borderStyle ({{.Enum.strokeStyle}}) and shadowType ({{.Enum.noteShadow}}). displayMode is the editor's: leave it out.
 - An edit's blocks replace them all, as new blocks.

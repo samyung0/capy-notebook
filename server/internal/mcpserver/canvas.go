@@ -184,7 +184,12 @@ func (t *tools) canvasRecord(ctx context.Context, c *call, id, record, cursor st
 	if len(board.Records) != 1 {
 		return fetchOut{}, fmt.Errorf("canvas record read answered %d records", len(board.Records))
 	}
-	text := compact(board.Records[0])
+	return recordPage(board.Records[0], record, board.Version, cursor)
+}
+
+// recordPage is a page of one record's JSON from cursor (canvasRecord).
+func recordPage(whole json.RawMessage, record, version, cursor string) (fetchOut, error) {
+	text := compact(whole)
 	mark := textMark(text)
 	start := 0
 	if cursor != "" {
@@ -205,7 +210,7 @@ func (t *tools) canvasRecord(ctx context.Context, c *call, id, record, cursor st
 	for n := escapedSize(page); n > pageRoom; n = escapedSize(page) {
 		page = cut(page, len(page)*pageRoom/n*9/10)
 	}
-	out := fetchOut{Text: page, Metadata: map[string]any{"format": "records", "block_id": record, "version": board.Version}}
+	out := fetchOut{Text: page, Metadata: map[string]any{"format": "records", "block_id": record, "version": version}}
 	if end := start + len(page); end < len(text) {
 		out.NextCursor = fmt.Sprintf("%d.%s", end, mark)
 	}

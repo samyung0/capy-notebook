@@ -22,8 +22,13 @@ FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0
 # deploy layer cache: bump it when the daily image scan flags a fixed advisory
 # (openwiki/deployment-runbook.md, Image scan).
 ARG OS_PACKAGES=2026-12-06
-RUN apk upgrade --no-cache && adduser -D -u 10001 app
+RUN apk upgrade --no-cache && adduser -D -u 10001 app && \
+    install -d -o app -g app -m 0700 /var/lib/capy/board-assets
 USER app
+# The board asset cache's folder (assetcache): the compose files mount a
+# volume here, which Docker creates with this folder's owner and mode. Its
+# size, BOARD_ASSET_CACHE_BYTES, is set per host.
+ENV BOARD_ASSET_CACHE_DIR=/var/lib/capy/board-assets
 COPY --from=build /out/api /api
 COPY --from=build /out/reconcile /app/reconcile
 COPY --from=build /out/office-maintenance /app/office-maintenance

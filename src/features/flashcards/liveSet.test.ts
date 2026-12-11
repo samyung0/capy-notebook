@@ -1,7 +1,15 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { applyTextChange, mapOffset } from '@/features/collaboration/yText';
-import { addCard, cardFace, readCards, seedCards } from './liveSet';
+import { m } from '@/i18n';
+import {
+  addCard,
+  addCardIssue,
+  cardFace,
+  MAX_CARDS,
+  readCards,
+  seedCards,
+} from './liveSet';
 
 function peers(): [Y.Doc, Y.Doc, () => void] {
   const a = new Y.Doc();
@@ -48,4 +56,19 @@ it('carries a caret through a remote change', () => {
   expect(mapOffset(5, [{ retain: 2 }, { insert: 'xyz' }])).toBe(8);
   expect(mapOffset(5, [{ retain: 6 }, { insert: 'xyz' }])).toBe(5);
   expect(mapOffset(5, [{ retain: 1 }, { delete: 10 }])).toBe(1);
+});
+
+it('adds no card past the set cap, blank cards counted', () => {
+  const doc = new Y.Doc();
+  seedCards(
+    doc,
+    Array.from({ length: MAX_CARDS - 1 }, (_, i) => ({
+      back: '',
+      front: '',
+      id: `c${i}`,
+    }))
+  );
+  expect(addCardIssue(doc)).toBeNull();
+  addCard(doc);
+  expect(addCardIssue(doc)).toBe(m.flashcards_cards_max({ max: 500 }));
 });

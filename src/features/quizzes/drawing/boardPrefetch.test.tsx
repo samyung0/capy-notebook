@@ -27,15 +27,13 @@ vi.mock('./DrawingBoardScreen', () => ({
     <i data-board={hidden ? 'hidden' : 'shown'} />
   ),
 }));
-const link = vi.hoisted(() => ({
-  resolve: (_asset: { blob: Blob }) => undefined as void,
-}));
+// Asset loads (the sample's board and its picture) resolve when the test says.
+const links = vi.hoisted(() => [] as ((asset: { blob: Blob }) => void)[]);
 vi.mock('@/features/materials/assetLoader', () => ({
+  assetUrl: () => 'blob:mock',
   holdAsset: () => () => undefined,
-  loadAsset: () =>
-    new Promise((resolve) => {
-      link.resolve = resolve;
-    }),
+  loadAsset: () => new Promise((resolve) => links.push(resolve)),
+  peekAsset: () => undefined,
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -145,7 +143,10 @@ it('a sample field holds the board only once its sample board is fetched', async
   await runIdle();
   expect(document.querySelector('[data-board]')).toBeNull();
 
-  await act(async () => link.resolve({ blob: new Blob([gzipped]) }));
+  await act(async () => {
+    for (const resolve of links.splice(0))
+      resolve({ blob: new Blob([gzipped]) });
+  });
   // Fetched and inflated, the sample shows (unreadable here) and the board waits
   // for idle time.
   for (let i = 0; i < 50 && idle.size === 0; i++)

@@ -282,6 +282,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
       {creating && (
         <Suspense fallback={null}>
           <QuestionDialog
+            bankId={bank.id}
             onClose={() => {
               setCreating(false);
               setBlank(blankQuestion());
@@ -300,6 +301,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
       {opened && canEdit && (
         <Suspense fallback={null}>
           <QuestionDialog
+            bankId={bank.id}
             onClose={() => setOpened(null)}
             onSave={(question, tagged) =>
               save({

@@ -72,6 +72,7 @@ import { InlineCommentViewExtension } from '@blocksuite/affine/inlines/comment/v
 import { FootnoteStoreExtension } from '@blocksuite/affine/inlines/footnote/store';
 import { FootnoteViewExtension } from '@blocksuite/affine/inlines/footnote/view';
 import {
+  LatexEditorInlineManagerExtension,
   LatexEditorUnitSpecExtension,
   LatexInlineSpecExtension,
 } from '@blocksuite/affine/inlines/latex';
@@ -146,6 +147,7 @@ import { fitImageOffThread } from '@/lib/fitImageOffThread';
 import { fromBase64, toBase64 } from './base64';
 import { anyOutside, mountAnswerArea, storedArea } from './boardArea';
 import { BoardBlobSource } from './boardBlobs';
+import { refusedValue } from './boardCharacters';
 import { ChartElementModel, chartExtensions, openChart } from './boardChart';
 import { asImage } from './boardData';
 import {
@@ -184,8 +186,16 @@ import {
   refreshMaterialCards,
   type WorkspaceLinks,
 } from './boardCards';
+import { inPicture, remeasureOnFonts } from './boardDone';
 import { closeBoardEditor, watchBoardEditor } from './boardEditorShell';
 import { keepToCatalog, savedCopy } from './boardKeep';
+import {
+  formulaRefusal,
+  inlineFormulas,
+  inlineFormulasDrawn,
+  leftOutOfCopy,
+  watchInlineFormulas,
+} from './boardLatex';
 import { checkSavedBoard } from './boardLoad';
 import { BoardMenu } from './boardMenu';
 import { PictureStoreExtension, pictureViews } from './boardPicture';
@@ -261,15 +271,19 @@ const stores = new StoreExtensionManager([
   PictureStoreExtension,
   CardsStoreExtension,
 ]);
-/** AFFiNE's inline LaTeX specs, which note paragraphs need to render, without its
- * LaTeX node and editor menu: the board keeps `$$` as text, and those two load KaTeX
- * and shiki with the board. KaTeX loads with the first formula card instead. */
+/** AFFiNE's inline LaTeX specs and its editor's, which note paragraphs need to
+ * render, without defining its node and editor menu, which load with KaTeX once
+ * the board holds an inline formula (boardLatex.ts). Typing `$$` stays text. */
 class InlineLatexViewExtension extends ViewExtensionProvider {
   override name = 'affine-latex-inline';
 
   override setup(context: ViewExtensionContext) {
     super.setup(context);
-    context.register([LatexInlineSpecExtension, LatexEditorUnitSpecExtension]);
+    context.register([
+      LatexInlineSpecExtension,
+      LatexEditorUnitSpecExtension,
+      LatexEditorInlineManagerExtension,
+    ]);
   }
 }
 
@@ -465,8 +479,16 @@ function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** An image block whose file cannot load, in a downloaded image: a light box
- * at its place saying so (Epo 2026-11-20, Q43). */
+/** The placeholder's words' face: the app's Fustat at 500, the face the
+ * server's picture renderer draws them in. */
+const missingFont = (scale: number) =>
+  `500 ${14 * scale}px "Fustat Variable", sans-serif`;
+
+/** An image block whose file cannot load (deleted, gone, not readable), in
+ * a downloaded image and in Done's: a light box at its place saying so (Epo
+ * 2026-11-20, Q43; 2026-12-10, a board never fails on a picture it cannot
+ * load). The server's picture renderer draws the same box
+ * (`collaboration-rs/crates/picture/src/kinds/image.rs`); change both. */
 function missingImage(
   ctx: CanvasRenderingContext2D,
   [x, y, w, h]: readonly [number, number, number, number],
@@ -479,16 +501,21 @@ function missingImage(
   ctx.lineWidth = scale;
   ctx.strokeRect(x + scale / 2, y + scale / 2, w - scale, h - scale);
   ctx.fillStyle = '#5c5c5c';
-  ctx.font = `500 ${14 * scale}px system-ui, sans-serif`;
+  ctx.font = missingFont(scale);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(m.drawing_board_image_unavailable(), x + w / 2, y + h / 2, w);
   ctx.restore();
 }
 
-/** A pasted image drawn as the page draws it: an SVG too, which createImageBitmap
- * can't decode from a file. */
-async function decodeImage(file: Blob) {
+/** A pasted image to draw: its first frame, an animated GIF's or WebP's too,
+ * whatever frame the page shows (Epo 2026-12-10, plan §5a), as the picture
+ * renderer draws it, turned upright by its EXIF orientation as an `<img>` is.
+ * An SVG, which createImageBitmap can't decode from a file and which has no
+ * frames, as the page draws it. */
+async function decodeImage(file: Blob): Promise<CanvasImageSource> {
+  if (file.type !== 'image/svg+xml')
+    return createImageBitmap(file, { imageOrientation: 'from-image' });
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
@@ -672,6 +699,9 @@ export function mountDrawingBoard(
   // Its person's own changes to notes, a first note's creation too, count as
   // editing for the note's size (vendor/blocksuite local change 75).
   openNoteSizes(store);
+  const unwatchFormulas = watchInlineFormulas(
+    store.spaceDoc.getMap<unknown>('blocks')
+  );
   const { onChange } = options;
   if (onChange) store.spaceDoc.on('update', onChange);
   const imageBlocks = () =>
@@ -1033,8 +1063,9 @@ export function mountDrawingBoard(
   const themeWatch = new MutationObserver(followTheme);
   themeWatch.observe(root, { attributeFilter: ['class'] });
   // Canvas labels measure and draw in the stylesheet's faces, which load when first
-  // used: the canvas draws a fallback until then, so it is drawn again once one has.
-  const redrawOnFont = () => surfaceOf(gfx)?.refresh();
+  // used: the canvas draws a fallback until then, so it is measured and drawn again
+  // once one has.
+  const redrawOnFont = remeasureOnFonts(() => surfaceOf(gfx)?.refresh());
   document.fonts.addEventListener('loadingdone', redrawOnFont);
   void document.fonts.load('24px "blocksuite:surface:Inter"');
   const symbols = tools ? mountSymbolRow(gfx) : null;
@@ -1165,11 +1196,13 @@ export function mountDrawingBoard(
     shown();
   });
 
-  /** A pasted image from its file; a note card by html2canvas, as it's DOM. */
+  /** A pasted image from its file, none when it cannot load; a note card by
+   * html2canvas, as it's DOM, less an empty inline formula (`leftOutOfCopy`). */
   const blockImage = async (block: GfxBlockElementModel) => {
     if (block instanceof ImageBlockModel) {
       const { sourceId } = block.props;
-      const blob = sourceId && (await store.blobSync.get(sourceId));
+      const blob =
+        sourceId && (await store.blobSync.get(sourceId).catch(() => null));
       return blob ? decodeImage(blob) : null;
     }
     const view = std.view.getBlock(block.id);
@@ -1182,7 +1215,9 @@ export function mountDrawingBoard(
       isGfxBlockComponent(view) && view.transformState$.value === 'idle';
     if (idle) view.transformState$.value = 'active';
     try {
-      return await std.get(ExportManager)._html2canvas(view);
+      return await std.get(ExportManager)._html2canvas(view, {
+        ignoreElements: leftOutOfCopy,
+      });
     } finally {
       if (idle) view.transformState$.value = 'idle';
     }
@@ -1196,11 +1231,12 @@ export function mountDrawingBoard(
 
   /** The board drawn layer by layer on white, framed as `framing` says: a
    * question board's answer area exactly, what crosses its edge cut there. A
-   * download's longest side is at most DOWNLOAD_SIDE_MAX pixels and an image
-   * whose file cannot load is a box saying so (Q43). The marking image's is
-   * IMAGE_SIDE_MAX, leaves that image out, and fades the question's parts. */
+   * download's longest side is at most DOWNLOAD_SIDE_MAX pixels, the marking
+   * image's IMAGE_SIDE_MAX, which fades the question's parts. In both, an
+   * image whose file cannot load is a box saying so (Q43, Epo 2026-12-10). */
   const drawImage = async (use: 'download' | 'marking') => {
     await formulasDrawn(gfx);
+    await inlineFormulasDrawn(board);
     const renderer = surfaceOf(gfx)?.renderer;
     if (!(renderer instanceof CanvasRenderer))
       throw new Error('drawing board: no canvas renderer');
@@ -1254,7 +1290,7 @@ export function mountDrawingBoard(
           continue;
         }
         for (const block of layer.elements) {
-          if (!(draws(block) && seen(block))) continue;
+          if (!(draws(block) && seen(block) && inPicture(block))) continue;
           const { h, w, x, y } = Bound.deserialize(block.xywh);
           const place = [
             (x - bound.x) * scale,
@@ -1263,9 +1299,14 @@ export function mountDrawingBoard(
             h * scale,
           ] as const;
           const image = await blockImage(block);
-          if (image) ctx.drawImage(image, ...place);
-          else if (use === 'download' && block instanceof ImageBlockModel)
+          if (image) {
+            ctx.drawImage(image, ...place);
+            if (image instanceof ImageBitmap) image.close();
+          } else if (block instanceof ImageBlockModel) {
+            // Its face may not be loaded where nothing on the page uses it.
+            await document.fonts.load(missingFont(scale)).catch(() => []);
             missingImage(ctx, place, scale);
+          }
         }
       }
     };
@@ -1346,12 +1387,15 @@ export function mountDrawingBoard(
     image: () => lightImage('download'),
     /** The same with every file the board can get, asking for the ones it
      * doesn't hold yet (a stored drawing's, not shown so far): what Done sends.
-     * An image whose file is nowhere is left out, and stays an empty frame. */
+     * An image whose file is nowhere, or failed to load, is left out: the
+     * board keeps it, shown as missing (Epo 2026-12-10). */
     imageFiles: async () => {
       const ids = [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ];
-      const files = await Promise.all(ids.map((id) => blobs.get(id)));
+      const files = await Promise.all(
+        ids.map((id) => blobs.get(id).catch(() => null))
+      );
       return ids.flatMap((id, i) => {
         const file = files[i];
         return file ? [{ file, id }] : [];
@@ -1363,6 +1407,9 @@ export function mountDrawingBoard(
       [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ].map((id) => ({ file: blobs.held(id), id })),
+    /** `toImage`'s picture as PNG, before the compressor: the picture crate's
+     * references (/dev/drawing, `gen:picture-references`). */
+    markingImage: () => lightImage('marking'),
     /** Opens the full-board editor of the plane, chart or solid card `id`, or
      * a shape's marks: false when the board has no such card (or opens nothing
      * for editing). */
@@ -1405,6 +1452,36 @@ export function mountDrawingBoard(
     refreshCards: () => {
       refreshMaterialCards();
       refreshMiscLists();
+    },
+    /** Why Done refuses the board, the question's own parts left out, as the
+     * toast says it: the first character its picture cannot draw, as the
+     * server refuses an agent's (`picture::refused`), or the first inline
+     * formula the formula card would refuse; null when it holds neither. */
+    refused: async () => {
+      const blocks = store.spaceDoc.getMap<unknown>('blocks');
+      // A block with the blocks under it: a note's paragraphs.
+      const tree = (id: string): unknown[] => {
+        const block = blocks.get(id);
+        if (!(block instanceof Y.Map)) return [];
+        const children = block.get('sys:children');
+        return [
+          block,
+          ...(children instanceof Y.Array
+            ? children.toArray().flatMap((child) => tree(String(child)))
+            : []),
+        ];
+      };
+      const held = gfx.layer.blocks.filter(own).flatMap(({ id }) => tree(id));
+      const char = refusedValue([
+        ...gfx.layer.canvasElements.filter(own).map(({ yMap }) => yMap),
+        ...held,
+      ]);
+      if (char) return m.drawing_board_character_refused({ char });
+      for (const latex of held.flatMap(inlineFormulas)) {
+        const refusal = await formulaRefusal(latex);
+        if (refusal) return refusal;
+      }
+      return null;
     },
     /** Brings `id` into view when it is out of it, so a card's runner mounts. */
     reveal: (id: string) => {
@@ -1541,6 +1618,7 @@ export function mountDrawingBoard(
       unwatchSolids();
       unwatchLinks();
       unwatchCards();
+      unwatchFormulas();
       themeWatch.disconnect();
       document.fonts.removeEventListener('loadingdone', redrawOnFont);
       closeBoardEditor(gfx);

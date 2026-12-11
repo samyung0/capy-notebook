@@ -221,3 +221,41 @@ func TestChatEditsNotesButNoFile(t *testing.T) {
 		t.Fatalf("undo of a file edit = %v, want forbidden", err)
 	}
 }
+
+// No Office read reaches the engine while files are view-only (Epo
+// 2026-12-11): inspect_office_document is not offered, and an inspect of an
+// Office file, with an Office query or without, is refused before the
+// document authority with the index read's name; a text file still reads.
+func TestOfficeReadsStayOffTheEngineWhileFilesAreViewOnly(t *testing.T) {
+	testdb.SkipWhileFilesEditable(t)
+	fx := openDeckFiles(t)
+	authority := newOfficeAuthority(t, fx.st, map[string]string{
+		"/internal/documents/inspect": `{"format":"text","access":"view","epoch":1,"checkpoint":1,"text":"one"}`,
+	})
+	inspect := func(file string, office any) *httptest.ResponseRecorder {
+		body := map[string]any{
+			"workspaceId": fx.ws, "userId": fx.editor, "target": map[string]any{"kind": "source_file", "id": file},
+		}
+		if office != nil {
+			body["office"] = office
+		}
+		return doInternal(t, fx.h, http.MethodPost, "/api/internal/documents/inspect", pipeSecret, body)
+	}
+	for _, name := range []string{"grades.xlsx", "essay.docx", "lesson.pptx"} {
+		file := officeSource(t, fx, name)
+		for _, office := range []any{nil, map[string]any{"start": 0}, map[string]any{"ids": []string{"a"}}} {
+			rec := inspect(file, office)
+			var body struct{ Code, Message string }
+			if rec.Code != http.StatusUnprocessableEntity || json.Unmarshal(rec.Body.Bytes(), &body) != nil ||
+				body.Code != "unsupported_operation" || body.Message != "Office files are read with read_document." {
+				t.Fatalf("%s read with %v = %d %s", name, office, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if sent := authority.sent("/internal/documents/inspect"); len(sent) != 0 {
+		t.Fatalf("Office reads reached the authority: %v", sent)
+	}
+	if rec := inspect(officeSource(t, fx, "notes.md"), nil); rec.Code != http.StatusOK {
+		t.Fatalf("text read = %d %s", rec.Code, rec.Body.String())
+	}
+}

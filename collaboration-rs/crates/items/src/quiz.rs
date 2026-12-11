@@ -25,8 +25,9 @@
 //!
 //! A block entry holds its fields (D8 superseded by Epo 2026-11-16, D2, D3
 //! and D9): a canvas, in the stem, a group's or a part's blocks (never a
-//! solution), a drawn one's board and picture asset ids as one plain `drawn`
-//! value `{board, image}`, so a merge never splits them (Epo 2026-11-23); a chart, plot or graph entry is the figure map a note figure's
+//! solution), a drawn one's board and picture asset ids, and the pictures on
+//! its board (Epo 2026-12-10, P8), as one plain `drawn` value `{board, image,
+//! pictures?}`, so a merge never splits them (Epo 2026-11-23); a chart, plot or graph entry is the figure map a note figure's
 //! `block` is too (D15), beside its `order`, read, written and admitted by
 //! `notes::figure_map`: plain fields each replaced whole, a graph's `board`
 //! and its `elements` keyed by element id, a chart's series and labels held
@@ -245,7 +246,17 @@ fn read_block<T: ReadTxn>(txn: &T, map: &MapRef) -> Option<Value> {
         "canvas" => Some(match any_at(txn, map, "drawn") {
             Some(Any::Map(drawn)) => match (drawn.get("board"), drawn.get("image")) {
                 (Some(Any::String(board)), Some(Any::String(image))) => {
-                    json!({ "type": "canvas", "board": board.as_ref(), "image": image.as_ref() })
+                    let mut block = json!({ "type": "canvas", "board": board.as_ref(), "image": image.as_ref() });
+                    // By id, so the projection reads the same whatever order
+                    // the map was encoded in.
+                    if let Some(Any::Map(pictures)) = drawn.get("pictures") {
+                        let sorted: BTreeMap<_, _> = pictures
+                            .iter()
+                            .map(|(id, asset)| (id.clone(), any_json(asset)))
+                            .collect();
+                        block["pictures"] = json!(sorted);
+                    }
+                    block
                 }
                 _ => json!({ "type": "canvas" }),
             },
@@ -768,10 +779,16 @@ pub fn asset_ids<C: ReadTxn, K: ReadTxn>(content: &C, keys: &K) -> Vec<String> {
                 {
                     ids.insert(id.clone());
                 }
-                // A drawn canvas's board and picture.
+                // A drawn canvas's board and picture, and the pictures on its
+                // board.
                 if map.get("type").and_then(Value::as_str) == Some("canvas") {
-                    for name in ["board", "image"] {
-                        if let Some(Value::String(id)) = map.get(name)
+                    let pictures = map.get("pictures").and_then(Value::as_object);
+                    let named = ["board", "image"]
+                        .iter()
+                        .filter_map(|name| map.get(*name))
+                        .chain(pictures.into_iter().flat_map(|p| p.values()));
+                    for value in named {
+                        if let Value::String(id) = value
                             && !id.trim().is_empty()
                         {
                             ids.insert(id.clone());
@@ -1159,7 +1176,11 @@ fn sync_block(txn: &mut TransactionMut, map: &MapRef, block: &Value) {
         "canvas" => {
             let drawn = match (block.get("board"), block.get("image")) {
                 (Some(board), Some(image)) => {
-                    Some(json_any(&json!({ "board": board, "image": image })))
+                    let mut drawn = json!({ "board": board, "image": image });
+                    if let Some(pictures) = block.get("pictures") {
+                        drawn["pictures"] = pictures.clone();
+                    }
+                    Some(json_any(&drawn))
                 }
                 _ => None,
             };
@@ -1891,6 +1912,26 @@ impl Tally<'_> {
     }
 }
 
+/// A drawn canvas's one plain value: its board and picture asset ids, and
+/// optionally its pictures, each picture's id on the board to an asset id,
+/// one to CANVAS_PICTURES_MAX of them (`q::canvas_pictures` is the
+/// validators' rule).
+fn drawn_value(drawn: &HashMap<String, Any>) -> bool {
+    let id = |value: Option<&Any>| matches!(value, Some(Any::String(id)) if id.chars().count() <= q::QUESTION_ID_MAX);
+    let pictures = match drawn.get("pictures") {
+        None => true,
+        Some(Any::Map(pictures)) => {
+            (1..=q::CANVAS_PICTURES_MAX).contains(&pictures.len())
+                && pictures
+                    .iter()
+                    .all(|(key, asset)| q::picture_id(key) && id(Some(asset)))
+        }
+        Some(_) => false,
+    };
+    let keys = 2 + usize::from(drawn.contains_key("pictures"));
+    drawn.len() == keys && id(drawn.get("board")) && id(drawn.get("image")) && pictures
+}
+
 /// A block's own fields: `rest` is the path below the block id. The stem's,
 /// a group's and a part's blocks (`canvas`) may be a canvas, which sends the
 /// update to the exact check (a list's canvases, [check_blocks]); a
@@ -1913,17 +1954,11 @@ fn block_shape(
             tally.value(content);
         }
         ([], Some("type")) if one_of(content, BLOCK_TYPES) => tally.value(content),
-        // A drawn canvas's board and picture, editor asset ids together.
+        // A drawn canvas's board and picture, editor asset ids together, and
+        // the pictures on its board.
         ([], Some("drawn")) if canvas => match one_any(content) {
-            Some(Any::Map(drawn))
-                if drawn.len() == 2
-                    && ["board", "image"].iter().all(|key| {
-                        matches!(drawn.get(*key), Some(Any::String(id)) if id.chars().count() <= q::QUESTION_ID_MAX)
-                    }) =>
-            {
-                tally.value(content)
-            }
-            _ => return refuse("a drawn canvas that is not {board, image}"),
+            Some(Any::Map(drawn)) if drawn_value(drawn) => tally.value(content),
+            _ => return refuse("a drawn canvas that is not {board, image, pictures?}"),
         },
         ([], Some("attribution")) if a_meta(content) => tally.value(content),
         ([], Some("header")) if a_bool(content) => tally.value(content),

@@ -1,4 +1,4 @@
-//! Gives glibc's free memory back once a room unloads or a board's
+//! Gives glibc's free memory back once a room loads or unloads or a board's
 //! whole-board work ends (`malloc_trim(0)`;
 //! `bench/collaboration/reports/2026-11-23-room-memory-prod.md` and
 //! `2026-11-24-room-memory-prod-2.md`). What a room's document, fold and
@@ -86,13 +86,24 @@ mod spaced {
     }
 }
 
-/// After a room unloaded and its projection and fold ended, a discard moved
-/// its lineage, or a board's whole-board work freed what it built (a board
-/// work permit's drop, `work.rs`): gives the memory freed back, never on a
-/// room's thread.
-pub fn after_unload() {
+/// Trims asked for since the process started
+/// (`capy_collaboration_trim_requests_total`), merged or not.
+static REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn requests() -> u64 {
+    REQUESTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// After a room loaded (what its load decoded and built besides the room:
+/// a loaded set or quiz held 2.5 times its document untrimmed,
+/// todo-collab-memory.md), a room unloaded and its projection and fold
+/// ended, a discard moved its lineage, or a board's whole-board work freed
+/// what it built (a board work permit's drop, `work.rs`): gives the memory
+/// freed back, never on a room's thread.
+pub fn give_back() {
+    REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    glibc::after_unload();
+    glibc::give_back();
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -104,10 +115,10 @@ mod glibc {
     use super::spaced::{TRIM_SPACING, Trims};
     use crate::observe::{Level, log};
 
-    static UNLOADS: Trims<fn()> = Trims::new(trim as fn(), TRIM_SPACING);
+    static TRIMS: Trims<fn()> = Trims::new(trim as fn(), TRIM_SPACING);
 
-    pub fn after_unload() {
-        let _ = UNLOADS.request();
+    pub fn give_back() {
+        let _ = TRIMS.request();
     }
 
     /// One trim, logged with its time and the process's RSS around it.

@@ -1,27 +1,14 @@
-import { ColorScheme } from '@blocksuite/affine-model';
 import type { RichText } from '@blocksuite/affine-rich-text';
-import { ThemeProvider } from '@blocksuite/affine-shared/services';
 import { unsafeCSSVar } from '@blocksuite/affine-shared/theme';
-import type { AffineTextAttributes } from '@blocksuite/affine-shared/types';
 import { SignalWatcher, WithDisposable } from '@blocksuite/global/lit';
-import { noop } from '@blocksuite/global/utils';
 import { DoneIcon } from '@blocksuite/icons/lit';
 import { type BlockStdScope, ShadowlessElement } from '@blocksuite/std';
-import { InlineManagerExtension } from '@blocksuite/std/inline';
-import { effect, type Signal, signal } from '@preact/signals-core';
+import type { Signal } from '@preact/signals-core';
 import { css, html } from 'lit';
 import { property } from 'lit/decorators.js';
-import { codeToTokensBase, type ThemedToken } from 'shiki';
 import * as Y from 'yjs';
 
-import { LatexEditorUnitSpecExtension } from '../inline-spec';
-
-export const LatexEditorInlineManagerExtension =
-  InlineManagerExtension<AffineTextAttributes>({
-    id: 'latex-inline-editor',
-    enableMarkdown: false,
-    specs: [LatexEditorUnitSpecExtension.identifier],
-  });
+import { LatexEditorInlineManagerExtension } from '../inline-spec';
 
 export class LatexEditorMenu extends SignalWatcher(
   WithDisposable(ShadowlessElement)
@@ -88,8 +75,6 @@ export class LatexEditorMenu extends SignalWatcher(
     }
   `;
 
-  highlightTokens$: Signal<ThemedToken[][]> = signal([]);
-
   yText!: Y.Text;
 
   get inlineManager() {
@@ -104,20 +89,9 @@ export class LatexEditorMenu extends SignalWatcher(
     return this.querySelector('.latex-editor');
   };
 
-  private _updateHighlightTokens(text: string) {
-    const editorTheme = this.std.get(ThemeProvider).theme;
-    const theme = editorTheme === ColorScheme.Dark ? 'dark-plus' : 'light-plus';
-
-    codeToTokensBase(text, {
-      lang: 'latex',
-      theme,
-    })
-      .then(token => {
-        this.highlightTokens$.value = token;
-      })
-      .catch(console.error);
-  }
-
+  // Capy (local change 92): no shiki. Upstream coloured the LaTeX source's
+  // command names with shiki (a highlighter of several MB for one colour); the
+  // source is plain text here.
   override connectedCallback(): void {
     super.connectedCallback();
 
@@ -126,28 +100,12 @@ export class LatexEditorMenu extends SignalWatcher(
     this.yText.insert(0, this.latexSignal.value);
 
     const yTextObserver = () => {
-      const text = this.yText.toString();
-      this.latexSignal.value = text;
-
-      this._updateHighlightTokens(text);
+      this.latexSignal.value = this.yText.toString();
     };
     this.yText.observe(yTextObserver);
     this.disposables.add(() => {
       this.yText.unobserve(yTextObserver);
     });
-
-    this.disposables.add(
-      effect(() => {
-        noop(this.highlightTokens$.value);
-        this.richText?.inlineEditor?.render();
-      })
-    );
-
-    this.disposables.add(
-      this.std.get(ThemeProvider).theme$.subscribe(() => {
-        this._updateHighlightTokens(this.yText.toString());
-      })
-    );
 
     this.disposables.addFromEvent(this, 'keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey) {

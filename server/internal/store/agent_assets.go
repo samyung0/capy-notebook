@@ -11,18 +11,83 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
-// AgentAsset is an image the retrieval service rendered, already stored at
-// ObjectPath: a library figure the chat agent put in a note or quiz, or a
-// figure a Make a quiz run cropped from the paper. It becomes a ready editor
-// asset of the material, charged to the actor (the chatting user, the run's
-// starter) like an upload (M16), and from then on follows every editor-asset
-// rule (pruning, trash, clone).
+// AgentAsset is an editor asset made on the server, already stored at
+// ObjectPath: a library figure the chat agent put in a note or quiz, a figure
+// a Make a quiz run cropped from the paper (both purpose image), or a
+// question canvas an MCP agent drew, its board and picture (DrawnAsset). It
+// becomes a ready editor asset of the material or bank question, charged to
+// the actor (the chatting user, the run's starter, the agent's user) like an
+// upload (M16), and from then on follows every editor-asset rule (pruning,
+// trash, clone).
 type AgentAsset struct {
 	ID          string
 	Name        string
+	Purpose     string
 	ObjectPath  string
 	ContentType string
 	SizeBytes   int64
+}
+
+// EditorAssetObjectKey is where an editor asset's object is stored: under its
+// id, with a random name so no later key overwrites it.
+func EditorAssetObjectKey(assetID, ext string) string {
+	return "editor-assets/" + assetID + "/" + ObjectKeyID("blob") + ext
+}
+
+// DrawnAsset is a new asset id and object key for one board or picture of a
+// drawn question canvas, of size bytes.
+func DrawnAsset(purpose, name, contentType, ext string, size int64) AgentAsset {
+	id := uid("asset")
+	return AgentAsset{
+		ID: id, Name: name, Purpose: purpose, ObjectPath: EditorAssetObjectKey(id, ext),
+		ContentType: contentType, SizeBytes: size,
+	}
+}
+
+// drawnAssetsKey carries a bank question write's drawn canvases.
+type drawnAssetsKey struct{}
+
+// WithDrawnAssets carries the boards and pictures an MCP agent drew for the
+// one bank question write ctx makes (save_questions' draw, through the bank
+// question route in process): the write inserts them as the question's own
+// assets before it maps the others it names (writeBankQuestionTx), so its
+// question names them by their ids. Their objects are stored already.
+func WithDrawnAssets(ctx context.Context, assets []AgentAsset) context.Context {
+	return context.WithValue(ctx, drawnAssetsKey{}, assets)
+}
+
+// DrawnAssets are the drawn assets ctx carries (WithDrawnAssets).
+func DrawnAssets(ctx context.Context) []AgentAsset {
+	assets, _ := ctx.Value(drawnAssetsKey{}).([]AgentAsset)
+	return assets
+}
+
+// insertDrawnBankAssetsTx inserts the drawn assets ctx carries as ready
+// assets of bank question questionID, charged to the actor after the storage
+// gate, as adoptBankAssetsTx charges the copies it makes.
+func (s *Store) insertDrawnBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string) error {
+	assets := DrawnAssets(ctx)
+	if len(assets) == 0 {
+		return nil
+	}
+	var total int64
+	for _, asset := range assets {
+		total += asset.SizeBytes
+	}
+	if err := s.gateStorageTx(ctx, tx, actorID, total); err != nil {
+		return err
+	}
+	for _, asset := range assets {
+		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
+			(id, bank_question_id, user_id, created_by, name, purpose, object_path,
+			 content_type, size_bytes, status, completed_at)
+			VALUES ($1,$2,$3,$3,$4,$5,$6,$7,$8,'ready',now())`,
+			asset.ID, questionID, actorID, asset.Name, asset.Purpose, asset.ObjectPath,
+			asset.ContentType, asset.SizeBytes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ChatAssetID is the deterministic editor asset id of one thing a chat tool
@@ -49,8 +114,8 @@ func (s *Store) insertAgentAssetsTx(ctx context.Context, tx pgx.Tx, workspaceID,
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
 			 content_type, size_bytes, status, completed_at)
-			VALUES ($1,$2,$3,$4,$5,$6,'image',$7,$8,$9,'ready',now())`,
-			asset.ID, nullStr(workspaceID), materialID, payerID, actorID, asset.Name,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ready',now())`,
+			asset.ID, nullStr(workspaceID), materialID, payerID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes); err != nil {
 			return err
 		}

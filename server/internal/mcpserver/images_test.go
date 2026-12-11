@@ -32,6 +32,22 @@ func (b fakeBlob) Open(_ context.Context, path string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
+func (b fakeBlob) PutObjectOnce(_ context.Context, key string, body io.ReadSeeker, _, _ string) (string, error) {
+	data, err := io.ReadAll(body)
+	b[key] = data
+	return "etag", err
+}
+
+func (b fakeBlob) Delete(_ context.Context, path string) error {
+	delete(b, path)
+	return nil
+}
+
+// PresignStableGet is constant per path, as the memory store's is.
+func (b fakeBlob) PresignStableGet(_ context.Context, path string) (string, error) {
+	return "https://bucket.test/" + path, nil
+}
+
 // pagesPipeline is the retrieval service's /paper/pages, answering answer and
 // keeping the body it was sent.
 type pagesPipeline struct {

@@ -955,7 +955,7 @@ func TestAgentFigureIsChargedToTheActor(t *testing.T) {
 	_, note, usage := m16Note(t, s, owner, editor)
 	ownerBefore := usage(owner)
 	figure := AgentAsset{
-		ID: ChatAssetID(uid("msg"), "figure"), Name: "figure.jpg", ObjectPath: "editor-assets/" + uid("blob") + ".jpg",
+		ID: ChatAssetID(uid("msg"), "figure"), Name: "figure.jpg", Purpose: "image", ObjectPath: "editor-assets/" + uid("blob") + ".jpg",
 		ContentType: "image/jpeg", SizeBytes: 200,
 	}
 	if created, err := s.EnsureAgentAssets(ctx, editor, note.ID, []AgentAsset{figure}); err != nil || len(created) != 1 {

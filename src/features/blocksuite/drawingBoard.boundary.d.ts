@@ -95,6 +95,8 @@ export function mountDrawingBoard(
   reveal: (id: string) => void;
   images: () => { file?: Blob; id: string }[];
   imageFiles: () => Promise<{ file: Blob; id: string }[]>;
+  /** `toImage`'s picture as PNG, before the compressor (/dev/drawing). */
+  markingImage: () => Promise<Blob>;
   save: () => { bytes: number; doc: string };
   setLocked: (locked: boolean) => void;
   /** The room's size against its cap: the menu's last row from 75% of it, in the
@@ -128,6 +130,10 @@ export function mountDrawingBoard(
   /** Whether anything but the question's parts lies wholly or partly outside a
    * question board's answer area. */
   outside: () => boolean;
+  /** Why Done refuses the board, the question's parts left out, as its toast
+   * says it: a character its picture cannot draw, or an inline formula the
+   * formula card would refuse; null when it holds neither. */
+  refused: () => Promise<string | null>;
   toImage: () => Promise<File>;
   /** `sizes`: a note's size waiting on a pause is saved, or dropped when the
    * room lost, refused or replaced the board. */

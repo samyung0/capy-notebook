@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -236,6 +237,57 @@ func TestDrawnSampleOfAnotherMaterialIsNeverSent(t *testing.T) {
 	}
 }
 
+// TestDrawnSampleTakesAServerDrawnPicture (Epo 2026-12-11): publishing
+// redraws a lost drawn sample answer's picture on the server, which may be
+// up to DrawnPictureBytes, past Done's DrawingImageBytes: one that size goes
+// to the model; one byte over leaves the part Not marked.
+func TestDrawnSampleTakesAServerDrawnPicture(t *testing.T) {
+	h, st, _, mem := openGradingAPIWithBlob(t, "full")
+	ctx := context.Background()
+	other := drawingQuiz(t, h, nil)
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	board, image := "asset_sb_"+suffix, "asset_si_"+suffix
+	for _, asset := range []struct{ id, purpose, contentType string }{
+		{board, "board", "application/gzip"}, {image, "image", "image/webp"},
+	} {
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
+			(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
+			VALUES ($1,$2,'u_owner','u_owner','sample',$3,$4,$5,1,'ready',now())`,
+			asset.id, other, asset.purpose, "editor-assets/"+asset.id+"/blob", asset.contentType); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quiz := drawingQuiz(t, h, map[string]any{"board": board, "image": image})
+	if _, err := st.Pool().Exec(ctx, `UPDATE editor_assets SET material_id=$1 WHERE id = ANY($2)`, quiz, []string{board, image}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(size int) map[string]any {
+		t.Helper()
+		if _, _, err := mem.Put("editor-assets/"+image+"/blob", bytes.NewReader(make([]byte, size))); err != nil {
+			t.Fatal(err)
+		}
+		rec := doReq(t, h, http.MethodPost, "/api/quizzes/"+quiz+"/check", "u_owner", map[string]any{
+			"questionId": "q1", "answers": map[string]any{"draw-a": drawingDone(t)},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("check → %d %s", rec.Code, rec.Body.String())
+		}
+		var detail struct{ Questions []map[string]any }
+		_ = json.Unmarshal(rec.Body.Bytes(), &detail)
+		return gradedParts(t, detail.Questions)["draw-a"]
+	}
+	before := gradedSamples.Load()
+	if part := check(fieldlimits.DrawnPictureBytes); part["pending"] != nil || part["awarded"] != float64(2) {
+		t.Fatalf("a part with a server-drawn sample = %+v", part)
+	}
+	if sent := gradedSamples.Load() - before; sent != 1 {
+		t.Fatalf("the server-drawn sample went %d times, want once", sent)
+	}
+	if part := check(fieldlimits.DrawnPictureBytes + 1); part["pending"] != true {
+		t.Fatalf("a part with a sample past the cap = %+v, want Not marked", part)
+	}
+}
+
 // fillStorageToLimit puts userID exactly at their storage limit as the gate
 // reads it (the counter plus the pending deltas earlier tests left), restoring
 // the counter afterwards.
@@ -320,8 +372,8 @@ func TestPracticeDrawingIsLoggedAsAIMarked(t *testing.T) {
 
 // TestASharedCanvasIsMarkedPerPartOnOneDrawing (Epo 2026-11-23): parts
 // answering in the stem's canvas send one drawing, under the first of them;
-// each is graded with its image, and it is stored once. A drawing sent under
-// the other is refused.
+// each is graded with its image, and it is stored once, its picture kept
+// (Epo 2026-12-10). A drawing sent under the other is refused.
 func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 	h, st, _ := openGradingAPI(t, "full")
 	shared := func(id, text string) map[string]any {
@@ -368,7 +420,7 @@ func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 		t.Fatalf("grading calls with the drawing = %d, want 2", sent)
 	}
 	held, err := st.AttemptDrawings(context.Background(), detail.ID)
-	if err != nil || len(held) != 1 || held["s1"].BoardKey == "" || held["s1"].ImageKey != "" {
+	if err != nil || len(held) != 1 || held["s1"].BoardKey == "" || held["s1"].ImageKey == "" {
 		t.Fatalf("stored drawings = %+v, err %v", held, err)
 	}
 	if _, named := detail.Answers["s2"]; named {
@@ -501,11 +553,16 @@ func TestABoardsPicturesAreStoredWithItAndReadByItsLinks(t *testing.T) {
 	read := doReq(t, h, http.MethodGet, "/api/drawings/"+saved.ID, "u_viewer", nil)
 	expectStatus(t, read, http.StatusOK, "the drawer's read")
 	var drawing struct {
+		ImageURL string
 		Pictures []struct{ SourceID, URL string }
 	}
 	_ = json.Unmarshal(read.Body.Bytes(), &drawing)
 	if len(drawing.Pictures) != 2 || drawing.Pictures[0].SourceID != "hashA" || drawing.Pictures[0].URL == "" {
 		t.Fatalf("the drawing's pictures = %+v", drawing.Pictures)
+	}
+	// Its own picture too, which its thumbnails show (Epo 2026-12-10).
+	if drawing.ImageURL == "" {
+		t.Fatal("the drawing's read gave no picture link")
 	}
 
 	// A practice check keeps them with the attempt it makes.

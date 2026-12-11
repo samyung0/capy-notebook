@@ -203,7 +203,8 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   store and room admission refuse more, Epo 2026-10-18; a Markdown, DOCX or
   JSON import and an agent's markdown clamp a deeper one to it on entry,
   `clampIndents`, Epo 2026-10-19),
-  `CARD_FRONT_MAX`/`CARD_BACK_MAX` and the question
+  `CARD_FRONT_MAX`/`CARD_BACK_MAX`, `CARD_COUNT_MAX` (a set's cards, 500;
+  Epo 2026-12-11) and the question
   bounds (`fieldlimits.QuestionBounds`). The notes and items crates read
   them there, with no copy of their own. The Rust file declares each as a
   constant (`QUESTION_IMAGE_DIMENSION_MAX` and `QUESTION_MARKS_MAX` as `f64`).

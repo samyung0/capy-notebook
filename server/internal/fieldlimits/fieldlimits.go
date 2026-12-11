@@ -71,7 +71,10 @@ const (
 	// QuestionCanvases caps a question's canvases (Epo 2026-11-23): its canvas
 	// blocks in the stem, groups and parts and its drawn sample answers.
 	QuestionCanvases = 4
-	QuestionText     = 12_000
+	// QuestionText bounds each of a question's texts: a text block, a table
+	// cell, an option or answer, a solution, a lead-in, the bank's figure
+	// descriptions (Epo 2026-12-11, 4,000 from 12,000).
+	QuestionText     = 4_000
 	QuestionMetadata = 1_000
 	// QuestionDescription bounds an image's or graph's description outside
 	// the bank (quizzes and notes); bank questions take QuestionText.
@@ -165,8 +168,15 @@ const (
 	DrawingBoardBytes = 400 << 10
 	DrawingImageBytes = 300 << 10
 	DrawingImageSide  = 1_568
-	// A picture pasted on a drawing answer's board, after the browser's
-	// compression, and how many a board holds (Epo 2026-11-09).
+	// A question canvas's or drawn sample answer's picture the server drew
+	// (collab's picture renderer, todo-canvas-picture-renderer.md): lossless
+	// WebP up to 400 KiB, lossy at 0.75 past it, refused past this (Epo
+	// 2026-12-11). A browser's upload of Done's picture stays within
+	// DrawingImageBytes; every read of a stored canvas picture takes this.
+	DrawnPictureBytes = 1 << 20
+	// A picture pasted on a drawing answer's board or a question's canvas,
+	// after the browser's compression, and how many a board holds (Epo
+	// 2026-11-09; question canvases too since 2026-12-10, P8).
 	BoardPictureBytes = 1 << 20
 	BoardPictures     = 10
 	// A paper's or hand-in's files, the same on every plan (Epo 2026-11-25): at
@@ -191,6 +201,10 @@ const (
 	// back); the collaboration server reads them from the embed catalog.
 	CardFront = 200
 	CardBack  = 1_000
+	// CardCount is the most cards a flashcard set holds, a count (Epo
+	// 2026-12-11, "lower to 500"; before it only the document caps bound a
+	// set, about 1,800 cards).
+	CardCount = 500
 	// An MCP connection's OAuth client id (a metadata document URL or the id
 	// Clerk issued), and the name and logo URL from the client's metadata
 	// (migration 0204).
@@ -210,6 +224,7 @@ var QuestionBounds = map[string]int{
 	"DRAWING_BOARD_MAX":              DrawingBoardBytes,
 	"DRAWING_IMAGE_MAX":              DrawingImageBytes,
 	"DRAWING_IMAGE_SIDE_MAX":         DrawingImageSide,
+	"CANVAS_PICTURES_MAX":            BoardPictures,
 	"SUBMISSION_FILES_MAX":           SubmissionFiles,
 	"SUBMISSION_FILE_MAX":            SubmissionFileBytes,
 	"SUBMISSION_BYTES_MAX":           SubmissionBytes,

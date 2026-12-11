@@ -156,6 +156,7 @@ func renderPythonLimits() []byte {
 	fmt.Fprintf(&out, "AUDIO_MAX_DURATION_SECONDS = %d\n", sourceupload.AudioMaxDurationSeconds)
 	fmt.Fprintf(&out, "IMAGE_MAX_SIDE = %d\n", imagecheck.MaxSide)
 	fmt.Fprintf(&out, "SOURCE_IMAGE_MAX_PIXELS = %d\n", imagecheck.SourceMaxPixels)
+	fmt.Fprintf(&out, "DRAWN_PICTURE_MAX = %d\n", fieldlimits.DrawnPictureBytes)
 	for _, name := range fieldlimits.QuestionBoundNames() {
 		fmt.Fprintf(&out, "%s = %d\n", name, fieldlimits.QuestionBounds[name])
 	}

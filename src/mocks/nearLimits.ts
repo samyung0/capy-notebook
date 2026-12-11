@@ -324,10 +324,9 @@ export function nearLimitQuestions(prefix: string): Question[] {
   return questions;
 }
 
-/** Cards at both face caps, as many as fit just under the document size cap
- * (2 MiB of JSON: about 1,400 cards, 7,000 nodes). */
+/** CARD_COUNT_MAX cards, each at both face caps. */
 export function nearLimitCards(prefix: string): FlashcardContent[] {
-  return Array.from({ length: 1400 }, (_, i) => ({
+  return Array.from({ length: limits.CARD_COUNT_MAX }, (_, i) => ({
     back: filled(`Back ${i + 1}: `, limits.CARD_BACK_MAX),
     front: filled(`Front ${i + 1}: `, limits.CARD_FRONT_MAX),
     id: `${prefix}_${i}`,

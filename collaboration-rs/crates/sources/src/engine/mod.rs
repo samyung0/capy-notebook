@@ -16,7 +16,9 @@
 //! process of its own, is refused (Epo 2026-10-07): it would crash every
 //! retry, so its room resets and the editor goes to recovery at once. An
 //! engine refusal or a panic the engines catch is an ordinary answer and
-//! keeps the process. Engines run sandboxed ([`sandbox`]).
+//! keeps the process. Engines run sandboxed ([`sandbox`]). A lane of 0
+//! processes starts none and refuses its calls ([`off`]): while files are
+//! view-only no engine runs (Epo 2026-12-11).
 
 pub mod child;
 pub mod frame;
@@ -138,6 +140,16 @@ struct Job {
     /// A bounded call's wait ([`EnginePool::call_bounded`]).
     max_wait: Option<Duration>,
     reply: oneshot::Sender<Result<Reply, EngineError>>,
+}
+
+/// A call on a lane of 0 processes: refused, never retried, since the same
+/// call fails again until the lane has processes.
+pub fn off() -> EngineError {
+    EngineError::Refused(Failure {
+        kind: FailureKind::Engine,
+        message: "the Office engine is off".into(),
+        details: None,
+    })
 }
 
 /// A bounded call's refusal: an edit refusal the agent reads as tool text,
@@ -342,6 +354,9 @@ impl EnginePool {
     /// queued and not started (its own `depth`).
     pub fn admit(&self, lane: Lane, room: &str, most: usize) -> Result<(), EngineError> {
         let lane = self.lane(lane);
+        if lane.processes.is_empty() {
+            return Err(off());
+        }
         let process = &lane.processes[affinity(room, lane.processes.len())];
         if process.depth.load(Ordering::Relaxed) >= most {
             return Err(busy());
@@ -357,6 +372,9 @@ impl EnginePool {
         max_wait: Option<Duration>,
     ) -> Result<Reply, EngineError> {
         let lane = self.lane(lane);
+        if lane.processes.is_empty() {
+            return Err(off());
+        }
         let index = match room {
             Some(room) => affinity(room, lane.processes.len()),
             None => lane.least_busy(),
@@ -387,9 +405,9 @@ impl EnginePool {
     /// Whether `room`'s save process is running (it holds the room's replica).
     pub fn holds_room(&self, room: &str) -> bool {
         let lane = &self.save;
-        lane.processes[affinity(room, lane.processes.len())]
-            .alive
-            .load(Ordering::Relaxed)
+        lane.processes
+            .get(affinity(room, lane.processes.len()))
+            .is_some_and(|process| process.alive.load(Ordering::Relaxed))
     }
 
     /// This interval's summary per lane; the next interval starts empty.
@@ -406,7 +424,6 @@ impl LaneHandle {
         config: &PoolConfig,
         spawner: &Spawner,
     ) -> Self {
-        let count = count.max(1);
         let shared = Arc::new(LaneShared {
             interval: Mutex::new(Interval::default()),
             processes: (0..count)

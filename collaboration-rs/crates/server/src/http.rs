@@ -47,6 +47,13 @@ pub fn router(app: Shared) -> Router {
         .route("/internal/documents/create", post(document))
         .route("/internal/boards/read", post(board))
         .route("/internal/boards/edit", post(board))
+        // A question board comes with its pictures' files (P8).
+        .route(
+            "/internal/boards/question",
+            post(board).layer(axum::extract::DefaultBodyLimit::max(
+                crate::board_agent::MAX_QUESTION_BODY + 1,
+            )),
+        )
         .route("/internal/materials/live", post(live_note))
         .route("/internal/commands", post(command))
         .route("/internal/markdown/convert", post(markdown))
@@ -433,8 +440,9 @@ async fn document(
     }
 }
 
-/// `/internal/boards/{read,edit}`: an MCP agent's canvas reads and edits
-/// (`board_agent.rs`), answered as the documents routes answer.
+/// `/internal/boards/{read,edit,question}`: an MCP agent's canvas reads and
+/// edits, and a question's canvas worked on as its bytes (`board_agent.rs`),
+/// answered as the documents routes answer.
 async fn board(
     State(app): State<Shared>,
     uri: axum::http::Uri,
@@ -447,7 +455,12 @@ async fn board(
             json!({ "message": "invalid service secret" }),
         );
     }
-    if body.len() > MAX_INTERNAL_BODY {
+    let limit = if uri.path().ends_with("/question") {
+        crate::board_agent::MAX_QUESTION_BODY
+    } else {
+        MAX_INTERNAL_BODY
+    };
+    if body.len() > limit {
         return json_response(
             StatusCode::BAD_REQUEST,
             json!({ "code": "invalid_input", "message": "board request body is too large" }),
@@ -750,6 +763,7 @@ pub(crate) mod tests {
                 ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "1"),
                 ("COLLABORATION_SOURCE_DISK_DIR", disk.to_str().unwrap()),
                 ("COLLABORATION_SOURCE_DISK_BYTES", "1"),
+                ("COLLABORATION_PICTURE_FONTS", "unused"),
             ]
             .map(|(key, value)| (key.to_owned(), value.to_owned()))
             .into(),
@@ -826,8 +840,11 @@ pub(crate) mod tests {
             group_slots: Default::default(),
             board_work: crate::work::WorkLimit::new(
                 crate::work::BOARD_WORK,
-                crate::trim::after_unload,
+                crate::trim::give_back,
             ),
+            // This checkout's faces (`pnpm run fonts:picture` fetches the
+            // server's).
+            picture_fonts: std::sync::Mutex::new(picture::Fonts::load().unwrap()),
         })
     }
 

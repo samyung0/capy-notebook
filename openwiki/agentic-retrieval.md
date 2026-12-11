@@ -4426,7 +4426,23 @@ Q865 A), the `edit_document`,
 `ACCOUNT_NO_EDIT` and its Access-line rule (`skills.py`, `account_chat.py`,
 `tools.py`, `agenttools.go`, `internal_documents.go`); the pipeline reads the
 switch as `contract.FILES_EDITABLE`. Reads, `edit_document` on materials and
-the deck tools are unchanged. The rows below describe the tools with the
+the deck tools are unchanged.
+
+Nor is `inspect_office_document` offered while files are view-only (Epo
+2026-12-11, `human/agentic-retrieval.md`), so no Office engine runs in the
+collaboration server then (`todo-collab-memory.md` decision 8): Go leaves it
+out of its definitions with `edit_office_document`, the pipeline registers
+neither, and `office_building`, which only offers them, is no skill
+(`retrieval/skills.py`; read_skill names it as unknown). The chat reads an
+Office file as every other file and as MCP does, through its index
+(`search_workspace` or `search_files_content`, and `read_document`); it has no
+page view, so `capture_page` still refuses it. `/api/internal/documents/inspect`
+refuses an Office file, with an Office query or without, before the authority
+(`unsupported_operation`, "Office files are read with read_document."). The
+text that named the tool drops it while the switch is off: the capture rule
+(`prompts/chat.py` `CAPTURE_RULE`), `capture_page`'s description and its
+Office refusal (`capture.OFFICE_NO_PAGES`), account chat's Access-line rule
+and the deck rules' Office picture. The rows below describe the tools with the
 switch on.
 
 | Tool | Side effects | Notes |
@@ -5337,7 +5353,8 @@ readable) is dropped from the note, so a late Undo brings back everything else. 
 keys for trash, restore, purge and Undo are scoped to the acting user
 (`req_<user>:<key>`, at most 64 characters).
 
-**Office tools** (Epo 2026-10-15, 2026-10-20). Word, Excel and PowerPoint
+**Office tools** (Epo 2026-10-15, 2026-10-20; neither is offered while files
+are view-only, Epo 2026-12-11, Tools above). Word, Excel and PowerPoint
 sources are read with `inspect_office_document` and edited or created with
 `edit_office_document`; `inspect_document` and `edit_document` keep their
 definitions and refuse an Office source with the sentence `Office files are
@@ -6022,8 +6039,8 @@ for life so the provider prompt cache holds.
 Outside agents connected over MCP (`openwiki/mcp.md`) reach three reads that
 run here: `search`, `fetch`'s content read and `view_pages`
 (`pipeline/pipeline/retrieval/mcp.py`); the chat's `inspect_office_document`
-is not offered on MCP (Epo 2026-12-02), and the pipeline writes run here
-too. The Go
+is not offered on MCP (Epo 2026-12-02), nor in the chat while files are
+view-only (Epo 2026-12-11), and the pipeline writes run here too. The Go
 gateway posts each call to `POST /tools/call` with the pipeline secret, never
 the client's token, naming an MCP actor (the connection's user, a per-call
 id, no conversation), the user's account scope as account chat's turns carry

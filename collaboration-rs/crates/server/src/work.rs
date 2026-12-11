@@ -13,7 +13,7 @@
 //! sends to a socket or its room's channel, and takes it before any material
 //! lock it waits for, never after. Each call site frees what its work built
 //! before the permit drops, and the drop asks for a trim
-//! (`trim::after_unload`'s): on glibc a whole-board operation's peak (25 to
+//! (`trim::give_back`'s): on glibc a whole-board operation's peak (25 to
 //! 90 MiB on the prototype's Linux run) stays resident until
 //! `malloc_trim(0)` runs.
 
@@ -118,7 +118,7 @@ impl Drop for Queued<'_> {
 
 impl WorkLimit {
     /// `size` permits; `released` runs as each one drops (the server's:
-    /// `trim::after_unload`).
+    /// `trim::give_back`).
     pub fn new(size: usize, released: fn()) -> Self {
         WorkLimit {
             permits: Arc::new(Semaphore::new(size)),

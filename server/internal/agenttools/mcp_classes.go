@@ -93,7 +93,8 @@ func mcpClassDefinitions() []Definition {
 				"running or submitted, submittedAt, correct, mark, total, waitingAnswers, late, paperFiles: " +
 				"each {id, name, kind}) and questions, each with question (the graded copy: parts with their " +
 				"ids, marks, mark schemes and marks so far, and its comment) and answers (the member's, by " +
-				"part id). Each drawn answer's picture, then the question's images, follow the JSON as " +
+				"part id; a drawn answer is {drawing: id}: fetch on that id gives its board and picture). " +
+				"Each drawn answer's picture, then the question's images, follow the JSON as " +
 				"images, at most 4 a page. An attempt answered on paper lists paperFiles and, once read, the " +
 				"pages each part's answer is on: download each file with download_file and the attempt_id and " +
 				"read it yourself, which is preferred; pages, up to 4 of those pages as images, is only for a " +
@@ -131,7 +132,9 @@ func mcpClassDefinitions() []Definition {
 				"do. With assignment_id, only what is given changes and the rest stays; members see the " +
 				"change at once. Capy stores no time zone: give times in RFC 3339 with the client's local " +
 				"offset, or ask the user. marking ai or ai_approve has Capy's AI mark answers when members " +
-				"submit, as when a teacher picks it in the app. Returns the assignment.",
+				"submit, as when a teacher picks it in the app. Publishing first draws any canvas picture " +
+				"that is missing; if that takes more than a few seconds the call is refused — call again " +
+				"shortly. Returns the assignment.",
 			InputSchema: obj(map[string]any{
 				"assignment_id": str("An assignment to change, from list_assignments. Omit to create."),
 				"workspace_id": str("Creating an assignment: the class, from " +
@@ -288,8 +291,8 @@ func mcpClassDefinitions() []Definition {
 				"session; quiz; flashcards), at (RFC 3339), name, workspaceName, materialId, correct and " +
 				"total (the score), answered and items, and status (done, partial, or open: it can go on). " +
 				"With attempt_id (a quiz or flashcards row's id): its result, each question with the user's " +
-				"answers beside it (a drawn answer is {drawing: id}: Capy keeps a picture of a drawing only " +
-				"for an assignment, so a practice drawing has none to show); with session_id (a revision " +
+				"answers beside it (a drawn answer is {drawing: id}: fetch on that id gives its board and " +
+				"picture); with session_id (a revision " +
 				"row's id): a review session's result.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str("Only attempts whose quiz or set is in this workspace."),

@@ -5,10 +5,10 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_json::{Value, json};
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, Map, Out, ReadTxn, StateVector, Transact};
+use yrs::{Doc, Map, Out, ReadTxn, StateVector, Text, Transact};
 
 use super::write::{self, Edited, Refusal};
-use super::{records, replayed};
+use super::{Painter, question_board, records, replayed, rules};
 use crate::board::{Board, Indexes, Read};
 use crate::model::{BOARD_FIRST_STATE, BOARD_ROOT};
 
@@ -21,7 +21,12 @@ fn first_state() -> Doc {
 
 fn run(doc: &Doc, ops: Value) -> Result<Edited, Refusal> {
     let ops = write::parse_ops(ops.as_array().unwrap())?;
-    write::apply(doc, &ops, &mut StdRng::seed_from_u64(1))
+    write::apply(
+        doc,
+        &ops,
+        rules::Board::Workspace,
+        &mut StdRng::seed_from_u64(1),
+    )
 }
 
 fn read(doc: &Doc) -> Value {
@@ -1518,6 +1523,31 @@ fn the_version_is_the_same_for_the_same_content() {
     assert_eq!(records::version(&forward.transact()), version);
 }
 
+/// A canvas edit's answer reads its touched records alone
+/// (`records::seen_of_ids`): each record's kind and seen are the whole
+/// read's, notes with their blocks included, and a name that is no record is
+/// left out.
+#[test]
+fn the_touched_records_read_as_the_whole_board_does() {
+    for (name, doc) in fixture_boards() {
+        let txn = doc.transact();
+        let read = records::read(&txn).unwrap();
+        let mut ids: Vec<String> = read.records.iter().map(|found| found.id.clone()).collect();
+        ids.push("no-such-record".into());
+        let alone = records::seen_of_ids(&txn, &ids).unwrap();
+        let whole: Vec<records::Seen> = read
+            .records
+            .iter()
+            .map(|found| records::Seen {
+                id: found.id.clone(),
+                kind: found.kind.clone(),
+                seen: found.seen.clone(),
+            })
+            .collect();
+        assert_eq!(alone, whole, "{name}");
+    }
+}
+
 /// A read's pages: from `from`, records within `budget` bytes (a comma
 /// each), one at least, a record over the budget alone cut to its id, type,
 /// seen and box; `next` names the following page's first record, null after
@@ -1600,7 +1630,531 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
         ]),
     )
     .unwrap();
-    vec![("every-kind", added), ("edited", edited)]
+    vec![
+        ("every-kind", added),
+        ("edited", edited),
+        ("question", drawn_question()),
+    ]
+}
+
+/// Ops applied on a question's canvas (a quiz or bank question's drawing).
+fn ask(doc: &Doc, ops: Value) -> Result<Edited, Refusal> {
+    let ops = write::parse_ops(ops.as_array().unwrap())?;
+    write::apply(
+        doc,
+        &ops,
+        rules::Board::Question,
+        &mut StdRng::seed_from_u64(1),
+    )
+}
+
+/// Every kind a question's canvas takes from an agent (Epo 2026-12-08):
+/// shapes and text, connectors, a formula, a plane, a chart, a group, a
+/// note, a marked triangle and a solid, all inside the answer area.
+fn question_kinds() -> Value {
+    json!([
+        add(
+            json!({"type": "shape", "id": "s1", "shapeType": "rect", "x": 40, "y": 40, "w": 120, "h": 60, "text": "Base"})
+        ),
+        add(
+            json!({"type": "shape", "id": "s2", "x": 300, "y": 40, "w": 80, "h": 80, "shapeType": "ellipse"})
+        ),
+        add(
+            json!({"type": "connector", "id": "c1", "source": {"id": "s1"}, "target": {"id": "s2"}, "mode": 0})
+        ),
+        add(
+            json!({"type": "connector", "id": "c2", "source": {"position": [10, 300]}, "target": {"position": [200, 300]}})
+        ),
+        add(
+            json!({"type": "text", "id": "t1", "x": 40, "y": 140, "w": 200, "h": 30, "text": "Find x", "fontSize": 24})
+        ),
+        add(
+            json!({"type": "formula", "id": "f1", "x": 200, "y": 160, "w": 160, "h": 40, "latex": "\\frac{1}{2}bh"})
+        ),
+        add(
+            json!({"type": "plane", "id": "pl", "x": 0, "y": 400, "w": 320, "h": 240, "x0": 0, "y0": 0, "ppu": 20, "elements": [
+                {"id": "A", "type": "point", "coords": [0, 0], "name": "A"},
+                {"id": "B", "type": "point", "coords": [4, 0], "name": "B"},
+                {"id": "AB", "type": "segment", "points": ["A", "B"]},
+            ]})
+        ),
+        add(
+            json!({"type": "chart", "id": "bars", "x": 400, "y": 400, "w": 240, "h": 160, "kind": "bar", "axisMax": 10, "axisStep": 2, "bars": [
+                {"id": "b1", "label": "Mon", "value": 3},
+            ]})
+        ),
+        add(json!({"type": "group", "id": "g1", "children": ["t1", "f1"]})),
+        add(
+            json!({"type": "note", "id": "n1", "x": 700, "y": 400, "w": 240, "h": 160, "blocks": [
+                {"type": "paragraph", "text": "Given AB = 4 cm"},
+            ]})
+        ),
+        add(
+            json!({"type": "shape", "id": "tri", "shapeType": "triangle", "x": 1000, "y": 100, "w": 104, "h": 84, "marks": [
+                {"id": "triangle-0", "type": "point", "shape": "triangle", "at": 0, "name": "A"},
+                {"id": "AB", "type": "segment", "shape": "triangle", "points": ["triangle-0", "triangle-1"], "ticks": 1},
+                {"id": "label", "type": "text", "shape": "triangle", "coords": [0.6, 0.6], "text": "isosceles"},
+            ]})
+        ),
+        add(
+            json!({"type": "solid", "id": "so", "x": 1300, "y": 400, "w": 200, "h": 180, "form": [
+                {"id": "base1", "kind": "cuboid", "w": 6, "d": 4, "h": 3},
+            ]})
+        ),
+    ])
+}
+
+fn drawn_question() -> Doc {
+    let doc = first_state();
+    ask(&doc, question_kinds()).unwrap();
+    doc
+}
+
+/// A question's canvas holds only what its picture draws: Chinese, Greek
+/// and emoji are written; Hebrew, anywhere in an op's text, is refused
+/// naming it, as the browser's Done refuses it.
+#[test]
+fn a_question_canvas_refuses_what_its_picture_cannot_draw() {
+    let doc = first_state();
+    ask(
+        &doc,
+        json!([add(
+            json!({"type": "text", "id": "t1", "x": 40, "y": 40, "w": 300, "h": 30, "text": "中文 αβγ 😀"})
+        )]),
+    )
+    .unwrap();
+    let refusal = ask(
+        &doc,
+        json!([
+            add(json!({"type": "text", "x": 40, "y": 100, "w": 200, "h": 30, "text": "fine"})),
+            add(
+                json!({"type": "note", "x": 40, "y": 200, "w": 240, "h": 160, "blocks": [
+                    {"type": "paragraph", "text": "שלום"},
+                ]})
+            ),
+        ]),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(refusal.code, "invalid_input");
+    assert_eq!(
+        refusal.message,
+        "op 2: Capy can't draw \u{5E9} (U+05E9) on a canvas yet"
+    );
+}
+
+#[test]
+fn a_question_canvas_takes_its_kinds() {
+    let doc = drawn_question();
+    let types: Vec<Value> = read(&doc)["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["type"].clone())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "shape",
+            "shape",
+            "connector",
+            "connector",
+            "text",
+            "formula",
+            "plane",
+            "chart",
+            "group",
+            "note",
+            "shape",
+            "solid"
+        ]
+    );
+}
+
+#[test]
+fn a_question_canvas_refuses_what_it_holds_none_of() {
+    let doc = first_state();
+    for (record, why) in [
+        (
+            json!({"type": "mindmap", "nodes": [{"id": "m1"}]}),
+            "op 1: a question's canvas holds no mindmap",
+        ),
+        (
+            json!({"type": "link", "x": 0, "y": 0, "w": 240, "h": 140, "url": "https://example.com"}),
+            "op 1: a question's canvas holds no link",
+        ),
+        (
+            json!({"type": "unicorn"}),
+            "op 1: unicorn is not a record type",
+        ),
+    ] {
+        assert_eq!(ask(&doc, json!([add(record)])).err().unwrap().message, why);
+    }
+}
+
+/// A question's canvas takes pictures under the answer board's rule (Epo
+/// 2026-12-10, P8): an image on the canvas and one in a note are admitted,
+/// keeping their assets; a call leaving an eleventh is refused at the op that
+/// added it, a note's picture counted with the canvas's. Fails if images are
+/// refused again, or the count misses notes.
+#[test]
+fn a_question_canvas_holds_up_to_ten_pictures() {
+    let image = |n: usize| json!({"type": "image", "id": format!("i{n}"), "x": n * 10, "y": 0, "w": 100, "h": 80, "asset": format!("asset_{n}")});
+    let doc = first_state();
+    ask(
+        &doc,
+        json!([
+            add(image(1)),
+            add(json!({"type": "note", "id": "n1", "x": 0, "y": 400, "w": 240, "h": 160, "blocks": [{"type": "image", "asset": "asset_note"}]})),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "i1")["asset"], json!("asset_1"));
+    assert_eq!(
+        record(&doc, "n1")["blocks"][0],
+        json!({"type": "image", "asset": "asset_note"})
+    );
+    // Eight more make ten, with the note's.
+    ask(&doc, Value::Array((2..10).map(|n| add(image(n))).collect())).unwrap();
+    let refused = ask(
+        &doc,
+        json!([
+            add(json!({"type": "shape", "x": 0, "y": 600, "w": 40, "h": 40})),
+            add(image(10))
+        ]),
+    )
+    .err()
+    .expect("refused");
+    assert_eq!(
+        refused.message,
+        "op 2: a question's canvas holds at most 10 images"
+    );
+}
+
+#[test]
+fn what_an_agent_writes_on_a_question_canvas_stays_in_its_area() {
+    let shape = |fields: Value| {
+        let mut record = json!({ "type": "shape", "id": "s", "x": 40, "y": 40, "w": 80, "h": 40 });
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        record
+    };
+    // A refused call leaves its board part-written (no rollback), as the
+    // route drops it: each refusal here starts on a board of its own.
+    let on = |ops: Value| {
+        let doc = first_state();
+        ask(&doc, json!([add(shape(json!({})))])).unwrap();
+        let ops = ops.to_string().replace("SEEN", &seen(&doc, "s"));
+        ask(&doc, serde_json::from_str(&ops).unwrap())
+    };
+    let why = |ops: Value| on(ops).err().expect("refused").message;
+    let area = "and the answer area runs from (0, 0) to (1920, 1200); draw inside it, as students answer and the picture shows only what lies there";
+    assert_eq!(
+        why(json!([add(shape(json!({ "id": "b", "x": 1880, "y": 0 })))])),
+        format!(
+            "op 1: b lies outside the answer area: its box (1880, 0, 80 × 40) reaches (1960, 0), {area}"
+        )
+    );
+    // Its box as turned: a long bar inside, turned a quarter, stands past
+    // the top.
+    assert!(
+        why(json!([add(shape(
+            json!({ "id": "b", "x": 0, "y": 20, "w": 400, "h": 20, "rotate": 90 })
+        ))]))
+        .contains("its box (0, 20, 400 × 20, turned 90°) reaches (210, -170)")
+    );
+    // A label of the shape's figure past the edge, its box inside.
+    assert!(
+        why(json!([add(shape(json!({
+            "id": "b", "x": 1800, "y": 600, "w": 100, "h": 100, "shapeType": "triangle",
+            "marks": [{ "id": "L", "type": "text", "shape": "triangle", "coords": [2, 0], "text": "A" }]
+        })))]))
+        .contains("b lies outside the answer area: a mark of its figure sits at")
+    );
+    // A connector's free end.
+    assert!(
+        why(json!([add(
+            json!({ "type": "connector", "id": "c", "source": { "position": [10, 10] }, "target": { "position": [10, 1300] } })
+        )]))
+        .contains("c lies outside the answer area: an end reaches (10, 1300)")
+    );
+    // An edit that moves a record out is refused at its op; inside, it lands.
+    assert!(
+        why(json!([
+            add(json!({ "type": "text", "x": 0, "y": 600, "w": 100, "h": 30, "text": "fine" })),
+            { "op": "edit", "id": "s", "seen": "SEEN", "set": { "y": 1190 } },
+        ]))
+        .starts_with("op 2: s lies outside the answer area")
+    );
+    on(json!([{ "op": "edit", "id": "s", "seen": "SEEN", "set": { "y": 1160 } }])).unwrap();
+}
+
+/// The renderer's faces, this checkout's (`pnpm run fonts:picture`).
+fn fonts() -> &'static std::sync::Mutex<picture::Fonts> {
+    static FONTS: std::sync::OnceLock<std::sync::Mutex<picture::Fonts>> =
+        std::sync::OnceLock::new();
+    FONTS.get_or_init(|| std::sync::Mutex::new(picture::Fonts::load().unwrap()))
+}
+
+/// The picture an answer carries, decoded from base64: a WebP of Done's
+/// size for the default area.
+fn webp_of(answer: &Value) -> Vec<u8> {
+    let picture = base64::engine::general_purpose::STANDARD
+        .decode(answer["picture"].as_str().expect("a picture"))
+        .unwrap();
+    assert_eq!(&picture[..4], b"RIFF");
+    assert_eq!(&picture[8..12], b"WEBP");
+    assert_eq!(
+        (answer["width"].clone(), answer["height"].clone()),
+        (json!(1568), json!(980))
+    );
+    picture
+}
+
+/// The question route's work: a new board drawn, its picture with it (every
+/// agent write redraws, Epo 2026-12-10), then read back from the bytes it
+/// answered, with no picture unless asked.
+#[test]
+fn a_question_board_is_drawn_and_read_from_its_bytes() {
+    let ops = write::parse_ops(question_kinds().as_array().unwrap()).unwrap();
+    let images = std::collections::HashMap::new();
+    let painter = Painter {
+        images: &images,
+        fonts: fonts(),
+    };
+    let drawn = question_board(
+        BOARD_FIRST_STATE.to_vec(),
+        false,
+        Some(&ops),
+        Some(&painter),
+    )
+    .unwrap();
+    assert_eq!(
+        drawn["area"],
+        json!({ "x": 0, "y": 0, "w": 1920.0, "h": 1200.0 })
+    );
+    assert_eq!(drawn["count"], 12);
+    assert_eq!(drawn["edited"]["records"].as_array().unwrap().len(), 12);
+    webp_of(&drawn);
+    let state = base64::engine::general_purpose::STANDARD
+        .decode(drawn["board"].as_str().unwrap())
+        .unwrap();
+    let read = question_board(state, true, None, None).unwrap();
+    assert_eq!(read.get("board"), None);
+    assert_eq!(read.get("picture"), None);
+    for key in ["area", "version", "bounds", "count", "records"] {
+        assert_eq!(read[key], drawn[key], "{key}");
+    }
+    // A kept board is tried as a room tries a board update first: one writing
+    // another root does not load.
+    let other = Doc::new();
+    other
+        .get_or_insert_map("other")
+        .insert(&mut other.transact_mut(), "k", 1);
+    let bytes = other
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let refused = question_board(bytes, true, None, None).unwrap_err();
+    assert!(
+        matches!(&refused, crate::edits::DocumentError::Invalid(message) if message.starts_with("the canvas's board does not load")),
+        "{refused:?}"
+    );
+}
+
+/// A kept board is drawn as it is (publishing draws a picture whose file is
+/// gone, plan §7): the pinned question board, with the file of the picture
+/// on it sent by its id on the board, and without it, drawn as missing (Epo
+/// 2026-12-10: a board never fails on a picture it cannot resolve), as is a
+/// file the renderer's decoders can't read (Epo 2026-12-11: uploads are not
+/// checked against them). Fails if the route stops answering the picture,
+/// or a missing or unreadable file refuses it.
+#[test]
+fn a_kept_question_board_is_drawn_with_its_pictures() {
+    let pinned: Value = serde_json::from_str(&std::fs::read_to_string(FIXTURE).unwrap()).unwrap();
+    let state = pinned["boards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|board| board["name"] == "question")
+        .map(|board| {
+            base64::engine::general_purpose::STANDARD
+                .decode(board["state"].as_str().unwrap())
+                .unwrap()
+        })
+        .unwrap();
+    let doc = replayed(&[state], 0).unwrap();
+    ask(
+        &doc,
+        json!([add(
+            json!({"type": "image", "id": "i1", "x": 1500, "y": 900, "w": 200, "h": 120, "asset": "asset_dot"})
+        )]),
+    )
+    .unwrap();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let draw = |images: std::collections::HashMap<String, Vec<u8>>| {
+        let painter = Painter {
+            images: &images,
+            fonts: fonts(),
+        };
+        webp_of(&question_board(state.clone(), true, None, Some(&painter)).unwrap())
+    };
+    let with = draw([("asset_dot".to_owned(), CHECKS_PNG.to_vec())].into());
+    let without = draw(Default::default());
+    assert_ne!(with, without);
+    let unreadable = draw([("asset_dot".to_owned(), b"not a picture".to_vec())].into());
+    assert_eq!(unreadable, without);
+}
+
+/// A drawn sample answer's board is its canvas copied with every part
+/// locked (`questionCopy`), the teacher's answer over it. Publishing draws a
+/// lost sample picture through this route as it draws a canvas's (Epo
+/// 2026-12-11), and the renderer fades the locked parts under the answer as
+/// Done draws an answer (`QUESTION_FADE`, 0.25): a black part comes out a
+/// quarter grey. Fails if the route's picture is not the renderer's, or the
+/// parts are drawn whole.
+#[test]
+fn a_drawn_sample_answer_is_drawn_with_its_question_faded() {
+    let doc = first_state();
+    ask(
+        &doc,
+        json!([
+            add(
+                json!({"type": "shape", "id": "part", "shapeType": "rect", "x": 40, "y": 40, "w": 400, "h": 300, "fillColor": "#000000", "filled": true, "locked": true})
+            ),
+            add(
+                json!({"type": "text", "id": "answer", "x": 600, "y": 40, "w": 200, "h": 30, "text": "x = 4"})
+            ),
+        ]),
+    )
+    .unwrap();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let images = std::collections::HashMap::new();
+    let painter = Painter {
+        images: &images,
+        fonts: fonts(),
+    };
+    let drawn = webp_of(&question_board(state, true, None, Some(&painter)).unwrap());
+    let fonts = fonts().lock().unwrap();
+    assert_eq!(drawn, picture::draw(&doc, &images, &fonts).unwrap().webp);
+    let pixels = picture::render(&doc, &images, &fonts).unwrap();
+    // The part's middle, (240, 190) on the board, at the picture's scale.
+    let scale = 1568.0 / 1920.0;
+    let middle = pixels
+        .pixel((240.0 * scale) as u32, (190.0 * scale) as u32)
+        .unwrap()
+        .demultiply();
+    assert_eq!(
+        (middle.red(), middle.green(), middle.blue()),
+        (191, 191, 191)
+    );
+}
+
+/// An inline formula in a note (written by a person: an agent writes a
+/// note's text plain) is drawn with the board, so an agent's edit on a
+/// question canvas holding one KaTeX or the character rule refuses is
+/// refused, as Done refuses it; one it draws redraws.
+#[test]
+fn an_inline_formula_in_a_note_is_drawn_or_refused_with_the_board() {
+    let edited = |latex: &str| {
+        let doc = first_state();
+        ask(
+            &doc,
+            json!([add(
+                json!({"type": "note", "id": "n1", "x": 40, "y": 40, "w": 240, "h": 160, "blocks": [
+                    {"type": "paragraph", "text": "Area "},
+                ]})
+            )]),
+        )
+        .unwrap();
+        let blocks = doc.get_or_insert_map(BOARD_ROOT);
+        let mut txn = doc.transact_mut();
+        let text = blocks
+            .iter(&txn)
+            .find_map(|(_, block)| match block {
+                Out::YMap(block)
+                    if block.get(&txn, "sys:flavour")
+                        == Some(Out::Any("affine:paragraph".into())) =>
+                {
+                    match block.get(&txn, "prop:text") {
+                        Some(Out::YText(text)) => Some(text),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .unwrap();
+        let attributes = yrs::types::Attrs::from([("latex".into(), latex.into())]);
+        text.insert_with_attributes(&mut txn, 5, " ", attributes);
+        drop(txn);
+        let state = doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let ops = write::parse_ops(&[add(
+            json!({"type": "text", "x": 40, "y": 300, "w": 200, "h": 30, "text": "Find x"}),
+        )])
+        .unwrap();
+        let images = std::collections::HashMap::new();
+        let painter = Painter {
+            images: &images,
+            fonts: fonts(),
+        };
+        question_board(state, true, Some(&ops), Some(&painter))
+    };
+    webp_of(&edited(r"\frac{1}{2}bh").unwrap());
+    for (latex, said) in [
+        ("\\text{\u{5E9}}", "Capy can't draw \u{5E9} on a canvas yet"),
+        (
+            r"\frac{1}{",
+            "the board can't be read: a formula in a note: KaTeX parse error",
+        ),
+    ] {
+        match edited(latex) {
+            Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
+                assert_eq!(code, super::PICTURE_REFUSED);
+                assert!(message.starts_with(said), "{message}");
+            }
+            other => panic!("{latex} not refused: {other:?}"),
+        }
+    }
+}
+
+/// The picture crate's checkerboard fixture, a small PNG.
+const CHECKS_PNG: &[u8] = include_bytes!("../../../picture/fixtures/checks.png");
+
+#[test]
+fn the_answer_area_is_where_the_page_keeps_it() {
+    let doc = first_state();
+    {
+        let mut txn = doc.transact_mut();
+        let layout = records::layout(&txn).unwrap();
+        let Some(Out::YMap(page)) = layout.blocks.get(&txn, &layout.page) else {
+            panic!("no page");
+        };
+        page.insert(
+            &mut txn,
+            "prop:area",
+            yrs::Any::Array(vec![yrs::Any::Number(2000.0), yrs::Any::Number(100.0)].into()),
+        );
+    }
+    let at = |x: i64, y: i64| {
+        json!([add(
+            json!({ "type": "text", "x": x, "y": y, "w": 100, "h": 30, "text": "here" })
+        )])
+    };
+    ask(&doc, at(2100, 200)).unwrap();
+    assert!(
+        ask(&doc, at(0, 200))
+            .err()
+            .unwrap()
+            .message
+            .contains("the answer area runs from (2000, 100) to (3920, 1300)")
+    );
 }
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/agent-boards.json");
@@ -1641,4 +2195,328 @@ fn the_agent_boards_fixture_is_current() {
             "{name}: run with CAPY_WRITE_AGENT_BOARDS=1"
         );
     }
+}
+
+/// How long the question route takes to draw a picture (plan §7: the publish
+/// wait is set from these). Each board is drawn as the route draws it
+/// (`question_board` with a painter: replay, records, picture), once cold and
+/// then `PICTURE_RUNS` times (5 by default), printing the median and the
+/// slowest. The boards: every `.ydoc` in `PICTURE_BOARDS` (the picture
+/// crate's fixtures, written by its compare test with `PICTURE_OUT=<dir>`),
+/// the pinned question board, and that board with every file in
+/// `PICTURE_FILES` (at most 10, each at most 1 MiB) placed on it. A
+/// measurement, run by hand in a release build:
+///
+/// ```sh
+/// PICTURE_BOARDS=<dir> PICTURE_FILES=<dir> cargo test --release -p server \
+///   --bin capy-collaboration draw_times -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn draw_times() {
+    use std::time::{Duration, Instant};
+    let runs: usize = std::env::var("PICTURE_RUNS").map_or(5, |runs| runs.parse().unwrap());
+    // A board's name, its state and its pictures' files.
+    type Board = (String, Vec<u8>, std::collections::HashMap<String, Vec<u8>>);
+    let mut boards: Vec<Board> = Vec::new();
+    if let Ok(dir) = std::env::var("PICTURE_BOARDS") {
+        let mut found: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "ydoc"))
+            .collect();
+        found.sort();
+        for path in found {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            boards.push((name, std::fs::read(&path).unwrap(), Default::default()));
+        }
+    }
+    let question = drawn_question();
+    let state = |doc: &Doc| {
+        doc.transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    };
+    boards.push(("question".into(), state(&question), Default::default()));
+    if let Ok(dir) = std::env::var("PICTURE_FILES") {
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .collect();
+        files.sort();
+        let mut images = std::collections::HashMap::new();
+        let mut ops = Vec::new();
+        for (n, path) in files.iter().take(10).enumerate() {
+            let bytes = std::fs::read(path).unwrap();
+            assert!(bytes.len() <= 1 << 20, "{} is over 1 MiB", path.display());
+            let id = format!("pic{n}");
+            images.insert(id.clone(), bytes);
+            // Two rows of five over the area, each 360 × 240.
+            let (x, y) = (20 + (n % 5) * 380, 600 + (n / 5) * 280);
+            ops.push(add(
+                json!({"type": "image", "id": id, "x": x, "y": y, "w": 360, "h": 240, "asset": id}),
+            ));
+        }
+        let pictured = replayed(&[state(&question)], 0).unwrap();
+        ask(&pictured, Value::Array(ops)).unwrap();
+        let bytes: usize = images.values().map(Vec::len).sum();
+        boards.push((
+            format!("question+{} pictures ({bytes} bytes)", images.len()),
+            state(&pictured),
+            images,
+        ));
+    }
+    let draw = |state: &[u8], images: &std::collections::HashMap<String, Vec<u8>>| {
+        let painter = Painter {
+            images,
+            fonts: fonts(),
+        };
+        let started = Instant::now();
+        let answer = question_board(state.to_vec(), true, None, Some(&painter)).unwrap();
+        (started.elapsed(), webp_of(&answer).len())
+    };
+    for (name, state, images) in &boards {
+        let (cold, size) = draw(state, images);
+        let mut times: Vec<Duration> = (0..runs).map(|_| draw(state, images).0).collect();
+        times.sort();
+        println!(
+            "{name}: cold {cold:.1?}, median {:.1?}, slowest {:.1?} of {runs}; WebP {size} bytes",
+            times[times.len() / 2],
+            times[times.len() - 1],
+        );
+    }
+}
+
+/// The pinned question board with `count` pictures placed on it, each
+/// 360 by 240 and each the file `file` (named pic0, pic1, …): its state and
+/// its files.
+fn pictured_question(
+    file: &[u8],
+    count: usize,
+) -> (Vec<u8>, std::collections::HashMap<String, Vec<u8>>) {
+    let doc = drawn_question();
+    let mut images = std::collections::HashMap::new();
+    let mut ops = Vec::new();
+    for n in 0..count {
+        let id = format!("pic{n}");
+        images.insert(id.clone(), file.to_vec());
+        let (x, y) = (20 + (n % 5) * 380, 600 + (n / 5) * 280);
+        ops.push(add(
+            json!({"type": "image", "id": id, "x": x, "y": y, "w": 360, "h": 240, "asset": id}),
+        ));
+    }
+    ask(&doc, Value::Array(ops)).unwrap();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    (state, images)
+}
+
+/// A question picture's draw holds one picture's pixels at a time: the
+/// files are decoded as each is painted and dropped once drawn, so six
+/// pictures take no more at their peak than one does (they took six times
+/// one picture's 2.4 MiB when each was decoded as the board was read).
+/// Fails if a picture's pixels outlive its paint.
+#[test]
+fn a_draw_holds_one_picture_at_a_time() {
+    use crate::board::tests::{heap, peak, reset_peak};
+    let mut file = Vec::new();
+    image::RgbaImage::from_pixel(800, 800, image::Rgba([40, 90, 200, 255]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut file),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let pixels = 800 * 800 * 4;
+    let drawn_peak = |count: usize| {
+        let (state, images) = pictured_question(&file, count);
+        let painter = Painter {
+            images: &images,
+            fonts: fonts(),
+        };
+        let before = heap();
+        reset_peak();
+        question_board(state, true, None, Some(&painter)).unwrap();
+        peak() - before
+    };
+    let one = drawn_peak(1);
+    let six = drawn_peak(6);
+    assert!(
+        six - one < pixels,
+        "one picture {one} B at the peak, six {six} B"
+    );
+}
+
+/// The heap a question picture's draw and a canvas agent edit take, from
+/// this thread's allocations (`board.rs`'s counting allocator): the most
+/// above what the thread held before ([crate::board::tests::peak]) and what
+/// stays after (todo-collab-memory.md, Trimmed). The draw is the
+/// question route's (`question_board` with a painter) of the pinned
+/// question board with every file in `PICTURE_FILES` placed on it (at most
+/// 10, each at most 1 MiB), the edit a shape added to a 4 MB board of
+/// strokes as an MCP edit of a closed canvas makes it (`scratch`, then
+/// `write::apply`), then what its room's admission does (a load from the
+/// stored bytes, the read and the trial a flagged update takes). A
+/// measurement, run by hand in a release build:
+///
+/// ```sh
+/// PICTURE_FILES=<dir> cargo test --release -p server \
+///   --bin capy-collaboration memory_of_draws_and_edits -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn memory_of_draws_and_edits() {
+    use std::time::Instant;
+
+    use crate::board::tests::{heap, peak, reset_peak};
+    let mib = |bytes: isize| bytes as f64 / f64::from(1 << 20);
+    let weigh = |name: &str, work: &mut dyn FnMut()| {
+        let before = heap();
+        reset_peak();
+        let started = Instant::now();
+        work();
+        println!(
+            "{name:<44} peak +{:>6.1} MiB, after +{:>6.1} MiB, {:>7.1?}",
+            mib(peak() - before),
+            mib(heap() - before),
+            started.elapsed()
+        );
+    };
+    let _ = fonts();
+    let question = drawn_question();
+    let state = |doc: &Doc| {
+        doc.transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    };
+    // The faces load once per process: drawn first, outside the readings.
+    let none = std::collections::HashMap::new();
+    let painter = Painter {
+        images: &none,
+        fonts: fonts(),
+    };
+    question_board(state(&question), true, None, Some(&painter)).unwrap();
+    weigh("question board, picture", &mut || {
+        question_board(state(&question), true, None, Some(&painter)).unwrap();
+    });
+    if let Ok(dir) = std::env::var("PICTURE_FILES") {
+        for prefix in ["jpg", "png"] {
+            let mut files: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with(prefix))
+                })
+                .collect();
+            files.sort();
+            let (board, mut images) = pictured_question(&[], files.len().min(10));
+            for (n, path) in files.iter().take(10).enumerate() {
+                images.insert(format!("pic{n}"), std::fs::read(path).unwrap());
+            }
+            let painter = Painter {
+                images: &images,
+                fonts: fonts(),
+            };
+            weigh(
+                &format!("question board + {} {prefix} files, picture", images.len()),
+                &mut || {
+                    let answer = question_board(board.clone(), true, None, Some(&painter));
+                    assert!(answer.is_ok(), "{answer:?}");
+                },
+            );
+        }
+    }
+    // A 4 MB board of strokes (64 points each), with a few shapes.
+    let doc = first_state();
+    let mut points = vec![2u8, 0, 0, 0];
+    points.extend((0..128).flat_map(|n: u32| (n as f32).to_le_bytes()));
+    let mut n = 0;
+    while state(&doc).len() < 4_000_000 {
+        let mut txn = doc.transact_mut();
+        let layout = records::layout(&txn).unwrap();
+        for _ in 0..200 {
+            let id = format!("s{n}");
+            let map = layout
+                .elements
+                .insert(&mut txn, id.as_str(), yrs::MapPrelim::default());
+            for (key, value) in [
+                ("id", yrs::Any::from(id.as_str())),
+                ("type", yrs::Any::from("brush")),
+                ("index", yrs::Any::from(format!("a{n}"))),
+                ("seed", yrs::Any::Number(1.0)),
+                ("xywh", yrs::Any::from("[0,0,20,10]")),
+                ("lineWidth", yrs::Any::Number(4.0)),
+                ("rotate", yrs::Any::Number(0.0)),
+                ("color", yrs::Any::from("#000000")),
+                ("points", yrs::Any::Buffer(points.clone().into())),
+            ] {
+                map.insert(&mut txn, key, value);
+            }
+            n += 1;
+        }
+    }
+    let stored = state(&doc);
+    drop(doc);
+    println!("board: {n} strokes, {} bytes", stored.len());
+    let ops = write::parse_ops(
+        json!([add(
+            json!({"type": "shape", "id": "agent1", "x": 100, "y": 100, "w": 120, "h": 80})
+        )])
+        .as_array()
+        .unwrap(),
+    )
+    .unwrap();
+    let mut update = Vec::new();
+    weigh("edit: whole (scratch, then write::apply)", &mut || {
+        let doc = super::scratch(std::slice::from_ref(&stored), &Default::default()).unwrap();
+        let edited = write::apply(
+            &doc,
+            &ops,
+            rules::Board::Workspace,
+            &mut StdRng::seed_from_u64(1),
+        )
+        .unwrap();
+        update = edited.update.unwrap();
+    });
+    println!("edit update: {} bytes", update.len());
+    let mut doc = None;
+    weigh("  of which the board replayed (scratch)", &mut || {
+        doc = Some(super::scratch(std::slice::from_ref(&stored), &Default::default()).unwrap());
+    });
+    let doc = doc.unwrap();
+    weigh("  of which the records read once", &mut || {
+        records::read(&doc.transact()).unwrap();
+    });
+    weigh("  of which write::apply", &mut || {
+        write::apply(
+            &doc,
+            &ops,
+            rules::Board::Workspace,
+            &mut StdRng::seed_from_u64(2),
+        )
+        .unwrap();
+    });
+    drop(doc);
+    let seed = replayed(std::slice::from_ref(&stored), 0).unwrap();
+    let indexes = Indexes::of_doc(&seed.transact());
+    drop(seed);
+    let mut board = None;
+    weigh("admission: the room's board loaded", &mut || {
+        board = Some(Board::new(
+            stored.clone(),
+            indexes.clone(),
+            yrs::block::ClientID::new(99),
+        ));
+    });
+    let board = board.unwrap();
+    weigh("admission: read and trial replica", &mut || {
+        let decoded = yrs::Update::decode_v1(&update).unwrap();
+        let read = board.read(&update, &decoded).unwrap();
+        let Read::New(fresh) = read else {
+            panic!("the edit holds nothing new")
+        };
+        println!("  the update is {:?}", fresh.check);
+        let replica = board.replica().unwrap();
+        drop(replica);
+    });
 }

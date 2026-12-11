@@ -761,8 +761,9 @@ func TestRepairFigureFollowsTheSharedFixtures(t *testing.T) {
 }
 
 // A drawn canvas's and a drawn sample answer's boards and images are the
-// quiz's assets: listed with its images, copied with them, and dropped as a
-// pair when either has no copy, the canvas staying empty.
+// quiz's assets: listed with its images and copied with them. A sample goes
+// as a pair when either has no copy; a canvas keeps the one without a copy
+// named as it was (Epo 2026-12-10).
 func TestDrawnCanvasAndSampleAssets(t *testing.T) {
 	question := func() map[string]any {
 		return map[string]any{"parts": []any{map[string]any{
@@ -782,11 +783,68 @@ func TestDrawnCanvasAndSampleAssets(t *testing.T) {
 		t.Fatalf("copied = %v", AssetIDs(q))
 	}
 	q = question()
-	if !RewriteAssetIDs(q, map[string]string{"c_board": "d_board", "a_board": "b_board"}) || len(AssetIDs(q)) != 0 {
-		t.Fatalf("a half-copied canvas or sample stayed: %v", q)
+	if !RewriteAssetIDs(q, map[string]string{"c_board": "d_board", "a_board": "b_board"}) ||
+		!slices.Equal(AssetIDs(q), []string{"d_board", "c_image"}) {
+		t.Fatalf("a half-copied canvas or sample = %v", AssetIDs(q))
 	}
-	canvas := q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[1]
-	if !reflect.DeepEqual(canvas, map[string]any{"type": "canvas"}) {
-		t.Fatalf("the canvas is %v", canvas)
+}
+
+// The pictures on a drawn canvas's board are the question's assets too (Epo
+// 2026-12-10, P8): listed with its board and picture, copied with them while
+// the ids on the board stay, and one without a copy stays named, shown as
+// missing, the canvas kept (Epo 2026-12-10).
+func TestCanvasPictureAssets(t *testing.T) {
+	question := func() map[string]any {
+		return map[string]any{"parts": []any{map[string]any{
+			"blocks": []any{map[string]any{"type": "canvas", "board": "c_board", "image": "c_image",
+				"pictures": map[string]any{"hash_b": "p_2", "hash_a": "p_1"}}},
+			"answer": map[string]any{"type": "canvas"},
+		}}}
+	}
+	q := question()
+	if got := AssetIDs(q); !slices.Equal(got, []string{"c_board", "c_image", "p_1", "p_2"}) {
+		t.Fatalf("asset ids = %v", got)
+	}
+	if got := QuestionPictures(q); !slices.Equal(got, []string{"p_1", "p_2"}) {
+		t.Fatalf("pictures = %v", got)
+	}
+	copies := map[string]string{"c_board": "d_board", "c_image": "d_image", "p_1": "q_1", "p_2": "q_2"}
+	if !RewriteAssetIDs(q, copies) {
+		t.Fatal("refused")
+	}
+	canvas := q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[0]
+	want := map[string]any{"type": "canvas", "board": "d_board", "image": "d_image",
+		"pictures": map[string]any{"hash_a": "q_1", "hash_b": "q_2"}}
+	if !reflect.DeepEqual(canvas, want) {
+		t.Fatalf("copied = %v", canvas)
+	}
+	q = question()
+	delete(copies, "p_2")
+	RewriteAssetIDs(q, copies)
+	want["pictures"] = map[string]any{"hash_a": "q_1", "hash_b": "p_2"}
+	if canvas := q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[0]; !reflect.DeepEqual(canvas, want) {
+		t.Fatalf("a canvas missing a picture's copy is %v", canvas)
+	}
+}
+
+// The drawn boards a publish needs pictures of (Epo 2026-12-11): every drawn
+// canvas with the pictures on it, then each drawn sample answer with the
+// pictures of the canvas its part answers in, here the stem's shared one.
+func TestDrawnBoardsTakeSampleAnswers(t *testing.T) {
+	pictures := map[string]any{"hash_a": "p_1"}
+	q := map[string]any{
+		"stem": []any{map[string]any{"type": "canvas", "board": "c_board", "image": "c_image", "pictures": pictures}},
+		"parts": []any{
+			map[string]any{"answer": map[string]any{"type": "canvas", "shared": true,
+				"sample": map[string]any{"board": "a_board", "image": "a_image"}}},
+			map[string]any{"answer": map[string]any{"type": "canvas", "shared": true}},
+		},
+	}
+	want := []DrawnBoard{
+		{Board: "c_board", Image: "c_image", Pictures: map[string]string{"hash_a": "p_1"}},
+		{Board: "a_board", Image: "a_image", Pictures: map[string]string{"hash_a": "p_1"}, Sample: true},
+	}
+	if got := DrawnBoards(q); !reflect.DeepEqual(got, want) {
+		t.Fatalf("drawn boards = %+v", got)
 	}
 }

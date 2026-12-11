@@ -1197,13 +1197,17 @@ func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bankID, id 
 	})
 }
 
-// writeBankQuestionTx stores an admitted question on row id: it keeps the
-// row's own images, copies the others the caller may read (adoptBankAssetsTx),
+// writeBankQuestionTx stores an admitted question on row id: it inserts the
+// canvases an agent drew for it (WithDrawnAssets), keeps the row's own
+// images, copies the others the caller may read (adoptBankAssetsTx),
 // drops the rest (RewriteAssetIDs), deletes the row's images it no longer
 // names, then saves the content, tags and search text.
 func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id string, question map[string]any, tags []string, from bankAssetSource) (ItemBankQuestion, error) {
 	// Topics are a workspace's, and a bank belongs to no workspace.
 	delete(question, "topicIds")
+	if err := s.insertDrawnBankAssetsTx(ctx, tx, actorID, id); err != nil {
+		return ItemBankQuestion{}, err
+	}
 	named := questions.AssetIDs(question)
 	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, named, from)
 	if err != nil {
@@ -1217,6 +1221,12 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	}
 	if !questions.RewriteAssetIDs(question, idMap) {
 		return ItemBankQuestion{}, ErrBankQuestionAssets
+	}
+	// The pictures on its canvases, its own now, fit a board (P8).
+	if err := checkCanvasPicturesTx(ctx, tx, questions.QuestionPictures(question), func(asset EditorAsset) bool {
+		return asset.BankQuestionID == id
+	}); err != nil {
+		return ItemBankQuestion{}, err
 	}
 	kept := make([]string, 0, len(idMap))
 	for _, assetID := range idMap {
@@ -1259,10 +1269,13 @@ type bankAssetSource struct {
 }
 
 // adoptBankAssetsTx maps each asset id the question names to the bank
-// question's own: its own keeps its id; another the caller may read (the
-// resolve rule, or from's own), ready and under the caller's plan cap becomes
-// a new ready row sharing the stored object, charged to the caller after the
-// storage gate. Anything else maps to nothing, or refuses a strict write.
+// question's own: its own keeps its id; the caller's finished upload through
+// the question's bank's question-uploads route, still in the trash, becomes
+// its own, keeping its id and its charge (Epo 2026-12-08); another the caller
+// may read (the resolve rule, or from's own), ready and under the caller's
+// plan cap becomes a new ready row sharing the stored object, charged to the
+// caller after the storage gate. Anything else, another's upload no save took
+// included, maps to nothing, or refuses a strict write.
 func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string, from bankAssetSource) (map[string]string, error) {
 	idMap := map[string]string{}
 	if len(ids) == 0 {
@@ -1282,9 +1295,25 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 	var copies []EditorAsset
 	var paths []string
 	var bytes int64
+	var taken []string
+	bankID := ""
 	for _, asset := range sources {
 		if asset.BankQuestionID == questionID {
 			idMap[asset.ID] = asset.ID
+			continue
+		}
+		if asset.ItemBankID != "" && asset.Purpose != "cover" && asset.BankQuestionID == "" {
+			if bankID == "" {
+				if err := tx.QueryRow(ctx, `SELECT bank_id FROM item_bank_questions WHERE id=$1`, questionID).Scan(&bankID); err != nil {
+					return nil, err
+				}
+			}
+			if asset.Status == "ready" && asset.ItemBankID == bankID && asset.CreatedBy != nil && *asset.CreatedBy == actorID {
+				idMap[asset.ID] = asset.ID
+				taken = append(taken, asset.ID)
+			} else if from.strict {
+				return nil, ErrBankQuestionAssets
+			}
 			continue
 		}
 		ok := asset.Status == "ready" && asset.Purpose != "cover" && asset.SizeBytes <= from.limits.EditorAssetBytes(asset.Purpose)
@@ -1305,6 +1334,12 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		copies = append(copies, asset)
 		paths = append(paths, asset.ObjectPath)
 		bytes += asset.SizeBytes
+	}
+	if len(taken) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE editor_assets SET bank_question_id=$1, trashed_at=NULL
+			WHERE id = ANY($2::text[])`, questionID, taken); err != nil {
+			return nil, err
+		}
 	}
 	if len(copies) == 0 {
 		return idMap, nil
@@ -1374,6 +1409,11 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 	if err != nil {
 		return Material{}, nil, err
 	}
+	if in.GradedQuiz != nil && !in.GradedQuiz.Draft {
+		if err := s.drawMissingPictures(ctx, picked.sources); err != nil {
+			return Material{}, nil, err
+		}
+	}
 	var id string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		id, _, err = s.createQuizCopyTx(ctx, tx, Material{
@@ -1408,6 +1448,11 @@ type QuizCopy struct {
 func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.Time) (Assignment, error) {
 	if err := checkGradedQuizForm(in.Form); err != nil {
 		return Assignment{}, err
+	}
+	if !in.Form.Draft {
+		if err := s.drawMissingPictures(ctx, in.Questions); err != nil {
+			return Assignment{}, err
+		}
 	}
 	var named []string
 	for _, q := range in.Questions {
@@ -1524,8 +1569,11 @@ type BankQuizCopies struct {
 // quiz, with the images to copy for it.
 type quizCopies struct {
 	questions []map[string]any
-	assets    map[string]string // source asset id -> the quiz's copy
-	owners    map[string]string // source asset id -> its bank question, or its quiz
+	// sources are the questions copied, as their owners hold them (their own
+	// asset ids), for the canvas pictures a published copy draws first.
+	sources []map[string]any
+	assets  map[string]string // source asset id -> the quiz's copy
+	owners  map[string]string // source asset id -> its bank question, or its quiz
 	// fromQuiz: the sources are a quiz's images (material_id), not a bank's.
 	fromQuiz bool
 	// dropped is the images left out, by the question copied (owners).
@@ -1612,6 +1660,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID string, ques
 func copyQuestions(qs []map[string]any, owners []string, present map[string]string, keepTopics, fromQuiz bool) (quizCopies, error) {
 	out := quizCopies{
 		questions: make([]map[string]any, 0, len(qs)),
+		sources:   qs,
 		assets:    map[string]string{},
 		owners:    map[string]string{},
 		fromQuiz:  fromQuiz,

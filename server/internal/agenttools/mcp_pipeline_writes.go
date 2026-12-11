@@ -186,7 +186,7 @@ func mcpPipelineWriteDefinitions() []Definition {
 	cardProps["set_id"] = str("A flashcard set the user edits, from list_files (a note's embedded set " +
 		"too): add to and replace cards of it. Omit to create a set.")
 	cardProps["cards"] = map[string]any{
-		"type": "array", "minItems": 1,
+		"type": "array", "minItems": 1, "maxItems": fieldlimits.CardCount,
 		"items": obj(map[string]any{
 			"id":    str("A card's id from fetch: replace that card."),
 			"front": text("", fieldlimits.CardFront),
@@ -222,17 +222,17 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
 				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
 				"description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
-				"fence holds (get_guide's notes topic); {type: \"canvas\"} is an empty canvas to draw in, at most " +
+				"fence holds (get_guide's notes topic); {type: \"canvas\"} is a drawing board to answer on, at most " +
 				"one in the stem, a group or a part (none in a solution) and " + strconv.Itoa(fieldlimits.QuestionCanvases) +
-				" in a question. An answer is " +
-				"{type, …}: " +
+				" in a question; draw on it takes the ops edit_canvas takes, which Capy draws and stores with the " +
+				"question (get_guide's question-canvases topic). An answer is {type, …}: " +
 				"mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; " +
 				"boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or " +
 				"[one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering " +
 				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
 				"them (1) ______, (2) ______}; canvas {} (answered by drawing in a canvas block among the " +
 				"part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the " +
-				"part's group); a bank question holds no canvas yet. An image block names an " +
+				"part's group). An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
 				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +
 				"part ids in the order sent. With bank_id instead (a bank the user edits, from browse_bank; " +

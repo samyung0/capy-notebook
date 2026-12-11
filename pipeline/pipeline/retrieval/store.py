@@ -1881,6 +1881,20 @@ async def material_asset_ids(
         return {row["id"] for row in await cur.fetchall()}
 
 
+async def existing_asset_ids(asset_ids: list[str]) -> set[str]:
+    """The asset ids among these that name an editor asset at all, whoever's:
+    a canvas picture whose asset is gone stays named (Epo 2026-12-10), one
+    that exists must be the quiz's own."""
+    if not asset_ids:
+        return set()
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            "SELECT id FROM editor_assets WHERE id = ANY(%s)", (list(asset_ids),)
+        )
+        return {row["id"] for row in await cur.fetchall()}
+
+
 async def account_history_passages(
     user_id: str, workspace_ids: list[str], chunk_ids: list[str]
 ) -> list[dict[str, Any]]:

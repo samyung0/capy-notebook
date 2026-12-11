@@ -1,9 +1,17 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { Spinner } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { InDialog, OverDialog } from '@/components/ui/OverDialog';
 import { userToast } from '@/components/ui/userToast';
 import { mountDrawingBoard } from '@/features/blocksuite/drawingBoard';
 import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
@@ -91,14 +99,15 @@ const outsideCopy = {
  * kept with the draft, and handed back with Done (Epo 2026-11-09 and
  * 2026-11-10); `pictures` are the ones of the board it opens. `canvas` is the
  * teacher drawing a question's canvas (E3, Epo 2026-11-23): its area moves and
- * is the Canvas area, and it takes no pictures.
+ * is the Canvas area, and it takes pictures under the answer board's rule (Epo
+ * 2026-12-10, P8).
  */
 export default function DrawingBoardScreen({
   answering = false,
   canvas = false,
   draft,
   hidden = false,
-  noPictures = false,
+  sample = false,
   onClose,
   onDone,
   pictures,
@@ -119,8 +128,10 @@ export default function DrawingBoardScreen({
    * takes a stroke at once (fix 4, Epo 2026-11-07): no focus, no pointer, no
    * draft, no time-limit Done. */
   hidden?: boolean;
-  /** The board takes no pictures: a drawn sample answer (Epo 2026-11-10). */
-  noPictures?: boolean;
+  /** A teacher's drawn sample answer: it takes no pictures of its own (Epo
+   * 2026-11-10), and the server may draw it at publish, so Done checks it as a
+   * question canvas (Epo 2026-12-11). */
+  sample?: boolean;
   onClose: () => void;
   onDone?: (value: DrawingValue | null) => void;
   /** An assignment's Done stores the drawing before the board closes, or
@@ -128,10 +139,13 @@ export default function DrawingBoardScreen({
    * keeps it open with nothing lost. */
   store?: (value: DrawingValue | null) => Promise<string | null>;
   /** The opened board's pictures: the ones the page holds (a Done not sent
-   * yet), and where a stored drawing's are fetched from. */
+   * yet), where a stored drawing's are fetched from, and the ones it points
+   * to instead of holding (`pointed`: its question canvas's, on a board
+   * copied from it), which Done never sends (Epo 2026-12-10). */
   pictures?: {
     held?: DrawingPicture[];
     load?: (id: string) => Promise<Blob | null>;
+    pointed?: readonly string[];
   };
   pinned: PinnedQuestion;
   /** A Canvas part's question board: without `saved` the board opens as a
@@ -141,6 +155,8 @@ export default function DrawingBoardScreen({
   saved?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const inDialog = useContext(InDialog);
   const { openPlane, planeEditor } = usePlaneEditor();
   /** Names this board's pictures in the page's memory where no draft does. */
   const screen = useId();
@@ -168,7 +184,6 @@ export default function DrawingBoardScreen({
   // Done found something outside the area: it asks first.
   const [outside, setOutside] = useState(false);
   const copy = outsideCopy[canvas ? 'canvas' : 'answer'];
-  const pictureless = noPictures || canvas;
 
   useEffect(() => {
     const element = host.current;
@@ -256,7 +271,7 @@ export default function DrawingBoardScreen({
                 const file = await opened.current?.load?.(id);
                 return file ? { file } : null;
               },
-              none: pictureless,
+              none: sample,
               onRefused: (error) =>
                 userToast({
                   description: errorCopy(error, m.drawing_picture_refused()),
@@ -266,12 +281,7 @@ export default function DrawingBoardScreen({
               // Compressed as it lands, under the answer board's cap, and
               // refused past the board's count.
               shrink: (file) => {
-                if (pictureless)
-                  throw new CopyError(
-                    canvas
-                      ? m.question_canvas_no_pictures()
-                      : m.drawing_sample_no_pictures()
-                  );
+                if (sample) throw new CopyError(m.drawing_sample_no_pictures());
                 const held = (board.current?.images().length ?? 0) + landing;
                 if (held >= BOARD_IMAGES_MAX)
                   throw new CopyError(
@@ -316,7 +326,7 @@ export default function DrawingBoardScreen({
       board.current?.unmount('save');
       board.current = null;
     };
-  }, [answering, canvas, draft, pictureless, question, readOnly, saved]);
+  }, [answering, canvas, draft, question, readOnly, sample, saved]);
   useEffect(() => {
     if (!failed) return;
     userToast({
@@ -364,6 +374,16 @@ export default function DrawingBoardScreen({
     if (readOnly || !onDone) return onClose();
     const stats = current.stats();
     const empty = stats.canvas.length === 0 && stats.blocks.length === 0;
+    // A board the server may draw (a question's canvas, a drawn sample: Epo
+    // 2026-12-11) holds only what its picture renderer draws (plan §5a); a
+    // student's answer never is. What it can't draw keeps the board open.
+    const serverDrawn = canvas || sample;
+    const refusal =
+      !serverDrawn || empty || anyway ? null : await current.refused();
+    if (refusal) {
+      userToast({ title: refusal, variant: 'error' });
+      return;
+    }
     // Pictures and marking are the area alone: anything outside it asks first.
     if (!empty && !anyway && current.outside()) {
       setOutside(true);
@@ -389,15 +409,24 @@ export default function DrawingBoardScreen({
       await flushDraft.current();
       let value: DrawingValue | null = null;
       if (saved) {
+        // The board's own pictures: the question's it points to stay the
+        // question's, never sent or charged with the answer (Epo 2026-12-10).
+        const pointed = new Set(opened.current?.pointed);
+        const files = (await current.imageFiles()).filter(
+          ({ id }) => !pointed.has(id)
+        );
+        // One whose file could not be read stays on the board, shown as
+        // missing (Epo 2026-12-10); a canvas keeps naming its asset.
+        const read = new Set(files.map(({ id }) => id));
+        const missing = current
+          .images()
+          .flatMap(({ id }) => (read.has(id) || pointed.has(id) ? [] : [id]));
         value = {
           board: saved.doc,
           image: await readAsDataUrl(await current.toImage()),
           // Kept in the page's memory under the canvas's draft key (or this
           // screen's), for the store or the check that sends them.
-          pictures: holdDrawingPictures(
-            draft ?? screen,
-            await current.imageFiles()
-          ),
+          pictures: holdDrawingPictures(draft ?? screen, files, missing),
         };
         if (store) value.drawing = (await store(value)) ?? undefined;
         if (value.drawing) releaseDrawingPictures(value);
@@ -463,9 +492,15 @@ export default function DrawingBoardScreen({
         'answer-board fixed inset-0 z-50 bg-surface',
         hidden && 'opacity-0'
       )}
+      // The dialog under it turns pointers off; the page takes them back
+      // while this is shown (tailwind.css, OverDialog).
+      data-over-dialog={inDialog || undefined}
       inert={hidden}
+      ref={screenRef}
       role="dialog"
     >
+      {/* A bank question's dialog sits under it (Epo 2026-12-08). */}
+      {inDialog && !hidden && <OverDialog area={screenRef} />}
       <div className="absolute inset-0 [&>div]:h-full" ref={host} />
       {planeEditor}
       {!ready && (

@@ -13,22 +13,45 @@ use super::records::{Held, NATIVE};
 use super::{shape_marks, solid};
 use crate::board_catalog::{self as catalog, Block, Element, EnumValue, Key};
 
-/// The board a canvas is in the catalog (a question's answer board is the
-/// other one).
-pub const BOARD: &str = "workspace";
-
-/// An element type the workspace canvas holds.
-pub fn element(kind: &str) -> Option<&'static Element> {
-    catalog::ELEMENTS
-        .iter()
-        .find(|element| element.kind == kind && element.boards.contains(&BOARD))
+/// Which board an agent writes, as the catalog names it: a workspace canvas,
+/// or a question's canvas (a quiz or bank question's drawing, which a student
+/// answers on), which holds fewer kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Board {
+    Workspace,
+    Question,
 }
 
-/// A block flavour the workspace canvas holds.
-pub fn block(flavour: &str) -> Option<&'static Block> {
+impl Board {
+    fn name(self) -> &'static str {
+        match self {
+            Board::Workspace => "workspace",
+            Board::Question => "question",
+        }
+    }
+}
+
+/// An element type the board holds.
+pub fn element(board: Board, kind: &str) -> Option<&'static Element> {
+    catalog::ELEMENTS
+        .iter()
+        .find(|element| element.kind == kind && element.boards.contains(&board.name()))
+}
+
+/// An element type's keys, whichever board holds it (a record reads the same
+/// on both).
+pub fn element_keys(kind: &str) -> Option<&'static [Key]> {
+    catalog::ELEMENTS
+        .iter()
+        .find(|element| element.kind == kind)
+        .map(|element| element.keys)
+}
+
+/// A block flavour the board holds.
+pub fn block(board: Board, flavour: &str) -> Option<&'static Block> {
     catalog::BLOCKS
         .iter()
-        .find(|block| block.flavour == flavour && block.boards.contains(&BOARD))
+        .find(|block| block.flavour == flavour && block.boards.contains(&board.name()))
 }
 
 pub fn key(keys: &'static [Key], name: &str) -> Option<&'static Key> {
@@ -498,11 +521,11 @@ pub fn table_fits(stored: &BTreeMap<String, Held>, keys: &[Key], id: &str) -> Re
 }
 
 /// A canvas element under its key `id`, as the board's rules take it.
-pub fn element_fits(id: &str, stored: &BTreeMap<String, Held>) -> Result<(), String> {
+pub fn element_fits(board: Board, id: &str, stored: &BTreeMap<String, Held>) -> Result<(), String> {
     let Some(Held::Plain(Any::String(kind))) = stored.get("type") else {
         return Err("an element without its type".into());
     };
-    let Some(element) = element(kind) else {
+    let Some(element) = element(board, kind) else {
         return Err(format!("the canvas holds no element of type {kind}"));
     };
     if !is_id(id) {
@@ -529,11 +552,11 @@ fn whole_fits(kind: &str, stored: &BTreeMap<String, Held>) -> Result<(), String>
 
 /// A block under its key `id`, as the board's rules take it, one block at a
 /// time (where it sits is [child_fits]'s).
-pub fn block_fits(id: &str, stored: &BTreeMap<String, Held>) -> Result<(), String> {
+pub fn block_fits(board: Board, id: &str, stored: &BTreeMap<String, Held>) -> Result<(), String> {
     let Some(Held::Plain(Any::String(flavour))) = stored.get("sys:flavour") else {
         return Err("a block without its flavour".into());
     };
-    let Some(block) = block(flavour) else {
+    let Some(block) = block(board, flavour) else {
         return Err(format!("the canvas holds no block {flavour}"));
     };
     if !is_id(id) {
@@ -545,8 +568,8 @@ pub fn block_fits(id: &str, stored: &BTreeMap<String, Held>) -> Result<(), Strin
 }
 
 /// Whether `child` may sit under a block of flavour `parent`.
-pub fn child_fits(parent: &str, child: &str) -> bool {
-    block(child).is_some_and(|block| block.parents.contains(&parent))
+pub fn child_fits(board: Board, parent: &str, child: &str) -> bool {
+    block(board, child).is_some_and(|block| block.parents.contains(&parent))
 }
 
 /// A capy card's own props checked together, as its renderer reads them:

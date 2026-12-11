@@ -28,6 +28,9 @@ pub const BLOCK_ID: &str = "flashcards";
 /// decided 2,000-character back (human/frontend/plate-editor.md 2026-10-06).
 pub const MAX_FRONT: usize = notes::catalog::CARD_FRONT_MAX;
 pub const MAX_BACK: usize = notes::catalog::CARD_BACK_MAX;
+/// Cards a set holds (Epo 2026-12-11); the room takes twice, as two people
+/// adding at once may pass it, and `notes::material` refuses more.
+pub const MAX_CARDS: usize = notes::catalog::CARD_COUNT_MAX;
 const MAX_ID: usize = 128;
 /// JSON a new card adds besides its id and texts:
 /// `{"type":"flashcard","id":"","children":[{"type":"flashcard_front","children":[{"text":""}]},…back…]},`
@@ -313,15 +316,17 @@ fn refuse<T>(what: impl Into<String>) -> Result<T, String> {
 }
 
 /// Checks each struct an update adds against the set's shape, and bounds
-/// what it adds: the projected bytes and nodes, and the touched texts'
-/// lengths against their caps (`over_cap` sends the update to the exact
-/// check). Deletions never grow anything. O(update) plus one length read
-/// per touched text.
+/// what it adds: the projected bytes and nodes, the touched texts' lengths
+/// and, when it adds cards, the set's count against their caps (`over_cap`
+/// sends the update to the exact check). Deletions never grow anything.
+/// O(update) plus one length read per touched text, and one count of the
+/// set's cards for an update adding any.
 pub fn admit_shapes<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Growth, String> {
     let state = txn.state_vector();
     let mut locator = Locator::new(txn, incoming);
     let mut growth = Growth::default();
     let mut added: HashMap<(Arc<str>, Arc<str>), u64> = HashMap::new();
+    let mut new_cards = 0u64;
     for item in incoming.items() {
         step(Walk::Content);
         let id = item.id();
@@ -347,6 +352,7 @@ pub fn admit_shapes<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Growth, 
                     ItemContent::Type(branch) if matches!(branch.type_ref(), TypeRef::Map) => {
                         growth.bytes += CARD_BYTES + card.len() as u64;
                         growth.nodes += CARD_NODES;
+                        new_cards += 1;
                     }
                     _ => return refuse("a card that is not a map"),
                 }
@@ -415,6 +421,18 @@ pub fn admit_shapes<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Growth, 
             if current + units > cap {
                 growth.over_cap = true;
             }
+        }
+    }
+    if new_cards > 0 {
+        let held = txn.get_map(ROOT).map_or(0, |root| {
+            let len = u64::from(root.len(txn));
+            for _ in 0..len.max(1) {
+                step(Walk::Exact);
+            }
+            len
+        });
+        if held + new_cards > notes::limits::merged_cap(MAX_CARDS) as u64 {
+            growth.over_cap = true;
         }
     }
     Ok(growth)

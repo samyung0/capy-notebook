@@ -27,6 +27,7 @@ from .. import elitellm, obs, registry, use_compatible_event_loop
 from ..config import cfg
 from ..generated.limits import (
     CHAT_CHARACTER_LIMIT,
+    DRAWN_PICTURE_MAX,
     GENERATE_INSTRUCTIONS_MAX,
     QUESTION_CANVASES_MAX,
     QUESTION_IMAGES_MAX,
@@ -821,6 +822,10 @@ _FIGURE_MAX = 1_500_000
 _PART_FIGURES_MAX = QUESTION_IMAGES_MAX + QUESTION_CANVASES_MAX
 # Images one call may carry: Cloudflare, on the grading route, refuses more.
 _CALL_IMAGES_MAX = 32
+# A drawn sample answer's picture as Go sends it: Done's (300 KiB) or, once
+# publishing redrew a lost one, the server's, at most DRAWN_PICTURE_MAX bytes
+# (Epo 2026-12-11), base64 in a data URL.
+_SAMPLE_MAX = (DRAWN_PICTURE_MAX + 2) // 3 * 4 + 64
 
 
 class GradePartReq(BaseModel):
@@ -831,7 +836,7 @@ class GradePartReq(BaseModel):
     answer: str = ""
     image: str = Field(default="", max_length=600_000)
     # A drawing part's drawn sample answer image (Q3), sent before the drawing.
-    sampleImage: str = Field(default="", max_length=600_000)
+    sampleImage: str = Field(default="", max_length=_SAMPLE_MAX)
     # The question's images in the order its text numbers them (Epo 2026-11-23).
     figures: list[Annotated[str, Field(max_length=_FIGURE_MAX)]] = Field(
         default_factory=list, max_length=_PART_FIGURES_MAX
@@ -976,7 +981,7 @@ class PaperPart(BaseModel):
         default_factory=list, max_length=_PART_FIGURES_MAX
     )
     # A canvas part's drawn sample answer image, as /grade's sampleImage.
-    sample: str = Field(default="", max_length=600_000)
+    sample: str = Field(default="", max_length=_SAMPLE_MAX)
 
     @model_validator(mode="after")
     def _figures(self) -> PaperPart:

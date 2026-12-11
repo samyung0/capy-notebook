@@ -16,6 +16,9 @@ import {
 } from './types';
 
 const trailingSlash = /\/$/;
+/** A picture's id on a board, as its image block keeps it (Go's
+ * `questions.PictureID`). */
+const PICTURE_ID = /^[A-Za-z0-9_=-]{1,128}$/;
 
 /** The canvases one block list holds, the stem's, a group's or a part's
  * (Epo 2026-11-23): one, which an editor stops at. Go's `partCanvases` and
@@ -499,22 +502,43 @@ const graphSchema = (held: Held) =>
     });
 
 /** The question schemas with each list and typed text a live room's merges
- * can pass within `held` of its cap. */
-function questionSchemas(held: Held) {
+ * can pass within `held` of its cap; an open part's sample answer within
+ * `sampleMax` (a quiz's own cap, the bank's a question text, as Go). */
+function questionSchemas(held: Held, sampleMax: number) {
   const text = textWithin(held(limits.QUESTION_TEXT_MAX));
   const list = z.array(text).min(1).max(held(limits.QUESTION_ANSWERS_MAX));
   const graph = graphSchema(held);
   /** A canvas (Epo 2026-11-23): empty, or its board and picture together,
-   * both the quiz's editor assets. Every block list takes one, so the rules
-   * after the schema say where it may go (`ruleIssues`, never an
-   * explanation); notes hold none (the store refuses one). */
+   * both the quiz's editor assets, and a drawn one's pictures (P8), each id
+   * on its board to an image asset, at most CANVAS_PICTURES_MAX. Every block
+   * list takes one, so the rules after the schema say where it may go
+   * (`ruleIssues`, never an explanation); notes hold none (the store refuses
+   * one). */
   const canvas = z
     .strictObject({
       board: identifier.optional(),
       image: identifier.optional(),
+      pictures: z
+        .record(z.string().regex(PICTURE_ID), identifier)
+        .refine(
+          (pictures) => {
+            const count = Object.keys(pictures).length;
+            return count > 0 && count <= limits.CANVAS_PICTURES_MAX;
+          },
+          {
+            error: () =>
+              m.drawing_pictures_too_many({
+                max: limits.CANVAS_PICTURES_MAX,
+              }),
+          }
+        )
+        .optional(),
       type: z.literal('canvas'),
     })
     .refine((v) => (v.board === undefined) === (v.image === undefined), {
+      error: () => m.question_validation_canvas_pair(),
+    })
+    .refine((v) => v.pictures === undefined || v.board !== undefined, {
       error: () => m.question_validation_canvas_pair(),
     });
   const block = z.discriminatedUnion('type', [
@@ -645,7 +669,7 @@ function questionSchemas(held: Held) {
     }),
     // At most one sample answer, and it is optional (Epo 2026-10-15).
     z.strictObject({
-      accepted: z.array(text).max(1),
+      accepted: z.array(textWithin(held(sampleMax))).max(1),
       type: z.literal('open'),
     }),
     z.strictObject({
@@ -722,8 +746,8 @@ function questionSchemas(held: Held) {
   return { block, liveFigure, question };
 }
 
-const merged = questionSchemas(mergedCap);
-const bankSchemas = questionSchemas(atCap);
+const merged = questionSchemas(mergedCap, limits.QUIZ_OPEN_ANSWER_MAX);
+const bankSchemas = questionSchemas(atCap, limits.QUESTION_TEXT_MAX);
 /** A quiz's, note's or attempt's block, its lists and typed texts up to twice
  * their caps (`questionSchemas`). */
 export const questionBlockSchema = merged.block;

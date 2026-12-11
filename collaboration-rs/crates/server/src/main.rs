@@ -212,6 +212,10 @@ async fn serve(config: Config) -> Result<(), String> {
             )
         }
     };
+    // The picture renderer's faces, once: the embedded ones, and the server's
+    // checked to be in their folder (each read on first use).
+    let picture_fonts = picture::Fonts::open(&config.picture_fonts)
+        .map_err(|error| format!("picture fonts {}: {error}", config.picture_fonts.display()))?;
     let publication_hold = config.uat_publication_hold;
     let allowances = crate::rate::Allowances::new(config.update_limits, std::time::Instant::now());
     let address_sockets = crate::seats::Seats::new(config.sockets_per_address);
@@ -246,7 +250,8 @@ async fn serve(config: Config) -> Result<(), String> {
         markdown,
         quiz_bounds: Default::default(),
         group_slots: Default::default(),
-        board_work: crate::work::WorkLimit::new(crate::work::BOARD_WORK, crate::trim::after_unload),
+        board_work: crate::work::WorkLimit::new(crate::work::BOARD_WORK, crate::trim::give_back),
+        picture_fonts: std::sync::Mutex::new(picture_fonts),
     });
     let rooms: Arc<dyn sources::Rooms> = Arc::new(source_rooms::ServerRooms {
         app: Arc::downgrade(&app),

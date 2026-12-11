@@ -11,7 +11,7 @@ seen is a hash of the record as stored. edit, replace and remove name it: if som
 ## Records
 
 - Every record but a connector, group or mind map has x, y, w and h: its box in board units (pixels at 100% zoom), x to the right and y down. The origin means nothing: draw from (0, 0), or beside the bounds fetch gave. rotate turns a record clockwise about its centre, in degrees. `"hidden": true` leaves a record undrawn (the editor hides a folded mind map's nodes this way).
-- Text (a shape's or connector's text, a text record, a group's title, a note's blocks) is a plain string: no markdown or math. Formatting a person added is dropped on read and lost when you rewrite the text.
+- Text (a shape's or connector's text, a text record, a group's title, a note's blocks) is a plain string: no markdown, and math only as `$...$` in a note's text. Other formatting a person added (bold, links…) is dropped on read and lost when you rewrite the text.
 - Lists (a plane's elements, a chart's bars, labels and spokes, a group's children, a mind map's nodes, a note's blocks) are arrays in order.
 - Give only the keys you want to differ: an add fills every key you leave out with the editor's default, and an edit setting a key to null puts its default back, or removes an optional key that has none.
 - id: an add may give one (1 to 128 letters, digits, `_` or `-`, unused on the board) to name the record in later ops of the same call, such as a connector's ends or a mind map's nodes. Otherwise Capy makes one; the answer gives every id.

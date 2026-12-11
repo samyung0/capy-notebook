@@ -571,11 +571,11 @@ blob reference, migration 0212), charged to the canvas's payer.
   (`thumbnailNeeded`), as it does once on open when needed. Remote updates are the
   editing peer's. Each upload puts its card into the cached canvas lists at
   once as a local blob URL (no stream event names a card), so no list is read
-  again for it. A later list read carries the stored card's presigned link. The drawing is `drawBoardPreview`'s, the preview lists and
-  results use: everything on a workspace canvas, centred in the 16:11 panel
-  (480 x 330) on white. A question board (an assignment's canvas) draws
-  exactly its answer area there; its cards draw from its stored board
-  (`drawingPreviewUrl`) and store nothing.
+  again for it. A later list read carries the stored card's presigned link. The drawing is `drawBoardPreview`'s:
+  everything on a workspace canvas, centred in the 16:11 panel (480 x 330) on
+  white. Question boards (a question's canvas, a drawn sample, an answer
+  drawing) never draw live for a thumbnail: each shows its stored picture
+  (Epo 2026-12-10, [question-bank.md](question-bank.md)).
 - A clone of a canvas takes no card; its first open draws one.
 
 ## Text previews on save

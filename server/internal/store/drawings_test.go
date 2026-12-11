@@ -204,7 +204,10 @@ func TestMarkedDrawingsListAndDeleteForTheirPayer(t *testing.T) {
 	graded, given := gradeAttempt(frozenFixture(t), map[string]any{})
 	practice, err := f.s.CheckQuizQuestion(ctx, f.viewer, f.quiz.ID, QuizCheck{
 		Answers: given, Question: graded[0], Order: []string{"q1", "q2", "q3"}, Marks: map[string]float64{"q1": 1, "q2": 2, "q3": 3},
-		Drawings: map[string]QuizDrawing{"p1": {Board: DrawingObject{Key: "drawings/" + f.viewer + "/practice.ydoc.gz", Bytes: 100, Type: "application/gzip"}}},
+		Drawings: map[string]QuizDrawing{"p1": {
+			Board: DrawingObject{Key: "drawings/" + f.viewer + "/practice.ydoc.gz", Bytes: 100, Type: "application/gzip"},
+			Image: &DrawingObject{Key: "drawings/" + f.viewer + "/practice.webp", Bytes: 50, Type: "image/webp"},
+		}},
 	}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -213,10 +216,12 @@ func TestMarkedDrawingsListAndDeleteForTheirPayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Count != 1 || page.TotalBytes != 100 || len(page.Items) != 1 {
+	if page.Count != 1 || page.TotalBytes != 150 || len(page.Items) != 1 {
 		t.Fatalf("page = %+v", page)
 	}
-	if got := page.Items[0]; got.AttemptID != practice.ID || got.Question != 1 || got.QuizName == "" {
+	// Its picture is kept for good, for the card to show (Epo 2026-12-10).
+	if got := page.Items[0]; got.AttemptID != practice.ID || got.Question != 1 || got.QuizName == "" ||
+		got.ImageKey != "drawings/"+f.viewer+"/practice.webp" {
 		t.Fatalf("listed = %+v", got)
 	}
 	// The Canvas tab's Workspace filter keeps the drawings of its quizzes.
@@ -325,28 +330,6 @@ func TestASharedCanvasIsOneDrawingForItsParts(t *testing.T) {
 	drawings, err := f.s.AttemptDrawings(ctx, run.ID)
 	if err != nil || drawings["s1"].ImageKey != image.Key {
 		t.Fatalf("after marking, the drawing = %+v, err %v", drawings["s1"], err)
-	}
-}
-
-// TestAPracticeSharedDrawingIsDoneOnceEveryPartIsMarked: a practice drawing
-// answering in one canvas is done with, and drops its image, only once every
-// part it answers has had its marking (doneDrawings).
-func TestAPracticeSharedDrawingIsDoneOnceEveryPartIsMarked(t *testing.T) {
-	var q map[string]any
-	if err := json.Unmarshal([]byte(sharedDrawingQuestion), &q); err != nil {
-		t.Fatal(err)
-	}
-	parts := q["parts"].([]any)
-	for _, raw := range parts {
-		raw.(map[string]any)["pending"] = true
-	}
-	parts[0].(map[string]any)["aiAwards"] = []any{2.0}
-	if got := doneDrawings([]map[string]any{q}, []string{"s1"}); len(got) != 0 {
-		t.Fatalf("done while s2 waits = %v", got)
-	}
-	parts[1].(map[string]any)["aiAwards"] = []any{1.0}
-	if got := doneDrawings([]map[string]any{q}, []string{"s2"}); !slices.Equal(got, []string{"s1"}) {
-		t.Fatalf("done once both are marked = %v, want s1", got)
 	}
 }
 

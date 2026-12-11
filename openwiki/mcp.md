@@ -271,7 +271,9 @@ The MCP tools live in the same catalog as the chat agent's tools
   (heavy, with a Go handler for a submission's file), each with its own MCP
   description and schema. The chat's `inspect_office_document` is not on MCP
   (Epo 2026-12-02: `fetch` reads an Office file's text, and a local agent
-  downloads the file). Of the pipeline writes,
+  downloads the file); while files are view-only the chat reads Office files
+  the same way, through their index, without it (Epo 2026-12-11). Of the
+  pipeline writes,
   `create_material` is `create_note` and `edit_document` keeps its name, each
   with its own MCP description and schema (`mcp_pipeline_writes.go`);
   `save_questions` and `save_flashcards` are MCP-only definitions marked
@@ -429,7 +431,7 @@ app and `view_pages` reads a submission's file:
 | Tool | Class | Reads | Result |
 |---|---|---|---|
 | `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone; it also opens a quiz or set public on Explore to any signed-in account, the only MCP read of one the user does not belong to, which `explore` and `fetch`'s descriptions name, decision 11), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below) |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone; it also opens a quiz or set public on Explore to any signed-in account, the only MCP read of one the user does not belong to, which `explore` and `fetch`'s descriptions name, decision 11), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below); a drawn canvas, by a question canvas's board id or a member's drawing id, its board's records with its picture (Drawn canvases, below) |
 | `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
@@ -654,13 +656,13 @@ marks on a paper) are offered by no tool. Staff are never held.
 | Tool | Class | Routes | Result |
 |---|---|---|---|
 | `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`, kept to what the app's To do tab lists, `onTodoTab` as `todoRows.ts`: answers or submissions waiting on the user and not ticked off, and work given to them, published, not closed and neither done nor ticked; MCP testing 2026-12-03, Epo "Yes, fix all three") or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
-| `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}` (a member's through `memberView`), and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
+| `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}` (a member's through `memberView`), and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, a drawn one `{drawing: id}` whose board `fetch` reads, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
 | `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`assignment`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`graded_quiz`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). A create needs `kind`, `title`, `show_grades` and who it goes to; a graded quiz also `attempts`, `marking` and `show_answers`. An assignment, whose dialog in the app hides those three, is sent the dialog's starting values (attempts 1, `ai_approve`, `closed`, from `assignmentDefaults`), which nothing reads for it (Epo 2026-12-04, "yes shouldnt need those"). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
 | `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: the app's To do tick (`todoTick`), `PUT …/done` for a plain assignment (taking no uploads), `PUT …/todo-check` (`checked`) for anything else | `assignment_id`, `state`, the `assignment` after a staff change |
 | `delete_assignment` | write, destructive | `DELETE /api/assignments/{id}`, the app's Delete in an assignment's settings and the graded quiz dialog (Epo 2026-12-03, "Delete any, like Canvas"): its attempts, marks and grades go, and a graded quiz's own quiz with it; the quiz it was copied from stays; nothing restores it, and the description asks the agent to get the user's OK first. Its place is read before the route, as the row is gone after | `assignment_id`, `deleted` |
 | `set_marks` | write | one question's part marks and comment: `POST /api/assignment-attempts/{id}/marks`; a member's points grade: `PUT /api/assignments/{id}/grades/{userId}` (`points: null` clears it) | the question's `parts` (`awarded`, `marks`, `waiting`), `comment`, the attempt's `correct`, `mark`, `total`, `waiting_answers`; or `points` |
 | `get_study` | read | without `workspace_id`, `GET /api/learning/overview` and `…/continue`; with it, `GET /api/workspaces/{id}/practice` with the learner's `…/study/topics` or, for a class's staff, `…/study/members`; `topic_id` or `list` `…/study/questions`; `member_id` `…/study/members/{id}` (with `topic_id` or `list`, its `/questions`; with `material_id` and `question_id`, its `/answers/{materialId}/{questionId}`) | the page's JSON with `view` (`overview`, `learner`, `staff`, `questions`, `member`, `member_questions`, `member_answer`), its lists paged together, `next_cursor` |
-| `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged; a drawn answer is `{drawing: id}` with no picture, which Capy keeps only for an assignment's drawings, as the description says) or a session's (`review_result`, `items` paged) |
+| `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged; a drawn answer is `{drawing: id}`, whose board and picture `fetch` reads, as the description says) or a session's (`review_result`, `items` paged) |
 
 - **Creating** sends the whole form the call gives, as the app's dialog
   does: `kind`, `title`, `attempts`, `marking`, `show_answers`, `show_grades`
@@ -725,9 +727,8 @@ fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
   marking like a paper's files, Epo 2026-12-02), read from the bucket
   (`Options.Blob`). A drawing with no stored picture (Done requires one)
   takes no image slot and says `image: false`: drawings are stored as
-  BlockSuite Yjs boards and only the browser renders them, so a server render
-  needs a new renderer (a headless browser, the board preview bundled into
-  collab's V8 with an SVG rasterizer, or a Go port) and is not built;
+  BlockSuite Yjs boards and only the browser draws a student's (collab's
+  picture renderer draws question canvases only, Question canvases below);
 - its figures, the assignment's own stored images (stem, groups' and parts'
   image blocks and drawn canvases: an editor asset of that assignment, ready
   and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
@@ -829,7 +830,7 @@ Undo (D14): an undo payload a receipt carries is dropped.
 |---|---|---|
 | `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, a ```` ```table-view ```` fence a table view, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
 | `save_questions` | with `bank_id`, a Go handler instead (`mcpserver/bank.go`; the retrieval service never sees the call): it reads the bank's role, checks every question (`questions.Validate`, the route's tag rules) and every image it names against the live-quiz hold (D33) before the first write, reads which ids are the bank's (`GET …/questions?ids`), then one `PUT …/questions/{id}` (tags left out are kept, decision 7) or `POST …/questions` per question, in order; a refusal partway names what was saved and the images those left out. It answers `bank_id`, `url`, `questions` (`id`, `replaced`) and `images_dropped`, operation `save_bank_questions`. Without `bank_id`, as follows: without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question. An added question's parts get fresh ids from the call id too (`p_`, as its own `q_`): answers are keyed by part id, which the validator holds unique across a quiz (Epo 2026-12-03, "Tool renames them"); a replacement keeps the part ids sent, and the room refuses a question naming a part id another question of the quiz holds (`refuse_claimed_parts` in `items::quiz::apply_commands`, `invalid_input` "part id … belongs to question …"), which would otherwise overwrite that question's answer key (MCP testing on UAT, 2026-12-03). A refusal naming a `q_` or `p_` id the tool gave an added question or part names it as the call sent it instead, with where it sits (`part "a" (questions[1].parts[0])`, and `question q_…` as `questions[1]`), since the agent never saw Capy's ids (MCP testing on UAT, 2026-12-08). Every refusal of a question names its part or else the question (`questions.Validate`, the quiz room's caps, and a new quiz's check, which drops its own `questions[i]:` for a question with an id), so one reads `invalid question: part "a" (questions[1].parts[0]): missing solution` or `questions[1]: a question's parts: at most 7` (Epo 2026-12-08, "Yes, add positions"); a section's cap says which section (`the part's canvases`, `the stem's canvases`, `group g1's canvases`), and a `bank_id` write names a question once, by its id or else as `questions[i]`, its progress lines too (`whether questions[1] was saved is not known`; Epo 2026-12-08, "Yes, fix them"). The description and the quizzes guide spell out drawn parts (the empty `{"type": "canvas"}` block in the part, or `shared: true` with one in the stem or its group; one per stem, group or part; `fieldlimits.QuestionCanvases` a question) and question groups (`groups`, a part's `group`), both of which the validator takes | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id`, `parts` (its part ids) and `replaced`, in the order sent |
-| `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card. A card's `image` (Epo 2026-12-05, card images) is an image asset of the set (`store.material_asset_ids` with purpose `image`; a new set has none, so it is refused on a create): `add_card` puts it on the new card (`materialdoc.CardNode`), `replace_card` sets it, null removing it (sent to the room as `""`, `ReplaceCard.image`) and left out keeping it. `fetch` of a set shows each card's `image` (MCP's inspect sends `assets`, and Go adds it from the set's live projection, `cardImages`); the chat's read is unchanged | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
+| `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card. A card's `image` (Epo 2026-12-05, card images) is an image asset of the set (`store.material_asset_ids` with purpose `image`; a new set has none, so it is refused on a create): `add_card` puts it on the new card (`materialdoc.CardNode`), `replace_card` sets it, null removing it (sent to the room as `""`, `ReplaceCard.image`) and left out keeping it. `fetch` of a set shows each card's `image` (MCP's inspect sends `assets`, and Go adds it from the set's live projection, `cardImages`); the chat's read is unchanged. A set holds at most 500 cards (Epo 2026-12-11): a create past it is refused by Go ("a flashcard set holds at most 500 cards"), and an add past it by the collaboration server's writer check ("501 flashcards over 500"), unless a merge already took the set past it; the schema names no count | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
 | `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `update_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
 
 - **Creates.** `workspace_id` is a workspace or `"none"` (outside
@@ -1036,7 +1037,19 @@ can't edit, and a payer at the storage limit makes it view-only.
 
 **Records** (`board_agent/records.rs`) are the stored keys, with these changes:
 - `x`, `y`, `w`, `h` instead of the `xywh` string;
-- text keys as plain strings;
+- text keys as plain strings, except a note's block text, where an inline
+  formula reads as `$...$`, a dollar sign as `\$` and a backslash before either
+  as `\\` (Epo 2026-12-11). An agent writes a note's text the same way
+  (`Texts::note`): dollars pair as the notes' markdown pairs them (remark-math's
+  text math: a run closes at the next run of its length, one space each side is
+  padding), and a formula is stored as the editor stores one, a space carrying
+  `latex`. A formula past `LATEX_MAX` is refused at the op ("the board can't be
+  read: a formula in a note: LaTeX past 2000 characters"); its characters are
+  checked with the op's on a question's canvas, and KaTeX reads it where the
+  picture is drawn, as a formula card's. What was read writes back to the same
+  text, but for what markdown cannot write: two formulas side by side read with
+  a space between them and an empty one is left out, so writing them back adds
+  the space or drops the empty one;
 - keyed lists as arrays;
 - a group's members and a mind map's nodes as lists;
 - strokes as their box and point count;
@@ -1068,7 +1081,11 @@ none (`board_agent/write.rs`).
 - **Edits** run on a scratch document built from the board room's live state,
   under the board work permit. The update is then admitted through the room
   as an agent edit, with the same board checks as a person's update. A canvas
-  that was never opened starts from `BOARD_FIRST_STATE`.
+  that was never opened starts from `BOARD_FIRST_STATE`. The answer's
+  `seen`s are read from the records the edit touched alone, and the version
+  from the board's state vector, not from the whole board read again
+  (todo-collab-memory.md: an edit on a 4 MB board took 53 MiB and 550 ms with
+  the second read, 42 MiB and 280 ms without).
 - **One edit per canvas at a time**, from its snapshot to its admission
   (`App::board_edits`, in process: collab runs as one service). Two calls
   adding the same id, or passing the same `seen`, never both land. People's
@@ -1176,6 +1193,161 @@ catalog. `canvas-geometry` covers:
   agents write a solid's marks as stored, not by letter).
 
 The viewer draws a shape's labels as it draws a plane's (Epo 2026-12-07). A marked shape is framed with room for its points' names, which the viewer's crop to the drawing would otherwise cut (`boardPreview.ts` `NAME_ROOM`).
+
+## Question canvases
+
+Agents draw a quiz or bank question's canvas over MCP (Epo 2026-12-08, picks
+A, A, A and the reads of `todo-canvas-question-mcp.md`). The in-app chat agent
+gets nothing new.
+
+- **`draw`** on a canvas block in `save_questions` takes the op list
+  `edit_canvas` takes (at most 50 a canvas, 6 drawn canvases a call,
+  `drawn.go` `takeDrawings`): alone it draws on a new board; beside the
+  block's kept `board` and `image` it changes that board, which must be the
+  quiz's own board asset (quiz path) or the replaced bank question's own
+  (bank path). Go takes `draw` out of every block before anything else.
+- **The board:** collab's `POST /internal/boards/question` (the secret's
+  internal route, no room, no access check: Go admitted the caller) applies
+  the ops to the board's bytes under the question board's rules
+  (`rules::Board::Question`: the question catalog's kinds, image records and
+  note images included since P8 with at most `BOARD_IMAGES_MAX` (10) on the
+  board, `write::apply`'s area check) and answers the whole board, the
+  area, the version and every record. Without ops it reads.
+- **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
+  before collab sees an op, every `asset` the ops name must be a ready
+  `image` the question may use (`opPictures`): the quiz's own (uploaded with
+  `create_upload_link` and the quiz's id), or for a bank question one the
+  user can open (its resolve route), which the bank write copies in; at most
+  1 MiB (`BoardPictureBytes`), a PNG, JPEG, GIF or WebP; else refused naming
+  it. After the edit the block's `pictures` names every picture the board
+  holds (`boardPictures`): a kept one by the asset the block's sent
+  `pictures` gave, a new one by its own id; a picture the board holds that
+  neither names is refused naming it. An asset that is gone is kept as
+  named, drawn as missing (Epo 2026-12-10), here and in the retrieval
+  service's own-asset check (`_quiz_assets`, `existing_asset_ids`). The
+  `question-canvases` guide says so (Epo approved the texts 2026-12-10):
+  images and notes' images on the board, `pictures` in the saved block.
+- **The answer area** (Q2 A) is the page block's `prop:area`, (0, 0) when
+  none is stored, 1920 × 1200 (`area.rs`). Every record a call writes must lie
+  inside it: its box as turned, a shape's marks' reach and a connector's
+  ends. An op that reaches outside is refused naming the record, its box and
+  the area, with `{id, area}` as its details.
+- **The picture** (Q3 A; Epo 2026-12-10, every agent write redraws, no
+  headless Chromium) is drawn by collab in the same request: the question
+  route draws the edited board with its picture renderer
+  (`collaboration-rs/crates/picture`, `picture::draw`; plan
+  `todo-canvas-picture-renderer.md`) and answers the board and its WebP
+  (`picture`, `width`, `height`) together: lossless while it is at most
+  400 KiB, lossy at quality 0.75 through libwebp past that, refused past
+  1 MiB (`fieldlimits.DrawnPictureBytes`, the board catalog's
+  `DRAWN_PICTURE_MAX`; Epo 2026-12-11). Collab has no bucket client, so Go
+  sends the files of the pictures the board may hold with the ops (`images`,
+  base64 by their id on the board): the block's `pictures` and the ops' own,
+  read by `boardpictures.Pictures.Files` from their rows first (past 10
+  pictures or a picture past 1 MiB is refused naming it before any file is
+  read) and then through the gateway's disk cache (`assetcache`,
+  `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache). A
+  picture whose row or file is gone is left out and drawn as missing, as is
+  one whose file the renderer's decoders can't read (Epo 2026-12-11: uploads
+  are not checked against them). A board the
+  renderer refuses (a kind or character it cannot draw yet, a picture past
+  1 MiB even lossy) is collab's `picture_refused`, 409 with the
+  renderer's words, and refuses the write before anything is stored ("its
+  picture could not be drawn: …; nothing was saved"). Draws take turns with
+  every other whole-board work in collab (`BOARD_WORK`). Each picture's file
+  is decoded as it is painted and dropped once drawn, so a draw holds one
+  picture's pixels at a time (todo-collab-memory.md: ten 2400 px pictures
+  peaked at 236 to 242 MiB decoded together, 45 to 72 MiB one at a time). The
+  faces are loaded once at start (`COLLABORATION_PICTURE_FONTS`, the image's
+  `/usr/local/share/capy/fonts`).
+- **Caps:** the board's raw bytes at most 400 KiB (`DrawingBoardBytes`, as
+  Done checks), gzipped as the browser stores it; the picture under the
+  caller's image cap. Both are new editor assets charged to the caller
+  (`store.DrawnAsset`): `board` (`canvas.ydoc.gz`, application/gzip) and
+  `image` (`canvas.webp`, image/webp), named by the block as
+  `{type, board, image}`.
+- **Publishing** (P7: a canvas picture always exists): before an assignment
+  freezes its questions (`PublishAssignment`, `RepublishAssignment` and every
+  graded quiz creator: a quiz create or generate, an extraction, a bank or a
+  copy made a graded quiz, MCP's `save_assignment` unless `draft`), the store
+  hands them to `boardpictures.Pictures.DrawMissing` outside the
+  transaction. Each drawn canvas, and each drawn sample answer (Epo
+  2026-12-11), whose picture's file is gone from the bucket
+  (`questions.DrawnBoards`) starts a draw in the background from its stored
+  board (a second publish joins it), with the pictures of its canvas (a
+  sample's: the canvas its part answers in). A sample's board holds the
+  question's parts locked, as copied from its canvas (`questionCopy`), and
+  the renderer draws locked parts at 0.25 under the rest, as Done draws an
+  answer, so it takes the same route with `picture: true`; the request waits up to `PublishWait` (8 s) and past it is
+  refused 409 `canvas_pictures_drawing` ("Capy is still drawing this
+  assignment's canvas pictures; publish again in a moment") while the draws
+  go on. The redraw is put where the lost file was, as WebP, and the rows
+  over that path say `image/webp`. A board the renderer refuses fails the
+  publish 422 naming the question and whether its canvas or its drawn sample
+  answer ("the picture of question 2's drawn sample answer could not be
+  drawn: …"). One whose board is gone too stays shown as missing. The grader
+  reads a sample's picture up to 1 MiB (`sampleImage`, and the pipeline's
+  `sampleImage` and paper `sample` caps, `DRAWN_PICTURE_MAX` in base64).
+- **Quiz path:** Go reads the quiz (`GET /api/materials/{id}`, a quiz the user
+  edits), draws, puts both objects in the bucket and inserts the rows as the
+  quiz's ready assets (`EnsureAgentAssets`), then sends the call to the
+  retrieval service, whose own-asset check passes. A write refused after that
+  leaves the assets unnamed, for the quiz's next save to trash. A new quiz
+  takes no drawing: the refusal says to create it with empty canvas blocks
+  and draw with `quiz_id`.
+- **Bank path:** each question's drawings go to its bank route in the
+  request's context (`store.WithDrawnAssets`); `writeBankQuestionTx` inserts
+  them as the bank question's own assets inside the write's transaction,
+  charged after the storage gate, before it maps the rest. A refused write
+  deletes their objects.
+- **Reads** (Q4): `fetch` with a board asset id (`asset_…`, from the question
+  JSON) is admitted by the asset's resolve route (`readAsset`), inflates the
+  board and reads it through the same collab route: its records a page at a
+  time or one with `block_id`, `kind: "question_canvas"`, the `area` in
+  metadata, and its picture (Drawn canvases, below). `view_pages` with the
+  image id shows the picture too.
+- **Guide:** `get_guide`'s `question-canvases` page (the area, room for
+  answers, the kinds a question holds from the board catalog), with pointers
+  in `save_questions`', `fetch`'s and `get_guide`'s descriptions and the
+  quizzes page.
+
+## Drawn canvases
+
+Every drawn canvas an agent meets is one id, and `fetch` on it reads its
+board's records as JSON with its picture (Epo 2026-12-10, "we can just give
+like an asset id and resolving that asset id sends back both full json and
+image link"; `drawn.go`): a question canvas's board id (above) or a member's
+drawing id (`dr_…`, the `{drawing: id}` in `get_assignment`'s and
+`list_attempts`' answers). Both read through collab's
+`/internal/boards/question` (`boardRecords`): records in z-order, paged, one
+whole with `block_id`, the answer area in metadata.
+
+- **The picture** follows the first page's JSON only (no `cursor` or
+  `block_id`, so paging and record reads do not resend it), and `image` in
+  metadata says whether it follows; `image_url` links to it on every page. One
+  that cannot be read just now is left out, logged, and the records still read.
+- **A question canvas's picture** is the `image` its question names beside the
+  board (`store.QuestionCanvasImage`, `questions.DrawnImage`: a canvas block or
+  a drawn sample answer), read from the board's owner: its quiz's content after
+  a live projection (`ProjectLiveNote`, a no-op when current), its bank
+  question, or its assignment's frozen questions. The image is admitted by its
+  own resolve route (`readAsset`), read up to 1 MiB (`DrawnPictureBytes`),
+  fitted as `view_pages` fits an image (1568 px JPEG), and linked as a
+  drawing's `imageUrl` is (`image_id`, and `image_url`
+  the hour-stable presigned link `blob.PresignStableGet` signs, Links and
+  access in [thumbnails](thumbnails.md)). A board no question names carries no
+  picture.
+- **A member's drawing** is admitted by the app's `GET /api/drawings/{id}`
+  (`ReadableDrawing`: the member who drew it, and for an assignment's drawing
+  its class's owner, editors and teaching assistants; a practice drawing is its
+  drawer's alone), then held back on its attempt as `get_assignment`'s
+  `attempt_id` is (`heldBack`). Its board and kept picture (an assignment's
+  since Epo 2026-12-02, a practice check's since 2026-12-10) are read from the
+  bucket; the picture is sent as `get_assignment` sends it, and `image_url` is
+  the route's hour-stable `imageUrl`. A drawing kept without a picture says
+  `image: false` and has no link. `kind: "drawing"`, `part_id` in metadata. An
+  assignment's drawing is logged against its assignment; a practice one logs
+  nothing.
 
 ## Download links
 

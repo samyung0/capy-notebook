@@ -58,8 +58,13 @@ SKILLS: dict[str, Skill] = {
         ),
     ),
     # Reading it offers the Office tools for the rest of the conversation
-    # (tools._read_skill, Epo 2026-10-20).
-    OFFICE_BUILDING: Skill(prompts.OFFICE_BUILDING_WHEN, prompts.office_building),
+    # (tools._read_skill, Epo 2026-10-20). While files are view-only there
+    # are none, so neither is the skill (Epo 2026-12-11).
+    **(
+        {OFFICE_BUILDING: Skill(prompts.OFFICE_BUILDING_WHEN, prompts.office_building)}
+        if contract.FILES_EDITABLE
+        else {}
+    ),
 }
 
 # The skills each tool needs: editing for every write, note_building for note

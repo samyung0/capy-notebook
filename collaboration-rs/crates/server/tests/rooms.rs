@@ -249,6 +249,12 @@ async fn launch(env: &Env, api: Option<&str>, extra: &[(&str, &str)], stdout: St
         // A disk store per server (it wipes its folder at start), UAT's cap.
         .env("COLLABORATION_SOURCE_DISK_DIR", disk_dir(port))
         .env("COLLABORATION_SOURCE_DISK_BYTES", "5368709120")
+        // The picture renderer's server faces, as `pnpm run fonts:picture`
+        // fetches them (the image sets its own folder).
+        .env(
+            "COLLABORATION_PICTURE_FONTS",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../picture/fonts/server"),
+        )
         // The tests scale the silent window and group slack down from
         // production's, under the startup bound of two 20 s heartbeats: in a
         // debug build this only scales that bound. Nothing beats at it; the
@@ -14226,6 +14232,31 @@ async fn active_rooms(port: u16) -> u64 {
         .expect("active rooms")
 }
 
+/// Trims asked for since the server started (`/metrics`).
+async fn trim_requests(port: u16) -> u64 {
+    metrics_text(port)
+        .await
+        .lines()
+        .find_map(|line| line.strip_prefix("capy_collaboration_trim_requests_total "))
+        .and_then(|value| value.parse().ok())
+        .expect("trim requests")
+}
+
+/// A room's load asks for a trim once the room is loaded, so what the load
+/// decoded and built and then dropped goes back (todo-collab-memory.md: a
+/// loaded set or quiz held 2.5 times its document untrimmed). Fails if a
+/// load leaves its freed memory to the next unload's trim.
+#[tokio::test]
+async fn a_room_load_asks_for_a_trim() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, material) = note(&env, "base").await;
+    let room = format!("material:{material}:schema:1");
+    let before = trim_requests(server.port).await;
+    let _reader = synced(server.port, &room, &user, "base").await;
+    assert!(trim_requests(server.port).await > before);
+}
+
 /// Security regression (Q236, r2 N3): a draft send writes under an id bound
 /// to a live channel of its user (the tab, still joined, never wrote), and
 /// its write records the id. Fails if such a send is refused or records
@@ -23977,10 +24008,11 @@ async fn two_writers_growing_a_quizs_documents_at_once_stay_within_their_shared_
     );
     content.until(6).await.expect("its step 2's ack");
     keys.until(6).await.expect("its step 2's ack");
-    // Each grows its document by about 1.1 MB (31 blocks of 12,000
-    // three-byte characters): either alone fits, both do not.
-    let text = "漢".repeat(12_000);
-    let blocks: Vec<serde_json::Value> = (0..31)
+    // Each grows its document by about 1.1 MB (47 blocks of 8,000
+    // three-byte characters, twice the text cap a room takes): either alone
+    // fits, both do not.
+    let text = "漢".repeat(notes::limits::merged_cap(notes::catalog::QUESTION_TEXT_MAX));
+    let blocks: Vec<serde_json::Value> = (0..47)
         .map(|_| serde_json::json!({ "type": "text", "text": text }))
         .collect();
     let (content_before, keys_before) = (
@@ -24073,9 +24105,10 @@ async fn a_quiz_room_counts_its_other_document_as_stored_once_that_room_unloads(
     );
     content.until(6).await.expect("its step 2's ack");
     keys.until(6).await.expect("its step 2's ack");
-    // 31 blocks of 12,000 three-byte characters: about 1.1 MB each time.
-    let text = "漢".repeat(12_000);
-    let blocks: Vec<serde_json::Value> = (0..31)
+    // 47 blocks of 8,000 three-byte characters (twice the text cap a room
+    // takes): about 1.1 MB each time.
+    let text = "漢".repeat(notes::limits::merged_cap(notes::catalog::QUESTION_TEXT_MAX));
+    let blocks: Vec<serde_json::Value> = (0..47)
         .map(|_| serde_json::json!({ "type": "text", "text": text }))
         .collect();
     let grow = |content: &Doc, keys: &Doc, part: &str| {

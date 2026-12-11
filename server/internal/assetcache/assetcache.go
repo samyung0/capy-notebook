@@ -1,0 +1,220 @@
+// Package assetcache keeps files the gateway reads from the bucket for the
+// collaboration server's drawing on its own disk (Epo 2026-12-10, "a small
+// cache on the disk around like 15-20GB for any board assets so we dont need
+// to download from cloudflare r2 everytime"; todo-canvas-picture-renderer.md
+// §2): a question canvas's pictures today, and later embeds the drawing
+// takes, such as a film's first frame. Entries are keyed by object path and
+// the least recently used go once the files pass a byte cap
+// (BOARD_ASSET_CACHE_BYTES, no default). An object is never overwritten (a
+// copy shares its source's path), so an entry never goes stale; one whose
+// object was deleted is only read again by a caller that still names it.
+//
+// The folder outlives the process (a volume): Open takes the files it finds,
+// oldest use first by their modification time, which every read refreshes.
+package assetcache
+
+import (
+	"container/list"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Source reads an object the cache does not hold: the bucket (blob.Store).
+type Source interface {
+	Open(ctx context.Context, path string) (io.ReadCloser, error)
+}
+
+// ErrTooLarge is an object over the size its caller reads at most.
+var ErrTooLarge = errors.New("assetcache: object over the size read")
+
+// Cache is a folder of files by object path, at most max bytes in all.
+type Cache struct {
+	dir    string
+	max    int64
+	source Source
+
+	mu     sync.Mutex
+	used   int64
+	order  *list.List // of *entry, the most recently used first
+	byName map[string]*list.Element
+}
+
+type entry struct {
+	name string
+	size int64
+}
+
+// tempSuffix marks a file being written; Open removes any a stop left.
+const tempSuffix = ".part"
+
+// Open keeps up to maxBytes of objects from source in dir, taking the files
+// already there (least recently used dropped first past the cap).
+func Open(dir string, maxBytes int64, source Source) (*Cache, error) {
+	if dir == "" || maxBytes <= 0 {
+		return nil, errors.New("assetcache: a folder and a positive byte cap are required")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	c := &Cache{dir: dir, max: maxBytes, source: source, order: list.New(), byName: map[string]*list.Element{}}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	type found struct {
+		entry
+		used time.Time
+	}
+	var kept []found
+	for _, file := range files {
+		if !file.Type().IsRegular() {
+			continue
+		}
+		if strings.HasSuffix(file.Name(), tempSuffix) {
+			_ = os.Remove(filepath.Join(dir, file.Name()))
+			continue
+		}
+		info, err := file.Info()
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, found{entry{file.Name(), info.Size()}, info.ModTime()})
+	}
+	// The most recently used first, as order keeps them.
+	sort.Slice(kept, func(i, j int) bool { return kept[i].used.After(kept[j].used) })
+	for _, f := range kept {
+		c.byName[f.name] = c.order.PushBack(&entry{f.name, f.size})
+		c.used += f.size
+	}
+	c.mu.Lock()
+	c.evictLocked()
+	c.mu.Unlock()
+	return c, nil
+}
+
+// name is an object path's file in the folder.
+func name(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return hex.EncodeToString(sum[:])
+}
+
+// Read answers an object's bytes, at most limit of them (ErrTooLarge past
+// it): from the folder when it holds them, else from the source, kept for
+// the next read. The source's errors come back as they are (a missing object
+// is blob.ErrNotFound).
+func (c *Cache) Read(ctx context.Context, path string, limit int64) ([]byte, error) {
+	file := name(path)
+	if data, ok := c.held(file, limit); ok {
+		return data, nil
+	}
+	r, err := c.source.Open(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w: %s is over %d bytes", ErrTooLarge, path, limit)
+	}
+	if err := c.keep(file, data); err != nil {
+		// The read stands; only the next one goes to the source again.
+		log.Printf("assetcache: keep %s: %v", path, err)
+	}
+	return data, nil
+}
+
+// held reads a file the folder holds and marks it used; false when it holds
+// none (or lost it to an eviction meanwhile) or it is over limit.
+func (c *Cache) held(file string, limit int64) ([]byte, bool) {
+	c.mu.Lock()
+	element, ok := c.byName[file]
+	if ok {
+		c.order.MoveToFront(element)
+	}
+	c.mu.Unlock()
+	if !ok {
+		return nil, false
+	}
+	full := filepath.Join(c.dir, file)
+	data, err := os.ReadFile(full)
+	if err != nil || int64(len(data)) > limit {
+		return nil, false
+	}
+	// The order a restart reads back.
+	now := time.Now()
+	_ = os.Chtimes(full, now, now)
+	return data, true
+}
+
+// keep writes a fetched object to the folder and drops the least recently
+// used past the cap. One larger than the whole cap is not kept.
+func (c *Cache) keep(file string, data []byte) error {
+	size := int64(len(data))
+	if size > c.max {
+		return nil
+	}
+	temp, err := os.CreateTemp(c.dir, file+"-*"+tempSuffix)
+	if err != nil {
+		return err
+	}
+	_, err = temp.Write(data)
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(temp.Name(), filepath.Join(c.dir, file))
+	}
+	if err != nil {
+		_ = os.Remove(temp.Name())
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if element, ok := c.byName[file]; ok {
+		// Two reads fetched it at once; the file is the same object.
+		c.order.MoveToFront(element)
+		return nil
+	}
+	c.byName[file] = c.order.PushFront(&entry{file, size})
+	c.used += size
+	c.evictLocked()
+	return nil
+}
+
+// evictLocked removes the least recently used files until the rest fit.
+func (c *Cache) evictLocked() {
+	for c.used > c.max {
+		oldest := c.order.Back()
+		if oldest == nil {
+			return
+		}
+		e := oldest.Value.(*entry)
+		if err := os.Remove(filepath.Join(c.dir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("assetcache: drop %s: %v", e.name, err)
+		}
+		c.order.Remove(oldest)
+		delete(c.byName, e.name)
+		c.used -= e.size
+	}
+}
+
+// Used is the bytes the folder holds now.
+func (c *Cache) Used() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.used
+}

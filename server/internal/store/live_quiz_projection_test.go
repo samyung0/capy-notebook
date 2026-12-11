@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
@@ -102,7 +103,7 @@ func TestQuizProjectionKeepsAssetsItsDocumentsName(t *testing.T) {
 func TestQuizProjectionOverALimitMustShrink(t *testing.T) {
 	s := openMaterialTestStore(t)
 	ctx, _, quizID := createTestQuiz(t, s)
-	big := quizProjection(t, 50, 4, 12_000, "d")
+	big := quizProjection(t, 50, 12, fieldlimits.QuestionText, "d")
 	if big.Metrics.SizeBytes <= materialdoc.MaxDocumentBytes {
 		t.Fatalf("fixture is %d bytes, want over %d", big.Metrics.SizeBytes, materialdoc.MaxDocumentBytes)
 	}
@@ -115,7 +116,7 @@ func TestQuizProjectionOverALimitMustShrink(t *testing.T) {
 		WHERE id=$1`, quizID, big.Raw, big.Metrics.NodeCount, big.Metrics.MaxDepth); err != nil {
 		t.Fatal(err)
 	}
-	smaller := quizProjection(t, 49, 4, 12_000, "e")
+	smaller := quizProjection(t, 49, 12, fieldlimits.QuestionText, "e")
 	if smaller.Metrics.SizeBytes <= materialdoc.MaxDocumentBytes {
 		t.Fatalf("smaller fixture is %d bytes, want over %d", smaller.Metrics.SizeBytes, materialdoc.MaxDocumentBytes)
 	}

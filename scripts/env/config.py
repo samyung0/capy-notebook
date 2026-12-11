@@ -205,10 +205,12 @@ def render(values, environment, output, revision):
     app["COLLABORATION_CPUSET"] = "2,3" if environment == "production" else ""
     # Office engine child processes (save lane, background lane) and each
     # one's memory cap: production 2 + 1 at 4 GiB (the box has swap), UAT 1 + 1
-    # at 3 GiB (Epo 2026-10-07).
+    # at 3 GiB (Epo 2026-10-07). While files are view-only none runs on either
+    # host (Epo 2026-12-11, todo-collab-memory.md decision 8): 0 + 0, the cap
+    # kept for when editing comes back.
     production = environment == "production"
-    app["COLLABORATION_ENGINE_SAVE_PROCESSES"] = "2" if production else "1"
-    app["COLLABORATION_ENGINE_BACKGROUND_PROCESSES"] = "1"
+    app["COLLABORATION_ENGINE_SAVE_PROCESSES"] = "0"
+    app["COLLABORATION_ENGINE_BACKGROUND_PROCESSES"] = "0"
     app["COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES"] = str((4 if production else 3) << 30)
     # The source rooms' disk store cap: production 10 GiB, UAT 5 GiB
     # (Epo 2026-10-17).

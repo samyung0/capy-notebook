@@ -18,6 +18,8 @@ import katex from 'katex';
 import { css, html, type PropertyValues, render } from 'lit';
 import { property } from 'lit/decorators.js';
 
+import { latexOptions } from './options';
+
 export class AffineLatexNode extends SignalWatcher(
   WithDisposable(ShadowlessElement)
 ) {
@@ -91,8 +93,11 @@ export class AffineLatexNode extends SignalWatcher(
 
   readonly latexEditorSignal = signal('');
 
+  // Capy (local change 95): a node made before its host defined it upgrades in
+  // place, and Lit gives it its properties only at its first update: no formula
+  // until then.
   get deltaLatex() {
-    return this.delta.attributes?.latex as string;
+    return (this.delta.attributes?.latex as string | undefined) ?? '';
   }
 
   get latexContainer() {
@@ -140,9 +145,8 @@ export class AffineLatexNode extends SignalWatcher(
               );
             } else {
               try {
-                katex.render(latex, latexContainer, {
-                  displayMode: false,
-                });
+                // Capy (local change 95): the host's options.
+                katex.render(latex, latexContainer, latexOptions());
               } catch {
                 latexContainer.replaceChildren();
                 // @ts-expect-error lit hack won't fix

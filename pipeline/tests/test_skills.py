@@ -25,7 +25,9 @@ async def test_read_skill_lists_the_skills_and_returns_the_formats():
     # other is for a request that asks for its format (Epo 2026-10-14).
     listed = described()
     assert f"- editing: {skills.SKILLS['editing'].when}." in listed
-    assert f"- office_building: {skills.SKILLS['office_building'].when}." in listed
+    # The Office skill offers the Office tools, which are not offered while
+    # files are view-only (Epo 2026-12-11).
+    assert ("- office_building: " in listed) == contract.FILES_EDITABLE
     assert "main explainers are notes." in listed
     assert "PowerPoint (create_deck, write_slide), only when the request" in listed
     ctx.study_preferences = {"mainFormat": "deck"}
@@ -42,7 +44,9 @@ async def test_read_skill_lists_the_skills_and_returns_the_formats():
     assert "add_questions" in editing and "Flashcards:" in editing
     assert "Edits not yet in search show up as hints" in editing
     office = (await tools._read_skill({"name": "office_building"}, ctx)).text()
-    if contract.FILES_EDITABLE:
+    if not contract.FILES_EDITABLE:
+        assert office.startswith("No skill named office_building.")
+    else:
         # Per-call limits return the rest unapplied (the engine counts them, Epo
         # 2026-10-22); 256 KB still refuses.
         assert (
@@ -62,16 +66,11 @@ async def test_read_skill_lists_the_skills_and_returns_the_formats():
         ):
             assert command in office, command
         assert "a new Excel or Word file is a create command first" in office
-    else:
-        # While files are view-only it teaches the read alone (Q858 A).
-        assert "These files are view-only: they cannot be edited" in office
-        assert "Edit, one file a call" not in office
-        assert "edit_office_document" not in office
-    # The agent sent bare seeded paraIds ("body:p9") in UAT (2026-10-22).
-    assert (
-        "The first page lists the paragraph styles by id and name. A command "
-        "copies an id whole, as the read shows it." in office
-    )
+        # The agent sent bare seeded paraIds ("body:p9") in UAT (2026-10-22).
+        assert (
+            "The first page lists the paragraph styles by id and name. A command "
+            "copies an id whole, as the read shows it." in office
+        )
     assert (
         "Practice from the library"
         in (await tools._read_skill({"name": "note_building"}, ctx)).text()

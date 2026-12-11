@@ -588,8 +588,9 @@ func TestSharedNoteQuizCheckLeavesOpenAnswersNotMarked(t *testing.T) {
 }
 
 // A drawing left Not marked keeps its marking image; Check again marks it from
-// that image, sent in place of an answer, and the image goes once it is marked
-// (Epo 2026-11-07). The board stays.
+// that image, sent in place of an answer (Epo 2026-11-07). Marked, the drawing
+// keeps its board and picture for good, the picture listed for Files › Canvas
+// (Epo 2026-12-10).
 func TestQuizCheckAgainMarksADrawingFromItsKeptImage(t *testing.T) {
 	h, st, _ := openGradingAPI(t, "fail-once")
 	rec := doReq(t, h, http.MethodPost, "/api/quizzes", "u_owner", map[string]any{
@@ -643,8 +644,20 @@ func TestQuizCheckAgainMarksADrawingFromItsKeptImage(t *testing.T) {
 		t.Fatalf("grading calls with the image = %d, want 2", gradedImages.Load()-before)
 	}
 	held, err = st.AttemptDrawings(context.Background(), attempt)
-	if err != nil || held["draw-a"].ImageKey != "" || held["draw-a"].BoardKey == "" {
+	if err != nil || held["draw-a"].ImageKey == "" || held["draw-a"].BoardKey == "" {
 		t.Fatalf("after marking = %+v, err %v", held, err)
+	}
+	rec = doReq(t, h, http.MethodGet, "/api/drawings", "u_owner", nil)
+	var listed struct {
+		Items []struct{ ID, ImageURL string }
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listed)
+	pictured := map[string]bool{}
+	for _, item := range listed.Items {
+		pictured[item.ID] = item.ImageURL != ""
+	}
+	if rec.Code != http.StatusOK || !pictured[held["draw-a"].ID] {
+		t.Fatalf("marked drawings → %d %s", rec.Code, rec.Body.String())
 	}
 }
 

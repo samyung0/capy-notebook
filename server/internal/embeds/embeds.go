@@ -560,6 +560,7 @@ func Limits() []Limit {
 		{"TABLE_VIEW_MAX_COUNT", TableViewMaxCount},
 		{"CARD_FRONT_MAX", fieldlimits.CardFront},
 		{"CARD_BACK_MAX", fieldlimits.CardBack},
+		{"CARD_COUNT_MAX", fieldlimits.CardCount},
 		{"CANVAS_BOARD_MAX", fieldlimits.CanvasBoardBytes},
 	}
 	for _, name := range fieldlimits.QuestionBoundNames() {

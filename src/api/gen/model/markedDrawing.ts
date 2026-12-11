@@ -10,6 +10,8 @@ export interface MarkedDrawing {
   bytes: number;
   createdAt: string;
   id: string;
+  /** Hour-stable presigned GET of the drawing's picture, the marking image its Done made; absent for a drawing kept without one */
+  imageUrl?: string;
   /** The part's number from 1, when the question has more than one */
   part?: number;
   /** The question's number, from 1 */

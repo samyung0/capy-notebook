@@ -185,6 +185,19 @@ func (s *Store) ProjectMaterialContent(
 			materialID, err.Error())
 		return ProjectedMaterial{}, err
 	}
+	// The pictures on a quiz's canvases are its own and fit a board (P8): the
+	// room checks their count and shape, not their rows. Refused as a shape
+	// is: the stored content stays at the last projection that passed.
+	if kind == "quiz" {
+		if err := checkCanvasPicturesTx(ctx, tx, projection.CanvasPictureIDs(), func(asset EditorAsset) bool {
+			return asset.MaterialID == materialID
+		}); err != nil {
+			_, _ = tx.Exec(ctx, `UPDATE material_yjs_documents
+				SET projection_error=$2, updated_at=now() WHERE material_id=$1`,
+				materialID, err.Error())
+			return ProjectedMaterial{}, err
+		}
+	}
 	// A quiz's two live documents count together against the limits in the
 	// collaboration service (live-items REVIEW1 S3). The backstop: a quiz
 	// projection over a limit is refused unless it shrank from the stored

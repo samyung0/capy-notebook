@@ -627,7 +627,7 @@ schema changes are new forward-only files.
 | `capy-deploy` | system user, no password, in no group (so not `docker`); home `/var/lib/capy-deploy`, root-owned |
 | `/var/lib/capy-deploy/.ssh/authorized_keys` | root-owned, one line: `restrict,from="127.0.0.1,::1",command="/usr/bin/sudo -n /usr/local/sbin/capy-app-deploy" <key>` |
 | `/etc/sudoers.d/capy-deploy` | `capy-deploy` may run exactly that script, with no arguments, keeping only `SSH_ORIGINAL_COMMAND` (checked with `visudo -cf`) |
-| network `capy`, volumes `capy-pgdata`, `capy-collaboration-sources` | fixed names, independent of the project name; Redis's anonymous `/data` volume is reused across deploys |
+| network `capy`, volumes `capy-pgdata`, `capy-collaboration-sources`, `capy-board-assets` | fixed names, independent of the project name; Redis's anonymous `/data` volume is reused across deploys |
 | containers `capy-<service>-1`, `capy-ops-ops-1` | stable names; logs are `docker logs capy-server-1` as root, never in Actions logs (public) |
 
 `restrict` turns off forwarding, PTYs and the agent; `from=` makes the key
@@ -757,7 +757,8 @@ child first; the room's call fails as transient and a new process starts.
 Postgres and the gateway run at `oom_score_adj` -500
 (`docker-compose.prod.yml`). Size a host for the collaboration budget:
 the engines (production 2 save + 1 background at 4 GiB each, UAT 1 + 1 at
-3 GiB, rendered by `scripts/env/config.py`), the server itself (~0.7 GiB)
+3 GiB, rendered by `scripts/env/config.py`; none on either host while files
+are view-only, Epo 2026-12-11), the server itself (~0.7 GiB)
 and agent markdown's V8 (~0.8 GiB, its heap capped). Production has
 7.6 GiB of RAM and 12 GiB of swap, UAT 3.9 GB and 6 GiB, so the engine caps
 lean on swap; they bound a runaway call, not the expected footprint.
@@ -821,15 +822,20 @@ and [2026-11-24-room-memory-prod-2](../bench/collaboration/reports/2026-11-24-ro
 the bench behind them is
 [2026-11-22-room-memory](../bench/collaboration/reports/2026-11-22-room-memory.md)):
 
-- **A trim after each unload** (`crates/server/src/trim.rs`). Once a room
-  unloaded and its projection and fold ended, or a discard moved its lineage,
-  glibc's `malloc_trim(0)` runs on a blocking thread, never a room's. glibc
+- **A trim after each load and unload** (`crates/server/src/trim.rs`, its
+  entry `give_back`). Once a room loaded (what its load decoded and built
+  besides the room: the stored state's decode, the projection it measures,
+  a quiz's other document; todo-collab-memory.md, 2026-12-11), once a room
+  unloaded and its projection and fold ended, or once a discard moved its
+  lineage, glibc's `malloc_trim(0)` runs on a blocking thread, never a
+  room's. `/metrics` counts the requests
+  (`capy_collaboration_trim_requests_total`), merged or not. glibc
   holds each arena's lock while it trims it, and production runs two arenas
   (`MALLOC_ARENA_MAX=2`), so a trim stalls allocations server-wide: trims run
   one at a time and at least `TRIM_SPACING` (5 s, Epo 2026-11-24) apart, end
   to start. Unloads during a trim or its spacing ask for
-  exactly one more, run once the spacing passed, so a burst of unloads costs
-  one trim per 5 s. The same request also follows each board's whole-board
+  exactly one more, run once the spacing passed, so a burst of loads and
+  unloads costs one trim per 5 s. The same request also follows each board's whole-board
   work (`work.rs`: a load, a fold, a projection, an update's trial on the
   board's replica or a joiner's answer behind its base, whose 25 to 90 MiB
   peak otherwise stays resident on glibc),
@@ -1039,6 +1045,47 @@ Coolify was removed from UAT, production and the ingest host on 2026-10-29
 pre-cutover volumes `9kx3durs3sxyfotgy20scemv_capy-pgdata` and
 `9kx3durs3sxyfotgy20scemv_capy-collaboration-sources`, which no container
 uses, until Epo decides what happens to them.
+
+#### Board asset cache
+
+Collab draws a question canvas's picture itself (Epo 2026-12-10, its picture
+renderer, `collaboration-rs/crates/picture`; openwiki/mcp.md, Question
+canvases), but it has no bucket client: the gateway reads the pictures a
+board holds and sends them with each draw. It reads them through a disk
+cache (`server/internal/assetcache`), keyed by object path and evicting the
+least recently used past its byte cap. Objects are never overwritten, so a
+cached file is never stale. The folder is the image's
+`/var/lib/capy/board-assets` (`BOARD_ASSET_CACHE_DIR`, set in
+`server/Dockerfile`) on the named volume `capy-board-assets`; Docker creates
+it with the folder's owner (`app`) and mode 0700. The cache keeps its files
+across restarts and drops half-written ones at start.
+
+The cap is `BOARD_ASSET_CACHE_BYTES`, a GitHub environment variable with no
+default (`deploy/env-manifest.json`, required for the app): the gateway
+refuses to start without it, and the host's deploy command refuses a
+configuration without it (the compose file's `${BOARD_ASSET_CACHE_BYTES:?}`)
+before anything stops. Epo's size is about 15-20 GB; the examples carry
+16 GiB (17179869184). Check the disk before setting or raising it, beside the
+collaboration source store's cap (above) and Postgres:
+
+```bash
+df -h /var/lib/docker
+docker system df -v | grep -E 'capy-(board-assets|collaboration-sources|pgdata)'
+```
+
+Keep the cap well inside the free space the first command shows (at the
+source store's decision production had 50 of 75 GB free and UAT 29 of
+78 GB). To see what the cache holds after a deploy:
+
+```bash
+c=$(docker ps -qf name=capy-server)
+docker exec "$c" sh -c 'stat -c "%U %a" /var/lib/capy/board-assets; du -sh /var/lib/capy/board-assets'
+```
+
+It prints `app 700` and the bytes held. First rollout, once per environment:
+set `BOARD_ASSET_CACHE_BYTES` in the GitHub environment (push
+`deploy/.env.uat` or `.env.prod` with the value) before the first deploy of a
+release that reads it, or the render refuses it.
 
 ### 1.2 A/AAAA instead of a tunnel
 

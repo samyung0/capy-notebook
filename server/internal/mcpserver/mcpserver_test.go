@@ -23,6 +23,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/planlimits"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -129,6 +130,22 @@ type fakeStore struct {
 	holding      []store.MCPAssignmentRef
 	gradedQuizOf map[string]string
 	operation    *store.AgentOperation
+	// boards are the boards EditQuestionBoard and ReadQuestionBoard were
+	// sent, opsSent each edit's ops and imagesSent its pictures' files; board
+	// answers both, boardErr refuses an edit. ensured are the assets
+	// EnsureAgentAssets stored, by material.
+	boards     [][]byte
+	opsSent    [][]map[string]any
+	imagesSent []map[string][]byte
+	board      store.QuestionBoard
+	boardErr   error
+	ensured    map[string][]store.AgentAsset
+	// canvasImages are question canvases' pictures by board id, and
+	// drawingsByID the stored drawn answers fetch reads.
+	canvasImages map[string]string
+	drawingsByID map[string]store.Drawing
+	// attemptAssignment is MCPAttemptAssignment's answer ("" not found).
+	attemptAssignment string
 }
 
 type savedClient struct{ name, logo, app *string }
@@ -200,7 +217,22 @@ func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string,
 }
 
 func (f *fakeStore) MCPAttemptAssignment(context.Context, string) (string, error) {
-	return "", store.ErrNotFound
+	if f.attemptAssignment == "" {
+		return "", store.ErrNotFound
+	}
+	return f.attemptAssignment, nil
+}
+
+func (f *fakeStore) QuestionCanvasImage(_ context.Context, board store.EditorAsset) (string, error) {
+	return f.canvasImages[board.ID], nil
+}
+
+func (f *fakeStore) ReadableDrawing(_ context.Context, _, id string) (store.Drawing, error) {
+	d, ok := f.drawingsByID[id]
+	if !ok {
+		return store.Drawing{}, store.ErrNotFound
+	}
+	return d, nil
 }
 
 func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAsset, error) {
@@ -209,6 +241,32 @@ func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAs
 		return store.EditorAsset{}, store.ErrNotFound
 	}
 	return asset, nil
+}
+
+func (f *fakeStore) EditQuestionBoard(_ context.Context, board []byte, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error) {
+	f.boards, f.opsSent, f.imagesSent = append(f.boards, board), append(f.opsSent, ops), append(f.imagesSent, images)
+	return f.board, f.boardErr
+}
+
+func (f *fakeStore) ReadQuestionBoard(_ context.Context, board []byte) (store.QuestionBoard, error) {
+	f.boards = append(f.boards, board)
+	return f.board, nil
+}
+
+func (f *fakeStore) EnsureAgentAssets(_ context.Context, _, materialID string, assets []store.AgentAsset) ([]string, error) {
+	if f.ensured == nil {
+		f.ensured = map[string][]store.AgentAsset{}
+	}
+	f.ensured[materialID] = append(f.ensured[materialID], assets...)
+	ids := make([]string, len(assets))
+	for i, asset := range assets {
+		ids[i] = asset.ID
+	}
+	return ids, nil
+}
+
+func (f *fakeStore) PayerPlanLimits(context.Context, string) (planlimits.Limits, error) {
+	return planlimits.Limits{ImageBytes: 300 << 10}, nil
 }
 
 func (f *fakeStore) AttemptDrawings(context.Context, string) (map[string]store.Drawing, error) {

@@ -355,9 +355,10 @@ class ConfigTest(unittest.TestCase):
             CLERK_PUBLISHABLE_KEY="pk_public",
             DEPLOYMENT_APP_URL="https://app.example.com",
         )
+        # No engine process while files are view-only (Epo 2026-12-11).
         for environment, pool in (
-            ("production", ("2", "1", str(4 << 30))),
-            ("uat", ("1", "1", str(3 << 30))),
+            ("production", ("0", "0", str(4 << 30))),
+            ("uat", ("0", "0", str(3 << 30))),
         ):
             with tempfile.TemporaryDirectory() as temp:
                 with contextlib.redirect_stdout(io.StringIO()):

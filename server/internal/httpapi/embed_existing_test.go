@@ -3,9 +3,12 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -65,5 +68,34 @@ func TestNoteInsertsACopyOfAPickedQuiz(t *testing.T) {
 		map[string]any{"kind": "flashcards", "sourceId": quiz.ID})
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("a quiz inserted as flashcards = %d %s, want 404", rec.Code, rec.Body.String())
+	}
+}
+
+// A set a note's paste or import makes from a ```flashcards fence holds at
+// most fieldlimits.CardCount cards (Epo 2026-12-11): one more is refused
+// naming the cap.
+func TestNoteFenceSetStopsAtTheCardCap(t *testing.T) {
+	h, st := openInternalHTTP(t)
+	note, err := st.CreateMaterial(context.Background(), store.Material{
+		CreatedBy: "u_owner", WorkspaceID: "ws_e2e_private", Kind: "note", Title: "Imports cards",
+		Content: noteTestContent(t, "body"), Privacy: "private",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupMaterial(t, st, note.ID)
+	cards := make([]map[string]string, fieldlimits.CardCount+1)
+	for i := range cards {
+		cards[i] = map[string]string{"front": fmt.Sprintf("Front %d", i), "back": "Back"}
+	}
+	rec := doAsUser(t, h, http.MethodPost, "/api/materials/"+note.ID+"/embedded", "u_owner",
+		map[string]any{"kind": "flashcards", "cards": cards})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "a flashcard set holds at most 500 cards") {
+		t.Fatalf("a set past the cap = %d %s, want 400 naming the cap", rec.Code, rec.Body.String())
+	}
+	rec = doAsUser(t, h, http.MethodPost, "/api/materials/"+note.ID+"/embedded", "u_owner",
+		map[string]any{"kind": "flashcards", "cards": cards[:fieldlimits.CardCount]})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("a set at the cap = %d %s", rec.Code, rec.Body.String())
 	}
 }

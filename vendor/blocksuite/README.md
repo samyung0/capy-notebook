@@ -1369,6 +1369,70 @@ Outside this directory, for BlockSuite:
     width change, and the path is parsed again only when the string differs.
     Pinned by "keeps a stroke's parsed path until its outline changes" in
     `src/features/blocksuite/strokePoints.test.ts`.
+91. Text measurements are cached per font size (`affine/gfx/text`
+    `element-renderer/utils.ts`, `measureTextInDOM` and `getFontMetrics`,
+    marked `Capy (local change 91)`; Epo 2026-12-10, for the server's picture
+    renderer). Upstream cached one measurement per family and weight at the
+    first size it met and scaled it for every other size, so a text's line
+    height depended on what the page had drawn before; now each size is
+    measured once and kept, so Done's picture is the same every time and the
+    Rust renderer (`collaboration-rs/crates/picture`), which measures each
+    size, matches it.
+92. No shiki in inline LaTeX (`affine/inlines/latex` `latex-node/latex-editor-menu.ts`
+    and `latex-editor-unit.ts`, marked `Capy (local change 92)`; Epo 2026-12-10,
+    "remove shiki immediately"). Upstream coloured the LaTeX source in the inline
+    formula's editor with shiki, a highlighter of several MB plus its grammars, to
+    paint command names one colour; the source is plain text now and the package
+    no longer depends on shiki. The code block (`affine/blocks/code`) keeps it.
+93. Text measurements can be forgotten (`affine/gfx/text`
+    `element-renderer/utils.ts`, `clearTextMeasurements` and `charWidth.clear`,
+    marked `Capy (local change 93)`; 2026-12-10, so Done matches the server's
+    picture renderer, plan §9). The caches of 91 and `charWidth` keep whatever was measured
+    first, and text measured before the board's faces finished loading kept the
+    fallback face's heights and widths for good, so Done's picture depended on
+    when it was taken. The board calls it when `document.fonts` reports a load
+    (`remeasureOnFonts` in `src/features/blocksuite/boardDone.ts`), then draws
+    again. Pinned by "measures text again once faces load" in
+    `src/features/blocksuite/drawingBoard.test.ts`.
+94. Text is measured at the font's own line spacing (`affine/gfx/text`
+    `element-renderer/utils.ts`, `measureTextInDOM`, marked
+    `Capy (local change 94)`; 2026-12-10, so Done matches the server's picture
+    renderer, plan §9). Upstream's measuring `div` took the page's `line-height`, which
+    the app's styles set on the body (1.45 or 1.5), so a shape's text sat lower
+    on the canvas than in its editor (which sets `line-height: normal`) by half
+    the extra spacing, and Done drew it differently per style. It sets
+    `line-height: normal` now. Pinned by the same test.
+95. Inline formulas defined late, with the host's KaTeX options
+    (`affine/inlines/latex`, marked `Capy (local change 95)`; 2026-12-11, so a
+    drawing board's notes draw inline formulas without loading them with every
+    board). `LatexEditorInlineManagerExtension` moved from
+    `latex-node/latex-editor-menu.ts` to `inline-spec.ts`, so a host registers it
+    at the editor's creation (DI takes extensions only then) without importing the
+    node, its menu and KaTeX; the board defines them through `LatexViewExtension`
+    once it holds a formula (`src/features/blocksuite/boardLatex.ts`).
+    `openInlineLatexEditor` (`command.ts`) waits for `affine-latex-node` to be
+    defined before it opens the editor of a formula just inserted. `setLatexOptions`
+    (`latex-node/options.ts`, exported from the package) gives the node KaTeX's
+    options (the board's `formulaOptions()`; upstream rendered with
+    `{ displayMode: false }`). `latex-node.ts` reads a delta without attributes as
+    an empty formula: a node upgraded in place, made before it was defined, has no
+    delta until its first update. And the editor's unit spec's key is optional
+    (`inline-spec.ts`), as zod 3 read it; zod 4 (local change 5) refused every run
+    without it, logging a ZodError on each key typed in the editor. The code
+    block's `'code-block-uint'` had the same shape (local change 96).
+96. The code block's unit spec's key is optional (`affine/blocks/code`
+    `code-block-inline.ts`, marked `Capy (local change 96)`; Epo 2026-12-11,
+    "can fix when conveient"), as 95 did for the formula editor: zod 4 (local
+    change 5) refused every run without `'code-block-uint'`, logging a ZodError
+    on each key typed in a code block.
+97. `ExportManager._html2canvas` leaves out what its caller's `ignoreElements`
+    names beside its own tags (`affine/blocks/surface`
+    `extensions/export-manager/export-manager.ts`, marked `Capy (local change
+    97)`; Epo 2026-12-11). Upstream's `Object.assign` let a caller's option
+    replace its own check. The drawing board passes `leftOutOfCopy`
+    (`src/features/blocksuite/boardLatex.ts`): an empty inline formula, whose
+    "Equation" placeholder shows on the canvas only, is left out of Done's copy
+    of its note.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

@@ -3,6 +3,10 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
+
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
 // A canvas's board as agents read and write it (todo-canvas-mcp.md §6): the
@@ -92,4 +96,126 @@ func (s *Store) EditCanvasBoard(ctx context.Context, actorID, materialID string,
 		out.Removed = []string{}
 	}
 	return out, err
+}
+
+// CanvasArea is a question canvas's answer area: what students answer in and
+// the picture shows, 1920 × 1200 board units from its stored top-left corner.
+type CanvasArea struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// QuestionBoard is a quiz or bank question's canvas as collab reads it (POST
+// /internal/boards/question): its answer area, version, bounds and every
+// record; after ops also the whole board (Board, a Yjs v1 update), what they
+// wrote (Edited) and its picture (Picture, Done's picture of the board drawn
+// by collab's renderer, WebP of at most DrawnPictureBytes; Epo 2026-12-10:
+// every agent write redraws); a draw alone answers the picture with the
+// board as it is.
+type QuestionBoard struct {
+	Area    CanvasArea        `json:"area"`
+	Version string            `json:"version"`
+	Bounds  *CanvasBounds     `json:"bounds,omitempty"`
+	Count   int               `json:"count"`
+	Records []json.RawMessage `json:"records"`
+	Board   []byte            `json:"board,omitempty"`
+	Edited  *CanvasBoardEdit  `json:"edited,omitempty"`
+	Picture []byte            `json:"picture,omitempty"`
+	Width   int               `json:"width,omitempty"`
+	Height  int               `json:"height,omitempty"`
+}
+
+// PictureRefused is the code of collab's refusal of a board its renderer
+// cannot draw (board_agent PICTURE_REFUSED): something on it the renderer
+// does not draw, or a picture past DrawnPictureBytes even lossy. Its message
+// is the renderer's.
+const PictureRefused agenttools.ErrorCode = "picture_refused"
+
+// ReadQuestionBoard reads a question canvas's board (a Yjs v1 update). The
+// caller has admitted the reader to the quiz or bank: collab checks nothing.
+func (s *Store) ReadQuestionBoard(ctx context.Context, board []byte) (QuestionBoard, error) {
+	var out QuestionBoard
+	err := s.postDocumentAuthority(ctx, "/internal/boards/question", map[string]any{"board": board}, &out)
+	return out, err
+}
+
+// QuestionCanvasImage is the picture beside board in the question that names
+// it (questions.DrawnImage), read from the board's owner: its quiz as the live
+// room projects it, its bank question or its assignment's frozen questions;
+// "" when none names it. The caller admitted the read.
+func (s *Store) QuestionCanvasImage(ctx context.Context, board EditorAsset) (string, error) {
+	var raw []byte
+	var err error
+	switch {
+	case board.BankQuestionID != "":
+		err = s.pool.QueryRow(ctx, `SELECT jsonb_build_array(question) FROM item_bank_questions WHERE id=$1`,
+			board.BankQuestionID).Scan(&raw)
+	case board.AssignmentID != "":
+		err = s.pool.QueryRow(ctx, `SELECT questions FROM assignments WHERE id=$1`, board.AssignmentID).Scan(&raw)
+	case board.MaterialID != "":
+		if _, err = s.ProjectLiveNote(ctx, board.MaterialID); err != nil {
+			return "", err
+		}
+		var quiz Quiz
+		quiz, err = s.GetQuiz(ctx, board.MaterialID)
+		raw = quiz.Questions
+	}
+	if isNoRows(err) || errors.Is(err, ErrNotFound) || (err == nil && len(raw) == 0) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return "", err
+	}
+	for _, q := range list {
+		if image := questions.DrawnImage(q, board.ID); image != "" {
+			return image, nil
+		}
+	}
+	return "", nil
+}
+
+// EditQuestionBoard applies agent ops to a question canvas's board, or a new
+// board when board is nil, under the question board's rules: its kinds, and
+// everything written inside the answer area; and draws the board's picture
+// with images, the files of the pictures it may hold by their id on the
+// board (boardpictures.Files), one missing drawn as missing. A refused op is
+// an EditRefusal, and a board the renderer refuses one coded PictureRefused.
+// Nothing is stored: the caller stores Board and Picture.
+func (s *Store) EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any, images map[string][]byte) (QuestionBoard, error) {
+	body := map[string]any{"ops": ops}
+	if board != nil {
+		body["board"] = board
+	}
+	if len(images) > 0 {
+		body["images"] = images
+	}
+	var out QuestionBoard
+	err := s.postDocumentAuthority(ctx, "/internal/boards/question", body, &out)
+	if err == nil && (out.Board == nil || out.Edited == nil || out.Picture == nil) {
+		err = errors.New("question board edit answered no board or picture")
+	}
+	return out, err
+}
+
+// DrawQuestionBoard draws a question canvas's picture of its board as it is
+// (publishing draws one whose file is gone, todo-canvas-picture-renderer.md
+// §7), with images as EditQuestionBoard takes them. A board the renderer
+// refuses is an EditRefusal coded PictureRefused.
+func (s *Store) DrawQuestionBoard(ctx context.Context, board []byte, images map[string][]byte) ([]byte, error) {
+	body := map[string]any{"board": board, "picture": true}
+	if len(images) > 0 {
+		body["images"] = images
+	}
+	var out QuestionBoard
+	err := s.postDocumentAuthority(ctx, "/internal/boards/question", body, &out)
+	if err == nil && out.Picture == nil {
+		err = errors.New("question board draw answered no picture")
+	}
+	return out.Picture, err
 }

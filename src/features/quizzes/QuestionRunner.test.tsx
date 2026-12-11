@@ -139,10 +139,8 @@ it('answers a canvas part on its canvas, Answer in Canvas under it before and af
   const answer = `${m.question_canvas_answer()}</button>`;
   expect(taking()).toContain(answer);
   expect(taking()).toContain(m.question_canvas_hint_student());
-  // Drawn from its board (here not a real one, so it says it can't be shown).
-  expect(taking(drawing)).toContain(
-    m.drawing_answer_unreadable().replace("'", '&#x27;')
-  );
+  // Its picture, the one its Done made (Epo 2026-12-10), not its board.
+  expect(taking(drawing)).toContain(`src="${drawing.image}"`);
   expect(taking(drawing)).toContain(answer);
   expect(taking(drawing)).not.toContain(m.question_canvas_hint_student());
   question.parts[0] = applyItemAwards(question.parts[0], [1]);

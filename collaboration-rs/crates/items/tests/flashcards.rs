@@ -342,33 +342,44 @@ fn a_front_two_people_type_past_its_cap_at_once_is_kept_whole() {
     assert_eq!(front.chars().count(), flashcards::MAX_FRONT + 3);
 }
 
+/// Adds `count` blank cards after the client's last one.
+fn add_blank_cards(client: &Doc, count: usize) {
+    let mut key = cards(client).last().unwrap().order.clone();
+    let mut txn = client.transact_mut();
+    let root = txn.get_or_insert_map(flashcards::ROOT);
+    for _ in 0..count {
+        key = items::order::after(Some(&key));
+        root.insert(
+            &mut txn,
+            format!("blank_{key}"),
+            MapPrelim::from([
+                ("order", yrs::In::Any(Any::String(Arc::from(key.as_str())))),
+                ("front", yrs::In::from(TextPrelim::new(""))),
+                ("back", yrs::In::from(TextPrelim::new(""))),
+            ]),
+        );
+    }
+}
+
+/// A set holds up to twice its card cap, as two people adding at once may
+/// pass it (Epo 2026-12-11, 500 cards); the card that takes it past twice is
+/// refused, blank ones counted as the projection's limits count them.
 #[test]
-fn blank_cards_count_against_the_document_limit() {
+fn blank_cards_count_against_twice_the_card_cap() {
+    let most = 2 * flashcards::MAX_CARDS;
     let (room_doc, client) = room(&set_value(&[("c1", "Front", "Back")]));
     let mut check = validator(&room_doc);
-    {
-        let mut txn = client.transact_mut();
-        let root = txn.get_or_insert_map(flashcards::ROOT);
-        let mut key = items::order::after(None);
-        // 10,500 blank cards (52,500 nodes): the projection leaves them out, the
-        // limit does not.
-        for i in 0..10_500 {
-            key = items::order::after(Some(&key));
-            root.insert(
-                &mut txn,
-                format!("blank_{i}"),
-                MapPrelim::from([
-                    ("order", yrs::In::Any(Any::String(Arc::from(key.as_str())))),
-                    ("front", yrs::In::from(TextPrelim::new(""))),
-                    ("back", yrs::In::from(TextPrelim::new(""))),
-                ]),
-            );
-        }
-    }
+    add_blank_cards(&client, most - 1);
+    let (result, _) = admit(&mut check, &room_doc, &diff(&client, &room_doc));
+    assert_eq!(result.unwrap(), Admission::Accepted);
+    assert_eq!(cards(&room_doc).len(), most);
+    add_blank_cards(&client, 1);
     let (result, _) = admit(&mut check, &room_doc, &diff(&client, &room_doc));
     match result {
-        Err(Refusal::Limit { .. }) => {}
-        other => panic!("expected a limit refusal, got {other:?}"),
+        Err(Refusal::Shape(reason)) => {
+            assert_eq!(reason, "a flashcard set holds at most 1000 cards")
+        }
+        other => panic!("expected the card cap's refusal, got {other:?}"),
     }
 }
 
@@ -441,6 +452,36 @@ fn agent_card_commands_apply_and_undo_in_the_room() {
             ("c2".into(), "B".into(), "b".into())
         ]
     );
+}
+
+/// An agent's add_card (an insert_child) past the card cap is refused by the
+/// writer's check the server runs on it (`notes::material::check_written`),
+/// where a person's add, held to twice the cap, would merge in.
+#[test]
+fn an_agent_card_past_the_cap_is_refused() {
+    let full: Vec<(String, &str, &str)> = (0..flashcards::MAX_CARDS)
+        .map(|i| (format!("c{i}"), "Front", "Back"))
+        .collect();
+    let full: Vec<(&str, &str, &str)> = full
+        .iter()
+        .map(|(id, f, b)| (id.as_str(), *f, *b))
+        .collect();
+    let (doc, _) = room(&set_value(&full));
+    let before = Kind::Flashcards.document_value(&doc.transact());
+    Kind::Flashcards
+        .apply_commands(
+            &mut doc.transact_mut(),
+            &[DocumentCommand::InsertChild {
+                parent_type: "flashcards".into(),
+                after_node_id: None,
+                node: node("extra", "Front", "Back"),
+            }],
+        )
+        .unwrap();
+    let after = Kind::Flashcards.document_value(&doc.transact());
+    notes::material::assert_canonical(&after, "flashcards").unwrap();
+    let refused = notes::material::check_written(&before, &after, &Default::default());
+    assert_eq!(refused.unwrap_err().0, "501 flashcards over 500");
 }
 
 /// replace_card reads the set as the room holds it (Epo 2026-10-21): typing

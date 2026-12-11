@@ -1466,6 +1466,19 @@ Details live in [study-progress.md](study-progress.md).
   stays in the support inbox. Not charged to storage.
 - Signed-out visitors keep their study in the browser only (see Anonymous
   quizzes and flashcards); they record nothing on the bank.
+- A question's drawn canvas may hold pictures (Epo 2026-12-10, P8;
+  [question-bank.md](question-bank.md)): each must be an `image` asset the
+  question owns, the quiz's (`material_id`) or the bank question's
+  (`bank_question_id`, after its write adopts or copies it in), or the save is
+  refused naming it (`ErrCanvasPicture`, 422). An agent's `save_questions`
+  checks the images its canvas ops name before collab sees them, as a
+  workspace canvas's agent writes do: the quiz's own image; for a bank
+  question one the user can open, which the write copies in. A picture
+  whose asset is gone never fails a save (Epo 2026-12-10): it stays named
+  and shows as missing; one that exists and is someone else's is refused.
+  A student's drawing points to its question canvas's pictures:
+  `GET /api/drawings/{id}` answers their links to whoever may read the
+  drawing (its drawer, the assignment's staff), from the attempt's question.
 
 Sources: [study routes](../server/internal/httpapi/huma_study.go) and
 [study store](../server/internal/store/study.go).
@@ -1525,7 +1538,12 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   under it (`lockItemBankTx`).
 - **Images** are charged to whoever added or copied them (Who pays, below),
   listed in their Files page, and resolve for the bank's viewers and up
-  (`bankAssetReadable`). Deleting a bank deletes its questions and their image
+  (`bankAssetReadable`). Its editors and owner upload a canvas's board,
+  picture and the pictures on its board (P8)
+  (`POST /api/item-banks/{id}/question-uploads`, `bankQuestionScope`;
+  covers stay the owner's); until a question write by the same person adopts
+  it, the upload waits in the trash and resolves only for its uploader
+  (`SeesTrashedAsset`, migration 0214). Deleting a bank deletes its questions and their image
   rows. `PurgeUser` deletes the account's banks, shares and link grants and
   clears `created_by` on questions it added to other people's banks, whose
   images go with everything else it pays for; a quiz copied from such a
@@ -1601,9 +1619,11 @@ the person attempting in practice and to no one in an assignment (Epo
   for, Q694). A quick check of a quiz in a note keeps nothing.
 - **Reading.** `GET /api/drawings/{id}` (`ReadableDrawing`) opens a drawing for
   whoever drew it, and an assignment's drawing for the class's owners and
-  editors while they are staff; another member, a teacher who left, an
-  outsider, and the owner over a member's practice drawing get 404. No shared
-  page reads a drawing.
+  editors while they are staff, as links to its board, its picture and its
+  pasted pictures; another member, a teacher who left, an
+  outsider, and the owner over a member's practice drawing get 404. Files ›
+  Canvas's list (`GET /api/drawings`) links each listed drawing's picture for
+  its payer alone (Epo 2026-12-10). No shared page reads a drawing.
 - **Marking.** A drawing's drawn sample answer image goes to the model only
   when it is a ready, untrashed image of the quiz checked or of the
   assignment's frozen copy; otherwise the part stays Not marked.
@@ -2650,8 +2670,9 @@ completed more than 60 seconds ago (`editor_assets.trashed_at`, migration
 clone reads, restored by a save that references it again, and deleted by the
 trash sweep a day later (`PurgeTrashedEditorAssets`), which releases the charge
 and sends the object to the blob outbox. A quiz's editors still resolve its
-trashed assets until they are purged (Epo 2026-11-24, `EditsAssetQuiz` in
-`resolveEditorAsset`), so a canvas their tab kept (an "Answer in" switch, a
+trashed assets until they are purged (Epo 2026-11-24, `SeesTrashedAsset` in
+`resolveEditorAsset`, which also lets a bank question's unsaved upload
+resolve for its uploader alone), so a canvas their tab kept (an "Answer in" switch, a
 type switch) comes back after a reload; learners, viewers, share pages and
 everyone else still get 404, and a note's trashed images stay hidden from all. The minute lets a just-uploaded
 image's id reach a shared note before a collaborator's save. The children pass

@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/models"
@@ -610,6 +611,29 @@ func TestInternalMaterialRefusesAnOverLongCard(t *testing.T) {
 	rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret, body)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cards[1]: a flashcard front holds at most 200 characters") {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// A generated set holds at most fieldlimits.CardCount cards (Epo 2026-12-11):
+// one card more is refused naming the cap, and nothing is created.
+func TestInternalMaterialRefusesASetPastTheCardCap(t *testing.T) {
+	h, st := openInternalHTTP(t)
+	msgID := seedAssistantMessage(t, st, "u_editor", "ws_e2e_private")
+	cards := make([]map[string]string, fieldlimits.CardCount+1)
+	for i := range cards {
+		cards[i] = map[string]string{"front": fmt.Sprintf("Front %d", i), "back": "Back"}
+	}
+	body := map[string]any{
+		"kind": "flashcards", "title": "Many cards", "workspaceId": "ws_e2e_private", "userId": "u_editor",
+		"assistantMessageId": msgID, "toolCallId": "call_many_cards", "cards": cards,
+	}
+	rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret, body)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "a flashcard set holds at most 500 cards") {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	body["cards"], body["toolCallId"] = cards[:fieldlimits.CardCount], "call_cap_cards"
+	if rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret, body); rec.Code != http.StatusOK {
+		t.Fatalf("a set at the cap: status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

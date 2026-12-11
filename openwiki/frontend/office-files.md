@@ -3448,9 +3448,11 @@ has landed since the capture. The Office engines (the fork's native
 binary (`capy-collaboration engine`, `collaboration-rs/crates/sources/src/engine/`),
 in two lanes so exports and agent work never queue behind saves: `save`
 (save effects, seeds for a load) and `background` (exports, rebases,
-inspection, agent commands, locating targets, assets). Production runs 2 save
-and 1 background process, UAT 1 and 1 (`COLLABORATION_ENGINE_*`, rendered by
-`scripts/env/config.py`). Within a lane a room's calls go to one process; each
+inspection, agent commands, locating targets, assets). With files editable
+production runs 2 save and 1 background process, UAT 1 and 1; while files are
+view-only both hosts run none, 0 and 0 (Epo 2026-12-11): a lane of 0 starts no
+process and refuses its calls as `the Office engine is off`
+(`COLLABORATION_ENGINE_*`, rendered by `scripts/env/config.py`). Within a lane a room's calls go to one process; each
 process runs one call at a time, with its own data cap
 (`COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES`, 4 GiB production, 3 GiB UAT) and
 `oom_score_adj` 1000. Engines run sandboxed under the shared decoder policy
@@ -3494,7 +3496,9 @@ editable, until five minutes pass without a successful save (see
 
 The chat agent reads Office files with `inspect_office_document` and edits
 them with `edit_office_document` (since agent contract v32, 2026-10-20; see
-[agentic retrieval](../agentic-retrieval.md), Office tools). Go turns its
+[agentic retrieval](../agentic-retrieval.md), Office tools); while files are
+view-only it is offered neither and reads them through their index (Epo
+2026-12-11). Go turns its
 commands into the engine's (`normalizeOfficeCommands`): `replace_text`,
 `insert_paragraph` and `delete_paragraph` for DOCX and PPTX (the fork's
 `crates/office-service/src/docx/agent.rs` and `pptx.rs`, since contract v35,

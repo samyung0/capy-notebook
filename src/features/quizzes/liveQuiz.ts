@@ -63,8 +63,8 @@ import { roomFigureBinding } from './roomFigureBinding';
  * `questions`: question id -> {order, layout, labels, level?, topicIds?, stem,
  * groups?, parts} (topicIds a plain list, never empty), group id ->
  * {blocks}, part id -> {order, marks, blocks, answer, group?}, a canvas
- * block (in any but a solution) holding its drawn `{board, image}` as one
- * plain `drawn` value (Epo 2026-11-23). A group has no order of its own: it sits where its first part sits,
+ * block (in any but a solution) holding its drawn `{board, image,
+ * pictures?}` as one plain `drawn` value (Epo 2026-11-23; pictures P8). A group has no order of its own: it sits where its first part sits,
  * and what a merge leaves reads repaired (`repairGroups`, Epo 2026-11-04). The
  * answer map holds the type and what a learner may see: mcq options,
  * `multiple` (true while several are correct or the author's flag is set),
@@ -136,11 +136,26 @@ function readBlock(entry: YMap): QuestionBlock | null | typeof UNREADABLE {
     case 'graph':
       return readFigure(entry, type)?.block ?? null;
     case 'canvas': {
-      // A drawn one's board and picture, one value replaced whole.
-      const drawn = plain<{ board?: unknown; image?: unknown }>(entry, 'drawn');
-      return typeof drawn?.board === 'string' && typeof drawn.image === 'string'
-        ? { board: drawn.board, image: drawn.image, type }
-        : { type };
+      // A drawn one's board, picture and the pictures on its board, one value
+      // replaced whole.
+      const drawn = plain<{
+        board?: unknown;
+        image?: unknown;
+        pictures?: unknown;
+      }>(entry, 'drawn');
+      if (
+        !(typeof drawn?.board === 'string' && typeof drawn.image === 'string')
+      )
+        return { type };
+      const { pictures } = drawn;
+      return {
+        board: drawn.board,
+        image: drawn.image,
+        ...(pictures && typeof pictures === 'object'
+          ? { pictures: pictures as Record<string, string> }
+          : {}),
+        type,
+      };
     }
     case undefined:
       return null;
@@ -654,7 +669,11 @@ function writeBlockFields(entry: YMap, block: QuestionBlock) {
         entry,
         'drawn',
         'board' in block
-          ? { board: block.board, image: block.image }
+          ? {
+              board: block.board,
+              image: block.image,
+              ...(block.pictures && { pictures: block.pictures }),
+            }
           : undefined
       );
       return;

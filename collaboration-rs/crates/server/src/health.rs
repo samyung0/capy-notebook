@@ -180,9 +180,10 @@ pub async fn metrics(app: &Shared) -> String {
             stats.oldest_closed.load(Ordering::Relaxed),
         )
         + &format!(
-            "capy_collaboration_board_work_held {}\ncapy_collaboration_board_work_queue {}\n",
+            "capy_collaboration_board_work_held {}\ncapy_collaboration_board_work_queue {}\ncapy_collaboration_trim_requests_total {}\n",
             app.board_work.held(),
             app.board_work.queue(),
+            crate::trim::requests(),
         )
 }
 

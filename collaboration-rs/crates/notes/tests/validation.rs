@@ -612,6 +612,42 @@ fn a_card_holds_what_go_projects() {
     }
 }
 
+/// A stored set holds at most twice its card cap, as two people adding at
+/// once may pass it (Go's validateFlashcards); a server writer's edit stops
+/// at the cap unless the set already held more (Epo 2026-12-11, 500 cards).
+#[test]
+fn a_set_holds_its_card_cap() {
+    let cap = notes::catalog::CARD_COUNT_MAX;
+    let cards = |count: usize| {
+        let children: Vec<Value> = (0..count)
+            .map(|i| {
+                let mut card = card("f", "b", None);
+                card["id"] = json!(format!("c{i}"));
+                card
+            })
+            .collect();
+        vec![json!({ "children": children, "id": "s1", "type": "flashcards" })]
+    };
+    material::assert_canonical(&cards(2 * cap), "flashcards").unwrap();
+    assert_eq!(
+        material::assert_canonical(&cards(2 * cap + 1), "flashcards")
+            .unwrap_err()
+            .0,
+        "a flashcard set holds at most 1000 cards"
+    );
+    let none = std::collections::HashMap::new();
+    material::check_written(&cards(cap - 1), &cards(cap), &none).unwrap();
+    assert_eq!(
+        material::check_written(&cards(cap), &cards(cap + 1), &none)
+            .unwrap_err()
+            .0,
+        "501 flashcards over 500"
+    );
+    // A set a merge took past the cap keeps its cards and may lose some.
+    material::check_written(&cards(cap + 5), &cards(cap + 5), &none).unwrap();
+    material::check_written(&cards(cap + 5), &cards(cap + 4), &none).unwrap();
+}
+
 /// An image or audio block stores its asset id and no URL, as the
 /// browser and Go refuse otherwise (Epo, 2026-10-10).
 #[test]

@@ -670,8 +670,8 @@ fn written(held: &Value, sent: &Value) -> Result<(), String> {
 /// Fails if the texts are held by entry id again, or by the longest alone.
 #[test]
 fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
-    let over = "c".repeat(13_000);
-    let trimmed = "c".repeat(12_500);
+    let over = "c".repeat(4_500);
+    let trimmed = "c".repeat(4_250);
     let text = |text: &str| json!({ "type": "text", "text": text });
     let mcq = |blocks: Value, options: Value| {
         let mut held = question(json!([]), 1);
@@ -702,7 +702,7 @@ fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
     );
     assert_eq!(
         grown,
-        Err("part part-1: a question text holds at most 12000 characters".into())
+        Err("part part-1: a question text holds at most 4000 characters".into())
     );
     let sibling = written(
         &mcq(json!([text("A")]), json!(["o0", over, "o2"])),
@@ -710,7 +710,7 @@ fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
     );
     assert_eq!(
         sibling,
-        Err("part part-1: an answer list holds at most 12000 characters".into())
+        Err("part part-1: an answer list holds at most 4000 characters".into())
     );
     let beside = written(
         &mcq(json!([text("A"), text(&over)]), options.clone()),
@@ -718,7 +718,7 @@ fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
     );
     assert_eq!(
         beside,
-        Err("part part-1: a question text holds at most 12000 characters".into())
+        Err("part part-1: a question text holds at most 4000 characters".into())
     );
 }
 

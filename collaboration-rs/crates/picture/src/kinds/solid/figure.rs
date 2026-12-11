@@ -1,0 +1,1332 @@
+//! A solid card's drawing (`solid/figure.ts`): its parts at the stored turn
+//! in parallel projection, fitted to the card by the outline as turned
+//! (`'box'`, the card's fit; the editor's `'ball'` is not ported). Faces face
+//! the viewer by their outward normals; a sharp edge is hidden only when
+//! every face beside it faces away, a smooth one (a round side's) is drawn
+//! only where it is the outline. Then the corners' names and the marks.
+
+use std::collections::HashMap;
+use std::f64::consts::PI;
+
+use super::super::js;
+use super::form::{At, Body, LengthAt, Mark, Part, Placed, Ref, Side, placed_marks};
+use super::mesh::{
+    EPS, Flat, Shared, Solid, V2, V3, add, centre_of, cross, dot, edge_key, flat_of, length3, mul,
+    place_on, plane_of, point_of, runs_inside, same_place, shared_surface, side_normal, sub, unit,
+};
+
+/// `Turn`: about the upright axis, then towards or away from the viewer, in
+/// degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    pub pitch: f64,
+    pub yaw: f64,
+}
+
+/// `HiddenEdges`: how edges behind the solid show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Dashed,
+    Hidden,
+    Shown,
+}
+
+const D: f64 = PI / 180.0;
+
+/// `turned`: a point of the solid as the viewer sees it: x right, y up, z
+/// towards them.
+pub fn turned(p: V3, Turn { pitch, yaw }: Turn) -> V3 {
+    let cy = (yaw * D).cos();
+    let sy = (yaw * D).sin();
+    let x = p[0] * cy + p[2] * sy;
+    let z = -p[0] * sy + p[2] * cy;
+    let y = p[1];
+    let cp = (pitch * D).cos();
+    let sp = (pitch * D).sin();
+    [x, y * cp - z * sp, y * sp + z * cp]
+}
+
+/// `unturned`: `turned` undone.
+fn unturned(p: V3, Turn { pitch, yaw }: Turn) -> V3 {
+    let cp = (pitch * D).cos();
+    let sp = (pitch * D).sin();
+    let y = p[1] * cp + p[2] * sp;
+    let z = -p[1] * sp + p[2] * cp;
+    let cy = (yaw * D).cos();
+    let sy = (yaw * D).sin();
+    [p[0] * cy - z * sy, y, p[0] * sy + z * cy]
+}
+
+/// Steps round a sphere's equator and over a dome's outline.
+const EQUATOR: usize = 72;
+const OUTLINE: usize = 48;
+
+/// `outline(c, r, turn, true)`: a ball's outline as the viewer sees it, the
+/// half over its middle's level (a hemisphere's dome).
+fn dome_outline(c: V3, r: f64, turn: Turn) -> Vec<V3> {
+    let across = unturned([1.0, 0.0, 0.0], turn);
+    let up = unturned([0.0, 1.0, 0.0], turn);
+    let middle = up[1].atan2(across[1]);
+    let from = middle - PI / 2.0;
+    (0..=OUTLINE)
+        .map(|i| {
+            let t = from + (PI * i as f64) / OUTLINE as f64;
+            add(c, add(mul(across, r * t.cos()), mul(up, r * t.sin())))
+        })
+        .collect()
+}
+
+/// `||` on a number: `or` for zero or NaN.
+fn or(value: f64, or: f64) -> f64 {
+    if value == 0.0 || value.is_nan() {
+        or
+    } else {
+        value
+    }
+}
+
+/// `Projection`: the solid on the screen.
+pub struct Projection<'s> {
+    pub solid: &'s Solid,
+    pub turn: Turn,
+    pub centre: V2,
+    pub points: Vec<V2>,
+    /// Screen pixels per unit of size.
+    pub scale: f64,
+    /// Whether each mesh face faces the viewer (a face inside never does).
+    pub shown: Vec<bool>,
+    middle: V2,
+    cx: f64,
+    cy: f64,
+}
+
+impl Projection<'_> {
+    fn to_screen(&self, [x, y, _]: V3) -> V2 {
+        [
+            self.cx + self.scale * (x - self.middle[0]),
+            self.cy - self.scale * (y - self.middle[1]),
+        ]
+    }
+
+    /// `onScreen`: a point of the solid, unturned, on the screen.
+    pub fn on_screen(&self, p: V3) -> V2 {
+        self.to_screen(turned(p, self.turn))
+    }
+}
+
+/// `project` with the `'box'` fit: the solid fitted in `frame` (x, y, w, h)
+/// by its outline as turned, `pad` left round it for names and lengths.
+pub fn project(solid: &Solid, turn: Turn, [fx, fy, fw, fh]: [f64; 4], pad: f64) -> Projection<'_> {
+    let seen: Vec<V3> = solid.vertices.iter().map(|&p| turned(p, turn)).collect();
+    let room_w = fw - 2.0 * pad;
+    let room_h = fh - 2.0 * pad;
+    let mut reach = seen.clone();
+    for shape in &solid.parts {
+        if let Some(ball) = shape.ball {
+            let [x, y, _] = seen[ball.centre];
+            reach.push([x - ball.r, y - ball.r, 0.0]);
+            reach.push([x + ball.r, y + ball.r, 0.0]);
+        }
+        if let Some(dome) = shape.dome {
+            for p in dome_outline(solid.vertices[dome.centre], dome.r, turn) {
+                reach.push(turned(p, turn));
+            }
+        }
+    }
+    let low = |k: usize| reach.iter().map(|p| p[k]).fold(f64::INFINITY, js::min);
+    let high = |k: usize| reach.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, js::max);
+    let (x0, x1, y0, y1) = (low(0), high(0), low(1), high(1));
+    let scale = js::min(room_w / or(x1 - x0, 1.0), room_h / or(y1 - y0, 1.0));
+    let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+    let scale = js::max(scale, 0.0);
+    let mut projection = Projection {
+        solid,
+        turn,
+        centre: [0.0; 2],
+        points: Vec::new(),
+        scale,
+        shown: solid
+            .faces
+            .iter()
+            .map(|face| !face.internal && turned(face.normal, turn)[2] > 1e-9)
+            .collect(),
+        middle,
+        cx: fx + fw / 2.0,
+        cy: fy + fh / 2.0,
+    };
+    projection.centre = projection.to_screen([0.0; 3]);
+    projection.points = seen.iter().map(|&p| projection.to_screen(p)).collect();
+    projection
+}
+
+/// `chain`: edges joined end to end, so a dashed rim of many short pieces
+/// dashes as one line.
+pub fn chain(pairs: &[[usize; 2]]) -> Vec<Vec<usize>> {
+    let mut ends: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (k, pair) in pairs.iter().enumerate() {
+        for v in pair {
+            ends.entry(*v).or_default().push(k);
+        }
+    }
+    let mut used = vec![false; pairs.len()];
+    let mut runs = Vec::new();
+    for (k, &[a, b]) in pairs.iter().enumerate() {
+        if used[k] {
+            continue;
+        }
+        used[k] = true;
+        let mut run = vec![a, b];
+        for last in [true, false] {
+            let mut at = if last { run[run.len() - 1] } else { run[0] };
+            while let Some(next) = ends
+                .get(&at)
+                .and_then(|list| list.iter().copied().find(|&j| !used[j]))
+            {
+                used[next] = true;
+                let [p, q] = pairs[next];
+                let other = if p == at { q } else { p };
+                if last {
+                    run.push(other);
+                } else {
+                    run.insert(0, other);
+                }
+                at = other;
+            }
+        }
+        runs.push(run);
+    }
+    runs
+}
+
+/// How a line on the solid draws (`lineLook`'s answers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum How {
+    Dashed,
+    None,
+    Whole,
+}
+
+/// `lineLook`: lying in a face it dashes while every such face faces away
+/// (as do hidden edges), and so up a round side. Through the inside, or in a
+/// face two parts share, it dashes with hidden edges dashed and is drawn
+/// whole with them shown or hidden; out through the air beside a stacked
+/// part it is drawn whole.
+fn line_look(p: &Projection, look: Look, a: V3, b: V3) -> How {
+    let inside = || {
+        if look == Look::Dashed && runs_inside(p.solid, a, b) {
+            How::Dashed
+        } else {
+            How::Whole
+        }
+    };
+    let away = match shared_surface(p.solid, a, b) {
+        None => return inside(),
+        Some(Shared::Side { angle, part }) => p.solid.parts[part]
+            .side
+            .is_some_and(|side| turned(side_normal(side, angle), p.turn)[2] <= 1e-9),
+        Some(Shared::Flats(flats)) => {
+            let outer: Vec<usize> = flats
+                .iter()
+                .map(|&index| p.solid.flats[index].face)
+                .filter(|&face| !p.solid.faces[face].internal)
+                .collect();
+            if outer.is_empty() {
+                return inside();
+            }
+            !outer.iter().any(|&face| p.shown[face])
+        }
+    };
+    if !away || look == Look::Shown {
+        How::Whole
+    } else if look == Look::Hidden {
+        How::None
+    } else {
+        How::Dashed
+    }
+}
+
+/// A round part's outline line up its side, with its side of the screen
+/// and the side's axis there.
+struct Outline {
+    line: [V2; 2],
+    axis: V2,
+    side: Side,
+}
+
+/// `sideOutlines`: a round part's outline lines up its side as the viewer
+/// sees it, where the strips beside them face opposite ways; the leftmost
+/// and the rightmost, as a stable sort by their x leaves them.
+fn side_outlines(p: &Projection, part: Option<usize>) -> Vec<Outline> {
+    let Some(shape) = part.and_then(|part| p.solid.parts.get(part)) else {
+        return Vec::new();
+    };
+    let Some(side) = shape.side else {
+        return Vec::new();
+    };
+    let lines: Vec<[V2; 2]> = shape
+        .generators
+        .iter()
+        .filter(|&&[a, b]| {
+            p.solid.edge(a, b).is_some_and(|edge| {
+                edge.faces.len() == 2 && p.shown[edge.faces[0]] != p.shown[edge.faces[1]]
+            })
+        })
+        .map(|&[a, b]| [p.points[a], p.points[b]])
+        .collect();
+    if lines.len() < 2 {
+        return Vec::new();
+    }
+    let across = |line: &[V2; 2]| line[0][0] + line[1][0];
+    let mut left = 0;
+    let mut right = 0;
+    for (i, line) in lines.iter().enumerate() {
+        if across(line) < across(&lines[left]) {
+            left = i;
+        }
+        if across(line) >= across(&lines[right]) {
+            right = i;
+        }
+    }
+    let axis = p.on_screen([0.0, (side.y0 + side.y1) / 2.0, 0.0]);
+    vec![
+        Outline {
+            line: lines[left],
+            axis,
+            side: Side::Left,
+        },
+        Outline {
+            line: lines[right],
+            axis,
+            side: Side::Right,
+        },
+    ]
+}
+
+/// `away`: `by` pixels out from `from` (the solid's middle on the screen);
+/// straight down and right from a point on it.
+fn away(from: V2, [x, y]: V2, by: f64) -> V2 {
+    let dx = x - from[0];
+    let dy = y - from[1];
+    let m = js::hypot(dx, dy);
+    if m < 1.0 {
+        return [x + by * 0.7, y + by * 0.7];
+    }
+    [x + (dx / m) * by, y + (dy / m) * by]
+}
+
+/// `besideLine`: `by` pixels off a line's middle, on the side away from
+/// `from`.
+fn beside_line([a, b]: [V2; 2], from: V2, by: f64) -> V2 {
+    let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let length = js::hypot(b[0] - a[0], b[1] - a[1]);
+    if length < 1.0 {
+        return away(from, middle, by);
+    }
+    let mut normal = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
+    if normal[0] * (middle[0] - from[0]) + normal[1] * (middle[1] - from[1]) < 0.0 {
+        normal = [-normal[0], -normal[1]];
+    }
+    [middle[0] + normal[0] * by, middle[1] + normal[1] * by]
+}
+
+const NAME_OUT: f64 = 15.0;
+const LENGTH_OUT: f64 = 30.0;
+const SEGMENT_OUT: f64 = 14.0;
+const SIDE_OUT: f64 = 24.0;
+/// A right angle's square, in pixels a side.
+const SQUARE: f64 = 9.0;
+/// An angle's arc, as a share of its shorter arm, and its label's distance.
+const ARC_SHARE: f64 = 0.125;
+const ANGLE_LABEL_OUT: f64 = 1.9;
+const ARC_STEPS: usize = 16;
+
+/// `lengthLabelAt`: where an edge's length label sits.
+fn length_label_at(p: &Projection, part: Option<usize>, edge: [f64; 2]) -> Option<V2> {
+    let [a, b] = edge.map(|corner| {
+        point_of(
+            p.solid,
+            &Ref {
+                part,
+                at: At::Corner(corner),
+            },
+        )
+    });
+    Some(away(
+        p.centre,
+        p.on_screen(mul(add(a?, b?), 0.5)),
+        LENGTH_OUT,
+    ))
+}
+
+/// `angleArc`: an angle at `v` between the arms to `a` and `b`, its arc and
+/// its label's place.
+fn angle_arc(p: &Projection, v: V3, a: V3, b: V3) -> Option<(Vec<V2>, V2)> {
+    let arm_a = sub(a, v);
+    let arm_b = sub(b, v);
+    if length3(arm_a) < EPS || length3(arm_b) < EPS {
+        return None;
+    }
+    let u = unit(arm_a);
+    let w = unit(arm_b);
+    if length3(add(u, w)) < 1e-6 {
+        return None;
+    }
+    let rho = ARC_SHARE * js::min(length3(arm_a), length3(arm_b));
+    let arc = (0..=ARC_STEPS)
+        .map(|i| {
+            let t = i as f64 / ARC_STEPS as f64;
+            p.on_screen(add(v, mul(unit(add(mul(u, 1.0 - t), mul(w, t))), rho)))
+        })
+        .collect();
+    let at = p.on_screen(add(v, mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT)));
+    Some((arc, at))
+}
+
+/// `squareAt`: a right angle's square at `corner`, along the screen lines to
+/// `a` and `b`.
+fn square_at(corner: V2, a: V2, b: V2) -> Option<Vec<V2>> {
+    let along = |to: V2| {
+        let m = js::hypot(to[0] - corner[0], to[1] - corner[1]);
+        if m < 1.0 {
+            None
+        } else {
+            Some([(to[0] - corner[0]) / m, (to[1] - corner[1]) / m])
+        }
+    };
+    let (u, w) = (along(a)?, along(b)?);
+    Some(vec![
+        [corner[0] + u[0] * SQUARE, corner[1] + u[1] * SQUARE],
+        [
+            corner[0] + (u[0] + w[0]) * SQUARE,
+            corner[1] + (u[1] + w[1]) * SQUARE,
+        ],
+        [corner[0] + w[0] * SQUARE, corner[1] + w[1] * SQUARE],
+    ])
+}
+
+/// `lineOnFace`: the line and face an angle stands on: the end on the
+/// face's plane, the other end, and that end's foot dropped onto the plane
+/// (near, far, foot).
+fn line_on_face(solid: &Solid, [a, b]: [V3; 2], flat: &Flat) -> Option<(V3, V3, V3)> {
+    let (normal, point) = plane_of(solid, flat);
+    let (d0, d1) = (dot(sub(a, point), normal), dot(sub(b, point), normal));
+    let on = (d0.abs() < EPS, d1.abs() < EPS);
+    if on.0 == on.1 {
+        return None;
+    }
+    let (near, far) = if on.0 { (a, b) } else { (b, a) };
+    let foot = sub(far, mul(normal, if on.0 { d1 } else { d0 }));
+    if same_place(foot, near) || place_on(solid, flat, foot).is_none() {
+        return None;
+    }
+    Some((near, far, foot))
+}
+
+/// `sharedEdge`: two polygon faces' shared edge, by their vertices.
+fn shared_edge(solid: &Solid, a: usize, b: usize) -> Option<[usize; 2]> {
+    let (fa, fb) = (&solid.flats[a], &solid.flats[b]);
+    if fa.radius.is_some() || fb.radius.is_some() || a == b {
+        return None;
+    }
+    let n = fb.corners.len();
+    for (i, &x) in fa.corners.iter().enumerate() {
+        let y = fa.corners[(i + 1) % fa.corners.len()];
+        let Some(j) = fb.corners.iter().position(|&c| c == x) else {
+            continue;
+        };
+        if fb.corners[(j + 1) % n] == y || fb.corners[(j + n - 1) % n] == y {
+            return Some([x, y]);
+        }
+    }
+    None
+}
+
+/// `facesBend`: the angle between two faces along their shared edge: from
+/// its middle, a line in each face square to the edge, as far as the face
+/// reaches that way (arms, middle).
+fn faces_bend(solid: &Solid, a: usize, b: usize) -> Option<([V3; 2], V3)> {
+    let edge = shared_edge(solid, a, b);
+    let [na, nb] = [a, b].map(|flat| solid.faces[solid.flats[flat].face].normal);
+    let edge = edge?;
+    if length3(cross(na, nb)) < EPS {
+        return None;
+    }
+    let [p, q] = edge.map(|id| solid.vertices[id]);
+    let middle = mul(add(p, q), 0.5);
+    let along = unit(sub(q, p));
+    let arm = |flat: &Flat| {
+        let normal = solid.faces[flat.face].normal;
+        let mut into = unit(cross(normal, along));
+        let centre = solid.vertices[flat.centre];
+        if dot(sub(centre, middle), into) < 0.0 {
+            into = mul(into, -1.0);
+        }
+        // It leaves the face where it first crosses another of its sides.
+        let n = flat.corners.len();
+        let reach = (0..n)
+            .filter_map(|k| {
+                let [x, y] = [flat.corners[k], flat.corners[(k + 1) % n]]
+                    .map(|corner| sub(solid.vertices[corner], middle));
+                let (sx, sy) = (dot(x, along), dot(y, along));
+                if sx * sy > 0.0 || sx == sy {
+                    return None;
+                }
+                let far = dot(x, into) + (sx / (sx - sy)) * dot(sub(y, x), into);
+                (far > EPS).then_some(far)
+            })
+            .fold(f64::INFINITY, js::min);
+        add(middle, mul(into, reach))
+    };
+    Some(([arm(&solid.flats[a]), arm(&solid.flats[b])], middle))
+}
+
+/// `FigureLine`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigureLine {
+    pub dashed: bool,
+    pub line: [V2; 2],
+}
+
+/// A label's place and text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label {
+    pub at: V2,
+    pub text: String,
+}
+
+/// A drawn mark's kind, for its label's font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkKind {
+    Point,
+    Segment,
+    Angle,
+    LineFace,
+    FaceAngle,
+    Length,
+}
+
+/// `FigureMark`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigureMark {
+    pub arc: Option<Vec<V2>>,
+    pub dot: Option<V2>,
+    pub id: String,
+    pub label: Option<Label>,
+    pub lines: Vec<FigureLine>,
+    pub squares: Vec<Vec<V2>>,
+    pub kind: MarkKind,
+}
+
+impl FigureMark {
+    fn new(id: &str, kind: MarkKind) -> FigureMark {
+        FigureMark {
+            arc: None,
+            dot: None,
+            id: id.to_owned(),
+            label: None,
+            lines: Vec::new(),
+            squares: Vec::new(),
+            kind,
+        }
+    }
+}
+
+/// `Figure`: what is drawn, on the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Figure {
+    pub circle: Option<(V2, f64)>,
+    pub dots: Vec<V2>,
+    pub edges: Vec<Vec<V2>>,
+    pub hidden: Vec<Vec<V2>>,
+    pub marks: Vec<FigureMark>,
+    pub names: Vec<Label>,
+}
+
+/// `pointsOf`: each point a mark stands on.
+fn points_of(body: &Body<Ref<Option<usize>>>) -> Vec<&Ref<Option<usize>>> {
+    match body {
+        Body::Point { at, .. } => vec![at],
+        Body::Segment { from, to } => vec![from, to],
+        Body::Angle { at, .. } => at.iter().collect(),
+        Body::LineFace { line, .. } => line.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `isCentre`: whether a point is a flat face's ready-made centre.
+fn is_centre(solid: &Solid, r: &Ref<Option<usize>>) -> bool {
+    let At::Spot(face, u, v) = r.at else {
+        return false;
+    };
+    let Some(flat) = flat_of(solid, r.part, face) else {
+        return false;
+    };
+    let (cu, cv) = centre_of(&solid.flats[flat]);
+    (u - cu).abs() < EPS && (v - cv).abs() < EPS
+}
+
+/// A label's text when it has one (`mark.text` truthy).
+fn shown_text(text: &Option<String>) -> Option<&String> {
+    text.as_ref().filter(|text| !text.is_empty())
+}
+
+/// `figureOf`: the solid and the marks made on its parts as they are.
+pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> Figure {
+    let solid = p.solid;
+    let marks = placed_marks(form, stored);
+    let mut edges: Vec<Vec<V2>> = Vec::new();
+    let mut hidden: Vec<Vec<V2>> = Vec::new();
+    let mut circle = None;
+    let mut dots: Vec<V2> = Vec::new();
+
+    let mut ahead: Vec<[usize; 2]> = Vec::new();
+    let mut behind: Vec<[usize; 2]> = Vec::new();
+    for edge in &solid.edges {
+        if edge.faces.is_empty() {
+            continue;
+        }
+        if solid.smooth.contains(&edge_key(edge.a, edge.b)) {
+            if edge.faces.len() == 2 && p.shown[edge.faces[0]] != p.shown[edge.faces[1]] {
+                ahead.push([edge.a, edge.b]);
+            }
+            continue;
+        }
+        if edge.faces.iter().any(|&f| p.shown[f]) || look == Look::Shown {
+            ahead.push([edge.a, edge.b]);
+        } else if look == Look::Dashed {
+            behind.push([edge.a, edge.b]);
+        }
+    }
+    let lines = |pairs: &[[usize; 2]]| -> Vec<Vec<V2>> {
+        chain(pairs)
+            .into_iter()
+            .map(|run| run.into_iter().map(|i| p.points[i]).collect())
+            .collect()
+    };
+    edges.extend(lines(&ahead));
+    hidden.extend(lines(&behind));
+
+    for shape in &solid.parts {
+        // A dome's centre shows a dot only when a mark uses it.
+        if let Some(dome) = shape.dome {
+            edges.push(
+                dome_outline(solid.vertices[dome.centre], dome.r, p.turn)
+                    .into_iter()
+                    .map(|q| p.on_screen(q))
+                    .collect(),
+            );
+        }
+        let Some(ball) = shape.ball else { continue };
+        let c = solid.vertices[ball.centre];
+        circle = Some((p.on_screen(c), ball.r * p.scale));
+        // The equator in runs on either side, each one line so its dashes
+        // run on.
+        let mut run: Vec<V2> = Vec::new();
+        let mut front: Option<bool> = None;
+        let mut close = |run: Vec<V2>, front: Option<bool>| {
+            if run.len() < 2 {
+                return;
+            }
+            if front == Some(true) {
+                edges.push(run);
+            } else if look == Look::Dashed {
+                hidden.push(run);
+            }
+        };
+        let at = |i: usize| -> V3 {
+            let t = (i as f64 / EQUATOR as f64) * PI * 2.0;
+            add(c, [ball.r * t.cos(), 0.0, ball.r * t.sin()])
+        };
+        for i in 0..EQUATOR {
+            let (a, b) = (at(i), at(i + 1));
+            let facing = turned(sub(a, c), p.turn)[2] + turned(sub(b, c), p.turn)[2] >= 0.0
+                || look == Look::Shown;
+            if Some(facing) != front {
+                close(std::mem::take(&mut run), front);
+                run = vec![p.on_screen(a)];
+                front = Some(facing);
+            }
+            run.push(p.on_screen(b));
+        }
+        close(run, front);
+    }
+
+    // A corner's latest name mark, of those its parts keep.
+    let mut names: Vec<Label> = Vec::new();
+    for corner in &solid.corners {
+        let renamed = marks.iter().rev().find_map(|mark| match &mark.body {
+            Body::Name {
+                at:
+                    Ref {
+                        part,
+                        at: At::Corner(at),
+                    },
+                text,
+            } if *part == Some(corner.part) && *at == corner.corner as f64 => Some(text),
+            _ => None,
+        });
+        let text = match renamed {
+            Some(Some(text)) => text.clone(),
+            _ => corner.letter.to_owned(),
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let [x, y] = p.points[corner.vertex];
+        let at = if solid.parts[corner.part].kind == super::form::Kind::Sphere {
+            [x + 12.0, y - 10.0]
+        } else {
+            away(p.centre, [x, y], NAME_OUT)
+        };
+        names.push(Label { at, text });
+    }
+
+    // Ready-made centres the marks stand on, as dots (a placed point has
+    // its own).
+    let mut placed: Vec<Option<V3>> = marks
+        .iter()
+        .filter_map(|mark| match &mark.body {
+            Body::Point { at, .. } => Some(point_of(solid, at)),
+            _ => None,
+        })
+        .collect();
+    for mark in &marks {
+        if matches!(mark.body, Body::Point { .. }) {
+            continue;
+        }
+        for r in points_of(&mark.body) {
+            if !is_centre(solid, r) {
+                continue;
+            }
+            let Some(at) = point_of(solid, r) else {
+                continue;
+            };
+            if !placed.iter().flatten().any(|&one| same_place(one, at)) {
+                placed.push(Some(at));
+                dots.push(p.on_screen(at));
+            }
+        }
+    }
+
+    let mut drawn_segments: Vec<(&str, [V3; 2])> = Vec::new();
+    for mark in &marks {
+        if let Body::Segment { from, to } = &mark.body
+            && let (Some(from), Some(to)) = (point_of(solid, from), point_of(solid, to))
+            && !same_place(from, to)
+        {
+            match drawn_segments.iter_mut().find(|(id, _)| *id == mark.id) {
+                Some(held) => held.1 = [from, to],
+                None => drawn_segments.push((&mark.id, [from, to])),
+            }
+        }
+    }
+    let segment = |id: &str| {
+        drawn_segments
+            .iter()
+            .find(|(held, _)| *held == id)
+            .map(|(_, line)| *line)
+    };
+
+    // A segment's right angles: at an end where it stands square on a face
+    // it does not lie in, against another segment from there lying in that
+    // face, or (a height through the inside, at its last end) against the
+    // face's line best seen.
+    let right_angles = |id: &str, [from, to]: [V3; 2]| {
+        let mut squares = Vec::new();
+        let inside = shared_surface(solid, from, to).is_none();
+        for (last, (end, other)) in [(from, to), (to, from)].into_iter().enumerate() {
+            let along = unit(sub(other, end));
+            for flat in &solid.flats {
+                if solid.faces[flat.face].internal || place_on(solid, flat, end).is_none() {
+                    continue;
+                }
+                let (normal, _) = plane_of(solid, flat);
+                if dot(along, normal).abs() < 1.0 - 1e-6 {
+                    continue;
+                }
+                let mut arm: Option<V3> = None;
+                for (held, [a, b]) in &drawn_segments {
+                    if *held == id {
+                        continue;
+                    }
+                    let far = if same_place(*a, end) {
+                        Some(*b)
+                    } else if same_place(*b, end) {
+                        Some(*a)
+                    } else {
+                        None
+                    };
+                    if let Some(far) = far
+                        && place_on(solid, flat, far).is_some()
+                    {
+                        arm = Some(far);
+                    }
+                }
+                if arm.is_none() && inside && last == 1 {
+                    arm = Some(best_seen(p, flat, end, other));
+                }
+                if let Some(square) = arm.and_then(|arm| {
+                    square_at(p.on_screen(end), p.on_screen(other), p.on_screen(arm))
+                }) {
+                    squares.push(square);
+                }
+            }
+        }
+        squares
+    };
+
+    let mut drawn: Vec<FigureMark> = Vec::new();
+    for Placed { id, body } in &marks {
+        match body {
+            Body::Point { at, text } => {
+                let Some(at) = point_of(solid, at) else {
+                    continue;
+                };
+                let screen = p.on_screen(at);
+                if let Some(text) = shown_text(text) {
+                    names.push(Label {
+                        at: away(p.centre, screen, NAME_OUT),
+                        text: text.clone(),
+                    });
+                }
+                drawn.push(FigureMark {
+                    dot: Some(screen),
+                    ..FigureMark::new(id, MarkKind::Point)
+                });
+            }
+            Body::Segment { .. } => {
+                let Some(line) = segment(id) else { continue };
+                let how = line_look(p, look, line[0], line[1]);
+                drawn.push(FigureMark {
+                    lines: if how == How::None {
+                        Vec::new()
+                    } else {
+                        vec![FigureLine {
+                            dashed: how == How::Dashed,
+                            line: line.map(|q| p.on_screen(q)),
+                        }]
+                    },
+                    squares: right_angles(id, line),
+                    ..FigureMark::new(id, MarkKind::Segment)
+                });
+            }
+            Body::Angle { at, text } => {
+                let [Some(a), Some(v), Some(b)] = at.each_ref().map(|r| point_of(solid, r)) else {
+                    continue;
+                };
+                let Some((arc, label)) = angle_arc(p, v, a, b) else {
+                    continue;
+                };
+                drawn.push(FigureMark {
+                    arc: Some(arc),
+                    label: shown_text(text).map(|text| Label {
+                        at: label,
+                        text: text.clone(),
+                    }),
+                    ..FigureMark::new(id, MarkKind::Angle)
+                });
+            }
+            Body::LineFace { face, line, text } => {
+                let ends = line.each_ref().map(|r| point_of(solid, r));
+                let flat = match face.at {
+                    At::Face(index) => flat_of(solid, face.part, index),
+                    _ => None,
+                };
+                let ([Some(a), Some(b)], Some(flat)) = (ends, flat) else {
+                    continue;
+                };
+                let Some((near, far, foot)) = line_on_face(solid, [a, b], &solid.flats[flat])
+                else {
+                    continue;
+                };
+                let arc = angle_arc(p, near, far, foot);
+                let mut lines = Vec::new();
+                for (a, b) in [(near, foot), (far, foot)] {
+                    let how = line_look(p, look, a, b);
+                    if how != How::None {
+                        lines.push(FigureLine {
+                            dashed: how == How::Dashed,
+                            line: [p.on_screen(a), p.on_screen(b)],
+                        });
+                    }
+                }
+                let square = square_at(p.on_screen(foot), p.on_screen(near), p.on_screen(far));
+                drawn.push(FigureMark {
+                    label: arc
+                        .as_ref()
+                        .zip(shown_text(text))
+                        .map(|((_, at), text)| Label {
+                            at: *at,
+                            text: text.clone(),
+                        }),
+                    arc: arc.map(|(arc, _)| arc),
+                    lines,
+                    squares: square.into_iter().collect(),
+                    ..FigureMark::new(id, MarkKind::LineFace)
+                });
+            }
+            Body::FaceAngle { faces, text } => {
+                let [a, b] = faces.each_ref().map(|face| match face.at {
+                    At::Face(index) => flat_of(solid, face.part, index),
+                    _ => None,
+                });
+                let Some((arms, middle)) = a.zip(b).and_then(|(a, b)| faces_bend(solid, a, b))
+                else {
+                    continue;
+                };
+                let arc = angle_arc(p, middle, arms[0], arms[1]);
+                let mut lines = Vec::new();
+                for arm in arms {
+                    let how = line_look(p, look, middle, arm);
+                    if how != How::None {
+                        lines.push(FigureLine {
+                            dashed: how == How::Dashed,
+                            line: [p.on_screen(middle), p.on_screen(arm)],
+                        });
+                    }
+                }
+                drawn.push(FigureMark {
+                    label: arc
+                        .as_ref()
+                        .zip(shown_text(text))
+                        .map(|((_, at), text)| Label {
+                            at: *at,
+                            text: text.clone(),
+                        }),
+                    arc: arc.map(|(arc, _)| arc),
+                    lines,
+                    ..FigureMark::new(id, MarkKind::FaceAngle)
+                });
+            }
+            Body::Length { at, text } => {
+                let Some(text) = shown_text(text) else {
+                    continue;
+                };
+                let place = match at {
+                    LengthAt::Segment(segment_id) => segment(segment_id).map(|line| {
+                        beside_line(line.map(|q| p.on_screen(q)), p.centre, SEGMENT_OUT)
+                    }),
+                    LengthAt::On(Ref {
+                        part,
+                        at: At::LengthEdge(edge),
+                    }) => length_label_at(p, *part, *edge),
+                    LengthAt::On(Ref {
+                        part,
+                        at: At::Side(side),
+                    }) => side_outlines(p, *part)
+                        .into_iter()
+                        .find(|outline| outline.side == *side)
+                        .map(|outline| beside_line(outline.line, outline.axis, SIDE_OUT)),
+                    LengthAt::On(_) => None,
+                };
+                if let Some(place) = place {
+                    drawn.push(FigureMark {
+                        label: Some(Label {
+                            at: place,
+                            text: text.clone(),
+                        }),
+                        ..FigureMark::new(id, MarkKind::Length)
+                    });
+                }
+            }
+            Body::Name { .. } => {}
+        }
+    }
+    Figure {
+        circle,
+        dots,
+        edges,
+        hidden,
+        marks: drawn,
+        names,
+    }
+}
+
+/// `bestSeen`: the line in a face from `at` best seen beside the line to
+/// `other`: of every direction round it, the one standing most square to
+/// it on the screen.
+fn best_seen(p: &Projection, flat: &Flat, at: V3, other: V3) -> V3 {
+    let solid = p.solid;
+    let (normal, _) = plane_of(solid, flat);
+    let first = match flat.radius {
+        None => unit(sub(
+            solid.vertices[flat.corners[1]],
+            solid.vertices[flat.corners[0]],
+        )),
+        Some(_) => [1.0, 0.0, 0.0],
+    };
+    let second = cross(normal, first);
+    let corner = p.on_screen(at);
+    let o = p.on_screen(other);
+    let to_other = [o[0] - corner[0], o[1] - corner[1]];
+    let mut best = add(at, first);
+    let mut most = -1.0;
+    for step in 0..24 {
+        let t = (step as f64 / 24.0) * PI * 2.0;
+        let to = add(at, add(mul(first, t.cos()), mul(second, t.sin())));
+        let s = p.on_screen(to);
+        let (dx, dy) = (s[0] - corner[0], s[1] - corner[1]);
+        let turn = (to_other[0] * dy - to_other[1] * dx).abs();
+        if turn > most {
+            most = turn;
+            best = to;
+        }
+    }
+    best
+}
+
+/// `cardPad`: room a card leaves round its solid for names and lengths:
+/// the mock's 36 px, less on a small card.
+fn card_pad(w: f64, h: f64) -> f64 {
+    js::min(36.0, 0.18 * js::min(w, h))
+}
+
+/// `cardFigure`: a solid drawn to fill a card of `w` by `h`.
+pub fn card_figure(
+    solid: &Solid,
+    form: &[Part],
+    turn: Turn,
+    look: Look,
+    marks: &[Mark],
+    w: f64,
+    h: f64,
+) -> Figure {
+    let p = project(solid, turn, [0.0, 0.0, w, h], card_pad(w, h));
+    figure_of(&p, form, look, marks)
+}
+
+#[cfg(test)]
+mod tests {
+    use yrs::Any;
+
+    use super::*;
+    use crate::kinds::solid::form::{read_form, read_mark};
+    use crate::kinds::solid::mesh::build;
+
+    // Expected values are `cardFigure`'s (`solid/figure.ts` bundled with bun
+    // and run in node) for the same form, turn, look, marks and card.
+
+    const DEFAULT: Turn = Turn {
+        pitch: 24.0,
+        yaw: -34.0,
+    };
+
+    fn drawn(form: &str, marks: &str, turn: Turn, look: Look, [w, h]: [f64; 2]) -> Figure {
+        let form = read_form(Some(&Any::from_json(form).unwrap()), "solid").unwrap();
+        let Any::Array(stored) = Any::from_json(marks).unwrap() else {
+            panic!("marks are a list")
+        };
+        let marks: Vec<Mark> = stored
+            .iter()
+            .map(|mark| match mark {
+                Any::Map(mark) => read_mark(mark, "mark").unwrap(),
+                _ => panic!("a mark is a map"),
+            })
+            .collect();
+        card_figure(&build(&form), &form, turn, look, &marks, w, h)
+    }
+
+    fn near(a: V2, b: V2) -> bool {
+        (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9
+    }
+
+    fn all_near(a: &[V2], b: &[V2]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(*a, *b))
+    }
+
+    fn pieces(lines: &[Vec<V2>]) -> usize {
+        lines.iter().map(|line| line.len() - 1).sum()
+    }
+
+    fn mark<'f>(figure: &'f Figure, id: &str) -> &'f FigureMark {
+        figure.marks.iter().find(|mark| mark.id == id).unwrap()
+    }
+
+    const CUBOID: &str = r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3}]"#;
+    const CARD: [f64; 2] = [300.0, 250.0];
+
+    #[test]
+    fn edges_join_end_to_end_into_runs() {
+        assert_eq!(
+            chain(&[[0, 1], [3, 4], [1, 2], [2, 5]]),
+            vec![vec![0, 1, 2, 5], vec![3, 4]]
+        );
+    }
+
+    #[test]
+    fn a_cuboid_projects_and_dashes_as_the_editor() {
+        let figure = drawn(CUBOID, "[]", DEFAULT, Look::Dashed, CARD);
+        assert_eq!((pieces(&figure.edges), pieces(&figure.hidden)), (9, 3));
+        // The three edges behind meet at the corner out of sight.
+        assert!(all_near(
+            &figure.hidden[0],
+            &[
+                [264.0, 168.57805531134827],
+                [106.72308093940538, 125.42955251744048],
+                [36.0, 168.07640991211423]
+            ]
+        ));
+        assert!(all_near(
+            &figure.hidden[1],
+            &[
+                [106.72308093940538, 38.77508729397799],
+                [106.72308093940538, 125.42955251744048]
+            ]
+        ));
+        let names: String = figure.names.iter().map(|name| name.text.as_str()).collect();
+        assert_eq!(names, "ABCDEFGH");
+        assert!(near(
+            figure.names[0].at,
+            [21.968315100924734, 173.37846789869485]
+        ));
+        assert!(near(
+            figure.names[7].at,
+            [99.99442840535808, 25.368923223817617]
+        ));
+        let counts = |look, form, turn| {
+            let figure = drawn(form, "[]", turn, look, CARD);
+            (pieces(&figure.edges), pieces(&figure.hidden))
+        };
+        assert_eq!(counts(Look::Hidden, CUBOID, DEFAULT), (9, 0));
+        assert_eq!(counts(Look::Shown, CUBOID, DEFAULT), (12, 0));
+        let front = Turn {
+            pitch: 0.0,
+            yaw: 0.0,
+        };
+        let cube = r#"[{"id":"q0","kind":"cube","a":4}]"#;
+        assert_eq!(counts(Look::Dashed, cube, front), (4, 8));
+    }
+
+    #[test]
+    fn round_parts_draw_their_outlines() {
+        let on = r#"[{"id":"c0","kind":"cylinder"}]"#;
+        let cylinder = drawn(
+            r#"[{"id":"c0","kind":"cylinder","r":2.5,"h":6}]"#,
+            &format!(
+                r#"[{{"id":"ls","on":{on},"type":"length","at":{{"part":0,"side":"left"}},"text":"6"}},
+                    {{"id":"rs","on":{on},"type":"length","at":{{"part":0,"side":"right"}},"text":"h"}},
+                    {{"id":"up1","on":{on},"type":"segment","from":{{"part":0,"face":0,"u":0,"v":1}},"to":{{"part":0,"face":1,"u":0,"v":1}}}},
+                    {{"id":"up2","on":{on},"type":"segment","from":{{"part":0,"face":0,"u":0,"v":-1}},"to":{{"part":0,"face":1,"u":0,"v":-1}}}},
+                    {{"id":"rad","on":{on},"type":"segment","from":{{"part":0,"face":0,"u":0,"v":0}},"to":{{"part":0,"face":0,"u":1,"v":0}}}}]"#
+            ),
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        // Both rims and the two outline lines up the side in front, the back
+        // half of the bottom rim behind.
+        let runs = |lines: &[Vec<V2>]| lines.iter().map(Vec::len).collect::<Vec<_>>();
+        assert_eq!(runs(&cylinder.edges), [51, 25]);
+        assert_eq!(runs(&cylinder.hidden), [25]);
+        let label = |id| mark(&cylinder, id).label.as_ref().unwrap().at;
+        assert!(near(label("ls"), [66.86534919553935, 126.47109736797526]));
+        assert!(near(label("rs"), [233.13465080446065, 123.52890263202474]));
+        // Up the side in front whole, behind dashed; a radius on the bottom
+        // dashed.
+        let dashed = |id| mark(&cylinder, id).lines[0].dashed;
+        assert_eq!(
+            [dashed("up1"), dashed("up2"), dashed("rad")],
+            [false, true, true]
+        );
+
+        let sphere = drawn(
+            r#"[{"id":"s0","kind":"sphere","r":3}]"#,
+            r#"[{"id":"name-s0-sphere-0","on":[{"id":"s0","kind":"sphere"}],"type":"name","at":{"part":0,"corner":0},"text":"C"}]"#,
+            Turn {
+                pitch: 10.0,
+                yaw: 0.0,
+            },
+            Look::Dashed,
+            CARD,
+        );
+        assert_eq!(sphere.circle, Some(([150.0, 125.0], 89.0)));
+        assert_eq!(
+            (runs(&sphere.edges), runs(&sphere.hidden)),
+            (vec![37], vec![37])
+        );
+        assert_eq!(
+            sphere.names,
+            [Label {
+                at: [162.0, 115.0],
+                text: "C".into()
+            }]
+        );
+
+        let dome = drawn(
+            r#"[{"id":"h0","kind":"hemisphere","r":3}]"#,
+            "[]",
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        let outline = &dome.edges[1];
+        assert_eq!(outline.len(), 49);
+        assert!(near(outline[0], [264.0, 158.85925415690673]));
+        assert!(near(outline[48], [36.0, 158.8592541569067]));
+    }
+
+    #[test]
+    fn marks_draw_as_the_editor() {
+        let p = r#"[{"id":"p0","kind":"pyramid"}]"#;
+        let c = |corner: u8| format!(r#"{{"part":0,"corner":{corner}}}"#);
+        let marks = format!(
+            r#"[{{"id":"s1","on":{p},"type":"segment","from":{apex},"to":{{"part":0,"face":0,"u":0.5,"v":0.5}}}},
+                {{"id":"l1","on":{p},"type":"length","at":{{"segment":"s1"}},"text":"h"}},
+                {{"id":"l2","on":{p},"type":"length","at":{{"part":0,"edge":[0,1]}},"text":"5 cm"}},
+                {{"id":"a1","on":{p},"type":"angle","at":[{apex},{c0},{c1}],"text":"θ"}},
+                {{"id":"pt","on":{p},"type":"point","at":{{"part":0,"face":2,"u":0.3,"v":0.3}},"text":"P"}},
+                {{"id":"lf","on":{p},"type":"lineFace","face":{{"part":0,"face":0}},"line":[{apex},{c2}],"text":"α"}},
+                {{"id":"fa","on":{p},"type":"faceAngle","faces":[{{"part":0,"face":0}},{{"part":0,"face":1}}],"text":"β"}},
+                {{"id":"name-p0-pyramid-0","on":{p},"type":"name","at":{c0},"text":"Q"}},
+                {{"id":"name-p0-pyramid-1","on":{p},"type":"name","at":{c1},"text":""}},
+                {{"id":"gone","on":[{{"id":"p0","kind":"cube"}}],"type":"point","at":{c0},"text":"Z"}}]"#,
+            apex = c(4),
+            c0 = c(0),
+            c1 = c(1),
+            c2 = c(2),
+        );
+        let figure = drawn(
+            r#"[{"id":"p0","kind":"pyramid","w":5,"h":6}]"#,
+            &marks,
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        // The height through the inside dashes, square on the base.
+        let height = mark(&figure, "s1");
+        assert_eq!(
+            height.lines,
+            [FigureLine {
+                dashed: true,
+                line: [[150.0, 36.0], [150.0, 177.5469423572323]]
+            }]
+        );
+        assert!(all_near(
+            &height.squares[0],
+            &[
+                [150.0, 168.5469423572323],
+                [158.9963619959242, 168.80281505661785],
+                [158.9963619959242, 177.80281505661785]
+            ]
+        ));
+        let label = |id| mark(&figure, id).label.as_ref().unwrap().at;
+        assert!(near(label("l1"), [136.0, 106.77347117861615]));
+        assert!(near(label("l2"), [102.99605164155878, 227.26502475441896]));
+        assert!(near(label("a1"), [85.06712860392949, 173.4904434274572]));
+        let arc = mark(&figure, "a1").arc.as_ref().unwrap();
+        assert_eq!(arc.len(), 17);
+        assert!(near(arc[0], [68.41997287435088, 171.2936916129117]));
+        assert!(near(arc[16], [73.75728523938152, 188.30361159949248]));
+        assert!(near(
+            mark(&figure, "pt").dot.unwrap(),
+            [183.8553709696389, 147.53835572308483]
+        ));
+        let slope = mark(&figure, "lf");
+        assert!(near(label("lf"), [221.14235513392816, 162.09398602725497]));
+        assert_eq!(slope.lines.len(), 2);
+        assert!(all_near(
+            &slope.squares[0],
+            &[
+                [158.97200287312089, 176.8376015049541],
+                [158.97200287312089, 167.8376015049541],
+                [150.0, 168.5469423572323]
+            ]
+        ));
+        // Along the base, behind, it dashes; up the face in front it doesn't.
+        let bend = mark(&figure, "fa");
+        assert_eq!(
+            bend.lines
+                .iter()
+                .map(|line| line.dashed)
+                .collect::<Vec<_>>(),
+            [true, false]
+        );
+        assert!(near(label("fa"), [128.16690186939326, 175.1729116243511]));
+        // Renamed Q, B named nothing, P placed; the cube's mark waits.
+        let names: Vec<&str> = figure.names.iter().map(|name| name.text.as_str()).collect();
+        assert_eq!(names, ["Q", "C", "D", "V", "P"]);
+        assert!(near(
+            figure.names[0].at,
+            [49.05304247955295, 194.47005254197705]
+        ));
+        assert!(near(
+            figure.names[4].at,
+            [193.43885064926417, 159.07771953701362]
+        ));
+        assert!(figure.marks.iter().all(|mark| mark.id != "gone"));
+        // The base's centre the height stands on.
+        assert!(all_near(&figure.dots, &[[150.0, 177.5469423572323]]));
+    }
+
+    #[test]
+    fn stacked_parts_share_their_faces() {
+        let cone = r#"[{"id":"k1","kind":"cone"}]"#;
+        let both = r#"[{"id":"c0","kind":"cylinder"},{"id":"k1","kind":"cone"}]"#;
+        let figure = drawn(
+            r#"[{"id":"c0","kind":"cylinder","r":2.5,"h":6},{"id":"k1","kind":"cone","h":4}]"#,
+            &format!(
+                r#"[{{"id":"ch","on":{cone},"type":"segment","from":{{"part":0,"corner":0}},"to":{{"part":0,"face":0,"u":0,"v":0}}}},
+                    {{"id":"cb","on":{both},"type":"segment","from":{{"part":0,"face":0,"u":0,"v":0}},"to":{{"part":1,"corner":0}}}},
+                    {{"id":"cx","on":[{{"id":"k1","kind":"hemisphere"}}],"type":"point","at":{{"part":0,"face":0,"u":0,"v":0}},"text":"X"}}]"#
+            ),
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        // The cone's bottom centre is the cylinder's top centre, inside.
+        assert_eq!(
+            mark(&figure, "ch").lines,
+            [FigureLine {
+                dashed: true,
+                line: [[150.0, 36.0], [150.0, 100.0806661240375]]
+            }]
+        );
+        assert!(mark(&figure, "cb").lines[0].dashed);
+        assert!(all_near(
+            &figure.dots,
+            &[[150.0, 100.0806661240375], [150.0, 196.2016653100938]]
+        ));
+        assert!(figure.marks.iter().all(|mark| mark.id != "cx"));
+
+        // A name on the pyramid's bottom corner names the cuboid's top one.
+        let stack = drawn(
+            r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3},{"id":"t1","kind":"pyramid","h":4}]"#,
+            r#"[{"id":"name-t1-pyramid-0","on":[{"id":"t1","kind":"pyramid"}],"type":"name","at":{"part":0,"corner":0},"text":"E′"}]"#,
+            Turn {
+                pitch: 20.0,
+                yaw: 30.0,
+            },
+            Look::Dashed,
+            CARD,
+        );
+        let names: String = stack.names.iter().map(|name| name.text.as_str()).collect();
+        assert_eq!(names, "ABCDE′FGHV");
+        assert!(near(
+            stack.names[4].at,
+            [102.29449735760723, 159.21995803400398]
+        ));
+    }
+
+    #[test]
+    fn refs_off_their_part_read_as_missing() {
+        let p = r#"[{"id":"p0","kind":"pyramid"}]"#;
+        let figure = drawn(
+            r#"[{"id":"p0","kind":"pyramid","w":5,"h":6}]"#,
+            &format!(
+                r#"[{{"id":"o1","on":{p},"type":"point","at":{{"part":0,"corner":9}},"text":"N"}},
+                    {{"id":"o2","on":{p},"type":"point","at":{{"part":0,"corner":1.5}},"text":"N"}},
+                    {{"id":"o3","on":{p},"type":"point","at":{{"part":3,"face":1,"u":0.2,"v":0.2}},"text":"N"}},
+                    {{"id":"o5","on":{p},"type":"segment","from":{{"part":0,"edge":[0,2],"t":0.5}},"to":{{"part":0,"corner":4}}}},
+                    {{"id":"o6","on":{p},"type":"segment","from":{{"part":0,"edge":[1,0],"t":0.25}},"to":{{"part":0,"corner":4}}}},
+                    {{"id":"ob","on":{p},"type":"length","at":{{"segment":"nothing"}},"text":"q"}},
+                    {{"id":"oc","on":{p},"type":"length","at":{{"part":0,"side":"left"}},"text":"q"}}]"#
+            ),
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        // Only the segment from a real edge (either way round) is drawn.
+        let ids: Vec<&str> = figure.marks.iter().map(|mark| mark.id.as_str()).collect();
+        assert_eq!(ids, ["o6"]);
+    }
+}

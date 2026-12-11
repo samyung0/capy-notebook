@@ -118,6 +118,16 @@ func mapHTTPError(err error) error {
 			return conflictError(code, rowCap.Error())
 		}
 	}
+	// Publishing draws canvas pictures whose file is gone first (Epo
+	// 2026-12-10, P7): one still drawing past the wait, or one the renderer
+	// refuses, refuses the publish.
+	if errors.Is(err, store.ErrCanvasPicturesDrawing) {
+		return conflictError("canvas_pictures_drawing", err.Error())
+	}
+	var picture *store.CanvasPictureError
+	if errors.As(err, &picture) {
+		return huma.Error422UnprocessableEntity(picture.Error())
+	}
 	if errors.Is(err, store.ErrInviteRecentlySent) {
 		return limitError("invite_recently_sent", "this address was invited in the last 10 minutes")
 	}
@@ -130,7 +140,7 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrInvalidCursor) {
 		return huma.Error400BadRequest(err.Error())
 	}
-	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) {
+	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) || errors.Is(err, store.ErrCanvasPicture) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	// An upload whose session expired (the sweeper) or changed state (its

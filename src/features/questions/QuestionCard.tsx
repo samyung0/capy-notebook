@@ -36,6 +36,7 @@ import {
 import {
   CanvasPreview,
   canvasBoard,
+  canvasPictures,
 } from '@/features/quizzes/drawing/CanvasFrame';
 import {
   sharingLabels,
@@ -922,11 +923,13 @@ function BlocksColumn({
   );
 }
 
-/** The board asset of the canvas a Canvas part answers in: a new drawn
- * sample's start; none for none or an empty one. */
+/** The board asset of the canvas a Canvas part answers in, a new drawn
+ * sample's start, and the pictures on it; none for none or an empty one. */
 const answerCanvasBoard = (question: Question, part: QuestionPart) => {
   const at = partAnswerCanvas(question, part);
-  return at ? canvasBoard(at.block) : undefined;
+  return at
+    ? { board: canvasBoard(at.block), pictures: canvasPictures(at.block) }
+    : {};
 };
 
 /** A Canvas part's answer with its drawn sample set, or gone for none;
@@ -1324,8 +1327,8 @@ export interface QuestionCardProps {
   /** The footer's Topic; a phone puts it on its own row above the footer. */
   topic?: ReactNode;
   uploadAsset?: UploadQuestionAsset;
-  /** A quiz's drawn boards: its canvases and drawn sample answers (Q3); the
-   * bank has none. */
+  /** A quiz's or item bank question's drawn boards: its canvases and drawn
+   * sample answers (Q3); the shared bank has none. */
   uploadSample?: UploadDrawnSample;
   /** Writes the question: false when it did not go (a live quiz's write past
    * a cap, `editQuestion`). */
@@ -1364,10 +1367,9 @@ export function QuestionCard({
 }: QuestionCardProps) {
   const phone = useIsPhone();
   const bank = policy === 'bank';
-  // A quiz draws canvases; every bank editor (the shared bank, My bank and
-  // class banks, none uploading boards) offers Canvas greyed out, as banks
-  // hold none yet (Epo 2026-11-23).
-  const canvases = !bank && !!uploadSample;
+  // A quiz and an item bank draw canvases (Epo 2026-12-08); the shared bank,
+  // uploading no boards, offers Canvas greyed out, as it holds none.
+  const canvases = !!uploadSample;
   const lone = isLonePart(question);
   // The number row's end, where a lone question's answer type goes.
   const [head, setHead] = useState<HTMLSpanElement | null>(null);
@@ -1784,6 +1786,7 @@ export function QuestionCard({
         </div>
       );
     const adding = sampleFor === part.id;
+    const answerCanvas = answerCanvasBoard(question, part);
     // Its own section after the marking scheme (Epo 2026-11-15): a long
     // answer's written sample or a canvas part's drawn one, which marking reads
     // from the answer.
@@ -1821,7 +1824,8 @@ export function QuestionCard({
           pinned={pinnedQuestion(question, part, number)}
           // A new sample starts from the canvas the part answers in, as it
           // is now.
-          question={answerCanvasBoard(question, part)}
+          question={answerCanvas.board}
+          questionPictures={answerCanvas.pictures}
           sample={answer.sample}
           upload={uploadSample}
         />

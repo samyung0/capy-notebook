@@ -60,12 +60,14 @@ it('builds a valid quiz at the part caps', () => {
   );
 });
 
-it('fills a flashcard set to just under the document size cap', () => {
+it('fills a flashcard set to its card cap within the document caps', () => {
+  const cards = nearLimitCards('t');
+  expect(cards).toHaveLength(limits.CARD_COUNT_MAX);
   const { document, metrics } = createMaterialDocumentWithMetrics([
-    flashcardsNode(nearLimitCards('t'), 't'),
+    flashcardsNode(cards, 't'),
   ]);
-  const size = bytes(JSON.stringify(document));
-  expect(size).toBeLessThan(MATERIAL_DOCUMENT_LIMITS.maxContentBytes);
-  expect(size).toBeGreaterThan(MATERIAL_DOCUMENT_LIMITS.maxContentBytes * 0.9);
+  expect(bytes(JSON.stringify(document))).toBeLessThan(
+    MATERIAL_DOCUMENT_LIMITS.maxContentBytes
+  );
   expect(metrics.nodeCount).toBeLessThan(MATERIAL_DOCUMENT_LIMITS.maxNodes);
 });

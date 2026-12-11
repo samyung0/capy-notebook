@@ -148,6 +148,14 @@ services:
       # ingest host reads the same GitHub environment values.
       CAPY_PARSE_MAX_PAGES: ${CAPY_PARSE_MAX_PAGES:?set CAPY_PARSE_MAX_PAGES}
       CAPY_PARSE_OCR_PAGE_CAP: ${CAPY_PARSE_OCR_PAGE_CAP:?set CAPY_PARSE_OCR_PAGE_CAP}
+      # The disk cache of the pictures collab draws question canvases with
+      # (Epo 2026-12-10: about 15-20 GB); its folder is the image's, on the
+      # volume below. No default: size it against the host's free disk
+      # (deployment-runbook.md, Board asset cache).
+      BOARD_ASSET_CACHE_BYTES: ${BOARD_ASSET_CACHE_BYTES:?set BOARD_ASSET_CACHE_BYTES}
+    # Disk-backed; created with the image folder's owner (app) and mode 0700.
+    volumes:
+      - capy_board_assets:/var/lib/capy/board-assets
     expose:
       - "8080"
     # cloudflared reaches it on loopback. The ingest host's import worker
@@ -365,3 +373,5 @@ volumes:
     name: capy-pgdata
   capy_collaboration_sources:
     name: capy-collaboration-sources
+  capy_board_assets:
+    name: capy-board-assets

@@ -23,13 +23,12 @@ DECK_BUILDING_WHEN = (
     "read together with editing, in the same response, before making a PowerPoint "
     "(create_deck, write_slide)"
 )
+# Offered only while files are editable: while they are view-only there are
+# no Office tools to offer (Epo 2026-12-11).
 OFFICE_BUILDING_WHEN = (
     "read before reading a Word, Excel or PowerPoint file (it offers "
     "inspect_office_document and edit_office_document); to edit or create one, read "
     "it together with editing, in the same response"
-    if FILES_EDITABLE
-    else "read before reading a Word, Excel or PowerPoint file (it offers "
-    "inspect_office_document)"
 )
 
 _EDITING_SCOPE = (
@@ -78,8 +77,8 @@ When done, answer briefly on what was made.
 ALWAYS read the document again to see if you need to adjust the visuals to meet the user preferences."""
 
 # Reading, editing and creating Office files (Epo 2026-10-20): required for
-# every Office read and write, and what offers the Office tools. While files
-# are view-only it teaches the read alone (Q858 A).
+# every Office read and write, and what offers the Office tools. Offered only
+# while files are editable (Epo 2026-12-11).
 _OFFICE_EDITING = """
 
 Edit, one file a call; one stale expectation refuses the whole call:
@@ -109,24 +108,12 @@ _OFFICE_BUILDING = """{intro}
 
 Read:
 - XLSX: the sheet list first (no range), then the ranges you need, at most 2,000 cells a read. A cell shows its input, then → its shown value when that differs (a formula's result).
-- DOCX: paragraphs with their target ids, each with its style (unless the default) and list, count at a time from start; a table's cells come before the paragraph after it, each marked with its table's id, row and column; tracked-deleted text is left out. After the body come the headers', footers' and notes' paragraphs under == part == lines{replace_only}.{locked} The first page lists the paragraph styles by id and name. A command copies an id whole, as the read shows it.
-- PPTX: without slide, the slides count at a time from start, each with its layout and its first shapes (id, kind, placeholder type, first line of text) and how many more it holds; the first page lists the PowerPoint's layouts. With slide (its number), that slide's shapes and paragraphs count at a time from start, each shape with its name and box in points from the slide's top left corner and then its paragraphs with their target ids, levels and table cells; the first page also gives the slide's speaker notes, cut past a length with a marker.{equation}
+- DOCX: paragraphs with their target ids, each with its style (unless the default) and list, count at a time from start; a table's cells come before the paragraph after it, each marked with its table's id, row and column; tracked-deleted text is left out. After the body come the headers', footers' and notes' paragraphs under == part == lines; they take replace_text only. A paragraph marked locked (with why: a picture, a field, tracked changes, the table or content control before it) refuses replace_text and format_text, and delete_paragraph unless it only follows a table; one marked content control or table cannot be an anchor. The first page lists the paragraph styles by id and name. A command copies an id whole, as the read shows it.
+- PPTX: without slide, the slides count at a time from start, each with its layout and its first shapes (id, kind, placeholder type, first line of text) and how many more it holds; the first page lists the PowerPoint's layouts. With slide (its number), that slide's shapes and paragraphs count at a time from start, each shape with its name and box in points from the slide's top left corner and then its paragraphs with their target ids, levels and table cells; the first page also gives the slide's speaker notes, cut past a length with a marker. A shape marked equation takes no edits.
 - Pictures, charts, equations and drawn shapes: a DOCX read lists them under their paragraph, a PPTX slide read on their shapes (the PowerPoint read gives a picture's alt text and a chart's type and title), the XLSX sheet list under their sheet with their anchor cells. A picture shows its alt text and pixel size, or why it is not viewable (then only its alt text is known); a chart its type, title and each series' cell references and first points as [idx, category, value]; an equation or drawn shape its text.
 - ids (any format, at most 4 a call, copied whole from a read): each picture comes back as an image on the next message, counting toward the message's images and usable as a slide figure by the capture number its line names; each chart with every point; an id not found is named. These files have no page view: capture_page does not take them.{editing}""".format(
-    intro=(
-        "How to read, edit and create Word (DOCX), Excel (XLSX) and PowerPoint (PPTX) files with inspect_office_document and edit_office_document. Editing or creating one also needs the editing skill: read it with read_skill before the first edit_office_document call."
-        if FILES_EDITABLE
-        else "How to read Word (DOCX), Excel (XLSX) and PowerPoint (PPTX) files with inspect_office_document. These files are view-only: they cannot be edited, and chat makes no Word or Excel file; a PowerPoint is made with create_deck (the deck_building skill)."
-    ),
-    replace_only="; they take replace_text only" if FILES_EDITABLE else "",
-    # Q865 A: the locked-paragraph sentence only explains edit refusals.
-    locked=(
-        " A paragraph marked locked (with why: a picture, a field, tracked changes, the table or content control before it) refuses replace_text and format_text, and delete_paragraph unless it only follows a table; one marked content control or table cannot be an anchor."
-        if FILES_EDITABLE
-        else ""
-    ),
-    equation=" A shape marked equation takes no edits." if FILES_EDITABLE else "",
-    editing=_OFFICE_EDITING if FILES_EDITABLE else "",
+    intro="How to read, edit and create Word (DOCX), Excel (XLSX) and PowerPoint (PPTX) files with inspect_office_document and edit_office_document. Editing or creating one also needs the editing skill: read it with read_skill before the first edit_office_document call.",
+    editing=_OFFICE_EDITING,
 )
 
 _EDITING_LIBRARY = """
@@ -163,6 +150,15 @@ def note_building(formats: dict[str, str]) -> str:
     return _NOTE_BUILDING.format(note=formats["note"]) + _BUILDING_LIBRARY
 
 
+# A slide's Office picture comes from inspect_office_document, which is
+# offered only while files are editable (Epo 2026-12-11).
+_OFFICE_PICTURE = (
+    ", or an Office picture inspect_office_document attached (its result names n)"
+    if FILES_EDITABLE
+    else ""
+)
+
+
 def deck_rules(viewbox: str) -> str:
     """How one slide is written; ppt-master's checker and exporter enforce it."""
     return f"""Write one slide as a single SVG; ppt-master's exporter turns it into native PowerPoint shapes.
@@ -170,7 +166,7 @@ def deck_rules(viewbox: str) -> str:
 - Every visible part sits in a module: a root-level <g id="..." data-pptx-bounds="x y width height"> whose bounds enclose its children. Modules do not overlap. A checker measures every text line against its module's bounds and the canvas and refuses the slide when text spills out, so write each sentence first, estimate its width from the style's characters-per-100px table, then size the module.
 - Anchor a label inside a box at the box's centre (text-anchor="middle") or right edge (text-anchor="end"), so text near the canvas's right side grows inward. A refused slide moves or reflows its text, or widens its module, before cutting words.
 - Allowed: rect, circle, ellipse, line, polyline, polygon, path, text and tspan, g, defs with linearGradient, and image. Each text has x and y; set font-size, font-weight and fill on it or inherit them from its module. Write raw Unicode; escape & < > as &amp; &lt; &gt;. No style element, class, foreignObject, textPath, filters, animation, script, symbol or use, and no HTML entities.
-- A figure is <image href="figure:<figure id>" x y width height preserveAspectRatio="xMidYMid meet"/> for a figure read_library or search_images listed; the slide credits its book. Anything else is <image href="../images/c<n>.jpg" .../> for capture n of this turn: a page capture made with a bbox around a picture no figure lists, or an Office picture inspect_office_document attached (its result names n).
+- A figure is <image href="figure:<figure id>" x y width height preserveAspectRatio="xMidYMid meet"/> for a figure read_library or search_images listed; the slide credits its book. Anything else is <image href="../images/c<n>.jpg" .../> for capture n of this turn: a page capture made with a bbox around a picture no figure lists{_OFFICE_PICTURE}.
 - Write the slide for one audience move (what the student knows before it and after it) and lay its points out by how they relate: order as a numbered sequence, contrast side by side, membership as parallel cards. Use only facts from what you read; the footer names the source."""
 
 

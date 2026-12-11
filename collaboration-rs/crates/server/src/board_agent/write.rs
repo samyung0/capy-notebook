@@ -17,12 +17,12 @@ use std::sync::Arc;
 
 use serde_json::{Map as JsonMap, Value, json};
 use yrs::{
-    Any, Array, ArrayPrelim, Doc, Map, MapPrelim, MapRef, Out, Text, TextPrelim, Transact,
+    Any, Array, ArrayPrelim, Doc, Map, MapPrelim, MapRef, Out, ReadTxn, Text, TextPrelim, Transact,
     TransactionMut,
 };
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
-use super::{rules, settle, shape_marks, solid};
+use super::{area, rules, settle, shape_marks, solid};
 use crate::board_catalog::{self, Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
@@ -180,21 +180,22 @@ enum Target {
     Block(&'static Block),
 }
 
-fn target(kind: &str) -> Option<Target> {
+fn target(board: rules::Board, kind: &str) -> Option<Target> {
     let flavour = match kind {
         "note" => "affine:note",
         "image" => "affine:image",
         "material" => "affine:embed-capy-material",
         "link" => "affine:embed-capy-link",
         "picture" => "affine:embed-capy-picture",
-        _ => return rules::element(kind).map(Target::Element),
+        _ => return rules::element(board, kind).map(Target::Element),
     };
-    rules::block(flavour).map(Target::Block)
+    rules::block(board, flavour).map(Target::Block)
 }
 
 /// How ops are applied: which records were read, which ids the call took,
 /// the next z-order key, and the ids it touched and removed.
 struct Apply<'r, R: rand::Rng + ?Sized> {
+    board: rules::Board,
     before: &'r records::Read,
     /// What BlockSuite could not draw of the board's groups and mind maps
     /// before the call ([structure_problems]).
@@ -212,12 +213,18 @@ struct Apply<'r, R: rand::Rng + ?Sized> {
     rng: &'r mut R,
 }
 
-/// Applies `ops` to `doc` (a copy of the board, writing under a client id
+/// Applies `ops` to `doc` (a copy of the `board`, writing under a client id
 /// no one else holds) in one transaction, and answers with the update and
-/// the touched records as they are after it. A Yjs transaction has no
-/// rollback: refused, `doc` may hold part of the ops, and the caller drops
-/// it (nothing reached the room).
-pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Result<Edited, Refusal> {
+/// the touched records as they are after it. On a question's canvas every
+/// record written lies inside the answer area ([area]). A Yjs transaction
+/// has no rollback: refused, `doc` may hold part of the ops, and the caller
+/// drops it (nothing reached the room).
+pub fn apply<R: rand::Rng + ?Sized>(
+    doc: &Doc,
+    ops: &[Op],
+    board: rules::Board,
+    rng: &mut R,
+) -> Result<Edited, Refusal> {
     let before = records::read(&doc.transact()).map_err(Refusal::broken)?;
     let (taken, problems) = {
         let txn = doc.transact();
@@ -234,7 +241,18 @@ pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Resul
         )
     };
     let top = top_index(&before)?;
+    // The pictures a question's canvas held before the call, so a refusal
+    // for too many names the op that added one.
+    let pictured: HashSet<String> = match board {
+        rules::Board::Question => {
+            let txn = doc.transact();
+            let layout = records::layout(&txn).map_err(Refusal::broken)?;
+            images(&txn, &layout).into_keys().collect()
+        }
+        rules::Board::Workspace => HashSet::new(),
+    };
     let mut apply = Apply {
+        board,
         before: &before,
         problems,
         taken,
@@ -247,6 +265,9 @@ pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Resul
         rng,
     };
     apply.check(ops)?;
+    if board == rules::Board::Question {
+        drawable(ops)?;
+    }
     let update = {
         let mut txn = doc.transact_mut();
         let layout = records::layout(&txn).map_err(Refusal::broken)?;
@@ -259,21 +280,71 @@ pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Resul
         apply.references(&txn, &layout)?;
         ydoc::committed_update(txn)
     };
-    let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
-    let touched: Vec<Value> = apply
-        .touched
-        .iter()
-        .filter_map(|id| after.get(id))
-        .map(|found| json!({ "id": found.id, "type": found.kind, "seen": found.seen }))
-        .collect();
+    let answered =
+        |id: &str, kind: &str, seen: &str| json!({ "id": id, "type": kind, "seen": seen });
+    let (version, touched): (String, Vec<Value>) = match board {
+        rules::Board::Question => {
+            let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
+            apply.inside_area(doc, &after)?;
+            apply.images_within(doc, &pictured)?;
+            let touched = apply
+                .touched
+                .iter()
+                .filter_map(|id| after.get(id))
+                .map(|found| answered(&found.id, &found.kind, &found.seen))
+                .collect();
+            (after.version, touched)
+        }
+        // A canvas's answer reads the records the call touched alone, not
+        // the whole board again (todo-collab-memory.md, Trimmed).
+        rules::Board::Workspace => {
+            let txn = doc.transact();
+            let touched = records::seen_of_ids(&txn, &apply.touched)
+                .map_err(Refusal::broken)?
+                .iter()
+                .map(|found| answered(&found.id, &found.kind, &found.seen))
+                .collect();
+            (records::version(&txn), touched)
+        }
+    };
     Ok(Edited {
         update: (!update.is_empty()).then_some(update),
         answer: json!({
-            "version": after.version,
+            "version": version,
             "records": touched,
             "removed": apply.removed,
         }),
     })
+}
+
+/// Every text an op writes on a question's canvas holds only characters
+/// its picture draws, as the browser's Done checks the board
+/// (`picture::refused`: right-to-left and complex scripts, and what no face
+/// has). Refused at the first op with one, naming it.
+fn drawable(ops: &[Op]) -> Result<(), Refusal> {
+    fn first(value: &Value) -> Option<char> {
+        match value {
+            Value::String(text) => picture::refused(text),
+            Value::Array(items) => items.iter().find_map(first),
+            Value::Object(map) => map.values().find_map(first),
+            _ => None,
+        }
+    }
+    for (n, op) in ops.iter().enumerate() {
+        let written = match op {
+            Op::Add { record } | Op::Replace { record, .. } => record,
+            Op::Edit { set, .. } => set,
+            Op::Remove { .. } => continue,
+        };
+        if let Some(c) = written.values().find_map(first) {
+            return Err(Refusal::invalid(format!(
+                "op {}: Capy can't draw {c} (U+{:04X}) on a canvas yet",
+                n + 1,
+                u32::from(c)
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// `refusal` naming the op it came from, `n` counted from 0 (ops are
@@ -423,6 +494,60 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         self.written_by.entry(id.to_owned()).or_insert(self.at);
     }
 
+    /// A record type the board does not hold, said for the board.
+    fn not_held(&self, kind: &str) -> Refusal {
+        match (self.board, kind) {
+            (rules::Board::Question, _) if target(rules::Board::Workspace, kind).is_some() => {
+                Refusal::invalid(format!("a question's canvas holds no {kind}"))
+            }
+            _ => Refusal::invalid(format!("{kind} is not a record type")),
+        }
+    }
+
+    /// Every record the call wrote lies inside a question canvas's answer
+    /// area ([area]), or the call is refused at the op that first wrote the
+    /// one that does not.
+    fn inside_area(&self, doc: &Doc, after: &records::Read) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        let layout = records::layout(&txn).map_err(Refusal::broken)?;
+        let area = area::Area::of(&txn, &layout);
+        let elements = records::element_maps(&txn, &layout);
+        match area::outside(area, &self.touched, after, &elements) {
+            None => Ok(()),
+            Some((id, why)) => Err(self.by_op(
+                std::slice::from_ref(&id),
+                Refusal::with(
+                    "invalid_input",
+                    why,
+                    json!({ "id": id, "area": area.json() }),
+                ),
+            )),
+        }
+    }
+
+    /// A question's canvas holds at most BOARD_IMAGES_MAX pictures, on the
+    /// canvas and in notes together (Epo 2026-12-10, P8, the answer board's
+    /// rule), or the call is refused at the op that first wrote a picture it
+    /// added (or the note holding it).
+    fn images_within(&self, doc: &Doc, before: &HashSet<String>) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        let layout = records::layout(&txn).map_err(Refusal::broken)?;
+        let held = images(&txn, &layout);
+        let max = board_catalog::limits::BOARD_IMAGES_MAX;
+        if i64::try_from(held.len()).unwrap_or(i64::MAX) <= max {
+            return Ok(());
+        }
+        let added: Vec<String> = held
+            .into_iter()
+            .filter(|(id, _)| !before.contains(id))
+            .flat_map(|(_, holders)| holders)
+            .collect();
+        Err(self.by_op(
+            &added,
+            Refusal::invalid(format!("a question's canvas holds at most {max} images")),
+        ))
+    }
+
     /// `refusal` of the board after the call, naming the first op that
     /// wrote any of `ids`, when one did.
     fn by_op(&self, ids: &[String], refusal: Refusal) -> Refusal {
@@ -461,8 +586,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         if matches!(kind, "brush" | "highlighter") {
             return Err(Refusal::invalid("freehand strokes are not added by agents"));
         }
-        let target =
-            target(kind).ok_or_else(|| Refusal::invalid(format!("{kind} is not a record type")))?;
+        let target = target(self.board, kind).ok_or_else(|| self.not_held(kind))?;
         // A given id was checked ([Apply::check]); one a nested block took
         // since is refused all the same.
         let id = match text_of(record, "id") {
@@ -482,7 +606,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 let seed = f64::from(self.rng.random_range(0..(1u32 << 31)));
                 stored.insert("seed".into(), Held::Plain(Any::Number(seed)));
                 settle::settle_element(kind, &mut stored, None).map_err(Refusal::invalid)?;
-                rules::element_fits(&id, &stored).map_err(Refusal::invalid)?;
+                rules::element_fits(self.board, &id, &stored).map_err(Refusal::invalid)?;
                 solid_marks_fit(kind, None, &stored)?;
                 let map = layout
                     .elements
@@ -499,6 +623,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 stored.insert("prop:index".into(), Held::Plain(Any::from(index.as_str())));
                 let children = children.unwrap_or_default();
                 check_tree(
+                    self.board,
                     block.flavour,
                     &id,
                     &stored,
@@ -530,7 +655,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 Some(Held::Plain(Any::String(kind))) => kind.to_string(),
                 _ => return Err(Refusal::invalid(format!("{id} has no type"))),
             };
-            let element = rules::element(&kind).ok_or_else(|| {
+            let element = rules::element(self.board, &kind).ok_or_else(|| {
                 Refusal::invalid(format!("the canvas holds no element of type {kind}"))
             })?;
             same_type(&kind, set, replace)?;
@@ -558,7 +683,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
             if matches!(kind.as_str(), "brush" | "highlighter") {
                 stroke_keeps_size(&current, &stored)?;
             }
-            rules::element_fits(id, &stored).map_err(Refusal::invalid)?;
+            rules::element_fits(self.board, id, &stored).map_err(Refusal::invalid)?;
             if replace || set.contains_key("marks") {
                 solid_marks_fit(&kind, Some(&current), &stored)?;
             }
@@ -570,7 +695,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 _ => return Err(Refusal::invalid(format!("{id} has no flavour"))),
             };
             let kind = records::block_kind(&flavour);
-            let Some(Target::Block(block)) = target(kind) else {
+            let Some(Target::Block(block)) = target(self.board, kind) else {
                 return Err(Refusal::invalid(format!(
                     "{id} is a block agents do not write"
                 )));
@@ -596,6 +721,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
             match &children {
                 Some(children) => {
                     check_tree(
+                        self.board,
                         block.flavour,
                         id,
                         &stored,
@@ -610,7 +736,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                         insert_block(txn, layout, &child.id, &child.stored, &child.children);
                     }
                 }
-                None => rules::block_fits(id, &stored).map_err(Refusal::invalid)?,
+                None => rules::block_fits(self.board, id, &stored).map_err(Refusal::invalid)?,
             }
             sync(txn, &map, &current, &stored);
         } else {
@@ -739,7 +865,11 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                         Some(Value::String(text)) => text,
                         Some(_) => return Err(Refusal::invalid("a block's text is a string")),
                     };
-                    stored.insert("prop:text".to_owned(), Held::Text(Texts::of(text)));
+                    let text = Texts::note(text);
+                    for latex in text.formulas() {
+                        formula_fits(latex)?;
+                    }
+                    stored.insert("prop:text".to_owned(), Held::Text(text));
                 }
                 for (name, prop) in [
                     ("checked", "prop:checked"),
@@ -1581,15 +1711,16 @@ struct NewBlock {
 /// A canvas block and the blocks below it, each checked against the key
 /// table and under a parent its flavour takes.
 fn check_tree(
+    board: rules::Board,
     flavour: &str,
     id: &str,
     stored: &BTreeMap<String, Held>,
     children: &[NewBlock],
     parent: Option<String>,
 ) -> Result<(), Refusal> {
-    rules::block_fits(id, stored).map_err(Refusal::invalid)?;
+    rules::block_fits(board, id, stored).map_err(Refusal::invalid)?;
     if let Some(parent) = parent
-        && !rules::child_fits(&parent, flavour)
+        && !rules::child_fits(board, &parent, flavour)
     {
         return Err(Refusal::invalid(format!(
             "{flavour} does not sit under {parent}"
@@ -1601,6 +1732,7 @@ fn check_tree(
             _ => String::new(),
         };
         check_tree(
+            board,
             &child_flavour,
             &child.id,
             &child.stored,
@@ -1619,6 +1751,39 @@ fn parent_of(block: &Block, layout: &records::Layout) -> String {
     } else {
         layout.page.clone()
     }
+}
+
+/// The board's pictures (`affine:image` blocks, on the canvas or in notes),
+/// each by its id with the blocks holding it, itself first, then its parent
+/// and theirs.
+fn images<T: ReadTxn>(txn: &T, layout: &records::Layout) -> BTreeMap<String, Vec<String>> {
+    let mut parents: HashMap<String, String> = HashMap::new();
+    let mut found = Vec::new();
+    for (id, block) in layout.blocks.iter(txn) {
+        let Out::YMap(block) = block else {
+            continue;
+        };
+        for child in records::child_ids(txn, &block) {
+            parents.insert(child, id.to_owned());
+        }
+        if matches!(block.get(txn, "sys:flavour"), Some(Out::Any(Any::String(flavour))) if &*flavour == "affine:image")
+        {
+            found.push(id.to_owned());
+        }
+    }
+    found
+        .into_iter()
+        .map(|id| {
+            let mut holders = vec![id.clone()];
+            while let Some(parent) = parents.get(holders.last().map_or("", String::as_str)) {
+                if holders.contains(parent) {
+                    break;
+                }
+                holders.push(parent.clone());
+            }
+            (id, holders)
+        })
+        .collect()
 }
 
 fn parent_flavour(txn: &TransactionMut, layout: &records::Layout, parent: &str) -> Option<String> {
@@ -1709,10 +1874,11 @@ fn remove_tree(txn: &mut TransactionMut, layout: &records::Layout, id: &str, dep
 }
 
 /// Whether a held value already is what `next` would write: a text by its
-/// characters (its formatting stays), the rest exactly.
+/// characters and formulas as an agent reads them (its formatting stays),
+/// the rest exactly.
 fn same(held: &Held, next: &Held) -> bool {
     match (held, next) {
-        (Held::Text(held), Held::Text(next)) => held.fits && held.plain() == next.plain(),
+        (Held::Text(held), Held::Text(next)) => held.fits && held.marked() == next.marked(),
         (held, next) => held == next,
     }
 }
@@ -1739,7 +1905,7 @@ fn sync(
             (Some(Out::YText(text)), Held::Text(next), _) => {
                 let length = text.len(txn);
                 text.remove_range(txn, 0, length);
-                text.insert(txn, 0, &next.plain());
+                write_runs(txn, &text, next);
             }
             (Some(Out::YMap(inner)), Held::Map(entries), Some(Held::Map(held))) => {
                 sync(txn, &inner, held, entries);
@@ -1761,6 +1927,34 @@ fn sync(
     }
 }
 
+/// A text's runs appended to `text`, each with its formats (a note's inline
+/// formula, its `latex`) and no other: a run takes none from the one before.
+fn write_runs(txn: &mut TransactionMut, text: &yrs::TextRef, runs: &Texts) {
+    for (run, formats) in &runs.runs {
+        let attributes = formats
+            .iter()
+            .map(|(name, value)| (Arc::from(name.as_str()), value.clone()))
+            .collect();
+        let at = text.len(txn);
+        text.insert_with_attributes(txn, at, run, attributes);
+    }
+}
+
+/// An agent's inline formula in a note within the formula card's length
+/// (`LATEX_MAX`, in UTF-16 units), refused with the renderer's words; its
+/// characters are checked with the op's ([drawable]) and KaTeX reads it
+/// where its picture is drawn, as a formula card's.
+fn formula_fits(latex: &str) -> Result<(), Refusal> {
+    let max = board_catalog::limits::LATEX_MAX;
+    if rules::js_length(latex) as i64 > max {
+        return Err(Refusal::invalid(
+            picture::Refusal::Board(format!("a formula in a note: LaTeX past {max} characters"))
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// A held value written under `key` as BlockSuite stores it: a plain value,
 /// a Yjs text, a nested Yjs map, a Yjs array of plain values.
 fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Held) {
@@ -1769,7 +1963,8 @@ fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Held) {
             map.insert(txn, key, value.clone());
         }
         Held::Text(text) => {
-            map.insert(txn, key, TextPrelim::new(text.plain()));
+            let inner = map.insert(txn, key, TextPrelim::new(""));
+            write_runs(txn, &inner, text);
         }
         Held::Map(entries) => {
             let inner = map.insert(txn, key, MapPrelim::default());
@@ -1791,5 +1986,133 @@ fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Held) {
             map.insert(txn, key, Any::Buffer(bytes.clone()));
         }
         Held::Other => {}
+    }
+}
+
+#[cfg(test)]
+mod note_formula_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    use super::*;
+
+    fn first_state() -> Doc {
+        super::super::replayed(&[crate::model::BOARD_FIRST_STATE.to_vec()], 7).unwrap()
+    }
+
+    fn write(doc: &Doc, board: rules::Board, ops: Value) -> Result<Edited, Refusal> {
+        let ops = parse_ops(ops.as_array().unwrap())?;
+        apply(doc, &ops, board, &mut StdRng::seed_from_u64(1))
+    }
+
+    fn note(text: &str) -> Value {
+        json!({"op": "add", "record": {"type": "note", "id": "n1", "x": 40, "y": 40, "w": 320, "h": 120,
+            "blocks": [{"type": "paragraph", "text": text}]}})
+    }
+
+    /// The note's record as the agent reads it.
+    fn read_note(doc: &Doc) -> Value {
+        records::read(&doc.transact())
+            .unwrap()
+            .get("n1")
+            .unwrap()
+            .record
+            .clone()
+    }
+
+    /// An agent's `$...$` in a note's text is an inline formula stored as
+    /// the editor stores one (a space carrying `latex`), `\$` a dollar sign;
+    /// the board reads back as it was written, and writing what was read
+    /// changes nothing (Epo 2026-12-11).
+    #[test]
+    fn a_notes_formulas_are_written_and_read_back_as_dollars() {
+        let doc = first_state();
+        let text = r"Area $\frac{1}{2}bh$ costs \$5";
+        write(&doc, rules::Board::Workspace, json!([note(text)])).unwrap();
+        let record = read_note(&doc);
+        assert_eq!(record["blocks"][0]["text"], text);
+        let stored = || {
+            let txn = doc.transact();
+            let layout = records::layout(&txn).unwrap();
+            let block = layout
+                .blocks
+                .iter(&txn)
+                .find_map(|(_, block)| match block {
+                    Out::YMap(block)
+                        if block.get(&txn, "sys:flavour")
+                            == Some(Out::Any("affine:paragraph".into())) =>
+                    {
+                        Some(block)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            match records::held(&txn, block.get(&txn, "prop:text").unwrap()) {
+                Held::Text(text) => text.runs,
+                _ => panic!("no text"),
+            }
+        };
+        assert_eq!(
+            stored(),
+            vec![
+                ("Area ".to_owned(), BTreeMap::new()),
+                (
+                    " ".to_owned(),
+                    BTreeMap::from([("latex".to_owned(), Any::from(r"\frac{1}{2}bh"))])
+                ),
+                (" costs $5".to_owned(), BTreeMap::new()),
+            ]
+        );
+        // Read, edited with what was read, read again: the same text and runs.
+        let runs = stored();
+        write(
+            &doc,
+            rules::Board::Workspace,
+            json!([{"op": "edit", "id": "n1", "seen": record["seen"], "set": {"blocks": record["blocks"]}}]),
+        )
+        .unwrap();
+        assert_eq!(read_note(&doc)["blocks"], record["blocks"]);
+        assert_eq!(stored(), runs);
+    }
+
+    /// A formula past the formula card's LATEX_MAX is refused with the
+    /// renderer's words; one KaTeX can't read, on a question's canvas, is
+    /// refused by its picture as a formula card's is.
+    #[test]
+    fn a_notes_formula_is_checked_as_a_formula_cards() {
+        let long = format!("${}$", "x".repeat(2001));
+        let refusal = write(
+            &first_state(),
+            rules::Board::Workspace,
+            json!([note(&long)]),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            refusal.message,
+            "op 1: the board can't be read: a formula in a note: LaTeX past 2000 characters"
+        );
+        let ops = parse_ops(json!([note(r"Half $\frac{1}{$")]).as_array().unwrap()).unwrap();
+        let images = HashMap::new();
+        let fonts = std::sync::Mutex::new(picture::Fonts::load().unwrap());
+        let painter = super::super::Painter {
+            images: &images,
+            fonts: &fonts,
+        };
+        let state = crate::model::BOARD_FIRST_STATE.to_vec();
+        match super::super::question_board(state, false, Some(&ops), Some(&painter)) {
+            Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
+                assert_eq!(code, super::super::PICTURE_REFUSED);
+                assert!(
+                    message.starts_with(
+                        "the board can't be read: a formula in a note: KaTeX parse error"
+                    ),
+                    "{message}"
+                );
+            }
+            other => panic!("not refused: {other:?}"),
+        }
     }
 }

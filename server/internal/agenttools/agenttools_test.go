@@ -231,9 +231,11 @@ func TestRetentionBetweenMessages(t *testing.T) {
 			"resolve_source_change", "inspect_document", "list_trashed_files", "inspect_office_document",
 		},
 	}
-	// edit_office_document is not offered while files are view-only (Q854 A).
+	// The Office tools are not offered while files are view-only (Q854 A,
+	// Epo 2026-12-11).
 	if !sourceupload.FilesEditable {
 		want[RetainFull] = slices.DeleteFunc(want[RetainFull], func(name string) bool { return name == "edit_office_document" })
+		want[RetainNone] = slices.DeleteFunc(want[RetainNone], func(name string) bool { return name == "inspect_office_document" })
 	}
 	got := map[ResultRetention][]string{}
 	for _, def := range Definitions() {

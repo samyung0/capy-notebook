@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -70,9 +69,6 @@ var drawingPictureTypes = map[string]string{
 	"gif":  "image/gif",
 }
 
-// pictureSourceID is BlockSuite's hash of the pasted file, base64url.
-var pictureSourceID = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,128}$`)
-
 // drawingPicture is one picture on the board, by the id its image block names.
 type drawingPicture struct {
 	SourceID string `json:"sourceId" minLength:"1" maxLength:"128" pattern:"^[A-Za-z0-9_=-]+$"`
@@ -107,7 +103,7 @@ func (a *api) registerDrawings(api huma.API) {
 	reg(api, "DELETE", "/api/assignment-attempts/{id}/drawings/{partId}", "deleteAssignmentDrawing", "assignments",
 		"Forget a drawing part's stored drawing in a running attempt (Done on an emptied board)", 204, a.deleteAssignmentDrawing)
 	reg(api, "GET", "/api/drawings/{id}", "getDrawing", "assignments",
-		"A drawing answer's board, as a link that lasts the hour", 200, a.getDrawing)
+		"A drawing answer's board and picture, as links that last the hour", 200, a.getDrawing)
 	reg(api, "GET", "/api/drawings", "listDrawings", "assignments",
 		"The caller's marked drawings, newest first (Files › Canvas)", 200, a.listDrawings)
 	reg(api, "DELETE", "/api/drawings/{id}", "deleteDrawing", "assignments",
@@ -144,6 +140,13 @@ func (a *api) listDrawings(ctx context.Context, in *drawingListInput) (*drawingL
 	page, err := a.s.ListMarkedDrawings(ctx, userID(ctx), filter, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, hErr(err)
+	}
+	// Every row is a drawing the caller pays for, so its picture is theirs to
+	// read; the card shows it (Epo 2026-12-10).
+	for i := range page.Items {
+		if page.Items[i].ImageURL, err = a.thumbnailURL(ctx, page.Items[i].ImageKey); err != nil {
+			return nil, hErr(err)
+		}
 	}
 	return &drawingListOutput{Body: page}, nil
 }
@@ -188,8 +191,9 @@ type drawingOutput struct {
 		ID       string               `json:"id"`
 		PartID   string               `json:"partId"`
 		BoardURL string               `json:"boardUrl" doc:"The board's saved document, gzipped; the link is the same all hour and lasts two"`
+		ImageURL *string              `json:"imageUrl,omitempty" doc:"The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one"`
 		Bytes    int64                `json:"bytes"`
-		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the board's does"`
+		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the board's does: its own, and its question's canvas's it points to"`
 	}
 }
 
@@ -212,13 +216,30 @@ func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutpu
 	}
 	out := &drawingOutput{}
 	out.Body.ID, out.Body.PartID, out.Body.BoardURL, out.Body.Bytes = d.ID, d.PartID, url, d.BoardBytes
-	out.Body.Pictures = []drawingPictureLink{}
-	if d.PictureBytes == 0 {
-		return out, nil
+	if out.Body.ImageURL, err = a.thumbnailURL(ctx, d.ImageKey); err != nil {
+		return nil, hErr(err)
 	}
-	pictures, err := a.s.DrawingPictures(ctx, d.ID)
+	out.Body.Pictures = []drawingPictureLink{}
+	var pictures []store.DrawingPicture
+	if d.PictureBytes > 0 {
+		if pictures, err = a.s.DrawingPictures(ctx, d.ID); err != nil {
+			return nil, hErr(err)
+		}
+	}
+	// The question's pictures its board points to (Epo 2026-12-10), behind
+	// the drawing's own under the same id.
+	question, err := a.s.DrawingQuestionPictures(ctx, d)
 	if err != nil {
 		return nil, hErr(err)
+	}
+	own := map[string]bool{}
+	for _, picture := range pictures {
+		own[picture.SourceID] = true
+	}
+	for _, picture := range question {
+		if !own[picture.SourceID] {
+			pictures = append(pictures, picture)
+		}
 	}
 	for _, picture := range pictures {
 		link, err := a.blob.PresignStableGet(ctx, picture.Object.Key)
@@ -264,7 +285,7 @@ func checkedPictures(in []drawingPicture) ([]string, error) {
 	types := make([]string, len(in))
 	seen := map[string]bool{}
 	for i, picture := range in {
-		if !pictureSourceID.MatchString(picture.SourceID) || seen[picture.SourceID] {
+		if !questions.PictureID.MatchString(picture.SourceID) || seen[picture.SourceID] {
 			return nil, huma.Error400BadRequest("a picture's id is missing, malformed or repeated")
 		}
 		seen[picture.SourceID] = true
@@ -355,9 +376,9 @@ type keptImage struct {
 // attempt's drawings being marked, each named by the part it is stored under
 // (drawingParts, questions.DrawingParts): an assignment's, kept with the
 // attempt (Epo 2026-12-02), or a practice part's left Not marked; every part a
-// drawing answers is marked on the one image read. A drawing with no image (a
-// practice one marked already) is absent and its parts stay as they are, as
-// are one's whose image can't be read: the rest still mark.
+// drawing answers is marked on the one image read. A drawing with no image is
+// absent and its parts stay as they are, as are one's whose image can't be
+// read: the rest still mark.
 func (a *api) keptDrawingImages(ctx context.Context, attemptID string, drawingParts []string) (map[string]keptImage, error) {
 	if len(drawingParts) == 0 {
 		return nil, nil
@@ -506,33 +527,17 @@ func packedCheckDrawings(plan gradePlan) (map[string][]byte, int64, error) {
 	return packed, size, nil
 }
 
-// keepCheckDrawings puts a practice check's boards in the bucket, and the image
-// of a part left Not marked, so Check again can mark it later (Epo 2026-11-06);
-// a marked part's image is dropped.
-func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan gradePlan, packed map[string][]byte, graded map[string]any) (map[string]store.QuizDrawing, error) {
+// keepCheckDrawings puts a practice check's boards and their pictures in the
+// bucket, the marking image kept for good: every thumbnail of the drawing
+// shows it (Epo 2026-12-10), and Check again marks a part left Not marked on
+// it (Epo 2026-11-06).
+func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan gradePlan, packed map[string][]byte) (map[string]store.QuizDrawing, error) {
 	if len(plan.drawings) == 0 {
 		return nil, nil
 	}
-	// A drawing answering several parts in one canvas keeps its image while
-	// any of them is Not marked.
-	waiting := map[string]bool{}
-	owners := questions.DrawingParts(graded)
-	parts, _ := graded["parts"].([]any)
-	for _, raw := range parts {
-		p, _ := raw.(map[string]any)
-		if pending, _ := p["pending"].(bool); pending {
-			id, _ := p["id"].(string)
-			waiting[id] = true
-			waiting[owners[id]] = true
-		}
-	}
 	out := make(map[string]store.QuizDrawing, len(plan.drawings))
 	for partID, drawing := range plan.drawings {
-		imageType := plan.open[partID].imageType
-		if !waiting[partID] {
-			imageType = ""
-		}
-		board, image, err := a.putDrawingObjects(ctx, w, userID(ctx), packed[partID], drawing.Image, imageType)
+		board, image, err := a.putDrawingObjects(ctx, w, userID(ctx), packed[partID], drawing.Image, plan.open[partID].imageType)
 		if err != nil {
 			return nil, err
 		}

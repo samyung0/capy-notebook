@@ -111,6 +111,8 @@ export type {
   CreateWorkspaceReq,
   CreditSettings,
   DeletionPreflight,
+  // A stored drawing answer's links (`GET /api/drawings/{id}`).
+  DrawingOutputBody as StoredDrawingLinks,
   Event as CalendarEvent,
   FileChange,
   Flashcard,

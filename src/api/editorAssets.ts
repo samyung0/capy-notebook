@@ -1,3 +1,4 @@
+import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/errors';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
@@ -41,6 +42,11 @@ export interface ResolvedEditorAsset {
  * (M16). The server picks the scope. */
 const uploadsPath = (materialId: string) =>
   `/materials/${encodeURIComponent(materialId)}/editor-assets/uploads`;
+
+/** A bank question's images and boards go up through its bank (Epo
+ * 2026-12-08) and wait for the question's Save, which makes them its own. */
+const bankQuestionUploadsPath = (bankId: string) =>
+  `/item-banks/${encodeURIComponent(bankId)}/question-uploads`;
 
 export interface EditorAssetUploadOptions {
   onProgress?: (percent: number) => void;
@@ -112,7 +118,39 @@ export async function uploadEditorAsset(
   purpose: UploadPurpose,
   options: EditorAssetUploadOptions = {}
 ): Promise<EditorAsset> {
-  const maxBytes = await editorAssetMaxBytes(materialId, purpose);
+  return uploadAsset(
+    uploadsPath(materialId),
+    await editorAssetMaxBytes(materialId, purpose),
+    picked,
+    purpose,
+    options
+  );
+}
+
+/** A bank question's image or board (Epo 2026-12-08), through its bank. An
+ * image's cap is 2 MiB on every plan, a board's a drawing's. */
+export function uploadBankQuestionAsset(
+  bankId: string,
+  picked: File,
+  purpose: 'image' | 'board',
+  options: EditorAssetUploadOptions = {}
+): Promise<EditorAsset> {
+  return uploadAsset(
+    bankQuestionUploadsPath(bankId),
+    purpose === 'board' ? DRAWING_BOARD_MAX : PLAN_LIMITS.free.imageMaxBytes,
+    picked,
+    purpose,
+    options
+  );
+}
+
+async function uploadAsset(
+  path: string,
+  maxBytes: number,
+  picked: File,
+  purpose: UploadPurpose,
+  options: EditorAssetUploadOptions
+): Promise<EditorAsset> {
   const file =
     purpose === 'image' ? await fitImageOffThread(picked, maxBytes) : picked;
   if (file.size > maxBytes)
@@ -127,12 +165,10 @@ export async function uploadEditorAsset(
   };
   await takeUploadPlace(options.signal);
   try {
-    const asset = await uploadDirect<EditorAsset>(
-      uploadsPath(materialId),
-      metadata,
-      file,
-      { onProgress: options.onProgress, signal: options.signal }
-    );
+    const asset = await uploadDirect<EditorAsset>(path, metadata, file, {
+      onProgress: options.onProgress,
+      signal: options.signal,
+    });
     return { ...asset, name: picked.name };
   } finally {
     freeUploadPlace();

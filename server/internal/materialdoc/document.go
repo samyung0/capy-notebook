@@ -128,6 +128,15 @@ func ValidateHeldCardText(front, back string) error {
 	return cardTextWithin(front, back, fieldlimits.Merged(MaxCardFrontRunes), fieldlimits.Merged(MaxCardBackRunes))
 }
 
+// cardCountWithin refuses a set of more than most cards: a new set stops at
+// fieldlimits.CardCount (FlashcardsDocument), a stored one at twice it.
+func cardCountWithin(count, most int) error {
+	if count > most {
+		return fmt.Errorf("a flashcard set holds at most %d cards", most)
+	}
+	return nil
+}
+
 func cardTextWithin(front, back string, frontMax, backMax int) error {
 	if utf8.RuneCountInString(front) > frontMax {
 		return fmt.Errorf("a flashcard front holds at most %d characters", frontMax)
@@ -215,6 +224,11 @@ func (p Projection) MaterialRefs() []MaterialRef {
 // EditorAssetIDs is EditorAssetIDs for the projection's value.
 func (p Projection) EditorAssetIDs() []string {
 	return editorAssetIDs(p.value)
+}
+
+// CanvasPictureIDs is CanvasPictureIDs for the projection's value.
+func (p Projection) CanvasPictureIDs() []string {
+	return canvasPictureIDs(p.value)
 }
 
 // Metrics validates a canonical document and returns the serialized size and
@@ -1058,8 +1072,13 @@ func validateFlashcards(node map[string]any) error {
 	if err := requireID(node); err != nil {
 		return err
 	}
+	cards := node["children"].([]any)
+	// Two people adding cards at once may pass the cap, up to twice it.
+	if err := cardCountWithin(len(cards), fieldlimits.Merged(fieldlimits.CardCount)); err != nil {
+		return err
+	}
 	ids := map[string]bool{}
-	for i, value := range node["children"].([]any) {
+	for i, value := range cards {
 		card := value.(map[string]any)
 		if card["type"] != "flashcard" {
 			return fmt.Errorf("children[%d] must be a flashcard", i)
@@ -1377,7 +1396,12 @@ func SplitIncomplete(raw json.RawMessage) (json.RawMessage, []IncompleteQuestion
 	return out, incomplete, nil
 }
 
+// FlashcardsDocument builds a new set from cards (an agent's or generated
+// set, a note's fence, a new set): at most fieldlimits.CardCount of them.
 func FlashcardsDocument(cards []Card) (string, error) {
+	if err := cardCountWithin(len(cards), fieldlimits.CardCount); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	if len(cards) == 0 {
 		cards = []Card{{ID: newID("card")}}
 	}
@@ -1627,6 +1651,34 @@ func editorAssetIDs(nodes []map[string]any) []string {
 	ids := make([]string, 0, len(seen))
 	for id := range seen {
 		ids = append(ids, id)
+	}
+	return ids
+}
+
+// CanvasPictureIDs returns the picture assets the drawn canvases of a
+// document's quiz questions name (questions.QuestionPictures, Epo 2026-12-10,
+// P8), which a save checks.
+func CanvasPictureIDs(raw string) ([]string, error) {
+	doc, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	return canvasPictureIDs(doc.Value), nil
+}
+
+func canvasPictureIDs(nodes []map[string]any) []string {
+	var ids []string
+	var collect func(map[string]any)
+	collect = func(node map[string]any) {
+		if q, ok := node["question"].(map[string]any); ok && node["type"] == "quiz_question" {
+			ids = append(ids, questions.QuestionPictures(q)...)
+		}
+		for _, child := range children(node) {
+			collect(child)
+		}
+	}
+	for _, node := range nodes {
+		collect(node)
 	}
 	return ids
 }

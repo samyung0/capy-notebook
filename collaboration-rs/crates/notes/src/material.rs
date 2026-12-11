@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use serde_json::{Map, Value};
 
 use crate::catalog::{
-    self, BLOCK_CAPTION_MAX, CARD_BACK_MAX, CARD_FRONT_MAX, HTML_EMBED_MAX_BYTES,
+    self, BLOCK_CAPTION_MAX, CARD_BACK_MAX, CARD_COUNT_MAX, CARD_FRONT_MAX, HTML_EMBED_MAX_BYTES,
     HTML_EMBED_MAX_COUNT, LIST_INDENT_MAX, MEDIA_WIDTH_MAX, MEDIA_WIDTH_MIN, MERMAID_SOURCE_MAX,
     TABLE_VIEW_MAX_COUNT,
 };
@@ -170,8 +170,15 @@ fn validate_quiz_question(node: &Node, policy: &Policy) -> Check {
 fn validate_flashcards(node: &Node) -> Check {
     reject_opaque(node)?;
     require_id(node)?;
+    let cards = children(node);
+    // Go's validateFlashcards: two people adding cards at once may pass the
+    // cap, up to twice it (Epo 2026-12-11, 500 cards).
+    let most = merged_cap(CARD_COUNT_MAX);
+    if cards.len() > most {
+        return fail(format!("a flashcard set holds at most {most} cards"));
+    }
     let mut ids = IdSet::default();
-    for (index, card) in children(node).into_iter().enumerate() {
+    for (index, card) in cards.into_iter().enumerate() {
         if card.get("type").and_then(Value::as_str) != Some("flashcard") {
             return fail(format!("children[{index}] must be a flashcard"));
         }
@@ -726,8 +733,8 @@ struct Measure {
 }
 
 /// The [Measure]s of a document's value: its interactive blocks and table
-/// views, each table view's lists, each Mermaid source, each figure's lists
-/// and each flashcard's faces.
+/// views, each table view's lists, each Mermaid source, each figure's lists,
+/// a set's cards and each flashcard's faces.
 fn measures(value: &[Value]) -> Vec<Measure> {
     let mut out = Vec::new();
     let mut count = |block: &str, field: String, value: usize, cap: usize, what: &'static str| {
@@ -811,6 +818,13 @@ fn measures(value: &[Value]) -> Vec<Measure> {
                 length(field("elements")),
                 catalog::QUESTION_GRAPH_ELEMENTS_MAX,
                 "graph elements",
+            ),
+            "flashcards" => count(
+                id,
+                "cards".into(),
+                children(node).len(),
+                CARD_COUNT_MAX,
+                "flashcards",
             ),
             "flashcard" => {
                 let faces = children(node);

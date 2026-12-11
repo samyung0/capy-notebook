@@ -1,0 +1,60 @@
+{
+  "name": "canvas-pictures-over-limit-rejected",
+  "valid": false,
+  "policy": {},
+  "question": {
+    "id": "q1",
+    "stem": [
+      {
+        "type": "text",
+        "text": "Canvas answers."
+      }
+    ],
+    "parts": [
+      {
+        "id": "p1",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Draw it."
+          },
+          {
+            "type": "canvas",
+            "board": "asset_board_2",
+            "image": "asset_image_2",
+            "pictures": {
+              "picture_0": "asset_picture_0",
+              "picture_1": "asset_picture_1",
+              "picture_2": "asset_picture_2",
+              "picture_3": "asset_picture_3",
+              "picture_4": "asset_picture_4",
+              "picture_5": "asset_picture_5",
+              "picture_6": "asset_picture_6",
+              "picture_7": "asset_picture_7",
+              "picture_8": "asset_picture_8",
+              "picture_9": "asset_picture_9",
+              "picture_10": "asset_picture_10"
+            }
+          }
+        ],
+        "answer": {
+          "type": "canvas"
+        },
+        "marks": 2,
+        "markscheme": [
+          {
+            "text": "Shape right",
+            "marks": 1
+          },
+          {
+            "text": "Labelled",
+            "marks": 1
+          }
+        ],
+        "solution": []
+      }
+    ],
+    "layout": "paper",
+    "labels": "letters"
+  }
+}

@@ -168,7 +168,13 @@ charged to whoever added or copied them in and checked by `gateStorageTx` as a
 clone's are. Every copy charges the copier and shares the stored object: a
 question copied or moved into another bank, a whole bank duplicated (refused
 whole when it would pass the copier's quota), and a pick copied into a quiz;
-copying someone else's bank never bills its owner. Deleting the question, its
+copying someone else's bank never bills its owner. A canvas drawn in the bank
+dialog uploads its board and picture through
+`/api/item-banks/{id}/question-uploads` (migration 0214), charged to the
+uploader and capped by `DRAWING_BOARD_MAX` (board) or the plan image cap
+(picture); the finished upload names the bank, waits in the trash until a
+question write adopts it, and goes with the trash sweep a day later if none
+does. Deleting the question, its
 bank or the payer's account releases them, and the payer deletes one from
 their Files page (Epo 2026-11-14, titled Question bank, with nothing to
 open, even after they lose access to it). The question JSON itself is not charged: an account owns
@@ -331,10 +337,10 @@ check the recipient plan's workspace-file cap. The workspace payload reports `fi
 A drawing part's answer (migration 0156) is its saved board, gzipped, and its
 picture, the marking image the browser makes from the board: an assignment's
 is kept with the attempt under any marking, like a paper's files (Epo
-2026-12-02, "sure keep then i guess"), a practice check's only while its part
-waits on the AI. The person attempting
-pays for a practice drawing (Epo 2026-11-06), through the
-`drawings_storage_after` deltas. An assignment's drawing is kept as handed in
+2026-12-02, "sure keep then i guess"), a practice check's for good too, as
+every thumbnail of a drawing shows its picture (Epo 2026-12-10, P1 b). The
+person attempting pays for a practice drawing, its picture included (Epo
+2026-11-06, 2026-12-10), through the `drawings_storage_after` deltas. An assignment's drawing is kept as handed in
 for good, like a submission's files, so its member could never free its bytes
 and never pays for it (Epo 2026-11-25, migration `0197_free_submissions.sql`).
 It is free until its attempt is submitted and the assignment billed, then on
@@ -401,10 +407,12 @@ objects for the reaper.
   emptied board, a leaver's marked drawings), which queues its object for the
   reaper. Mark with AI and Regrade with AI read it from the bucket
   (`keptDrawingImages`), as `/paper` reads a paper's files again. Done refuses
-  an assignment drawing without its picture. A practice check's picture
-  is kept only until its part is marked (a shared drawing's, until every part
-  it answers is: `doneDrawings`), then dropped (`DropDrawingImages`, which never
-  touches an assignment's row).
+  an assignment drawing without its picture. A practice check's picture is
+  kept for good with its board (`keepCheckDrawings`, Epo 2026-12-10), charged
+  to the person attempting, counted in `AssertStorageRoom`'s ask, and gone
+  with its drawing (a Delete on Files › Canvas, its quiz deleted for good).
+  Answers, results and Files › Canvas show it through `GET /api/drawings/{id}`
+  and `GET /api/drawings` (`imageUrl`, an hour-stable link).
 - **Caps.** A board is at most `DrawingBoardBytes` (400 KiB, Epo 2026-11-23;
   250 KiB before) before gzip, an image at most `DrawingImageBytes` (300 KiB)
   and 1,568 px on its longer side. A student's canvas answer is a copy of the
@@ -427,7 +435,28 @@ objects for the reaper.
   review and bank checks keep no drawing and stay at 4 MiB. A request that fails
   after it wrote objects deletes them again (`dropDrawingWrites`), and a Done's
   two attempt checks read one clock, so its bucket writes don't run a time
-  limit's grace out.
+  limit's grace out. A board copied from a question's canvas points to that
+  canvas's pictures (Epo 2026-12-10, "im fine with pointing to teachers
+  photos"): they are never sent, stored or charged with the answer, and
+  still count in the board's 10.
+- **Pictures on a question's canvas (Epo 2026-12-10, P8).** A quiz's or bank
+  question's drawn canvas holds at most `CANVAS_PICTURES_MAX` (10,
+  `BoardPictures`), each an ordinary `image` editor asset of the quiz or bank
+  question of at most `BoardPictureBytes` (1 MiB), a PNG, JPEG, GIF or WebP,
+  named in the block's `pictures` (question-bank.md). They are charged, copied
+  (a new row over the same object, the copier paying), adopted, trashed and
+  frozen as the question's other images are (`questions.AssetIDs`); every save
+  checks their rows before anything reads a file (`checkCanvasPicturesTx`). A
+  copy keeps a reference whose asset it could not copy, charging nothing for
+  it, and a save naming a gone asset passes (Epo 2026-12-10). The gateway's
+  disk cache of their files (`BOARD_ASSET_CACHE_BYTES`, the pictures collab
+  draws canvases with; deployment-runbook.md, Board asset cache) is no one's
+  storage and charges nothing. An MCP agent's drawn canvas stores its picture
+  as WebP (`canvas.webp`, at most `DrawnPictureBytes`, 1 MiB, where Done's is
+  at most 300 KiB; Epo 2026-12-11), charged like the browser's. A publish that
+  redraws a canvas's or drawn sample answer's picture whose file is gone
+  (openwiki/mcp.md, Question canvases) puts the WebP at the lost file's path
+  and charges nothing new: its rows keep the size they were charged at.
 - **Seen and deleted.** Billing's breakdown shows practice drawings as
   Canvas; Files › Canvas lists the payer's marked practice drawings after their canvases, and an
   assignment's shows only on its assignment's page and in Grading (Epo
@@ -705,6 +734,26 @@ Per-material shape bounds:
 - depth **16**
 
 These bounds are independent of plan quota, and they gate **writes only**.
+
+A flashcard set also holds at most 500 cards (`fieldlimits.CardCount`,
+`CARD_COUNT_MAX` in the embed catalog; Epo 2026-12-11, "1800 is insane,
+lower to 500": before it only the bounds above held a set, about 1,800 full
+cards). Blank cards count, as the room holds them. A new set stops at 500: Go's
+`FlashcardsDocument` refuses a longer one ("a flashcard set holds at most 500
+cards"), which every new set passes through (the chat's and MCP's
+`create_material` cards, a note's ```` ```flashcards ```` fence from an agent
+or from a paste or import, `POST /api/materials/{id}/embedded`); the set
+editor's Add card toasts the same words past it (`addCardIssue`); and a server
+writer's edit (an agent's `add_card`, MCP `save_flashcards` with `set_id`, the
+content save API) is refused past it unless the set already held more
+(`notes::material::check_written`, "501 flashcards over 500"). A stored set
+holds up to twice it, 1,000, what two people adding at once may leave (Epo
+2026-11-22, "Yes, A everywhere"): Go's `validateFlashcards`, the collaboration
+store's `validate_flashcards` and the live room's admission (an update adding
+cards counts the set, `items::flashcards::admit_shapes`) refuse more, so a
+copy, paste copy or clone takes a set of up to 1,000 cards, and a workspace
+clone leaves out one past it as it does any content the current rules
+refuse.
 `materialdoc.Parse` decodes without applying them; write paths pair
 `materialdoc.Metrics` with `DocumentMetrics.LimitError` (`Marshal` does both).
 A read never refuses an over-limit document, because content can legitimately
@@ -1699,6 +1748,7 @@ direction.
 | Email (invite identifier, deletion confirm, users.email) | 254 |
 | Profile name | 60 |
 | Flashcard front / back (card editor, agent tools; the Go document check behind the content API and the collaboration store take twice, 400 / 2,000, what two people's typing at once may leave: Epo 2026-11-22) | 200 / 1,000 |
+| Cards in a flashcard set, a count (Material bytes vs plan quota, above) | 500 |
 
 User-typed values are rejected with a 422; the source details dialog refuses
 oversized file names before upload. Values the user did not type are clamped

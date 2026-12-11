@@ -22,7 +22,7 @@ Charts, plots and graphs are blocks too, each the JSON a note's fence holds: a c
 
 ## Drawn answers
 
-A drawn part's answer is `{type: "canvas"}`, and the learner draws it on a canvas block in Capy. The canvas block is `{"type": "canvas"}`, an empty canvas, and it goes in one of these places:
+A drawn part's answer is `{type: "canvas"}`, and the learner draws it on a canvas block in Capy. The canvas block is `{"type": "canvas"}`, a drawing board; save_questions draws on it with `draw`, the ops edit_canvas takes (get_guide's question-canvases topic). It goes in one of these places:
 
 - **In the part's own blocks.** The answer is `{type: "canvas"}`.
 - **In the stem or in the part's group.** The answer is `{type: "canvas", shared: true}`, and the learner draws in that canvas. This lets several parts share one figure, such as a graph each part adds to.
@@ -33,7 +33,8 @@ Some limits apply:
 - A solution holds none.
 - A question holds at most {{.Canvases}} canvases.
 - A drawn part has a mark scheme, as an open part does.
-- A bank question holds no canvas yet.
+
+A learner's drawn answer shows as `{drawing: id}` in get_assignment and list_attempts: fetch on that id gives their board and its picture.
 
 ## Graded quizzes
 

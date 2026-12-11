@@ -1413,6 +1413,9 @@ func scanMaterial(row pgx.Row) (Material, error) {
 }
 
 func (s *Store) CreateMaterial(ctx context.Context, mt Material) (Material, error) {
+	if err := s.drawGradedQuizPictures(ctx, mt); err != nil {
+		return Material{}, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Material{}, err
@@ -1722,6 +1725,9 @@ func (s *Store) CreateMaterialDraft(ctx context.Context, draft MaterialDraft) (M
 	}
 	if draft.TopicName != "" && mt.TopicID != nil {
 		return Material{}, fmt.Errorf("%w: topic id and topic name are exclusive", materialdoc.ErrInvalid)
+	}
+	if err := s.drawGradedQuizPictures(ctx, mt); err != nil {
+		return Material{}, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -2200,6 +2206,18 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 			return Material{}, err
 		}
 		if err := pruneMaterialAssetsTx(ctx, tx, id, kept); err != nil {
+			return Material{}, err
+		}
+	}
+	if p.Content != nil && contentKind == "quiz" {
+		// The pictures on its canvases are the quiz's own and fit a board (P8).
+		pictures, err := materialdoc.CanvasPictureIDs(*p.Content)
+		if err != nil {
+			return Material{}, err
+		}
+		if err := checkCanvasPicturesTx(ctx, tx, pictures, func(asset EditorAsset) bool {
+			return asset.MaterialID == id
+		}); err != nil {
 			return Material{}, err
 		}
 	}

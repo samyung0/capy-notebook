@@ -423,3 +423,20 @@ def test_a_part_takes_its_questions_images_and_canvases():
     ]
     with pytest.raises(ValidationError, match="at most 32 images"):
         service.GradeBatchReq(parts=apart, spendSessionId="ps_1", thinking="low")
+
+
+def test_a_sample_answer_takes_a_picture_the_server_drew():
+    """A drawn sample answer's picture may be the server's, publishing having
+    redrawn a lost one (Epo 2026-12-11): up to DRAWN_PICTURE_MAX bytes, base64
+    in a data URL, on /grade and on a paper part."""
+    import base64
+
+    from pipeline.generated.limits import DRAWN_PICTURE_MAX
+    from pipeline.retrieve import service
+
+    drawn = "data:image/webp;base64," + base64.b64encode(
+        b"\0" * DRAWN_PICTURE_MAX
+    ).decode("ascii")
+    part = {"question": "Q", "items": ITEMS, "image": IMAGE, "sampleImage": drawn}
+    assert service.GradePartReq(**part).sampleImage == drawn
+    assert service.PaperPart(id="1", type="drawing", label="1", sample=drawn).sample

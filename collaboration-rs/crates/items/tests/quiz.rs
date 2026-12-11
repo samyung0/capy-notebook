@@ -812,6 +812,11 @@ fn a_canvas_in_a_solution_or_drawn_otherwise_is_refused() {
             ("image", "asset_image"),
             ("x", "y"),
         ]),
+        drawn(&[
+            ("board", "asset_board"),
+            ("image", "asset_image"),
+            ("pictures", "asset_picture"),
+        ]),
     ] {
         refused(
             Kind::Quiz,
@@ -819,7 +824,75 @@ fn a_canvas_in_a_solution_or_drawn_otherwise_is_refused() {
                 let blocks = ["questions", &question, "parts", &part, "blocks"];
                 add_canvas(doc, &blocks).insert(&mut doc.transact_mut(), "drawn", value);
             },
-            "a drawn canvas that is not {board, image}",
+            "a drawn canvas that is not {board, image, pictures?}",
+        );
+    }
+}
+
+/// A drawn canvas's plain value with `pictures` (each picture's id on the
+/// board to an image asset id).
+fn drawn_with(pictures: &[(&str, &str)]) -> Any {
+    let pictures = pictures
+        .iter()
+        .map(|(id, asset)| ((*id).to_owned(), Any::String(Arc::from(*asset))))
+        .collect();
+    Any::Map(Arc::new(HashMap::from([
+        ("board".to_owned(), Any::String(Arc::from("asset_board"))),
+        ("image".to_owned(), Any::String(Arc::from("asset_image"))),
+        ("pictures".to_owned(), Any::Map(Arc::new(pictures))),
+    ])))
+}
+
+/// A drawn canvas holds the pictures on its board (Epo 2026-12-10, P8): one
+/// to ten, each by its id on the board, is admitted and reads back sorted by
+/// id; none, an eleventh or an id the board could not keep is refused, as
+/// the validators refuse them. Fails if the gate takes a `pictures` the
+/// validators refuse, or refuses one they take.
+#[test]
+fn a_drawn_canvas_holds_up_to_ten_pictures() {
+    let questions = fixtures();
+    let (question, _) = part_of(&questions, "canvas");
+    let blocks = ["questions", question.as_str(), "stem"];
+    let (content, keys, client, _) = rooms(&questions);
+    let ten: Vec<(String, String)> = (0..10)
+        .map(|i| (format!("picture_{i}"), format!("asset_picture_{i}")))
+        .collect();
+    let ten: Vec<(&str, &str)> = ten.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    add_canvas(&client, &blocks).insert(&mut client.transact_mut(), "drawn", drawn_with(&ten));
+    let mut check = validator(Kind::Quiz, &content);
+    accepted(&mut check, &content, &client);
+    let read = projected(&content, &keys)
+        .into_iter()
+        .find(|q| q["id"] == json!(question))
+        .unwrap();
+    let canvas = read["stem"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["board"] == json!("asset_board"))
+        .unwrap()
+        .clone();
+    let ids: Vec<&String> = canvas["pictures"].as_object().unwrap().keys().collect();
+    assert_eq!(ids.len(), 10);
+    assert!(ids.is_sorted(), "{ids:?}");
+    let eleven: Vec<(String, String)> = (0..11)
+        .map(|i| (format!("picture_{i}"), format!("asset_picture_{i}")))
+        .collect();
+    let eleven: Vec<(&str, &str)> = eleven
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    for pictures in [vec![], eleven, vec![("not an id", "asset_picture")]] {
+        refused(
+            Kind::Quiz,
+            |doc| {
+                add_canvas(doc, &blocks).insert(
+                    &mut doc.transact_mut(),
+                    "drawn",
+                    drawn_with(&pictures),
+                );
+            },
+            "a drawn canvas that is not {board, image, pictures?}",
         );
     }
 }
@@ -881,14 +954,20 @@ fn a_part_takes_a_second_canvas_and_refuses_a_third() {
     );
 }
 
-/// A drawn canvas's board and picture are the quiz's editor assets, as a
-/// drawn sample's are. Fails if the room's asset walk misses either.
+/// A drawn canvas's board, picture and the pictures on its board
+/// (canvas-pictures) are the quiz's editor assets, as a drawn sample's are.
+/// Fails if the room's asset walk misses any.
 #[test]
 fn asset_ids_cover_a_drawn_canvas() {
     let questions = fixtures();
     let (content, keys, _, _) = rooms(&questions);
     let ids = quiz::asset_ids(&content.transact(), &keys.transact());
-    for id in ["asset_board_2", "asset_image_2"] {
+    for id in [
+        "asset_board_2",
+        "asset_image_2",
+        "asset_picture_1",
+        "asset_picture_2",
+    ] {
         assert!(ids.iter().any(|held| held == id), "{id} not in {ids:?}");
     }
 }
@@ -1698,7 +1777,7 @@ fn answer_keys_past_their_caps_are_refused() {
 fn texts_and_counts_past_their_caps_are_refused() {
     let questions = fixtures();
     let (question, part) = part_of(&questions, "open");
-    // A part text past twice its 12,000 characters.
+    // A part text past twice its 4,000 characters.
     let (content, _, client, _) = rooms(&questions);
     let blocks = map_in(&client, &["questions", &question, "parts", &part, "blocks"]);
     let first = first_key(&blocks, &client);
@@ -1707,11 +1786,11 @@ fn texts_and_counts_past_their_caps_are_refused() {
         &["questions", &question, "parts", &part, "blocks", &first],
         "text",
     );
-    text.insert(&mut client.transact_mut(), 0, &"x".repeat(24_001));
+    text.insert(&mut client.transact_mut(), 0, &"x".repeat(8_001));
     let mut check = validator(Kind::Quiz, &content);
     let (result, _) = admit(&mut check, &content, &diff(&client, &content));
     assert!(
-        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("24000")),
+        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("8000")),
         "{result:?}"
     );
     // An eleventh marking item in the keys, past twice the five.
@@ -2750,18 +2829,18 @@ fn group_values_past_their_caps_are_refused() {
     let group = question["groups"][0]["id"].as_str().unwrap();
     let blocks = ["questions", id, "groups", group, "blocks"];
 
-    // Text past twice its 12,000 characters.
+    // Text past twice its 4,000 characters.
     let (content, _, client, _) = rooms(&questions);
     let first = first_key(&map_in(&client, &blocks), &client);
     text_in(&client, &[&blocks[..], &[first.as_str()]].concat(), "text").insert(
         &mut client.transact_mut(),
         0,
-        &"x".repeat(24_001),
+        &"x".repeat(8_001),
     );
     let mut check = validator(Kind::Quiz, &content);
     let (result, _) = admit(&mut check, &content, &diff(&client, &content));
     assert!(
-        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("24000")),
+        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("8000")),
         "{result:?}"
     );
 

@@ -11,7 +11,7 @@ vi.mock('./queryClient', () => ({ queryClient: { ensureQueryData } }));
 vi.mock('./directUpload', () => ({ uploadDirect }));
 vi.mock('@/lib/fitImageOffThread', () => ({ fitImageOffThread }));
 
-import { uploadEditorAsset } from './editorAssets';
+import { uploadBankQuestionAsset, uploadEditorAsset } from './editorAssets';
 
 const sized = (bytes: number, name: string, type: string) =>
   new File([new Uint8Array(bytes)], name, { type });
@@ -106,4 +106,25 @@ it('uploads at most three editor assets at once, the rest in turn', async () => 
   await vi.waitFor(() => expect(uploadDirect).toHaveBeenCalledTimes(5));
   answers[4]({ assetId: 'asset_4' });
   await expect(Promise.all(pasted)).resolves.toHaveLength(5);
+});
+
+// A bank question's board and picture go up through its bank (Epo
+// 2026-12-08), a picture under the 2 MiB image cap every plan has.
+it("uploads a bank question's image through its bank", async () => {
+  const picture = sized(2 * MiB, 'canvas.png', 'image/png');
+  await expect(
+    uploadBankQuestionAsset('ib_1', picture, 'image')
+  ).resolves.toEqual({ assetId: 'asset_1', name: 'canvas.png' });
+  expect(uploadDirect).toHaveBeenCalledWith(
+    '/item-banks/ib_1/question-uploads',
+    {
+      contentType: 'image/png',
+      name: 'canvas.png',
+      purpose: 'image',
+      sizeBytes: 2 * MiB,
+    },
+    picture,
+    { onProgress: undefined, signal: undefined }
+  );
+  expect(ensureQueryData).not.toHaveBeenCalled();
 });

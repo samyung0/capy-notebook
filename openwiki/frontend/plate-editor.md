@@ -5234,7 +5234,17 @@ content write is gone); there are no single-card endpoints. The caps
 Go's document check (`ValidateCardText`), the agent's
 `create_material` cards and card commands (refused up front, contract 19) and
 the collaboration server (`CARD_FRONT_MAX`/`CARD_BACK_MAX`, which a Go test
-reads), with a card image exactly `{assetId}`.
+reads), with a card image exactly `{assetId}`. A set holds at most 500 cards,
+blank ones counted (`fieldlimits.CardCount`, `CARD_COUNT_MAX`; Epo
+2026-12-11): Add card past it (the grid's tile or a note's compact tile) adds
+nothing and toasts "A flashcard set holds at most 500 cards."
+(`addCardIssue` in `liveSet.ts`, read from the set as it is now, as a quiz's
+add toasts its parts cap); the room admits up to twice it, as two people
+adding at once may pass it, and refuses the card past that
+(`items::flashcards::admit_shapes` sends an update adding cards to the exact
+check once the set's count plus its new cards passes twice the cap). New sets,
+agents' card commands, copies and clones: backend-storage-quota.md, Material
+bytes vs plan quota.
 Explicit quiz/flashcard study and edit opens fetch fresh content before seeding
 their view or draft; rendering references in a note does not force all their
 detail queries to refresh.
@@ -6999,7 +7009,26 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   the device's scale. Notes are drawn by html2canvas-pro (local change 72): html2canvas
   1.4.1 threw on the `color(srgb …)` Chrome computes for a note's `color-mix()` fill. A
   note scrolled out of view is shown for the capture: BlockSuite
-  hides it with no size, which html2canvas drew as nothing and the capture threw on. A quiz's board (`question`) draws exactly its answer area, cut at
+  hides it with no size, which html2canvas drew as nothing and the capture threw on. A
+  note shown in the page only (`displayMode: 'doc'`) is left out (`inPicture`,
+  `boardDone.ts`): the canvas never shows it, and its copy had no height, which
+  `drawImage` threw on; the server's renderer leaves it out too. Text is measured
+  again once the board's faces finish loading (`remeasureOnFonts`, local change 93:
+  BlockSuite kept what it measured with the fallback face), and at the face's own
+  line spacing (local change 94: the measuring element took the body's
+  `line-height`, so a shape's text sat lower than in its editor and differed per
+  style), so the picture is the same whenever Done is pressed. A
+  picture whose file cannot load (`imageFiles` and the capture take a failed load as
+  none) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
+  of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
+  available" in `#5c5c5c`, Fustat at 500 and 14 units, centred and squeezed to the
+  box's width (Epo 2026-12-10, a save never fails on a missing picture; the server's
+  renderer draws the same box, `picture/src/kinds/image.rs`). The board itself shows
+  BlockSuite's image fallback card there. A
+  picture is drawn from its file's first frame (`decodeImage` through
+  `createImageBitmap`), an animated GIF's or WebP's too, whatever frame the page shows,
+  as the server's picture renderer draws it (Epo 2026-12-10, plan §5a); an SVG (a
+  workspace canvas's dropped file, held as it came) through an `<img>`. A quiz's board (`question`) draws exactly its answer area, cut at
   its edge (Epo 2026-11-23, which removed the far-group pass); a workspace canvas is
   framed where everything is (Epo 2026-11-18). The PNG goes through `fitImageOffThread` (WebP, 300 KB cap, Epo 2026-11-06), whose
   encode runs in a worker while the drawing stays on the page, and
@@ -8084,16 +8113,35 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     reopened answer and a teacher's read-only board load them (`fetchDrawingPicture`,
     which asks for the links again once when one has lapsed; a Done forgets the page's
     copy of its drawing). The marking image draws them as before, and list previews
-    still draw a grey box. A drawn sample answer's board in the quiz editor takes no
-    pictures (Epo 2026-11-10: the quiz would have to name them in the shared question
-    format, which Go and the collaboration server both check): `DrawnSampleField` opens
-    the board with `noPictures`, so its Misc has the charts and no Image tile
-    (`BoardImages.none`, `markBoard`) and a pasted or dropped picture is refused and
-    said ("A sample answer can't hold pictures."). An answer board's Misc has the same
-    Image tile as the canvas's.
+    still draw a grey box. A **question's canvas** (the teacher's board, `canvas`, in
+    the quiz editor and the bank dialogs) takes pictures under the same rule (Epo
+    2026-12-10, P8): the same `shrink`, count and toasts, its block keeping
+    BlockSuite's hash. Its Done stores each new picture as an `image` asset of the quiz
+    or bank question with the board and its picture (`drawnUpload`, `UploadDrawnSample`
+    with the block's `kept` pictures, whose assets a picture still on the board keeps:
+    an object is never overwritten), and the block names them in `pictures`, each id on
+    the board to its asset (question-bank.md, Canvas parts). A save never fails on a
+    picture it cannot load (Epo 2026-12-10): one whose file could not be read (its
+    asset deleted or gone, a load that failed) stays on the board, Done holds it as
+    missing beside the files (`missingDrawingPictures`), and the block keeps the asset
+    `kept` names for it. Opened again,
+    and on every board copied from the canvas (a student's answer, a drawn sample, Open
+    canvas), its pictures load from those assets (`useCanvasPictures`, through a shared
+    page's asset route there). A student's board points to them (`pictures.pointed`,
+    Epo 2026-12-10): Done leaves them out of what it holds and sends, so only the
+    student's own go with the answer, while the count of ten takes every picture on the
+    board; a stored drawing's reader gets them with its own from `GET
+    /api/drawings/{id}`. A
+    drawn sample answer's board takes none of its own (Epo 2026-11-10: the sample
+    format names no pictures): `DrawnSampleField` opens the board with `noPictures`, so
+    its Misc has the charts and no Image tile (`BoardImages.none`, `markBoard`) and a
+    pasted or dropped picture is refused and said ("A sample answer can't hold
+    pictures."); its canvas's pictures load as above. An answer board's Misc has the
+    same Image tile as the canvas's.
 - **Preview (`boardPreview.ts`):** `drawBoardPreview(saved, { width, height }, board)` draws a
-  saved board as an SVG string from its data, for lists, results and marking views
-  (Epo 2026-11-06: what's on it, not every detail). It never loads the editor: it imports
+  saved board as an SVG string from its data, for workspace canvas cards and the MCP
+  viewer (Epo 2026-11-06: what's on it, not every detail); question canvases, drawn
+  samples and answer drawings show their stored pictures instead (Epo 2026-12-10). It never loads the editor: it imports
   yjs and the small modules the check uses (`boardData.ts` holds the cards' stored shape,
   limits and chart geometry, `boardGeometry.ts` the framing, and the graph engine,
   `src/features/graph/`, for plane cards). Framed as the marking image is (everything, far
@@ -8241,19 +8289,118 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   colours, caret on the line), the caret after the formula and nothing selected. Its
   card opens in the middle of the board and closes like a popup on a
   press anywhere else, another formula piece too (MathLive's keyboard and menus aside),
-  discarding what was typed, as Cancel does. AFFiNE keeps LaTeX as HTML in note cards, and its export (html2canvas)
-  garbles that, so typing `$$` in a note here stays text; AFFiNE's inline spec stays
-  registered because paragraphs read it as they render (the specs only: its LaTeX node and
-  editor menu, which load KaTeX and shiki, are left out). KaTeX and its stylesheet load
+  discarding what was typed, as Cancel does. Typing `$$` in a note here stays text
+  (`noLatexMarkdown`, Epo 2026-11-06). An inline formula reaches a note from the text
+  toolbar's Inline Equation, a paste or a peer: AFFiNE's `affine-latex-node`, its
+  plain-text editor popup (local change 92) and KaTeX load once the board holds one or
+  one is written, never with the board (`watchInlineFormulas` in `boardLatex.ts`,
+  vendor/blocksuite local change 95: the node and popup's own 4.7 KB gzipped, KaTeX's
+  76 KB and its stylesheet). The inline specs and the popup's inline manager are
+  registered from the start, as paragraphs read them as they render and DI takes
+  extensions only when the board is made. KaTeX reads an inline formula with
+  `formulaOptions()`, as a formula card; one it refuses shows BlockSuite's "Error
+  equation". Done waits for every node to lay out in its faces (`inlineFormulasDrawn`)
+  before html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
+  without katex.css's `currentColor`. An empty inline formula draws nothing in Done's
+  picture and never refuses Done (Epo 2026-12-11): its grey "Equation" placeholder
+  shows on the canvas only, and Done's copy leaves its node out (`leftOutOfCopy`, passed
+  to html2canvas through local change 97), so it takes no room there, its 1 px gaps
+  kept. KaTeX and its stylesheet load
   once the board holds a formula or the formula editor opens (84 KB gzipped most boards
   never need). It lays the formula out in a
   hidden host and where its glyphs, rules and stretched SVGs sit (clipped as KaTeX clips
   them) is kept as drawing steps, which the canvas renderer replays at the card's size
-  each frame, so a formula stays sharp at any size and zoom. Resizing keeps its shape
-  (`lockRatio`, as AFFiNE's images). Tested in Chromium only. Size and expansion limits
-  are set on KaTeX, and a saved answer holding more than 2,000 characters draws
-  nothing. Laid-out formulas stay until the board closes. Saving answers still needs
-  limits on the server.
+  each frame, so a formula stays sharp at any size and zoom. The steps take each box's
+  background (`\colorbox`, `\fcolorbox`) and all four borders (`\boxed` and `\fbox`
+  sides, array column rules; `\hdashline` and an array's `:` as dashes three times
+  their thickness), a `\cancel` stroke as a line, and a stretched sign in its colour
+  (`boxSteps`, `dashes`, `lineStep` in `src/features/graph/formula.ts`). Resizing keeps its shape
+  (`lockRatio`, as AFFiNE's images). Tested in Chromium only. KaTeX reads every board
+  formula with `formulaOptions()` (`src/features/graph/katexOptions.ts`: the size and
+  expansion limits, MathLive's macros, `throwOnError`): one KaTeX refuses is refused at
+  the formula card's and the graph editor's Save ("This formula can't be read") and,
+  should one reach a board, never drawn as KaTeX's red error but left undrawn, refused
+  again without a new layout (Epo 2026-12-10, no fallbacks). A saved answer holding
+  more than 2,000 characters draws nothing. Laid-out formulas stay until the board
+  closes. Saving answers still needs limits on the server.
+- **KaTeX's version and nesting guard** (Epo 2026-12-09/10): the app's KaTeX (0.19.1)
+  moves only with the collab renderer's katex-rs (0.4.0 tracks 0.19.1), and a pnpm
+  patch (`patches/katex@0.19.1.patch`, in `dist/katex.mjs` and `dist/katex.js`) gives
+  every KaTeX in the app katex-rs's 32-level guard: `parseExpression`, `parseFunction`
+  and each `buildGroup` take a level while they run and stacked combining accents count
+  against what is left, past which KaTeX throws `Maximum nesting depth (32) exceeded`
+  as katex-rs does (31 braces inside a formula draw, 32 don't; a power is two levels
+  once drawn, so 15 nested powers draw and 16 don't). Notes and chat refuse those
+  formulas too. The parity corpus (`collaboration-rs/crates/picture/fixtures/katex`:
+  3,011 hostile inputs and 62 real formulas) and KaTeX's answers to it (`results.json`,
+  `pnpm run gen:katex-parity`) are what the picture crate holds katex-rs to.
+- **Formulas in the server's picture** (2026-12-10, plan §5): collab's picture
+  renderer draws formula cards and a plane's shown formulas as math, never as LaTeX
+  (`collaboration-rs/crates/picture/src/kinds/formula`). katex-rs (vendored at
+  `collaboration-rs/vendor/katex-rs`, its local fixes in `VENDORED.md`) builds KaTeX's
+  HTML tree with the board's options; a Rust walker lays it out as Chrome lays out
+  `katex.css` in `layOut`'s host (KaTeX's own TTFs, the capy page's Fustat line,
+  `line-height: 1.5` and border boxes) and replays `formula.ts`'s steps: glyph runs,
+  rules, boxes and fills, dashes, `\cancel` strokes, and stretched signs as KaTeX's
+  paths fitted as `svg.ts` fits them. Its places are within 0.2 px of Chrome's on a
+  Mac at any device scale (Chrome that zooms for the device scale, on Windows and
+  Android, rounds metrics in device pixels: up to half a pixel off). Where the board
+  leaves a formula undrawn, the picture is refused instead (plan §5a): past 2,000
+  characters, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
+  which Chrome draws in the device's face) is drawn in the next face of its chain:
+  Liberation Serif, the Noto faces, then the server's CJK and emoji faces (below);
+  an ideograph keeps the em advance both have, so only its shapes differ. The
+  character table is checked on the formula's source, as the browser checks it: a
+  character KaTeX writes from its own faces (`\ne`'s slash in private use, `\breve`'s
+  ˘) is drawn from them, no longer refused (2026-12-11). A plane's
+  formula rows (`expression`) are still refused. A note's inline formula is drawn
+  where the page puts `affine-latex-node` (`kinds/note/inline.rs`): an atomic inline
+  12 px wider than its formula (`.affine-latex`'s 2 px margin and 4 px padding each
+  side), as tall as its `.latex-container`'s line (the block's strut and KaTeX's at
+  1.21em, with the block's size, weight, letter spacing and `line-height`), on that
+  line's baseline. A row grows by what a formula reaches past the block's strut above
+  and below its baseline, its text on the one baseline; the editor's 1 px gaps go before
+  a formula that starts a line and after one followed by another or by nothing; the
+  line breaker reads it as an object replacement character, so it wraps as one piece.
+  Its glyphs snap to the note's copy's pixels as a canvas's `fillText` does (not on a
+  turned note). An empty one is nothing, its gaps kept, as Done's copy leaves it out; a
+  blank one (spaces: KaTeX's HTML empty) is its 12 px of insets around a container with
+  no line, so the node is its `v-text`'s line with its baseline halfway down. Pinned by
+  the `note-latex` fixture.
+- **Characters on a question's canvas** (Epo 2026-12-10, plan §5a): a question's
+  canvas holds only what its picture draws. The table
+  (`boardCharacters.generated.ts`, `picture/src/characters.rs`, both written by
+  `collaboration-rs/crates/picture/scripts/fonts.py table` from the font files) is
+  every character all the faces a text starts in draw, or one a fallback face draws,
+  less right-to-left text and bidi controls, the complex scripts (Indic, Thai) and
+  private use; tab, line breaks and invisible characters are kept. Greek, Cyrillic,
+  symbols and accented Latin (Latin Extended: Polish, Turkish, Hungarian, currency
+  signs) come from Noto Sans subsets that `drawingBoard.css` declares under every
+  board face, each with its `unicode-range` (Latin Extended's leaves out what the
+  faces' Latin files and the maths face draw), so the browser fetches one only when
+  a text uses it; the server draws the same files. A note's accented Latin is
+  Fustat's own Latin Extended file, as the app's stylesheet loads it. Chinese, Japanese, Korean and
+  colour emoji the browser draws in the device's faces, the server in Noto Sans TC,
+  SC, JP, KR (400 and 600) and Noto Color Emoji (COLRv1, painted with its
+  gradients and layers), which live in the collab image only (`fonts.py server`,
+  pinned commits and SHA-256s; `pnpm run fonts:picture` for the tests). Each
+  grapheme cluster draws in the first face of its chain that has all of it (an
+  emoji presentation selector asks the emoji face first). Done on a question's canvas
+  checks the board once (`refused()` on the board): a character outside the table
+  shows "Capy can't draw {char} on a canvas yet" and the board stays open. A note's
+  inline formulas then take the formula card's rule (`formulaRefusal` in
+  `boardLatex.ts`): past 2,000 characters, a refused character in its source, one KaTeX
+  refuses with `formulaOptions()` each show the formula card's toast; an empty one
+  passes, drawing nothing. An agent writes an inline formula as `$...$` in a
+  note's text (Epo 2026-12-11, mcp.md); on a question canvas its characters are
+  checked with the op's and the redraw refuses one KaTeX can't read
+  (`picture_refused`), as it refuses a person's formula on a board an agent edits. The
+  formula card and a question canvas plane's formula refuse one at their Save, and
+  the server refuses an agent's op holding one (question-bank.md, Canvas parts). A
+  drawn sample answer is checked at Done as a question's canvas is, since
+  publishing may redraw it (Epo 2026-12-11: every board the server may draw;
+  `DrawingBoardScreen`'s `sample`). A student's answer and a workspace canvas
+  check nothing: the server never draws their pictures.
 - **Full-screen views in the URL** (Epo 2026-11-13): on the account's Canvas page
   and a workspace's Canvas tab, a plane's or chart's editor and a quiz card's drawing
   answer are named in the URL (`open`: the card's id, or `<card>~<part>` for a
@@ -8280,4 +8427,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   has them) from the `@fontsource` packages; the weight menu lists a font's faces, so a
   single variable range left it blank. AFFiNE's other names (in mind map styles) alias to
   Fustat or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
-  `document.fonts` `loadingdone`.
+  `document.fonts` `loadingdone`. A note's footnote numbers and BlockSuite's
+  missing-picture card ("Image", "Image not found") take AFFiNE's default stack,
+  which the app never loads, so `drawingBoard.css` pins them to Fustat too (Epo
+  2026-12-10): Done drew them in each device's face before, and a Mac cut the card's
+  title to "Ima…". The server's picture draws them in Fustat as well.

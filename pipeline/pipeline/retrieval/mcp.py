@@ -1021,7 +1021,8 @@ def _blocks(question: dict[str, Any]) -> list[list[Any]]:
 
 def _question_assets(question: dict[str, Any]) -> list[str]:
     """The editor assets a stored question names: its images, its drawn
-    canvases' boards and pictures, and its parts' drawn sample answers (Go's
+    canvases' boards and pictures with the pictures on their boards (by their
+    ids on the board), and its parts' drawn sample answers (Go's
     questions.AssetIDs)."""
 
     def named(*values: Any) -> list[str]:
@@ -1040,12 +1041,26 @@ def _question_assets(question: dict[str, Any]) -> list[str]:
                 and len(named(block.get("board"), image)) == 2
             ):
                 ids += named(block.get("board"), image)
+                pictures = block.get("pictures")
+                if isinstance(pictures, dict):
+                    ids += named(*(pictures[k] for k in sorted(pictures)))
     for part in question.get("parts") or []:
         answer = part.get("answer") if isinstance(part, dict) else None
         sample = answer.get("sample") if isinstance(answer, dict) else None
         if answer and answer.get("type") == "canvas" and isinstance(sample, dict):
             pair = named(sample.get("board"), sample.get("image"))
             ids += pair if len(pair) == 2 else []
+    return ids
+
+
+def _canvas_pictures(question: dict[str, Any]) -> list[str]:
+    """The assets of the pictures on a question's drawn canvases."""
+    ids: list[str] = []
+    for blocks in _blocks(question):
+        for block in blocks:
+            pictures = block.get("pictures") if isinstance(block, dict) else None
+            if isinstance(pictures, dict) and block.get("type") == "canvas":
+                ids += [v for v in pictures.values() if isinstance(v, str) and v]
     return ids
 
 
@@ -1063,6 +1078,13 @@ async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
         )
     held = await store.material_asset_ids(quiz_id, named)
     missing = [a for a in named if a not in held]
+    # A canvas picture whose asset is gone stays named, shown as missing
+    # (Epo 2026-12-10: a save never fails on a reference it cannot resolve);
+    # one that is someone else's is still refused.
+    pictures = {a for q in sent for a in _canvas_pictures(q)}
+    if missing and pictures & set(missing):
+        found = await store.existing_asset_ids([a for a in missing if a in pictures])
+        missing = [a for a in missing if a not in pictures or a in found]
     if missing:
         raise Refused(
             f"Not an image of quiz {quiz_id}: {', '.join(missing)}. Upload each with "

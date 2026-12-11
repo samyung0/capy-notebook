@@ -75,7 +75,8 @@ type Store interface {
 	// completed upload's signature check.
 	ReadPrefix(ctx context.Context, path string, maxBytes int64) ([]byte, error)
 	// Open streams an object's bytes; the caller closes the reader. Used to
-	// read a completed upload or drive import back once.
+	// read a completed upload or drive import back once. A key nothing wrote
+	// answers ErrNotFound.
 	Open(ctx context.Context, path string) (io.ReadCloser, error)
 	Promote(ctx context.Context, from, to string) error
 	// Copy duplicates an object inside the bucket; no bytes pass through the

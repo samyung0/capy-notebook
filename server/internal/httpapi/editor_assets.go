@@ -207,6 +207,27 @@ func (a *api) bankCoverScope(w http.ResponseWriter, r *http.Request) (editorAsse
 	return editorAssetScope{bankID: bank.ID, cover: true, limits: limits}, true
 }
 
+// bankQuestionScope admits the route's bank's editors to its questions'
+// images and boards (Epo 2026-12-08), which they upload before the question's
+// Save names them (store.adoptBankAssetsTx); the store rechecks. The uploader
+// pays, as for a material's.
+func (a *api) bankQuestionScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
+	bank, err := a.s.GetItemBank(r.Context(), uid(r), id(r))
+	if err == nil && bank.Role != store.BankOwner && bank.Role != store.BankEditor {
+		err = store.ErrForbidden
+	}
+	if err != nil {
+		answerError(w, r, bankError(err))
+		return editorAssetScope{}, false
+	}
+	limits, err := a.s.PayerPlanLimits(r.Context(), uid(r))
+	if err != nil {
+		answerError(w, r, err)
+		return editorAssetScope{}, false
+	}
+	return editorAssetScope{bankID: bank.ID, limits: limits}, true
+}
+
 // createAssetUpload opens one image, audio clip or board upload for a
 // material, or a cover image for an item (Epo 2026-12-02; see uploads.go):
 // it checks the metadata, reserves the uploader's storage (M16) and answers
@@ -264,7 +285,7 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 	incoming := incomingObjectKey(uploadID, store.ObjectKeyID("blob")+ext)
 	if _, _, err := a.s.CreateEditorAssetReservation(ctx, store.NewEditorAssetReservation{
 		AssetID: assetID, UploadID: uploadID, WorkspaceID: scope.workspaceID, MaterialID: scope.materialID, BankID: scope.bankID, CreatedBy: uid(r),
-		Name: name, Purpose: in.Purpose, ObjectPath: incoming, FinalPath: editorAssetObjectKey(assetID, ext),
+		Name: name, Purpose: in.Purpose, ObjectPath: incoming, FinalPath: store.EditorAssetObjectKey(assetID, ext),
 		ContentType: contentType, DeclaredSize: in.SizeBytes, ExpiresAt: time.Now().UTC().Add(uploadSessionTTL),
 	}); err != nil {
 		return uploadStart{}, err
@@ -313,6 +334,9 @@ func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetSc
 	}
 	if scope.cover != (in.Purpose == "cover") {
 		return "", "", "", huma.Error400BadRequest("a cover image goes through its item's cover-uploads route, and only there")
+	}
+	if scope.bankID != "" && !scope.cover && in.Purpose != "image" && in.Purpose != "board" {
+		return "", "", "", huma.Error400BadRequest("a bank question's upload is an image or a board")
 	}
 	// A canvas's board lives in its room (Epo 2026-11-18); a board asset is a
 	// quiz's: a drawn canvas block's or a drawn sample answer's.
@@ -465,10 +489,6 @@ func (a *api) releaseEditorAssetUpload(ctx context.Context, uploadID string) {
 	if err := a.s.MarkEditorAssetUploadExpired(context.WithoutCancel(ctx), uploadID); err != nil {
 		log.Printf("release failed editor asset upload %s: %v", uploadID, err)
 	}
-}
-
-func editorAssetObjectKey(assetID, ext string) string {
-	return "editor-assets/" + assetID + "/" + store.ObjectKeyID("blob") + ext
 }
 
 // maxEditorAssetCheck is the most distinct asset ids one check takes.
@@ -635,11 +655,18 @@ func (a *api) editorAssetReadable(
 ) (bool, error) {
 	// A trashed asset stays hidden until its material's save restores it, but
 	// for the editors of the quiz it belongs to, until it is purged (Epo
-	// 2026-11-24): a canvas their tab kept comes back after a reload.
+	// 2026-11-24): a canvas their tab kept comes back after a reload. A bank
+	// question's upload shows its uploader before the question's save.
 	if asset.Trashed {
-		editor, err := remembered(known.quizEditor, asset.MaterialID, func() (bool, error) {
-			return a.s.EditsAssetQuiz(ctx, userID, asset)
-		})
+		var editor bool
+		var err error
+		if asset.MaterialID != "" {
+			editor, err = remembered(known.quizEditor, asset.MaterialID, func() (bool, error) {
+				return a.s.SeesTrashedAsset(ctx, userID, asset)
+			})
+		} else {
+			editor, err = a.s.SeesTrashedAsset(ctx, userID, asset)
+		}
 		if err != nil || !editor {
 			return false, err
 		}
