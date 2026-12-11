@@ -478,6 +478,13 @@ mod tests {
         );
         let config = Config::load(&env(&[])).unwrap();
         assert_eq!(
+            (
+                config.engine_save_processes,
+                config.engine_background_processes,
+                config.engine_memory_limit_bytes
+            ),
+            (1, 1, 3 << 30)
+        );
         // While files are view-only no engine process starts (Epo 2026-12-11).
         let config = Config::load(&env(&[
             ("COLLABORATION_ENGINE_SAVE_PROCESSES", "0"),
@@ -496,13 +503,6 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "COLLABORATION_ENGINE_BACKGROUND_PROCESSES must be 0 or a positive integer"
-        );
-            (
-                config.engine_save_processes,
-                config.engine_background_processes,
-                config.engine_memory_limit_bytes
-            ),
-            (1, 1, 3 << 30)
         );
     }
 
