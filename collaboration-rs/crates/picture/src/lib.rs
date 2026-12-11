@@ -137,5 +137,5 @@ pub fn render(
     use yrs::Transact;
     let read = board::read(&board.transact())?;
     let list = kinds::build(&read, images, fonts)?;
-    paint::paint(&list, fonts)
+    paint::paint(&list, images, fonts)
 }

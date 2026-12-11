@@ -3,9 +3,7 @@
 //! clips and layers, each in device pixels of the picture (its transform
 //! carries Done's frame and scale).
 
-use std::sync::Arc;
-
-use tiny_skia::{Color, FillRule, Path, Pixmap, Rect, Stroke, Transform};
+use tiny_skia::{Color, FillRule, Path, Rect, Stroke, Transform};
 
 pub use crate::dash::Dash;
 use crate::fonts::Face;
@@ -38,17 +36,17 @@ pub enum Item {
         transform: Transform,
     },
     Glyphs(GlyphRun),
-    /// Decoded pixels drawn into `rect` (device pixels) as a canvas draws an
-    /// axis-aligned `drawImage` ([crate::bitmap]).
+    /// A picture's pixels drawn into `rect` (device pixels) as a canvas
+    /// draws an axis-aligned `drawImage` ([crate::bitmap]).
     Image {
-        pixels: Arc<Pixmap>,
+        picture: Picture,
         rect: Rect,
     },
-    /// Decoded pixels drawn into `rect` under `transform` (from the rect's
-    /// units to device pixels), edges anti-aliased as a canvas draws a turned
-    /// `drawImage`: a picture in a turned note.
+    /// A picture's pixels drawn into `rect` under `transform` (from the
+    /// rect's units to device pixels), edges anti-aliased as a canvas draws
+    /// a turned `drawImage`: a picture in a turned note.
     TurnedImage {
-        pixels: Arc<Pixmap>,
+        picture: Picture,
         rect: Rect,
         transform: Transform,
     },
@@ -78,6 +76,20 @@ pub enum Item {
         alpha: f32,
         items: Vec<Item>,
     },
+}
+
+/// A picture's file, decoded only when it is painted and dropped once drawn
+/// ([crate::paint]), so a board's pictures are held one at a time, never
+/// all at once (ten at 2400 px held 22 MiB each: todo-collab-memory.md,
+/// Trimmed).
+#[derive(Clone, Debug)]
+pub struct Picture {
+    /// Its `sourceId` in the board's [crate::ImageSource].
+    pub source: String,
+    /// What paints in its place when the source has no file for it or the
+    /// decoders can't read it: Done's placeholder for a board's picture;
+    /// none for a note's, whose layout read it already.
+    pub missing: Vec<Item>,
 }
 
 /// Shaped glyphs of one size and colour, each in its own face (a text's

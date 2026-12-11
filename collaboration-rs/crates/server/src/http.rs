@@ -840,7 +840,7 @@ pub(crate) mod tests {
             group_slots: Default::default(),
             board_work: crate::work::WorkLimit::new(
                 crate::work::BOARD_WORK,
-                crate::trim::after_unload,
+                crate::trim::give_back,
             ),
             // This checkout's faces (`pnpm run fonts:picture` fetches the
             // server's).

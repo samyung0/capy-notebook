@@ -20,9 +20,8 @@ mod layout;
 mod picture;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use tiny_skia::{Color, FillRule, Path, PathBuilder, Pixmap, Rect, Stroke};
+use tiny_skia::{Color, FillRule, Path, PathBuilder, Rect, Stroke};
 use yrs::Any;
 
 use super::{Ctx, Props};
@@ -185,9 +184,17 @@ impl Painter {
         }));
     }
 
-    pub fn image(&mut self, pixels: Arc<Pixmap>, [x, y, w, h]: [f64; 4]) {
+    /// A picture whose file the layout read ([layout::Env]), so it paints
+    /// with no placeholder.
+    pub fn image(&mut self, source: &str, [x, y, w, h]: [f64; 4]) {
         if let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
-            self.items.push(display::Item::Image { pixels, rect });
+            self.items.push(display::Item::Image {
+                picture: display::Picture {
+                    source: source.to_owned(),
+                    missing: Vec::new(),
+                },
+                rect,
+            });
         }
     }
 
@@ -238,17 +245,17 @@ fn transformed(item: display::Item, m: Matrix) -> Result<display::Item, Refusal>
             display::Item::Glyphs(run)
         }
         // html2canvas draws a turned note's picture under its turn.
-        display::Item::Image { pixels, rect } if !m.axis_aligned() => display::Item::TurnedImage {
-            pixels,
+        display::Item::Image { picture, rect } if !m.axis_aligned() => display::Item::TurnedImage {
+            picture,
             rect,
             transform: t,
         },
-        display::Item::Image { pixels, rect } => {
+        display::Item::Image { picture, rect } => {
             let (l, t) = m.apply(f64::from(rect.left()), f64::from(rect.top()));
             let (r, b) = m.apply(f64::from(rect.right()), f64::from(rect.bottom()));
             let rect = Rect::from_ltrb(l as f32, t as f32, r as f32, b as f32)
                 .ok_or_else(|| Refusal::Board("a picture in a note with no size".into()))?;
-            display::Item::Image { pixels, rect }
+            display::Item::Image { picture, rect }
         }
         display::Item::ClipPath { path, items } => display::Item::ClipPath {
             path: path

@@ -280,21 +280,37 @@ pub fn apply<R: rand::Rng + ?Sized>(
         apply.references(&txn, &layout)?;
         ydoc::committed_update(txn)
     };
-    let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
-    if board == rules::Board::Question {
-        apply.inside_area(doc, &after)?;
-        apply.images_within(doc, &pictured)?;
-    }
-    let touched: Vec<Value> = apply
-        .touched
-        .iter()
-        .filter_map(|id| after.get(id))
-        .map(|found| json!({ "id": found.id, "type": found.kind, "seen": found.seen }))
-        .collect();
+    let answered =
+        |id: &str, kind: &str, seen: &str| json!({ "id": id, "type": kind, "seen": seen });
+    let (version, touched): (String, Vec<Value>) = match board {
+        rules::Board::Question => {
+            let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
+            apply.inside_area(doc, &after)?;
+            apply.images_within(doc, &pictured)?;
+            let touched = apply
+                .touched
+                .iter()
+                .filter_map(|id| after.get(id))
+                .map(|found| answered(&found.id, &found.kind, &found.seen))
+                .collect();
+            (after.version, touched)
+        }
+        // A canvas's answer reads the records the call touched alone, not
+        // the whole board again (todo-collab-memory.md, Trimmed).
+        rules::Board::Workspace => {
+            let txn = doc.transact();
+            let touched = records::seen_of_ids(&txn, &apply.touched)
+                .map_err(Refusal::broken)?
+                .iter()
+                .map(|found| answered(&found.id, &found.kind, &found.seen))
+                .collect();
+            (records::version(&txn), touched)
+        }
+    };
     Ok(Edited {
         update: (!update.is_empty()).then_some(update),
         answer: json!({
-            "version": after.version,
+            "version": version,
             "records": touched,
             "removed": apply.removed,
         }),

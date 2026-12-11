@@ -250,7 +250,7 @@ async fn serve(config: Config) -> Result<(), String> {
         markdown,
         quiz_bounds: Default::default(),
         group_slots: Default::default(),
-        board_work: crate::work::WorkLimit::new(crate::work::BOARD_WORK, crate::trim::after_unload),
+        board_work: crate::work::WorkLimit::new(crate::work::BOARD_WORK, crate::trim::give_back),
         picture_fonts: std::sync::Mutex::new(picture_fonts),
     });
     let rooms: Arc<dyn sources::Rooms> = Arc::new(source_rooms::ServerRooms {

@@ -11,7 +11,7 @@
 mod chart;
 mod connector;
 mod formula;
-mod image;
+pub(crate) mod image;
 mod js;
 mod marks;
 mod note;

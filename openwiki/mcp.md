@@ -1068,7 +1068,11 @@ none (`board_agent/write.rs`).
 - **Edits** run on a scratch document built from the board room's live state,
   under the board work permit. The update is then admitted through the room
   as an agent edit, with the same board checks as a person's update. A canvas
-  that was never opened starts from `BOARD_FIRST_STATE`.
+  that was never opened starts from `BOARD_FIRST_STATE`. The answer's
+  `seen`s are read from the records the edit touched alone, and the version
+  from the board's state vector, not from the whole board read again
+  (todo-collab-memory.md: an edit on a 4 MB board took 53 MiB and 550 ms with
+  the second read, 42 MiB and 280 ms without).
 - **One edit per canvas at a time**, from its snapshot to its admission
   (`App::board_edits`, in process: collab runs as one service). Two calls
   adding the same id, or passing the same `seen`, never both land. People's
@@ -1237,8 +1241,11 @@ gets nothing new.
   1 MiB even lossy) is collab's `picture_refused`, 409 with the
   renderer's words, and refuses the write before anything is stored ("its
   picture could not be drawn: …; nothing was saved"). Draws take turns with
-  every other whole-board work in collab (`BOARD_WORK`); the faces are loaded
-  once at start (`COLLABORATION_PICTURE_FONTS`, the image's
+  every other whole-board work in collab (`BOARD_WORK`). Each picture's file
+  is decoded as it is painted and dropped once drawn, so a draw holds one
+  picture's pixels at a time (todo-collab-memory.md: ten 2400 px pictures
+  peaked at 236 to 242 MiB decoded together, 45 to 72 MiB one at a time). The
+  faces are loaded once at start (`COLLABORATION_PICTURE_FONTS`, the image's
   `/usr/local/share/capy/fonts`).
 - **Caps:** the board's raw bytes at most 400 KiB (`DrawingBoardBytes`, as
   Done checks), gzipped as the browser stores it; the picture under the

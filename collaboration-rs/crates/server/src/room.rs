@@ -1608,6 +1608,8 @@ async fn run(
         fields["stages"] = json!(times);
     }
     log(Level::Info, "room_load", fields);
+    // What the load decoded and built and has dropped goes back.
+    crate::trim::give_back();
     let pace = (app.config.update_limits.burst_bytes as f64, Instant::now());
     let mut room = Room {
         markers: Markers::new(&app.instance_id),
@@ -7205,7 +7207,7 @@ impl Room {
                     app.sources.forget(&room, generation).await;
                     if let Some(cause) = discarded {
                         crate::eviction::move_lineage(&app, &room.name(), cause).await;
-                        crate::trim::after_unload();
+                        crate::trim::give_back();
                         return;
                     }
                     // The log folds while the room is empty (DESIGN.md 3.5);
@@ -7219,7 +7221,7 @@ impl Room {
                     }
                     app.handoff().schedule_rebuild(&room.file_id);
                     // What the room and its fold freed goes back.
-                    crate::trim::after_unload();
+                    crate::trim::give_back();
                 });
                 return;
             }
@@ -7258,7 +7260,7 @@ impl Room {
                 crate::eviction::move_lineage(&app, &room, cause).await;
                 // Usually the document's last reference: freed before the trim.
                 drop(doc);
-                crate::trim::after_unload();
+                crate::trim::give_back();
                 return;
             }
             let failed = |error: String| {
@@ -7343,7 +7345,7 @@ impl Room {
                 tokio::join!(projecting, folding);
             }
             // What the room, its fold and its projection freed goes back.
-            crate::trim::after_unload();
+            crate::trim::give_back();
         });
     }
 }

@@ -2003,7 +2003,7 @@ fn unheld(state: &StateVector, update: &Update) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
 
     use std::alloc::{GlobalAlloc, Layout, System};
@@ -2900,8 +2900,10 @@ mod tests {
         assert!(bytes <= most, "{bytes} B for {runs} runs, at most {most}");
     }
 
-    /// The test binary's allocator counts each thread's heap ([heap]), as
-    /// [a_compacted_set_holds_the_same_runs] weighs a set.
+    /// The test binary's allocator counts each thread's heap ([heap]) and
+    /// its most since [reset_peak] ([peak]), as
+    /// [a_compacted_set_holds_the_same_runs] weighs a set and the board
+    /// agent's memory tests weigh a draw or an edit.
     struct Counting;
 
     #[global_allocator]
@@ -2909,15 +2911,30 @@ mod tests {
 
     thread_local! {
         static HEAP: Cell<isize> = const { Cell::new(0) };
+        static PEAK: Cell<isize> = const { Cell::new(0) };
     }
 
     /// What this thread's allocations hold.
-    fn heap() -> isize {
+    pub(crate) fn heap() -> isize {
         HEAP.with(Cell::get)
     }
 
+    /// The most this thread's allocations held since [reset_peak].
+    pub(crate) fn peak() -> isize {
+        PEAK.with(Cell::get)
+    }
+
+    /// Starts [peak] over from what the thread holds now.
+    pub(crate) fn reset_peak() {
+        PEAK.with(|peak| peak.set(heap()));
+    }
+
     fn count(grew: usize, shrank: usize) {
-        let _ = HEAP.try_with(|heap| heap.set(heap.get() + grew as isize - shrank as isize));
+        let _ = HEAP.try_with(|heap| {
+            let now = heap.get() + grew as isize - shrank as isize;
+            heap.set(now);
+            let _ = PEAK.try_with(|peak| peak.set(peak.get().max(now)));
+        });
     }
 
     // Test-only, each call passed to the system allocator (as `trim.rs`'s

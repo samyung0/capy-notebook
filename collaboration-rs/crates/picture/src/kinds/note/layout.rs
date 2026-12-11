@@ -9,9 +9,8 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use tiny_skia::{Color, FillRule, Path, Pixmap, Transform};
+use tiny_skia::{Color, FillRule, Path, Transform};
 
 use super::blocks::{Kind, List, ListItem, NoteBlock, Paragraph};
 use super::icons::{self, Icon, Paint};
@@ -74,11 +73,12 @@ fn toggle_grey() -> Color {
     rgb(122, 122, 122)
 }
 
-/// What laying out reads, and each picture decoded once.
+/// What laying out reads, and each picture's size, its file decoded once
+/// for it (the pixels are decoded again when painted, [display::Picture]).
 pub struct Env<'a> {
     pub fonts: &'a Fonts,
     pub images: &'a dyn ImageSource,
-    decoded: RefCell<HashMap<String, Arc<Pixmap>>>,
+    sizes: RefCell<HashMap<String, Option<(u32, u32)>>>,
 }
 
 impl<'a> Env<'a> {
@@ -86,23 +86,25 @@ impl<'a> Env<'a> {
         Env {
             fonts,
             images,
-            decoded: RefCell::new(HashMap::new()),
+            sizes: RefCell::new(HashMap::new()),
         }
     }
 
-    /// A picture's pixels, or none when the source has no file for it or the
-    /// decoders can't read it (it shows the fallback card: Epo 2026-12-10, a
-    /// board never fails on a picture it can't resolve; 2026-12-11, uploads
-    /// are not checked against these decoders).
-    fn picture(&self, source: &str) -> Option<Arc<Pixmap>> {
-        if let Some(found) = self.decoded.borrow().get(source) {
-            return Some(found.clone());
+    /// A picture's size in pixels, or none when the source has no file for
+    /// it or the decoders can't read it (it shows the fallback card: Epo
+    /// 2026-12-10, a board never fails on a picture it can't resolve;
+    /// 2026-12-11, uploads are not checked against these decoders).
+    fn picture(&self, source: &str) -> Option<(u32, u32)> {
+        if let Some(found) = self.sizes.borrow().get(source) {
+            return *found;
         }
-        let pixels = Arc::new(super::super::image::decode(self.images.image(source)?).ok()?);
-        self.decoded
-            .borrow_mut()
-            .insert(source.to_owned(), pixels.clone());
-        Some(pixels)
+        let size = self
+            .images
+            .image(source)
+            .and_then(|bytes| super::super::image::decode(bytes).ok())
+            .map(|pixels| (pixels.width(), pixels.height()));
+        self.sizes.borrow_mut().insert(source.to_owned(), size);
+        size
     }
 }
 
@@ -292,8 +294,8 @@ fn prefix(
 
 /// A picture's drawn size in a box `room` wide (`_normalizeImageSize`, the
 /// image's `max-width: 100%`): its stored width or its own, its own shape.
-fn picture_size(pixels: &Pixmap, width: Option<f64>, room: f64) -> (f64, f64) {
-    let (natural_w, natural_h) = (f64::from(pixels.width()), f64::from(pixels.height()));
+fn picture_size((natural_w, natural_h): (u32, u32), width: Option<f64>, room: f64) -> (f64, f64) {
+    let (natural_w, natural_h) = (f64::from(natural_w), f64::from(natural_h));
     let w = layout_unit(width.unwrap_or(natural_w).min(room));
     (w, layout_unit(w * natural_h / natural_w))
 }
@@ -382,11 +384,11 @@ fn blocks(
                 flow.margin(keep(IMAGE_MARGIN, top_zero));
                 let top = flow.place();
                 let mut height = match env.picture(source) {
-                    Some(pixels) => {
-                        let (w, h) = picture_size(&pixels, *set, width);
+                    Some(natural) => {
+                        let (w, h) = picture_size(natural, *set, width);
                         // A column flex box: centred, or to the side its own
                         // `textAlign` names.
-                        painter.image(pixels, [x + block.align.offset(width - w), top, w, h]);
+                        painter.image(source, [x + block.align.offset(width - w), top, w, h]);
                         h
                     }
                     None => picture::missing(env.fonts, [x, top, width], painter)?,
@@ -461,7 +463,7 @@ pub fn max_content(env: &Env, blocks: &[NoteBlock]) -> Result<f64, Refusal> {
                 caption,
             } => {
                 let shown = match env.picture(source) {
-                    Some(pixels) => picture_size(&pixels, *width, f64::INFINITY).0,
+                    Some(natural) => picture_size(natural, *width, f64::INFINITY).0,
                     None => picture::missing_width(env.fonts)?,
                 };
                 match caption {

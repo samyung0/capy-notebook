@@ -14232,6 +14232,31 @@ async fn active_rooms(port: u16) -> u64 {
         .expect("active rooms")
 }
 
+/// Trims asked for since the server started (`/metrics`).
+async fn trim_requests(port: u16) -> u64 {
+    metrics_text(port)
+        .await
+        .lines()
+        .find_map(|line| line.strip_prefix("capy_collaboration_trim_requests_total "))
+        .and_then(|value| value.parse().ok())
+        .expect("trim requests")
+}
+
+/// A room's load asks for a trim once the room is loaded, so what the load
+/// decoded and built and then dropped goes back (todo-collab-memory.md: a
+/// loaded set or quiz held 2.5 times its document untrimmed). Fails if a
+/// load leaves its freed memory to the next unload's trim.
+#[tokio::test]
+async fn a_room_load_asks_for_a_trim() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, material) = note(&env, "base").await;
+    let room = format!("material:{material}:schema:1");
+    let before = trim_requests(server.port).await;
+    let _reader = synced(server.port, &room, &user, "base").await;
+    assert!(trim_requests(server.port).await > before);
+}
+
 /// Security regression (Q236, r2 N3): a draft send writes under an id bound
 /// to a live channel of its user (the tab, still joined, never wrote), and
 /// its write records the id. Fails if such a send is refused or records

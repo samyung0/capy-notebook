@@ -821,15 +821,20 @@ and [2026-11-24-room-memory-prod-2](../bench/collaboration/reports/2026-11-24-ro
 the bench behind them is
 [2026-11-22-room-memory](../bench/collaboration/reports/2026-11-22-room-memory.md)):
 
-- **A trim after each unload** (`crates/server/src/trim.rs`). Once a room
-  unloaded and its projection and fold ended, or a discard moved its lineage,
-  glibc's `malloc_trim(0)` runs on a blocking thread, never a room's. glibc
+- **A trim after each load and unload** (`crates/server/src/trim.rs`, its
+  entry `give_back`). Once a room loaded (what its load decoded and built
+  besides the room: the stored state's decode, the projection it measures,
+  a quiz's other document; todo-collab-memory.md, 2026-12-11), once a room
+  unloaded and its projection and fold ended, or once a discard moved its
+  lineage, glibc's `malloc_trim(0)` runs on a blocking thread, never a
+  room's. `/metrics` counts the requests
+  (`capy_collaboration_trim_requests_total`), merged or not. glibc
   holds each arena's lock while it trims it, and production runs two arenas
   (`MALLOC_ARENA_MAX=2`), so a trim stalls allocations server-wide: trims run
   one at a time and at least `TRIM_SPACING` (5 s, Epo 2026-11-24) apart, end
   to start. Unloads during a trim or its spacing ask for
-  exactly one more, run once the spacing passed, so a burst of unloads costs
-  one trim per 5 s. The same request also follows each board's whole-board
+  exactly one more, run once the spacing passed, so a burst of loads and
+  unloads costs one trim per 5 s. The same request also follows each board's whole-board
   work (`work.rs`: a load, a fold, a projection, an update's trial on the
   board's replica or a joiner's answer behind its base, whose 25 to 90 MiB
   peak otherwise stays resident on glibc),

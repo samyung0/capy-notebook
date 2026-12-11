@@ -1523,6 +1523,31 @@ fn the_version_is_the_same_for_the_same_content() {
     assert_eq!(records::version(&forward.transact()), version);
 }
 
+/// A canvas edit's answer reads its touched records alone
+/// (`records::seen_of_ids`): each record's kind and seen are the whole
+/// read's, notes with their blocks included, and a name that is no record is
+/// left out.
+#[test]
+fn the_touched_records_read_as_the_whole_board_does() {
+    for (name, doc) in fixture_boards() {
+        let txn = doc.transact();
+        let read = records::read(&txn).unwrap();
+        let mut ids: Vec<String> = read.records.iter().map(|found| found.id.clone()).collect();
+        ids.push("no-such-record".into());
+        let alone = records::seen_of_ids(&txn, &ids).unwrap();
+        let whole: Vec<records::Seen> = read
+            .records
+            .iter()
+            .map(|found| records::Seen {
+                id: found.id.clone(),
+                kind: found.kind.clone(),
+                seen: found.seen.clone(),
+            })
+            .collect();
+        assert_eq!(alone, whole, "{name}");
+    }
+}
+
 /// A read's pages: from `from`, records within `budget` bytes (a comma
 /// each), one at least, a record over the budget alone cut to its id, type,
 /// seen and box; `next` names the following page's first record, null after
@@ -2260,4 +2285,238 @@ fn draw_times() {
             times[times.len() - 1],
         );
     }
+}
+
+/// The pinned question board with `count` pictures placed on it, each
+/// 360 by 240 and each the file `file` (named pic0, pic1, …): its state and
+/// its files.
+fn pictured_question(
+    file: &[u8],
+    count: usize,
+) -> (Vec<u8>, std::collections::HashMap<String, Vec<u8>>) {
+    let doc = drawn_question();
+    let mut images = std::collections::HashMap::new();
+    let mut ops = Vec::new();
+    for n in 0..count {
+        let id = format!("pic{n}");
+        images.insert(id.clone(), file.to_vec());
+        let (x, y) = (20 + (n % 5) * 380, 600 + (n / 5) * 280);
+        ops.push(add(
+            json!({"type": "image", "id": id, "x": x, "y": y, "w": 360, "h": 240, "asset": id}),
+        ));
+    }
+    ask(&doc, Value::Array(ops)).unwrap();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    (state, images)
+}
+
+/// A question picture's draw holds one picture's pixels at a time: the
+/// files are decoded as each is painted and dropped once drawn, so six
+/// pictures take no more at their peak than one does (they took six times
+/// one picture's 2.4 MiB when each was decoded as the board was read).
+/// Fails if a picture's pixels outlive its paint.
+#[test]
+fn a_draw_holds_one_picture_at_a_time() {
+    use crate::board::tests::{heap, peak, reset_peak};
+    let mut file = Vec::new();
+    image::RgbaImage::from_pixel(800, 800, image::Rgba([40, 90, 200, 255]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut file),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let pixels = 800 * 800 * 4;
+    let drawn_peak = |count: usize| {
+        let (state, images) = pictured_question(&file, count);
+        let painter = Painter {
+            images: &images,
+            fonts: fonts(),
+        };
+        let before = heap();
+        reset_peak();
+        question_board(state, true, None, Some(&painter)).unwrap();
+        peak() - before
+    };
+    let one = drawn_peak(1);
+    let six = drawn_peak(6);
+    assert!(
+        six - one < pixels,
+        "one picture {one} B at the peak, six {six} B"
+    );
+}
+
+/// The heap a question picture's draw and a canvas agent edit take, from
+/// this thread's allocations (`board.rs`'s counting allocator): the most
+/// above what the thread held before ([crate::board::tests::peak]) and what
+/// stays after (todo-collab-memory.md, Trimmed). The draw is the
+/// question route's (`question_board` with a painter) of the pinned
+/// question board with every file in `PICTURE_FILES` placed on it (at most
+/// 10, each at most 1 MiB), the edit a shape added to a 4 MB board of
+/// strokes as an MCP edit of a closed canvas makes it (`scratch`, then
+/// `write::apply`), then what its room's admission does (a load from the
+/// stored bytes, the read and the trial a flagged update takes). A
+/// measurement, run by hand in a release build:
+///
+/// ```sh
+/// PICTURE_FILES=<dir> cargo test --release -p server \
+///   --bin capy-collaboration memory_of_draws_and_edits -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn memory_of_draws_and_edits() {
+    use std::time::Instant;
+
+    use crate::board::tests::{heap, peak, reset_peak};
+    let mib = |bytes: isize| bytes as f64 / f64::from(1 << 20);
+    let weigh = |name: &str, work: &mut dyn FnMut()| {
+        let before = heap();
+        reset_peak();
+        let started = Instant::now();
+        work();
+        println!(
+            "{name:<44} peak +{:>6.1} MiB, after +{:>6.1} MiB, {:>7.1?}",
+            mib(peak() - before),
+            mib(heap() - before),
+            started.elapsed()
+        );
+    };
+    let _ = fonts();
+    let question = drawn_question();
+    let state = |doc: &Doc| {
+        doc.transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    };
+    // The faces load once per process: drawn first, outside the readings.
+    let none = std::collections::HashMap::new();
+    let painter = Painter {
+        images: &none,
+        fonts: fonts(),
+    };
+    question_board(state(&question), true, None, Some(&painter)).unwrap();
+    weigh("question board, picture", &mut || {
+        question_board(state(&question), true, None, Some(&painter)).unwrap();
+    });
+    if let Ok(dir) = std::env::var("PICTURE_FILES") {
+        for prefix in ["jpg", "png"] {
+            let mut files: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with(prefix))
+                })
+                .collect();
+            files.sort();
+            let (board, mut images) = pictured_question(&[], files.len().min(10));
+            for (n, path) in files.iter().take(10).enumerate() {
+                images.insert(format!("pic{n}"), std::fs::read(path).unwrap());
+            }
+            let painter = Painter {
+                images: &images,
+                fonts: fonts(),
+            };
+            weigh(
+                &format!("question board + {} {prefix} files, picture", images.len()),
+                &mut || {
+                    let answer = question_board(board.clone(), true, None, Some(&painter));
+                    assert!(answer.is_ok(), "{answer:?}");
+                },
+            );
+        }
+    }
+    // A 4 MB board of strokes (64 points each), with a few shapes.
+    let doc = first_state();
+    let mut points = vec![2u8, 0, 0, 0];
+    points.extend((0..128).flat_map(|n: u32| (n as f32).to_le_bytes()));
+    let mut n = 0;
+    while state(&doc).len() < 4_000_000 {
+        let mut txn = doc.transact_mut();
+        let layout = records::layout(&txn).unwrap();
+        for _ in 0..200 {
+            let id = format!("s{n}");
+            let map = layout
+                .elements
+                .insert(&mut txn, id.as_str(), yrs::MapPrelim::default());
+            for (key, value) in [
+                ("id", yrs::Any::from(id.as_str())),
+                ("type", yrs::Any::from("brush")),
+                ("index", yrs::Any::from(format!("a{n}"))),
+                ("seed", yrs::Any::Number(1.0)),
+                ("xywh", yrs::Any::from("[0,0,20,10]")),
+                ("lineWidth", yrs::Any::Number(4.0)),
+                ("rotate", yrs::Any::Number(0.0)),
+                ("color", yrs::Any::from("#000000")),
+                ("points", yrs::Any::Buffer(points.clone().into())),
+            ] {
+                map.insert(&mut txn, key, value);
+            }
+            n += 1;
+        }
+    }
+    let stored = state(&doc);
+    drop(doc);
+    println!("board: {n} strokes, {} bytes", stored.len());
+    let ops = write::parse_ops(
+        json!([add(
+            json!({"type": "shape", "id": "agent1", "x": 100, "y": 100, "w": 120, "h": 80})
+        )])
+        .as_array()
+        .unwrap(),
+    )
+    .unwrap();
+    let mut update = Vec::new();
+    weigh("edit: whole (scratch, then write::apply)", &mut || {
+        let doc = super::scratch(std::slice::from_ref(&stored), &Default::default()).unwrap();
+        let edited = write::apply(
+            &doc,
+            &ops,
+            rules::Board::Workspace,
+            &mut StdRng::seed_from_u64(1),
+        )
+        .unwrap();
+        update = edited.update.unwrap();
+    });
+    println!("edit update: {} bytes", update.len());
+    let mut doc = None;
+    weigh("  of which the board replayed (scratch)", &mut || {
+        doc = Some(super::scratch(std::slice::from_ref(&stored), &Default::default()).unwrap());
+    });
+    let doc = doc.unwrap();
+    weigh("  of which the records read once", &mut || {
+        records::read(&doc.transact()).unwrap();
+    });
+    weigh("  of which write::apply", &mut || {
+        write::apply(
+            &doc,
+            &ops,
+            rules::Board::Workspace,
+            &mut StdRng::seed_from_u64(2),
+        )
+        .unwrap();
+    });
+    drop(doc);
+    let seed = replayed(std::slice::from_ref(&stored), 0).unwrap();
+    let indexes = Indexes::of_doc(&seed.transact());
+    drop(seed);
+    let mut board = None;
+    weigh("admission: the room's board loaded", &mut || {
+        board = Some(Board::new(
+            stored.clone(),
+            indexes.clone(),
+            yrs::block::ClientID::new(99),
+        ));
+    });
+    let board = board.unwrap();
+    weigh("admission: read and trial replica", &mut || {
+        let decoded = yrs::Update::decode_v1(&update).unwrap();
+        let read = board.read(&update, &decoded).unwrap();
+        let Read::New(fresh) = read else {
+            panic!("the edit holds nothing new")
+        };
+        println!("  the update is {:?}", fresh.check);
+        let replica = board.replica().unwrap();
+        drop(replica);
+    });
 }

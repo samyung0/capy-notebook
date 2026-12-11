@@ -54,7 +54,10 @@ Reading rules:
   RSS ends 0.7–6.9 MiB above the idle baseline. The exceptions are after
   live typing (+9.4 to +10.8 MiB) and after 20 boards drawn live (+18.3 MiB).
   That remainder does not grow with the number of rooms loaded.
-- **Transients are the large items** (measured):
+- **Transients are the large items** (measured at `4de759709`; the
+  follow-up's changes took picture draws to 90–95 MiB and the board agent
+  edit to 86 MiB, and trim loaded sets and quizzes to 4.0× and 3.2×, see
+  [Follow-up: trimming](#follow-up-trimming-same-day)):
 
   | work | peak above idle | time |
   |---|---:|---:|
@@ -346,6 +349,97 @@ fold; at a person's pace the folds keep up.
 - The measured image ran the script from its place in the tree. No repo file
   was changed: the crate's files belong to another session.
 
+## Follow-up: trimming (same day)
+
+Epo asked (2026-12-11) why quiz and set rooms cost more than notes, and
+whether picture draws and board agent edits could be trimmed. The changes are
+in the working tree on top of `02ef96e11` (HEAD, which writes lossy WebP past
+400 KiB). Both were measured on the production host as above, the same
+cases on HEAD's image and on HEAD's image with the working tree's binary.
+
+### Why quiz and set rooms cost more (measured on the Mac, then on the host)
+
+`collaboration-rs/crates/server/tests/item_memory.rs` replays each stored
+state as a room loads it and counts the heap the document keeps:
+
+| document | stored | held | × stored | Yjs structs | bytes a struct |
+|---|---:|---:|---:|---:|---:|
+| note, 1,000 × 1,900 chars (cap) | 1,944,861 | 3,219,896 | 1.66 | 4,000 | 318 |
+| set, 1,800 cards of 100 + 850 chars (cap) | 1,840,140 | 6,203,192 | 3.37 | 10,800 | 403 |
+| set, 600 cards of 40 + 160 chars, typed a character at a time | 159,878 | 1,626,632 | 10.17 | 3,600 | 407 |
+| set, 1,800 cards of 1 + 1 char | 122,925 | 4,493,192 | 36.55 | 10,800 | 404 |
+| quiz, 150 × 12,000 chars (cap): content | 1,873,461 | 4,073,684 | 2.17 | 5,100 | 431 |
+| quiz, 150 × 12,000 chars (cap): keys | 10,293 | 364,952 | 35.46 | 750 | 472 |
+
+- **Each Yjs struct costs about 400 bytes in yrs.** A card is six structs (its
+  map, `order`, two texts and their contents), about 2.4 KB before its text;
+  a note paragraph is four (1.3 KB); a quiz question about 34. Short fields
+  are all structure: a typed set holds 10×, one-character cards 37×.
+- **The rest of a loaded room was its load's own freed memory, never given
+  back.** A load decodes the stored state, builds the projection to measure
+  it and, for a quiz, reads its other document; all of it is freed when the
+  load ends, and nothing trimmed it until the next unload. On the host, a
+  trim with the rooms still loaded (another room's unload) took 4 cap sets
+  from 63.1 to 26.9 MiB and 4 cap quizzes from 47.2 to 20.7 MiB.
+- Not the cause: undo (items keep none), the keys room (0.36 MB at the
+  cap), the projection (built and dropped at load), the second room.
+
+### Changes
+
+1. **A room's load asks for a trim** once it is loaded (`room.rs` `run`,
+   `trim::give_back`, spaced 5 s with the unloads' trims). `/metrics` counts
+   the requests (`capy_collaboration_trim_requests_total`).
+2. **A question picture decodes each picture as it is painted** and drops it
+   once drawn (`picture` crate: `display::Picture` holds the source id and
+   its placeholder; `paint.rs` decodes). Before, every picture was decoded
+   while the board was read and all were held until painted (22 MiB each at
+   2400 px). A note's picture is decoded for its size at layout and again
+   when painted. Every compare fixture is unchanged.
+3. **A canvas agent edit's answer reads only the records it touched**
+   (`records::seen_of_ids`) and the version from the state vector, instead of
+   reading every record of the board a second time (`write::apply`).
+   Question canvases keep the whole read, which their area check needs.
+
+### Before and after on the host (peak or RSS above idle, MiB)
+
+| case | HEAD | working tree |
+|---|---:|---:|
+| 4 cap sets loaded, 7 s on | 63.1 | 29.3 |
+| 4 cap quizzes (content and keys) loaded, 7 s on | 47.2 | 23.5 |
+| typed set loaded (above its unloaded level) | 4.5 | 1.5 |
+| cap quiz loaded for typing | 30.1 | 23.2 |
+| question picture, 10 JPEGs at 2400 px: peak | 287.4 | 94.6 |
+| question picture, 10 16-bit PNGs at 2400 px: peak | 261.5 | 89.9 |
+| board agent edit, 4 MB canvas, room loaded for it: peak | 152.6 | 85.6 |
+
+- Times: picture draws 0.92–0.95 s before and after; the board agent edit
+  1,169 → 890 ms.
+- A cap set is now 4.0× its stored bytes loaded (8.7× on HEAD in this run),
+  a cap quiz 3.2× (6.4×), against a cap note's 3.5×.
+- Typical sets and quizzes did not move (11.6–11.9 and 15.7–16.5 MiB for 50
+  and 25): small rooms leave little to trim.
+- Right after 4 loads at once, before the spaced second trim, the cap sets
+  read 69.7 MiB; 7 s later 29.3.
+- No-room agent edits of notes and quizzes are unchanged (21–30 MiB, still
+  untrimmed): their trim is build step 2 of the plan.
+
+On the Mac (the test binary's counting allocator, `memory_of_draws_and_edits`,
+release build; heap only, no libwebp):
+
+| work | before | after |
+|---|---:|---:|
+| question picture, 10 JPEGs at 2400 px | 236.4 MiB, 368 ms | 44.5 MiB, 355 ms |
+| question picture, 10 16-bit PNGs at 2400 px | 241.9 MiB, 429 ms | 72.0 MiB, 424 ms |
+| agent edit of a 4 MB board of strokes (replay, then `write::apply`) | 52.9 MiB, 554 ms | 41.5 MiB, 277 ms |
+| of which the replay | 22.4 MiB, 17 ms | same |
+| of which `write::apply` | 32.1 MiB, 518 ms | 20.6 MiB, 252 ms |
+| its room's load, then the trial replica the edit's update takes | 4.4 + 22.4 MiB | same |
+
+What is left in an agent edit is the board replayed twice: once for the edit
+and once for the room's trial of the edit's update, which is past a small
+edit (a shape is more than 16 structs). Not changed: the trial is the room's
+admission rule for every update (Q402).
+
 ## Hosts: what was run and removed
 
 **Production app host:**
@@ -385,3 +479,28 @@ fold; at a person's pace the folds keep up.
 
 **Mac:** the client bundle was built with esbuild. No Rust build ran on the
 Mac.
+
+**Follow-up (trimming), production app host:** the same layout again, at
+`02ef96e11` plus the working tree's collaboration changes.
+
+- Before: the same state as above (7 images, no containers or volumes, the
+  default builder only, build cache 108 entries and 21.13 GB, disk 42 of
+  75 GB, swap 18 MiB).
+- Added, all removed afterwards: `/root/cm-mem` (the tree, the overlay of
+  changed files, scripts, pictures, logs, records); the buildx builder
+  `cm-mem` and `moby/buildkit:buildx-stable-1`; the images
+  `cm-mem-server:a`, `cm-mem-collaboration:head`, `:tree` and `:a`; Compose
+  project `cm-mem` twice (`run.py up`, `down`); `node:22-alpine` clients
+  with `--rm`; one container `cm-mem-tree`, used for `docker commit` and
+  removed.
+- The tree image is HEAD's image with the working tree's binary put in by
+  `docker commit` (the binary exported from the builder's build stage). Two
+  rebuilds in the builder exported HEAD's image again: BuildKit reused the
+  final stage's copy of the binary although the build stage had compiled the
+  new one.
+- After: the same 7 images, no containers, volumes or extra networks, the
+  default builder only, build cache 108 entries and 21.13 GB, disk 42 of
+  75 GB, swap 19 MiB.
+
+**Follow-up, Mac:** the `picture` and `server` crates' tests and the two
+memory measurements, in the worktree's target with `CARGO_INCREMENTAL=0`.

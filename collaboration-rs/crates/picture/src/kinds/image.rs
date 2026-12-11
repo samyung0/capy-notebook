@@ -5,10 +5,10 @@
 //! give (its asset deleted, gone from the bucket) or whose file the decoders
 //! can't read is Done's placeholder at its place (`missingImage`; Epo
 //! 2026-12-10: a board never fails on a reference it cannot resolve;
-//! 2026-12-11: uploads are not checked against these decoders).
+//! 2026-12-11: uploads are not checked against these decoders). The file is
+//! decoded when the picture is painted ([display::Picture]).
 
 use std::io::Cursor;
-use std::sync::Arc;
 
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 use tiny_skia::{IntSize, Pixmap, Rect};
@@ -44,21 +44,24 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         w * frame.scale,
         h * frame.scale,
     ];
-    let pixels = ctx
-        .images
-        .image(source)
-        .and_then(|bytes| decode(bytes).ok());
-    let Some(pixels) = pixels else {
-        return missing(ctx, place);
-    };
+    let missing = missing(ctx, place)?;
     let [x, y, w, h] = place.map(|n| n as f32);
-    Ok(Rect::from_xywh(x, y, w, h)
-        .map(|rect| display::Item::Image {
-            pixels: Arc::new(pixels),
-            rect,
-        })
-        .into_iter()
-        .collect())
+    let Some(rect) = Rect::from_xywh(x, y, w, h) else {
+        // A box with no area draws no file, but the placeholder still
+        // paints for a file that can't be read.
+        let readable = ctx
+            .images
+            .image(source)
+            .is_some_and(|bytes| decode(bytes).is_ok());
+        return Ok(if readable { Vec::new() } else { missing });
+    };
+    Ok(vec![display::Item::Image {
+        picture: display::Picture {
+            source: source.to_owned(),
+            missing,
+        },
+        rect,
+    }])
 }
 
 /// `missingImage` (Epo 2026-11-20, Q43), at `place` in device pixels: a

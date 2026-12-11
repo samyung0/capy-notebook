@@ -1049,6 +1049,76 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, String> {
     })
 }
 
+/// A record's kind and `seen` alone ([seen_of_ids]).
+#[derive(Debug, PartialEq)]
+pub struct Seen {
+    pub id: String,
+    pub kind: String,
+    pub seen: String,
+}
+
+/// The named records' kinds and `seen`s as [read] gives them, building no
+/// other record: an edit's answer on a canvas of thousands of records
+/// (todo-collab-memory.md, Trimmed). A name that is no record is left
+/// out.
+pub fn seen_of_ids<T: ReadTxn>(txn: &T, ids: &[String]) -> Result<Vec<Seen>, String> {
+    let layout = layout(txn)?;
+    let held_block =
+        |id: &str| block_map(txn, &layout.blocks, id).map(|block| held_map(txn, &block));
+    let mut standing = HashSet::new();
+    for parent in [&layout.page, &layout.surface] {
+        if let Some(holder) = held_block(parent) {
+            standing.extend(children_of(&holder));
+        }
+    }
+    standing.remove(&layout.surface);
+    let mut found = Vec::new();
+    for id in ids {
+        if let Some(Out::YMap(element)) = layout.elements.get(txn, id) {
+            let stored = held_map(txn, &element);
+            found.push(Seen {
+                id: id.clone(),
+                kind: kind_of(&stored).to_owned(),
+                seen: seen_of(&canonical_map(&stored)),
+            });
+        } else if standing.contains(id)
+            && let Some(stored) = held_block(id)
+        {
+            // The block's subtree, as far down as [subtree] reads it: a
+            // block is read once, its children again from wherever it is
+            // reached higher up.
+            let mut blocks = HashMap::new();
+            let mut highest = HashMap::new();
+            let mut next = vec![(id.clone(), 0)];
+            while let Some((at, depth)) = next.pop() {
+                if highest.get(&at).is_some_and(|&seen| seen <= depth) {
+                    continue;
+                }
+                if !blocks.contains_key(&at) {
+                    let Some(held) = held_block(&at) else {
+                        continue;
+                    };
+                    blocks.insert(at.clone(), held);
+                }
+                if depth < ydoc::MAX_DEPTH {
+                    next.extend(
+                        children_of(&blocks[&at])
+                            .into_iter()
+                            .map(|child| (child, depth + 1)),
+                    );
+                }
+                highest.insert(at, depth);
+            }
+            found.push(Seen {
+                id: id.clone(),
+                kind: block_kind(flavour_of(&stored).unwrap_or("")).to_owned(),
+                seen: seen_of(&subtree(id, &blocks, 0)),
+            });
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod note_text_tests {
     #![allow(clippy::unwrap_used)]

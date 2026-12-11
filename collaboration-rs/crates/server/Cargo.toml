@@ -50,6 +50,8 @@ docx-edit = { package = "betteroffice-docx-edit", path = "../../../vendor/better
 pptx-edit = { package = "betteroffice-pptx-edit", path = "../../../vendor/betteroffice/crates/pptx-edit" }
 # Reads the notes corpus for the Undo cost calibration (`edits.rs`).
 flate2 = "1"
+# Pictures made for the question draw's memory test (`board_agent`).
+image = { version = "0.25", default-features = false, features = ["png"] }
 # The browser's late merge, run natively by the Q443 rooms test.
 late-merge = { path = "../late-merge" }
 sentry = { workspace = true, features = ["test"] }

@@ -432,12 +432,31 @@ def leave(case, *clients, step="unloaded"):
     return case.read(step)
 
 
+def trimmed(case, rooms, label):
+    """The loaded rooms read again 7 s on (once a trim their loads asked for
+    ran), then after a tiny note's unload trimmed (what any trim gives back
+    with the rooms still loaded)."""
+    time.sleep(7)
+    case.read(f"{label} +7s")
+    (warm,) = make("note", "warm", 1, note_content(1, 10))
+    client = Client("hold", room(warm), 1, "write")
+    client.wait("held", 120)
+    client.go()
+    client.done()
+    deadline = time.time() + 60
+    while time.time() < deadline and rooms_loaded() > len(rooms):
+        time.sleep(1)
+    time.sleep(7)
+    case.read(f"{label} trimmed")
+
+
 def bootstrap_and_load(case, rooms, label, clients_on_one=0):
     """First holds bootstrap the rooms from content; then they load from
-    their stored state."""
+    their stored state, read as loaded and trimmed."""
     c, _ = hold(case, rooms, f"{label}:bootstrapped")
     leave(case, c, step=f"{label}:bootstrapped-unloaded")
     c, loaded = hold(case, rooms, f"{label}:loaded")
+    trimmed(case, rooms, f"{label}:loaded")
     extra = []
     if clients_on_one:
         for access in ("read", "write"):
