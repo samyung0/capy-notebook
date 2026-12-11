@@ -137,7 +137,7 @@ export function CardDialog({
         <p className="t-meta mb-3 text-fg-muted sm:-mt-3">{setTitle}</p>
       )}
       <div className="grid gap-7 md:grid-cols-2 md:gap-x-14">
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4" data-content-surface="flashcards">
           <label className="flex flex-col gap-1.5" htmlFor="card-front">
             <InputTitle
               count={{ max: MAX_FRONT, value: textLength(front.value) }}

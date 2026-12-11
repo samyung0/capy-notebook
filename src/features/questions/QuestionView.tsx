@@ -615,7 +615,10 @@ export function QuestionView({
   // the question's own width (phones, the Study panel) every layout reads as
   // split does: number and marks on the top row, the stem full width under.
   return (
-    <article className="@container/question min-w-0 space-y-4 text-[15px] leading-relaxed">
+    <article
+      className="@container/question min-w-0 space-y-4 text-[15px] leading-relaxed"
+      data-content-surface="quiz"
+    >
       <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline">
         {label(questionNumber == null ? '' : `${questionNumber}.`)}
         <div

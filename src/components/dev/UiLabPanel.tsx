@@ -63,12 +63,13 @@ const FONT_OPTS: { label: string; value: UiLabFont }[] = [
   { label: 'GSF Soft', value: 'gsf-round' },
 ];
 const NOTE_FONT_OPTS: { label: string; value: UiLabNoteFont }[] = [
-  { label: 'GSF', value: 'gsf' },
   { label: 'GSF Soft', value: 'gsf-round' },
+  { label: 'GSF', value: 'gsf' },
   { label: 'Fustat', value: 'fustat' },
   { label: 'System', value: 'system' },
 ];
 const SCOPE_OPTS: { label: string; value: UiLabContentScope }[] = [
+  { label: 'All content', value: 'all-content' },
   { label: 'Notes + Chat', value: 'notes-and-chat' },
   { label: 'Notes only', value: 'notes-only' },
 ];
@@ -130,13 +131,30 @@ const QUICK_ROUTES: {
     to: '/workspaces/$workspaceId',
   },
   {
+    label: 'Bio File (.md)',
+    params: { workspaceId: 'ws_bio' },
+    search: { file: 'f_2' },
+    to: '/workspaces/$workspaceId',
+  },
+  {
+    label: 'Bio Quiz',
+    params: { workspaceId: 'ws_bio' },
+    search: { material: 'qz_1' },
+    to: '/workspaces/$workspaceId',
+  },
+  {
+    label: 'Bio Cards',
+    params: { workspaceId: 'ws_bio' },
+    search: { material: 'dk_1' },
+    to: '/workspaces/$workspaceId',
+  },
+  {
     label: 'Bio Chat',
     params: { workspaceId: 'ws_bio' },
     search: { view: 'chat' },
     to: '/workspaces/$workspaceId',
   },
   { label: 'Settings', search: { tab: 'customizations' }, to: '/settings' },
-  { label: 'Study prefs', search: { tab: 'study' }, to: '/settings' },
   { label: 'Workspaces', to: '/' },
   { label: 'To do', to: '/todo' },
 ];
@@ -244,10 +262,10 @@ export default function UiLabPanel() {
               value={theme}
             />
 
-            {/* Content-dense surfaces (Notes & Chat) */}
+            {/* Content-dense surfaces (Notes, Files, Quizzes, Flashcards, Chat) */}
             <div className="flex flex-col gap-2 rounded-lg border border-divider bg-page/55 p-2">
               <span className="font-semibold text-[10.5px] text-fg-muted uppercase tracking-wider">
-                Content · Notes &amp; Chat
+                Content · Notes, Files, Quiz, Cards
               </span>
               <PillRow
                 label="Reading font"
@@ -263,7 +281,7 @@ export default function UiLabPanel() {
               />
               {(lab.noteFont === 'gsf' || lab.noteFont === 'gsf-round') && (
                 <PillRow
-                  label="Note GSF weights"
+                  label="Content GSF weights"
                   onChange={(v) => lab.setKnob('noteWeights', v)}
                   options={WEIGHT_OPTS}
                   value={lab.noteWeights}

@@ -64,7 +64,7 @@ export function FlashcardResult({
     { icon: 'feather', label: m.flashcards_sort_easiest(), value: 'easiest' },
   ];
   return (
-    <div>
+    <div data-content-surface="flashcards">
       {/* The score and its chart side by side on the left, well apart and in
           from both ends (Epo 2026-11-13). */}
       <div className="flex flex-col gap-7 border-divider border-b pb-7 sm:flex-row sm:items-end sm:gap-10 sm:px-4 lg:gap-20 lg:px-8">

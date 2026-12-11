@@ -158,7 +158,10 @@ export function QuizSplit<Q extends Question | LearnerQuestion>({
   }, [onQuestion]);
   const phoneOnQuestion = onQuestion || !!phoneStrip || !!paneOnPhone;
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[300px_minmax(0,1fr)]">
+    <div
+      className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[300px_minmax(0,1fr)]"
+      data-content-surface="quiz"
+    >
       <nav
         aria-label={m.question_ui_questions()}
         className={cn(

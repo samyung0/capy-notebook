@@ -175,6 +175,7 @@ function StudyCard({
           : 'max-h-[clamp(320px,50vh,440px)] min-h-[clamp(220px,30vh,260px)]',
         className
       )}
+      data-content-surface="flashcards"
       inert={inert}
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) onAnimationEnd?.();

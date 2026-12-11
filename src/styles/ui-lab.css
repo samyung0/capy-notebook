@@ -96,9 +96,9 @@
 }
 
 /* ----------------------------------------------------------------------------
-   2b. Content-dense reading surfaces (Notes + optional Chat prose)
-   Allows keeping Fustat for friendly app chrome while switching long-form notes
-   (and optionally chat answers) to Google Sans Flex or System sans.
+   2b. Content-dense reading surfaces (Notes, Files, Quizzes, Flashcards, Chat)
+   Allows keeping Fustat for friendly app chrome while switching reading & study
+   surfaces to Google Sans Flex Soft (ROND 40) or System sans.
    ---------------------------------------------------------------------------- */
 :root {
   --note-font-gsf:
@@ -108,24 +108,21 @@
 
 .font-note-gsf {
   font-family: var(--note-font-gsf);
-  font-weight: 400;
-}
-
-/* Plate Editor Settings pick (data-note-font="gsf") or UI Lab pick (data-ui-note-font) */
-:root[data-note-font="gsf"] .note-editor,
-:root[data-style="capy"][data-ui-note-font="gsf"] .note-editor,
-:root[data-style="capy"][data-ui-note-font="gsf"][data-ui-content-scope="notes-and-chat"]
-  .streamdown-body {
-  --font-sans: var(--note-font-gsf);
-  font-family: var(--note-font-gsf);
-  font-variation-settings: "ROND" 0;
+  font-variation-settings: "ROND" 40;
   font-weight: 400;
   font-optical-sizing: auto;
 }
 
+/* Plate Editor Settings pick (data-note-font="gsf") or UI Lab pick (data-ui-note-font) */
+:root[data-note-font="gsf"] .note-editor,
 :root[data-style="capy"][data-ui-note-font="gsf-round"] .note-editor,
-:root[data-style="capy"][data-ui-note-font="gsf-round"][data-ui-content-scope="notes-and-chat"]
-  .streamdown-body {
+:root[data-style="capy"][data-ui-note-font="gsf-round"]:is(
+    [data-ui-content-scope="all-content"],
+    [data-ui-content-scope="notes-and-chat"]
+  )
+  .streamdown-body,
+:root[data-style="capy"][data-ui-note-font="gsf-round"][data-ui-content-scope="all-content"]
+  [data-content-surface] {
   --font-sans: var(--note-font-gsf);
   font-family: var(--note-font-gsf);
   font-variation-settings: "ROND" 40;
@@ -133,9 +130,29 @@
   font-optical-sizing: auto;
 }
 
+:root[data-style="capy"][data-ui-note-font="gsf"] .note-editor,
+:root[data-style="capy"][data-ui-note-font="gsf"]:is(
+    [data-ui-content-scope="all-content"],
+    [data-ui-content-scope="notes-and-chat"]
+  )
+  .streamdown-body,
+:root[data-style="capy"][data-ui-note-font="gsf"][data-ui-content-scope="all-content"]
+  [data-content-surface] {
+  --font-sans: var(--note-font-gsf);
+  font-family: var(--note-font-gsf);
+  font-variation-settings: "ROND" 0;
+  font-weight: 400;
+  font-optical-sizing: auto;
+}
+
 :root[data-style="capy"][data-ui-note-font="fustat"] .note-editor,
-:root[data-style="capy"][data-ui-note-font="fustat"][data-ui-content-scope="notes-and-chat"]
-  .streamdown-body {
+:root[data-style="capy"][data-ui-note-font="fustat"]:is(
+    [data-ui-content-scope="all-content"],
+    [data-ui-content-scope="notes-and-chat"]
+  )
+  .streamdown-body,
+:root[data-style="capy"][data-ui-note-font="fustat"][data-ui-content-scope="all-content"]
+  [data-content-surface] {
   --font-sans: var(--note-font-fustat);
   font-family: var(--note-font-fustat);
   font-variation-settings: normal;
@@ -143,16 +160,27 @@
 }
 
 :root[data-style="capy"][data-ui-note-font="system"] .note-editor,
-:root[data-style="capy"][data-ui-note-font="system"][data-ui-content-scope="notes-and-chat"]
-  .streamdown-body {
+:root[data-style="capy"][data-ui-note-font="system"]:is(
+    [data-ui-content-scope="all-content"],
+    [data-ui-content-scope="notes-and-chat"]
+  )
+  .streamdown-body,
+:root[data-style="capy"][data-ui-note-font="system"][data-ui-content-scope="all-content"]
+  [data-content-surface] {
   --font-sans: var(--note-font-system);
   font-family: var(--note-font-system);
   font-variation-settings: normal;
   font-weight: 400;
 }
 
-/* Calibrate headings & bold marks inside Google Sans Flex notes/chat so they
-   read cleanly against 400 body without looking overly chunky. */
+/* Keep monospace text/code and math free of GSF roundness axis inheritance */
+:is(.note-editor, .streamdown-body, [data-content-surface])
+:is(.font-mono, code, pre, .katex, math-field) {
+  font-variation-settings: normal;
+}
+
+/* Optional weight calibration for Google Sans Flex content surfaces (off by
+   default — raw preserves inline bold marks; headings/TOC tuned separately). */
 :root[data-style="capy"]:is(
   [data-ui-note-font="gsf"],
   [data-ui-note-font="gsf-round"]
@@ -160,8 +188,16 @@
 :root[data-style="capy"]:is(
     [data-ui-note-font="gsf"],
     [data-ui-note-font="gsf-round"]
-  )[data-ui-note-weights="calibrated"][data-ui-content-scope="notes-and-chat"]
-  .streamdown-body {
+  )[data-ui-note-weights="calibrated"]:is(
+    [data-ui-content-scope="all-content"],
+    [data-ui-content-scope="notes-and-chat"]
+  )
+  .streamdown-body,
+:root[data-style="capy"]:is(
+    [data-ui-note-font="gsf"],
+    [data-ui-note-font="gsf-round"]
+  )[data-ui-note-weights="calibrated"][data-ui-content-scope="all-content"]
+  [data-content-surface] {
   --font-weight-normal: 400;
   --font-weight-medium: 460;
   --font-weight-semibold: 550;
@@ -173,7 +209,7 @@
     [data-ui-note-font="gsf"],
     [data-ui-note-font="gsf-round"]
   )[data-ui-note-weights="calibrated"]
-  :is(.note-editor, .streamdown-body)
+  :is(.note-editor, .streamdown-body, [data-content-surface])
   :is(strong, b) {
   font-weight: 590;
 }

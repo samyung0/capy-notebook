@@ -64,7 +64,10 @@ export function ResultScore({
   percent?: boolean;
 }) {
   return (
-    <p className="flex flex-wrap items-baseline gap-x-2.5">
+    <p
+      className="flex flex-wrap items-baseline gap-x-2.5"
+      data-content-surface="quiz"
+    >
       <span className="t-result-score whitespace-nowrap text-fg">
         {formatPoints(awarded)} / {formatPoints(max)}
       </span>
@@ -119,7 +122,7 @@ export function ResultSquares({
     ['full', 'partial', 'wrong', 'notMarked', 'none'] as const
   ).map((outcome) => [outcome, wording[outcome](counts[outcome])] as const);
   return (
-    <div className="py-2">
+    <div className="py-2" data-content-surface="quiz">
       <ol
         aria-label={m.quiz_question_results()}
         className="flex flex-wrap gap-x-1.5 gap-y-2.5"
@@ -181,7 +184,7 @@ export function ResultsByType({ results }: { results: QuestionResult[] }) {
     results.some((result) => result.type === type)
   );
   return (
-    <section>
+    <section data-content-surface="quiz">
       <h3 className="mb-1.5 font-bold text-fg-muted text-sm">
         {m.result_by_type()}
       </h3>

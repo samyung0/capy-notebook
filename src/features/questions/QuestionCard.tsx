@@ -1121,7 +1121,10 @@ export function QuestionCardView({
   const firstBlocks =
     head && own === first.blocks ? first.blocks.slice(1) : first.blocks;
   return (
-    <div className="@container flex min-w-0 flex-col">
+    <div
+      className="@container flex min-w-0 flex-col"
+      data-content-surface="quiz"
+    >
       {/* Number, text and marks share the text's first baseline; centring
           each in its own 40px box left the text a pixel or two lower. */}
       <div
@@ -2315,7 +2318,10 @@ export function QuestionCard({
   return (
     // Laid out by its own width: beside the question list a wide window can
     // still leave the card narrow.
-    <div className="@container flex min-w-0 flex-col">
+    <div
+      className="@container flex min-w-0 flex-col"
+      data-content-surface="quiz"
+    >
       <IssueSummary className="mb-3" messages={issues} />
       {/* Its number stays as the closed card shows it; marks are in the
           footer for a lone question. */}

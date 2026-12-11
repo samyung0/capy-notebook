@@ -3,7 +3,7 @@ import { create } from 'zustand';
 export type UiLabPreset = 'direction-a' | 'current' | 'custom';
 export type UiLabFont = 'gsf' | 'gsf-round' | 'fustat';
 export type UiLabNoteFont = 'gsf' | 'gsf-round' | 'fustat' | 'system';
-export type UiLabContentScope = 'notes-and-chat' | 'notes-only';
+export type UiLabContentScope = 'all-content' | 'notes-and-chat' | 'notes-only';
 export type UiLabWeights = 'calibrated' | 'raw';
 export type UiLabTypeScale = 'calm' | 'current';
 export type UiLabDensity = '32' | '34' | '40';
@@ -39,16 +39,17 @@ export interface UiLabState extends UiLabKnobs {
   setKnob: <K extends keyof UiLabKnobs>(key: K, value: UiLabKnobs[K]) => void;
 }
 
-const STORAGE_KEY = 'capy.uiLab.v2';
+const STORAGE_KEY = 'capy.uiLab.v3';
 
 /** Direction A tuned to Epo's picked App UI settings (Fustat, 34px, Soft, Tonal,
- * Card, Grouped, Segmented, Dark sidebar) + Google Sans Flex for content-dense notes/chat. */
+ * Card, Grouped, Segmented, Dark sidebar) + Google Sans Flex Soft (ROND 40, raw
+ * weights) across content surfaces (Notes, Files, Quizzes, Flashcards, Chat). */
 export const DIRECTION_A_KNOBS: UiLabKnobs = {
-  contentScope: 'notes-and-chat',
+  contentScope: 'all-content',
   density: '34',
   font: 'fustat',
-  noteFont: 'gsf',
-  noteWeights: 'calibrated',
+  noteFont: 'gsf-round',
+  noteWeights: 'raw',
   radius: 'soft',
   selectStyle: 'tonal',
   settingsLayout: 'grouped',
@@ -103,6 +104,7 @@ function loadInitial(): { knobs: UiLabKnobs; preset: UiLabPreset } {
       };
       const knobs: UiLabKnobs = {
         contentScope:
+          parsed.contentScope === 'all-content' ||
           parsed.contentScope === 'notes-and-chat' ||
           parsed.contentScope === 'notes-only'
             ? parsed.contentScope

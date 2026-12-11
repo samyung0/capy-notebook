@@ -246,7 +246,10 @@ export function CardTile({
  * phones. */
 export function CardGrid({ children }: { children: ReactNode }) {
   return (
-    <ol className="grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(350px,1fr))] sm:gap-3.5">
+    <ol
+      className="grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(350px,1fr))] sm:gap-3.5"
+      data-content-surface="flashcards"
+    >
       {children}
     </ol>
   );
@@ -313,7 +316,10 @@ export function CompactAddTile({
  * count instead: auto-fill counts columns by the larger size. */
 export function CompactCardGrid({ children }: { children: ReactNode }) {
   return (
-    <ol className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-3">
+    <ol
+      className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-3"
+      data-content-surface="flashcards"
+    >
       {children}
     </ol>
   );
