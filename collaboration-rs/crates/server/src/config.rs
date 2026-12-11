@@ -172,6 +172,9 @@ fn required(env: &HashMap<String, String>, name: &str) -> Result<u64, ConfigErro
     match env.get(name) {
         None => Err(ConfigError(format!("{name} is required"))),
         Some(_) => positive(env, name, 0),
+    }
+}
+
 /// A required count that may be 0.
 fn required_count(env: &HashMap<String, String>, name: &str) -> Result<u64, ConfigError> {
     match env.get(name).map(|raw| raw.trim().parse::<u64>()) {
@@ -180,9 +183,6 @@ fn required_count(env: &HashMap<String, String>, name: &str) -> Result<u64, Conf
         Some(Err(_)) => Err(ConfigError(format!(
             "{name} must be 0 or a positive integer"
         ))),
-    }
-}
-
     }
 }
 
