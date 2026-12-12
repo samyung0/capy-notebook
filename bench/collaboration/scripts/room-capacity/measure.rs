@@ -579,3 +579,279 @@ async fn erased_canvas() {
         }
     }
 }
+
+// Sample only the collaboration process. The peers, stroke generator and DB
+// run separately. Stage snapshots include any resident allocator slack.
+fn server_usage(pid: u32) -> (u64, String) {
+    let ps = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "rss=,time="])
+        .output()
+        .unwrap();
+    let text = std::str::from_utf8(&ps.stdout).unwrap();
+    let mut fields = text.split_whitespace();
+    (
+        fields.next().unwrap().parse().unwrap(),
+        fields.next().unwrap().to_owned(),
+    )
+}
+
+async fn with_rss_peak(pid: u32, work: impl std::future::Future<Output = ()>) -> u64 {
+    tokio::pin!(work);
+    let mut peak = 0;
+    loop {
+        peak = peak.max(server_usage(pid).0);
+        tokio::select! {
+            () = &mut work => return peak,
+            _ = tokio::time::sleep(Duration::from_millis(15)) => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn pen_room() {
+    pen_session(1).await;
+}
+
+#[tokio::test]
+async fn pen_burst() {
+    pen_session(50).await;
+}
+
+async fn pen_session(group: usize) {
+    use std::io::Read as _;
+    use yrs::Map as _;
+    let env = env().expect("integration environment");
+    let server = start(&env).await;
+    let pid = server.child.id();
+    let (owner, mid, room) = canvas(&env).await;
+    let mut client = Client::at_board(server.port, &room, &owner).await;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let output = std::process::Command::new(root.join("node_modules/.bin/tsx"))
+        .current_dir(&root)
+        .args([
+            "bench/collaboration/scripts/pen-points-heap.ts",
+            "1.1",
+            "room",
+            &client.id().to_string(),
+            &group.to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut frames = output.stdout.as_slice();
+    let mut bytes = 0;
+    let database = db(&env).await;
+    let snapshot = async |stage: &str, strokes: usize, sent: usize| {
+        let row = database
+            .query_one(
+                "SELECT octet_length(state), log_rows, log_bytes, octet_length(base_state_vector) +
+             octet_length(base_delete_set) + octet_length(base_indexes)
+             FROM material_yjs_documents WHERE material_id=$1",
+                &[&mid],
+            )
+            .await
+            .unwrap();
+        let (rss, cpu) = server_usage(pid);
+        println!(
+            "stage={stage} strokes={strokes} sent={sent} base={} rows={} log={} indexes={} rss_kib={rss} cpu={cpu}",
+            row.get::<_, i32>(0),
+            row.get::<_, i32>(1),
+            row.get::<_, i64>(2),
+            row.get::<_, i32>(3)
+        );
+    };
+    snapshot("open", 0, 0).await;
+    let peak = with_rss_peak(pid, async {
+        for batch in 1..=6000 / group {
+            let mut len = [0; 4];
+            frames.read_exact(&mut len).unwrap();
+            let (update, rest) = frames.split_at(u32::from_le_bytes(len) as usize);
+            frames = rest;
+            bytes += update.len();
+            client.send(5, &sync(2, update)).await;
+            client.until(6).await.expect("ink ACK");
+            if batch * group % 1000 == 0 {
+                persisted(&mut client, &format!("ink{batch}")).await;
+                snapshot("draw", batch * group, bytes).await;
+            }
+        }
+        assert!(frames.is_empty());
+        drop(client);
+        unloaded(server.port).await;
+        assert!(log_folded(&env, &mid).await);
+    })
+    .await;
+    println!("draw_close_peak_kib={peak}");
+    snapshot("folded", 6000, bytes).await;
+    let reopen = async |port| {
+        let mut reader = Client::at_board(port, &room, &owner).await;
+        assert!(
+            reader
+                .settle(|c| {
+                    map_at(&c.doc, &["blocks", "surface", "prop:elements", "value"])
+                        .is_some_and(|m| m.len(&c.doc.transact()) == 6000)
+                })
+                .await
+        );
+        reader
+    };
+    let reader = reopen(server.port).await;
+    snapshot("reopen", 6000, bytes).await;
+    drop(reader);
+    unloaded(server.port).await;
+    drop(server);
+    // A fresh server isolates the cost of loading the saved board from
+    // allocations its earlier drawing and folding left resident.
+    let fresh = start(&env).await;
+    let before = server_usage(fresh.child.id()).0;
+    let _reader = reopen(fresh.port).await;
+    let after = server_usage(fresh.child.id()).0;
+    println!("cold_idle_kib={before} cold_open_kib={after}");
+}
+
+// The same small change in a large note. Observe the fold while the live
+// document still exists, and after the last writer leaves.
+#[tokio::test]
+async fn dirty_note() {
+    let env = env().expect("integration environment");
+    for live in [false, true] {
+        let server = start_collecting(
+            &env,
+            &[(
+                "COLLABORATION_FOLD_MAX_ROWS",
+                if live { "1" } else { "1000" },
+            )],
+        )
+        .await;
+        let pid = server.child.id();
+        let blocks: Vec<_> = (0..4000)
+            .map(|i| {
+                serde_json::json!({
+                    "type":"p", "id":format!("p{i}"), "children":[{"text":"a".repeat(300)}]
+                })
+            })
+            .collect();
+        let (owner, mid) = note_with(&env, serde_json::Value::Array(blocks)).await;
+        let room = format!("material:{mid}:schema:1");
+        let mut writer = Some(synced(server.port, &room, &owner, &"a".repeat(300)).await);
+        // Give the counted session a prior window to acknowledge. An
+        // unacknowledged writer deliberately prevents collection.
+        if live {
+            let c = writer.as_mut().unwrap();
+            c.type_text("a").await;
+            c.until(6).await.expect("first ack");
+            persisted(c, "prior").await;
+            assert!(log_folded(&env, &mid).await);
+            c.ack_all().await;
+        }
+        let (open, cpu) = server_usage(pid);
+        let peak = with_rss_peak(pid, async {
+            let c = writer.as_mut().unwrap();
+            c.type_text("!").await;
+            c.until(6).await.expect("ack");
+            persisted(c, "dirty").await;
+            if !live {
+                c.leave(false).await;
+                drop(writer.take());
+                unloaded(server.port).await;
+            }
+            assert!(log_folded(&env, &mid).await);
+            assert!(collected_window(&env, &mid).await > 0);
+            if let Some(c) = writer.as_mut() {
+                c.type_text("?").await;
+                c.until(6).await.expect("ack after guard");
+            }
+        })
+        .await;
+        let (end, after) = server_usage(pid);
+        println!("live={live} open_kib={open} peak_kib={peak} end_kib={end} cpu={cpu}..{after}");
+        drop(writer);
+        unloaded(server.port).await;
+        let expected = "a".repeat(300) + if live { "a!?" } else { "!" };
+        drop(synced(server.port, &room, &owner, &expected).await);
+    }
+}
+
+#[tokio::test]
+async fn agent_batch() {
+    use std::time::Instant;
+    let env = env().expect("integration environment");
+    let server = start(&env).await;
+    let db = db(&env).await;
+    let port = server.port;
+    for width in [1, 8, 8, 1, 1, 8] {
+        let blocks: Vec<_> = (0..900)
+            .map(|i| {
+                let text = if i < 8 {
+                    "old".to_string()
+                } else {
+                    "abcde ".repeat(300)
+                };
+                serde_json::json!({"type":"p","id":format!("p{i}"),"children":[{"text":text}]})
+            })
+            .collect();
+        let (user, mid) = note_with(&env, serde_json::Value::Array(blocks)).await;
+        let room = format!("material:{mid}:schema:1");
+        drop(synced(port, &room, &user, "old").await);
+        unloaded(port).await;
+        let initial = stored_version(&env, &mid).await;
+        let commands: Vec<_> = (0..8)
+            .map(|i| {
+                serde_json::json!({
+                    "type":"replace_text", "blockId":format!("p{i}"),
+                    "expectedText":"old", "text":"new"
+                })
+            })
+            .collect();
+        let mut last = None;
+        let start = Instant::now();
+        for (i, group) in commands.chunks(width).enumerate() {
+            let edit = note_edit(
+                &user,
+                &mid,
+                &format!("e{i}_{mid}"),
+                serde_json::json!(group),
+            );
+            let (code, receipt) = internal(port, "/internal/documents/edit", &edit).await;
+            assert_eq!(code, 200, "{receipt}");
+            assert_eq!(receipt["effect"]["undo"]["status"], "available");
+            last = Some(receipt);
+        }
+        let elapsed = start.elapsed();
+        let version = stored_version(&env, &mid).await;
+        assert_eq!(version - initial, (8 / width) as i64);
+        println!(
+            "commands_per_call={width} writes={} elapsed_us={}",
+            version - initial,
+            elapsed.as_micros()
+        );
+        let check = async |expected: &str| {
+            if env.api.is_some() {
+                let row = db.query_one(
+                    "SELECT d.stored_version=d.projected_version, m.content->'value'
+                     FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id WHERE m.id=$1", &[&mid]
+                ).await.unwrap();
+                assert!(row.get::<_, bool>(0));
+                let value: serde_json::Value = row.get(1);
+                for i in 0..8 {
+                    assert_eq!(value[i]["children"][0]["text"], expected);
+                }
+            }
+        };
+        check("new").await;
+        if width == 8 {
+            let (status, answer) = internal(
+                port,
+                "/internal/documents/undo",
+                &undo_step(&user, &format!("u_{mid}"), &mid, &last.unwrap()),
+            )
+            .await;
+            assert_eq!(status, 200, "{answer}");
+            check("old").await;
+        }
+    }
+}

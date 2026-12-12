@@ -11,11 +11,20 @@ use yrs::Transact;
 fn projection_and_metrics_match_slate_yjs() {
     let corpus = common::load("projection");
     let mut failures = Vec::new();
+    let mut previous = ydoc::scratch_doc();
     for case in corpus.as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let doc = common::doc(&common::bytes(&case["state"]), 99);
         let txn = doc.transact();
         let value = Value::Array(plate::value(&txn).unwrap());
+        let copy = common::doc(&common::bytes(&case["state"]), 101);
+        assert!(plate::same_value(&txn, &copy.transact()).unwrap(), "{name}");
+        assert_eq!(
+            plate::same_value(&txn, &previous.transact()).unwrap(),
+            value == Value::Array(plate::value(&previous.transact()).unwrap()),
+            "{name}: collection guard"
+        );
+        previous = copy;
         let projected = plate::project_state(&common::bytes(&case["state"])).unwrap();
         assert_eq!(projected.schema_version, 1);
         assert_eq!(

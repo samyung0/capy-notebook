@@ -208,6 +208,13 @@ use the same script with `agent_log` for 1,200 small and 120 large
 replacements, or `erased_canvas` for the state and index bytes left by
 deleting 2,048 blocks on the server. Use `--release` for timings.
 
+The [batch, fold and pen measurements](collaboration/reports/2026-12-12-batches-folds-and-ink.md)
+use the same harness. `agent_batch` compares eight calls with eight commands
+in one call. `dirty_note` samples a note's collection with and without a live
+writer. `pen_room` sends one stroke per update and `pen_burst` sends 50.
+The pen runs require local JS dependencies for the binary stroke generator
+and the server host needs `ps` for RSS samples.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

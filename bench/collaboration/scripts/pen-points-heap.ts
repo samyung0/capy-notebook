@@ -74,7 +74,10 @@ function placed(points: number[][]) {
   };
 }
 
-function board(binary: boolean) {
+// The Rust room harness supplies its granted client ID. Send the actual Yjs
+// transactions as length-prefixed groups, one or 50 strokes per group.
+function board(binary: boolean, replay?: { writer: number; group: number }) {
+  const updates: Uint8Array[] = [];
   const room = new Y.Doc();
   Y.applyUpdate(
     room,
@@ -92,10 +95,12 @@ function board(binary: boolean) {
   const join = () => {
     tab.destroy();
     tab = new Y.Doc();
+    if (replay) tab.clientID = replay.writer;
     Y.applyUpdate(tab, Y.encodeStateAsUpdate(room));
     // What the tab sends: each of its own transactions' update.
     tab.on('update', (update: Uint8Array) => {
       sent += update.length;
+      if (replay) updates.push(update);
       Y.applyUpdate(room, update);
     });
   };
@@ -106,7 +111,7 @@ function board(binary: boolean) {
       ) as Y.Map<unknown>
     ).get('value') as Y.Map<Y.Map<unknown>>;
   for (const [i, points] of strokes().entries()) {
-    if (i % PER_TAB === 0) join();
+    if (i === 0 || (!replay && i % PER_TAB === 0)) join();
     const write = (change: () => void) => tab.transact(change);
     const id = `stroke-${i}`;
     write(() => {
@@ -134,6 +139,14 @@ function board(binary: boolean) {
         element.set('xywh', xywh);
       });
     }
+    if (replay && (i + 1) % replay.group === 0) {
+      const batch = Y.mergeUpdates(updates);
+      updates.length = 0;
+      const header = Buffer.alloc(4);
+      header.writeUInt32LE(batch.length);
+      process.stdout.write(header);
+      process.stdout.write(batch);
+    }
   }
   tab.destroy();
   const state = Y.encodeStateAsUpdate(room);
@@ -141,7 +154,14 @@ function board(binary: boolean) {
   return { sent, state };
 }
 
-if (way) {
+if (way === 'room') {
+  const writer = Number(process.argv[4]);
+  if (!Number.isSafeInteger(writer) || writer <= 0)
+    throw new Error('Expected the granted client ID');
+  const group = Number(process.argv[5]);
+  if (group !== 1 && group !== 50) throw new Error('Expected 1 or 50 strokes');
+  board(true, { writer, group });
+} else if (way) {
   const { sent, state } = board(way === 'binary');
   const before = held();
   const tab = new Y.Doc();

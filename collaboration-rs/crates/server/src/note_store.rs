@@ -1250,7 +1250,11 @@ fn loaded(state: &[u8], before: &yrs::Doc, model: Model, client: u64) -> Result<
     {
         let (before, after) = (before.transact(), loaded.transact());
         model.assert_roots(&after)?;
-        if model.document_value(&before)? != model.document_value(&after)? {
+        let equal = match model {
+            Model::Note => notes::plate::same_value(&before, &after).map_err(|e| e.to_string())?,
+            _ => model.document_value(&before)? == model.document_value(&after)?,
+        };
+        if !equal {
             return Err("the collected state holds another value".into());
         }
         if before.state_vector() != after.state_vector() {

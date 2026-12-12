@@ -4904,6 +4904,15 @@ result naming the fence and the slip, so the model stops repeating it; a body
 that cannot be repaired stays as written for the converter's error. The
 playground's write stubs run the same code.
 
+**Grouping related edits.** The editing skill for workspace and account chat
+asks for related changes to one inspected material in one `edit_document`
+call, up to the schema's 20 commands. They run in order on the same working
+copy. One stale expectation refuses the group. A successful call gets one
+receipt and, when offered, one Undo for the group. Keep independent work
+and edits that require a fresh inspection separate. The runner still sends
+separately issued calls one by one, so each keeps its own operation ID,
+failure, source attribution and cancellation point.
+
 **Direct edits.** `edit_document` commands are normalized by Go
 (`replace_text`, `replace_block`, `insert_markdown`, `remove_block`,
 `replace_card`, `add_card`, `remove_card`, `replace_question`, `add_question`,

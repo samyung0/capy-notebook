@@ -266,6 +266,9 @@ pub fn collect(doc: &Doc, window: &Window, held: &IdSet, live_room: Option<Clien
         }
     }
     close(store, &mut kept, &mut work, &cut);
+    // Release the traversal before allocating the encoded base.
+    drop(heads);
+    drop((seqs, edged, work));
 
     // Clients in Yjs's order (highest first), each from clock 0: kept items
     // as they are, everything else as collected runs.

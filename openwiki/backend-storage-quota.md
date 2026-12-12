@@ -1559,6 +1559,12 @@ base and the server still checks the schema and clears unreadable agent
 holds. For a dirty fold the worker borrows the returned base during replay,
 then releases the query result before encoding the next base.
 
+The note collection guard compares normalized Plate nodes in document
+order, holding a pair of top-level subtrees at a time. It still checks
+the whole state vector, valid roots and complete replay. A single large
+subtree can still require most of the document's JSON. The collector
+releases its traversal lists before encoding the new base.
+
 Each room fold of a note, at unload and at the log threshold, replays
 its base and rows into a scratch document and, with the collection on,
 writes that document without the deleted units no replica can still name

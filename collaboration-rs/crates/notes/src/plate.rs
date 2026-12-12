@@ -552,6 +552,42 @@ pub fn value<T: ReadTxn>(txn: &T) -> Result<Vec<Value>, ProjectionError> {
     }
 }
 
+/// Compare the same Plate values as [value], materializing only one pair
+/// of top-level nodes at a time during a collection guard.
+pub fn same_value(a: &impl ReadTxn, b: &impl ReadTxn) -> Result<bool, ProjectionError> {
+    fn root_delta(txn: &impl ReadTxn) -> Result<Vec<DeltaOp>, ProjectionError> {
+        let mut ops = match content_root(txn) {
+            Some(root) => insert_delta(&root)?,
+            None => Vec::new(),
+        };
+        if ops.is_empty() {
+            ops.push(DeltaOp {
+                insert: Insert::Text(String::new()),
+                attributes: Vec::new(),
+            });
+        }
+        Ok(ops)
+    }
+
+    fn node(op: DeltaOp) -> Result<Value, ProjectionError> {
+        match op.insert {
+            Insert::Text(text) => leaf(&text, &op.attributes),
+            Insert::Element(branch) => element(&branch),
+        }
+    }
+
+    let (left, right) = (root_delta(a)?, root_delta(b)?);
+    if left.len() != right.len() {
+        return Ok(false);
+    }
+    for (x, y) in left.into_iter().zip(right) {
+        if node(x)? != node(y)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether `visit` holds for some element of the document (a Y.XmlText),
 /// walked with an explicit stack.
 fn any_element<T: ReadTxn>(txn: &T, visit: impl FnMut(BranchPtr) -> bool) -> bool {
