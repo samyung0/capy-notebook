@@ -163,7 +163,6 @@ function Row({
           ? 'bg-action font-bold text-action-fg [--press-tint:0.22]'
           : ROW_IDLE
       )}
-      data-sidebar-active={active || undefined}
       data-unread-count={unreadCount}
       onClick={onNavigate}
       preload="intent"
@@ -173,9 +172,7 @@ function Row({
         <Icon name={item.icon} size={19} />
         {!!unreadCount && <PendingDot className="-top-1 -right-1" />}
       </span>
-      <span className="translate-y-px font-semibold" data-label>
-        {item.label}
-      </span>
+      <span className="translate-y-px font-semibold">{item.label}</span>
     </Link>
   );
 }

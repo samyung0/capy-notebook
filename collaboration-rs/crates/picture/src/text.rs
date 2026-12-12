@@ -86,6 +86,15 @@ impl<'a> Font<'a> {
 
     /// The glyphs `fillText` lays from the origin, and their advance.
     pub fn shape(&self, text: &str) -> Result<(Vec<PlacedGlyph>, f64), Refusal> {
+        self.shape_with(text, &[])
+    }
+
+    /// [Font::shape] with `features` (a board note's `no_ligatures`).
+    pub fn shape_with(
+        &self,
+        text: &str,
+        features: &[ShapeFeature],
+    ) -> Result<(Vec<PlacedGlyph>, f64), Refusal> {
         // A canvas draws and measures its ASCII whitespace as spaces.
         let text: String = text
             .chars()
@@ -97,7 +106,13 @@ impl<'a> Font<'a> {
                 }
             })
             .collect();
-        Ok(laid(shape(self.fonts, &self.chain, &text, self.size, &[])?))
+        Ok(laid(shape(
+            self.fonts,
+            &self.chain,
+            &text,
+            self.size,
+            features,
+        )?))
     }
 
     /// `text` shaped once as the page shapes a run, untouched, with
@@ -601,8 +616,11 @@ mod tests {
             ["lora-600-normal.ttf", "noto-sans-latin-ext-600-normal.ttf"]
         );
         assert_eq!(
-            file("Fustat Variable", "500"),
-            ["fustat-500-normal.ttf", "fustat-latin-ext-500-normal.ttf"]
+            file("Google Sans Flex Soft", "500"),
+            [
+                "gsf-soft-500-normal.ttf",
+                "gsf-soft-latin-ext-500-normal.ttf"
+            ]
         );
     }
 

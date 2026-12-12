@@ -815,7 +815,9 @@ function BlocksColumn({
         {/* At least 24px, so with its gap the text starts 36px in, where a
             part's answer does (pl-9). */}
         {lead && (
-          <span className="min-w-6 shrink-0 pt-2 font-bold">{lead}</span>
+          <span className="min-w-6 shrink-0 pt-2 font-content-strong">
+            {lead}
+          </span>
         )}
         <div className="min-w-0 flex-1">
           {rows(0, wideAt < 0 ? blocks.length : wideAt)}
@@ -1004,7 +1006,7 @@ function partLine(
   return (
     <>
       <span className="flex items-start gap-3">
-        <span className="min-w-6 shrink-0 font-bold">{label}</span>
+        <span className="min-w-6 shrink-0 font-content-strong">{label}</span>
         {/* At the open part's 1.7 leading. */}
         <span className="line-clamp-2 min-w-0 flex-1 leading-[1.7]">
           {part.blocks[0]?.type === 'text' && part.blocks[0].text.trim() ? (
@@ -1136,7 +1138,9 @@ export function QuestionCardView({
           !head && 'mb-1.5'
         )}
       >
-        <span className="flex h-10 items-center font-bold">{number}.</span>
+        <span className="flex h-10 items-center font-content-strong">
+          {number}.
+        </span>
         {head && (
           <div className="@min-[32rem]:col-span-1 col-span-full @min-[32rem]:col-start-2 @min-[32rem]:row-start-1 row-start-2 border-transparent border-b py-2 leading-[1.7]">
             <TextView marks text={head.text} />
@@ -1188,7 +1192,7 @@ export function QuestionCardView({
                 {/* As the open card's group column, its ⋮'s room kept. */}
                 <div className="flex @min-[36rem]:flex-row flex-col @min-[36rem]:items-start gap-4">
                   <div className="flex min-w-0 flex-1 gap-3">
-                    <span className="min-w-6 shrink-0 pt-2 font-bold">
+                    <span className="min-w-6 shrink-0 pt-2 font-content-strong">
                       {item.label}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -1751,12 +1755,12 @@ export function QuestionCard({
       {/* A long answer's marks are its marking points' total: one line with
           the label, "Marks 6" (Epo 2026-11-19). */}
       {modelMarked(part.answer.type) ? (
-        <span className="t-meta font-semibold text-fg-secondary">
+        <span className="t-meta font-content-heading text-fg-secondary">
           {`${m.question_ui_part_marks()} ${part.marks}`}
         </span>
       ) : (
         <>
-          <span className="t-meta font-semibold text-fg-secondary">
+          <span className="t-meta font-content-heading text-fg-secondary">
             {m.question_ui_part_marks()}
           </span>
           <MarksInput
@@ -1873,7 +1877,7 @@ export function QuestionCard({
         {sample && (
           <div>
             <div className="mb-1 flex items-center gap-2">
-              <h4 className="font-bold">
+              <h4 className="font-content-strong">
                 {m.question_ui_sample_answer_heading()}
               </h4>
               <ToolbarButton
@@ -1891,7 +1895,9 @@ export function QuestionCard({
         {part.solution.length > 0 && (
           <div>
             <div className="mb-1 flex items-center gap-2">
-              <h4 className="font-bold">{m.quiz_editor_worked_solution()}</h4>
+              <h4 className="font-content-strong">
+                {m.quiz_editor_worked_solution()}
+              </h4>
               <ToolbarButton
                 className="ml-auto -translate-y-px"
                 label={m.question_ui_remove_solution()}
@@ -2333,7 +2339,9 @@ export function QuestionCard({
           image and answer type at its right (portaled from its text's
           column), so the text keeps the closed card's width. */}
       <div className="mb-1.5 flex min-h-10 items-center gap-2">
-        {number !== undefined && <span className="font-bold">{number}.</span>}
+        {number !== undefined && (
+          <span className="font-content-strong">{number}.</span>
+        )}
         {/* Kept mounted as the question gains parts: the portal into it
             unmounts after it. */}
         <span className="ml-auto flex min-w-0 items-center gap-1" ref={setHead}>

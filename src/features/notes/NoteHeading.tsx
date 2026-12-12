@@ -217,8 +217,8 @@ function NoteTitle({
     <textarea
       {...title}
       aria-label={m.common_title()}
-      // 40px at 700 from 768px, shrinking as the note's headings do (note-fs).
-      className="note-fs field-sizing-content pointer-events-auto block w-full resize-none overflow-hidden bg-transparent py-[3px] font-bold text-fg leading-[1.2] outline-none placeholder:text-fg-muted"
+      // 40px at 700 (600 in GSF Soft) from 768px, shrinking as headings do.
+      className="note-fs field-sizing-content pointer-events-auto block w-full resize-none overflow-hidden bg-transparent py-[3px] font-content-strong text-fg leading-[1.2] outline-none placeholder:text-fg-muted"
       maxLength={updateMaterialBodyTitleMax}
       onInput={(event) => {
         typed.current = true;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-style="capy" data-theme="latte" lang="en">
+<html data-radius="normal" data-style="capy" data-theme="latte" lang="en">
   <head>
     <meta charset="UTF-8">
     <meta content="%RELEASE_SHA%" name="capy-release">
@@ -16,11 +16,13 @@
     'use strict';
     (() => {
       try {
-        const STYLES = ['capy', 'fisheye', 'notion'];
+        const STYLES = ['capy', 'notion'];
+        const RADII = ['normal', 'pill'];
         const THEMES = ['latte', 'frappe', 'mocha'];
         const DARKTHEMES = ['frappe', 'mocha'];
         const root = document.documentElement;
         const style = localStorage.getItem('capy.style');
+        const radius = localStorage.getItem('capy.radius');
         let theme = localStorage.getItem('capy.theme');
         if (theme === 'macchiato') {
           theme = 'frappe';
@@ -28,6 +30,7 @@
         }
 
         root.dataset.style = STYLES.includes(style) ? style : 'capy';
+        root.dataset.radius = RADII.includes(radius) ? radius : 'normal';
         root.dataset.theme = THEMES.includes(theme)
           ? theme
           : matchMedia('(prefers-color-scheme: dark)').matches
@@ -38,7 +41,11 @@
         }
         // The note font pick (src/features/notes/noteFont.ts).
         const noteFont = localStorage.getItem('capy.noteFont');
-        if (noteFont === 'fustat' || noteFont === 'system') {
+        if (
+          noteFont === 'fustat' ||
+          noteFont === 'gsf' ||
+          noteFont === 'system'
+        ) {
           root.dataset.noteFont = noteFont;
         }
         // The page frame's resolved paint (src/theme/pageFrame.ts), so it
@@ -279,7 +286,7 @@
       animation-delay: calc(2.5s / -3);
     }
     /* The reload message the script above writes over the spinner, in
-                                                                                   ErrorState's page variant (src/components/app/ErrorState.tsx). */
+                                                                                       ErrorState's page variant (src/components/app/ErrorState.tsx). */
     .boot-loader > div {
       display: flex;
       flex-direction: column;

@@ -125,7 +125,7 @@ export function CardBackFace({
     <div className={cn('flex min-h-0 flex-col', className)}>
       <div
         className={cn(
-          'shrink-0 border-divider border-b text-center font-bold text-fg-secondary',
+          'shrink-0 border-divider border-b text-center font-content-strong text-fg-secondary',
           size === 'compact' && 'px-5 pt-3.5 pb-2.5 text-sm',
           size === 'tile' &&
             'scroll-fade-y overflow-y-auto px-4.5 pt-4 pb-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
@@ -136,7 +136,9 @@ export function CardBackFace({
         {card.front.trim() || image ? (
           <p className="whitespace-pre-line break-words">{card.front}</p>
         ) : (
-          <p className="font-medium text-fg-muted">{m.flashcards_no_text()}</p>
+          <p className="font-content-body text-fg-muted">
+            {m.flashcards_no_text()}
+          </p>
         )}
         {image && (
           <CardImage assetId={image.assetId} className="mx-auto mt-2 h-12" />
@@ -206,7 +208,7 @@ export function CardTile({
           size="tile"
         />
       )}
-      <span className="flex h-9 shrink-0 items-center px-3.5 pb-3 font-bold text-[13px] text-fg-muted">
+      <span className="flex h-9 shrink-0 items-center px-3.5 pb-3 font-content-strong text-[13px] text-fg-muted">
         {n}
       </span>
     </div>
@@ -277,7 +279,7 @@ export function CompactCardTile({
         type="button"
       >
         {card.front.trim() ? (
-          <span className="min-h-0 flex-1 overflow-hidden whitespace-pre-line break-words font-semibold text-sm">
+          <span className="min-h-0 flex-1 overflow-hidden whitespace-pre-line break-words font-content-heading text-sm">
             {card.front}
           </span>
         ) : (

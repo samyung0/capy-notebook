@@ -30,8 +30,8 @@ export const buttonVariants = cva(BASE_BUTTON_STYLE, {
     // --control-h like Input and Select md. One h-* override (h-fit, size-10)
     // still replaces them.
     size: {
-      lg: 'h-(--button-h-lg) min-w-24 gap-2.25 rounded-button-xl px-6.5 text-[0.925rem]',
-      md: 'h-(--control-h) gap-2 px-5',
+      lg: 'text-(length:--button-lg-text) h-(--button-h-lg) min-w-24 gap-2.25 rounded-button-xl px-(--button-lg-px)',
+      md: 'text-(length:--button-text) h-(--control-h) gap-2 px-(--button-px)',
       sm: 'h-(--button-h-sm) gap-1.75 px-4',
       xs: 'h-fit gap-1.5 px-0.5 py-0.5',
     },
@@ -106,12 +106,7 @@ export function ErrorAction({
  * style and on every screen (Epo 2026-11-16, from md 4px shorter than the
  * controls on 2026-11-12). */
 export function PageButton({ className, ...props }: ButtonProps) {
-  return (
-    <Button
-      className={cn('h-(--ui-page-btn-h,2.25rem)', className)}
-      {...props}
-    />
-  );
+  return <Button className={cn('h-(--page-button-h)', className)} {...props} />;
 }
 
 /** Icon's default 18px at every button size, the smallest icon a button carries. */

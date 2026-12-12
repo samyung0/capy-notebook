@@ -46,7 +46,8 @@ type User struct {
 // required and bounded, and unknown fields are refused, so a stored value is
 // always one the app can apply.
 type Customization struct {
-	Style     string    `json:"style" enum:"capy,fisheye,notion"`
+	Style     string    `json:"style" enum:"capy,notion"`
+	Radius    string    `json:"radius" enum:"normal,pill"`
 	Theme     string    `json:"theme" enum:"latte,frappe,mocha"`
 	PageFrame PageFrame `json:"pageFrame"`
 }

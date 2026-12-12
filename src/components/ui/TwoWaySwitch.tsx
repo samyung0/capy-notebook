@@ -5,8 +5,9 @@ export interface SegmentedOption<T extends string> {
   value: T;
 }
 
-/** A choice of 2–4 options side by side. Styled by CSS tokens (recessed track
- * with elevated active thumb in Direction A; split dark box in Current Capy). */
+/** A choice of 2–4 options side by side: a recessed track with an elevated
+ * active thumb in Capy (`capy-components.css`), and a bordered split box in
+ * Notion. */
 export function SegmentedControl<T extends string>({
   className,
   disabled,

@@ -56,6 +56,14 @@ pub const APP: Page = Page {
     border_box: true,
 };
 
+/// A board sticky note (`.affine-note-container`): Google Sans Flex Soft,
+/// Tailwind's `line-height: 1.5`, `* { box-sizing: border-box }`.
+pub const NOTE: Page = Page {
+    family: "Google Sans Flex Soft",
+    line_height: Some(1.5),
+    border_box: true,
+};
+
 /// The element KaTeX renders into: its own font and line, which the
 /// formula's ems and its first line's strut come from, its padding, and the
 /// colour KaTeX's text takes from it.

@@ -71,11 +71,11 @@ export function ResultScore({
       <span className="t-result-score whitespace-nowrap text-fg">
         {formatPoints(awarded)} / {formatPoints(max)}
       </span>
-      <span className="font-semibold text-fg-secondary">
+      <span className="font-content-heading text-fg-secondary">
         {m.result_marks()}
       </span>
       {percent && (
-        <span className="ml-1 font-semibold text-fg-secondary">
+        <span className="ml-1 font-content-heading text-fg-secondary">
           {max > 0 ? Math.round((awarded / max) * 100) : 0}%
         </span>
       )}
@@ -83,7 +83,7 @@ export function ResultScore({
         // Phones: its own line, nudged a pixel so the clock lines up with the
         // score; from sm beside "marks". Baseline aligned through the text: a
         // centred icon gives the row no baseline, so it would float.
-        <span className="mt-3 inline-flex basis-full -translate-x-px items-baseline gap-1.5 font-semibold text-fg-secondary sm:mt-0 sm:ml-1 sm:basis-auto sm:translate-x-0">
+        <span className="mt-3 inline-flex basis-full -translate-x-px items-baseline gap-1.5 font-content-heading text-fg-secondary sm:mt-0 sm:ml-1 sm:basis-auto sm:translate-x-0">
           <Icon className="self-center" name="clock" strokeWidth={2.2} />
           {minutes}
         </span>
@@ -131,7 +131,7 @@ export function ResultSquares({
           const outcome = outcomeOf(result);
           const label = squareLabel(outcome, result.number);
           const className = cn(
-            'grid size-6.5 place-items-center rounded-md font-bold text-[#1d2330] text-[0.72rem]',
+            'grid size-6.5 place-items-center rounded-md font-content-strong text-[#1d2330] text-[0.72rem]',
             OUTCOME_FILL[outcome],
             (outcome === 'none' || outcome === 'notMarked') &&
               'text-fg-secondary'
@@ -185,7 +185,7 @@ export function ResultsByType({ results }: { results: QuestionResult[] }) {
   );
   return (
     <section data-content-surface="quiz">
-      <h3 className="mb-1.5 font-bold text-fg-muted text-sm">
+      <h3 className="mb-1.5 font-content-strong text-fg-muted text-sm">
         {m.result_by_type()}
       </h3>
       {types.map((type) => {
@@ -195,7 +195,7 @@ export function ResultsByType({ results }: { results: QuestionResult[] }) {
             className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-divider border-t py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)_auto]"
             key={type}
           >
-            <span className="font-semibold">{answerLabels[type]()}</span>
+            <span className="font-content-heading">{answerLabels[type]()}</span>
             <ol className="col-span-2 row-start-2 flex flex-wrap gap-1 sm:col-span-1 sm:row-start-auto">
               {rows.map((result) => (
                 <li
@@ -242,7 +242,7 @@ export function ResultNumber({
 }) {
   const outcome = outcomeOf(result);
   const className = cn(
-    'grid shrink-0 place-items-center font-bold text-[#1d2330]',
+    'grid shrink-0 place-items-center font-content-strong text-[#1d2330]',
     small
       ? 'size-5.5 cursor-pointer rounded-[5px] text-[0.7rem] hover:opacity-80'
       : 'size-6.5 rounded-md text-xs',

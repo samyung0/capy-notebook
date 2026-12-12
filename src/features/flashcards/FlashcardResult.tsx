@@ -74,7 +74,7 @@ export function FlashcardResult({
             <span className="t-result-score whitespace-nowrap text-fg">
               {good} / {cards.length}
             </span>
-            <span className="font-semibold text-fg-secondary">
+            <span className="font-content-heading text-fg-secondary">
               {m.flashcards_result_good()}
             </span>
           </p>
@@ -101,7 +101,7 @@ export function FlashcardResult({
         </div>
       </div>
       <div className="mt-7 mb-3.5 flex min-h-9 items-center justify-between gap-3">
-        <h3 className="font-extrabold text-[15px]">
+        <h3 className="font-content-mark text-[15px]">
           {m.flashcards_result_heading()}
         </h3>
         <SortMenu
@@ -145,7 +145,7 @@ export function ResultCardTile({
           )}
           <span
             className={cn(
-              'rounded-input px-2 py-0.5 font-bold text-xs',
+              'rounded-input px-2 py-0.5 font-content-strong text-xs',
               TONE[ratingOf(r)].chip
             )}
           >
@@ -167,7 +167,7 @@ function Gain({ count, since }: { count: number; since: string }) {
     month: 'short',
   });
   return (
-    <p className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-tint-success py-0.75 pr-2.5 pl-2 font-bold text-[13px] text-tint-success-fg">
+    <p className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-tint-success py-0.75 pr-2.5 pl-2 font-content-strong text-[13px] text-tint-success-fg">
       <Icon name="arrowUp" size={14} />
       {m.flashcards_result_change({ count, date })}
     </p>
@@ -195,7 +195,9 @@ function RatingChart({ counts }: { counts: Record<SrsRating, number> }) {
                   })
             }
           >
-            <span className="font-bold text-fg text-sm">{counts[rating]}</span>
+            <span className="font-content-strong text-fg text-sm">
+              {counts[rating]}
+            </span>
             <span
               className={cn(
                 'min-h-0.5 w-[min(52px,72%)] rounded-t-[5px]',

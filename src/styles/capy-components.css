@@ -1,0 +1,155 @@
+/* ============================================================================
+   CAPY COMPONENT REFINEMENTS
+   Scoped strictly to [data-style="capy"] so Notion keeps its own component
+   treatments, and imported only by tailwind.css (not office-runtime.css).
+   ============================================================================ */
+
+/* Select: tonal fill, auto-width row trigger, compact menu & accent checked item */
+[data-style="capy"] [data-slot="select-trigger"][data-variant="border"] {
+  padding-inline: 11px 9px;
+  font-size: 0.84rem;
+  font-weight: var(--font-weight-medium);
+  background-color: var(--control-tonal-bg);
+  border-color: transparent;
+  border-radius: var(--radius-select);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+[data-style="capy"] [data-slot="select-trigger"][data-variant="border"]:hover {
+  background-color: var(--control-tonal-hover);
+  border-color: transparent;
+}
+
+[data-style="capy"]
+  [data-slot="select-trigger"][data-variant="border"]:is(
+    [data-state="open"],
+    :focus-visible
+  ) {
+  background-color: var(--surface-card-bg);
+  border-color: var(--action-accent-bg);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--action-accent-bg) 16%, transparent);
+}
+
+@media (min-width: 640px) {
+  [data-style="capy"] [data-slot="select-trigger"][data-layout="row"] {
+    width: auto;
+    min-width: 6.25rem;
+    max-width: 15.5rem;
+  }
+}
+
+[data-style="capy"] [data-slot="select-content"] {
+  min-width: max(7rem, var(--radix-select-trigger-width));
+  padding: 4px;
+  border-color: var(--border-soft);
+  border-radius: calc(var(--radius-card) + 1px);
+}
+
+[data-style="capy"] [data-slot="select-item"][data-size="md"] {
+  padding: 5.5px 30px 5.5px 10px;
+  font-size: 0.84rem;
+  border-radius: calc(var(--radius-button) - 1px);
+}
+
+[data-style="capy"] [data-slot="select-item"][data-state="checked"] {
+  font-weight: var(--font-weight-bold);
+  color: var(--tint-accent-1-fg);
+  background-color: color-mix(
+    in srgb,
+    var(--action-accent-bg) 12%,
+    transparent
+  );
+}
+
+/* SegmentedControl / TwoWaySwitch: soft recessed track + elevated surface thumb */
+[data-style="capy"] [data-slot="segmented"] {
+  display: inline-flex;
+  gap: 2px;
+  align-items: stretch;
+  height: var(--control-h);
+  padding: 3px;
+  background-color: var(--segmented-track-bg);
+  border: 0;
+  border-radius: var(--radius-segmented);
+}
+
+[data-style="capy"] [data-slot="segmented-item"] {
+  height: 100%;
+  padding-inline: 11px;
+  font-size: 0.82rem;
+  font-weight: var(--font-weight-medium);
+  color: var(--text-muted);
+  background-color: transparent;
+  border-left: 0;
+  border-radius: var(--radius-segmented-thumb);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+[data-style="capy"][data-radius="pill"] [data-slot="segmented-item"] {
+  padding-inline: 12px;
+}
+
+[data-style="capy"]
+  [data-slot="segmented-item"]:hover:not([aria-pressed="true"]):not(:disabled) {
+  color: var(--text-primary);
+  background-color: transparent;
+}
+
+[data-style="capy"] [data-slot="segmented-item"][aria-pressed="true"] {
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+  background-color: var(--segmented-thumb-bg);
+  box-shadow: var(--segmented-thumb-shadow);
+}
+
+@media (max-width: 639.98px) {
+  [data-style="capy"] [data-slot="segmented"] {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    width: 100%;
+  }
+}
+
+/* Grouped Settings cards */
+[data-style="capy"] [data-slot="setting-group"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+[data-style="capy"] [data-slot="setting-group-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background-color: var(--group-card-bg);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-group);
+}
+
+[data-style="capy"]
+  [data-slot="setting-group-body"]
+  > [data-slot="setting-row"] {
+  padding: 11px 15px;
+}
+
+[data-style="capy"]
+  [data-slot="setting-group-body"]
+  > [data-slot="setting-row"]
+  + [data-slot="setting-row"] {
+  border-top: 1px solid var(--divider-soft);
+}
+
+/* Accent fill on checked Switch */
+[data-style="capy"] [data-slot="switch"][data-checked] {
+  background-color: var(--action-accent-bg);
+}

@@ -275,7 +275,7 @@ export function OptionKey({
   return (
     <span
       className={cn(
-        'grid size-5.5 shrink-0 place-items-center rounded-md font-bold text-[0.8rem] text-fg-muted leading-none',
+        'grid size-5.5 shrink-0 place-items-center rounded-md font-content-strong text-[0.8rem] text-fg-muted leading-none',
         className
       )}
     >
@@ -298,7 +298,7 @@ export function CorrectTag({
   return (
     <span
       className={cn(
-        'shrink-0 whitespace-nowrap font-bold text-[12.5px]',
+        'shrink-0 whitespace-nowrap font-content-strong text-[12.5px]',
         wrong ? 'text-tint-error-fg' : 'text-tint-success-fg',
         className
       )}
@@ -389,7 +389,7 @@ function Label({
 }) {
   if (all.length === 0) return <span />;
   return (
-    <span className="grid pr-2.5 font-bold md:pr-3">
+    <span className="grid pr-2.5 font-content-strong md:pr-3">
       {all.map((item) => (
         <span
           aria-hidden
@@ -511,7 +511,7 @@ export function QuestionView({
               answer opens the Solution. */}
           {!modelMarked(part.answer.type) && (
             <>
-              <h4 className="font-semibold text-fg-muted text-xs">
+              <h4 className="font-content-heading text-fg-muted text-xs">
                 {m.question_ui_answer()}
               </h4>
               <div>
@@ -521,7 +521,7 @@ export function QuestionView({
           )}
           {part.markscheme && (
             <>
-              <h4 className="pt-2 font-semibold text-fg-muted text-xs">
+              <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
                 {m.question_ui_marking_scheme()}
               </h4>
               <ul className="space-y-1">
@@ -542,7 +542,7 @@ export function QuestionView({
           )}
           {hasSample(part) && (
             <>
-              <h4 className="pt-2 font-semibold text-fg-muted text-xs">
+              <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
                 {m.question_ui_sample_answer_heading()}
               </h4>
               <div>
@@ -554,7 +554,7 @@ export function QuestionView({
             // Editors check solutions, so they start open here;
             // learners' after-submit review keeps them collapsed.
             <details open>
-              <summary className="cursor-pointer pt-2 font-semibold">
+              <summary className="cursor-pointer pt-2 font-content-heading">
                 {m.question_ui_worked_solution()}
               </summary>
               <div className="mt-2 space-y-3">
@@ -767,7 +767,7 @@ export function QuestionReview({
         // (Epo 2026-11-15).
         const sample = hasSample(part) && (
           <div className="col-start-2 grid min-w-0 gap-1.5 text-sm">
-            <p className="t-meta font-bold text-fg-muted">
+            <p className="t-meta font-content-strong text-fg-muted">
               {m.question_ui_sample_answer_heading()}
             </p>
             <SampleView part={part} />
@@ -798,7 +798,7 @@ export function QuestionReview({
         return (
           <>
             <div className="col-start-2 grid min-w-0 gap-1.5 text-sm">
-              <p className="t-meta font-bold text-fg-muted">
+              <p className="t-meta font-content-strong text-fg-muted">
                 {m.question_ui_marking_scheme()}
               </p>
               <ul className="grid gap-1">
@@ -854,7 +854,7 @@ export function QuestionReview({
         return (
           <span
             className={cn(
-              'font-bold',
+              'font-content-strong',
               awarded == null
                 ? 'text-fg-muted'
                 : awarded === max

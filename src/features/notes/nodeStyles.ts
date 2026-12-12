@@ -11,12 +11,12 @@ import { isIndent, isStyleValue } from '@/features/materials/document';
  * line, with 32, 22 and 16px
  * above and a text block's own 3px above and below. */
 export const HEADING_CLASS: Record<string, string> = {
-  h1: 'mt-8 mb-1 py-[3px] note-fs [--note-fs:30] leading-[1.3] font-semibold text-fg',
-  h2: 'mt-[22px] mb-px py-[3px] note-fs [--note-fs:24] leading-[1.3] font-semibold text-fg',
-  h3: 'mt-4 mb-px py-[3px] note-fs [--note-fs:20] leading-[1.3] font-semibold text-fg',
-  h4: 'mt-4 mb-px py-[3px] note-fs [--note-fs:18] leading-[1.3] font-semibold text-fg',
-  h5: 'mt-4 mb-px py-[3px] text-base leading-[1.3] font-semibold text-fg',
-  h6: 'mt-4 mb-px py-[3px] text-base leading-[1.3] font-semibold text-fg',
+  h1: 'mt-8 mb-1 py-[3px] note-fs [--note-fs:30] leading-[1.3] font-content-heading text-fg',
+  h2: 'mt-[22px] mb-px py-[3px] note-fs [--note-fs:24] leading-[1.3] font-content-heading text-fg',
+  h3: 'mt-4 mb-px py-[3px] note-fs [--note-fs:20] leading-[1.3] font-content-heading text-fg',
+  h4: 'mt-4 mb-px py-[3px] note-fs [--note-fs:18] leading-[1.3] font-content-heading text-fg',
+  h5: 'mt-4 mb-px py-[3px] text-base leading-[1.3] font-content-heading text-fg',
+  h6: 'mt-4 mb-px py-[3px] text-base leading-[1.3] font-content-heading text-fg',
 };
 
 /** Plate draws a text mark (color, background, font family) into a style only
@@ -92,7 +92,7 @@ export const TABLE_CLASS = 'w-full border-collapse text-sm';
 export const TD_CLASS =
   'h-12 border border-line px-2 py-1.5 align-top sm:px-3 sm:py-2';
 export const TH_CLASS =
-  'h-12 border border-line bg-surface-hover-bg px-2 py-1.5 text-left font-semibold sm:px-3 sm:py-2';
+  'h-12 border border-line bg-surface-hover-bg px-2 py-1.5 text-left font-content-heading sm:px-3 sm:py-2';
 
 export const CALLOUT_CLASS =
   'group/callout relative my-(--note-gap) flex items-start gap-2 px-3 py-2 leading-(--note-leading) sm:gap-2.5 sm:px-3.5 sm:py-2.5';
@@ -103,7 +103,7 @@ export const COLUMN_CLASS =
 
 export const TOC_BOX_CLASS = 'my-3 rounded-md';
 export const TOC_ITEM_CLASS =
-  'w-full justify-start whitespace-normal rounded-none px-0 py-1 text-left text-base font-medium leading-normal underline active:scale-100';
+  'w-full justify-start whitespace-normal rounded-none px-0 py-1 text-left text-base font-content-body leading-normal underline active:scale-100';
 export const TOC_EMPTY_CLASS = 'text-sm text-fg-muted';
 export function tocItemIndent(headingType: string): CSSProperties {
   return {
@@ -111,7 +111,7 @@ export function tocItemIndent(headingType: string): CSSProperties {
   };
 }
 
-export const MENTION_CLASS = 'font-bold text-tint-accent-1-fg';
+export const MENTION_CLASS = 'font-content-strong text-tint-accent-1-fg';
 /** Larger @, nudged up so its bottom meets the text baseline. */
 export const MENTION_AT_CLASS = 'relative -top-px mr-0.5 text-[1.12em]';
 
@@ -125,7 +125,7 @@ export const HIGHLIGHT_MARK_CLASS =
   'bg-highlight border-b border-highlight-line text-inherit';
 export const KBD_MARK_CLASS =
   'rounded border border-kbd-line bg-kbd px-1.5 py-0.5 text-sm font-mono text-fg';
-export const BOLD_MARK_CLASS = 'font-extrabold';
+export const BOLD_MARK_CLASS = 'font-content-mark';
 export const ITALIC_MARK_CLASS = 'italic';
 
 /* custom study blocks */
@@ -139,7 +139,7 @@ export const QUIZ_REVIEW_QUESTION_CLASS =
 export const QUIZ_REVIEW_PROMPT_CLASS = 't-subtitle min-w-0 text-fg mb-3';
 export const FLASHCARD_CLASS =
   'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-3 rounded-card border border-line bg-surface p-3 text-sm';
-export const FLASHCARD_FRONT_CLASS = 'font-medium text-fg';
+export const FLASHCARD_FRONT_CLASS = 'font-content-body text-fg';
 export const FLASHCARD_BACK_CLASS = 'text-fg-secondary';
 /** Images, embeds and diagrams stop at the half-width column in full-width notes. */
 export const MEDIA_MAX_WIDTH_CLASS = 'mx-auto max-w-3xl';

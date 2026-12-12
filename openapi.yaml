@@ -3218,10 +3218,14 @@ components:
           type: string
         pageFrame:
           $ref: "#/components/schemas/PageFrame"
+        radius:
+          enum:
+            - normal
+            - pill
+          type: string
         style:
           enum:
             - capy
-            - fisheye
             - notion
           type: string
         theme:
@@ -3232,6 +3236,7 @@ components:
           type: string
       required:
         - style
+        - radius
         - theme
         - pageFrame
       type: object

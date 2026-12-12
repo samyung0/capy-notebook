@@ -27,7 +27,7 @@ use crate::fonts::{Face, Fonts};
 use crate::geometry::Matrix;
 use crate::{Refusal, display::PlacedGlyph};
 pub use layout::Host;
-use layout::{APP, CARD, FONT_SIZE, Page};
+use layout::{APP, CARD, FONT_SIZE, NOTE, Page};
 use svg::Aspect;
 
 thread_local! {
@@ -173,10 +173,10 @@ pub fn drawing(latex: &str, fonts: &Fonts, what: &str) -> Result<Drawn, Refusal>
     drawing_in(latex, fonts, what, APP, CARD)
 }
 
-/// The same laid out in `host` on the app's page: an inline formula in a
-/// note (`kinds::note`).
+/// The same laid out in `host` on a board sticky note's page: an inline
+/// formula in a note (`kinds::note`).
 pub fn drawing_on(latex: &str, fonts: &Fonts, what: &str, host: Host) -> Result<Drawn, Refusal> {
-    drawing_in(latex, fonts, what, APP, host)
+    drawing_in(latex, fonts, what, NOTE, host)
 }
 
 fn drawing_in(

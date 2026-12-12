@@ -217,7 +217,7 @@ export function useOfficeRuntime({
   citationRef.current = citation;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const config = useRef(getOfficeRuntimeConfig()).current;
-  const { pageFrame, style, theme } = useTheme();
+  const { pageFrame, radius, style, theme } = useTheme();
   const centreFrosted = useFrosted('center');
   const reportInset = useContext(OfficeInsetContext);
   const narrow = !useMediaQuery('(min-width: 1024px)');
@@ -404,12 +404,23 @@ export function useOfficeRuntime({
         frosted,
         locale: getLocale() === 'zh' ? 'zh' : 'en',
         narrow,
+        radius,
         style,
         theme,
         type: 'set-appearance',
         version: OFFICE_PROTOCOL_VERSION,
       });
-  }, [compact, frameBoot, frameLoaded, frosted, narrow, post, style, theme]);
+  }, [
+    compact,
+    frameBoot,
+    frameLoaded,
+    frosted,
+    narrow,
+    post,
+    radius,
+    style,
+    theme,
+  ]);
   useEffect(() => {
     if (frameLoaded)
       post({

@@ -44,9 +44,9 @@ const selectTriggerVariants = cva(
     },
     variants: {
       // At the end of a SettingRow: the sharing tab's 144px on phones, long
-      // values ellipsized (the list shows them whole); from sm 224px, room
-      // for the longest value a row holds ("Quizzes and flashcards", "After
-      // assignment close") whole (Epo 2026-11-21).
+      // values ellipsized (the list shows them whole); from sm 224px, or in
+      // Capy sized to its value within 100–248px (capy-components.css, Epo
+      // 2026-12-12).
       layout: {
         row: 'w-36 shrink-0 sm:w-56',
       },

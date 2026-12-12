@@ -173,14 +173,14 @@ export function EditorSettingsDialog() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
+                          <SelectItem value="gsf">
+                            <span className="font-note-gsf">
+                              {m.editor_prefs_font_gsf()}
+                            </span>
+                          </SelectItem>
                           <SelectItem value="fustat">
                             <span className="font-note-fustat">
                               {m.editor_prefs_font_fustat()}
-                            </span>
-                          </SelectItem>
-                          <SelectItem value="gsf">
-                            <span className="font-note-gsf">
-                              Google Sans Flex
                             </span>
                           </SelectItem>
                           <SelectItem value="system">

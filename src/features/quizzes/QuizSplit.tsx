@@ -175,7 +175,7 @@ export function QuizSplit<Q extends Question | LearnerQuestion>({
           <div className="px-1.5 pt-1.5 pb-3 md:hidden">{phoneHead}</div>
         )}
         <div className="flex min-h-7 items-center px-1.5 pt-0.5 pb-1.5">
-          <p className="min-w-0 font-bold text-[11px] text-fg-muted uppercase leading-none tracking-[.06rem]">
+          <p className="min-w-0 font-content-strong text-[11px] text-fg-muted uppercase leading-none tracking-[.06rem]">
             {m.quiz_editor_questions({ count: questions.length })}
           </p>
           {/* The button's icon in line with the rows' ends. */}
@@ -195,7 +195,9 @@ export function QuizSplit<Q extends Question | LearnerQuestion>({
               onClick={() => onOpen(item.id)}
               type="button"
             >
-              <span className="font-bold text-fg-secondary">{i + 1}</span>
+              <span className="font-content-strong text-fg-secondary">
+                {i + 1}
+              </span>
               <span className="truncate">{questionSummary(item)}</span>
               {/* Each mark, a number or an icon, centred in its own 20px column,
                 so the rows' marks share one centre line (Epo 2026-11-16). */}
@@ -218,7 +220,7 @@ export function QuizSplit<Q extends Question | LearnerQuestion>({
         {phoneStrip ??
           (!paneOnPhone && (
             <button
-              className="mx-4 mt-3 inline-flex shrink-0 cursor-pointer items-center gap-1.5 self-start font-semibold text-fg-secondary underline md:hidden"
+              className="mx-4 mt-3 inline-flex shrink-0 cursor-pointer items-center gap-1.5 self-start font-content-heading text-fg-secondary underline md:hidden"
               onClick={onBack}
               ref={back}
               type="button"

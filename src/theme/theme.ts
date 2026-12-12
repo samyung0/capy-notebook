@@ -1,8 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { FrostPanel, PageFrame } from '@/api/types';
 
-export type Style = 'capy' | 'fisheye' | 'notion';
+export type Style = 'capy' | 'notion';
+export type Radius = 'normal' | 'pill';
 export type Theme = 'latte' | 'mocha' | 'frappe';
+
+export const RADII: readonly Radius[] = ['normal', 'pill'];
 
 export const STYLES: {
   value: Style;
@@ -13,11 +16,6 @@ export const STYLES: {
     label: 'Capy',
     supportedThemes: ['latte', 'frappe', 'mocha'],
     value: 'capy',
-  },
-  {
-    label: 'Fisheye',
-    supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'fisheye',
   },
   {
     label: 'Notion',
@@ -40,8 +38,7 @@ export const THEMES: {
  * (`--surface-card-dark-bg`) for Frappé and the page (`--surface-page`) for
  * Mocha, the colours each reads as, so the two stay apart at swatch size. */
 const SWATCH_COLORS: Record<Style, Record<Theme, string>> = {
-  capy: { frappe: '#2f3e52', latte: '#f7f7f7', mocha: '#0d1219' },
-  fisheye: { frappe: '#2f3e52', latte: '#f7f7f7', mocha: '#0d1219' },
+  capy: { frappe: '#2f3e52', latte: '#f5f6f8', mocha: '#0d1219' },
   notion: { frappe: '#303034', latte: '#f7f7f5', mocha: '#171717' },
 };
 
@@ -53,7 +50,9 @@ interface ThemeState {
   isDark: boolean;
   /** The painted page frame (pageFrame.ts); kept on this device. */
   pageFrame: PageFrame;
+  radius: Radius;
   setPageFrame: (frame: PageFrame) => void;
+  setRadius: (r: Radius) => void;
   setStyle: (m: Style) => void;
   setTheme: (t: Theme) => void;
   style: Style;

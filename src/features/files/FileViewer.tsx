@@ -248,9 +248,7 @@ interface FileViewerProps {
 export function FileViewer(props: FileViewerProps) {
   return (
     <AppErrorBoundary resetKeys={[props.file?.id]}>
-      <div className="contents" data-content-surface="file">
-        <FileViewerContent {...props} />
-      </div>
+      <FileViewerContent {...props} />
     </AppErrorBoundary>
   );
 }

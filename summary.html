@@ -1,11 +1,11 @@
 <!doctype html>
-<html data-style="capy" data-theme="latte" lang="en">
+<html data-radius="normal" data-style="capy" data-theme="latte" lang="en">
   <head>
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1" name="viewport">
     <meta content="light dark" name="color-scheme">
     <link href="/favicon.svg" rel="icon" type="image/svg+xml">
-    <!-- The capy and fisheye styles' latin Fustat, fetched with the document instead
+    <!-- The capy style's latin Fustat, fetched with the document instead
          of after the CSS is parsed, so text usually paints in it at once. -->
     <link
       as="font"
@@ -24,11 +24,13 @@
     'use strict';
     (() => {
       try {
-        const STYLES = ['capy', 'fisheye', 'notion'];
+        const STYLES = ['capy', 'notion'];
+        const RADII = ['normal', 'pill'];
         const THEMES = ['latte', 'frappe', 'mocha'];
         const DARKTHEMES = ['frappe', 'mocha'];
         const root = document.documentElement;
         const style = localStorage.getItem('capy.style');
+        const radius = localStorage.getItem('capy.radius');
         let theme = localStorage.getItem('capy.theme');
         if (theme === 'macchiato') {
           theme = 'frappe';
@@ -36,6 +38,7 @@
         }
 
         root.dataset.style = STYLES.includes(style) ? style : 'capy';
+        root.dataset.radius = RADII.includes(radius) ? radius : 'normal';
         root.dataset.theme = THEMES.includes(theme)
           ? theme
           : matchMedia('(prefers-color-scheme: dark)').matches

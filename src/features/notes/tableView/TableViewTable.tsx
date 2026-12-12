@@ -29,7 +29,7 @@ export function TableViewTable({ block }: { block: TableViewBlock }) {
   return (
     <section aria-label={title || undefined}>
       {title && (
-        <div className="mb-1.5 flex min-h-8 items-center font-semibold text-lg">
+        <div className="mb-1.5 flex min-h-8 items-center font-content-heading text-lg">
           {title}
         </div>
       )}
@@ -79,7 +79,7 @@ export function TableViewTable({ block }: { block: TableViewBlock }) {
                     <div
                       className={cn(
                         CELL_CONTENT_CLASS,
-                        index === 0 && 'font-semibold'
+                        index === 0 && 'font-content-heading'
                       )}
                     >
                       <CellText column={column} row={row} />

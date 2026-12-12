@@ -13,7 +13,9 @@
 use tiny_skia::{Color, FillRule, PathBuilder, Rect};
 
 use super::icons;
-use super::inline::{TEXT_FAMILY, fill_text, layout_unit, page_baseline, run_box, snapped};
+use super::inline::{
+    TEXT_FAMILY, fill_text, layout_unit, no_ligatures, page_baseline, run_box, snapped,
+};
 use super::layout::icon;
 use super::{Curves, Painter};
 use crate::Refusal;
@@ -25,7 +27,7 @@ use crate::text::{Font, graphemes, line_breaks};
 /// caption's line, and the 1em its card's icon is.
 const BODY_SIZE: f64 = 14.8;
 const BODY_LINE: f64 = 22.8;
-const WEIGHT: &str = "500";
+const WEIGHT: &str = "400";
 /// `.block-caption-editor`: `--affine-font-sm` on the body's 1.45 lines,
 /// 4px below the picture, `--affine-icon-color`.
 const CAPTION_SIZE: f64 = 14.0;
@@ -68,7 +70,7 @@ fn rows(font: &Font, text: &str, width: f64) -> Result<usize, Refusal> {
     if text.is_empty() {
         return Ok(1);
     }
-    let clusters = font.clusters(text, &[])?;
+    let clusters = font.clusters(text, &no_ligatures())?;
     let x = |at: usize| -> f64 {
         clusters
             .iter()
@@ -136,7 +138,7 @@ pub fn caption(
     let below = row - own;
     let baseline = top + above.max(strut_above);
     let box_top = baseline - above + CAPTION_GAP;
-    let (glyphs, advance) = font.shape(text)?;
+    let (glyphs, advance) = font.shape_with(text, &no_ligatures())?;
     let ascent = fonts.vertical(font.face, CAPTION_SIZE)?.ascent;
     if let Some(clip) =
         Rect::from_xywh(x as f32, box_top as f32, width as f32, (count * row) as f32)
@@ -213,7 +215,7 @@ fn truncate_line(
     } else {
         truncated(font, &joined, w)?
     };
-    let (glyphs, _) = font.shape(&shown)?;
+    let (glyphs, _) = font.shape_with(&shown, &no_ligatures())?;
     if let Some(clip) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
         let mut inner = Painter::default();
         fill_text(font, colour, glyphs, [x, y + top + ascent], &mut inner);

@@ -130,7 +130,7 @@ function useLiveFrame() {
  * user's other devices, and Shuffle, a random set of colours and Strength.
  */
 export function PageFrameSection() {
-  const { style, theme } = useTheme();
+  const { radius, style, theme } = useTheme();
   const live = useLiveFrame();
   const { frame } = live;
   const { isPending, mutate: sync } = useSyncCustomization();
@@ -265,7 +265,7 @@ export function PageFrameSection() {
           iconRight="cloudSync"
           onClick={() =>
             sync(
-              { pageFrame: frame, style, theme },
+              { pageFrame: frame, radius, style, theme },
               {
                 onSuccess: () =>
                   userToast({

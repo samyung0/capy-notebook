@@ -67,6 +67,11 @@
   --button-h-sm: 30px;
   --button-h-lg: 48px;
   --control-h: 40px;
+  --page-button-h: 36px;
+  --button-px: 1.25rem;
+  --button-lg-px: 1.625rem;
+  --button-text: 0.875rem;
+  --button-lg-text: 0.925rem;
 
   /* Top inset bar geometry (notion edition) */
   --top-inset-bar-radius: 8px;

@@ -1,6 +1,7 @@
 /** As /api/me returns it; ThemeProvider checks each field before using it. */
 export type SyncedCustomization = {
   pageFrame: unknown;
+  radius: string;
   style: string;
   theme: string;
 };

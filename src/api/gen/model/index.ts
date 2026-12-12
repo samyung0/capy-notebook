@@ -156,6 +156,7 @@ export * from './createWorkspaceInviteReq.ts';
 export * from './createWorkspaceReq.ts';
 export * from './creditSettings.ts';
 export * from './customization.ts';
+export * from './customizationRadius.ts';
 export * from './customizationStyle.ts';
 export * from './customizationTheme.ts';
 export * from './deleteFileParams.ts';

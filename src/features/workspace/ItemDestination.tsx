@@ -124,7 +124,6 @@ export function DestinationFields({
             aria-label={m.question_ui_workspace()}
             className={FIELD_WIDTH}
             disabled={dest.pending || disabled}
-            layout="row"
             loading={dest.pending}
           >
             <SelectValue />

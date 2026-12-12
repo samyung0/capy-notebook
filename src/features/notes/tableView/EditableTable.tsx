@@ -153,7 +153,7 @@ export function EditableCell({
   const title = column.kind === 'title';
   const content = cn(
     CELL_CONTENT_CLASS,
-    title && 'pointer-coarse:pr-8 font-semibold',
+    title && 'pointer-coarse:pr-8 font-content-heading',
     className
   );
   if (!write)
@@ -301,7 +301,7 @@ const Row = memo(
               <button
                 className={cn(
                   CELL_CONTENT_CLASS,
-                  'font-semibold outline-none hover:bg-surface-hover-bg/60 focus-visible:bg-surface-hover-bg'
+                  'font-content-heading outline-none hover:bg-surface-hover-bg/60 focus-visible:bg-surface-hover-bg'
                 )}
                 onClick={() => onOpen(row.id)}
                 type="button"

@@ -1,7 +1,6 @@
 import { useMe, useSetStudyPreferences } from '@/api/hooks';
 import type { StudyPreferences } from '@/api/types';
 import { SettingGroup, SettingRow, TabHeader } from '@/components/app/tabPanel';
-import { useUiLab } from '@/components/dev/uiLabStore';
 import {
   Select,
   SelectContent,
@@ -199,10 +198,9 @@ function ChoiceRow({
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
-  const useToggles = useUiLab((s) => s.settingsToggles);
   return (
     <SettingRow hint={row.hint()} title={row.title()}>
-      {useToggles && row.segmented ? (
+      {row.segmented ? (
         <SegmentedControl
           disabled={disabled}
           label={row.title()}

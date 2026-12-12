@@ -160,26 +160,46 @@ The AI icon (`ai` in `Icon.tsx`, a curved four-point star stroked like the
 rest; Epo picks the final shape from a mock) marks the agent: the rail's
 Agent, the sidebar's Agent, the chat panel's title and empty state, and Generate in the AI generate form.
 
-## Styles
+## Styles, corners and reading type
 
-A style is the app's look on `<html data-style>`: `capy` (the default),
-`fisheye` or `notion`; the theme (`data-theme`: Latte, Frappé, Mocha) picks
-its light or dark palette. Settings → Customizations → Theme chooses it.
+A style is the app's look on `<html data-style>`: `capy` (the default) or
+`notion` (the style picker is hidden in both Settings and `ThemeDrawer` until
+`notion` is finished, Epo 2026-12-12). Corner roundness is a separate setting on
+`<html data-radius>`: `normal` (the default) or `pill` (`capy.radius` in
+`localStorage`, synced in `users.customization.radius`, forwarded in Office
+`set-appearance`). The theme (`data-theme`: Latte, Frappé,
+Mocha) picks its light or dark palette. Settings → Customizations and
+`ThemeDrawer` choose Mode and Corners.
 
-- Capy and Fisheye share colours and type (`src/styles/tokens/themes/capy.css`,
-  selected with `:is([data-style="capy"], [data-style="fisheye"])`). Each has
-  its own shape: radii and control heights. Capy's block sits in `capy.css`,
-  Fisheye's in `fisheye.css`, Notion's in `notion.css`.
+- Capy's colours, type and Normal/Pill shape blocks live in
+  `src/styles/tokens/themes/capy.css` (with `[data-style="capy"]`-scoped tonal
+  control and grouped-settings rules in `src/styles/capy-components.css`),
+  Notion's in `notion.css`.
+- App UI chrome in `capy` uses **Fustat** (`500/800` scale) with a dark active
+  sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
+  page, softer dividers and borders), accent-filled checked `Switch`, tonal
+  `Select` (`layout="row"` auto-sizes `100–248px` from `sm` and `144px` on
+  phones, with a compact menu and accent-tinted bold checked item), card-track
+  `SegmentedControl`, and grouped `SettingGroup` cards across all Settings tabs
+  at a `44rem` narrow max-width.
+- Content reading surfaces in `capy` default to **Google Sans Flex Soft**
+  (`@fontsource-variable/google-sans-flex/rond.css` with
+  `font-variation-settings: "ROND" 40`, metric-matched `"Google Sans Flex
+  Fallback"`, base weight `400`): Plate notes (`.note-editor` and Markdown file
+  previews), quizzes, flashcards, CSV previews (`CsvView`), and chat answers
+  (`.streamdown-body`). Content components read `--content-weight-{body,heading,
+  strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
+  (floored at `550`, where `Capy CJK` draws Semibold; Plate bold mark `700`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
-  `--radius-button-xl` (Button `lg`: a pill in Fisheye and Notion),
+  `--radius-button-xl` (Button `lg`: 10px in both Capy corners, a pill in Notion),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the
   thumbnail's outer focus ring is 1px more, its image 1px less),
   `--radius-card`, `--radius-card-lg`, `--radius-card-xl` (shell panels),
-  `--radius-flashcard` (study and grid flashcards; Capy keeps Fisheye's 24px).
-  `--radius-toolbar` and `--radius-toolbar-button` are every floating bar and
-  its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
-  BlockSuite's menus (8 and 5px in Capy and Notion, 14 and 10px in Fisheye);
-  see "The note's and the board's chrome" in
+  `--radius-flashcard` (study and grid flashcards; 24px in both Capy Normal and
+  Pill). `--radius-toolbar` and `--radius-toolbar-button` are every floating bar
+  and its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
+  BlockSuite's menus (8 and 5px in Capy Normal and Notion, 14 and 10px in Capy
+  Pill); see "The note's and the board's chrome" in
   [plate-editor.md](plate-editor.md#the-notes-and-the-boards-chrome).
 - Control heights: `--button-h-sm`, `--button-h-lg` and `--control-h`
   (Button, Input and Select `md`, one value so a button beside a field lines
@@ -188,8 +208,8 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   control's height uses `h-(--control-h)`.
   A page or file header's action (New workspace, the workspace
   Dashboard's Upload and Make a quiz, New assignment, Add practice, a
-  file's Preview, a quiz's or set's Practice) is `PageButton`: 36px (`h-9`) in every
-  style and on every screen (Epo 2026-11-16). The center header row
+  file's Preview, a quiz's or set's Practice) is `PageButton`, sized by
+  `--page-button-h` (`34px` in Capy, `36px` in Notion). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
   Files view is, cannot squeeze it below its 44px.
   An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row
@@ -224,13 +244,15 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   and the accent in dark. The status's label (Saved) shows from a 42rem
   header (`@2xl/header`, `data-wide` on WebKit), 36rem until then.
 
-|                                                      | Capy              | Fisheye               |
+|                                                      | Capy (`normal`)   | Capy (`pill`)         |
 | ---------------------------------------------------- | ----------------- | --------------------- |
-| card-xl / card-lg / card                             | 14 / 12 / 10px    | 28 / 24 / 18px        |
-| input / button / button-lg / button-xl               | 8 / 8 / 10 / 10px | 18 / 12 / 18px / pill |
-| tile / flashcard                                     | 10 / 24px         | 14 / 24px             |
-| button sm / lg (phone, then `sm`)                    | 28 / 40→44px      | 30 / 48→52px          |
-| control: button, input, select md (phone, then `sm`) | 36→40px           | 40→44px               |
+| card-xl / card-lg / card                             | 14 / 12 / 11px    | 16 / 14 / 12px        |
+| input / button / button-lg / button-xl               | 8 / 8 / 10 / 10px | 10 / 10 / 10 / 10px   |
+| select / segmented / segmented thumb / settings group | 9 / 10 / 7 / 12px | pill / pill / pill / 14px |
+| tile / flashcard                                     | 10 / 24px         | 10 / 24px             |
+| toolbar / toolbar-button                             | 8 / 5px           | 14 / 10px             |
+| button sm / lg                                       | 28 / 38px         | 28 / 38px             |
+| control: button, input, select md (phone, then `sm`) | 36→34px           | 36→34px               |
 
 A stored or synced style the app no longer knows (an old `classroom`) is
 ignored, and the default applies.
@@ -287,9 +309,9 @@ saves the profile as Confirm does (the button shows the spinner) and opens
 the drawer only once the save succeeds; a failed save keeps the dialog.
 It slides in from the right. On phones (below 640px) it is a full-screen sheet
 laid out like a phone dialog: close on the left of the title, in the dialog's
-title style and padding. It scrolls with its scrollbar hidden. It holds Theme
-(two cards, Capy and Fisheye; Notion is left out until it is finished, though
-Settings lists it), Mode (Latte, Frappé, Mocha) and the Page frame section
+title style and padding. It scrolls with its scrollbar hidden. It holds Mode
+(Latte, Frappé, Mocha), Corners (Normal, Pill; the Capy/Notion style picker is
+hidden until Notion is finished) and the Page frame section
 (`PageFrameSection.tsx`). Every change applies at once and
 stays on this device (localStorage) until the user presses Sync.
 
@@ -396,8 +418,8 @@ Storage, all local:
 
 ## Sync
 
-Sync, under the Page frame section, sends the device's style, theme and frame
-as `PUT /api/me/customization`. Changes never save on their own.
+Sync, under the Page frame section, sends the device's style, radius, theme and
+frame as `PUT /api/me/customization`. Changes never save on their own.
 
 The server stores it in `users.customization`. That column is nullable jsonb,
 and NULL means the user never synced.

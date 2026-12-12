@@ -4,14 +4,16 @@
     uv run --no-project --with 'fonttools[woff]==4.69.1' python \\
         collaboration-rs/crates/picture/scripts/fonts.py <command>
 
-`board` (after `pnpm install`) reads every @font-face of the board
-(src/features/blocksuite/drawingBoard.css), takes the exact woff2 file the
-browser loads from node_modules, and writes it as TTF under
-crates/picture/fonts/, committed. Notes draw in the app's own "Fustat
-Variable" (@fontsource-variable/fustat, the capy style's --font-sans), at the
-weights their text takes (NOTE_WEIGHTS), from the same latin file, and its Latin
-Extended file for accented letters, kept to the range the package declares it
-for (NOTE_EXT_RANGE). A variable
+`board` (after `pnpm install`) instances Google Sans Flex at `ROND 40` and
+`wght 300..800` into `src/features/blocksuite/fonts/gsf-soft-*.woff2` (since 2D
+canvas and html2canvas ignore `font-variation-settings`), reads every @font-face
+of the board (`src/features/blocksuite/drawingBoard.css`), takes the exact woff2
+file the browser loads, and writes it as TTF under `crates/picture/fonts/`,
+committed. Notes on a board draw in `"Google Sans Flex Soft"` at the weights
+their text takes (`NOTE_WEIGHTS`), from the same latin file and its Latin
+Extended file kept to the range the package declares (`NOTE_EXT_RANGE`);
+standalone formula cards still measure their host strut under Capy's body font
+`"Fustat Variable"` at 400 (`APP_URL`). A variable
 face is pinned at the weight its @font-face declares, as Chrome draws it (the
 declared weight clamps the `wght` axis), so the renderer's FontStore, which
 reads a variable font's default instance only, draws the same outlines and
@@ -59,19 +61,36 @@ ROOT = CRATE.parents[2]
 CSS = ROOT / "src/features/blocksuite/drawingBoard.css"
 OUT = CRATE / "fonts"
 
-# A note's text is 500, its headings 600 and 700, bold `bolder` of those: 700,
-# and 900, which the face's 200-800 range clamps to 800; its footnote numbers
-# and missing-picture card 400 and 600.
-NOTE_URL = "@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2"
+BOARD_FONTS = CSS.parent / "fonts"
+GSF_PACKAGE = "@fontsource-variable/google-sans-flex"
+GSF_AXES = {"ROND": 40, "wght": (300, 400, 800)}
+GSF_SOURCES = (
+    (
+        f"{GSF_PACKAGE}/files/google-sans-flex-latin-rond-normal.woff2",
+        BOARD_FONTS / "gsf-soft-latin-wght-normal.woff2",
+    ),
+    (
+        f"{GSF_PACKAGE}/files/google-sans-flex-latin-ext-rond-normal.woff2",
+        BOARD_FONTS / "gsf-soft-latin-ext-wght-normal.woff2",
+    ),
+)
+
+# A board note's text is 400, its headings 600 and 700, bold `bolder` of those:
+# 700, and 900, which the face's 300-800 range clamps to 800; its footnote
+# numbers and missing-picture cards 400, 500 and 600.
+NOTE_URL = "./fonts/gsf-soft-latin-wght-normal.woff2"
 NOTE_WEIGHTS = (400, 500, 600, 700, 800)
-# The package's own range for it (@fontsource-variable/fustat/index.css), whose
-# latin rule comes later and so is tried first where the two overlap.
-NOTE_EXT_URL = "@fontsource-variable/fustat/files/fustat-latin-ext-wght-normal.woff2"
+# The package's own range for it (@fontsource-variable/google-sans-flex/rond.css),
+# whose latin rule comes later and so is tried first where the two overlap.
+NOTE_EXT_URL = "./fonts/gsf-soft-latin-ext-wght-normal.woff2"
 NOTE_EXT_RANGE = (
     "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,"
-    "U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,"
+    "U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,"
     "U+2113,U+2C60-2C7F,U+A720-A7FF"
 )
+# Standalone formula cards (`kinds/formula/layout.rs` APP) measure their host
+# strut on `document.body`, which uses Capy's body font ("Fustat Variable" 400).
+APP_URL = "@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2"
 
 FACE = re.compile(r"@font-face\s*{(.*?)}", re.DOTALL)
 FIELD = re.compile(r"([a-z-]+)\s*:\s*(.*?);", re.DOTALL)
@@ -103,6 +122,7 @@ def faces():
     for weight in NOTE_WEIGHTS:
         seen[(NOTE_URL, weight)] = (NOTE_URL, weight, True, None)
         seen[(NOTE_EXT_URL, weight)] = (NOTE_EXT_URL, weight, True, NOTE_EXT_RANGE)
+    seen[(APP_URL, 400)] = (APP_URL, 400, True, None)
     return seen.values()
 
 
@@ -129,11 +149,22 @@ def keep_only(font, points):
 
 def board():
     OUT.mkdir(exist_ok=True)
-    licences = set()
+    BOARD_FONTS.mkdir(parents=True, exist_ok=True)
+    licences = {GSF_PACKAGE}
+    for source, target in GSF_SOURCES:
+        font = TTFont(ROOT / "node_modules" / source, recalcTimestamp=False)
+        font = instancer.instantiateVariableFont(font, GSF_AXES)
+        font.flavor = "woff2"
+        font.save(target)
+        print(f"{target.relative_to(ROOT)} <- {source} at ROND 40, wght 300..800")
     for url, weight, variable, points in sorted(faces(), key=lambda face: face[:3]):
-        package = url.split("/files/")[0]
+        if url.startswith("./"):
+            source_path = CSS.parent / url
+        else:
+            licences.add(url.split("/files/")[0])
+            source_path = ROOT / "node_modules" / url
         # The source's own timestamp, so a second run writes the same bytes.
-        font = TTFont(ROOT / "node_modules" / url, recalcTimestamp=False)
+        font = TTFont(source_path, recalcTimestamp=False)
         font.flavor = None
         if variable:
             font = instancer.instantiateVariableFont(font, {"wght": weight})
@@ -142,7 +173,6 @@ def board():
         name = out_name(url, weight, variable)
         font.save(OUT / name)
         print(f"{name} <- {url}" + (f" at wght {weight}" if variable else ""))
-        licences.add(package)
     for package in sorted(licences):
         target = OUT / "LICENSES" / f"OFL-{package.split('/')[1]}.txt"
         target.parent.mkdir(exist_ok=True)
@@ -250,17 +280,18 @@ GENERATED = (
 )
 
 # The faces a character falls back to in every text (fonts.rs NOTO and SERVER);
-# every other face in fonts/ but KaTeX's and the notes' Latin Extended is one a
-# text starts in. Those (fonts.rs FUSTAT_VARIABLE_EXT) come right after a
-# note's face, before the Noto faces, and add nothing here: every board face
-# lacks what they hold but the Noto Latin Extended face has it.
+# every other face in fonts/ but KaTeX's, the notes' Latin Extended and the app
+# formula host's Fustat 400 is one a text starts in. Those (fonts.rs
+# GSF_SOFT_VARIABLE_EXT) come right after a note's face, before the Noto faces,
+# and add nothing here: every board face lacks what they hold but the Noto
+# Latin Extended face has it.
 FALLBACK = (
     "noto-sans-greek-",
     "noto-sans-cyrillic-",
     "noto-sans-math-",
     "noto-sans-latin-ext-",
 )
-SKIPPED = ("KaTeX_", "fustat-latin-ext-")
+SKIPPED = ("KaTeX_", "gsf-soft-latin-ext-", "fustat-")
 
 # Right-to-left text, and scripts that need complex layout, are refused even
 # where a face has them (Epo 2026-12-10): bidi classes, then the Indic scripts

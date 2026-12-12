@@ -1,4 +1,11 @@
-import { STYLES, type Style, THEMES, type Theme } from '@/theme/theme';
+import {
+  RADII,
+  type Radius,
+  STYLES,
+  type Style,
+  THEMES,
+  type Theme,
+} from '@/theme/theme';
 import {
   isOfficeBanner,
   type OfficeBanner,
@@ -7,7 +14,7 @@ import {
   type OfficeRibbon,
 } from './officeMenus';
 
-export const OFFICE_PROTOCOL_VERSION = 16 as const;
+export const OFFICE_PROTOCOL_VERSION = 17 as const;
 
 /** Capy's UI locales; the runtime draws its chrome and menus in the same one. */
 export type OfficeLocale = 'en' | 'zh';
@@ -226,6 +233,7 @@ export type OfficeHostMessage =
       version: typeof OFFICE_PROTOCOL_VERSION;
       type: 'set-appearance';
       style: Style;
+      radius: Radius;
       theme: Theme;
       /** The viewport is below lg, where the PDF toolbar drops zoom too. */
       narrow: boolean;
@@ -608,6 +616,7 @@ export function isOfficeHostMessage(
   if (candidate.type === 'set-appearance')
     return (
       STYLES.some((style) => style.value === candidate.style) &&
+      RADII.includes(candidate.radius as Radius) &&
       THEMES.some((theme) => theme.value === candidate.theme) &&
       typeof candidate.narrow === 'boolean' &&
       typeof candidate.compact === 'boolean' &&

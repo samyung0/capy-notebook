@@ -1,16 +1,19 @@
-/* The board's fonts (Epo 2026-11-12): the app's Fustat for BlockSuite's default
-   Inter, Comic Neue, Lora and JetBrains Mono, served with the app. AFFiNE's own load
-   from its CDN, which the board has no config for, so its other names (in mind map
-   styles) take the nearest of these. One face per weight the font menu lists (300,
-   400, 600): the weight menu offers a font's faces, and a variable range matched
-   none of them. Faces load when first drawn; drawingBoard.ts redraws the canvas then.
-   Comic Neue has no 600, so its 700 stands in. */
+/* The board's fonts (Epo 2026-11-12; Sans swapped to Google Sans Flex Soft
+   ROND=40, Epo 2026-12-12): Google Sans Flex Soft (`./fonts/gsf-soft-*.woff2`,
+   pre-instanced so 2D canvas and html2canvas draw ROND=40) for BlockSuite's
+   default Inter, Comic Neue, Lora and JetBrains Mono, served with the app.
+   AFFiNE's own load from its CDN, which the board has no config for, so its
+   other names (in mind map styles) take the nearest of these. One face per
+   weight the font menu lists (300, 400, 600): the weight menu offers a font's
+   faces, and a variable range matched none of them. Faces load when first
+   drawn; drawingBoard.ts redraws the canvas then. Comic Neue has no 600, so
+   its 700 stands in. */
 
 @font-face {
   font-family: "blocksuite:surface:Inter";
   font-style: normal;
   font-weight: 300;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -18,7 +21,7 @@
   font-family: "blocksuite:surface:Inter";
   font-style: normal;
   font-weight: 400;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -26,7 +29,7 @@
   font-family: "blocksuite:surface:Inter";
   font-style: normal;
   font-weight: 600;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -34,7 +37,7 @@
   font-family: "blocksuite:surface:Poppins";
   font-style: normal;
   font-weight: 300;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -42,7 +45,7 @@
   font-family: "blocksuite:surface:Poppins";
   font-style: normal;
   font-weight: 400;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -50,7 +53,7 @@
   font-family: "blocksuite:surface:Poppins";
   font-style: normal;
   font-weight: 600;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -58,7 +61,7 @@
   font-family: "blocksuite:surface:Satoshi";
   font-style: normal;
   font-weight: 300;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -66,7 +69,7 @@
   font-family: "blocksuite:surface:Satoshi";
   font-style: normal;
   font-weight: 400;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -74,7 +77,7 @@
   font-family: "blocksuite:surface:Satoshi";
   font-style: normal;
   font-weight: 600;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -82,7 +85,7 @@
   font-family: "blocksuite:surface:BebasNeue";
   font-style: normal;
   font-weight: 300;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -90,7 +93,7 @@
   font-family: "blocksuite:surface:BebasNeue";
   font-style: normal;
   font-weight: 400;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -98,7 +101,7 @@
   font-family: "blocksuite:surface:BebasNeue";
   font-style: normal;
   font-weight: 600;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -106,7 +109,7 @@
   font-family: "blocksuite:surface:OrelegaOne";
   font-style: normal;
   font-weight: 300;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -114,7 +117,7 @@
   font-family: "blocksuite:surface:OrelegaOne";
   font-style: normal;
   font-weight: 400;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -122,7 +125,7 @@
   font-family: "blocksuite:surface:OrelegaOne";
   font-style: normal;
   font-weight: 600;
-  src: url("@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2")
+  src: url("./fonts/gsf-soft-latin-wght-normal.woff2")
     format("woff2-variations");
 }
 
@@ -1829,19 +1832,30 @@ html.dark:not([data-board-light]) .capy-board {
   --affine-note-shadow-box: 0 0 0 1px var(--capy-note-edge);
 }
 .capy-board .affine-note-container {
+  --affine-font-sans-family:
+    "Google Sans Flex Soft", "Google Sans Flex Fallback", var(--font-cjk),
+    system-ui, -apple-system, "Segoe UI", sans-serif;
   padding: 8px 10px;
-  /* Medium, as the app's text (Epo 2026-11-13); AFFiNE's 400 read thin. Headings
-     keep their own 600 and 700. */
-  font-weight: 500;
+  font-family: var(--affine-font-sans-family);
+  font-weight: 400;
+  /* No ligatures, so a word broken between letters breaks at the same
+     place in the server's picture renderer (kinds/note/inline.rs
+     no_ligatures, Epo 2026-12-12). */
+  font-variant-ligatures: none;
+}
+/* tailwind.css applies t-body (weight 500) to every textarea; a note's picture
+   caption inherits the note's 400 instead. */
+.capy-board .block-caption-editor {
+  font-weight: inherit;
 }
 /* A note's footnote numbers and its missing-picture card ("Image", "Image not
    found") take AFFiNE's default stack, which the app never loads, so Done drew them
-   in each device's own face (a Mac cut the title to "Ima…"). Fustat, as the note's
-   text, on every device and in the server's picture (Epo 2026-12-10). */
+   in each device's own face (a Mac cut the title to "Ima…"). Google Sans Flex Soft,
+   as the note's text, on every device and in the server's picture (Epo 2026-12-12). */
 .capy-board .footnote-node .footnote-content-default,
 .capy-board .affine-image-fallback-card-title-text,
 .capy-board .affine-image-fallback-card-description {
-  font-family: "Fustat Variable", sans-serif;
+  font-family: "Google Sans Flex Soft", sans-serif;
 }
 /* An inline note is its text alone: no padding, and none of its first and last
    block's margins, a heading's or quote's on its text (local change 53 sizes its

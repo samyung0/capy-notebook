@@ -7,23 +7,14 @@ import {
 } from '@/api/hooks';
 import { PageHeader, PagePanel } from '@/components/app/layout';
 import { SettingsNav, type SettingsNavTab } from '@/components/app/SettingsNav';
-import { STYLE_LABELS, StyleIcon } from '@/components/app/ThemeDrawer';
 import {
   SettingGroup,
   SettingRow,
   TabContent,
   TabHeader,
 } from '@/components/app/tabPanel';
-import { useUiLab } from '@/components/dev/uiLabStore';
 import { useIsPhone } from '@/components/ui/Dialog';
 import { IconButton } from '@/components/ui/IconButton';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { Tabs } from '@/components/ui/Tabs';
 import { SegmentedControl } from '@/components/ui/TwoWaySwitch';
@@ -37,84 +28,48 @@ import { StudyPreferencesSection } from '@/features/settings/StudyPreferencesSec
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SettingsTab } from '@/lib/tabSearch';
-import { STYLES, THEMES, themeSwatch, useTheme } from '@/theme/theme';
+import { THEMES, useTheme } from '@/theme/theme';
 
 function CustomizationsTab() {
-  const { style, theme, setStyle, setTheme } = useTheme();
-  const useToggles = useUiLab((s) => s.settingsToggles);
+  const { radius, style, theme, setRadius, setTheme } = useTheme();
   return (
     <>
       <TabHeader title={m.settings_tab_customizations()} />
       <div className="flex flex-col gap-5">
         <SettingGroup>
           <LanguageRow />
-          <SettingRow hint={m.settings_theme_hint()} title={m.settings_theme()}>
-            <Select
-              onValueChange={(v) => setStyle(v as typeof style)}
-              value={style}
+          {/* TODO: Style picker (capy vs notion) stays hidden until Notion is finished. */}
+          {style === 'capy' && (
+            <SettingRow
+              hint={m.settings_corners_hint()}
+              title={m.settings_corners()}
             >
-              <SelectTrigger aria-label={m.settings_theme()} layout="row">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {STYLES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    <span className="flex items-center gap-2">
-                      <StyleIcon
-                        className="gap-px rounded-sm p-0.5"
-                        dotClassName="size-1.5"
-                        style={t.value}
-                      />
-                      {STYLE_LABELS[t.value]()}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow hint={m.settings_mode_hint()} title={m.settings_mode()}>
-            {useToggles ? (
               <SegmentedControl
-                label={m.settings_mode()}
-                onChange={(v) => setTheme(v)}
-                options={THEMES.map((t) => ({
-                  label:
-                    t.value === 'latte'
-                      ? m.mode_light()
-                      : t.value === 'mocha'
-                        ? m.mode_dark()
-                        : t.label,
-                  value: t.value,
-                }))}
-                value={theme}
+                label={m.settings_corners()}
+                onChange={(v) => setRadius(v)}
+                options={[
+                  { label: m.radius_normal(), value: 'normal' },
+                  { label: m.radius_pill(), value: 'pill' },
+                ]}
+                value={radius}
               />
-            ) : (
-              <Select
-                onValueChange={(v) => setTheme(v as typeof theme)}
-                value={theme}
-              >
-                <SelectTrigger aria-label={m.settings_mode()} layout="row">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {THEMES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      <span className="flex items-center gap-2">
-                        <span
-                          className="size-4 shrink-0 rounded-full border border-line-strong"
-                          style={{ background: themeSwatch(style, t.value) }}
-                        />
-                        {t.value === 'latte'
-                          ? m.mode_light()
-                          : t.value === 'mocha'
-                            ? m.mode_dark()
-                            : t.label}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+            </SettingRow>
+          )}
+          <SettingRow hint={m.settings_mode_hint()} title={m.settings_mode()}>
+            <SegmentedControl
+              label={m.settings_mode()}
+              onChange={(v) => setTheme(v)}
+              options={THEMES.map((t) => ({
+                label:
+                  t.value === 'latte'
+                    ? m.mode_light()
+                    : t.value === 'mocha'
+                      ? m.mode_dark()
+                      : t.label,
+                value: t.value,
+              }))}
+              value={theme}
+            />
           </SettingRow>
         </SettingGroup>
         <ChatSection />
@@ -218,7 +173,7 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
       label: m.settings_tab_customizations(),
       terms: [
         m.settings_language(),
-        m.settings_theme(),
+        m.settings_corners(),
         m.settings_mode(),
         m.settings_chat_title(),
         m.settings_chat_steps(),

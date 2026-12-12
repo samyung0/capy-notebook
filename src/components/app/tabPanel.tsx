@@ -24,10 +24,9 @@ export function TabContent({
   const body = (
     <div
       className={cn(
-        !fill && (narrow ? 'max-w-5xl' : 'max-w-7xl'),
+        !fill && (narrow ? 'max-w-[44rem]' : 'max-w-7xl'),
         centered && 'mx-auto'
       )}
-      data-slot={!fill && narrow ? 'tab-content-narrow' : undefined}
     >
       {children}
     </div>
@@ -71,9 +70,8 @@ export function SectionTitle({ title }: { title: string }) {
   return <h3 className="t-card-title">{title}</h3>;
 }
 
-/** Groups related SettingRows under an optional heading. Renders as a soft
- * rounded card in grouped mode, hairline rows in divided mode, or flat gap-6
- * rows in current mode (src/styles/ui-lab.css). */
+/** Groups related SettingRows under an optional heading: a soft rounded card
+ * in Capy (`capy-components.css`) and flat divided sections in Notion. */
 export function SettingGroup({
   title,
   children,
@@ -82,9 +80,14 @@ export function SettingGroup({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2" data-slot="setting-group">
+    <section
+      className="flex flex-col gap-6 [&+[data-slot=setting-group]]:border-divider [&+[data-slot=setting-group]]:border-t [&+[data-slot=setting-group]]:pt-6"
+      data-slot="setting-group"
+    >
       {title && <SectionTitle title={title} />}
-      <div data-slot="setting-group-body">{children}</div>
+      <div className="flex flex-col gap-6" data-slot="setting-group-body">
+        {children}
+      </div>
     </section>
   );
 }

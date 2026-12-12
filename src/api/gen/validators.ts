@@ -7916,7 +7916,8 @@ export const GetMeResponse = zod.object({
   "pattern": zod.enum(['none', 'arc', 'mesh', 'glow']),
   "strength": zod.number().min(getMeResponseCustomizationPageFrameStrengthMin).max(getMeResponseCustomizationPageFrameStrengthMax)
 }),
-  "style": zod.enum(['capy', 'fisheye', 'notion']),
+  "radius": zod.enum(['normal', 'pill']),
+  "style": zod.enum(['capy', 'notion']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 }).optional(),
   "email": zod.string(),
@@ -8008,7 +8009,8 @@ export const UpdateMeResponse = zod.object({
   "pattern": zod.enum(['none', 'arc', 'mesh', 'glow']),
   "strength": zod.number().min(updateMeResponseCustomizationPageFrameStrengthMin).max(updateMeResponseCustomizationPageFrameStrengthMax)
 }),
-  "style": zod.enum(['capy', 'fisheye', 'notion']),
+  "radius": zod.enum(['normal', 'pill']),
+  "style": zod.enum(['capy', 'notion']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 }).optional(),
   "email": zod.string(),
@@ -8075,7 +8077,8 @@ export const SetCustomizationBody = zod.object({
   "pattern": zod.enum(['none', 'arc', 'mesh', 'glow']),
   "strength": zod.number().min(setCustomizationBodyPageFrameStrengthMin).max(setCustomizationBodyPageFrameStrengthMax)
 }),
-  "style": zod.enum(['capy', 'fisheye', 'notion']),
+  "radius": zod.enum(['normal', 'pill']),
+  "style": zod.enum(['capy', 'notion']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 })
 

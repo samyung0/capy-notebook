@@ -1,17 +1,17 @@
 /* Self-hosted variable fonts: one file per script covers every weight, and
    no cross-origin stylesheet blocks the first paint. */
 @import "@fontsource-variable/fustat";
+@import "@fontsource-variable/google-sans-flex/rond.css";
 @import "@fontsource-variable/jetbrains-mono";
 @import "./fontFallbacks.css";
 @import "./cjkFont.css";
 @import "tailwindcss" source("../");
 @import "./tokens/themes/capy.css";
-@import "./tokens/themes/fisheye.css";
 @import "./tokens/themes/notion.css";
 @import "./tokens/catppuccin.css";
 @import "tw-animate-css";
 @import "./tokens/motion.css";
-@import "./ui-lab.css";
+@import "./capy-components.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -28,6 +28,10 @@
 @theme inline {
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
+  --font-weight-content-body: var(--content-weight-body);
+  --font-weight-content-heading: var(--content-weight-heading);
+  --font-weight-content-strong: var(--content-weight-strong);
+  --font-weight-content-mark: var(--content-weight-mark);
 
   /* Surfaces → bg-* */
   --color-page: var(--surface-page);
@@ -143,24 +147,21 @@
   --shadow-chip: var(--shadow-chip);
 }
 
-[data-style="capy"],
-[data-style="fisheye"] {
+[data-style="capy"] {
   --top-inset-bar-radius: var(--radius-card-lg);
   --top-inset-bar-height: 60px;
   --top-inset-bar-width: 100%;
 }
 
 @media (min-width: 1024px) {
-  [data-style="capy"],
-  [data-style="fisheye"] {
+  [data-style="capy"] {
     --top-inset-bar-width: 330px;
     --top-inset-bar-radius: var(--radius-card-lg);
   }
 }
 
 @media (min-width: 1280px) {
-  [data-style="capy"],
-  [data-style="fisheye"] {
+  [data-style="capy"] {
     --top-inset-bar-width: 360px;
     --top-inset-bar-radius: var(--radius-card-xl);
   }
@@ -336,7 +337,7 @@
    from 768px, scaling with the width as the page title does. */
 @utility t-result-score {
   font-size: clamp(1.75rem, calc(1.75rem + 8 * (100vw - 360px) / 408), 2.25rem);
-  font-weight: 800;
+  font-weight: var(--content-weight-mark);
   line-height: 1;
 }
 
@@ -363,6 +364,11 @@
 /* The Plate settings font picker shows each option in its own font. */
 @utility font-note-fustat {
   font-family: var(--note-font-fustat);
+}
+@utility font-note-gsf {
+  font-family: var(--note-font-gsf);
+  font-variation-settings: "ROND" 40;
+  font-weight: 400;
 }
 @utility font-note-system {
   font-family: var(--note-font-system);
@@ -588,19 +594,30 @@ math-field {
 }
 
 @layer components {
-  /* Note text (noteFont.ts): Fustat or the system font. A pick on
-     <html data-note-font> wins; otherwise notion gets the system font. A note
-     (.note-editor) keeps Notion's rhythm in either font (Epo 2026-11-10, mock
-     N2): text blocks 8px apart on a 1.5 line (nodeStyles.ts reads the gaps).
-     The roomy gaps sit on :root for note blocks drawn outside a note. The
-     Fustat stack repeats capy.css. */
+  /* Content reading font and font-aware weight tokens:
+     - Notes (noteFont.ts): Google Sans Flex Soft (capy default), Fustat or
+       system font (notion default); an explicit pick on <html data-note-font>
+       wins for notes.
+     - Quizzes, flashcards, CSV previews ([data-content-surface]) and chat
+       answers (.streamdown-body) follow the active style (Google Sans Flex Soft
+       in capy).
+     - Content weight tokens step ~100 units lighter where Google Sans Flex Soft
+       draws, floored at 550 where Capy CJK draws Semibold, while defaulting to
+       Fustat's weights everywhere else. */
   :root {
     --note-font-fustat:
       "Fustat Variable", "Fustat", "Fustat Fallback", var(--font-cjk),
       system-ui, -apple-system, "Segoe UI", sans-serif;
+    --note-font-gsf:
+      "Google Sans Flex Variable", "Google Sans Flex Fallback", var(--font-cjk),
+      system-ui, -apple-system, "Segoe UI", sans-serif;
     --note-font-system:
       ui-sans-serif, system-ui, -apple-system, "Segoe UI", var(--font-cjk),
       sans-serif;
+    --content-weight-body: 500;
+    --content-weight-heading: 600;
+    --content-weight-strong: 700;
+    --content-weight-mark: 800;
     --note-gap: calc(var(--spacing) * 2);
     --note-p-py: calc(var(--spacing) * 2);
     --note-li-py: calc(var(--spacing) * 1.5);
@@ -615,15 +632,53 @@ math-field {
     --note-leading: 1.5;
   }
 
-  :root[data-style="notion"][data-note-font="fustat"] .note-editor {
+  :root[data-note-font="gsf"] .note-editor,
+  :root[data-style="capy"]:not(
+      [data-note-font="fustat"],
+      [data-note-font="system"]
+    )
+    .note-editor,
+  :root[data-style="capy"] .streamdown-body,
+  :root[data-style="capy"] [data-content-surface] {
+    --font-sans: var(--note-font-gsf);
+    font-family: var(--note-font-gsf);
+    font-variation-settings: "ROND" 40;
+    font-weight: 400;
+    --body-font-weight: 400;
+    --meta-font-weight: 400;
+    --subtitle-font-weight: 500;
+    --card-title-font-weight: 600;
+    --large-card-title-font-weight: 700;
+    --label-font-weight: 600;
+    --content-weight-body: 400;
+    --content-weight-heading: 550;
+    --content-weight-strong: 600;
+    --content-weight-mark: 700;
+  }
+
+  :root[data-note-font="fustat"] .note-editor {
     --font-sans: var(--note-font-fustat);
+    font-family: var(--note-font-fustat);
+    font-variation-settings: normal;
   }
 
   :root[data-note-font="system"] .note-editor,
-  :root[data-style="notion"]:not([data-note-font="fustat"]) .note-editor {
+  :root[data-style="notion"]:not(
+      [data-note-font="fustat"],
+      [data-note-font="gsf"]
+    )
+    .note-editor {
     --font-sans: var(--note-font-system);
+    font-family: var(--note-font-system);
+    font-variation-settings: normal;
     /* capy's body weight (500) suits Fustat; system text reads at 400. */
     font-weight: 400;
+  }
+
+  /* Keep monospace text/code and math free of GSF roundness axis inheritance. */
+  :is(.note-editor, .streamdown-body, [data-content-surface])
+    :is(.font-mono, code, pre, .katex, math-field) {
+    font-variation-settings: normal;
   }
 
   /* Taking an assignment on a phone: no workspace header or chat button

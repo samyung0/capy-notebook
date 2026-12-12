@@ -185,19 +185,23 @@ describe('office host protocol', () => {
     ).toBe(true);
   });
 
-  it("accepts only Capy's own styles, themes and locales, with the narrow, compact and frosted flags", () => {
+  it("accepts only Capy's own styles, radii, themes and locales, with the narrow, compact and frosted flags", () => {
     const message = {
       compact: false,
       frosted: true,
       locale: 'zh',
       narrow: false,
+      radius: 'normal',
       style: 'capy',
       theme: 'mocha',
       type: 'set-appearance',
       version: OFFICE_PROTOCOL_VERSION,
     };
     expect(isOfficeHostMessage(message)).toBe(true);
+    expect(isOfficeHostMessage({ ...message, radius: 'pill' })).toBe(true);
     expect(isOfficeHostMessage({ ...message, style: 'notion' })).toBe(true);
+    expect(isOfficeHostMessage({ ...message, radius: undefined })).toBe(false);
+    expect(isOfficeHostMessage({ ...message, radius: 'round' })).toBe(false);
     expect(isOfficeHostMessage({ ...message, theme: 'dark' })).toBe(false);
     expect(isOfficeHostMessage({ ...message, style: undefined })).toBe(false);
     expect(isOfficeHostMessage({ ...message, narrow: undefined })).toBe(false);
@@ -844,7 +848,7 @@ it('accepts a reader place in each format and nothing else', () => {
 // Q608 A, Office protocol 15: View says where its reader is too, naming an
 // XLSX sheet by name, and every place carries its frame's zoom.
 it("accepts View's reader place by sheet name and a place's zoom", () => {
-  expect(OFFICE_PROTOCOL_VERSION).toBe(16);
+  expect(OFFICE_PROTOCOL_VERSION).toBe(17);
   const view = {
     anchor: { col: 1, row: 3 },
     format: 'xlsx',

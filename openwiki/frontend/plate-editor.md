@@ -438,7 +438,7 @@ pairs, and Liveblocks' cursor guide also finds a linear transition smoother
 than an eased one. A block
 selection is a 2 px outline 4 px outside each run, from its first block's
 top to its last block's bottom, its corners half the theme's
-`--radius-button` (capy 4 px, fisheye 6 px, notion 3 px), with the name in a
+`--radius-button` (capy normal 4 px, pill 5 px, notion 3 px), with the name in a
 flag at its top right. A name past 128 px is cut with an ellipsis, in the pill
 and the flag. Both use `--peer-<n>` and `--peer-fg` (white on the
 light shades, #11111b on the dark), and a block the note does not render
@@ -1408,7 +1408,8 @@ wrapper page in `embed/` on its own site (see
 block shows a notice instead of a frame. On the frame's first load the host
 posts `{type: 'render', html, theme, font}` with target `*` (the frame's
 origin is opaque), where `theme` holds `--bg`, `--fg`, `--muted`, `--accent`,
-`--border` and `--font` (the style's `--font-sans`) read from the app's
+`--border` and `--font` (the `:root` style's `--font-sans`, so HTML embeds keep
+Fustat even when `.note-editor` uses Google Sans Flex Soft) read from the app's
 tokens plus `--scheme` (the app's computed `color-scheme`), and `font` is the
 app's cached Fustat latin woff2, which the frame registers with `FontFace`
 because its CSP allows fonts only from the four CDNs below. Before the snippet the wrapper
@@ -3119,6 +3120,13 @@ design, option d), and the nudge's release file on 2026-10-17.
   View pages ride optional `load` fields, `kept` and `keep`, and new `keep`
   and `drop-kept` messages, which an older host or runtime ignores). Its deploy request names "client protocol
   50 -> 51, source 50 -> 51".
+  The corners setting (Epo 2026-12-12: styles `capy` and `notion`, corners a
+  separate `normal` or `pill` setting) made `set-appearance` carry a required
+  `radius` and drop the `fisheye` style, so it raised
+  `OFFICE_PROTOCOL_VERSION` to 17, `CLIENT_PROTOCOL` to 52 and `MIN_SOURCE` to
+  52; source tabs from before it (protocol 51) reload, and `MIN_MATERIAL`
+  stays 46. Its deploy request names "client protocol 51 -> 52, source 51 ->
+  52".
 
 #### When to bump
 
@@ -5439,18 +5447,20 @@ note's column at 912px (720px of text between 96px margins); Full width keeps
 the margins and drops the cap. In a box of 640px or less both fill the width
 with the note's gutters. Note previews use the same preference.
 
-General also holds Note font: Fustat with roomy block gaps, or the system font
+General also holds Note font (scoped to notes only): Google Sans Flex (`ROND 40`,
+400 base) or Fustat (`500` base), both with roomy block gaps, or the system font
 with the Plate playground's compact ones (paragraphs 4px padding and 1.5 line
 height, my-1 lists, quotes, code, callouts and columns; headings unchanged).
-Without a pick the style decides: capy and fisheye show Fustat, notion the system
-font. A pick is per browser in `capy.noteFont` (`noteFont.ts`), not the prefs
+Without a pick the style decides: capy shows Google Sans Flex (`gsf`), notion the
+system font. A pick is per browser in `capy.noteFont` (`noteFont.ts`), not the prefs
 blob, so the head scripts in `index.html` and `share.html` set
 `<html data-note-font>` before first paint; `tailwind.css` maps it to
-`--font-sans` and the `--note-*` gap variables on `.note-editor`, which the
-editor, View and shared note pages all render in. Applying an unchanged font
-stores nothing, so the default keeps following the style. Shared note pages
-show the viewer's own choice (visitors without one get capy, so Fustat)
-and carry a server-rendered Aa button that switches it with plain script
+`--font-sans`, `--content-weight-*` and the `--note-*` gap variables on
+`.note-editor`, which the editor, View and shared note pages all render in.
+Applying an unchanged font stores nothing, so the default keeps following the
+style. Shared note pages show the viewer's own choice (visitors without one get
+capy, so Google Sans Flex Soft) and carry a server-rendered Aa button that
+toggles the style default against `system` with plain script
 (`src/share/main.tsx`); the edge-cached HTML stays the same for everyone.
 
 The width pick also has a shortcut in the quiet row above the note's title, in
@@ -7021,7 +7031,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   picture whose file cannot load (`imageFiles` and the capture take a failed load as
   none) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
   of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
-  available" in `#5c5c5c`, Fustat at 500 and 14 units, centred and squeezed to the
+  available" in `#5c5c5c`, Google Sans Flex Soft at 500 and 14 units, centred and squeezed to the
   box's width (Epo 2026-12-10, a save never fails on a missing picture; the server's
   renderer draws the same box, `picture/src/kinds/image.rs`). The board itself shows
   BlockSuite's image fallback card there. A
@@ -8339,8 +8349,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`collaboration-rs/crates/picture/src/kinds/formula`). katex-rs (vendored at
   `collaboration-rs/vendor/katex-rs`, its local fixes in `VENDORED.md`) builds KaTeX's
   HTML tree with the board's options; a Rust walker lays it out as Chrome lays out
-  `katex.css` in `layOut`'s host (KaTeX's own TTFs, the capy page's Fustat line,
-  `line-height: 1.5` and border boxes) and replays `formula.ts`'s steps: glyph runs,
+  `katex.css` in `layOut`'s host (KaTeX's own TTFs, the capy page's Fustat line on
+  formula cards and Google Sans Flex Soft's `NOTE` line on a board note's inline
+  formulas, `line-height: 1.5` and border boxes) and replays `formula.ts`'s steps: glyph runs,
   rules, boxes and fills, dashes, `\cancel` strokes, and stretched signs as KaTeX's
   paths fitted as `svg.ts` fits them. Its places are within 0.2 px of Chrome's on a
   Mac at any device scale (Chrome that zooms for the device scale, on Windows and
@@ -8379,7 +8390,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   board face, each with its `unicode-range` (Latin Extended's leaves out what the
   faces' Latin files and the maths face draw), so the browser fetches one only when
   a text uses it; the server draws the same files. A note's accented Latin is
-  Fustat's own Latin Extended file, as the app's stylesheet loads it. Chinese, Japanese, Korean and
+  Google Sans Flex Soft's own Latin Extended file, as `chrome.css` loads it. Chinese, Japanese, Korean and
   colour emoji the browser draws in the device's faces, the server in Noto Sans TC,
   SC, JP, KR (400 and 600) and Noto Color Emoji (COLRv1, painted with its
   gradients and layers), which live in the collab image only (`fonts.py server`,
@@ -8420,15 +8431,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   canvas (on the workspace canvas that places an inline note). They have a
   maths symbol row while typing. Board text starts at 16 px (local change 45; the size
   menu offers 12, 16, 20, 24, 32, 40, 64 and 128). **Fonts** (local change 44, Epo
-  2026-11-12): the font menu offers Fustat (BlockSuite's default `Inter` name drawn in
-  the app's font), Comic Neue, Lora and JetBrains Mono. BlockSuite's font loader has no
+  2026-11-12; Sans swapped to Google Sans Flex Soft, Epo 2026-12-12): the font menu offers
+  Google Sans Flex Soft (BlockSuite's default `Inter` name drawn in `./fonts/gsf-soft-*.woff2`,
+  pre-instanced at `ROND 40` and `wght 300..800` by `fonts.py board` so 2D canvas and
+  html2canvas draw `ROND 40`), Comic Neue, Lora and JetBrains Mono. BlockSuite's font loader has no
   config here (AFFiNE fetches its fonts from its CDN), so `drawingBoard.css` declares a
   face per weight the weight menu knows (300, 400, 600, normal and italic where the font
-  has them) from the `@fontsource` packages; the weight menu lists a font's faces, so a
+  has them) from those files and the `@fontsource` packages; the weight menu lists a font's faces, so a
   single variable range left it blank. AFFiNE's other names (in mind map styles) alias to
-  Fustat or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
-  `document.fonts` `loadingdone`. A note's footnote numbers and BlockSuite's
-  missing-picture card ("Image", "Image not found") take AFFiNE's default stack,
-  which the app never loads, so `drawingBoard.css` pins them to Fustat too (Epo
-  2026-12-10): Done drew them in each device's face before, and a Mac cut the card's
-  title to "Ima…". The server's picture draws them in Fustat as well.
+  Google Sans Flex Soft or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
+  `document.fonts` `loadingdone`. Board sticky notes (`.affine-note-container`, weight 400),
+  their footnote numbers and BlockSuite's missing-picture card ("Image", "Image not found")
+  are pinned to `"Google Sans Flex Soft"` (`chrome.css`, `drawingBoard.css`), and the
+  server's picture draws them in the matching static TTFs as well.
