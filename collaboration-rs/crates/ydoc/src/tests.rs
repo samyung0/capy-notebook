@@ -1706,6 +1706,32 @@ fn a_bounded_room_holds_scans_and_splits_to_one_budget() {
     assert!(matches!(counting(&room, &scans), Err(UpdateError::Costly)));
 }
 
+/// The counted board trial uses its disposable replica. Its work and result
+/// must still match the copied trial right up to the work limit.
+#[test]
+fn a_board_replica_counts_the_same_work_as_a_copy() {
+    let (mut replica, bytes) = fanned(816);
+    let old = counting(&replica, &bytes).unwrap();
+    let snapshot = |doc: &Doc| {
+        doc.transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    };
+    let before = snapshot(&replica).len() as u64;
+    let update = decode(&bytes).unwrap();
+    let (placed, size) = inspect_replica(&mut replica, &Incoming::new(&update), true).unwrap();
+    assert_eq!(size, Some(before));
+    assert_eq!(old.work, placed.work);
+    assert_eq!(old.containers, placed.containers);
+    assert_eq!(snapshot(old.trial.as_ref().unwrap()), snapshot(&replica));
+
+    let (mut replica, bytes) = fanned(817);
+    let update = decode(&bytes).unwrap();
+    assert!(matches!(
+        inspect_replica(&mut replica, &Incoming::new(&update), false),
+        Err(UpdateError::Costly)
+    ));
+}
+
 /// Board review 2, finding 4: yrs deletes what a deleted type holds, and an
 /// update built by hand need not name it; each piece may then end larger
 /// than it was, which a room that bounds its state by what an update names

@@ -855,3 +855,230 @@ async fn agent_batch() {
         }
     }
 }
+
+// A compacted offline stroke. The binary point layout matches strokePoints.ts.
+// pen_burst covers the editor's intermediate replacements separately.
+fn ink_update(client: &mut Client, first: usize, count: usize) -> Vec<u8> {
+    use yrs::Map as _;
+    client.edited(|doc| {
+        let elements = map_at(doc, &["blocks", "surface", "prop:elements", "value"]).unwrap();
+        let mut points = vec![2, 0, 0, 0];
+        for i in 0..41 {
+            points.extend_from_slice(&(2.0 + i as f32).to_le_bytes());
+            points.extend_from_slice(&(2.0 + (i % 11) as f32).to_le_bytes());
+        }
+        let mut txn = doc.transact_mut();
+        for i in first..first + count {
+            let id = format!("stroke-{i}");
+            let stroke = elements.insert(&mut txn, id.clone(), yrs::MapPrelim::default());
+            stroke.insert(&mut txn, "id", id);
+            stroke.insert(&mut txn, "index", format!("a{i}"));
+            stroke.insert(&mut txn, "type", "brush");
+            stroke.insert(&mut txn, "color", "#1f2937");
+            stroke.insert(&mut txn, "lineWidth", 4);
+            stroke.insert(&mut txn, "rotate", 0);
+            stroke.insert(&mut txn, "seed", i as i32);
+            stroke.insert(
+                &mut txn,
+                "xywh",
+                format!("[{}, {},44,14]", i % 50 * 44, i / 50 * 14),
+            );
+            stroke.insert(&mut txn, "points", yrs::Any::Buffer(points.clone().into()));
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn ink_mix() {
+    use futures::future::join_all;
+    use std::time::Instant;
+    use yrs::Map as _;
+    const SEED: usize = 1000;
+    const ROUNDS: usize = 15;
+    let env = env().expect("integration environment");
+    let n: usize = std::env::var("CAPY_BENCH_ROOMS").unwrap().parse().unwrap();
+    assert!(n >= 3 && n % 3 == 0);
+    let budget = std::env::var("CAPY_BENCH_SHARE_BYTES").unwrap();
+    let config = [
+        ("COLLABORATION_MEMORY_SHARE_BYTES", budget.as_str()),
+        ("COLLABORATION_MEMORY_RESERVE_BYTES", "268435456"),
+    ];
+    let launch = || start_configured(&env, env.api.as_deref(), &config);
+    let seeder = launch().await;
+    let mut rooms = Vec::new();
+    for _ in 0..n {
+        let (user, mid, room) = canvas(&env).await;
+        let mut c = Client::at_board(seeder.port, &room, &user).await;
+        assert_eq!(c.acked_count().await, 1); // Initial sync step 2.
+        let bytes = ink_update(&mut c, 0, SEED);
+        c.send(5, &sync(2, &bytes)).await;
+        c.until(6).await.expect("seed ACK");
+        persisted(&mut c, "seed").await;
+        rooms.push((user, mid, room));
+    }
+    // A room leaves the registry before its final fold finishes.
+    unloaded(seeder.port).await;
+    for (_, mid, _) in &rooms {
+        assert!(log_folded(&env, mid).await);
+    }
+    drop(seeder);
+
+    let server = launch().await;
+    let pid = server.child.id();
+    let report = |stage: &str| {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let field = |name: &str| {
+            status
+                .lines()
+                .find_map(|s| s.strip_prefix(name))
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        };
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let cpu: u64 = stat
+            .rsplit_once(") ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .skip(11)
+            .take(2)
+            .map(|n| n.parse::<u64>().unwrap())
+            .sum();
+        println!(
+            "stage={stage} pid={pid} boards={n} cpu_ticks={cpu} rss_kib={} hwm_kib={} swap_kib={}",
+            field("VmRSS:"),
+            field("VmHWM:"),
+            field("VmSwap:")
+        );
+    };
+    let holds = |c: &Client, count| {
+        map_at(&c.doc, &["blocks", "surface", "prop:elements", "value"])
+            .is_some_and(|m| m.len(&c.doc.transact()) as usize == count)
+    };
+    report("idle");
+    let mut clients = Vec::new();
+    for (i, (user, _, room)) in rooms.iter().enumerate() {
+        let mut c = Client::at_board(server.port, room, user).await;
+        assert!(c.settle(|c| holds(c, SEED)).await);
+        assert_eq!(c.acked_count().await, 1); // Initial sync step 2.
+        if i % 3 == 2 {
+            // A returning writer needs a persisted session before going offline.
+            let first = ink_update(&mut c, SEED, 1);
+            c.send(5, &sync(2, &first)).await;
+            c.until(6).await.expect("first ACK");
+            persisted(&mut c, "first").await;
+        }
+        clients.push(c);
+    }
+    assert_eq!(active_rooms(server.port).await as usize, n);
+    report("open");
+    // Equal cohorts stay idle, draw live, or catch up on the same socket.
+    let width = |i: usize| [0, 1, 50][i % 3];
+    let mut acks = [Vec::new(), Vec::new()];
+    for round in 0..ROUNDS {
+        let mut pending = Vec::new();
+        for (i, c) in clients
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| width(*i) != 0)
+        {
+            let (user, _, room) = &rooms[i];
+            let group = width(i);
+            let rejoin = round == 0 && group == 50;
+            if rejoin {
+                c.leave(true).await;
+            }
+            let update = ink_update(c, SEED + usize::from(group == 50) + round * group, group);
+            pending.push(async move {
+                let start = Instant::now();
+                if rejoin {
+                    assert_eq!(c.joined(room, &token(room, user, "write")).await, 1);
+                }
+                c.send(5, &sync(2, &update)).await;
+                // A rejoin also answers the server's step 1. Its ACK may
+                // share a frame with the acknowledgement for this edit.
+                let expected = 1 + u64::from(rejoin);
+                assert_eq!(c.acked_total(expected).await, expected);
+                let us = start.elapsed().as_micros();
+                if round % 3 == 2 {
+                    persisted(c, &format!("round{round}")).await;
+                }
+                (group, us)
+            });
+        }
+        for (group, us) in join_all(pending).await {
+            acks[usize::from(group == 50)].push(us);
+        }
+    }
+    report("persisted");
+    // Let the previous checkpoint's fold settle, then check a simultaneous
+    // fresh join on each busy board while the original writers remain.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let ids = rooms
+        .iter()
+        .skip(2)
+        .step_by(3)
+        .map(|(_, id, _)| id.as_str())
+        .collect::<Vec<_>>();
+    let stats = db(&env).await.query_one(
+        "SELECT sum(log_bytes)::bigint, sum(octet_length(state)) FROM material_yjs_documents WHERE material_id=ANY($1)",
+        &[&ids],
+    ).await.unwrap();
+    println!(
+        "rejoined_log_bytes={} rejoined_base_bytes={}",
+        stats.get::<_, i64>(0),
+        stats.get::<_, i64>(1)
+    );
+    for (group, mut samples) in [1, 50].into_iter().zip(acks) {
+        let first = *samples[..n / 3].iter().max().unwrap();
+        samples.sort();
+        println!(
+            "group={group} first_max_us={first} p50_us={} p95_us={} max_us={}",
+            samples[samples.len() / 2],
+            samples[(samples.len() * 95).div_ceil(100) - 1],
+            samples.last().unwrap()
+        );
+    }
+    let start = Instant::now();
+    let mut joins = join_all(
+        rooms
+            .iter()
+            .skip(2)
+            .step_by(3)
+            .map(|(user, _, room)| async {
+                let mut c = Client::at_board(server.port, room, user).await;
+                assert!(c.settle(|c| holds(c, SEED + 1 + ROUNDS * 50)).await);
+                start.elapsed().as_micros()
+            }),
+    )
+    .await;
+    joins.sort();
+    println!(
+        "join_p50_us={} join_max_us={}",
+        joins[joins.len() / 2],
+        joins.last().unwrap()
+    );
+    report("joined");
+    drop(clients);
+    unloaded(server.port).await;
+    for (_, mid, _) in &rooms {
+        assert!(log_folded(&env, mid).await);
+    }
+    report("closed");
+    drop(server);
+    let reader = launch().await;
+    for (i, (user, _, room)) in rooms.iter().enumerate() {
+        let mut c = Client::at_board(reader.port, room, user).await;
+        assert!(
+            c.settle(|c| holds(c, SEED + usize::from(width(i) == 50) + ROUNDS * width(i)))
+                .await,
+            "{room}"
+        );
+    }
+    unloaded(reader.port).await;
+}

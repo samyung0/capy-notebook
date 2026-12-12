@@ -432,7 +432,7 @@ pub(crate) fn board_growth(update: &yrs::Update, bytes: usize) -> u64 {
 /// A board update's trial, after the room's checks (the client-id rule, the
 /// marker root, `board::Board::read`), on `doc`, the board's replica: one
 /// the room can place, within its work budget and no deeper than
-/// [BOARD_DEPTH] (`ydoc::inspect_bounded`), writing only the blocks root,
+/// [BOARD_DEPTH] (`ydoc::inspect_replica`), writing only the blocks root,
 /// and keeping the state within [CANVAS_BOARD_MAX]. The room tries an
 /// update so when its read flagged it or its growth would pass the cap;
 /// any other enters on [RoomValidator::board_grows] alone.
@@ -449,20 +449,21 @@ pub(crate) fn board_growth(update: &yrs::Update, bytes: usize) -> u64 {
 /// something new (`board::Board::read`). Accepted after a measure, the
 /// state's exact bytes with the update come with the verdict.
 fn admit_board(
-    doc: &yrs::Doc,
-    update: &yrs::Update,
+    doc: &mut yrs::Doc,
+    update: yrs::Update,
     bytes: &[u8],
     bound: &mut u64,
-) -> (Admitted, Option<u64>) {
+) -> Result<(Admitted, Option<u64>), String> {
     let cap = CANVAS_BOARD_MAX as u64;
-    let txn = doc.transact();
-    let incoming = ydoc::Incoming::new(update);
-    let inspection = match ydoc::inspect_bounded(&txn, &incoming) {
-        Ok(inspection) => inspection,
-        Err(error) => return (Admitted::Refused(error.to_string()), None),
+    let growth = board_growth(&update, bytes.len());
+    let near_cap = *bound + growth > cap;
+    let incoming = ydoc::Incoming::new(&update);
+    let (inspection, before) = match ydoc::inspect_replica(doc, &incoming, near_cap) {
+        Ok(result) => result,
+        Err(error) => return Ok((Admitted::Refused(error.to_string()), None)),
     };
     if inspection.unheld {
-        return (Admitted::Unheld, None);
+        return Ok((Admitted::Unheld, None));
     }
     if inspection
         .containers
@@ -470,33 +471,26 @@ fn admit_board(
         .any(|found| &*found.root != BOARD_ROOT)
     {
         let refused = "a board update writes only the blocks root";
-        return (Admitted::Refused(refused.into()), None);
+        return Ok((Admitted::Refused(refused.into()), None));
     }
-    let growth = board_growth(update, bytes.len());
-    if !inspection.unnamed && *bound + growth <= cap {
+    let Some(before) = before else {
+        if inspection.trial.is_none() {
+            ydoc::apply(doc, update).map_err(|error| error.to_string())?;
+        }
         *bound += growth;
-        return (Admitted::Accepted, None);
-    }
-    let before = state_bytes(&txn);
-    // The inspection tried it on a copy already, unless it is a small edit.
-    let placed = match inspection.trial {
-        Some(placed) => placed,
-        None => match ydoc::placed(&txn, &incoming) {
-            Ok(placed) => placed,
-            Err(error) => return (Admitted::Refused(error.to_string()), None),
-        },
+        return Ok((Admitted::Accepted, None));
     };
-    let after = state_bytes(&placed.transact());
+    let after = state_bytes(&doc.transact());
     if after <= before.max(cap) {
         *bound = after;
-        (Admitted::Accepted, Some(after))
+        Ok((Admitted::Accepted, Some(after)))
     } else {
         *bound = before;
         let metrics = board_metrics(after);
-        (
+        Ok((
             Admitted::Limit(LimitCode::DocumentSizeExceeded, metrics),
             None,
-        )
+        ))
     }
 }
 
@@ -559,7 +553,8 @@ impl RoomValidator {
         }
     }
 
-    /// A board's update on its replica ([admit_board]), with the state's
+    /// Applies a board update to its disposable replica ([admit_board]).
+    /// Discard the replica on any refusal. Returns the state's
     /// exact bytes when the trial measured them with the update placed (near
     /// the cap, or deleting content it does not name). `doc` is the replica
     /// (`board::Board::replica`), built for the trial of an update past a
@@ -568,14 +563,14 @@ impl RoomValidator {
     /// update as it was sent, its size counted in them.
     pub fn admit_board(
         &mut self,
-        doc: &yrs::Doc,
-        update: &yrs::Update,
+        doc: &mut yrs::Doc,
+        update: yrs::Update,
         bytes: &[u8],
-    ) -> (Admitted, Option<u64>) {
+    ) -> Result<(Admitted, Option<u64>), String> {
         match self {
             RoomValidator::Board(bound) => admit_board(doc, update, bytes, bound),
             RoomValidator::Note(_) | RoomValidator::Item(_) => {
-                (Admitted::Refused("not a board".into()), None)
+                Ok((Admitted::Refused("not a board".into()), None))
             }
         }
     }
@@ -719,9 +714,11 @@ mod tests {
     /// lower than the state.
     fn send(room: &yrs::Doc, validator: &mut RoomValidator, bytes: &[u8]) -> Admitted {
         let update = ydoc::decode(bytes).unwrap();
-        let (admitted, _) = validator.admit_board(room, &update, bytes);
+        let mut replica = tab(room, 0);
+        let (admitted, _) = validator.admit_board(&mut replica, update, bytes).unwrap();
         if matches!(admitted, Admitted::Accepted) {
-            ydoc::apply(room, update).unwrap();
+            ydoc::apply(room, ydoc::decode(bytes).unwrap()).unwrap();
+            assert_eq!(whole(room), whole(&replica));
         }
         let state = whole(room).len() as u64;
         assert!(state <= CANVAS_BOARD_MAX as u64, "a state of {state} bytes");
@@ -1384,7 +1381,10 @@ mod tests {
             let bytes = collected(11, 0, ydoc::MAX_CLOCK + 1);
             let update = Update::decode_v1(&bytes).unwrap();
             let admitted = if name == "board" {
-                validator.admit_board(&room, &update, &bytes).0
+                validator
+                    .admit_board(&mut tab(&room, 0), update, &bytes)
+                    .unwrap()
+                    .0
             } else {
                 validator.admit(&room, &update, false)
             };
@@ -1409,7 +1409,7 @@ mod tests {
 
     /// Board review 2.2: yrs copies an item's content at every split and
     /// counts none of it. Every room counts it, a board within its budget
-    /// (`ydoc::inspect_bounded`), a note within `ydoc::ROOM_WORK` ("Cap at
+    /// (`ydoc::inspect_replica`), a note within `ydoc::ROOM_WORK` ("Cap at
     /// 2 s", Epo 2026-12-02): 5,000 scattered deletions out of one text of
     /// 100,000 characters are refused by a board and taken by a note room.
     #[test]

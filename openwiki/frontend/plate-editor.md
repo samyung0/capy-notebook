@@ -7461,7 +7461,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       admission bounds what an update may cost, never its shape. After the checks every material room makes (the 4 MiB sync message,
       the token, the client-id rule, the marker root), `admit_board` takes an update
       that:
-      - the room can place (`ydoc::inspect_bounded`): no struct or deleted range
+      - the room can place (`ydoc::inspect_replica`): no struct or deleted range
         ends past clock 2^30 (`ydoc::MAX_CLOCK`, a ceiling for every room since this
         build: two 11-byte GC structs wrapped a client's clock in a release build and
         left a stored document that no longer loaded; note, flashcard and source
@@ -7501,6 +7501,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
         items count like growth, a full board can always be thinned, and a person who
         cleared part of a full board draws again at once. An update that tells the
         room nothing new (a joiner's step 2) is not sized.
+
+      For a flagged or near-cap edit the room replays the stored bytes and
+      recent writes into one disposable Yrs document under the board work
+      permit. The container checks read the original document. After the
+      read transaction ends, Yrs counts the trial directly on that replica.
+      The same document supplies the new type depths and exact byte size.
+      A refusal drops the replica, including any partially applied changes.
+      Other room types still try large updates on a separate copy of the
+      live document.
 
       A refusal closes that writer's channel alone. One for size reaches the tab as
       `document-rejected` with `document_size_exceeded` and

@@ -4932,9 +4932,11 @@ impl Room {
             return Err(Outcome::refused(Class::Unavailable, "not a board room"));
         };
         let tried = tokio::task::block_in_place(|| -> Result<Verdict, String> {
-            let replica = board.replica().map_err(|error| error.to_string())?;
+            let mut replica = board.replica().map_err(|error| error.to_string())?;
             let update = ydoc::decode(fresh.bytes()).map_err(|error| error.to_string())?;
-            let (admitted, measured) = note.validator.admit_board(&replica, &update, fresh.bytes());
+            let (admitted, measured) =
+                note.validator
+                    .admit_board(&mut replica, update, fresh.bytes())?;
             let verdict = match admitted {
                 crate::model::Admitted::Accepted => Verdict::Accept,
                 crate::model::Admitted::Unheld => Verdict::Unheld,
@@ -4944,9 +4946,6 @@ impl Room {
             };
             if !matches!(verdict, Verdict::Accept) {
                 return Ok(verdict);
-            }
-            if measured.is_none() || fresh.unplaced_types() {
-                ydoc::apply(&replica, update).map_err(|error| error.to_string())?;
             }
             if fresh.unplaced_types() {
                 fresh.take_depths(&replica);

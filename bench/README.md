@@ -215,6 +215,14 @@ writer. `pen_room` sends one stroke per update and `pen_burst` sends 50.
 The pen runs require local JS dependencies for the binary stroke generator
 and the server host needs `ps` for RSS samples.
 
+The [canvas trial comparison](collaboration/reports/2026-12-12-canvas-trials.md)
+uses `pen_burst` and a Linux mix of idle boards, single strokes, reconnects
+and fresh joins. For the mix, set `CAPY_BENCH_ROOMS` to a multiple of three,
+set `CAPY_BENCH_SHARE_BYTES` to the server's memory share, and run
+`bench/collaboration/scripts/room-capacity/run.sh ink_mix --release` with
+the same disposable stack. The driver checks every saved board on a cold
+reopen. Its synthetic strokes need no JS dependencies.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle
