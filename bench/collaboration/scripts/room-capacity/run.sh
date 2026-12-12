@@ -2,7 +2,7 @@
 # From the repo root, against a disposable migrated test stack. Reuse the
 # server's actual integration protocol peers without adding a CI bench target.
 set -euo pipefail
-if [[ "${1:-}" != ink_traffic && "${1:-}" != pressure_traffic ]]; then
+if [[ "${1:-}" != ink_traffic && "${1:-}" != pressure_traffic && "${1:-}" != pressure_reconnect ]]; then
   : "${CAPY_IT_DATABASE_URL:?use a disposable integration database}"
   : "${CAPY_IT_REDIS_URL:?use an isolated integration Redis}"
 fi

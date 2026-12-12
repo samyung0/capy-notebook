@@ -157,19 +157,11 @@ impl PressureRoom {
                 &token_for(&self.name, &self.user, "write", 1800),
             )
             .await;
-        let first = tokio::time::timeout(Duration::from_secs(10), client.ws.next())
+        if !tokio::time::timeout(Duration::from_secs(10), pressure_admitted(&mut client))
             .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let Ws::Binary(bytes) = first else {
-            panic!("expected join response")
-        };
-        if let Some(joined) = client.took(&bytes, 1).await {
-            assert_eq!(joined[0], 1);
-        } else {
-            let reason = client.until(2).await.expect("join refusal");
-            assert_eq!(text_payload(&reason), "collaboration-busy");
+            .expect("join timeout")
+            .expect("socket closed during ramp")
+        {
             return None;
         }
         let sv = client.doc.transact().state_vector().encode_v1();
@@ -182,6 +174,41 @@ impl PressureRoom {
         assert_eq!(client.acked_count().await, 1);
         Some(client)
     }
+}
+
+// The normal client reopens a socket closed at its ten-second no-room
+// deadline, including while waiting after a memory refusal.
+async fn pressure_frame(client: &mut Client) -> Option<Vec<u8>> {
+    loop {
+        match client
+            .ws
+            .next()
+            .await
+            .expect("socket ended")
+            .expect("frame")
+        {
+            Ws::Ping(_) | Ws::Pong(_) => continue,
+            Ws::Binary(bytes) => return Some(bytes.to_vec()),
+            Ws::Close(Some(close))
+                if u16::from(close.code) == 1008 && close.reason == "no room joined" =>
+            {
+                return None;
+            }
+            other => panic!("unexpected join response {other:?}"),
+        }
+    }
+}
+
+async fn pressure_admitted(client: &mut Client) -> Option<bool> {
+    let bytes = pressure_frame(client).await?;
+    if let Some(joined) = client.took(&bytes, 1).await {
+        assert_eq!(joined[0], 1);
+    } else {
+        let reason = client.until(2).await.expect("join refusal");
+        assert_eq!(text_payload(&reason), "collaboration-busy");
+        return Some(false);
+    }
+    Some(true)
 }
 
 #[tokio::test]
@@ -345,6 +372,32 @@ async fn pressure_wave(writers: &mut [Client], rooms: &[PressureRoom], wave: usi
 // the load generator once initial sync has been verified.
 #[tokio::test]
 async fn pressure_traffic() {
+    pressure_ramp(None).await;
+}
+
+#[tokio::test]
+async fn pressure_reconnect() {
+    let delay = std::env::var("CAPY_BENCH_RECONNECT_MS")
+        .unwrap()
+        .parse()
+        .unwrap();
+    pressure_ramp(Some(Duration::from_millis(delay))).await;
+}
+
+fn pressure_idle(
+    mut ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Some(message) = ws.next().await {
+            assert!(
+                !matches!(message.unwrap(), Ws::Close(_)),
+                "idle peer closed"
+            );
+        }
+    })
+}
+
+async fn pressure_ramp(reconnect: Option<Duration>) {
     use futures::stream;
     use std::time::Instant;
     let rooms = pressure_roster();
@@ -359,6 +412,7 @@ async fn pressure_traffic() {
         }
     }
     let mut idle = Vec::new();
+    let mut peers = Vec::new();
     let mut refused = [0usize; 2];
     let mut probes = rooms[PRESSURE_ACTIVE..].chunks_exact(2);
     let mut wave = 0;
@@ -370,8 +424,14 @@ async fn pressure_traffic() {
         pressure_metrics(&host, port, count).await;
         if refused != [0, 0] || count == rooms.len() {
             println!(
-                "final_rooms={count} refused_notes={} refused_boards={} waves={wave}",
-                refused[0], refused[1]
+                "{}={count} refused_notes={} refused_boards={} waves={wave}",
+                if reconnect.is_some() {
+                    "before_rooms"
+                } else {
+                    "final_rooms"
+                },
+                refused[0],
+                refused[1]
             );
             break;
         }
@@ -394,26 +454,21 @@ async fn pressure_traffic() {
                 async move {
                     let start = Instant::now();
                     let joined = room.open(host, port, 0).await;
-                    (room.board, joined, start.elapsed().as_micros())
+                    (room, joined, start.elapsed().as_micros())
                 }
             })
             .buffered(4);
         let mut latencies = Vec::new();
-        while let Some((board, client, latency)) = joins.next().await {
+        while let Some((room, client, latency)) = joins.next().await {
             let Some(client) = client else {
-                refused[usize::from(board)] += 1;
+                refused[usize::from(room.board)] += 1;
                 continue;
             };
             latencies.push(latency);
-            let mut ws = client.ws;
-            idle.push(tokio::spawn(async move {
-                while let Some(message) = ws.next().await {
-                    assert!(
-                        !matches!(message.unwrap(), Ws::Close(_)),
-                        "idle peer closed"
-                    );
-                }
-            }));
+            if reconnect.is_some() {
+                peers.push((room, client.doc));
+            }
+            idle.push(pressure_idle(client.ws));
         }
         assert!(idle.iter().all(|task| !task.is_finished()));
         if !latencies.is_empty() {
@@ -423,4 +478,177 @@ async fn pressure_traffic() {
     for task in idle {
         task.abort();
     }
+
+    if let Some(delay) = reconnect {
+        // Stage one unsent wave without touching the sockets. On rejoin
+        // only the sync handshake can deliver these edits to the server.
+        let mut returning = Vec::new();
+        for (i, mut client) in writers.into_iter().enumerate() {
+            let room = &rooms[i / 2];
+            if room.board {
+                let width = PRESSURE_BATCH + PRESSURE_EDITS - 1;
+                ink_update(
+                    &mut client,
+                    PRESSURE_SIZE + (2 * wave + i % 2) * width,
+                    width,
+                );
+            } else {
+                let text = if i % 2 == 0 { "a" } else { "b" };
+                client.typed(&text.repeat(PRESSURE_EDITS));
+            }
+            returning.push((room, client.doc));
+        }
+        returning.append(&mut peers);
+        reconnect_pressure(&host, port, delay, returning, wave).await;
+    }
+}
+
+// Mirror reconnectDelay.ts's full jitter. A dropped socket and a room
+// refused for memory each start their own backoff at attempt zero.
+fn reconnect_wait(attempt: u32) -> Duration {
+    jitter_below((1_000u64 << attempt.min(5)).min(30_000))
+}
+
+fn jitter_below(ceiling: u64) -> Duration {
+    Duration::from_millis((uuid::Uuid::new_v4().as_u128() as u32 as u64) % ceiling)
+}
+
+async fn reconnect_pressure(
+    host: &str,
+    port: u16,
+    delay: Duration,
+    peers: Vec<(&PressureRoom, Doc)>,
+    waves: usize,
+) {
+    use futures::future::join_all;
+    use tokio::time::{Instant, sleep, sleep_until, timeout_at};
+
+    // One common clock includes backoff and refused attempts. A client
+    // that is still waiting at the cutoff must not disappear from totals.
+    // A benchmark-only alternative to the normal socket jitter. Only
+    // clean peers may be spread out. Both writers have unsent changes.
+    let idle_spread = std::env::var_os("CAPY_BENCH_IDLE_SPREAD_MS").map(|value| {
+        let ms: u64 = value.to_str().unwrap().parse().unwrap();
+        assert!(ms > 0);
+        ms
+    });
+    let start = Instant::now() + delay;
+    let attempts = peers
+        .into_iter()
+        .enumerate()
+        .map(|(i, (room, doc))| async move {
+            let writer = i < 2 * PRESSURE_ACTIVE;
+            let mut busy = 0;
+            let mut closes = 0;
+            let mut joined = None;
+            let mut synced = None;
+            let mut saved = None;
+            let result = timeout_at(start + Duration::from_secs(90), async {
+                let wait = match idle_spread {
+                    Some(ms) if !writer => jitter_below(ms),
+                    _ => reconnect_wait(0),
+                };
+                sleep_until(start + wait).await;
+                let mut client = Client::open_at(host, port).await;
+                client.doc = doc;
+                // Keep even a read-only-so-far session's original client id.
+                loop {
+                    let token = token_offering(&room.name, &room.user, "write", client.id());
+                    client
+                        .send(
+                            0,
+                            &join_payload_as(
+                                &room.name,
+                                &token,
+                                Some(client_protocol()),
+                                client.id(),
+                            ),
+                        )
+                        .await;
+                    match pressure_admitted(&mut client).await {
+                        Some(true) => break,
+                        Some(false) => {
+                            client.channel += 1;
+                            busy += 1;
+                            let wait = reconnect_wait(busy - 1);
+                            match tokio::time::timeout(wait, pressure_frame(&mut client)).await {
+                                Err(_) => continue,
+                                Ok(None) => {}
+                                Ok(Some(_)) => panic!("message after refusal"),
+                            }
+                        }
+                        None => {}
+                    }
+                    closes += 1;
+                    sleep(reconnect_wait(0)).await;
+                    let mut next = Client::open_at(host, port).await;
+                    next.doc = client.doc;
+                    client = next;
+                }
+                joined = Some(start.elapsed().as_millis());
+                let sv = client.doc.transact().state_vector().encode_v1();
+                client.send(5, &sync(0, &sv)).await;
+                // The retained document already contains the local edits. Wait
+                // for the server's diff and acknowledgement of our own diff.
+                let mut step2 = false;
+                while !step2 || !client.inbox.iter().any(|m| m.kind == 6) {
+                    let message = client.ws.next().await.unwrap().unwrap();
+                    match message {
+                        Ws::Binary(bytes) => {
+                            let first = client.took(&bytes, 5).await;
+                            step2 |= first.as_deref().is_some_and(|p| p.first() == Some(&1))
+                                || client
+                                    .inbox
+                                    .iter()
+                                    .any(|m| m.kind == 5 && m.payload.first() == Some(&1));
+                        }
+                        Ws::Ping(_) | Ws::Pong(_) => continue,
+                        _ => panic!("unexpected reconnect message for peer {i}"),
+                    }
+                }
+                assert_eq!(client.acked_count().await, 1);
+                synced = Some(start.elapsed().as_millis());
+                if writer {
+                    persisted(&mut client, &format!("back{i}")).await;
+                    saved = Some(start.elapsed().as_millis());
+                }
+                let task = pressure_idle(client.ws);
+                (task, client.doc)
+            })
+            .await;
+            let ms = |time: Option<u128>| time.map_or(-1, |v| v as i64);
+            println!(
+                "peer={i} board={} writer={writer} busy={busy} closes={closes} join_ms={} sync_ms={} save_ms={}",
+                room.board,
+                ms(joined),
+                ms(synced),
+                ms(saved)
+            );
+            if writer {
+                assert!(saved.is_some(), "writer {i} did not persist");
+            }
+            result.ok()
+        });
+    let results = join_all(attempts).await;
+    let connected = results.iter().flatten().count();
+    assert!(
+        results
+            .iter()
+            .flatten()
+            .all(|(task, _)| !task.is_finished())
+    );
+    println!(
+        "returned={connected} pending={} elapsed_ms={}",
+        results.len() - connected,
+        start.elapsed().as_millis()
+    );
+    for (task, _) in results.iter().flatten() {
+        task.abort();
+    }
+    // The unmodified cold reader will check both writers' extra wave.
+    println!(
+        "final_rooms={} waves={}",
+        results.len() - PRESSURE_ACTIVE,
+        waves + 1
+    );
 }

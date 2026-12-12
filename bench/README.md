@@ -241,6 +241,10 @@ clients disconnect together. The
 [background release comparison](collaboration/reports/2026-12-13-background-release.md)
 also tracks server responsiveness and memory while idle Yrs documents
 are freed under swap pressure.
+The [reconnect burst test](collaboration/reports/2026-12-13-reconnect-bursts.md)
+runs `pressure_reconnect` in place of `pressure_traffic`. Set
+`CAPY_BENCH_RECONNECT_MS` to the pause before clients start to return.
+Use the final wave count for the cold check, including offline edits.
 
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
