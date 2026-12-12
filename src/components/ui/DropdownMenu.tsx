@@ -147,7 +147,7 @@ function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       {...useDropdownMenuScope()}
       className={cn(
-        'relative flex cursor-default select-none items-center gap-2 rounded-button px-2 flat:pointer-fine:py-1 py-1.5 text-sm flat:pointer-fine:leading-5 outline-none',
+        'relative flex cursor-default select-none items-center gap-2 rounded-button px-2 flat:pointer-fine:py-1.25 py-1.5 text-sm flat:pointer-fine:leading-5 outline-none',
         'focus:bg-overlay-hover data-[highlighted]:bg-overlay-hover',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
         'data-[inset]:pl-8 [&_svg]:size-4.5 [&_svg]:shrink-0',
@@ -171,7 +171,7 @@ function DropdownMenuCheckboxItem({
       {...useDropdownMenuScope()}
       checked={checked}
       className={cn(
-        'relative flex cursor-default select-none items-center rounded-button flat:pointer-fine:py-1 py-1.5 pr-2 pl-8 text-sm flat:pointer-fine:leading-5 outline-none',
+        'relative flex cursor-default select-none items-center rounded-button flat:pointer-fine:py-1.25 py-1.5 pr-2 pl-8 text-sm flat:pointer-fine:leading-5 outline-none',
         'focus:bg-overlay-hover data-[highlighted]:bg-overlay-hover',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
         className
@@ -252,7 +252,7 @@ function DropdownMenuSubTrigger({
     <DropdownMenuPrimitive.SubTrigger
       {...useDropdownMenuScope()}
       className={cn(
-        'flex cursor-default select-none items-center gap-2 rounded-button px-2 flat:pointer-fine:py-1 py-1.5 text-sm flat:pointer-fine:leading-5 outline-none',
+        'flex cursor-default select-none items-center gap-2 rounded-button px-2 flat:pointer-fine:py-1.25 py-1.5 text-sm flat:pointer-fine:leading-5 outline-none',
         'focus:bg-overlay-hover data-[highlighted]:bg-overlay-hover data-[state=open]:bg-overlay-hover',
         'data-[disabled]:pointer-events-none data-[inset]:pl-8 data-[disabled]:opacity-40',
         '[&_svg]:size-4.5 [&_svg]:shrink-0',

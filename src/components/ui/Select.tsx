@@ -173,7 +173,7 @@ const selectItemVariants = cva(
     variants: {
       size: {
         // Menu's rows, with room on the right for the check.
-        md: 'flat:pointer-fine:py-1 py-2 flat:pointer-fine:leading-5 leading-(--body-line-height)',
+        md: 'flat:pointer-fine:py-1.25 py-2 flat:pointer-fine:leading-5 leading-(--body-line-height)',
         // Matches ToolbarPopoverItem.
         menu: 'h-7 rounded-lg py-0 pr-8 pl-2 text-sm leading-(--body-line-height) hover:bg-surface-hover-bg/80 data-highlighted:bg-surface-hover-bg/80',
         sm: 'px-2.5 flat:pointer-fine:py-1.5 py-2 text-xs',

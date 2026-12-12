@@ -75,3 +75,29 @@ test('the note outline keeps its width on press and jumps to the heading', async
     editor.getByRole('heading', { name: 'Self-check' })
   ).toBeInViewport();
 });
+
+test('Flat Members keeps the sharing rows close to the heading and each other', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('capy.style', 'flat'));
+  await page.goto('/workspaces/ws_bio/members');
+  const sharing = page.getByRole('region', { name: m.workspace_sharing() });
+  const visibility = sharing.getByText(m.share_visibility(), { exact: true });
+  const access = sharing.getByText(m.share_anyone_with_access(), {
+    exact: true,
+  });
+  await expect(access).toBeVisible();
+  const titleEnd = await page
+    .getByRole('heading', { level: 1 })
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  const hintEnd = await sharing
+    .getByText(m.share_link_hint())
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(
+    (await visibility.evaluate((el) => el.getBoundingClientRect().top)) -
+      titleEnd
+  ).toBeCloseTo(20, 0);
+  expect(
+    (await access.evaluate((el) => el.getBoundingClientRect().top)) - hintEnd
+  ).toBeCloseTo(16, 0);
+});

@@ -136,7 +136,7 @@ const ROW_CLASS =
   'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7';
 
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
-const ROW_GAP = 'gap-1 sm:gap-0.5';
+const ROW_GAP = 'gap-1 sm:gap-0.5 flat:sm:gap-1';
 
 function Row({
   item,

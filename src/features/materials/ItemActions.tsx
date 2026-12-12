@@ -28,7 +28,7 @@ export function ItemActionRow({
 }) {
   return (
     <div
-      className={cn('-ml-1.5 flex flex-wrap items-center', className)}
+      className={cn('-ml-1.5 flex flex-wrap items-center gap-x-1', className)}
       data-item-actions=""
     >
       {children}

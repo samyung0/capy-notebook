@@ -75,7 +75,7 @@ From md (768px, so iPads keep it, Epo 2026-11-06) every workspace page
 leads with a labelled icon rail (`WorkspaceRail.tsx`). It sits on the shell
 so the frame shows through. Both styles use 66px by 48px items with an
 icon over an 11px label (10px for labels over nine characters). Capy leaves
-8px between items. Flat leaves 4px and adds a 4px inset on each side and a
+8px between items. Flat leaves 6px and adds a 4px inset on each side and a
 1px divider. Both use the same active fill and allow vertical scrolling on a
 short screen with the rail scrollbar hidden. The Files list scrolls separately.
 
@@ -175,11 +175,12 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   mode and corners on this browser. Corner changes in Settings and the drawer
   also update the preview toolbar. Select Capy to restore the default style.
   The `flat:` Tailwind variant scopes layout changes. Its 28px desktop nav
-  rows, 44px workspace section headers and square shell
+  rows with 4px gaps, 44px workspace section headers and square shell
   panels keep controls compact. From 768px Workspaces shares its heading
   row with the filters and New workspace. The rail, Files and chat keep
-  Capy's breakpoints. On a fine pointer Flat uses 28px single-line menu
-  and select rows. Touch retains the larger rows.
+  Capy's breakpoints. On a fine pointer Flat uses 30px single-line menu
+  and select rows. Touch retains the larger rows. Members leaves 20px below
+  its title and 16px between sharing controls in Flat.
 - App UI chrome in both styles uses **Fustat** (`500/800` scale) with a dark active
   sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
   page, softer dividers and borders), accent-filled checked `Switch`, tonal
@@ -225,7 +226,8 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   (Epo 2026-12-10); a failed one still says so. Preview and Practice are not in the header: a
   note's, quiz's or set's sit in the quiet row above its title
   (`ItemActionRow` in `NoteHeading`, `QuizPaneTitle` and `PaintedCards`) at every
-  width. Actions have 14px icons, a 4px gap to the label and 28px hit areas.
+  width. Actions have 14px icons, a 4px gap to the label and 28px hit areas
+  spaced 4px apart.
   The header and `TagSelect` use the same 22px `TagBadge` with a light page
   fill. The input's remove button has a 24px target. A note's, quiz's or set's cover shows as a 160px banner on its page
   (`MaterialBanner`: across the note's area and the set's pane, over the
