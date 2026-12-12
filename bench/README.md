@@ -230,6 +230,12 @@ writers, then `ink_check` on the stopped server's database to verify a cold
 reopen. Only the seed and check phases require database access. Use a fresh
 copy of the seeded database per run.
 
+The [mixed room pressure test](collaboration/reports/2026-12-12-mixed-room-pressure.md)
+keeps two writers in each of eight large notes and boards while adding idle
+rooms. Run `pressure_seed`, `pressure_traffic` and `pressure_check` with the
+same room driver. The traffic stage checks admission and saves at every
+step. The last stage reopens the edited rooms in a fresh process.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

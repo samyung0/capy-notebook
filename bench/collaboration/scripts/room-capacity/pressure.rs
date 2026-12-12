@@ -1,0 +1,426 @@
+// Mixed room pressure, appended after measure.rs. Keep the same eight rooms
+// busy at each step so increasing the count changes the idle population.
+const PRESSURE_ACTIVE: usize = 8;
+const PRESSURE_SIZE: usize = 4000;
+const PRESSURE_EDITS: usize = 16;
+const PRESSURE_BATCH: usize = 50;
+const PRESSURE_ASSETS: [&str; 4] = ["a", "b", "c", "d"];
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PressureRoom {
+    user: String,
+    material: String,
+    name: String,
+    board: bool,
+}
+
+fn pressure_text() -> String {
+    "x".repeat(300)
+}
+
+fn pressure_roster() -> Vec<PressureRoom> {
+    let path = std::env::var("CAPY_BENCH_ROSTER").unwrap();
+    let rooms: Vec<PressureRoom> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert!(rooms.len() >= PRESSURE_ACTIVE);
+    rooms
+}
+
+#[tokio::test]
+async fn pressure_seed() {
+    use futures::stream;
+    let env = env().expect("integration environment");
+    assert!(env.api.is_some());
+    let path = std::env::var("CAPY_BENCH_ROSTER").unwrap();
+    let n: usize = std::env::var("CAPY_BENCH_ROOMS").unwrap().parse().unwrap();
+    assert!(n >= PRESSURE_ACTIVE && n.is_multiple_of(2));
+    let server = start(&env).await;
+    let blocks: Vec<_> = (0..PRESSURE_SIZE)
+        .map(|i| {
+            serde_json::json!({
+                "type":"p", "id":format!("p{i}"), "children":[{"text":pressure_text()}]
+            })
+        })
+        .collect();
+    let rooms = stream::iter(0..n)
+        .map(|i| {
+            let (env, port, blocks) = (&env, server.port, &blocks);
+            async move {
+                let board = i % 2 == 0;
+                let (user, material, name) = if board {
+                    let (user, mid, room, assets) = canvas_with_assets(env, &PRESSURE_ASSETS).await;
+                    let mut c = Client::at_board(port, &room, &user).await;
+                    assert_eq!(c.acked_count().await, 1);
+                    let fill = ink_update(&mut c, 0, PRESSURE_SIZE);
+                    c.stored(&fill, "strokes").await;
+                    let images = c.edited(|doc| {
+                        for (j, asset) in assets.iter().enumerate() {
+                            draw_block(
+                                doc,
+                                &format!("img{j}"),
+                                "affine:image",
+                                &[("prop:sourceId", asset)],
+                            );
+                        }
+                    });
+                    c.stored(&images, "images").await;
+                    (user, mid, room)
+                } else {
+                    let (user, mid) =
+                        note_with(env, serde_json::Value::Array(blocks.clone())).await;
+                    let name = format!("material:{mid}:schema:1");
+                    let mut c = synced(port, &name, &user, &pressure_text()).await;
+                    assert_eq!(c.acked_count().await, 1);
+                    c.type_text(".").await;
+                    assert_eq!(c.acked_count().await, 1);
+                    persisted(&mut c, "seed").await;
+                    (user, mid, name)
+                };
+                if i % 32 == 0 {
+                    println!("seeded_index={i}");
+                }
+                PressureRoom {
+                    user,
+                    material,
+                    name,
+                    board,
+                }
+            }
+        })
+        .buffered(4)
+        .collect::<Vec<_>>()
+        .await;
+    unloaded(server.port).await;
+    let db = db(&env).await;
+    for room in &rooms {
+        room.check_storage(&db).await;
+    }
+    std::fs::write(path, serde_json::to_vec(&rooms).unwrap()).unwrap();
+}
+
+impl PressureRoom {
+    async fn check_storage(&self, db: &tokio_postgres::Client) {
+        let assets: Vec<_> = PRESSURE_ASSETS
+            .iter()
+            .map(|name| format!("{name}_{}", self.material))
+            .collect();
+        let expected = images_of(&assets.iter().map(String::as_str).collect::<Vec<_>>());
+        for _ in 0..100 {
+            let row = db
+                .query_one(
+                    "SELECT d.log_rows, d.stored_version = d.projected_version,
+                        d.base_projection->0->'images', m.content->'value'->0->'images'
+                 FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
+                 WHERE m.id=$1",
+                    &[&self.material],
+                )
+                .await
+                .unwrap();
+            if row.get::<_, i32>(0) == 0 && (!self.board || row.get::<_, bool>(1)) {
+                if self.board {
+                    for col in [2, 3] {
+                        assert_eq!(
+                            row.get::<_, serde_json::Value>(col),
+                            expected,
+                            "{}",
+                            self.material
+                        );
+                    }
+                }
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!(
+            "fold or board projection still pending for {}",
+            self.material
+        );
+    }
+
+    fn complete(&self, client: &Client, waves: usize) -> bool {
+        if self.board {
+            return ink_count(&client.doc)
+                == PRESSURE_SIZE + 2 * waves * (PRESSURE_BATCH + PRESSURE_EDITS - 1);
+        }
+        let text = client.block_text();
+        text.starts_with(&format!("{}.", pressure_text()))
+            && text.len() == pressure_text().len() + 1 + 2 * waves * PRESSURE_EDITS
+            && ['a', 'b']
+                .into_iter()
+                .all(|ch| text.matches(ch).count() == waves * PRESSURE_EDITS)
+    }
+
+    async fn open(&self, host: &str, port: u16, waves: usize) -> Option<Client> {
+        let mut client = Client::open_at(host, port).await;
+        client
+            .join(
+                &self.name,
+                &token_for(&self.name, &self.user, "write", 1800),
+            )
+            .await;
+        let first = tokio::time::timeout(Duration::from_secs(10), client.ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let Ws::Binary(bytes) = first else {
+            panic!("expected join response")
+        };
+        if let Some(joined) = client.took(&bytes, 1).await {
+            assert_eq!(joined[0], 1);
+        } else {
+            let reason = client.until(2).await.expect("join refusal");
+            assert_eq!(text_payload(&reason), "collaboration-busy");
+            return None;
+        }
+        let sv = client.doc.transact().state_vector().encode_v1();
+        client.send(5, &sync(0, &sv)).await;
+        assert!(
+            client.settle(|c| self.complete(c, waves)).await,
+            "sync {}",
+            self.name
+        );
+        assert_eq!(client.acked_count().await, 1);
+        Some(client)
+    }
+}
+
+#[tokio::test]
+async fn pressure_check() {
+    pressure_reopen(true).await;
+}
+
+// A stop during background unload can leave durable rows to replay. Keep
+// the normal check strict and exercise that shutdown case separately.
+#[tokio::test]
+async fn pressure_replay() {
+    pressure_reopen(false).await;
+}
+
+async fn pressure_reopen(drained: bool) {
+    use yrs::Map as _;
+    let waves = std::env::var("CAPY_BENCH_WAVES").unwrap().parse().unwrap();
+    let env = env().expect("integration environment");
+    let db = db(&env).await;
+    let roster = pressure_roster();
+    let edited = &roster[..PRESSURE_ACTIVE];
+    if drained {
+        for room in edited {
+            room.check_storage(&db).await;
+        }
+    }
+    let server = start(&env).await;
+    for room in edited {
+        let c = room.open("127.0.0.1", server.port, waves).await.unwrap();
+        if room.board {
+            for (j, asset) in PRESSURE_ASSETS.iter().enumerate() {
+                let image = map_at(&c.doc, &["blocks", &format!("img{j}")]).unwrap();
+                let txn = c.doc.transact();
+                assert_eq!(
+                    image.get(&txn, "prop:sourceId").unwrap().to_string(&txn),
+                    format!("{asset}_{}", room.material)
+                );
+            }
+        } else {
+            assert_eq!(
+                notes::plate::value(&c.doc.transact()).unwrap().len(),
+                PRESSURE_SIZE
+            );
+        }
+    }
+    println!("verified {} edited rooms after {waves} waves", edited.len());
+    unloaded(server.port).await;
+    if !drained {
+        for room in edited {
+            room.check_storage(&db).await;
+        }
+    }
+}
+
+async fn pressure_metrics(host: &str, port: u16, rooms: usize) {
+    let text = reqwest::Client::new()
+        .get(format!("http://{host}:{port}/metrics"))
+        .header("x-collaboration-secret", SECRET)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let gauge = |name: &str| {
+        let key = format!("capy_collaboration_{name} ");
+        text.lines()
+            .find_map(|s| s.strip_prefix(&key))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap()
+    };
+    assert_eq!(gauge("active_rooms"), rooms);
+    assert_eq!(gauge("connections"), rooms + PRESSURE_ACTIVE);
+    assert_eq!(gauge("store_failures_total"), 0);
+    let swap = gauge("swap_bytes");
+    println!(
+        "rooms={rooms} rss_kib={} swap_kib={}",
+        (gauge("memory_used_bytes") - swap) / 1024,
+        swap / 1024
+    );
+}
+
+fn pressure_latency(group: &str, mut values: Vec<u128>) {
+    values.sort_unstable();
+    let pct = |p| values[(values.len() * p as usize).div_ceil(100) - 1];
+    println!(
+        "group={group} n={} p50_us={} p95_us={} max_us={}",
+        values.len(),
+        pct(50),
+        pct(95),
+        pct(100)
+    );
+}
+
+async fn pressure_wave(writers: &mut [Client], rooms: &[PressureRoom], wave: usize) {
+    use futures::future::join_all;
+    use std::time::Instant;
+    let start = Instant::now();
+    let results = join_all(writers.iter_mut().enumerate().map(|(i, client)| {
+        let room = &rooms[i / 2];
+        async move {
+            let mut acks = Vec::new();
+            for edit in 0..PRESSURE_EDITS {
+                let update = if room.board {
+                    let width = PRESSURE_BATCH + PRESSURE_EDITS - 1;
+                    let first = PRESSURE_SIZE + (2 * wave + i % 2) * width;
+                    if edit == 0 {
+                        ink_update(client, first, PRESSURE_BATCH)
+                    } else {
+                        ink_update(client, first + PRESSURE_BATCH + edit - 1, 1)
+                    }
+                } else {
+                    client.typed(if i % 2 == 0 { "a" } else { "b" })
+                };
+                let sent = Instant::now();
+                client.send(5, &sync(2, &update)).await;
+                assert_eq!(client.acked_count().await, 1);
+                acks.push(sent.elapsed().as_micros());
+                if edit + 1 < PRESSURE_EDITS {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+            let save = Instant::now();
+            persisted(client, &format!("w{wave}p{i}")).await;
+            (room.board, acks, save.elapsed().as_micros())
+        }
+    }))
+    .await;
+    let elapsed = start.elapsed().as_millis();
+    for (client, room) in writers.iter_mut().zip(rooms.iter().flat_map(|r| [r, r])) {
+        assert!(
+            client.settle(|c| room.complete(c, wave + 1)).await,
+            "converge {}",
+            room.name
+        );
+    }
+    println!("wave={} persisted_ms={elapsed}", wave + 1);
+    let mut batch = Vec::new();
+    let mut strokes = Vec::new();
+    let mut notes = Vec::new();
+    let mut saves = Vec::new();
+    for (board, mut acks, save) in results {
+        if board {
+            batch.push(acks.remove(0));
+            strokes.extend(acks);
+        } else {
+            notes.extend(acks);
+        }
+        saves.push(save);
+    }
+    pressure_latency("batch", batch);
+    pressure_latency("stroke", strokes);
+    pressure_latency("note", notes);
+    pressure_latency("save", saves);
+}
+
+// Keep idle sockets answering heartbeats. Their documents can be dropped on
+// the load generator once initial sync has been verified.
+#[tokio::test]
+async fn pressure_traffic() {
+    use futures::stream;
+    use std::time::Instant;
+    let rooms = pressure_roster();
+    let host = std::env::var("CAPY_BENCH_HOST").unwrap();
+    let port = std::env::var("CAPY_BENCH_PORT").unwrap().parse().unwrap();
+    let step: usize = std::env::var("CAPY_BENCH_STEP").unwrap().parse().unwrap();
+    assert!(step > 0 && step.is_multiple_of(2));
+    let mut writers = Vec::new();
+    for room in &rooms[..PRESSURE_ACTIVE] {
+        for _ in 0..2 {
+            writers.push(room.open(&host, port, 0).await.unwrap());
+        }
+    }
+    let mut idle = Vec::new();
+    let mut refused = [0usize; 2];
+    let mut probes = rooms[PRESSURE_ACTIVE..].chunks_exact(2);
+    let mut wave = 0;
+    loop {
+        let count = PRESSURE_ACTIVE + idle.len();
+        pressure_wave(&mut writers, &rooms, wave).await;
+        wave += 1;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        pressure_metrics(&host, port, count).await;
+        if refused != [0, 0] || count == rooms.len() {
+            println!(
+                "final_rooms={count} refused_notes={} refused_boards={} waves={wave}",
+                refused[0], refused[1]
+            );
+            break;
+        }
+        // A fresh tab can touch swapped pages of an older, still-open
+        // document. Use a different pair each time so it starts cold.
+        if count > PRESSURE_ACTIVE {
+            for room in probes.next().unwrap() {
+                let at = Instant::now();
+                let _peer = room.open(&host, port, 0).await.expect("held room");
+                println!(
+                    "held_board={} join_us={}",
+                    room.board,
+                    at.elapsed().as_micros()
+                );
+            }
+        }
+        let mut joins = stream::iter(&rooms[count..rooms.len().min(count + step)])
+            .map(|room| {
+                let host = &host;
+                async move {
+                    let start = Instant::now();
+                    let joined = room.open(host, port, 0).await;
+                    (room.board, joined, start.elapsed().as_micros())
+                }
+            })
+            .buffered(4);
+        let mut latencies = Vec::new();
+        while let Some((board, client, latency)) = joins.next().await {
+            let Some(client) = client else {
+                refused[usize::from(board)] += 1;
+                continue;
+            };
+            latencies.push(latency);
+            let mut ws = client.ws;
+            idle.push(tokio::spawn(async move {
+                while let Some(message) = ws.next().await {
+                    assert!(
+                        !matches!(message.unwrap(), Ws::Close(_)),
+                        "idle peer closed"
+                    );
+                }
+            }));
+        }
+        assert!(idle.iter().all(|task| !task.is_finished()));
+        if !latencies.is_empty() {
+            pressure_latency("open", latencies);
+        }
+    }
+    for task in idle {
+        task.abort();
+    }
+}
