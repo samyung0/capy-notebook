@@ -7,7 +7,7 @@ export interface SegmentedOption<T extends string> {
 
 /** A choice of 2–4 options side by side: a recessed track with an elevated
  * active thumb in Capy (`capy-components.css`), and a bordered split box in
- * Notion. */
+ * Flat. */
 export function SegmentedControl<T extends string>({
   className,
   disabled,
@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string>({
           <button
             aria-pressed={active}
             className={cn(
-              'h-[calc(var(--control-h)-2px)] whitespace-nowrap not-first:border-line not-first:border-l px-5 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset disabled:cursor-default disabled:opacity-50',
+              'h-[calc(var(--control-h)-2px)] whitespace-nowrap not-first:border-line not-first:border-l flat:px-2.5 px-5 flat:font-medium font-semibold flat:text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset disabled:cursor-default disabled:opacity-50',
               active
                 ? 'bg-action text-action-fg'
                 : 'text-fg-secondary enabled:hover:bg-surface-hover-bg'

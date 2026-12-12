@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { FrostPanel, PageFrame } from '@/api/types';
 
-export type Style = 'capy' | 'notion';
+export type Style = 'capy' | 'flat';
 export type Radius = 'normal' | 'pill';
 export type Theme = 'latte' | 'mocha' | 'frappe';
 
@@ -18,9 +18,9 @@ export const STYLES: {
     value: 'capy',
   },
   {
-    label: 'Notion',
+    label: 'Flat',
     supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'notion',
+    value: 'flat',
   },
 ];
 
@@ -39,7 +39,7 @@ export const THEMES: {
  * Mocha, the colours each reads as, so the two stay apart at swatch size. */
 const SWATCH_COLORS: Record<Style, Record<Theme, string>> = {
   capy: { frappe: '#2f3e52', latte: '#f5f6f8', mocha: '#0d1219' },
-  notion: { frappe: '#303034', latte: '#f7f7f5', mocha: '#171717' },
+  flat: { frappe: '#303034', latte: '#f5f5f3', mocha: '#171717' },
 };
 
 export function themeSwatch(style: Style, theme: Theme): string {

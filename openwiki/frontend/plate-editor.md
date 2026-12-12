@@ -438,7 +438,7 @@ pairs, and Liveblocks' cursor guide also finds a linear transition smoother
 than an eased one. A block
 selection is a 2 px outline 4 px outside each run, from its first block's
 top to its last block's bottom, its corners half the theme's
-`--radius-button` (capy normal 4 px, pill 5 px, notion 3 px), with the name in a
+`--radius-button` (capy normal 4 px, pill 5 px, flat 3 px), with the name in a
 flag at its top right. A name past 128 px is cut with an ellipsis, in the pill
 and the flag. Both use `--peer-<n>` and `--peer-fg` (white on the
 light shades, #11111b on the dark), and a block the note does not render
@@ -3120,7 +3120,7 @@ design, option d), and the nudge's release file on 2026-10-17.
   View pages ride optional `load` fields, `kept` and `keep`, and new `keep`
   and `drop-kept` messages, which an older host or runtime ignores). Its deploy request names "client protocol
   50 -> 51, source 50 -> 51".
-  The corners setting (Epo 2026-12-12: styles `capy` and `notion`, corners a
+  The corners setting (Epo 2026-12-12: styles `capy` and `flat`, corners a
   separate `normal` or `pill` setting) made `set-appearance` carry a required
   `radius` and drop the `fisheye` style, so it raised
   `OFFICE_PROTOCOL_VERSION` to 17, `CLIENT_PROTOCOL` to 52 and `MIN_SOURCE` to
@@ -5451,7 +5451,7 @@ General also holds Note font (scoped to notes only): Google Sans Flex (`ROND 40`
 400 base) or Fustat (`500` base), both with roomy block gaps, or the system font
 with the Plate playground's compact ones (paragraphs 4px padding and 1.5 line
 height, my-1 lists, quotes, code, callouts and columns; headings unchanged).
-Without a pick the style decides: capy shows Google Sans Flex (`gsf`), notion the
+Without a pick the style decides: capy shows Google Sans Flex (`gsf`), flat the
 system font. A pick is per browser in `capy.noteFont` (`noteFont.ts`), not the prefs
 blob, so the head scripts in `index.html` and `share.html` set
 `<html data-note-font>` before first paint; `tailwind.css` maps it to
@@ -5922,7 +5922,7 @@ that branch.
   outranks the theme sheet and the board's dark palette, and stands down while the
   marking image is drawn (`[data-board-light]`). What is selected or active is the
   app's accent on the board as in the note (Epo 2026-11-13, F1; until then the board
-  kept AFFiNE's blue), so the notion style's is blue. The selection frame is
+  kept AFFiNE's blue), so the flat style's is blue. The selection frame is
   Excalidraw's (local change 56): a 1px accent line 6px off the selection, dashed
   round several, 9px square corners filled with the board's paper
   (`--capy-handle-fill`), a faint bar outside each side that resizes, and a rotate
@@ -6060,7 +6060,7 @@ aligned while Plate stays in the app). Built so far:
   block lies over the top 16px of the editable, so only the row, the title and
   the properties take the pointer:
   clicks on its padding go through to what is under it. The space over the
-  title (40px, 64px from a box wider than 640px) is `note-column-head`, the
+  title (40px in Capy and 16px in Flat, rising to 64px and 24px for a box wider than 640px) is `note-column-head`, the
   column's padding clamp again and not a container query: with a query
   container in the note's scroller, WebKit's scroll anchoring stops holding a
   reader's place while blocks go in above (measured 2026-11-10 on Playwright

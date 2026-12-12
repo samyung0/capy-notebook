@@ -5,7 +5,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('defaults capy notes to Google Sans Flex and persists explicit overrides', () => {
   expect(defaultNoteFont('capy')).toBe('gsf');
-  expect(defaultNoteFont('notion')).toBe('system');
+  expect(defaultNoteFont('flat')).toBe('system');
 
   const values = new Map<string, string>();
   const dataset: Record<string, string> = {};
@@ -16,7 +16,7 @@ it('defaults capy notes to Google Sans Flex and persists explicit overrides', ()
   vi.stubGlobal('document', { documentElement: { dataset } });
 
   expect(currentNoteFont('capy')).toBe('gsf');
-  expect(currentNoteFont('notion')).toBe('system');
+  expect(currentNoteFont('flat')).toBe('system');
 
   setNoteFont('fustat');
   expect(values.get('capy.noteFont')).toBe('fustat');
@@ -26,5 +26,5 @@ it('defaults capy notes to Google Sans Flex and persists explicit overrides', ()
   setNoteFont('gsf');
   expect(values.get('capy.noteFont')).toBe('gsf');
   expect(dataset.noteFont).toBe('gsf');
-  expect(currentNoteFont('notion')).toBe('gsf');
+  expect(currentNoteFont('flat')).toBe('gsf');
 });

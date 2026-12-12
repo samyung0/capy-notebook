@@ -75,7 +75,7 @@ export function FileListItem({
         className={cn(
           'group relative flex min-h-7.5 items-center rounded-button pr-1 hover:bg-surface-hover-bg group-data-[dragging]/file-tree:bg-transparent!',
           indent ? 'pl-7' : 'pl-2',
-          active && 'bg-surface-hover-bg'
+          active && 'bg-surface-hover-bg flat:bg-surface-dark'
         )}
       >
         {/* Board T3's row: 30px, a 16px icon, one truncated line; the open
@@ -118,7 +118,7 @@ export function FileListItem({
             display="hover"
             hoverClassName={cn(
               'absolute top-1/2 right-1 -translate-y-1/2 pl-0 [--scroll-fade-start:0px]',
-              active && 'bg-surface-hover-bg'
+              active && 'bg-surface-hover-bg flat:bg-surface-dark'
             )}
             hoverIconContainerClassName="p-1 focus-visible:ring-inset"
             leadingItems={

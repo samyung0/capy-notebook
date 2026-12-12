@@ -199,7 +199,7 @@ describe('office host protocol', () => {
     };
     expect(isOfficeHostMessage(message)).toBe(true);
     expect(isOfficeHostMessage({ ...message, radius: 'pill' })).toBe(true);
-    expect(isOfficeHostMessage({ ...message, style: 'notion' })).toBe(true);
+    expect(isOfficeHostMessage({ ...message, style: 'flat' })).toBe(true);
     expect(isOfficeHostMessage({ ...message, radius: undefined })).toBe(false);
     expect(isOfficeHostMessage({ ...message, radius: 'round' })).toBe(false);
     expect(isOfficeHostMessage({ ...message, theme: 'dark' })).toBe(false);

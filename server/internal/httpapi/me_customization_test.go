@@ -36,7 +36,7 @@ func TestCustomization(t *testing.T) {
 		httpapi.Config{AuthDisabled: true, DevUserID: userID})
 	valid := func() map[string]any {
 		return map[string]any{
-			"style":  "capy",
+			"style":  "flat",
 			"radius": "pill",
 			"theme":  "mocha",
 			"pageFrame": map[string]any{
@@ -77,7 +77,7 @@ func TestCustomization(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := me.Customization
-	if got.Radius != "pill" || got.Theme != "mocha" || got.PageFrame.Pattern != "arc" || len(got.PageFrame.Dots) != 2 || got.PageFrame.Strength != 0.75 ||
+	if got.Style != "flat" || got.Radius != "pill" || got.Theme != "mocha" || got.PageFrame.Pattern != "arc" || len(got.PageFrame.Dots) != 2 || got.PageFrame.Strength != 0.75 ||
 		len(got.PageFrame.Frosted) != 2 {
 		t.Fatalf("customization = %+v", got)
 	}

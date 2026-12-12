@@ -205,7 +205,7 @@ export function ThemeDrawer({
             )}
             <div className="mt-8 flex flex-col gap-6 px-4 max-sm:mt-2">
               <div className="flex flex-col gap-6">
-                {/* TODO: Style picker (capy vs notion) stays hidden until Notion is finished. */}
+                {/* TODO: Style picker (capy vs flat) stays hidden until Flat is finished. */}
                 {style === 'capy' && (
                   <div className="flex flex-col gap-3">
                     <InputTitle>{m.settings_corners()}</InputTitle>

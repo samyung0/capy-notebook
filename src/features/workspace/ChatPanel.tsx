@@ -1027,7 +1027,7 @@ export function ChatPanel({
           'pointer-events-auto absolute flex flex-col overflow-hidden bg-surface pb-(--keyboard-inset,0px)',
           dock.layout === 'window'
             ? 'right-5 bottom-5 h-[min(620px,calc(100%-2.5rem))] w-105 max-w-[calc(100%-2.5rem)] rounded-[18px] border border-divider shadow-pop'
-            : 'inset-0 rounded-card-xl shadow-card',
+            : 'inset-0 flat:rounded-none rounded-card-xl flat:shadow-none shadow-card',
           CHAT_DOCK_TRANSITION
         )}
         data-keyboard-overlay
@@ -1040,7 +1040,7 @@ export function ChatPanel({
             // The window's buttons sit close together (Epo 2026-11-14).
             dock.layout === 'window'
               ? 'h-12 gap-0 pr-2 pl-4 [--toolbar-button:28px]'
-              : 'h-12 gap-1 pr-1 pl-2 sm:h-14 sm:gap-2 sm:pr-2 sm:pl-4'
+              : 'h-12 gap-1 pr-1 pl-2 flat:sm:h-11 sm:h-14 sm:gap-2 sm:pr-2 sm:pl-4'
           )}
         >
           {dock.backLabel ? (

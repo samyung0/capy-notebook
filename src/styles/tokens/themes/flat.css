@@ -1,32 +1,25 @@
-/* ============================================================
-   STYLE: notion  (latte + frappe + mocha)
-   Clean, professional, document-first. Neutral warm grays,
-   blue accent, restrained type scale, low radii (rounded but
-   not bubbly). Maps the same TIER-2 role-token contract as
-   capy; components read ONLY these role tokens.
-   ============================================================ */
-
-[data-style="notion"] {
+/* Flat shares Capy's semantic tokens. The outer panels meet edge to edge,
+   while fields, buttons and cards inside them keep small corners. */
+[data-style="flat"] {
   --font-sans:
-    ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
-    var(--font-cjk), sans-serif;
+    system-ui, -apple-system, "Segoe UI", var(--font-cjk), sans-serif;
 
-  --display-font-size: 2rem;
+  --display-font-size: 1.75rem;
   --display-font-weight: 700;
   --display-line-height: 1.2;
   --display-letter-spacing: -0.01rem;
 
-  --page-title-font-size: 1.5rem;
-  --page-title-font-weight: 700;
+  --page-title-font-size: 1.125rem;
+  --page-title-font-weight: 600;
   --page-title-line-height: 1.2;
   --page-title-letter-spacing: -0.01rem;
 
-  --large-card-title-font-size: 1.25rem;
+  --large-card-title-font-size: 1.125rem;
   --large-card-title-font-weight: 600;
   --large-card-title-line-height: 1.35;
   --large-card-title-letter-spacing: 0;
 
-  --card-title-font-size: 1rem;
+  --card-title-font-size: 0.9375rem;
   --card-title-font-weight: 600;
   --card-title-line-height: 1.35;
 
@@ -36,10 +29,10 @@
 
   --body-font-size: 0.875rem;
   --body-font-weight: 400;
-  --body-line-height: 1.5;
+  --body-line-height: 1.45;
 
   --meta-font-size: 0.8125rem;
-  --meta-font-weight: 500;
+  --meta-font-weight: 400;
   --meta-line-height: 1.35;
 
   --label-font-size: 0.6875rem;
@@ -51,70 +44,57 @@
   --radius-input: 6px;
   --radius-button: 6px;
   --radius-button-lg: 6px;
-  --radius-button-xl: 9999px;
+  --radius-button-xl: 6px;
   --radius-row: 6px;
-  --radius-tile: 14px;
+  --radius-tile: 6px;
   /* BlockSuite's floating bars and menus, and a bar's buttons. */
   --radius-toolbar: 8px;
   --radius-toolbar-button: 5px;
   --radius-card: 8px;
-  --radius-card-lg: 10px;
-  --radius-card-xl: 12px;
+  --radius-card-lg: 8px;
+  --radius-card-xl: 10px;
   --radius-flashcard: 10px;
 
   /* Control heights, phones first. --control-h is Button, Input and
      Select md, so a button beside a field lines up. */
-  --button-h-sm: 30px;
-  --button-h-lg: 48px;
-  --control-h: 40px;
+  --button-h-sm: 28px;
+  --button-h-lg: 40px;
+  --control-h: 36px;
   --page-button-h: 36px;
-  --button-px: 1.25rem;
-  --button-lg-px: 1.625rem;
-  --button-text: 0.875rem;
-  --button-lg-text: 0.925rem;
+  --button-px: 12px;
+  --button-lg-px: 16px;
+  --button-text: 0.8125rem;
+  --button-lg-text: 0.875rem;
 
-  /* Top inset bar geometry (notion edition) */
+  /* Top inset bar geometry (flat edition) */
   --top-inset-bar-radius: 8px;
   --top-inset-bar-height: 52px;
   --top-inset-bar-width: 100%;
 }
 
 @media (min-width: 640px) {
-  [data-style="notion"] {
-    --button-h-lg: 52px;
-    --control-h: 44px;
+  [data-style="flat"] {
+    --button-h-lg: 36px;
+    --control-h: 30px;
+    --page-button-h: 30px;
   }
 }
 
 @media (min-width: 1024px) {
-  [data-style="notion"] {
+  [data-style="flat"] {
     --top-inset-bar-width: 330px;
   }
 }
 
 @media (min-width: 1280px) {
-  [data-style="notion"] {
+  [data-style="flat"] {
     --top-inset-bar-width: 360px;
     --top-inset-bar-radius: 10px;
   }
 }
 
-/* Dial the type scale down on phones so dense screens stay readable. */
-@media (max-width: 767px) {
-  [data-style="notion"] {
-    --display-font-size: 1.75rem;
-    --page-title-font-size: 1.25rem;
-    --large-card-title-font-size: 1.125rem;
-    --card-title-font-size: 0.9375rem;
-    --subtitle-font-size: 0.8125rem;
-    --body-font-size: 0.8125rem;
-    --meta-font-size: 0.75rem;
-    --label-font-size: 0.625rem;
-  }
-}
-
-/* ---------------- notion · LATTE ---------------- */
-[data-style="notion"][data-theme="latte"] {
+/* ---------------- flat · LATTE ---------------- */
+[data-style="flat"][data-theme="latte"] {
   /* Chart series, fixed order (validated for CVD on both surfaces). */
   --chart-1: #9065b0;
   --chart-2: #d9730d;
@@ -124,7 +104,7 @@
   --chart-6: #c14c8a;
 
   /* Surfaces: off-white frame, white content, gray dim surface */
-  --surface-page: #f7f7f5; /* outer sidebar/frame */
+  --surface-page: #f5f5f3; /* outer sidebar/frame */
   --surface-page-hover: #efeeec;
   --surface-item-hover: #f3f3f1;
   --surface-canvas: #ffffff;
@@ -133,7 +113,7 @@
   --surface-card-dark-bg: #f1f1ef; /* gray "dim" card / table header */
   --surface-card-dark-hover-bg: #ececeb;
   --surface-topbar-bg: #f1f1ef;
-  --surface-topbar-fg: #37352f;
+  --surface-topbar-fg: #242422;
 
   /* Floating surfaces (menus, popovers, dialogs, drawers, toasts) and form fields */
   --surface-overlay-bg: #ffffff;
@@ -145,16 +125,16 @@
   --color-scrollbar: #d3d1cb;
 
   /* Text roles */
-  --text-primary: #37352f;
-  --text-secondary: #787774;
-  --text-muted: #9b9a97;
-  --text-placeholder: #a2a19c;
+  --text-primary: #242422;
+  --text-secondary: #62615e;
+  --text-muted: #6f6e6a;
+  --text-placeholder: #72716e;
   --text-link: #337ea9;
   --selection-bg: #f6f3f9; /* text + block selection */
   --highlight-bg: #e7f3f8; /* highlight text mark */
   --highlight-line: #337ea9;
   --code-inline-bg: #f1f1ef; /* inline code mark */
-  --code-inline-fg: #37352f;
+  --code-inline-fg: #242422;
   --kbd-bg: #f7f7f6; /* keyboard key mark */
   --kbd-border: #e9e9e7;
   /* Code block syntax colors */
@@ -167,12 +147,12 @@
   --text-link-hover: #29567a;
 
   /* Borders & lines */
-  --border-default: #e9e9e7;
+  --border-default: #e1e1de;
   --border-strong: #d9d9d6;
-  --divider: #ececea;
+  --divider: #e8e8e5;
 
   /* Actions (pairs) */
-  --action-primary-bg: #37352f;
+  --action-primary-bg: #242422;
   --action-primary-fg: #ffffff;
   --action-primary-hover: #0f0e0c;
   --action-accent-bg: #2383e2;
@@ -180,7 +160,7 @@
   --action-accent-hover: #1a6fc4;
 
   /* Tinted containers (bg + fg) + solid signal color */
-  /* system colors (Notion bg/text pairs) */
+  /* system colors (Flat bg/text pairs) */
   --tint-success-bg: #edf3ec;
   --tint-success-fg: #448361;
   --tint-info-bg: #e7f3f8;
@@ -191,7 +171,7 @@
   --tint-error-fg: #d44c47;
   --tint-accent-1-bg: #f6f3f9;
   --tint-accent-1-fg: #6940a5;
-  --tint-accent-dark-bg: #37352f;
+  --tint-accent-dark-bg: #242422;
   --tint-accent-dark-fg: #ffffff;
   --tint-accent-2-bg: #edf3ec;
   --tint-accent-2-fg: #448361;
@@ -214,7 +194,7 @@
   --tint-amber-fg: #ffffff;
   --tint-coral: #d44c47;
   --tint-coral-fg: #ffffff;
-  --tint-graphite: #37352f;
+  --tint-graphite: #242422;
   --tint-graphite-fg: #ffffff;
   --tint-purple-dark: var(--tint-accent-1-bg);
   --tint-purple-dark-fg: var(--tint-accent-1-fg);
@@ -227,7 +207,7 @@
   --tint-coral-dark: var(--tint-error-bg);
   --tint-coral-dark-fg: var(--tint-error-fg);
   --tint-graphite-dark: #f1f1ef;
-  --tint-graphite-dark-fg: #37352f;
+  --tint-graphite-dark-fg: #242422;
 
   /* Sticky-note surfaces */
   --note-green-bg: #edf3ec;
@@ -241,7 +221,7 @@
   --note-purple-soft-bg: #f6f3f9;
   --note-purple-soft-fg: #6940a5;
 
-  /* Shadows — minimal, Notion style */
+  /* Shadows — minimal, Flat style */
   --shadow-xs: 0 1px 2px rgba(15, 15, 15, 0.08);
   --shadow-card: 0 1px 2px rgba(15, 15, 15, 0.1);
   --shadow-raised: 0 2px 6px rgba(15, 15, 15, 0.12);
@@ -250,8 +230,8 @@
   color-scheme: light;
 }
 
-/* ---------------- notion · MACCHI (lighter dark) ---------------- */
-[data-style="notion"][data-theme="frappe"] {
+/* ---------------- flat · FRAPPÉ (lighter dark) ---------------- */
+[data-style="flat"][data-theme="frappe"] {
   /* Chart series, fixed order (validated for CVD on both surfaces). */
   --chart-1: #9a6ec3;
   --chart-2: #e07f24;
@@ -284,8 +264,8 @@
   /* Text roles */
   --text-primary: #d8d7d5;
   --text-secondary: #a3a2a0;
-  --text-muted: #83827f;
-  --text-placeholder: #6b6a68;
+  --text-muted: #a09f9c;
+  --text-placeholder: #a09f9c;
   --text-link: #529cca;
   --selection-bg: #292432; /* text + block selection */
   --highlight-bg: #1c2831; /* highlight text mark */
@@ -388,8 +368,8 @@
   color-scheme: dark;
 }
 
-/* ---------------- notion · MOCHA (darkest) ---------------- */
-[data-style="notion"][data-theme="mocha"] {
+/* ---------------- flat · MOCHA (darkest) ---------------- */
+[data-style="flat"][data-theme="mocha"] {
   /* Chart series, fixed order (validated for CVD on both surfaces). */
   --chart-1: #9a6ec3;
   --chart-2: #e07f24;
@@ -422,8 +402,8 @@
   /* Text roles */
   --text-primary: #d4d4d2;
   --text-secondary: #9b9a97;
-  --text-muted: #797874;
-  --text-placeholder: #61605d;
+  --text-muted: #999995;
+  --text-placeholder: #999995;
   --text-link: #529cca;
   --selection-bg: #261f30; /* text + block selection */
   --highlight-bg: #18262f; /* highlight text mark */

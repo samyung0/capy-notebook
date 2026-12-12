@@ -171,7 +171,7 @@ export function WorkspaceCardSkeleton({ className }: { className?: string }) {
     >
       <div aria-hidden className="invisible h-25.5 sm:h-auto">
         <div className="hidden sm:block">
-          <div className="h-19" />
+          <div className="flat:h-14 h-19" />
           <div className="-mt-5 ml-3 size-9" />
           <p className="px-3 pt-1.5 text-sm">&nbsp;</p>
           <p className="t-meta px-3 pt-0.5 pb-3">&nbsp;</p>
@@ -213,7 +213,7 @@ export function WorkspaceCardFace({
       className="group h-full min-h-26 flex-row gap-0 overflow-hidden border-divider p-0 sm:min-h-0 sm:flex-col"
       interactive={interactive}
     >
-      <div className="relative w-10 shrink-0 bg-page-hover sm:h-19 sm:w-auto">
+      <div className="relative w-10 shrink-0 bg-page-hover flat:sm:h-14 sm:h-19 sm:w-auto">
         {paint && (
           <CoverFill
             className="transition-[filter] group-hover:brightness-105"

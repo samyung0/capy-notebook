@@ -600,9 +600,9 @@ export default function QuestionBank() {
   else body = <p className="text-fg-muted">{m.common_no_matches()}</p>;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1.5 sm:gap-2.5 xl:flex-row">
+    <div className="flex h-full min-h-0 flex-col flat:gap-0 gap-1.5 sm:gap-2.5 xl:flex-row">
       {/* The topics panel from xl; below it the page is one column. */}
-      <div className="order-last hidden h-full shrink-0 flex-col gap-2.5 xl:flex xl:w-(--top-inset-bar-width)">
+      <div className="order-last hidden h-full shrink-0 flex-col gap-2.5 flat:border-line flat:border-l xl:flex xl:w-(--top-inset-bar-width)">
         <Panel
           className="min-h-0 flex-1"
           frost="right"

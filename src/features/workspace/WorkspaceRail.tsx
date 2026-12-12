@@ -135,7 +135,8 @@ function RailItem({
       aria-current={active ? 'page' : undefined}
       className={cn(
         ITEM,
-        active && 'bg-action font-bold text-action-fg hover:bg-action'
+        active &&
+          'bg-action flat:bg-fg/10 font-bold flat:text-fg text-action-fg flat:hover:bg-fg/10 hover:bg-action'
       )}
       onClick={onClick}
       onFocus={onPreload}
@@ -187,7 +188,7 @@ export function WorkspaceRail({
     // padding, closer to the window's edge (Epo 2026-12-07).
     <nav
       aria-label={m.workspace_rail_label()}
-      className="-ml-1 flex h-full w-[66px] shrink-0 flex-col items-center gap-2 overflow-y-auto overflow-x-hidden py-3"
+      className="-ml-1 flat:ml-0 flex h-full flat:w-[75px] w-[66px] shrink-0 flex-col items-center flat:gap-1 gap-2 overflow-y-auto overflow-x-hidden flat:border-line flat:border-r flat:py-1.5 py-3"
     >
       <Link className={cn(ITEM, 'mb-1')} preload="intent" to="/">
         <Icon name="navigationBack" size={20} />
@@ -238,7 +239,7 @@ export function SectionTitle({
   return (
     <div
       className={cn(
-        'flex h-14 shrink-0 items-center gap-1 pr-2.5',
+        'flex flat:h-11 h-14 shrink-0 items-center gap-1 flat:border-divider flat:border-b pr-2.5',
         onBack ? 'pl-2.5' : 'pl-4'
       )}
     >
@@ -247,7 +248,9 @@ export function SectionTitle({
           <Icon name="navigationBack" />
         </ToolbarButton>
       )}
-      <h2 className="min-w-0 flex-1 truncate font-bold text-base">{title}</h2>
+      <h2 className="min-w-0 flex-1 truncate flat:font-semibold font-bold flat:text-sm text-base">
+        {title}
+      </h2>
       {actions && <div className="flex shrink-0 items-center">{actions}</div>}
     </div>
   );

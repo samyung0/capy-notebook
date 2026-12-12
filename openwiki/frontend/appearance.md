@@ -33,7 +33,8 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   (`HoverActions`) drops its fill there and the row's label fades out under
   it instead.
 - The opened workspace has no app sidebar. Its panels sit straight on the
-  shell, 8px apart, so the frame shows around and between them.
+  shell. Capy leaves 8px between panels for the frame. Flat runs the panels
+  to the edges and uses a full-height 1px divider as the resize handle.
 - **Names (Epo, 2026-11-05):** the app's front page (`/`,
   `src/routes/Workspaces.tsx`) is **Workspaces**, and `/workspaces` redirects
   there; there is no Home. A workspace's front page, its landing with no file
@@ -70,33 +71,26 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
 
 ## Workspace rail
 
-From md (768px, so iPads keep it, Epo 2026-11-06) every workspace page leads with a labelled icon rail
-(`WorkspaceRail.tsx`): 62px wide, as wide as its items (Epo 2026-11-13; 68px
-until 2026-11-24), labels over nine characters (Assignments, Workspaces) at
-10px against 11px, straight on the shell with no panel of its own
-(Epo 2026-11-04), so it has the app sidebar's page colour and a frame shows
-through behind it, with
-← Workspaces (to `/`), the workspace's icon as a 34px badge that only
-says where you are, then, in this order since Epo 2026-11-24
-(`workspaceSections`, by `studyView`): Dashboard (Hugeicons'
-`DashboardSquare01Icon`); Canvas for members (the drawing board,
-`frontend/plate-editor.md`); To do, which a class's owner and editors see as
-Assignments, with the count of what waits there by its icon; Study (an open
-book: the viewer's own marks and mastery, a class's staff every member's, with
-Practice a tab of it); Files (a folder); Agent (the AI icon); and Members
-(every member: a class's owner and editors with each member's marks, everyone
-else the people without marks; a link or public visitor has none). Each icon
-over its 11px label in a 48px-high item, 8px apart, that takes the sidebar's dark
-fill while current. Labels sit on the frame plainly, with no halo (Epo 2026-11-08). The app sidebar's rows are 32px high and 2px apart from `sm` (the
-phone drawer keeps 36px and 4px for touch).
+From md (768px, so iPads keep it, Epo 2026-11-06) every workspace page
+leads with a labelled icon rail (`WorkspaceRail.tsx`). It sits on the shell
+so the frame shows through. Both styles use 66px by 48px items with an
+icon over an 11px label (10px for labels over nine characters). Capy leaves
+8px between items and uses a dark active fill. Flat leaves 4px, adds a 4px
+inset on each side and a 1px divider, and tints the active item.
+
+Workspaces leads back to `/`. The sections follow in the order in
+`workspaceSections` (Epo 2026-11-26). Dashboard, Canvas for members, Files,
+Assignments with its pending count, Study, Agent and Members appear according
+to the viewer's role and `studyView`. A public visitor has no Members page.
+
 At its foot, Settings (a gear, for whoever has Workspace settings, Epo
 2026-11-13) opens the Workspace settings dialog, and under it your avatar (44px,
 no ring) opens the profile menu upwards, headed by
 the workspace's part: Invite member (owners and editors; it opens Members), Workspace settings, and Clone for readers who may.
 
 There is no right panel (Epo 2026-11-04). Files and Chat are pages (Epo
-2026-11-14), each a side panel beside the rail from lg and a centre; the other
-sections are pages without one. The side panel is 340px by default, resizable
+2026-11-14), each with a side panel beside the rail from 1260px and a centre; the other
+sections are pages without one. The side panel opens at 340px in Capy and 280px in Flat, resizable
 from 220px up to half the group, so the viewer never drops under its 400px
 least width. A drag past its least width folds it on release. It keeps its
 width between Files and Chat and comes back at the width it closed at until the
@@ -163,8 +157,8 @@ Agent, the sidebar's Agent, the chat panel's title and empty state, and Generate
 ## Styles, corners and reading type
 
 A style is the app's look on `<html data-style>`: `capy` (the default) or
-`notion` (the style picker is hidden in both Settings and `ThemeDrawer` until
-`notion` is finished, Epo 2026-12-12). Corner roundness is a separate setting on
+`flat` (the style picker is hidden in both Settings and `ThemeDrawer` until
+`flat` is finished, Epo 2026-12-12). Corner roundness is a separate setting on
 `<html data-radius>`: `normal` (the default) or `pill` (`capy.radius` in
 `localStorage`, synced in `users.customization.radius`, forwarded in Office
 `set-appearance`). The theme (`data-theme`: Latte, Frappé,
@@ -174,7 +168,14 @@ Mocha) picks its light or dark palette. Settings → Customizations and
 - Capy's colours, type and Normal/Pill shape blocks live in
   `src/styles/tokens/themes/capy.css` (with `[data-style="capy"]`-scoped tonal
   control and grouped-settings rules in `src/styles/capy-components.css`),
-  Notion's in `notion.css`.
+  Flat's in `flat.css`.
+- Flat is a local preview. Set `capy.style` to `flat` in localStorage and
+  reload. Clear that key to return to Capy. The `flat:` Tailwind variant
+  scopes layout changes to this style. System type, a warm grey sidebar,
+  28px desktop nav rows, 44px workspace section headers and square shell
+  panels keep controls compact. From 768px Workspaces shares its heading
+  row with the filters and New workspace. The rail, Files and chat keep
+  Capy's breakpoints. The stored Capy corner preference stays independent.
 - App UI chrome in `capy` uses **Fustat** (`500/800` scale) with a dark active
   sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
   page, softer dividers and borders), accent-filled checked `Switch`, tonal
@@ -191,14 +192,14 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
   (floored at `550`, where `Capy CJK` draws Semibold; Plate bold mark `700`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
-  `--radius-button-xl` (Button `lg`: 10px in both Capy corners, a pill in Notion),
+  `--radius-button-xl` (Button `lg`: 10px in both Capy corners, 6px in Flat),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the
   thumbnail's outer focus ring is 1px more, its image 1px less),
   `--radius-card`, `--radius-card-lg`, `--radius-card-xl` (shell panels),
   `--radius-flashcard` (study and grid flashcards; 24px in both Capy Normal and
   Pill). `--radius-toolbar` and `--radius-toolbar-button` are every floating bar
   and its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
-  BlockSuite's menus (8 and 5px in Capy Normal and Notion, 14 and 10px in Capy
+  BlockSuite's menus (8 and 5px in Capy Normal and Flat, 14 and 10px in Capy
   Pill); see "The note's and the board's chrome" in
   [plate-editor.md](plate-editor.md#the-notes-and-the-boards-chrome).
 - Control heights: `--button-h-sm`, `--button-h-lg` and `--control-h`
@@ -209,7 +210,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   A page or file header's action (New workspace, the workspace
   Dashboard's Upload and Make a quiz, New assignment, Add practice, a
   file's Preview, a quiz's or set's Practice) is `PageButton`, sized by
-  `--page-button-h` (`34px` in Capy, `36px` in Notion). The center header row
+  `--page-button-h` (`34px` in Capy, `36px` on phones and `30px` from sm in Flat). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
   Files view is, cannot squeeze it below its 44px.
   An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row
@@ -310,8 +311,8 @@ the drawer only once the save succeeds; a failed save keeps the dialog.
 It slides in from the right. On phones (below 640px) it is a full-screen sheet
 laid out like a phone dialog: close on the left of the title, in the dialog's
 title style and padding. It scrolls with its scrollbar hidden. It holds Mode
-(Latte, Frappé, Mocha), Corners (Normal, Pill; the Capy/Notion style picker is
-hidden until Notion is finished) and the Page frame section
+(Latte, Frappé, Mocha), Corners (Normal, Pill; the Capy/Flat style picker is
+hidden until Flat is finished) and the Page frame section
 (`PageFrameSection.tsx`). Every change applies at once and
 stays on this device (localStorage) until the user presses Sync.
 

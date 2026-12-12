@@ -133,7 +133,7 @@ function useNavPath() {
 // The phone drawer keeps the taller row for touch. A touch tints a row without the
 // buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
-  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8';
+  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:text-[13px] flat:lg:h-7';
 
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
 const ROW_GAP = 'gap-1 sm:gap-0.5';
@@ -160,7 +160,7 @@ function Row({
         BASE_BUTTON_STYLE,
         ROW_CLASS,
         active
-          ? 'bg-action font-bold text-action-fg [--press-tint:0.22]'
+          ? 'bg-action flat:bg-fg/10 font-bold flat:text-fg text-action-fg [--press-tint:0.22]'
           : ROW_IDLE
       )}
       data-unread-count={unreadCount}
@@ -172,7 +172,9 @@ function Row({
         <Icon name={item.icon} size={19} />
         {!!unreadCount && <PendingDot className="-top-1 -right-1" />}
       </span>
-      <span className="translate-y-px font-semibold">{item.label}</span>
+      <span className="flat:translate-y-0 translate-y-px flat:font-medium font-semibold">
+        {item.label}
+      </span>
     </Link>
   );
 }
@@ -188,7 +190,10 @@ function SearchRow() {
         type="button"
       >
         <Icon className="shrink-0" name="search" size={19} />
-        <span className="translate-y-px font-semibold" data-label>
+        <span
+          className="flat:translate-y-0 translate-y-px flat:font-medium font-semibold"
+          data-label
+        >
           {m.nav_search()}
         </span>
       </button>
@@ -235,7 +240,7 @@ export function Sidebar({
 
   const body = (
     <nav aria-label={m.a11y_main_navigation()}>
-      <div className="flex items-center justify-between px-3 pt-1 pb-5">
+      <div className="flex items-center justify-between flat:px-2 px-3 pt-1 flat:pb-4 pb-5">
         <p className="t-card-title font-extrabold tracking-tight">
           {m.app_name()}
         </p>
@@ -282,7 +287,7 @@ export function Sidebar({
         <div key={section.label}>
           <div
             className={cn(
-              't-label px-3 pt-0 pb-1.5 text-fg-muted',
+              't-label flat:px-2 px-3 pt-0 pb-1.5 text-fg-muted',
               index > 0 && 'mt-4'
             )}
           >
@@ -347,7 +352,7 @@ export function Sidebar({
     <Card
       asChild
       className={cn(
-        'm-2.5 mr-0 ml-1 flex w-52 shrink-0 items-stretch gap-0 overflow-y-auto px-1.5 pt-4 pb-2.5',
+        'm-2.5 mr-0 ml-1 flex w-52 shrink-0 items-stretch gap-0 overflow-y-auto px-1.5 pt-4 pb-2.5 flat:lg:m-0 flat:lg:rounded-none flat:lg:border-line flat:lg:border-r flat:lg:pt-2.5',
         className
       )}
       data-frosted={frosted || undefined}

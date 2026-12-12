@@ -35,10 +35,10 @@ function CustomizationsTab() {
   return (
     <>
       <TabHeader title={m.settings_tab_customizations()} />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col flat:gap-3 gap-5">
         <SettingGroup>
           <LanguageRow />
-          {/* TODO: Style picker (capy vs notion) stays hidden until Notion is finished. */}
+          {/* TODO: Style picker (capy vs flat) stays hidden until Flat is finished. */}
           {style === 'capy' && (
             <SettingRow
               hint={m.settings_corners_hint()}
@@ -102,7 +102,7 @@ function NotificationsTab() {
   return (
     <>
       <TabHeader title={m.settings_tab_notifications()} />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col flat:gap-3 gap-5">
         <SettingGroup>
           {NOTIFICATION_ROWS.map((row) => (
             <SettingRow hint={row.hint()} key={row.field} title={row.title()}>
@@ -129,7 +129,7 @@ function LlmTab() {
   return (
     <>
       <TabHeader title={m.settings_tab_llm()} />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col flat:gap-3 gap-5">
         <SettingGroup>
           <SettingRow
             hint={m.settings_llm_chat_hint()}

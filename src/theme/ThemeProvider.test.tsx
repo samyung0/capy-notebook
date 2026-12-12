@@ -57,43 +57,44 @@ it.each(['macchiato', 'frappe'])(
   }
 );
 
-it('applies stored pill corners and the gsf note font before paint and on boot', () => {
-  const values = new Map([
-    ['capy.radius', 'pill'],
-    ['capy.noteFont', 'gsf'],
-  ]);
-  const localStorage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-  };
-  const root = {
-    classList: { add: vi.fn() },
-    dataset: {} as Record<string, string>,
-  };
-  const html = readFileSync('index.html', 'utf8');
-  const script = [...html.matchAll(INLINE_SCRIPTS)]
-    .map((match) => match[1])
-    .find((body) => body.includes('capy.theme'));
-  runInNewContext(script!, {
-    document: { documentElement: root },
-    localStorage,
-    matchMedia: () => ({ matches: false }),
-  });
-  expect(root.dataset.style).toBe('capy');
-  expect(root.dataset.radius).toBe('pill');
-  expect(root.dataset.noteFont).toBe('gsf');
+it.each(['index.html', 'share.html', 'summary.html'])(
+  'applies Flat before paint in %s and on boot without changing the corner preference',
+  (entry) => {
+    const values = new Map([
+      ['capy.style', 'flat'],
+      ['capy.radius', 'pill'],
+      ['capy.noteFont', 'gsf'],
+    ]);
+    const localStorage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    };
+    const root = {
+      classList: { add: vi.fn() },
+      dataset: {} as Record<string, string>,
+    };
+    const html = readFileSync(entry, 'utf8');
+    const script = [...html.matchAll(INLINE_SCRIPTS)]
+      .map((match) => match[1])
+      .find((body) => body.includes('capy.theme'));
+    runInNewContext(script!, {
+      document: { documentElement: root },
+      localStorage,
+      matchMedia: () => ({ matches: false }),
+    });
+    expect(root.dataset.style).toBe('flat');
+    expect(root.dataset.radius).toBe('pill');
+    // Only the app and the shared note entry render notes.
+    if (entry !== 'summary.html') expect(root.dataset.noteFont).toBe('gsf');
 
-  // ThemeProvider reads the same keys when booted without the head script.
-  const fresh = new Map([['capy.radius', 'pill']]);
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => fresh.get(key) ?? null,
-    setItem: (key: string, value: string) => fresh.set(key, value),
-  });
-  expect(
-    renderToStaticMarkup(
-      <ThemeProvider>
-        <CurrentTheme />
-      </ThemeProvider>
-    )
-  ).toContain('capy:pill:latte:false');
-});
+    // ThemeProvider reads the same keys when booted without the head script.
+    vi.stubGlobal('localStorage', localStorage);
+    expect(
+      renderToStaticMarkup(
+        <ThemeProvider>
+          <CurrentTheme />
+        </ThemeProvider>
+      )
+    ).toContain('flat:pill:latte:false');
+  }
+);

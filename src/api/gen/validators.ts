@@ -7917,7 +7917,7 @@ export const GetMeResponse = zod.object({
   "strength": zod.number().min(getMeResponseCustomizationPageFrameStrengthMin).max(getMeResponseCustomizationPageFrameStrengthMax)
 }),
   "radius": zod.enum(['normal', 'pill']),
-  "style": zod.enum(['capy', 'notion']),
+  "style": zod.enum(['capy', 'flat']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 }).optional(),
   "email": zod.string(),
@@ -8010,7 +8010,7 @@ export const UpdateMeResponse = zod.object({
   "strength": zod.number().min(updateMeResponseCustomizationPageFrameStrengthMin).max(updateMeResponseCustomizationPageFrameStrengthMax)
 }),
   "radius": zod.enum(['normal', 'pill']),
-  "style": zod.enum(['capy', 'notion']),
+  "style": zod.enum(['capy', 'flat']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 }).optional(),
   "email": zod.string(),
@@ -8078,7 +8078,7 @@ export const SetCustomizationBody = zod.object({
   "strength": zod.number().min(setCustomizationBodyPageFrameStrengthMin).max(setCustomizationBodyPageFrameStrengthMax)
 }),
   "radius": zod.enum(['normal', 'pill']),
-  "style": zod.enum(['capy', 'notion']),
+  "style": zod.enum(['capy', 'flat']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 })
 

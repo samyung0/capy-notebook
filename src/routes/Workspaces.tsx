@@ -36,10 +36,15 @@ import {
 } from '@/lib/listSearch';
 import { waitsForConnection } from '@/lib/online';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
+import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useTheme } from '@/theme/theme';
 
 const CLERK_ACTIVE = !USE_MSW && !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 export default function Workspaces() {
+  const { style } = useTheme();
+  const wide = useMediaQuery('(min-width: 768px)');
+  const inlineTitle = style === 'flat' && wide;
   const sorts: SortOption<WorkspaceSort>[] = [
     {
       icon: 'clock',
@@ -83,10 +88,12 @@ export default function Workspaces() {
   return (
     <PagePanel
       header={
-        <PageHeader
-          actions={<AccountStatusButton />}
-          title={m.workspaces_title()}
-        />
+        !inlineTitle && (
+          <PageHeader
+            actions={<AccountStatusButton />}
+            title={m.workspaces_title()}
+          />
+        )
       }
     >
       <div className="page-px empty:hidden">
@@ -102,6 +109,15 @@ export default function Workspaces() {
             {m.action_new_workspace()}
           </PageButton>
         }
+        before={
+          inlineTitle && (
+            <div className="flex items-center gap-2">
+              <h1 className="t-page-title">{m.workspaces_title()}</h1>
+              <AccountStatusButton />
+            </div>
+          )
+        }
+        className={inlineTitle ? 'mb-0 border-divider border-b' : undefined}
         filters={[
           {
             emptyLabel: m.common_nothing_yet(),
@@ -131,7 +147,7 @@ export default function Workspaces() {
         ) : isLoading ? (
           <div
             aria-label={m.a11y_loading()}
-            className="grid w-full grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5 sm:gap-4"
+            className="grid w-full grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
             role="status"
           >
             {Array.from({ length: 6 }, (_, i) => (
@@ -140,7 +156,7 @@ export default function Workspaces() {
           </div>
         ) : (
           <div
-            className="grid w-full grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5 sm:gap-4"
+            className="grid w-full grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
             ref={revealRef}
           >
             {sortedWorkspaces?.map((w) => (

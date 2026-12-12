@@ -44,7 +44,7 @@ export function PagePanel({
     <div className={cn('flex h-full min-h-0 w-full flex-col', className)}>
       {/* The card clips, so the scrollbar follows its rounded corners. */}
       <Card
-        className="min-h-0 w-full flex-1 overflow-hidden p-0 shadow-card sm:rounded-card-xl"
+        className="min-h-0 w-full flex-1 overflow-hidden flat:rounded-none p-0 flat:shadow-none shadow-card sm:rounded-card-xl"
         data-frosted={frosted || undefined}
         radius="button"
       >
@@ -125,7 +125,10 @@ export function Panel({
   return (
     <Card
       asChild
-      className={cn('h-full overflow-hidden p-0 shadow-card', className)}
+      className={cn(
+        'h-full overflow-hidden flat:rounded-none p-0 flat:shadow-none shadow-card',
+        className
+      )}
       data-frosted={frosted || undefined}
       radius="card-xl"
     >
@@ -191,7 +194,7 @@ export function PageHeader({
     <header>
       <div
         className={cn(
-          'page-px flex min-w-0 items-center gap-10 pt-2 pb-0 sm:pt-6 sm:pb-2',
+          'page-px flex min-w-0 items-center flat:gap-4 gap-10 pt-2 pb-0 flat:sm:min-h-12 flat:sm:py-2 sm:pt-6 sm:pb-2',
           className
         )}
       >

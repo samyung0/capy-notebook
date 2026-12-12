@@ -13,7 +13,7 @@ var ErrInvalidCustomization = errors.New("invalid customization")
 // column that the schema would have refused.
 func (c Customization) Validate() error {
 	f := c.PageFrame
-	ok := slices.Contains([]string{"capy", "notion"}, c.Style) &&
+	ok := slices.Contains([]string{"capy", "flat"}, c.Style) &&
 		slices.Contains([]string{"normal", "pill"}, c.Radius) &&
 		slices.Contains([]string{"latte", "frappe", "mocha"}, c.Theme) &&
 		slices.Contains([]string{"none", "arc", "mesh", "glow"}, f.Pattern) &&

@@ -1,6 +1,6 @@
 /* ============================================================================
    CAPY COMPONENT REFINEMENTS
-   Scoped strictly to [data-style="capy"] so Notion keeps its own component
+   Scoped strictly to [data-style="capy"] so Flat keeps its own component
    treatments, and imported only by tailwind.css (not office-runtime.css).
    ============================================================================ */
 

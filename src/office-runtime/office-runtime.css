@@ -4,7 +4,7 @@
 /* Capy's role tokens, selected by the data-style, data-radius and data-theme
    the host sends (set-appearance). */
 @import "../styles/tokens/themes/capy.css";
-@import "../styles/tokens/themes/notion.css";
+@import "../styles/tokens/themes/flat.css";
 @import "../styles/cjkFont.css";
 
 /* Capy's Fustat, for the chrome weights only (latin, from @fontsource/fustat

@@ -3226,7 +3226,7 @@ components:
         style:
           enum:
             - capy
-            - notion
+            - flat
           type: string
         theme:
           enum:
