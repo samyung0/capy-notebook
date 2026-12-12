@@ -620,7 +620,11 @@ struct Client {
 
 impl Client {
     async fn open(port: u16) -> Self {
-        let mut request = format!("ws://127.0.0.1:{port}/")
+        Self::open_at("127.0.0.1", port).await
+    }
+
+    async fn open_at(host: &str, port: u16) -> Self {
+        let mut request = format!("ws://{host}:{port}/")
             .into_client_request()
             .expect("request");
         request

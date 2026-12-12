@@ -792,6 +792,13 @@ including chunked requests. Canceling the request releases those buffers
 and stops the draw. A room that is already open can still accept edits
 when admission refuses a new room.
 
+Each collaboration process runs at most two full canvas edit trials at
+once. Trials wait for a slot before entering the 500 MiB board work pool.
+A trial waiting for a slot holds no pool bytes. The queue metrics and
+five-second warning include both waits. This limits concurrent rebuilds
+without pinning CPU cores. Recheck the [two-host measurements](../bench/collaboration/reports/2026-12-12-trial-scheduling.md)
+when changing the CPU allocation.
+
 Its Office engines are child processes of the same binary, each with its
 own data cap (`RLIMIT_DATA`, `COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES`) and
 `oom_score_adj` 1000, so under memory pressure the kernel kills an engine

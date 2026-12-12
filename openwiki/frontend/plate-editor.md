@@ -7504,7 +7504,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
 
       For a flagged or near-cap edit the room replays the stored bytes and
       recent writes into one disposable Yrs document under the board work
-      permit. The container checks read the original document. After the
+      permit. Each process admits [two concurrent trials](../../bench/collaboration/reports/2026-12-12-trial-scheduling.md)
+      so a wave of returning writers leaves live drawing in other rooms
+      responsive. Trials wait for a slot before reserving pool memory.
+      The container checks read the original document. After the
       read transaction ends, Yrs counts the trial directly on that replica.
       The same document supplies the new type depths and exact byte size.
       A refusal drops the replica, including any partially applied changes.

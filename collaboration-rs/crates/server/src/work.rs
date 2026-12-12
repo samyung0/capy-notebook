@@ -5,9 +5,9 @@
 //! its base and an agent's read or edit of a board each build the whole
 //! board in memory (a question board's picture is drawn in a child process,
 //! charged on its own: `pictures.rs`). Each is charged what it may hold at
-//! its peak ([WorkKind::charge]) against [BOARD_WORK], and waits, in arrival
-//! order, until
-//! its charge fits beside the work running. A charge past the pool takes
+//! its peak ([WorkKind::charge]) against [BOARD_WORK]. Trials first wait for
+//! a CPU slot. Eligible work then waits in arrival order until its charge
+//! fits beside the work running. A charge past the pool takes
 //! the whole pool, so it runs alone. Office and text source rooms and notes
 //! do not take it.
 //!
@@ -39,6 +39,11 @@ const MIB: u64 = 1024 * 1024;
 /// 2026-12-11: a 500 MiB pool, decision 3 B; it was one operation at a
 /// time).
 pub const BOARD_WORK: u64 = 500 * MIB;
+
+/// Rebuilding boards is CPU intensive. Two concurrent trials kept live
+/// drawing responsive and cleared reconnects faster than one on two vCPUs.
+/// See bench/collaboration/reports/2026-12-12-trial-scheduling.md.
+const TRIALS: usize = 2;
 
 /// The pool's unit: charges are rounded up to whole KiB, so the pool's
 /// permits fit a semaphore's `u32` acquire.
@@ -101,6 +106,7 @@ impl WorkKind {
 #[derive(Clone)]
 pub struct WorkLimit {
     permits: Arc<Semaphore>,
+    trials: Arc<Semaphore>,
     /// The pool in units.
     units: u32,
     stats: Arc<Stats>,
@@ -123,6 +129,7 @@ struct Stats {
 /// A work's charge on the pool, given back when dropped.
 pub struct Permit {
     _permit: OwnedSemaphorePermit,
+    _trial: Option<OwnedSemaphorePermit>,
     units: u32,
     stats: Arc<Stats>,
     since: Instant,
@@ -156,6 +163,7 @@ impl WorkLimit {
         let units = u32::try_from(bytes.div_ceil(UNIT)).unwrap_or(u32::MAX);
         WorkLimit {
             permits: Arc::new(Semaphore::new(units as usize)),
+            trials: Arc::new(Semaphore::new(TRIALS)),
             units,
             stats: Arc::new(Stats {
                 released,
@@ -170,9 +178,8 @@ impl WorkLimit {
     }
 
     /// A permit for `kind` of work on `room` (a room or material, for the
-    /// logs) charged `bytes`, once the charge fits beside the work running,
-    /// in arrival order: a waiter whose charge does not fit yet holds back
-    /// those behind it. A charge past the pool takes the whole pool.
+    /// logs) charged `bytes`. Trial waiters enter the FIFO memory queue
+    /// only when they can run. A charge past the pool takes the whole pool.
     pub async fn acquire(&self, kind: WorkKind, room: &str, bytes: u64) -> Permit {
         let units = u32::try_from(bytes.div_ceil(UNIT))
             .unwrap_or(u32::MAX)
@@ -181,7 +188,14 @@ impl WorkLimit {
         self.stats.queue.fetch_add(1, Ordering::Relaxed);
         let queued = Queued(&self.stats);
         // Kept across the warning, so the waiter keeps its place.
-        let acquire = self.permits.clone().acquire_many_owned(units);
+        let acquire = async {
+            let trial = match kind {
+                WorkKind::Trial => Some(self.trials.clone().acquire_owned().await?),
+                _ => None,
+            };
+            let permit = self.permits.clone().acquire_many_owned(units).await?;
+            Ok::<_, tokio::sync::AcquireError>((permit, trial))
+        };
         tokio::pin!(acquire);
         let acquired = match tokio::time::timeout(SLOW_WAIT, &mut acquire).await {
             Ok(acquired) => acquired,
@@ -199,7 +213,7 @@ impl WorkLimit {
         };
         // Never closed, so the acquire only ends with a permit.
         #[allow(clippy::expect_used)]
-        let permit = acquired.expect("the work limit is never closed");
+        let (permit, trial) = acquired.expect("the work limit is never closed");
         drop(queued);
         let stats = &self.stats;
         stats.held.fetch_add(1, Ordering::Relaxed);
@@ -211,6 +225,7 @@ impl WorkLimit {
         stats.wait_max_ms.fetch_max(waited, Ordering::Relaxed);
         Permit {
             _permit: permit,
+            _trial: trial,
             units,
             stats: self.stats.clone(),
             since: Instant::now(),
@@ -322,6 +337,34 @@ mod tests {
         assert_eq!((limit.held(), limit.held_bytes()), (1, 10 * MIB));
         drop(big);
         assert_eq!(limit.held_bytes(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_trials_leave_memory_for_other_work() {
+        use futures::FutureExt;
+
+        let limit = WorkLimit::new(10 * MIB, || {});
+        let mut running = Vec::new();
+        for _ in 0..TRIALS {
+            running.push(limit.acquire(WorkKind::Trial, "running", MIB).await);
+        }
+        let waiting = limit.acquire(WorkKind::Trial, "waiting", 10 * MIB);
+        tokio::pin!(waiting);
+        assert!(futures::poll!(&mut waiting).is_pending());
+        let fold = limit
+            .acquire(WorkKind::Fold, "fold", MIB)
+            .now_or_never()
+            .expect("a trial waiting for CPU must leave memory available");
+        assert_eq!(limit.queue(), 1);
+        assert_eq!(limit.held_bytes(), (TRIALS as u64 + 1) * MIB);
+        drop(running);
+        assert!(futures::poll!(&mut waiting).is_pending());
+        drop(fold);
+        let trial = waiting.now_or_never().expect("the trial can now run");
+        assert_eq!(limit.queue(), 0);
+        assert_eq!(limit.held_bytes(), 10 * MIB);
+        drop(trial);
+        assert_eq!(limit.held(), 0);
     }
 
     /// The decided charges (Epo 2026-12-11): a load twice its board's bytes,

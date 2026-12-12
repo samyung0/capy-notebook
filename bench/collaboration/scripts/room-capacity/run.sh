@@ -2,8 +2,10 @@
 # From the repo root, against a disposable migrated test stack. Reuse the
 # server's actual integration protocol peers without adding a CI bench target.
 set -euo pipefail
-: "${CAPY_IT_DATABASE_URL:?use a disposable integration database}"
-: "${CAPY_IT_REDIS_URL:?use an isolated integration Redis}"
+if [[ "${1:-}" != ink_traffic ]]; then
+  : "${CAPY_IT_DATABASE_URL:?use a disposable integration database}"
+  : "${CAPY_IT_REDIS_URL:?use an isolated integration Redis}"
+fi
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../../../collaboration-rs"
 suite="crates/server/tests"

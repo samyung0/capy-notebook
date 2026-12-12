@@ -223,6 +223,13 @@ set `CAPY_BENCH_SHARE_BYTES` to the server's memory share, and run
 the same disposable stack. The driver checks every saved board on a cold
 reopen. Its synthetic strokes need no JS dependencies.
 
+The [trial scheduling comparison](collaboration/reports/2026-12-12-trial-scheduling.md)
+runs the writers on a second machine. Use the room driver with `ink_seed`
+to create the boards, `ink_traffic` for independent live and reconnecting
+writers, then `ink_check` on the stopped server's database to verify a cold
+reopen. Only the seed and check phases require database access. Use a fresh
+copy of the seeded database per run.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

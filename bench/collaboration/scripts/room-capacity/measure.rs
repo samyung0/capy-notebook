@@ -888,13 +888,36 @@ fn ink_update(client: &mut Client, first: usize, count: usize) -> Vec<u8> {
     })
 }
 
+type InkRoom = (String, String, String);
+const INK_SEED: usize = 1000;
+
+async fn seed_ink(env: &Env, n: usize, seeder: Server) -> Vec<InkRoom> {
+    let mut rooms = Vec::new();
+    for _ in 0..n {
+        let (user, mid, room) = canvas(env).await;
+        let mut c = Client::at_board(seeder.port, &room, &user).await;
+        assert_eq!(c.acked_count().await, 1); // Initial sync step 2.
+        let bytes = ink_update(&mut c, 0, INK_SEED);
+        c.send(5, &sync(2, &bytes)).await;
+        c.until(6).await.expect("seed ACK");
+        persisted(&mut c, "seed").await;
+        rooms.push((user, mid, room));
+    }
+    // A room leaves the registry before its final fold finishes.
+    unloaded(seeder.port).await;
+    for (_, mid, _) in &rooms {
+        assert!(log_folded(env, mid).await);
+    }
+    rooms
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn ink_mix() {
     use futures::future::join_all;
     use std::time::Instant;
     use yrs::Map as _;
-    const SEED: usize = 1000;
+    const SEED: usize = INK_SEED;
     const ROUNDS: usize = 15;
     let env = env().expect("integration environment");
     let n: usize = std::env::var("CAPY_BENCH_ROOMS").unwrap().parse().unwrap();
@@ -905,25 +928,7 @@ async fn ink_mix() {
         ("COLLABORATION_MEMORY_RESERVE_BYTES", "268435456"),
     ];
     let launch = || start_configured(&env, env.api.as_deref(), &config);
-    let seeder = launch().await;
-    let mut rooms = Vec::new();
-    for _ in 0..n {
-        let (user, mid, room) = canvas(&env).await;
-        let mut c = Client::at_board(seeder.port, &room, &user).await;
-        assert_eq!(c.acked_count().await, 1); // Initial sync step 2.
-        let bytes = ink_update(&mut c, 0, SEED);
-        c.send(5, &sync(2, &bytes)).await;
-        c.until(6).await.expect("seed ACK");
-        persisted(&mut c, "seed").await;
-        rooms.push((user, mid, room));
-    }
-    // A room leaves the registry before its final fold finishes.
-    unloaded(seeder.port).await;
-    for (_, mid, _) in &rooms {
-        assert!(log_folded(&env, mid).await);
-    }
-    drop(seeder);
-
+    let rooms = seed_ink(&env, n, launch().await).await;
     let server = launch().await;
     let pid = server.child.id();
     let report = |stage: &str| {
@@ -1081,4 +1086,156 @@ async fn ink_mix() {
         );
     }
     unloaded(reader.port).await;
+}
+
+// Split-host run. Only the WebSocket workload runs on the load generator.
+// Seed a disposable database once and use a fresh clone for each comparison.
+const LIVE_STROKES: usize = 50;
+const CATCH_UP: usize = 15;
+const BURST: usize = 50;
+
+fn ink_roster() -> Vec<InkRoom> {
+    let path = std::env::var("CAPY_BENCH_ROSTER").unwrap();
+    let mut rooms: Vec<InkRoom> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let n = std::env::var("CAPY_BENCH_ROOMS")
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    assert!(n >= 3 && n.is_multiple_of(3) && n <= rooms.len());
+    rooms.truncate(n);
+    rooms
+}
+
+#[tokio::test]
+async fn ink_seed() {
+    let env = env().expect("integration environment");
+    let path = std::env::var("CAPY_BENCH_ROSTER").unwrap();
+    let n = std::env::var("CAPY_BENCH_ROOMS").unwrap().parse().unwrap();
+    let rooms = seed_ink(&env, n, start(&env).await).await;
+    std::fs::write(path, serde_json::to_vec(&rooms).unwrap()).unwrap();
+}
+
+fn ink_count(doc: &Doc) -> usize {
+    use yrs::Map as _;
+    map_at(doc, &["blocks", "surface", "prop:elements", "value"])
+        .map_or(0, |m| m.len(&doc.transact()) as usize)
+}
+
+// A fresh reader, after the measured server has folded and stopped.
+#[tokio::test]
+async fn ink_check() {
+    let env = env().expect("integration environment");
+    let server = start(&env).await;
+    for (i, (user, mid, room)) in ink_roster().into_iter().enumerate() {
+        assert!(log_folded(&env, &mid).await, "{mid}");
+        let expected = INK_SEED + [0, LIVE_STROKES, 1 + BURST * CATCH_UP][i % 3];
+        let mut c = Client::at_board(server.port, &room, &user).await;
+        assert!(c.settle(|c| ink_count(&c.doc) == expected).await, "{room}");
+    }
+    unloaded(server.port).await;
+}
+
+#[tokio::test]
+async fn ink_traffic() {
+    use futures::{future::join_all, stream};
+    use std::time::Instant;
+    let host = std::env::var("CAPY_BENCH_HOST").unwrap();
+    let port = std::env::var("CAPY_BENCH_PORT").unwrap().parse().unwrap();
+    let rooms = ink_roster();
+    let open = Instant::now();
+    let mut clients = stream::iter(rooms.iter().enumerate())
+        .map(|(i, (user, _, room))| {
+            let host = &host;
+            async move {
+                let mut c = Client::open_at(host, port).await;
+                assert_eq!(c.joined(room, &token(room, user, "write")).await, 1);
+                assert!(c.settle(|c| ink_count(&c.doc) == INK_SEED).await);
+                assert_eq!(c.acked_count().await, 1);
+                if i % 3 == 2 {
+                    let first = ink_update(&mut c, INK_SEED, 1);
+                    c.send(5, &sync(2, &first)).await;
+                    assert_eq!(c.acked_count().await, 1);
+                    persisted(&mut c, "first").await;
+                }
+                c
+            }
+        })
+        .buffered(6)
+        .collect::<Vec<_>>()
+        .await;
+    println!(
+        "open_ms={} rooms={}",
+        open.elapsed().as_millis(),
+        rooms.len()
+    );
+
+    // Independent writers. The live tabs continue drawing while the other
+    // rooms process their backlogs, without a barrier between updates.
+    let start = Instant::now();
+    let results = join_all(
+        clients
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| i % 3 != 0)
+            .map(|(i, c)| {
+                let (user, _, room) = &rooms[i];
+                async move {
+                    let busy = i % 3 == 2;
+                    let (width, rounds) = if busy {
+                        (BURST, CATCH_UP)
+                    } else {
+                        (1, LIVE_STROKES)
+                    };
+                    if busy {
+                        c.leave(true).await;
+                    }
+                    let mut acks = Vec::new();
+                    for r in 0..rounds {
+                        let update = ink_update(c, INK_SEED + usize::from(busy) + r * width, width);
+                        let rejoin = busy && r == 0;
+                        let sent = Instant::now();
+                        if rejoin {
+                            assert_eq!(c.joined(room, &token(room, user, "write")).await, 1);
+                        }
+                        c.send(5, &sync(2, &update)).await;
+                        // Count the reconnect step 2 as well as the explicit update.
+                        let expected = 1 + u64::from(rejoin);
+                        assert_eq!(c.acked_total(expected).await, expected);
+                        acks.push(sent.elapsed().as_micros());
+                        if busy && r % 3 == 2 {
+                            persisted(c, &format!("batch{r}")).await;
+                        } else if !busy && r + 1 < rounds {
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                    }
+                    if !busy {
+                        persisted(c, "live").await;
+                    }
+                    (busy, acks, start.elapsed().as_millis())
+                }
+            }),
+    )
+    .await;
+    for group in [false, true] {
+        let mut samples = Vec::new();
+        let mut first = 0;
+        let mut done = 0;
+        for (busy, acks, ms) in &results {
+            if *busy == group {
+                first = first.max(acks[0]);
+                samples.extend_from_slice(acks);
+                done = done.max(*ms);
+            }
+        }
+        samples.sort_unstable();
+        let pct = |n: usize| samples[(samples.len() * n).div_ceil(100) - 1];
+        println!(
+            "busy={group} samples={} first_max_us={first} p50_us={} p95_us={} p99_us={} max_us={} persisted_ms={done}",
+            samples.len(),
+            pct(50),
+            pct(95),
+            pct(99),
+            samples.last().unwrap()
+        );
+    }
 }
