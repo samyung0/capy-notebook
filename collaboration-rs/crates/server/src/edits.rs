@@ -846,27 +846,35 @@ impl Scratch {
         live: Option<&[u8]>,
         assigned: &HashSet<u64>,
     ) -> Result<Scratch, String> {
-        let stored = ydoc::scratch_doc();
-        ydoc::replay(&stored, base, rows).map_err(|error| error.to_string())?;
-        let held = stored.transact().state_vector();
+        // Choose the writer before replay. A live snapshot can name clients
+        // that have never written a durable row.
+        let stored = ydoc::Stored::decode(base, rows).map_err(|error| error.to_string())?;
+        let live = live
+            .map(yrs::Update::decode_v1)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let mut named = stored.clients();
+        if let Some(update) = &live {
+            named.extend(
+                update
+                    .blocks()
+                    .map(|block| ydoc::struct_end(&block).0.get()),
+            );
+            named.extend(update.delete_set().iter().map(|(id, _)| id.get()));
+        }
         let doc = loop {
             let doc = ydoc::scratch_doc();
-            if held.get(&doc.client_id()) == 0 && !assigned.contains(&doc.client_id().get()) {
+            let id = doc.client_id().get();
+            if !named.contains(&id) && !assigned.contains(&id) {
                 break doc;
             }
         };
-        let whole = stored
-            .transact()
-            .encode_state_as_update_v1(&StateVector::default());
-        ydoc::apply(
-            &doc,
-            ydoc::decode(&whole).map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?;
+        drop(named);
+        // Reject an incomplete log before the live snapshot could fill gaps.
+        stored.replay(&doc).map_err(|error| error.to_string())?;
         let durable = ydoc::Durable::of(&doc.transact());
         let live = match live {
-            Some(live) => {
-                let update = yrs::Update::decode_v1(live).map_err(|error| error.to_string())?;
+            Some(update) => {
                 let vector = update.state_vector();
                 ydoc::apply(&doc, update).map_err(|error| error.to_string())?;
                 Some(vector)
@@ -1033,11 +1041,18 @@ fn compute_quiz(
             "this quiz has a block this version can't edit",
         ));
     }
-    let value = items::quiz::value(&content.doc.transact(), &keys.doc.transact());
-    let asset_ids = Some(items::quiz::asset_ids(
-        &content.doc.transact(),
-        &keys.doc.transact(),
-    ));
+    // A live room projects its own accepted rows, including unfinished
+    // questions' assets. The direct store path needs both lists here.
+    let (value, asset_ids) = if content.on_room {
+        (Vec::new(), None)
+    } else {
+        let content = content.doc.transact();
+        let keys = keys.doc.transact();
+        (
+            items::quiz::value(&content, &keys),
+            Some(items::quiz::asset_ids(&content, &keys)),
+        )
+    };
     let writes: Vec<Write> = [
         content.write(note_store::Doc::Content),
         keys.write(note_store::Doc::Keys),
@@ -1098,6 +1113,7 @@ fn compute(
 ) -> Result<Computed, DocumentError> {
     let unknown = |error: String| DocumentError::Unknown(error);
     let mut scratch = Scratch::new(&base, &rows, live.as_deref(), assigned).map_err(unknown)?;
+    drop((base, rows, live));
     scratch.on_room = on_room;
     if let Some(quiz) = quiz {
         let mut keys = Scratch::new(
@@ -1107,6 +1123,7 @@ fn compute(
             assigned,
         )
         .map_err(unknown)?;
+        drop(quiz);
         keys.on_room = on_room;
         let computed = match change {
             Change::Commands(commands) => {
@@ -1230,7 +1247,12 @@ fn compute(
     {
         return Err(DocumentError::Quota(code.as_str().into()));
     }
-    let value = model.value(&doc.transact()).map_err(unknown)?;
+    drop(before);
+    let value = match model {
+        _ if on_room => Vec::new(),
+        Model::Note | Model::Board => document,
+        Model::Item(_) => model.value(&doc.transact()).map_err(unknown)?,
+    };
     // An agent edit always writes (its markers at least), as before.
     let (row, durable) = ydoc::delta_update(&doc.transact(), &scratch.durable, &scratch.hidden());
     let live_update = scratch
@@ -2154,17 +2176,13 @@ async fn edit_in_room(
         effect.remove("projectionPending");
     }
     receipt.held = computed.held.map(|held| (held, edited_at(issued_at)));
-    let write_of = |doc: note_store::Doc| {
-        computed
-            .writes
-            .iter()
-            .find(|write| write.doc == doc)
-            .map(|write| write.row.clone())
-    };
-    let (update, keys) = (
-        write_of(note_store::Doc::Content),
-        write_of(note_store::Doc::Keys),
-    );
+    let (mut update, mut keys) = (None, None);
+    for write in computed.writes {
+        match write.doc {
+            note_store::Doc::Content => update = Some(write.row),
+            note_store::Doc::Keys => keys = Some(write.row),
+        }
+    }
     let answered = admit(app, room, quiz.then_some(actor.as_str()), |reply| {
         AgentEdit {
             actor: actor.clone(),
@@ -2668,6 +2686,7 @@ fn replace_on(
     assigned: &HashSet<u64>,
 ) -> Result<Option<Computed>, String> {
     let scratch = Scratch::new(&base, &rows, live.as_deref(), assigned)?;
+    drop((base, rows, live));
     if let Some(quiz) = quiz {
         let keys = Scratch::new(
             &quiz.keys.0,
@@ -2675,6 +2694,7 @@ fn replace_on(
             quiz.live_keys.as_deref(),
             assigned,
         )?;
+        drop(quiz);
         let questions = items::quiz::block_questions(&command.replacement_block)?;
         let computed = compute_quiz(&scratch, &keys, true, |content, keys| {
             let mut content_txn = content.transact_mut();
@@ -2713,7 +2733,6 @@ fn replace_on(
     if let Model::Item(item) = model {
         item.check_caps(&doc.transact())?;
     }
-    let value = model.value(&doc.transact())?;
     let document = model.document_value(&doc.transact())?;
     notes::material::assert_canonical(&document, &kind).map_err(|error| error.0)?;
     notes::material::check_written(&before, &document, &Default::default())
@@ -2724,6 +2743,10 @@ fn replace_on(
     {
         return Err(format!("invalid material document: {}", code.as_str()));
     }
+    let value = match model {
+        Model::Note | Model::Board => document,
+        Model::Item(_) => model.value(&doc.transact())?,
+    };
     Ok(Some(Computed {
         writes: scratch
             .write(note_store::Doc::Content)
@@ -3008,6 +3031,41 @@ mod tests {
     use super::{
         Change, DocumentError, Model, Scratch, Write, compute, compute_quiz, over_update_cap,
     };
+
+    #[test]
+    fn scratch_replays_durable_rows_before_merging_live_edits() {
+        use yrs::{GetString, ReadTxn, StateVector, Text, Transact};
+
+        let live = ydoc::scratch_doc();
+        let text = live.get_or_insert_text("body");
+        text.push(&mut live.transact_mut(), "ab");
+        let base = live
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let version = live.transact().state_vector();
+        text.push(&mut live.transact_mut(), "c");
+        let row = live.transact().encode_state_as_update_v1(&version);
+        text.remove_range(&mut live.transact_mut(), 0, 1);
+        text.push(&mut live.transact_mut(), "d");
+        let snapshot = live
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let ids = HashSet::new();
+        // A complete live snapshot must never hide a gap in the stored input.
+        assert!(Scratch::new(&[], std::slice::from_ref(&row), Some(&snapshot), &ids).is_err());
+        let scratch =
+            Scratch::new(&base, std::slice::from_ref(&row), Some(&snapshot), &ids).unwrap();
+        let body = scratch.doc.get_or_insert_text("body");
+        body.push(&mut scratch.doc.transact_mut(), "e");
+        let write = scratch.write(crate::note_store::Doc::Content).unwrap();
+        let stored = ydoc::scratch_doc();
+        ydoc::replay(&stored, &base, &[row, write.row]).unwrap();
+        ydoc::apply(&live, ydoc::decode(&write.live_update.unwrap()).unwrap()).unwrap();
+        let saved = stored.get_or_insert_text("body");
+        assert_eq!(saved.get_string(&stored.transact()), "bcde");
+        assert_eq!(text.get_string(&live.transact()), "bcde");
+        assert_eq!(stored.transact().snapshot(), live.transact().snapshot());
+    }
 
     /// An agent edit or content-API write whose update, stored or sent live,
     /// is over the cap is refused before it commits; one at the cap goes (Epo

@@ -940,27 +940,33 @@ pub async fn fold(
     let tx = client.transaction().await?;
     access::lock_material(&tx, material_id).await?;
     let (state_table, log) = doc.tables();
+    // A clean close still checks the schema and releases damaged holds.
+    // Keep the (possibly multi-MiB) base in Postgres when no row qualifies.
     let current = tx
-        .query(
+        .query_opt(
             &format!(
-                "SELECT s.state, d.room_schema, d.agent_held, m.kind
+                "SELECT CASE WHEN EXISTS (
+                     SELECT 1 FROM {log} WHERE material_id=$1 AND ($2::bigint IS NULL OR seq <= $2)
+                 ) THEN s.state END AS state, d.room_schema, d.agent_held, m.kind
                  FROM {state_table} s
                  JOIN material_yjs_documents d ON d.material_id=s.material_id
                  JOIN materials m ON m.id=s.material_id
                  WHERE s.material_id=$1 FOR UPDATE OF d"
             ),
-            &[&material_id],
+            &[&material_id, &through],
         )
         .await?;
-    let Some(current) = current.first() else {
+    let Some(current) = current else {
         return Ok(None);
     };
-    largest.note(current.get::<_, &[u8]>("state").len());
+    let base: Option<&[u8]> = current.get("state");
+    if let Some(base) = base {
+        largest.note(base.len());
+    }
     if i64::from(current.get::<_, i32>("room_schema")) != schema {
         let _ = tx.rollback().await;
         return Ok(None);
     }
-    let base: Vec<u8> = current.get("state");
     let model = match doc {
         Doc::Content => Model::of(current.get("kind")),
         Doc::Keys => Model::Item(items::Kind::QuizKeys),
@@ -987,6 +993,10 @@ pub async fn fold(
         if let Some(holds) = holds.as_mut() {
             holds.held.merge_with(held);
         }
+    }
+    if base.is_none() {
+        tx.commit().await?;
+        return Ok(None);
     }
     let rows = doc_rows(&tx, doc, material_id, through).await?;
     for (_, row) in &rows {
@@ -1021,9 +1031,10 @@ pub async fn fold(
         tokio::task::spawn_blocking(move || -> Result<Built, StoreError> {
             let scratch = ydoc::scratch_doc();
             let updates: Vec<Vec<u8>> = rows.into_iter().map(|(_, row)| row).collect();
-            ydoc::replay(&scratch, &base, &updates)
+            let base: &[u8] = current.get("state");
+            ydoc::replay(&scratch, base, &updates)
                 .map_err(|error| StoreError::Other(error.to_string()))?;
-            drop((base, updates));
+            drop((current, updates));
             let txn = scratch.transact();
             model.assert_roots(&txn).map_err(StoreError::Invalid)?;
             // A board keeps no sessions, so it never collects: its base is

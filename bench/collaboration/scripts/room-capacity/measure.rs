@@ -12,7 +12,7 @@ async fn capacity_mix() {
     let budget = std::env::var("CAPY_BENCH_SHARE_BYTES").expect("share bytes");
     let server = start_configured(
         &env,
-        None,
+        env.api.as_deref(),
         &[
             ("COLLABORATION_MEMORY_SHARE_BYTES", &budget),
             ("COLLABORATION_MEMORY_RESERVE_BYTES", "268435456"),
@@ -68,6 +68,36 @@ async fn capacity_mix() {
         "base",
     )
     .await;
+    // With the Go API, include two more material kinds and verify their
+    // projected values after the burst.
+    let mut items = if env.api.is_some() {
+        let owner = user(&env).await;
+        let set = flashcard_set(&env, &owner, None, &[("c1", "Cell", "unit of life")]).await;
+        let room = format!("material:{set}:schema:1");
+        let cards = set_writer(port, &room, &token(&room, &owner, "write"), 1).await;
+        let quiz = quiz_material(&env, &owner, "private").await;
+        let mut question = Client::open(port).await;
+        let mut keys = Client::open(port).await;
+        for (client, kind) in [(&mut question, "material"), (&mut keys, "keys")] {
+            let name = format!("{kind}:{quiz}:schema:1");
+            assert_eq!(
+                client.joined(&name, &token(&name, &owner, "write")).await,
+                1
+            );
+        }
+        assert!(
+            question
+                .settle(|c| map_at(&c.doc, &["questions", "q1"]).is_some())
+                .await
+        );
+        assert!(
+            keys.settle(|c| map_at(&c.doc, &["keys", "q1-p"]).is_some())
+                .await
+        );
+        Some((set, quiz, cards, question, keys))
+    } else {
+        None
+    };
     report("open").await;
     let start = Instant::now();
     let mut backlogs = Vec::new();
@@ -146,17 +176,89 @@ async fn capacity_mix() {
         assert_eq!(status, 200, "{}", answer["message"]);
         assert!(answer["picture"].is_string());
     }));
-    let (mut acks, _, _) = tokio::join!(reconnect, typing, pictures);
+    let item_edits = async {
+        use yrs::Map;
+        let Some((_, _, cards, question, keys)) = &mut items else {
+            return;
+        };
+        cards
+            .write(|doc| {
+                let front = card_face(doc, "c1", "front").unwrap();
+                front.insert(&mut doc.transact_mut(), 4, " wall");
+            })
+            .await;
+        question
+            .write(|doc| {
+                let option = map_at(
+                    doc,
+                    &[
+                        "questions",
+                        "q1",
+                        "parts",
+                        "q1-p",
+                        "answer",
+                        "options",
+                        "o0",
+                    ],
+                )
+                .unwrap();
+                let Some(yrs::Out::YText(text)) = option.get(&doc.transact(), "text") else {
+                    panic!("option")
+                };
+                text.insert(&mut doc.transact_mut(), 7, " envelope");
+            })
+            .await;
+        keys.write(|doc| {
+            let correct = map_at(doc, &["keys", "q1-p", "correct"]).unwrap();
+            let mut txn = doc.transact_mut();
+            correct.remove(&mut txn, "o0");
+            correct.insert(&mut txn, "o1", true);
+        })
+        .await;
+        for c in [cards, question, keys] {
+            c.until(6).await.expect("item ACK");
+        }
+        println!("item_acks=3 elapsed_ms={}", measure.elapsed().as_millis());
+    };
+    let (mut acks, _, _, _) = tokio::join!(reconnect, typing, pictures, item_edits);
     #[cfg(target_os = "linux")]
     println!("server_cpu_ticks={}", cpu_ticks() - before);
     acks.sort();
     println!(
-        "offline_acks={n} median_ms={} p95_ms={} max_ms={} mix_ms={}",
+        "offline_acks={n} median_ms={} p95_ms={} p99_ms={} max_ms={} mix_ms={}",
         acks[n / 2],
         acks[(n * 95).div_ceil(100) - 1],
+        acks[(n * 99).div_ceil(100) - 1],
         acks[n - 1],
         measure.elapsed().as_millis()
     );
+    if let Some((set, quiz, ..)) = &items {
+        let db = db(&env).await;
+        for id in [set, quiz] {
+            let (status, body) = internal(
+                port,
+                &format!("/internal/materials/{id}/project"),
+                &serde_json::json!({}),
+            )
+            .await;
+            assert_eq!(status, 200, "{body}");
+            let stored: serde_json::Value = db
+                .query_one("SELECT content FROM materials WHERE id=$1", &[id])
+                .await
+                .unwrap()
+                .get(0);
+            let child = &stored["value"][0]["children"][0];
+            if id == quiz {
+                let answer = &child["question"]["parts"][0]["answer"];
+                assert_eq!(answer["options"][0], "Nucleus envelope");
+                assert_eq!(answer["correct"], serde_json::json!([1]));
+            } else {
+                assert_eq!(child["children"][0]["children"][0]["text"], "Cell wall");
+            }
+        }
+        println!("items_projected_ms={}", measure.elapsed().as_millis());
+    }
+    drop(items);
     report("persisted").await;
     // On Linux, leave only a small room allowance and verify that a
     // refused new join does not displace the note's existing writer.
@@ -209,4 +311,133 @@ async fn capacity_mix() {
         n,
         board_base(&env, &materials[0]).await.len()
     );
+}
+
+// A loaded note writes through the room. A closed one writes and projects
+// directly. Exercise both with the same alternating, constant-size edit.
+#[tokio::test]
+async fn agent_edits() {
+    use std::time::Instant;
+    let env = env().expect("integration environment");
+    let server = start_configured(
+        &env,
+        env.api.as_deref(),
+        &[
+            ("COLLABORATION_MEMORY_SHARE_BYTES", "2684354560"),
+            ("COLLABORATION_MEMORY_RESERVE_BYTES", "1134559232"),
+        ],
+    )
+    .await;
+    let port = server.port;
+    let pid = server.child.id();
+    let database = db(&env).await;
+    let sample = |stage: &str| {
+        #[cfg(target_os = "linux")]
+        {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            let cpu: u64 = stat
+                .rsplit_once(") ")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .skip(11)
+                .take(2)
+                .map(|n| n.parse::<u64>().unwrap())
+                .sum();
+            let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+            let kb = |field: &str| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix(field))
+                    .unwrap()
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+            };
+            println!(
+                "stage={stage} cpu_ticks={cpu} rss_kib={} peak_kib={} swap_kib={}",
+                kb("VmRSS:"),
+                kb("VmHWM:"),
+                kb("VmSwap:")
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (pid, stage);
+    };
+    let words = ["word-a", "word-b"];
+    for loaded in [false, true] {
+        let mode = if loaded { "live" } else { "closed" };
+        let paras: Vec<_> = (0..900)
+            .map(|i| {
+                let text = if i == 0 {
+                    words[0].to_owned()
+                } else {
+                    "abcde ".repeat(300)
+                };
+                serde_json::json!({"type":"p","id":format!("p{i}"),"children":[{"text":text}]})
+            })
+            .collect();
+        let (owner, mid) = note_with(&env, serde_json::Value::Array(paras)).await;
+        let room = format!("material:{mid}:schema:1");
+        let mut client = Some(synced(port, &room, &owner, words[0]).await);
+        if !loaded {
+            drop(client.take());
+            unloaded(port).await;
+        }
+        let mut samples = vec![];
+        sample(mode);
+        for i in 0..21 {
+            let next = words[(i + 1) % 2];
+            let edit = serde_json::json!({
+                "actorUserId":owner,
+                "commands":[{"type":"replace_text","blockId":"p0","expectedText":words[i%2],"text":next}],
+                "operation":{"id":format!("op_{mid}_{i}"),"requestHash":format!("h{i}"),"toolVersion":1},
+                "room":room,
+                "target":{"id":mid,"kind":"material"}
+            });
+            let start = Instant::now();
+            let (code, receipt) = internal(port, "/internal/documents/edit", &edit).await;
+            samples.push(start.elapsed().as_micros());
+            assert_eq!(code, 200, "{receipt}");
+            assert_eq!(receipt["effect"]["undo"]["status"], "available");
+            if let Some(c) = client.as_mut() {
+                assert!(c.settle(|c| c.block_text() == next).await);
+            }
+        }
+        sample("edited");
+        samples.sort();
+        let rows = update_rows(&env, "material_yjs_updates", &mid).await;
+        println!(
+            "mode={mode} median_us={} p95_us={} rows={rows}",
+            samples[10], samples[19]
+        );
+        if let Some(mut c) = client {
+            persisted(&mut c, "agent").await;
+            drop(c);
+            unloaded(port).await;
+        }
+        if env.api.is_some() {
+            let wait = Instant::now();
+            loop {
+                let current:bool = database.query_one("SELECT d.stored_version=d.projected_version AND m.content#>>'{value,0,children,0,text}'=$2 FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id WHERE m.id=$1",&[&mid,&words[1]]).await.unwrap().get(0);
+                if current {
+                    break;
+                }
+                assert!(
+                    wait.elapsed() < Duration::from_secs(20),
+                    "projection stalled for {mode}"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            println!(
+                "mode={mode} projected=true wait_ms={}",
+                wait.elapsed().as_millis()
+            );
+        }
+        // Verify the durable result and leave it folded.
+        drop(synced(port, &room, &owner, words[1]).await);
+        unloaded(port).await;
+        assert!(log_folded(&env, &mid).await);
+        sample("folded");
+    }
 }

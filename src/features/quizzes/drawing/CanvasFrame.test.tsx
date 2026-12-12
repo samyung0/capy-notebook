@@ -32,13 +32,22 @@ vi.mock('@/api/client', async (importOriginal) => ({
   api: {
     get,
     post: async (_path: string, { ids }: { ids: string[] }) => ({
-      assets: ids.map((assetId) => ({ assetId, readable: false })),
+      assets: ids.map((assetId) =>
+        ['asset_mine', 'asset_theirs'].includes(assetId)
+          ? {
+              assetId,
+              contentType: 'application/json',
+              purpose: 'board',
+              readable: true,
+            }
+          : { assetId, readable: false }
+      ),
     }),
   },
 }));
 
 const { createRoot } = await import('react-dom/client');
-const { rememberBoardAsset } = await import('@/features/blocksuite/boardAsset');
+const { boardFromAsset } = await import('@/features/blocksuite/boardAsset');
 const { toBase64 } = await import('@/features/blocksuite/base64');
 const { boardFromJson } = await import('@/features/blocksuite/boardJson');
 const { AssetUrlContext } = await import('@/features/materials/MediaAssetView');
@@ -223,8 +232,9 @@ it("a shared page fetches a canvas part's board through its board route, and say
 });
 
 it("an open canvas board keeps the canvas it opened from when a co-editor's Done replaces it", async () => {
-  rememberBoardAsset('asset_mine', 'MINE');
-  rememberBoardAsset('asset_theirs', 'THEIRS');
+  get.mockResolvedValueOnce(BOARD).mockResolvedValueOnce({
+    blocks: { page: { 'prop:title': 'changed', 'sys:flavour': 'affine:page' } },
+  });
   const field = (board: string) => (
     <CanvasField
       block={{ board, image: `${board}_picture`, type: 'canvas' }}
@@ -240,12 +250,15 @@ it("an open canvas board keeps the canvas it opened from when a co-editor's Done
   await act(async () => edit()?.click());
   const board = () => host.querySelector('[data-board]');
   await until(() => board() !== null);
-  expect(board()?.getAttribute('data-saved')).toBe('MINE');
+  expect(board()?.getAttribute('data-saved')).toBe(DOC);
 
   await rerender(field('asset_theirs'));
-  await until(() => board()?.getAttribute('data-saved') !== 'MINE');
+  await until(() =>
+    get.mock.calls.some(([url]) => url === '/editor-assets/asset_theirs/board')
+  );
+  expect(get).toHaveBeenCalledWith('/editor-assets/asset_theirs/board');
   expect(board()?.getAttribute('data-board')).toBe('shown');
-  expect(board()?.getAttribute('data-saved')).toBe('MINE');
+  expect(board()?.getAttribute('data-saved')).toBe(DOC);
 });
 
 // Review nit 12: Edit canvas fetches the board; until it is here the button
@@ -285,4 +298,16 @@ it('Edit canvas shows the spinner while its board is on its way', async () => {
   await until(() => host.querySelector('[data-board]') !== null);
   expect(edit()?.disabled).toBe(false);
   expect(edit()?.querySelector('[role="status"]')).toBeNull();
+});
+
+it('shares concurrent board reads only for the same public route', async () => {
+  const fetcher = vi.fn(async () => Response.json(BOARD));
+  vi.stubGlobal('fetch', fetcher);
+  const board = (share: string) =>
+    boardFromAsset('asset_shared', `/p/quizzes/${share}/assets/asset_shared`);
+  await Promise.all([board('one'), board('one'), board('two')]);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await board('one');
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  await expect(boardFromAsset('asset_shared')).rejects.toThrow('not readable');
 });

@@ -839,6 +839,11 @@ Sources: [membership handlers](../server/internal/httpapi/huma_membership.go#L39
   no answer (offline, a 5xx, a 429, a 401) shows the copy until the next
   check. A film's file is kept by its SHA-256 beside Office bytes
   (`sourceCache.ts`), its `/links` call being its check.
+  Saving a board starts a checked read using its uploaded JSON. Once the
+  check and device write complete it can reopen offline. A failed check
+  leaves the save intact. Shared pages coalesce concurrent reads of the
+  same public board URL and release the result when the request finishes.
+  They never populate the account's cache.
 - The ingest worker signs one other read link: a GET for the one audio source
   object it is transcribing, valid for the ten minutes Alibaba has to fetch
   it, handed only to that Alibaba Filetrans task. It is never stored, logged

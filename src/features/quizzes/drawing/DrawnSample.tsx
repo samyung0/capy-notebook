@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { fromBase64 } from '@/features/blocksuite/base64';
-import { rememberBoardAsset } from '@/features/blocksuite/boardAsset';
+import { beginBoardUpload } from '@/features/blocksuite/boardAsset';
 import type { BoardJson } from '@/features/blocksuite/boardJson';
 import {
   boardCode,
@@ -50,14 +50,17 @@ export interface DrawnStore {
  * beside its image as an ordinary image, and a canvas's pictures as images. */
 export function drawnUpload(put: DrawnStore): UploadDrawnSample {
   return async (value, canvas) => {
+    const saved = beginBoardUpload();
     const picture = await (await fetch(value.image)).blob();
     // The converter brings yjs, which the app's first load leaves out.
     const { boardToJson } = await import('@/features/blocksuite/boardJson');
+    const json = boardToJson(fromBase64(value.board));
     const [stored, shown, pictures] = await Promise.all([
-      put.board(boardToJson(fromBase64(value.board))),
+      put.board(json),
       put.image(new File([picture], 'sample-answer', { type: picture.type })),
       canvas && canvasPictureUploads(value, canvas.kept, put),
     ]);
+    saved(stored.assetId, json, value.board);
     return {
       board: stored.assetId,
       image: shown.assetId,
@@ -224,8 +227,6 @@ export function DrawnSampleField({
                 return null;
               }
               const stored = await upload(value);
-              // Its board is already here: no fetch back.
-              rememberBoardAsset(stored.board, value.board);
               onChange(stored);
               return null;
             }}

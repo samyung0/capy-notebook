@@ -4964,6 +4964,16 @@ answer keeps them, since the edit may have committed. A discarded row that a
 retry of the same call references after all is restored by the note's
 projection (`reconcileEmbeddedTx`).
 
+For a material edit, Undo or Redo, the server picks a client ID outside
+the stored updates, live snapshot and reserved IDs. It replays the base and
+log directly into one working document per edited document. Replay must be
+complete before the server takes its durable snapshot and merges any live
+changes. A direct note write reuses the validated content for projection.
+A set still filters blank cards, and a quiz projects questions with their
+keys and tracks assets separately. Loaded rooms perform their own projection
+after admission, so their working copies only produce the changes and edit
+metadata.
+
 **A loaded room admits the edit** (Q402, Q403, Epo 2026-10-26). When the
 material's or source's room is loaded (a quiz's either room), the edit, Undo
 or Redo is computed on that room's snapshot, outside the room's task and

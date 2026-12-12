@@ -1,10 +1,7 @@
 import { Suspense, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/feedback';
-import {
-  boardFromAsset,
-  rememberBoardAsset,
-} from '@/features/blocksuite/boardAsset';
+import { boardFromAsset } from '@/features/blocksuite/boardAsset';
 import { assetReadable } from '@/features/materials/assetLoader';
 import {
   boardCode,
@@ -124,8 +121,6 @@ export function CanvasField({
               const stored = await upload(value, {
                 kept: opened.value.pictures,
               });
-              // Its board is already here: no fetch back.
-              rememberBoardAsset(stored.board, value.board);
               onChange({ ...stored, type: 'canvas' });
               return null;
             }}

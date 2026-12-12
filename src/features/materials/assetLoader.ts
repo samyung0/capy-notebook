@@ -167,6 +167,16 @@ function unanswered(error: unknown) {
 
 // ----- loading -----
 
+/** Start a checked read while the uploaded JSON is in hand, so a later
+ * offline open can use the device copy. A failed check leaves the save
+ * intact. Ignore uploads that finished after the account changed. */
+export function boardUpload() {
+  const at = era;
+  return (id: string, blob: Blob) => {
+    if (at === era) void load(id, false, blob).catch(() => undefined);
+  };
+}
+
 /** Takes an asset off this tab and device, and tells its views. */
 function gone(id: string) {
   const entry = known.get(id);
@@ -211,10 +221,18 @@ export function loadAsset(
   id: string,
   { fresh = false }: { fresh?: boolean } = {}
 ): Promise<LoadedAsset> {
+  return load(id, fresh);
+}
+
+function load(
+  id: string,
+  fresh: boolean,
+  uploadedBoard?: Blob
+): Promise<LoadedAsset> {
   const key = fresh ? `${id} fresh` : id;
   let load = loading.get(key);
   if (!load) {
-    const started = loadOnce(id, fresh).finally(() => {
+    const started = loadOnce(id, fresh, uploadedBoard).finally(() => {
       // A load from before a sign-out leaves the next account's be.
       if (loading.get(key) === started) loading.delete(key);
     });
@@ -224,7 +242,11 @@ export function loadAsset(
   return load;
 }
 
-async function loadOnce(id: string, fresh: boolean): Promise<LoadedAsset> {
+async function loadOnce(
+  id: string,
+  fresh: boolean,
+  uploadedBoard?: Blob
+): Promise<LoadedAsset> {
   const at = era;
   const held = fresh ? undefined : peekAsset(id);
   if (held) return held;
@@ -259,12 +281,15 @@ async function loadOnce(id: string, fresh: boolean): Promise<LoadedAsset> {
   const copy = (fresh ? undefined : entry.blob) ?? (await device)?.blob;
   if (copy) return keep(id, at, info, copy);
   if (answer.purpose === 'board') {
-    const json = await api.get<unknown>(
-      `/editor-assets/${encodeURIComponent(id)}/board`
-    );
-    const board = new Blob([JSON.stringify(json)], {
-      type: 'application/json',
-    });
+    let board = uploadedBoard;
+    if (!board) {
+      const json = await api.get<unknown>(
+        `/editor-assets/${encodeURIComponent(id)}/board`
+      );
+      board = new Blob([JSON.stringify(json)], {
+        type: 'application/json',
+      });
+    }
     if (at === era) void storeAsset(board, info);
     return keep(id, at, info, board);
   }

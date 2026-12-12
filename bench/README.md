@@ -196,6 +196,13 @@ and Redis and `node bench/collaboration/scripts/note-draw.mjs` with a release
 binary. They cover offline batches, peer convergence, folds, live typing,
 question pictures and refusal of a new room under memory pressure.
 
+The [UAT collaboration run](collaboration/reports/2026-12-12-agent-edits-and-swap.md)
+compares direct and live agent writes, including durable projections. Run
+`bench/collaboration/scripts/room-capacity/run.sh agent_edits --release`.
+Set `CAPY_IT_API_URL` to the matching disposable Go API to include its
+projection checks. The same setting adds flashcard and quiz edits to
+`capacity_mix`.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

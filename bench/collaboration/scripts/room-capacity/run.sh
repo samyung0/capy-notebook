@@ -11,6 +11,6 @@ test_name="room_capacity_bench"
 test ! -e "$suite/$test_name.rs" || exit 1
 trap 'rm -f "$suite/$test_name.rs"' EXIT
 # The harness and the server can use separate profiles to time a release binary.
-sed -e '/\.env("COLLABORATION_IT_HEARTBEAT_MS", "100")/d' -e 's/env!("CARGO_BIN_EXE_capy-collaboration")/option_env!("CAPY_BENCH_SERVER").unwrap_or(env!("CARGO_BIN_EXE_capy-collaboration"))/' "$suite/rooms.rs" >"$suite/$test_name.rs"
+sed -e '/\.env("COLLABORATION_IT_HEARTBEAT_MS", "100")/d' -e 's/env!("CARGO_BIN_EXE_capy-collaboration")/std::env::var("CAPY_BENCH_SERVER").unwrap_or_else(|_| env!("CARGO_BIN_EXE_capy-collaboration").into())/' "$suite/rooms.rs" >"$suite/$test_name.rs"
 cat "$here/measure.rs" >>"$suite/$test_name.rs"
-cargo test --locked -p server --test "$test_name" -- capacity_mix --exact --nocapture --test-threads=1
+cargo test --locked -p server --test "$test_name" "${@:2}" -- "${1:-capacity_mix}" --exact --nocapture --test-threads=1

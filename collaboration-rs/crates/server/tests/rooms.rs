@@ -760,10 +760,12 @@ impl Client {
     async fn settle(&mut self, check: impl Fn(&Self) -> bool) -> bool {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while !check(self) {
-            let Ok(Some(Ok(Ws::Binary(bytes)))) =
-                tokio::time::timeout_at(deadline, self.ws.next()).await
-            else {
-                return check(self);
+            // A long setup can leave a control frame ahead of the sync.
+            // Keep the original deadline while tungstenite answers pings.
+            let bytes = match tokio::time::timeout_at(deadline, self.ws.next()).await {
+                Ok(Some(Ok(Ws::Binary(bytes)))) => bytes,
+                Ok(Some(Ok(Ws::Ping(_) | Ws::Pong(_)))) => continue,
+                _ => return check(self),
             };
             self.received.extend_from_slice(&bytes);
             let mut at = 0;
@@ -19121,6 +19123,15 @@ async fn a_no_room_source_retry_refused_stale_answers_the_stored_receipt() {
 /// once it reported it, so later folds read none. Fails if the record stays.
 #[tokio::test]
 async fn a_fold_drops_an_unreadable_agent_holds_record() {
+    check_unreadable_holds(true).await;
+}
+
+#[tokio::test]
+async fn a_clean_close_drops_unreadable_holds_without_a_log() {
+    check_unreadable_holds(false).await;
+}
+
+async fn check_unreadable_holds(edit: bool) {
     let Some(env) = env() else { return };
     let (server, logs) = start_logged(&env).await;
     let (_, room, mut writer) = writer(&env, server.port, "hello").await;
@@ -19133,8 +19144,12 @@ async fn a_fold_drops_an_unreadable_agent_holds_record() {
         )
         .await
         .expect("damaged agent holds");
-    writer.type_text("!").await;
-    writer.until(6).await.expect("ack");
+    if edit {
+        writer.type_text("!").await;
+        writer.until(6).await.expect("ack");
+    } else {
+        assert_eq!(log_rows(&env, &material).await, 0);
+    }
     drop(writer);
     wait_unloaded(server.port).await;
     assert!(

@@ -1538,6 +1538,12 @@ its user's spent open budget (`rate.rs`).
 
 ### In-place collection at the fold
 
+The fold checks under the material lock for a row in the selected log
+through the requested sequence. When none qualifies, Postgres keeps the
+base and the server still checks the schema and clears unreadable agent
+holds. For a dirty fold the worker borrows the returned base during replay,
+then releases the query result before encoding the next base.
+
 Every fold of a note's document, at unload and at the log threshold, replays
 its base and rows into a scratch document and, with the collection on,
 writes that document without the deleted units no replica can still name

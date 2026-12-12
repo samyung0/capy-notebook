@@ -37,31 +37,37 @@ import type { PictureState } from './drawingBoards';
 export function useBoardAsset(id: string | undefined) {
   const assetUrl = useContext(AssetUrlContext);
   const url = id ? assetUrl?.(id) : undefined;
-  const [held, setHeld] = useState<{ board: string | null; id: string } | null>(
-    null
-  );
+  const [held, setHeld] = useState<{
+    board: string | null;
+    id: string;
+    url?: string;
+  } | null>(null);
+  if (held && (held.id !== id || held.url !== url)) setHeld(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
-    let release: (() => void) | undefined;
+    const fail = () => {
+      if (live) setHeld({ board: null, id, url });
+      live = false;
+    };
+    // Hold before loading so the loader retains the checked file for this
+    // view. A gone notification wins even if conversion is still running.
+    const release = url ? undefined : holdAsset(id, undefined, fail);
     boardFromAsset(id, url).then(
       (board) => {
-        if (!live) return;
-        setHeld({ board, id });
-        // Checked again every 5 minutes while shown; gone, it fails.
-        if (!url)
-          release = holdAsset(id, undefined, () => {
-            if (live) setHeld({ board: null, id });
-          });
+        if (live) setHeld({ board, id, url });
       },
-      () => live && setHeld({ board: null, id })
+      () => {
+        fail();
+        release?.();
+      }
     );
     return () => {
       live = false;
       release?.();
     };
   }, [id, url]);
-  const here = held?.id === id ? held : null;
+  const here = held?.id === id && held?.url === url ? held : null;
   return { board: here?.board ?? null, failed: here?.board === null };
 }
 

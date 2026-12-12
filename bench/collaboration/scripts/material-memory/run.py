@@ -511,14 +511,15 @@ def case_cards():
     ids = make("flashcards", "cards_typ", 50, cards_content(50, 40, 120))
     bootstrap_and_load(case, [room(i) for i in ids], "cards typical x50")
     case.read("cards typical stored", detail=sum(stored(ids).values()))
-    ids = make("flashcards", "cards_cap", 4, cards_content(1800, 100, 850))
+    ids = make("flashcards", "cards_cap", 4, cards_content(500, 200, 1000))
     bootstrap_and_load(case, [room(i) for i in ids], "cards cap x4", clients_on_one=30)
     case.read("cards cap stored", detail=sum(stored(ids).values()))
 
     case = Case("cards-typed")
     (mid,) = make("flashcards", "cards_typed", 1, cards_content(1, 4, 4))
     case.peak()
-    client = Client("cards", room(mid), 600, 40, 160)
+    # The seed already holds one of the 500 cards.
+    client = Client("cards", room(mid), 499, 40, 160)
     built = client.wait("built", 3600)
     case.read("cards typed live", built={k: built[k] for k in ("updates", "sentBytes", "stateBytes", "tabs", "ms")})
     leave(case, client, step="cards typed unloaded")
@@ -532,14 +533,15 @@ def case_quizzes():
     ids = make("quiz", "quiz_typ", 25, quiz_content(20, 300))
     bootstrap_and_load(case, [room(i, keys) for i in ids for keys in (False, True)], "quiz typical x25")
     case.read("quiz typical stored", detail=sum(stored(ids).values()))
-    ids = make("quiz", "quiz_cap", 4, quiz_content(150, 12000))
+    ids = make("quiz", "quiz_cap", 4, quiz_content(200, 3800))
     bootstrap_and_load(case, [room(i, keys) for i in ids for keys in (False, True)], "quiz cap x4", clients_on_one=30)
     case.read("quiz cap stored", detail=sum(stored(ids).values()))
     c, _ = hold(case, [room(ids[0]), room(ids[0], True)], "quiz cap loaded for typing")
     case.peak()
-    typer = Client("type", room(ids[0]), 5000)
+    # Leave space under the 4,000-character text cap.
+    typer = Client("type", room(ids[0]), 100)
     typer.wait("built", 1800)
-    case.read("quiz grow +5000 chars")
+    case.read("quiz grow +100 chars")
     leave(case, c, typer, step="quiz grow unloaded")
 
 
@@ -717,7 +719,7 @@ def case_picture_board():
 def case_agent():
     case = Case("agent")
     (note_id,) = make("note", "agent_note", 1, note_content(1000, 1900))
-    (quiz_id,) = make("quiz", "agent_quiz", 1, quiz_content(140, 12000))
+    (quiz_id,) = make("quiz", "agent_quiz", 1, quiz_content(140, 4000))
     # First opens bootstrap their Yjs rows; the edits below find no room.
     c, _ = hold(case, [room(note_id), room(quiz_id), room(quiz_id, True)], "agent docs bootstrapped")
     leave(case, c, step="agent docs unloaded")

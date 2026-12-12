@@ -1,6 +1,7 @@
 import { anonymousBoardUrl } from '@/api/anonymous';
 import {
   AssetGone,
+  boardUpload,
   holdAsset,
   type LoadedAsset,
   loadAsset,
@@ -13,17 +14,20 @@ import type { BoardJson } from './boardJson';
  * Q3; a quiz's drawn canvas, Epo 2026-11-23): board JSON in the asset's row
  * (Epo 2026-12-12), read as the saved document the board mounts from. */
 
-/** Boards this tab holds apart from the loader, by asset id, base64: one
- * uploaded here (shown from the document in hand), and a shared page's, read
- * from its own asset route. */
-const fetched = new Map<string, Promise<string>>();
-
-/** A board just stored as `assetId`: shown from the document in hand. */
-export const rememberBoardAsset = (assetId: string, doc: string) =>
-  fetched.set(assetId, Promise.resolve(doc));
+// Only concurrent readers of the same shared URL share a download.
+const pending = new Map<string, Promise<string>>();
 
 // A held file needs converting only once. Load Yjs only when opening a board.
 const built = new WeakMap<Blob, Promise<string>>();
+export function beginBoardUpload() {
+  const saved = boardUpload();
+  return (id: string, json: BoardJson, doc: string) => {
+    const blob = new Blob([JSON.stringify(json)], { type: 'application/json' });
+    built.set(blob, Promise.resolve(doc));
+    saved(id, blob);
+  };
+}
+
 async function build(json: BoardJson) {
   const { boardFromJson } = await import('./boardJson');
   return toBase64(boardFromJson(json));
@@ -34,8 +38,6 @@ async function fromFile(blob: Blob) {
 }
 
 export function boardFromAsset(assetId: string, url?: string): Promise<string> {
-  const held = fetched.get(assetId);
-  if (held) return held;
   if (!url)
     return loadAsset(assetId).then(({ blob }) => {
       if (!blob) throw new Error('board asset without a file');
@@ -46,13 +48,17 @@ export function boardFromAsset(assetId: string, url?: string): Promise<string> {
       }
       return doc;
     });
-  const board = fetch(anonymousBoardUrl(url)).then(async (response) => {
-    if (!response.ok)
-      throw new Error(`board asset fetch failed: ${response.status}`);
-    return build(await response.json());
-  });
-  board.catch(() => fetched.delete(assetId));
-  fetched.set(assetId, board);
+  const route = anonymousBoardUrl(url);
+  const held = pending.get(route);
+  if (held) return held;
+  const board = fetch(route)
+    .then(async (response) => {
+      if (!response.ok)
+        throw new Error(`board asset fetch failed: ${response.status}`);
+      return build(await response.json());
+    })
+    .finally(() => pending.delete(route));
+  pending.set(route, board);
   return board;
 }
 
