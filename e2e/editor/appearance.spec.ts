@@ -101,3 +101,50 @@ test('Flat Members keeps the sharing rows close to the heading and each other', 
     (await access.evaluate((el) => el.getBoundingClientRect().top)) - hintEnd
   ).toBeCloseTo(16, 0);
 });
+
+test('a select keeps focus after mouse selection and shows its ring on keyboard return', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('capy.style', 'flat'));
+  await page.goto('/workspaces/ws_bio/members');
+  const visibility = page.getByRole('combobox', { name: m.share_visibility() });
+  const current = page.getByRole('option', { name: m.share_link() });
+  await visibility.click();
+  await current.click();
+  await expect(visibility).toBeFocused();
+  await expect(visibility).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+  await expect(visibility).not.toHaveCSS('box-shadow', /0px 0px 0px [23]px/);
+
+  await page.keyboard.press('Tab');
+  await expect(
+    page.getByRole('combobox', { name: m.share_anyone_with_access() })
+  ).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(visibility).toHaveCSS('box-shadow', /0px 0px 0px 3px/);
+  await visibility.click();
+  await expect(current).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(visibility).toBeFocused();
+  await expect(visibility).toHaveCSS('box-shadow', /0px 0px 0px 3px/);
+});
+
+test('the account menu shows its focus outline according to how it closed', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/ws_bio/members');
+  const avatar = page.getByRole('button', { name: m.workspace_account_menu() });
+  const menu = page.getByRole('menu');
+  await avatar.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(avatar).toBeFocused();
+  await expect(avatar).toHaveCSS('box-shadow', /0px 0px 0px 2px/);
+
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeVisible();
+  // The modal menu consumes this outside click.
+  await page.mouse.click(400, 40);
+  await expect(avatar).toBeFocused();
+  await expect(avatar).toHaveCSS('outline-style', 'none');
+  await expect(avatar).not.toHaveCSS('box-shadow', /0px 0px 0px 2px/);
+});

@@ -486,6 +486,11 @@
 /* ============================================================
    Base layer
    ============================================================ */
+/* Pointer dismissal keeps the menu trigger focused for subsequent Tab. */
+[data-pointer-return]:focus-visible {
+  @apply outline-none ring-0;
+}
+
 @layer base {
   a:focus-visible,
   button:focus-visible,

@@ -3,6 +3,7 @@ import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui';
 import * as React from 'react';
 import { useEditorHeld } from '@/features/collaboration/CollaborationHold';
 import { cn } from '@/lib/cn';
+import { onMenuCloseAutoFocus } from '@/lib/pressFeedback';
 import { Icon } from './Icon';
 import {
   focusReopenedSubmenu,
@@ -115,6 +116,7 @@ function DropdownMenuContent({
         )}
         data-slot="dropdown-menu-content"
         inert={!open || held}
+        onCloseAutoFocus={onMenuCloseAutoFocus}
         sideOffset={sideOffset}
         {...props}
         onClickCapture={guardMenuEvent(open, props.onClickCapture)}

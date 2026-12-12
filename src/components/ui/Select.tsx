@@ -4,6 +4,7 @@ import type * as React from 'react';
 import { useEditorHeld } from '@/features/collaboration/CollaborationHold';
 
 import { cn } from '@/lib/cn';
+import { onMenuCloseAutoFocus } from '@/lib/pressFeedback';
 import { Spinner } from './feedback';
 import { Icon, type IconName } from './Icon';
 
@@ -135,6 +136,7 @@ function SelectContent({
         data-align-trigger={position === 'item-aligned'}
         data-slot="select-content"
         inert={held}
+        onCloseAutoFocus={onMenuCloseAutoFocus}
         position={position}
         {...props}
       >

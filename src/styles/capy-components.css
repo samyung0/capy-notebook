@@ -22,7 +22,7 @@
 [data-style]
   [data-slot="select-trigger"][data-variant="border"]:is(
     [data-state="open"],
-    :focus-visible
+    :focus-visible:not([data-pointer-return])
   ) {
   background-color: var(--surface-card-bg);
   border-color: var(--action-accent-bg);
