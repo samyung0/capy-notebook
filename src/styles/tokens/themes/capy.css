@@ -1,12 +1,12 @@
 /* ============================================================
-   STYLE: capy  (light + dark, normal + pill radii)
+   Shared by Capy and Flat. Layout differences live with the panels.
    Maps the semantic role tokens (TIER 2) onto primitives.
    Each container role ships as a contrast PAIR/bundle
    (bg + fg + fg-muted + border) so legibility survives the
    style/theme switch. Components read ONLY these role tokens.
    ============================================================ */
 
-[data-style="capy"] {
+[data-style] {
   /* Titles above 18px shrink on narrow screens with the notes' rule
      (tailwind.css note-fs): at 360px wide a size keeps 16px plus half of
      what it has above 16px, growing linearly to its full size at 768px.
@@ -64,7 +64,7 @@
 }
 
 /* Normal corners and control sizes. shared.css supplies Pill. */
-[data-style="capy"] {
+[data-style] {
   --radius-input: 8px;
   --radius-button: 8px;
   --radius-button-lg: 10px;
@@ -97,14 +97,14 @@
 }
 
 @media (min-width: 640px) {
-  [data-style="capy"] {
+  [data-style] {
     --button-h-lg: 38px;
     --control-h: 34px;
   }
 }
 
 /* ---------------- capy · LIGHT ---------------- */
-[data-style="capy"][data-theme="latte"] {
+[data-style][data-theme="latte"] {
   /* Chart series, fixed order: the accent, then the dark themes' Catppuccin
      hues darkened to 3:1 on white. Neighbours (and 6 -> 1, which pies wrap
      onto) stay apart under protan/deutan simulation. */
@@ -238,7 +238,7 @@
 }
 
 /* ---------------- capy · MOCHA (Catppuccin mocha) ---------------- */
-[data-style="capy"][data-theme="mocha"] {
+[data-style][data-theme="mocha"] {
   --control-tonal-bg: rgba(255, 255, 255, 0.08);
   --control-tonal-hover: rgba(255, 255, 255, 0.13);
   --segmented-track-bg: rgba(0, 0, 0, 0.36);
@@ -388,7 +388,7 @@
 }
 
 /* ---------------- capy · FRAPPÉ (lighter Mocha) ---------------- */
-[data-style="capy"][data-theme="frappe"] {
+[data-style][data-theme="frappe"] {
   --control-tonal-bg: rgba(255, 255, 255, 0.08);
   --control-tonal-hover: rgba(255, 255, 255, 0.13);
   --segmented-track-bg: rgba(0, 0, 0, 0.25);

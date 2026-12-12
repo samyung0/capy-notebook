@@ -34,17 +34,12 @@ export const THEMES: {
   { isDark: true, label: 'Mocha', value: 'mocha' },
 ];
 
-/** Swatch colour per style/theme, taken from its tokens: the slate card tone
- * (`--surface-card-dark-bg`) for Frappé and the page (`--surface-page`) for
- * Mocha, the colours each reads as, so the two stay apart at swatch size. */
-const SWATCH_COLORS: Record<Style, Record<Theme, string>> = {
-  capy: { frappe: '#2f3e52', latte: '#f5f6f8', mocha: '#0d1219' },
-  flat: { frappe: '#303034', latte: '#f5f5f3', mocha: '#171717' },
+/** Frappé uses the slate card tone to stand apart from Mocha at swatch size. */
+export const THEME_SWATCHES: Record<Theme, string> = {
+  frappe: '#2f3e52',
+  latte: '#f5f6f8',
+  mocha: '#0d1219',
 };
-
-export function themeSwatch(style: Style, theme: Theme): string {
-  return SWATCH_COLORS[style][theme];
-}
 
 interface ThemeState {
   isDark: boolean;

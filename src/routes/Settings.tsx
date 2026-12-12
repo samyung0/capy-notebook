@@ -31,7 +31,7 @@ import type { SettingsTab } from '@/lib/tabSearch';
 import { THEMES, useTheme } from '@/theme/theme';
 
 function CustomizationsTab() {
-  const { radius, style, theme, setRadius, setTheme } = useTheme();
+  const { radius, theme, setRadius, setTheme } = useTheme();
   return (
     <>
       <TabHeader title={m.settings_tab_customizations()} />
@@ -39,22 +39,20 @@ function CustomizationsTab() {
         <SettingGroup>
           <LanguageRow />
           {/* TODO: Style picker (capy vs flat) stays hidden until Flat is finished. */}
-          {style === 'capy' && (
-            <SettingRow
-              hint={m.settings_corners_hint()}
-              title={m.settings_corners()}
-            >
-              <SegmentedControl
-                label={m.settings_corners()}
-                onChange={(v) => setRadius(v)}
-                options={[
-                  { label: m.radius_normal(), value: 'normal' },
-                  { label: m.radius_pill(), value: 'pill' },
-                ]}
-                value={radius}
-              />
-            </SettingRow>
-          )}
+          <SettingRow
+            hint={m.settings_corners_hint()}
+            title={m.settings_corners()}
+          >
+            <SegmentedControl
+              label={m.settings_corners()}
+              onChange={(v) => setRadius(v)}
+              options={[
+                { label: m.radius_normal(), value: 'normal' },
+                { label: m.radius_pill(), value: 'pill' },
+              ]}
+              value={radius}
+            />
+          </SettingRow>
           <SettingRow hint={m.settings_mode_hint()} title={m.settings_mode()}>
             <SegmentedControl
               label={m.settings_mode()}
@@ -173,6 +171,7 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
       label: m.settings_tab_customizations(),
       terms: [
         m.settings_language(),
+        m.settings_theme(),
         m.settings_corners(),
         m.settings_mode(),
         m.settings_chat_title(),

@@ -1,11 +1,7 @@
-/* ============================================================================
-   CAPY COMPONENT REFINEMENTS
-   Scoped strictly to [data-style="capy"] so Flat keeps its own component
-   treatments, and imported only by tailwind.css (not office-runtime.css).
-   ============================================================================ */
+/* Both layouts share the same controls. Only Capy groups Settings into cards. */
 
 /* Select: tonal fill, auto-width row trigger, compact menu & accent checked item */
-[data-style="capy"] [data-slot="select-trigger"][data-variant="border"] {
+[data-style] [data-slot="select-trigger"][data-variant="border"] {
   padding-inline: 11px 9px;
   font-size: 0.84rem;
   font-weight: var(--font-weight-medium);
@@ -18,12 +14,12 @@
     box-shadow 120ms ease;
 }
 
-[data-style="capy"] [data-slot="select-trigger"][data-variant="border"]:hover {
+[data-style] [data-slot="select-trigger"][data-variant="border"]:hover {
   background-color: var(--control-tonal-hover);
   border-color: transparent;
 }
 
-[data-style="capy"]
+[data-style]
   [data-slot="select-trigger"][data-variant="border"]:is(
     [data-state="open"],
     :focus-visible
@@ -35,27 +31,31 @@
 }
 
 @media (min-width: 640px) {
-  [data-style="capy"] [data-slot="select-trigger"][data-layout="row"] {
+  [data-style] [data-slot="select-trigger"][data-layout="row"] {
     width: auto;
     min-width: 6.25rem;
     max-width: 15.5rem;
   }
 }
 
-[data-style="capy"] [data-slot="select-content"] {
+[data-style] [data-slot="select-content"] {
   min-width: max(7rem, var(--radix-select-trigger-width));
   padding: 4px;
   border-color: var(--border-soft);
   border-radius: calc(var(--radius-card) + 1px);
 }
 
-[data-style="capy"] [data-slot="select-item"][data-size="md"] {
-  padding: 5.5px 30px 5.5px 10px;
+[data-style] [data-slot="select-item"][data-size="md"] {
+  padding-inline: 10px 30px;
   font-size: 0.84rem;
   border-radius: calc(var(--radius-button) - 1px);
 }
 
-[data-style="capy"] [data-slot="select-item"][data-state="checked"] {
+[data-style="capy"] [data-slot="select-item"][data-size="md"] {
+  padding-block: 5.5px;
+}
+
+[data-style] [data-slot="select-item"][data-state="checked"] {
   font-weight: var(--font-weight-bold);
   color: var(--tint-accent-1-fg);
   background-color: color-mix(
@@ -66,7 +66,7 @@
 }
 
 /* SegmentedControl / TwoWaySwitch: soft recessed track + elevated surface thumb */
-[data-style="capy"] [data-slot="segmented"] {
+[data-style] [data-slot="segmented"] {
   display: inline-flex;
   gap: 2px;
   align-items: stretch;
@@ -77,7 +77,7 @@
   border-radius: var(--radius-segmented);
 }
 
-[data-style="capy"] [data-slot="segmented-item"] {
+[data-style] [data-slot="segmented-item"] {
   height: 100%;
   padding-inline: 11px;
   font-size: 0.82rem;
@@ -92,17 +92,17 @@
     box-shadow 140ms ease;
 }
 
-[data-style="capy"][data-radius="pill"] [data-slot="segmented-item"] {
+[data-style][data-radius="pill"] [data-slot="segmented-item"] {
   padding-inline: 12px;
 }
 
-[data-style="capy"]
+[data-style]
   [data-slot="segmented-item"]:hover:not([aria-pressed="true"]):not(:disabled) {
   color: var(--text-primary);
   background-color: transparent;
 }
 
-[data-style="capy"] [data-slot="segmented-item"][aria-pressed="true"] {
+[data-style] [data-slot="segmented-item"][aria-pressed="true"] {
   font-weight: var(--font-weight-bold);
   color: var(--text-primary);
   background-color: var(--segmented-thumb-bg);
@@ -110,7 +110,7 @@
 }
 
 @media (max-width: 639.98px) {
-  [data-style="capy"] [data-slot="segmented"] {
+  [data-style] [data-slot="segmented"] {
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
@@ -150,6 +150,6 @@
 }
 
 /* Accent fill on checked Switch */
-[data-style="capy"] [data-slot="switch"][data-checked] {
+[data-style] [data-slot="switch"][data-checked] {
   background-color: var(--action-accent-bg);
 }

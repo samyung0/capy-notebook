@@ -504,7 +504,7 @@
   "radius_normal": "标准",
   "radius_pill": "胶囊",
   "settings_corners": "圆角",
-  "settings_corners_hint": "标准或胶囊圆角风格。",
+  "settings_corners_hint": "胶囊风格让卡片和控件的圆角更大。",
   "editor_prefs_font_gsf": "Google Sans Flex",
   "explore_tab_flashcards": "记忆卡",
   "color_document_colors": "文档颜色",

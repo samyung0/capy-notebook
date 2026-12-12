@@ -539,7 +539,7 @@
   "radius_normal": "Normal",
   "radius_pill": "Pill",
   "settings_corners": "Corners",
-  "settings_corners_hint": "Normal or pill-shaped controls and cards.",
+  "settings_corners_hint": "Pill gives cards and controls rounder corners.",
   "editor_prefs_font_gsf": "Google Sans Flex",
   "explore_tab_flashcards": "Flashcards",
   "color_document_colors": "Document colors",

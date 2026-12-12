@@ -36,7 +36,7 @@ export function PanelSearchField({ value, onChange, label }: PanelSearchProps) {
       onChange={(event) => onChange(event.target.value)}
       placeholder={label}
       value={value}
-      wrapperClassName="flat:sm:h-8 flat:sm:text-[13px]"
+      wrapperClassName="flat:sm:h-8"
     />
   );
 }

@@ -133,7 +133,7 @@ function useNavPath() {
 // The phone drawer keeps the taller row for touch. A touch tints a row without the
 // buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
-  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:text-[13px] flat:lg:h-7';
+  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7';
 
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
 const ROW_GAP = 'gap-1 sm:gap-0.5';
@@ -160,7 +160,7 @@ function Row({
         BASE_BUTTON_STYLE,
         ROW_CLASS,
         active
-          ? 'bg-action flat:bg-fg/10 font-bold flat:text-fg text-action-fg [--press-tint:0.22]'
+          ? 'bg-action font-bold text-action-fg [--press-tint:0.22]'
           : ROW_IDLE
       )}
       data-unread-count={unreadCount}
@@ -172,9 +172,7 @@ function Row({
         <Icon name={item.icon} size={19} />
         {!!unreadCount && <PendingDot className="-top-1 -right-1" />}
       </span>
-      <span className="flat:translate-y-0 translate-y-px flat:font-medium font-semibold">
-        {item.label}
-      </span>
+      <span className="translate-y-px font-semibold">{item.label}</span>
     </Link>
   );
 }
@@ -190,10 +188,7 @@ function SearchRow() {
         type="button"
       >
         <Icon className="shrink-0" name="search" size={19} />
-        <span
-          className="flat:translate-y-0 translate-y-px flat:font-medium font-semibold"
-          data-label
-        >
+        <span className="translate-y-px font-semibold" data-label>
           {m.nav_search()}
         </span>
       </button>

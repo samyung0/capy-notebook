@@ -11,10 +11,9 @@ import { cn } from '@/lib/cn';
 import {
   type Radius,
   STYLES,
-  type Style,
+  THEME_SWATCHES,
   THEMES,
   type Theme,
-  themeSwatch,
   useTheme,
 } from '@/theme/theme';
 import { Card } from '../ui/Card';
@@ -23,12 +22,10 @@ import { InputTitle } from '../ui/Input';
 import { PageFrameSection } from './PageFrameSection';
 
 const ThemeChooser = ({
-  style,
   selected,
   onChange,
   supportedThemes,
 }: {
-  style: Style;
   selected: Theme;
   onChange: (color: Theme) => void;
   supportedThemes: Theme[];
@@ -52,7 +49,7 @@ const ThemeChooser = ({
               isSelected &&
                 'ring-2 ring-action ring-offset-2 ring-offset-surface'
             )}
-            style={{ background: themeSwatch(style, c) }}
+            style={{ background: THEME_SWATCHES[c] }}
           />
           <span
             className={cn(
@@ -206,19 +203,16 @@ export function ThemeDrawer({
             <div className="mt-8 flex flex-col gap-6 px-4 max-sm:mt-2">
               <div className="flex flex-col gap-6">
                 {/* TODO: Style picker (capy vs flat) stays hidden until Flat is finished. */}
-                {style === 'capy' && (
-                  <div className="flex flex-col gap-3">
-                    <InputTitle>{m.settings_corners()}</InputTitle>
-                    <RadiusChooser onChange={setRadius} selected={radius} />
-                  </div>
-                )}
+                <div className="flex flex-col gap-3">
+                  <InputTitle>{m.settings_corners()}</InputTitle>
+                  <RadiusChooser onChange={setRadius} selected={radius} />
+                </div>
                 <div className="flex flex-col gap-3">
                   <InputTitle>{m.settings_mode()}</InputTitle>
                   <div className="flex w-full">
                     <ThemeChooser
                       onChange={setTheme}
                       selected={theme}
-                      style={style}
                       supportedThemes={
                         STYLES.find((s) => s.value === style)
                           ?.supportedThemes || []

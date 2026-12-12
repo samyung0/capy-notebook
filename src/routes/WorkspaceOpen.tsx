@@ -1243,11 +1243,7 @@ function WorkspaceOpen() {
   // The side panel beside the rail from lg (boards T3, P1, P2): the Files
   // page's tree or the Chat page's chats. The other pages have none.
   const sectionPanel = (
-    <Panel
-      className="w-full flat:text-[13px]"
-      frost="left"
-      sectionClassName="h-full gap-0"
-    >
+    <Panel className="w-full" frost="left" sectionClassName="h-full gap-0">
       <div className="flex h-full min-h-0 flex-col" data-workspace-left-panel>
         {leftOpen && (page === 'files' ? filesTree : chatList)}
       </div>

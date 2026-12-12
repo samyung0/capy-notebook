@@ -8,7 +8,6 @@
 @import "tailwindcss" source("../");
 @import "./tokens/themes/shared.css";
 @import "./tokens/themes/capy.css";
-@import "./tokens/themes/flat.css";
 @import "./tokens/catppuccin.css";
 @import "tw-animate-css";
 @import "./tokens/motion.css";
@@ -149,21 +148,21 @@
   --shadow-chip: var(--shadow-chip);
 }
 
-[data-style="capy"] {
+[data-style] {
   --top-inset-bar-radius: var(--radius-card-lg);
   --top-inset-bar-height: 60px;
   --top-inset-bar-width: 100%;
 }
 
 @media (min-width: 1024px) {
-  [data-style="capy"] {
+  [data-style] {
     --top-inset-bar-width: 330px;
     --top-inset-bar-radius: var(--radius-card-lg);
   }
 }
 
 @media (min-width: 1280px) {
-  [data-style="capy"] {
+  [data-style] {
     --top-inset-bar-width: 360px;
     --top-inset-bar-radius: var(--radius-card-xl);
   }

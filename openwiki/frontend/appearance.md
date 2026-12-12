@@ -75,8 +75,9 @@ From md (768px, so iPads keep it, Epo 2026-11-06) every workspace page
 leads with a labelled icon rail (`WorkspaceRail.tsx`). It sits on the shell
 so the frame shows through. Both styles use 66px by 48px items with an
 icon over an 11px label (10px for labels over nine characters). Capy leaves
-8px between items and uses a dark active fill. Flat leaves 4px, adds a 4px
-inset on each side and a 1px divider, and tints the active item.
+8px between items. Flat leaves 4px and adds a 4px inset on each side and a
+1px divider. Both use the same active fill and allow vertical scrolling on a
+short screen with the rail scrollbar hidden. The Files list scrolls separately.
 
 Workspaces leads back to `/`. The sections follow in the order in
 `workspaceSections` (Epo 2026-11-26). Dashboard, Canvas for members, Files,
@@ -165,27 +166,26 @@ A style is the app's look on `<html data-style>`: `capy` (the default) or
 Mocha) picks its light or dark palette. Settings → Customizations and
 `ThemeDrawer` choose Mode and Corners.
 
-- Capy's colours, type scale and Normal corners live in
-  `src/styles/tokens/themes/capy.css` (with `[data-style="capy"]`-scoped tonal
-  control and grouped-settings rules in `src/styles/capy-components.css`),
-  Flat's in `flat.css`. Both use the Fustat app font stack and Pill corners
-  in `shared.css`. The local preview's Normal/Pill switch changes controls
-  and cards in either style. Flat keeps the outer panels square.
+- Both layouts use the palette, type scale, control sizes and Normal corners
+  in `src/styles/tokens/themes/capy.css`, plus Fustat and Pill overrides in
+  `shared.css`. Controls share `src/styles/capy-components.css`. Only Capy
+  groups settings into cards. Flat has square, edge-to-edge shell panels.
 - For the local preview run `pnpm dev` with mock data and open
   `/artifacts/2026-12-12-flat-preview/index.html`. The toolbar switches style,
-  mode and corners on this browser. Select Capy to restore the default style. The `flat:` Tailwind variant
-  scopes layout changes to this style. A warm grey sidebar,
-  28px desktop nav rows, 44px workspace section headers and square shell
+  mode and corners on this browser. Corner changes in Settings and the drawer
+  also update the preview toolbar. Select Capy to restore the default style.
+  The `flat:` Tailwind variant scopes layout changes. Its 28px desktop nav
+  rows, 44px workspace section headers and square shell
   panels keep controls compact. From 768px Workspaces shares its heading
   row with the filters and New workspace. The rail, Files and chat keep
   Capy's breakpoints. On a fine pointer Flat uses 28px single-line menu
-  and select rows with 14px labels. Touch retains the larger rows.
-- App UI chrome in `capy` uses **Fustat** (`500/800` scale) with a dark active
+  and select rows. Touch retains the larger rows.
+- App UI chrome in both styles uses **Fustat** (`500/800` scale) with a dark active
   sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
   page, softer dividers and borders), accent-filled checked `Switch`, tonal
   `Select` (`layout="row"` auto-sizes `100–248px` from `sm` and `144px` on
   phones, with a compact menu and accent-tinted bold checked item), card-track
-  `SegmentedControl`, and grouped `SettingGroup` cards across all Settings tabs
+  `SegmentedControl`, and in Capy, grouped `SettingGroup` cards across all Settings tabs
   at a `44rem` narrow max-width.
 - Content reading surfaces in both styles default to **Google Sans Flex Soft**
   (`@fontsource-variable/google-sans-flex/rond.css` with
@@ -196,11 +196,11 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
   (floored at `550`, where `Capy CJK` draws Semibold; Plate bold mark `700`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
-  `--radius-button-xl` (Button `lg`: 6px in Flat Normal, 10px otherwise),
+  `--radius-button-xl` (Button `lg` uses 10px in Normal),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the
   thumbnail's outer focus ring is 1px more, its image 1px less),
   `--radius-card`, `--radius-card-lg`, `--radius-card-xl` (shell panels),
-  `--radius-flashcard` (study and grid flashcards; 24px in both Capy Normal and
+  `--radius-flashcard` (study and grid flashcards; 24px in both Normal and
   Pill). `--radius-toolbar` and `--radius-toolbar-button` are every floating bar
   and its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
   BlockSuite's menus (8 and 5px in Normal, 14 and 10px in Pill); see "The note's and the board's chrome" in
@@ -213,7 +213,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   A page or file header's action (New workspace, the workspace
   Dashboard's Upload and Make a quiz, New assignment, Add practice, a
   file's Preview, a quiz's or set's Practice) is `PageButton`, sized by
-  `--page-button-h` (`34px` in Capy, `36px` on phones and `34px` from sm in Flat). The center header row
+  `--page-button-h` (`34px` in both styles). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
   Files view is, cannot squeeze it below its 44px.
   An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row
@@ -248,15 +248,16 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   and the accent in dark. The status's label (Saved) shows from a 42rem
   header (`@2xl/header`, `data-wide` on WebKit), 36rem until then.
 
-|                                                      | Capy (`normal`)   | Capy (`pill`)         |
-| ---------------------------------------------------- | ----------------- | --------------------- |
-| card-xl / card-lg / card                             | 14 / 12 / 11px    | 16 / 14 / 12px        |
-| input / button / button-lg / button-xl               | 8 / 8 / 10 / 10px | 10 / 10 / 10 / 10px   |
-| select / segmented / segmented thumb / settings group | 9 / 10 / 7 / 12px | pill / pill / pill / 14px |
-| tile / flashcard                                     | 10 / 24px         | 10 / 24px             |
-| toolbar / toolbar-button                             | 8 / 5px           | 14 / 10px             |
-| button sm / lg                                       | 28 / 38px         | 28 / 38px             |
-| control: button, input, select md (phone, then `sm`) | 36→34px           | 36→34px               |
+| Capy and Flat | Normal | Pill |
+| --- | --- | --- |
+| card-xl / card-lg / card | 14 / 12 / 11px | 24 / 20 / 16px |
+| input / button / button-lg / button-xl | 8 / 8 / 10 / 10px | 12 / 12 / 14 / 14px |
+| select / segmented / segmented thumb | 9 / 10 / 7px | Fully rounded |
+| settings group (Capy) | 12px | 18px |
+| tile / flashcard | 10 / 24px | 14 / 24px |
+| toolbar / toolbar-button | 8 / 5px | 14 / 10px |
+| button height sm / lg | 28 / 38px | 28 / 38px |
+| button, input and select height md (phone, then `sm`) | 36→34px | 36→34px |
 
 A stored or synced style the app no longer knows (an old `classroom`) is
 ignored, and the default applies.

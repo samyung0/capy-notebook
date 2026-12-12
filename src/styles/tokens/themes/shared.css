@@ -6,20 +6,19 @@
   --font-sans: var(--font-fustat);
 }
 
-/* Each style defines its normal corners. Pill only rounds controls and
-   cards inside Flat's edge-to-edge panels. */
+/* Both layouts apply the same corner preference inside their panels. */
 [data-style][data-radius="pill"] {
-  --radius-input: 10px;
-  --radius-button: 10px;
-  --radius-button-lg: 10px;
-  --radius-button-xl: 10px;
-  --radius-tile: 10px;
+  --radius-input: 12px;
+  --radius-button: 12px;
+  --radius-button-lg: 14px;
+  --radius-button-xl: 14px;
+  --radius-tile: 14px;
   --radius-toolbar: 14px;
   --radius-toolbar-button: 10px;
-  --radius-card: 12px;
-  --radius-card-lg: 14px;
-  --radius-card-xl: 16px;
-  --radius-group: 14px;
+  --radius-card: 16px;
+  --radius-card-lg: 20px;
+  --radius-card-xl: 24px;
+  --radius-group: 18px;
   --radius-select: 9999px;
   --radius-segmented: 9999px;
   --radius-segmented-thumb: 9999px;

@@ -123,15 +123,27 @@
   <script>
     const el = (id) => document.getElementById(id);
     const app = el("app");
-    function corners(value) {
+    function showCorners(value) {
       for (const button of document.querySelectorAll("button"))
         button.setAttribute("aria-pressed", String(button.value === value));
+    }
+    function corners(value) {
+      showCorners(value);
       localStorage.setItem("capy.radius", value);
       app.contentWindow.previewCorners?.(value);
     }
     for (const button of document.querySelectorAll("button"))
       button.onclick = () => corners(button.value);
-    corners(localStorage.getItem("capy.radius") === "pill" ? "pill" : "normal");
+    function readCorners() {
+      showCorners(
+        localStorage.getItem("capy.radius") === "pill" ? "pill" : "normal",
+      );
+    }
+    readCorners();
+    // Settings and the theme drawer can change the preference inside the frame.
+    window.addEventListener("storage", (event) => {
+      if (event.key === "capy.radius") readCorners();
+    });
     function show(path) {
       localStorage.setItem("capy.style", el("look").value);
       localStorage.setItem("capy.theme", el("mode").value);
@@ -148,6 +160,14 @@
       const controls = app.contentDocument.createElement("script");
       controls.type = "module";
       controls.src = "/artifacts/2026-12-12-flat-preview/corners.js";
+      controls.onload = () => {
+        const radius = localStorage.getItem("capy.radius");
+        if (
+          radius &&
+          radius !== app.contentDocument.documentElement.dataset.radius
+        )
+          app.contentWindow.previewCorners(radius);
+      };
       app.contentDocument.head.append(controls);
       const style = app.contentDocument.createElement("style");
       style.textContent =

@@ -43,12 +43,9 @@ const selectTriggerVariants = cva(
       variant: 'border',
     },
     variants: {
-      // At the end of a SettingRow: the sharing tab's 144px on phones, long
-      // values ellipsized (the list shows them whole); from sm 224px, or in
-      // Capy sized to its value within 100–248px (capy-components.css, Epo
-      // 2026-12-12).
+      // Row values get 144px on phones and 100–248px from sm (capy-components.css).
       layout: {
-        row: 'w-36 shrink-0 sm:w-56',
+        row: 'w-36 shrink-0',
       },
       size: {
         // Button and Input md's height.
@@ -56,8 +53,7 @@ const selectTriggerVariants = cva(
         sm: 'px-2.5 pt-2 pb-0.5 text-xs',
       },
       variant: {
-        border:
-          'flat:rounded-(--radius-select) rounded-input border border-line',
+        border: 'border border-line',
         ghost: 'border-none',
         'ghost-hover': 'rounded-input bg-surface hover:bg-surface-hover-bg',
         underline: 'border-line border-b',
@@ -131,7 +127,7 @@ function SelectContent({
           position === 'popper' &&
             'min-w-[max(--spacing(36),var(--radix-select-trigger-width))] data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
           // The same inset as Menu, so rows sit evenly inside the border.
-          'px-1 flat:pointer-fine:py-1 py-1.5',
+          'p-1',
           variant === 'menu' &&
             'min-w-[max(--spacing(44),var(--radix-select-trigger-width))] rounded-lg',
           className
@@ -177,7 +173,7 @@ const selectItemVariants = cva(
     variants: {
       size: {
         // Menu's rows, with room on the right for the check.
-        md: 'flat:pointer-fine:py-1 py-2 pr-8 pl-2.5 flat:pointer-fine:text-sm flat:pointer-fine:leading-5 leading-(--body-line-height)',
+        md: 'flat:pointer-fine:py-1 py-2 flat:pointer-fine:leading-5 leading-(--body-line-height)',
         // Matches ToolbarPopoverItem.
         menu: 'h-7 rounded-lg py-0 pr-8 pl-2 text-sm leading-(--body-line-height) hover:bg-surface-hover-bg/80 data-highlighted:bg-surface-hover-bg/80',
         sm: 'px-2.5 flat:pointer-fine:py-1.5 py-2 text-xs',
