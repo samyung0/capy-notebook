@@ -36,6 +36,23 @@ impl Random {
         self.seed = js::imul(48271.0, f64::from(self.seed));
         f64::from(0x7fff_ffff & self.seed) / 2_147_483_648.0
     }
+
+    /// The sequence `count` numbers on, as `count` calls of [Random::next]
+    /// leave it: each multiplies by 48271 wrapping, so all of them by its
+    /// power.
+    fn skip(&mut self, count: u32) {
+        let mut factor = 1i32;
+        let mut base = 48271i32;
+        let mut count = count;
+        while count > 0 {
+            if count & 1 == 1 {
+                factor = factor.wrapping_mul(base);
+            }
+            base = base.wrapping_mul(base);
+            count >>= 1;
+        }
+        self.seed = self.seed.wrapping_mul(factor);
+    }
 }
 
 /// How a closed figure is filled (`fillStyle`): rough.js's default
@@ -68,7 +85,110 @@ pub struct Options {
     pub hachure_gap: f64,
     pub disable_multi_stroke: bool,
     pub disable_multi_stroke_fill: bool,
+    /// Where hachures are kept (none: everywhere).
+    pub cull: Option<Cull>,
     random: Random,
+}
+
+/// The picture's pixels a drawable's hachures may land in: a hachure line
+/// whose strokes lie wholly outside is still drawn, so the sequence goes on
+/// as rough.js's does, and then dropped, so a shape far larger than the
+/// picture keeps only what it shows (a 5e6 Scribbled rectangle holds about
+/// 880,000 hachure lines).
+#[derive(Clone, Copy, Debug)]
+pub struct Cull {
+    /// The drawable's units to the picture's pixels.
+    pub matrix: crate::geometry::Matrix,
+    /// The picture, left, top, right and bottom, outset by what a hachure's
+    /// stroke reaches.
+    pub area: [f64; 4],
+}
+
+impl Cull {
+    /// Whether `ops` (their points and controls, which hold each curve)
+    /// may reach into the area: kept unless the picture lies off one side of
+    /// them along x, y or across the first point to the last, a hachure
+    /// being near straight.
+    fn meets(&self, ops: &[Op]) -> bool {
+        let mut points: Vec<P> = Vec::with_capacity(8);
+        for op in ops {
+            match *op {
+                Op::Move(p) | Op::Line(p) => points.push(p),
+                Op::Curve([x1, y1, x2, y2, x, y]) => points.extend([[x1, y1], [x2, y2], [x, y]]),
+            }
+        }
+        for p in &mut points {
+            (p[0], p[1]) = self.matrix.apply(p[0], p[1]);
+        }
+        let [l, t, r, b] = self.area;
+        let corners = [[l, t], [r, t], [l, b], [r, b]];
+        let apart = |axis: P| {
+            let along = |p: &P| p[0] * axis[0] + p[1] * axis[1];
+            let (low, high) = points
+                .iter()
+                .map(along)
+                .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            let (area_low, area_high) = corners
+                .iter()
+                .map(along)
+                .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            high < area_low || low > area_high
+        };
+        let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            return false;
+        };
+        let across = [first[1] - last[1], last[0] - first[0]];
+        !(apart([1.0, 0.0]) || apart([0.0, 1.0]) || apart(across))
+    }
+}
+
+impl Cull {
+    /// Whether the hachure `line` (drawn by [double_line], which draws 11
+    /// numbers a stroke) surely lies off the area, so [Cull::meets] would
+    /// drop it whatever numbers it draws: its strokes stay within `R` of the
+    /// line (rough's offsets and bowing at their largest), their first and
+    /// last points within `r` of its ends, and the axis `meets` tests across
+    /// them turns from the line's by at most what `r` allows. A short line is
+    /// left to be drawn.
+    fn misses(&self, [a, b]: [P; 2], o: &Options) -> bool {
+        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let mut offset = o.max_randomness_offset.abs();
+        if offset * offset * 100.0 > length * length {
+            offset = length / 10.0;
+        }
+        let rough = o.roughness.abs();
+        let m = self.matrix;
+        let stretch = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d).sqrt();
+        let end = std::f64::consts::SQRT_2 * rough * offset * stretch;
+        let bow = rough * o.bowing.abs() * o.max_randomness_offset.abs() * length / 200.0;
+        let near = bow * stretch + end;
+        let (from, to) = (m.apply(a[0], a[1]), m.apply(b[0], b[1]));
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let span = dx.hypot(dy);
+        if !(span > 8.0 * end + 64.0 && near.is_finite()) {
+            return false;
+        }
+        // A pixel to spare for rounding.
+        let near = near + 1.0;
+        let [l, t, r, bottom] = self.area;
+        if from.0.max(to.0) + near < l
+            || from.0.min(to.0) - near > r
+            || from.1.max(to.1) + near < t
+            || from.1.min(to.1) - near > bottom
+        {
+            return true;
+        }
+        let turn = 4.0 * end / (span - 2.0 * end);
+        let (nx, ny) = (-dy / span, dx / span);
+        let (mut low, mut high) = (f64::MAX, f64::MIN);
+        for [x, y] in [[l, t], [r, t], [l, bottom], [r, bottom]] {
+            let (ox, oy) = (x - from.0, y - from.1);
+            let along = ox * nx + oy * ny;
+            let slack = end + ox.hypot(oy) * turn;
+            (low, high) = (low.min(along - slack), high.max(along + slack));
+        }
+        low > near + end || high < -(near + end)
+    }
 }
 
 impl Options {
@@ -90,6 +210,7 @@ impl Options {
             hachure_gap: -1.0,
             disable_multi_stroke: false,
             disable_multi_stroke_fill: false,
+            cull: None,
             random: Random::new(seed),
         }
     }
@@ -422,8 +543,8 @@ struct Edge {
 }
 
 /// `straightHachureLines`: horizontal lines `gap` apart across the
-/// polygons, from a scan of their edges.
-fn straight_hachure_lines(polygons: &[Vec<P>], gap: f64) -> Vec<[P; 2]> {
+/// polygons, from a scan of their edges, each handed to `line` in order.
+fn straight_hachure_lines(polygons: &[Vec<P>], gap: f64, mut line: impl FnMut([P; 2])) {
     let mut vertex_array: Vec<Vec<P>> = Vec::new();
     for polygon in polygons {
         let mut vertices = polygon.clone();
@@ -438,7 +559,6 @@ fn straight_hachure_lines(polygons: &[Vec<P>], gap: f64) -> Vec<[P; 2]> {
             vertex_array.push(vertices);
         }
     }
-    let mut lines = Vec::new();
     let gap = js::max(gap, 0.1);
     let mut edges: Vec<Edge> = Vec::new();
     for vertices in &vertex_array {
@@ -475,7 +595,7 @@ fn straight_hachure_lines(polygons: &[Vec<P>], gap: f64) -> Vec<[P; 2]> {
         js::order((e1.ymax - e2.ymax) / (e1.ymax - e2.ymax).abs())
     });
     if edges.is_empty() {
-        return lines;
+        return;
     }
     let mut active: Vec<Edge> = Vec::new();
     let mut y = edges[0].ymin;
@@ -496,7 +616,7 @@ fn straight_hachure_lines(polygons: &[Vec<P>], gap: f64) -> Vec<[P; 2]> {
             let mut i = 0;
             while i + 1 < active.len() {
                 let (ce, ne) = (active[i], active[i + 1]);
-                lines.push([[js::round(ce.x), y], [js::round(ne.x), y]]);
+                line([[js::round(ce.x), y], [js::round(ne.x), y]]);
                 i += 2;
             }
         }
@@ -505,11 +625,12 @@ fn straight_hachure_lines(polygons: &[Vec<P>], gap: f64) -> Vec<[P; 2]> {
             edge.x += gap * edge.islope;
         }
     }
-    lines
 }
 
-/// `polygonHachureLines`: the scan turned to the hachure angle.
-fn polygon_hachure_lines(polygons: &mut [Vec<P>], o: &Options) -> Vec<[P; 2]> {
+/// `HachureFiller.fillPolygons` over `polygonHachureLines` (the scan
+/// turned to the hachure angle): each line turned back and drawn as it is
+/// found, and kept where [Options::cull] lets it.
+fn hachure_fill(polygons: &mut [Vec<P>], o: &mut Options) -> OpSet {
     let angle = o.hachure_angle + 90.0;
     let mut gap = o.hachure_gap;
     if gap < 0.0 {
@@ -522,26 +643,27 @@ fn polygon_hachure_lines(polygons: &mut [Vec<P>], o: &Options) -> Vec<[P; 2]> {
             rotate_points(polygon, center, angle);
         }
     }
-    let mut lines = straight_hachure_lines(polygons, gap);
+    let mut ops = Vec::new();
+    // The numbers a hachure draws (two strokes, or one).
+    let numbers = if o.disable_multi_stroke_fill { 11 } else { 22 };
+    straight_hachure_lines(polygons, gap, |mut line| {
+        if angle != 0.0 {
+            rotate_points(&mut line, center, -angle);
+        }
+        if o.cull.is_some_and(|cull| cull.misses(line, o)) {
+            o.random.skip(numbers);
+            return;
+        }
+        let [a, b] = line;
+        let drawn = double_line(a[0], a[1], b[0], b[1], o, true);
+        if o.cull.is_none_or(|cull| cull.meets(&drawn)) {
+            ops.extend(drawn);
+        }
+    });
     if angle != 0.0 {
         for polygon in polygons.iter_mut() {
             rotate_points(polygon, center, -angle);
         }
-        let mut points: Vec<P> = lines.iter().flatten().copied().collect();
-        rotate_points(&mut points, center, -angle);
-        for (line, pair) in lines.iter_mut().zip(points.chunks(2)) {
-            *line = [pair[0], pair[1]];
-        }
-    }
-    lines
-}
-
-/// `HachureFiller.fillPolygons`.
-fn hachure_fill(polygons: &mut [Vec<P>], o: &mut Options) -> OpSet {
-    let lines = polygon_hachure_lines(polygons, o);
-    let mut ops = Vec::new();
-    for [a, b] in lines {
-        ops.extend(double_line(a[0], a[1], b[0], b[1], o, true));
     }
     OpSet {
         kind: SetKind::FillSketch,
@@ -672,13 +794,14 @@ pub fn ellipse(x: f64, y: f64, width: f64, height: f64, o: &mut Options, circle:
 }
 
 /// `RoughGenerator.path` over parsed segments: the fill from the points on
-/// the path, then the outline.
+/// the path, then the outline. The points are found only for a fill: they
+/// draw no numbers, and a curve 1e12 long has millions of them.
 pub fn path(segments: &[Segment], o: &mut Options) -> Drawable {
     let mut sets = Vec::new();
     let has_fill = o.fill.is_some() && !o.fill_skipped_by_path;
-    let distance = (1.0 + o.roughness) / 2.0;
-    let mut points = points_on_path(segments, 1.0, distance);
     if has_fill && let Some(style) = o.fill {
+        let distance = (1.0 + o.roughness) / 2.0;
+        let mut points = points_on_path(segments, 1.0, distance);
         sets.push(fill_polygons(&mut points, style, o));
     }
     if o.stroke {
@@ -966,5 +1089,75 @@ mod tests {
                 ),
             ],
         );
+    }
+
+    /// A culled drawable keeps the hachures that reach its area, each as
+    /// drawn without the cull, and its outline after them is the same:
+    /// the sequence went on through the dropped ones.
+    #[test]
+    fn culled_hachures_keep_the_sequence() {
+        let square = [[0.0, 0.0], [5000.0, 0.0], [5000.0, 5000.0], [0.0, 5000.0]];
+        let whole = polygon(&square, &mut options(7.0, Some(FillStyle::Hachure)));
+        let mut o = options(7.0, Some(FillStyle::Hachure));
+        o.cull = Some(Cull {
+            matrix: crate::geometry::Matrix::IDENTITY,
+            area: [1000.0, 1000.0, 1200.0, 1100.0],
+        });
+        let culled = polygon(&square, &mut o);
+        let lines =
+            |set: &OpSet| -> Vec<Vec<Op>> { set.ops.chunks(4).map(<[Op]>::to_vec).collect() };
+        let (all, kept) = (lines(&whole.sets[0]), lines(&culled.sets[0]));
+        assert!(
+            kept.len() < all.len() / 10,
+            "{} of {}",
+            kept.len(),
+            all.len()
+        );
+        assert!(!kept.is_empty() && kept.iter().all(|line| all.contains(line)));
+        assert_eq!(culled.sets[1], whole.sets[1]);
+    }
+
+    /// A hachure skipped unseen ([Cull::misses]) is one [Cull::meets] drops
+    /// too, and the numbers it would draw are passed over: a far turned
+    /// square keeps the hachures the cull keeps of the whole, and its outline
+    /// (drawn after the fill) is the whole's.
+    #[test]
+    fn unseen_hachures_skip_their_numbers() {
+        let mut random = Random::new(9.0);
+        let mut drawn = random.clone();
+        (0..22).for_each(|_| {
+            drawn.next();
+        });
+        random.skip(22);
+        assert_eq!(random.next(), drawn.next());
+
+        let side = 2e5;
+        let square = [
+            Segment::M([0.0, 0.0]),
+            Segment::L([side, 0.0]),
+            Segment::L([side, side]),
+            Segment::L([0.0, side]),
+            Segment::Z,
+        ];
+        let cull = Cull {
+            matrix: crate::geometry::Matrix::scale(0.8).rotate(20.0),
+            area: [-6.0, -6.0, 1574.0, 986.0],
+        };
+        let whole = path(&square, &mut options(3.0, Some(FillStyle::Hachure)));
+        let mut o = options(3.0, Some(FillStyle::Hachure));
+        o.cull = Some(cull);
+        let culled = path(&square, &mut o);
+        let lines =
+            |set: &OpSet| -> Vec<Vec<Op>> { set.ops.chunks(4).map(<[Op]>::to_vec).collect() };
+        let o = options(3.0, None);
+        assert!(cull.misses([[0.0, 1e5], [1e5, 1e5]], &o));
+        assert!(!cull.misses([[-1e5, 500.0], [1e5, 500.0]], &o));
+        let kept: Vec<Vec<Op>> = lines(&whole.sets[0])
+            .into_iter()
+            .filter(|line| cull.meets(line))
+            .collect();
+        assert!(!kept.is_empty());
+        assert_eq!(lines(&culled.sets[0]), kept);
+        assert_eq!(culled.sets[1], whole.sets[1]);
     }
 }

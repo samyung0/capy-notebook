@@ -2,31 +2,46 @@ package httpapi
 
 import (
 	"bytes"
-	"compress/gzip"
+	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
-	"io"
+	"strings"
 	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 )
 
-// TestBoardIsStoredGzipped: a board goes to the bucket gzipped, smaller, and
-// inflates back to the bytes the browser sent.
-func TestBoardIsStoredGzipped(t *testing.T) {
-	board := bytes.Repeat([]byte(`{"type":"brush","points":[[1.25,2.5],[3.75,4.125]]}`), 200)
-	packed, err := gzipBoard(board)
-	if err != nil {
-		t.Fatal(err)
+// TestDrawingBoardIsCappedOnItsJSON: a drawing's board is board JSON held
+// to 525 KiB compact (Epo 2026-12-12), refused past it in the drawing's
+// words, and charged its gzipped size.
+func TestDrawingBoardIsCappedOnItsJSON(t *testing.T) {
+	sized := func(size int) drawingUpload {
+		head, tail := `{"blocks":{"b":{"k":"`, `"}}}`
+		return drawingUpload{Board: json.RawMessage(head + strings.Repeat("a", size-len(head)-len(tail)) + tail)}
 	}
-	if len(packed) >= len(board) {
-		t.Fatalf("gzipped %d of %d bytes", len(packed), len(board))
+	checked, _, err := checkedDrawing(sized(fieldlimits.DrawingBoardBytes))
+	if err != nil || checked.board.Bytes <= 0 || checked.board.Bytes >= int64(len(checked.board.JSON)) {
+		t.Fatalf("at the cap: %v, charged %d", err, checked.board.Bytes)
 	}
-	r, err := gzip.NewReader(bytes.NewReader(packed))
-	if err != nil {
-		t.Fatal(err)
+	_, _, err = checkedDrawing(sized(fieldlimits.DrawingBoardBytes + 1))
+	var model *huma.ErrorModel
+	if !errors.As(err, &model) || model.Status != 422 || model.Detail != "this drawing is too big to save" {
+		t.Fatalf("past the cap: %v", err)
 	}
-	back, err := io.ReadAll(r)
-	if err != nil || !bytes.Equal(back, board) {
-		t.Fatalf("inflated %d bytes, err %v", len(back), err)
+}
+
+// A board whose text Postgres cannot keep (a lone surrogate, invalid UTF-8)
+// is the board that can't be read, not a failure at the insert.
+func TestABoardPostgresCannotKeepCantBeRead(t *testing.T) {
+	for _, value := range []string{`\ud800`, "a\xff"} {
+		_, _, err := checkedDrawing(drawingUpload{Board: json.RawMessage(`{"blocks":{"b":{"k":"` + value + `"}}}`)})
+		var model *huma.ErrorModel
+		if !errors.As(err, &model) || model.Status != 400 || model.Detail != "this board can't be read" {
+			t.Fatalf("%q: %v", value, err)
+		}
 	}
 }
 
@@ -38,12 +53,12 @@ func TestDrawingImageIsCappedAt1568(t *testing.T) {
 		if err := png.Encode(&out, image.NewGray(image.Rect(0, 0, width, 2))); err != nil {
 			t.Fatal(err)
 		}
-		return drawingUpload{Board: []byte("a board"), Image: out.Bytes()}
+		return drawingUpload{Board: json.RawMessage(`{"blocks":{}}`), Image: out.Bytes()}
 	}
-	if _, err := checkedDrawing(sized(1568)); err != nil {
+	if _, _, err := checkedDrawing(sized(1568)); err != nil {
 		t.Fatalf("a 1,568 px image was refused: %v", err)
 	}
-	if _, err := checkedDrawing(sized(1569)); err == nil {
+	if _, _, err := checkedDrawing(sized(1569)); err == nil {
 		t.Fatal("a 1,569 px image was taken")
 	}
 }

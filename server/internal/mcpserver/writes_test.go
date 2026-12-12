@@ -107,6 +107,43 @@ func TestDeleteAssignmentRunsTheAppsDelete(t *testing.T) {
 	}
 }
 
+// A publish whose lost canvas picture could not be drawn again (Epo
+// 2026-12-12) fails with the route's words, which question and which step,
+// and the trace id, as any failure ends; people's toast shows none of it.
+func TestALostCanvasPictureFailsWithItsWords(t *testing.T) {
+	mux := http.NewServeMux()
+	const lost = "the picture of question 2's canvas is lost and could not be drawn again: " +
+		"the new picture could not be stored; nothing was published"
+	mux.HandleFunc("POST /api/assignments/as_1/publish", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusServiceUnavailable, map[string]any{"detail": lost,
+			"errors": []any{map[string]any{"message": "canvas_picture_failed"}}})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+	res := callTool(t, session, "set_assignment_state", map[string]any{"assignment_id": "as_1", "state": "publish"})
+	if text := resultText(res); !res.IsError ||
+		!strings.HasPrefix(text, "set_assignment_state failed: "+lost+". Capy's logs hold the detail (trace ") {
+		t.Fatal(text)
+	}
+}
+
+// A publish whose picture redraw finds collab busy is collab's busy refusal
+// (Epo 2026-12-12): the agent reads the approved busy words, as on every
+// agent path, with no failure or trace.
+func TestABusyRendererAtPublishIsABusyRefusal(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/assignments/as_1/publish", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusServiceUnavailable, map[string]any{"detail": store.CollaborationBusyText,
+			"errors": []any{map[string]any{"message": "collaboration_busy"}}})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+	res := callTool(t, session, "set_assignment_state", map[string]any{"assignment_id": "as_1", "state": "publish"})
+	if text := resultText(res); !res.IsError || text != "The server is busy; nothing was changed. Try again in a minute." {
+		t.Fatal(text)
+	}
+}
+
 // A bank write that fails says what landed (Epo 2026-12-07): nothing, or
 // what it saved or removed before the failed step, whose outcome is not
 // known. One that changed nothing for sure is logged unknown naming its bank

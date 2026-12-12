@@ -500,12 +500,18 @@ func (t *tools) saveQuestions(entry agenttools.MCPEntry) handler[map[string]any,
 			if err != nil {
 				return nil, err
 			}
-			if len(drawings) > 0 {
-				if err := t.drawQuiz(ctx, c, args, drawings); err != nil {
-					return nil, err
-				}
+			if len(drawings) == 0 {
+				return pipeline(ctx, c, args)
 			}
-			return pipeline(ctx, c, args)
+			if err := t.drawQuiz(ctx, c, args, drawings); err != nil {
+				return nil, err
+			}
+			result, err := pipeline(ctx, c, args)
+			if refused(err) {
+				quizID, _ := args["quiz_id"].(string)
+				t.dropQuizDrawn(ctx, c, quizID, drawings)
+			}
+			return result, err
 		}
 		if bankID == "" {
 			return nil, refusal("bank_id names a bank from browse_bank")
@@ -556,7 +562,8 @@ type bankQuestion struct {
 // saveBankQuestions writes a bank's questions (§3.3): a question whose id is
 // one of the bank's replaces it (PUT), every other is added (POST). Every
 // question is checked first (the role, the format, the tags, D33 on its
-// images), so a format error leaves nothing written; the writes then go one
+// images and its drawings' images), so a format error leaves nothing
+// written; the writes then go one
 // at a time, and a refusal partway says what landed.
 func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, args map[string]any) (any, error) {
 	for _, key := range []string{"quiz_id", "title", "workspace_id", "topic_id", "after_question_id"} {
@@ -592,6 +599,12 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 			named = append(named, id)
 		}
 		assets = append(assets, questions.AssetIDs(q.question)...)
+	}
+	// A drawing's images reach the bank too: its ops' and its block's sent
+	// pictures, which a new drawing's block (no board yet) keeps out of
+	// AssetIDs.
+	for _, d := range drawings {
+		assets = append(assets, d.imageIDs()...)
 	}
 	if err := t.heldBackAssets(ctx, c, assets); err != nil {
 		return nil, failed(err, "nothing was saved")

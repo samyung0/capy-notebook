@@ -14376,7 +14376,10 @@ async fn a_full_memory_share_refuses_loads_but_not_loaded_rooms() {
     );
     assert_eq!(receipts_now(&env, &format!("op_{other}")).await, 0);
 
-    // A picture (40 MiB) fits the reserve; past the share it is refused.
+    // A picture's child, charged its 100 MiB cap, fits the reserve beside
+    // 700 MiB used; past the share it is refused.
+    set_used(700);
+    tokio::time::sleep(Duration::from_millis(150)).await;
     let draw = serde_json::json!({ "picture": true });
     let (status, answer) = internal(server.port, "/internal/boards/question", &draw).await;
     assert_eq!(status, 200, "{answer}");

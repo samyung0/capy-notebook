@@ -3780,6 +3780,10 @@ export const assignmentQuery = (id: string) =>
     enabled: !!id,
     queryFn: () => api.get<Assignment>(`/assignments/${id}`),
     queryKey: qk.assignment(id),
+    // A draft publishing while its canvas pictures are drawn shows its count,
+    // and turns live after the last (Epo 2026-12-12).
+    refetchInterval: (query) =>
+      query.state.data?.manage?.publishing ? 3000 : false,
   });
 export const useAssignment = (id: string, options?: QueryUiOptions) =>
   useQuery({ ...assignmentQuery(id), meta: queryMeta(options) });
@@ -3977,6 +3981,16 @@ export function usePublishAssignment(workspaceId: string, id: string) {
     // Publish says its own error (PublishButton).
     meta: { errorToast: false },
     mutationFn: () => api.post<Assignment>(`/assignments/${id}/publish`, {}),
+    onSuccess: () => refreshAssignment(qc, workspaceId, id),
+  });
+}
+
+/** Stops a draft's publish while its canvas pictures are drawn: the draws
+ * running finish, the rest are dropped, and it stays a draft. */
+export function useCancelAssignmentPublishing(workspaceId: string, id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.del<Assignment>(`/assignments/${id}/publishing`),
     onSuccess: () => refreshAssignment(qc, workspaceId, id),
   });
 }

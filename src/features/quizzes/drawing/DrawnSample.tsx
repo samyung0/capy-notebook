@@ -1,10 +1,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import {
-  boardFile,
-  gzipBoard,
-  rememberBoardAsset,
-} from '@/features/blocksuite/boardAsset';
+import { fromBase64 } from '@/features/blocksuite/base64';
+import { rememberBoardAsset } from '@/features/blocksuite/boardAsset';
+import type { BoardJson } from '@/features/blocksuite/boardJson';
 import {
   boardCode,
   DrawingBoardScreen,
@@ -40,25 +38,24 @@ export type UploadDrawnSample = (
   canvas?: { kept: Record<string, string> | undefined }
 ) => Promise<DrawnSample & { pictures?: Record<string, string> }>;
 
-/** Stores one file of a drawn board as an asset, answering its id. */
-export type PutDrawnFile = (
-  file: File,
-  purpose: 'image' | 'board'
-) => Promise<{ assetId: string }>;
+/** Where a drawn board's parts are stored, each answering its asset id: the
+ * board as board JSON, an image file as an image. */
+export interface DrawnStore {
+  board: (board: BoardJson) => Promise<{ assetId: string }>;
+  image: (file: File) => Promise<{ assetId: string }>;
+}
 
-/** A drawn board upload (a sample answer, Q3; a canvas, Epo 2026-11-23): the
- * board gzipped as a `board` asset, beside its image as an ordinary image,
- * and a canvas's pictures as images. */
-export function drawnUpload(put: PutDrawnFile): UploadDrawnSample {
+/** A drawn board's store (a sample answer, Q3; a canvas, Epo 2026-11-23):
+ * the board as a `board` asset holding its board JSON (Epo 2026-12-12),
+ * beside its image as an ordinary image, and a canvas's pictures as images. */
+export function drawnUpload(put: DrawnStore): UploadDrawnSample {
   return async (value, canvas) => {
-    const packed = await gzipBoard(value.board);
     const picture = await (await fetch(value.image)).blob();
+    // The converter brings yjs, which the app's first load leaves out.
+    const { boardToJson } = await import('@/features/blocksuite/boardJson');
     const [stored, shown, pictures] = await Promise.all([
-      put(boardFile(packed, 'sample.ydoc.gz'), 'board'),
-      put(
-        new File([picture], 'sample-answer', { type: picture.type }),
-        'image'
-      ),
+      put.board(boardToJson(fromBase64(value.board))),
+      put.image(new File([picture], 'sample-answer', { type: picture.type })),
       canvas && canvasPictureUploads(value, canvas.kept, put),
     ]);
     return {
@@ -76,7 +73,7 @@ export function drawnUpload(put: PutDrawnFile): UploadDrawnSample {
 async function canvasPictureUploads(
   value: DrawingValue,
   kept: Record<string, string> | undefined,
-  put: PutDrawnFile
+  put: DrawnStore
 ) {
   const held = heldDrawingPictures(value);
   const stored = await Promise.all(
@@ -84,7 +81,7 @@ async function canvasPictureUploads(
       const asset = kept?.[id];
       if (asset) return [id, asset] as const;
       const named = new File([file], 'picture', { type: file.type });
-      return [id, (await put(named, 'image')).assetId] as const;
+      return [id, (await put.image(named)).assetId] as const;
     })
   );
   const missing = missingDrawingPictures(value).flatMap((id) => {
@@ -95,21 +92,26 @@ async function canvasPictureUploads(
   return pictures.length ? Object.fromEntries(pictures) : undefined;
 }
 
-/** A quiz's drawn boards, the quiz's own assets. */
+/** A quiz's drawn boards, the quiz's own assets. Their module holds the
+ * upload code, which learners never load. */
 export function quizSampleUpload(quizId: string): UploadDrawnSample {
-  return drawnUpload(async (file, purpose) => {
-    // Its module holds the upload code, which learners never load.
-    const { uploadEditorAsset } = await import('@/api/editorAssets');
-    return uploadEditorAsset(quizId, file, purpose);
+  const assets = () => import('@/api/editorAssets');
+  return drawnUpload({
+    board: async (board) => (await assets()).storeMaterialBoard(quizId, board),
+    image: async (file) =>
+      (await assets()).uploadEditorAsset(quizId, file, 'image'),
   });
 }
 
 /** An item bank question's drawn boards (Epo 2026-12-08), uploaded through
  * its bank; the question's Save makes them its own. */
 export function bankSampleUpload(bankId: string): UploadDrawnSample {
-  return drawnUpload(async (file, purpose) => {
-    const { uploadBankQuestionAsset } = await import('@/api/editorAssets');
-    return uploadBankQuestionAsset(bankId, file, purpose);
+  const assets = () => import('@/api/editorAssets');
+  return drawnUpload({
+    board: async (board) =>
+      (await assets()).storeBankQuestionBoard(bankId, board),
+    image: async (file) =>
+      (await assets()).uploadBankQuestionAsset(bankId, file),
   });
 }
 

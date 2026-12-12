@@ -4,7 +4,7 @@ import { mergedCap, passesCap } from '@/api/mergedCap';
 import {
   PICTURES_MAX,
   tooManyPictures,
-} from '@/features/blocksuite/serverDrawn';
+} from '@/features/blocksuite/picturesMax';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import { quantityValuePattern } from './quantity';

@@ -100,11 +100,22 @@ shows the Collaboration memory card with used of a 2.5 GiB share (no error,
 so Ops reads collab's `/metrics` with the metrics secret).
 `curl -s -H "X-Collaboration-Secret: $COLLABORATION_METRICS_SECRET" http://127.0.0.1:1234/metrics | grep memory`
 shows `capy_collaboration_memory_share_bytes 2684354560`,
-`capy_collaboration_memory_reserve_bytes 924844032` (882 MiB, 0.86 GiB;
-production 1232 MiB, 1.2 GiB) and a used line, and the
+`capy_collaboration_memory_reserve_bytes 1134559232` (1082 MiB, about
+1.06 GiB; production 1432 MiB, about 1.4 GiB) and a used line, and the
 same secret on an internal route
 (`curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Collaboration-Secret: $COLLABORATION_METRICS_SECRET" http://127.0.0.1:1234/internal/documents/inspect`)
 answers `401`.
+
+Board asset cache ([deployment runbook, Board asset cache](deployment-runbook.md#board-asset-cache)):
+before the first deploy that carries it, Epo sets `BOARD_ASSET_CACHE_BYTES`
+in the UAT and the production GitHub environments, sized against each app
+host's free disk (`df -h /var/lib/docker`; the examples carry 16 GiB,
+`17179869184`); the gateway and the host's deploy command refuse to run
+without it. On the app host,
+`docker exec $(docker ps -qf name=capy-server) sh -c 'stat -c "%U %a" /var/lib/capy/board-assets; du -sh /var/lib/capy/board-assets'`
+prints `app 700` and the bytes held (nothing until a draw first reads a
+board's pictures),
+and `docker system df -v | grep capy-board-assets` lists the volume.
 
 In Ops, DeepSeek V4.1 Flash 1017 (`openrouter` /
 `deepseek/deepseek-v4.1-flash-1017`) is at 16 in flight, UAT's share of the
@@ -249,6 +260,13 @@ a different Clerk instance than the gateway's secret key.
   the Editor session.
 - `user_storage` moves after an upload and after a delete. Quota accounting is
   described in [`backend-storage-quota.md`](backend-storage-quota.md).
+- Canvas boards stay out of the bucket (migration 0215,
+  [deployment runbook](deployment-runbook.md#boards-in-postgres-migration-0215)):
+  after a quiz canvas's Done and an assignment drawing's Done, the bucket
+  holds the pictures alone (no `.ydoc.gz` key under `editor-assets/` or
+  `drawings/`), `SELECT count(*) FROM editor_assets WHERE purpose='board' AND
+  object_path <> ''` and `SELECT count(*) FROM drawings WHERE board IS NULL`
+  answer 0, and reopening either board shows the strokes saved.
 - `APP_URL` is `https://uat.capynotebook.com`. Stripe returns and product email
   links follow it, so they will point at the deployed SPA even when the person
   clicking is on a dev hostname. That is expected.
@@ -269,6 +287,7 @@ environment tag, so this is worth one deliberate check.
 | An error from any backend service appears in `capy-backend` under environment `uat`, not `production` | `SENTRY_ENVIRONMENT=uat` reached the containers. `APP_ENV` stays `production` here, so an unset tag files UAT errors in production's bucket |
 | A browser error appears in `capy-web` with a readable stack trace | The SPA build uploaded source maps: `SENTRY_AUTH_TOKEN` was present and `SENTRY_URL` pointed at the EU host |
 | The same `trace_id` finds the request in both Sentry and the gateway logs | The W3C id survived the hop, as described in [`observability-metering.md`](observability-metering.md) |
+| A publish failed with `canvas_picture_failed` (a lost canvas picture that could not be drawn again) appears in `capy-backend` tagged with the trace id the MCP tool's failure quotes | The one failure people see only as a toast is traceable server side (Epo 2026-12-12) |
 
 PostHog has no UAT project. An unset `VITE_POSTHOG_KEY` is the expected state,
 not a misconfiguration.

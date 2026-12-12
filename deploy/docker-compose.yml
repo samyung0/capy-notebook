@@ -105,7 +105,7 @@ services:
       BANK_ASSETS_URL: ${BANK_ASSETS_URL:-}
       # Memory admission's share and reserve, UAT's (todo-collab-memory.md).
       COLLABORATION_MEMORY_SHARE_BYTES: "2684354560"
-      COLLABORATION_MEMORY_RESERVE_BYTES: "924844032"
+      COLLABORATION_MEMORY_RESERVE_BYTES: "1134559232"
       # Opens /metrics and nothing else (the ops service's memory card).
       COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:-dev-collaboration-metrics-secret}
     # The disk store's folder (the image's), as on UAT and production.

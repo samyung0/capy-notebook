@@ -87,17 +87,23 @@ type Store interface {
 	MCPSubmissionFile(ctx context.Context, fileID, ownerID string, paper bool) (store.MCPSubmissionFile, error)
 	MCPPaperFiles(ctx context.Context, userID, assignmentID string) ([]store.MCPPaperFile, error)
 	// EditQuestionBoard (which draws the board's picture too) and
-	// ReadQuestionBoard work on a question canvas's board through collab, and
-	// EnsureAgentAssets stores a quiz's drawn canvases under the user's caps
-	// (PayerPlanLimits) (drawn.go).
-	EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error)
-	ReadQuestionBoard(ctx context.Context, board []byte) (store.QuestionBoard, error)
-	// QuestionCanvasImage names a question canvas's picture, and
-	// ReadableDrawing a drawn answer's stored objects, once a route admitted
-	// the read (fetchQuestionBoard, fetchDrawing).
+	// ReadQuestionBoard work on a question canvas's board through collab,
+	// EditorAssetsByID reads the images a drawing names, EnsureAgentAssets
+	// stores a quiz's drawn canvases under the user's caps (PayerPlanLimits)
+	// and DropAgentAssets deletes them when the write is refused (drawn.go).
+	EditQuestionBoard(ctx context.Context, board json.RawMessage, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error)
+	ReadQuestionBoard(ctx context.Context, board json.RawMessage) (store.QuestionBoard, error)
+	// QuestionCanvasImage names a question canvas's picture, ReadableDrawing a
+	// drawn answer's stored objects, and EditorAssetBoard and DrawingBoard
+	// read the boards, once a route admitted the read (fetchQuestionBoard,
+	// fetchDrawing) or the drawing's question its own (keptBoard).
 	QuestionCanvasImage(ctx context.Context, board store.EditorAsset) (string, error)
 	ReadableDrawing(ctx context.Context, userID, drawingID string) (store.Drawing, error)
+	EditorAssetBoard(ctx context.Context, assetID string) (json.RawMessage, error)
+	DrawingBoard(ctx context.Context, drawingID string) (json.RawMessage, error)
+	EditorAssetsByID(ctx context.Context, ids []string) (map[string]store.EditorAsset, error)
 	EnsureAgentAssets(ctx context.Context, actorID, materialID string, assets []store.AgentAsset) ([]string, error)
+	DropAgentAssets(ctx context.Context, actorID, materialID string, ids []string) error
 	PayerPlanLimits(ctx context.Context, payerID string) (planlimits.Limits, error)
 }
 

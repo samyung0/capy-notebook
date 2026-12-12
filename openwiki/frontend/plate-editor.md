@@ -7082,14 +7082,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   line spacing (local change 94: the measuring element took the body's
   `line-height`, so a shape's text sat lower than in its editor and differed per
   style), so the picture is the same whenever Done is pressed. A
-  picture whose file cannot load (`imageFiles` and the capture take a failed load as
-  none) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
+  picture whose file cannot load or decode (`imageFiles` and the capture take a failed
+  load as none, `decodePicture` a file whose body won't decode) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
   of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
   available" in `#5c5c5c`, Fustat at 500 and 14 units, centred and squeezed to the
   box's width (Epo 2026-12-10, a save never fails on a missing picture; the server's
   renderer draws the same box, `picture/src/kinds/image.rs`). The board itself shows
   BlockSuite's image fallback card there. A
-  picture is drawn from its file's first frame (`decodeImage` through
+  picture is drawn from its file's first frame (`decodePicture` through
   `createImageBitmap`), an animated GIF's or WebP's too, whatever frame the page shows,
   as the server's picture renderer draws it (Epo 2026-12-10, plan §5a); an SVG (a
   workspace canvas's dropped file, held as it came) through an `<img>`. A quiz's board (`question`) draws exactly its answer area, cut at
@@ -7126,10 +7126,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     points are rounded to whole pixels and every place (`xywh`) to a tenth, with no
     visible change (pressure stays: perfect-freehand draws the line from it);
     highlighter strokes from the pen menu are rounded the same way. A place's text gets
-    shorter; a stroke's Float32s keep their size but gzip to 40% as the bucket keeps
-    them (2026-11-24, before binary points the rounding left 60% of the raw bytes). The
-    answer flow refuses past `DRAWING_BOARD_MAX` on Done (400 KiB since
-    2026-11-23, Epo's 250 KB before).
+    shorter; a stroke's Float32s keep their size but gzip to 40% (2026-11-24, before
+    binary points the rounding left 60% of the raw bytes). `bytes` is the board JSON's
+    compact size (`boardJsonBytes(boardToJson(…))`), what the server keeps, and the
+    answer flow refuses past `DRAWING_BOARD_MAX` on Done (525 KiB of board JSON since
+    Epo 2026-12-12; 400 KiB of Yjs from 2026-11-23, Epo's 250 KB before).
   - `saved` is checked before anything mounts (`boardLoad.ts`, by the board's rules in
     `boardRules.ts`, below), as BlockSuite's store
     skips a block it doesn't know and takes any tree on load: one page and one canvas,
@@ -7338,7 +7339,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     link or picture card).
     `frame` and `film` are for films, on no row yet; `TestRowsSayWhatTheyBringAndHowTheyDraw`
     holds the lists. The list card places what its `card` draws, the MCP viewer
-    adding link and picture cards; the server's picture renderer dispatches on
+    adding link and picture cards (an emoji; a KLIPY GIF draws nothing, Epo
+    2026-12-10); the server's picture renderer dispatches on
     `picture`; collab counts a board's pictures by `counts`. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
     (`BOARD_CATALOG`) and, for collab's board writer, to
     `collaboration-rs/crates/server/src/board_catalog.rs` (canvas over MCP,
@@ -7608,13 +7610,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       of 712 rows, the replay peaked at 11.2 MiB of heap beside the base and rows it
       read, in 82 ms, and the projection between folds at 19 KiB, in 2.4 ms (debug
       build, `board.rs` test allocator).
-    - **Full JSON later.** Boards are expected to need a full JSON projection, as notes
-      have, for AI support. It would plug in at the fold, the one place a board's
-      document becomes content: the fold computes it from the document it builds anyway
-      and stores it with the base as it stores `base_projection` now. Between folds only
-      `images` and `version` move, so nothing about storage or the projection flow
-      changes; a caller that needs the board's JSON current asks for a fold, or a
-      one-off replay, when it needs it.
+    - **JSON on demand (Epo 2026-12-12, todo-canvas-picture-renderer.md §13.9 P1).** A
+      workspace canvas keeps no JSON copy: notes keep theirs because the in-chat agent's
+      tools read it and shared pages render it at the edge, which a canvas needs neither
+      of. Question boards are already board JSON in Postgres (§13: `drawings.board`,
+      `editor_assets.board`), converted by `board_agent/board_json.rs` and
+      `src/features/blocksuite/boardJson.ts`. A later feature that needs a canvas's JSON
+      (picking an existing canvas for a question) converts it on demand with that
+      converter and stores the result with the stored version it came from, so
+      unchanged content is never converted twice. Nothing is built for it yet.
     - **Presence (Epo 2026-11-18, "just the same presence events like others").** A
       board's state is a note's event with board fields (`Fields::Board` in
       `presence.rs`, `boardPresence.ts`): `p` the pointer as `[x, y]` in whole board
@@ -8179,8 +8183,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     drawing's not shown yet) and keeps them in the page's memory under the part's key
     (`holdDrawingPictures`); the value names them by that key (`pictures`), since files
     don't sit in an answer. An assignment's Done sends them in base64 with the board
-    (`drawingUpload`, `pictures: [{ sourceId, data }]`) and then lets them go
-    (`releaseDrawingPictures`): from there they are read from the stored drawing. A
+    (`drawingUpload`, `pictures: [{ sourceId, data }]`), and a question canvas's or a
+    drawn sample's Done uploads them as the quiz's assets; either way the store's end,
+    or its failure, lets them go (`releaseDrawingPictures`): from there they are read
+    from what it stored, and a failed one's next Done holds them again. A
     practice Check sends them the same way and keeps them for Check again. A check that
     keeps no drawing sends none: a shared page's, a quiz inside a note
     (`embedded`), a review session's and the bank's (those two now send a drawing as
@@ -8376,8 +8382,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   registered from the start, as paragraphs read them as they render and DI takes
   extensions only when the board is made. KaTeX reads an inline formula with
   `formulaOptions()`, as a formula card; one it refuses shows BlockSuite's "Error
-  equation". Done waits for every node to lay out in its faces (`inlineFormulasDrawn`)
-  before html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
+  equation". Done waits for every node to lay out (`inlineFormulasDrawn`; on a board
+  whose load of their code failed it loads it, and a failure fails Done to be pressed
+  again) and for every face the board shows to load (`document.fonts.ready`) before
+  html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
   without katex.css's `currentColor`. An empty inline formula draws nothing in Done's
   picture and never refuses Done (Epo 2026-12-11): its grey "Equation" placeholder
   shows on the canvas only, and Done's copy leaves its node out (`leftOutOfCopy`, passed
@@ -8477,8 +8485,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   question validators count the files a canvas names (Epo 2026-12-11). Past
   them, a board the server draws says "…10 pictures and films…", a student's
   answer, which never holds a film, "…10 pictures…". Done on a question's canvas checks the board once (`refused()` on the
-  board, the module's `refusal` over its own items): a character outside the table
-  shows "Capy can't draw {char} on a canvas yet" and the board stays open. A note's
+  board, the module's `refusal` over its own items): a character outside the table,
+  in text the picture draws (not a group's title or a canvas picture's caption,
+  `UNDRAWN`), or written in a formula as a code (`\char"05D0`, `\@char`; KaTeX's
+  parse read on the side the picture lays out, `writtenCharacters`), shows "Capy
+  can't draw {char} on a canvas yet" and the board stays open. A note's
   inline formulas then take the formula card's rule: past 2,000 UTF-16 units,
   a refused character in its source, one KaTeX refuses with `formulaOptions()`
   each show the formula card's toast (KaTeX that fails to load fails Done

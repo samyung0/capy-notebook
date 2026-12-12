@@ -64,7 +64,6 @@ import {
   exampleQuestion,
 } from '@/features/questions/questionFixtures';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
-import { isDrawingValue } from '@/features/quizzes/drawing/drawingValue';
 import { type Answers, runScore } from '@/features/quizzes/grade';
 import {
   modelRefValue,
@@ -74,7 +73,7 @@ import {
 import { getFileKind } from '@/features/workspace/sourceUpload';
 import { DEV_SHARE_LINK_SECRET, sharePath } from '@/lib/shareLink';
 import { accountChatHandlers } from './accountChat';
-import { gradeQuestions, learnerView } from './answerKeys';
+import { gradeQuestions, isSentDrawing, learnerView } from './answerKeys';
 import {
   addHandInFile,
   addMockGradedQuiz,
@@ -836,7 +835,7 @@ function gradeOne(
       (part.answer.type === 'open' &&
         typeof answer === 'string' &&
         answer.trim() !== '') ||
-      (part.answer.type === 'canvas' && isDrawingValue(answer ?? null));
+      (part.answer.type === 'canvas' && isSentDrawing(answer));
     return answered
       ? { ...part, awarded: 0, itemAwards: undefined, pending: true }
       : part;
@@ -3760,7 +3759,7 @@ export const handlers = [
       return HttpResponse.json({ ...at, id: '', questions: [graded] });
     // As the server: each drawing is kept, its answer then {drawing: id}.
     for (const [part, value] of Object.entries(answers))
-      if (isDrawingValue(value))
+      if (isSentDrawing(value))
         at.answers[part] = {
           drawing: keepMockDrawing(part, value.board, value.image),
         };

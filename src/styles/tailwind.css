@@ -500,9 +500,15 @@
   }
   /* A full-screen layer over a modal dialog (OverDialog: the drawing board
      over a bank question's dialog) takes pointers, with the popups it adds to
-     the page, which the dialog turned off. */
+     the page, which the dialog turned off. What a modal menu, select or
+     dialog hides from the rest while it is open (Radix's `data-aria-hidden`:
+     the layer, for one on the body; the layer's other parts, for one inside
+     it) takes none, so the press closing it reaches nothing under it. */
   body:has(> [data-over-dialog]:not([inert])) {
     pointer-events: auto !important;
+  }
+  body:has(> [data-over-dialog]:not([inert])) [data-aria-hidden] {
+    pointer-events: none !important;
   }
   body {
     position: relative; /* https://base-ui.com/react/overview/quick-start#ios-26-safari */

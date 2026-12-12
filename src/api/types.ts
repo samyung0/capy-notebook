@@ -409,6 +409,7 @@ export type {
   AssignmentMine,
   AssignmentPartMark,
   AssignmentPartReport,
+  AssignmentPublishError,
   AssignmentWrongAnswer,
   BankMarksOutputBody as BankTopicMarks,
   BankProgressOutputBody as BankProgress,

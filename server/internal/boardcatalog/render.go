@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -93,6 +94,16 @@ pub struct Block {
     pub keys: &'static [Key],
 }
 
+/// A number of ` + "`kinds`" + ` (every kind when empty) kept from ` + "`min`" + ` to ` + "`max`" + `:
+/// a stored key or a number each layer works out (` + "`boardcatalog.Range`" + `).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub kinds: &'static [&'static str],
+    pub what: &'static str,
+    pub min: f64,
+    pub max: f64,
+}
+
 /// One of an enum's values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnumValue {
@@ -151,6 +162,15 @@ pub const ELEMENTS: &[Element] = &[
 		}
 		rustPair(&out, fmt.Sprintf("%q", name), values)
 	}
+	out.WriteString("];\n\n/// The numbers each kind holds, as the editor makes them.\npub const RANGES: &[Range] = &[\n")
+	for _, r := range c.Ranges {
+		out.WriteString("    Range {\n")
+		rustList(&out, "kinds", r.Kinds)
+		fmt.Fprintf(&out, "        what: %q,\n", r.What)
+		fmt.Fprintf(&out, "        min: %s,\n", rustFloat(r.Min))
+		fmt.Fprintf(&out, "        max: %s,\n", rustFloat(r.Max))
+		out.WriteString("    },\n")
+	}
 	out.WriteString("];\n\npub const EMOJI: &[&str] = &[\n")
 	for _, code := range c.Emoji {
 		fmt.Fprintf(&out, "    %q,\n", code)
@@ -161,6 +181,15 @@ pub const ELEMENTS: &[Element] = &[
 	}
 	out.WriteString("}\n")
 	return out.Bytes()
+}
+
+// rustFloat is v as a Rust f64 literal.
+func rustFloat(v float64) string {
+	text := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(text, ".e") {
+		text += ".0"
+	}
+	return text
 }
 
 // rustList writes a field holding a list of strings: on one line while rustfmt

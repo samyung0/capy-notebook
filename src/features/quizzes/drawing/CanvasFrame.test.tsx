@@ -34,6 +34,8 @@ vi.mock('@/api/client', async (importOriginal) => ({
 
 const { createRoot } = await import('react-dom/client');
 const { rememberBoardAsset } = await import('@/features/blocksuite/boardAsset');
+const { toBase64 } = await import('@/features/blocksuite/base64');
+const { boardFromJson } = await import('@/features/blocksuite/boardJson');
 const { AssetUrlContext } = await import('@/features/materials/MediaAssetView');
 const { CanvasAnswer } = await import('./CanvasAnswer');
 const { CanvasField } = await import('./CanvasField');
@@ -75,14 +77,13 @@ const openCanvas = (host: Element) =>
     `button[aria-label="${m.question_canvas_open()}"]`
   );
 
-const gzip = (bytes: Uint8Array<ArrayBuffer>) =>
-  new Response(
-    new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer();
+/** A board as the server keeps it (board JSON, Epo 2026-12-12), and the
+ * saved document the board mounts from it. */
+const BOARD = { blocks: { page: { 'sys:flavour': 'affine:page' } } };
+const DOC = toBase64(boardFromJson(BOARD));
 
 it('a canvas only looked at shows its picture and fetches its board on Open canvas', async () => {
-  const gzipped = await gzip(new Uint8Array([1, 2, 3]));
-  const fetcher = vi.fn(async () => new Response(gzipped));
+  const fetcher = vi.fn(async () => Response.json(BOARD));
   vi.stubGlobal('fetch', fetcher);
   const { host } = await render(
     <AssetUrlContext.Provider value={(id) => `/p/quizzes/tok/assets/${id}`}>
@@ -103,20 +104,22 @@ it('a canvas only looked at shows its picture and fetches its board on Open canv
 
   await act(async () => openCanvas(host)?.click());
   await until(() => host.querySelector('[data-board]') !== null);
-  expect(fetcher).toHaveBeenCalledWith('/p/quizzes/tok/assets/asset_seen');
+  expect(fetcher).toHaveBeenCalledWith('/p/quizzes/tok/boards/asset_seen');
 });
 
 it('a checked drawing shows the picture its Done stored, its board fetched only to open it', async () => {
-  get.mockResolvedValue({
-    boardUrl: 'https://bucket/board',
-    bytes: 3,
-    id: 'dr_checked',
-    imageUrl: 'https://bucket/picture',
-    partId: 'p',
-    pictures: [],
-  });
-  const gzipped = await gzip(new Uint8Array([1, 2, 3]));
-  const fetcher = vi.fn(async () => new Response(gzipped));
+  get.mockImplementation(async (path: string) =>
+    path === '/drawings/dr_checked/board'
+      ? BOARD
+      : {
+          bytes: 3,
+          id: 'dr_checked',
+          imageUrl: 'https://bucket/picture',
+          partId: 'p',
+          pictures: [],
+        }
+  );
+  const fetcher = vi.fn();
   vi.stubGlobal('fetch', fetcher);
   const { host } = await render(
     <CanvasAnswer
@@ -138,21 +141,52 @@ it('a checked drawing shows the picture its Done stored, its board fetched only 
 
   await act(async () => openCanvas(host)?.click());
   await until(() => host.querySelector('[data-board]') !== null);
-  expect(fetcher).toHaveBeenCalledWith('https://bucket/board');
+  expect(get).toHaveBeenCalledWith('/drawings/dr_checked/board');
+  expect(fetcher).not.toHaveBeenCalled();
   expect(host.querySelector('[data-board]')?.getAttribute('data-saved')).toBe(
-    'AQID'
+    DOC
   );
+  get.mockReset();
 });
 
-it("a shared page fetches a canvas part's board through its asset route, and says when it cannot", async () => {
-  const gzipped = await new Response(
-    new Blob([new Uint8Array([1, 2, 3])])
-      .stream()
-      .pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer();
+// Review nit 9: a stored drawing whose links can't be fetched, or that was kept
+// without a picture, says it can't be shown instead of an empty frame.
+it("a checked drawing whose picture can't be had says so", async () => {
+  get.mockRejectedValueOnce(new Error('offline'));
+  const answer = (drawing: string) => (
+    <CanvasAnswer
+      canvasName=""
+      disabled={false}
+      onChange={() => undefined}
+      partId="p"
+      pinned={PINNED}
+      review
+      value={{ drawing }}
+    />
+  );
+  const unreadable = (host: Element) =>
+    host.textContent?.includes(m.drawing_answer_unreadable()) ?? false;
+  const { host, rerender } = await render(answer('dr_offline'));
+  await until(() => unreadable(host));
+  expect(unreadable(host)).toBe(true);
+  expect(host.querySelector('img')).toBeNull();
+
+  get.mockResolvedValueOnce({
+    bytes: 3,
+    id: 'dr_bare',
+    partId: 'p',
+    pictures: [],
+  });
+  await rerender(answer('dr_bare'));
+  await until(() => get.mock.calls.length > 0 && unreadable(host));
+  expect(get).toHaveBeenLastCalledWith('/drawings/dr_bare');
+  expect(unreadable(host)).toBe(true);
+});
+
+it("a shared page fetches a canvas part's board through its board route, and says when it cannot", async () => {
   const fetcher = vi.fn(async (url: string) =>
-    url.endsWith('asset_here')
-      ? new Response(gzipped)
+    url.endsWith('/boards/asset_here')
+      ? Response.json(BOARD)
       : new Response(null, { status: 404 })
   );
   vi.stubGlobal('fetch', fetcher);
@@ -173,7 +207,7 @@ it("a shared page fetches a canvas part's board through its asset route, and say
   const { host, rerender } = await render(page('asset_here'));
   const answer = () => button(host, m.question_canvas_answer());
   await until(() => answer()?.disabled === false);
-  expect(fetcher).toHaveBeenCalledWith('/p/quizzes/tok/assets/asset_here');
+  expect(fetcher).toHaveBeenCalledWith('/p/quizzes/tok/boards/asset_here');
   expect(answer()?.disabled).toBe(false);
 
   await rerender(page('asset_lost'));
@@ -207,4 +241,43 @@ it("an open canvas board keeps the canvas it opened from when a co-editor's Done
   await until(() => board()?.getAttribute('data-saved') !== 'MINE');
   expect(board()?.getAttribute('data-board')).toBe('shown');
   expect(board()?.getAttribute('data-saved')).toBe('MINE');
+});
+
+// Review nit 12: Edit canvas fetches the board; until it is here the button
+// shows the board's spinner and takes no second press.
+it('Edit canvas shows the spinner while its board is on its way', async () => {
+  let arrive: (response: Response) => void = () => undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          arrive = resolve;
+        })
+    )
+  );
+  const { host } = await render(
+    <AssetUrlContext.Provider value={(id) => `/p/quizzes/tok/assets/${id}`}>
+      <CanvasField
+        block={{
+          board: 'asset_slow',
+          image: 'asset_slow_picture',
+          type: 'canvas',
+        }}
+        onChange={() => undefined}
+        pinned={PINNED}
+        upload={() => Promise.reject(new Error('no upload'))}
+      />
+    </AssetUrlContext.Provider>
+  );
+  const edit = () => button(host, m.question_canvas_edit());
+  expect(edit()?.querySelector('[role="status"]')).toBeNull();
+  await act(async () => edit()?.click());
+  expect(edit()?.disabled).toBe(true);
+  expect(edit()?.querySelector('[role="status"]')).not.toBeNull();
+
+  await act(async () => arrive(Response.json(BOARD)));
+  await until(() => host.querySelector('[data-board]') !== null);
+  expect(edit()?.disabled).toBe(false);
+  expect(edit()?.querySelector('[role="status"]')).toBeNull();
 });

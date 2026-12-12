@@ -18,6 +18,7 @@
 
 mod bitmap;
 pub mod board;
+pub mod bounds;
 /// The board catalog, generated from Go's `boardcatalog` (the crate cannot
 /// depend on the server's copy): its limits are the app's.
 #[path = "../../server/src/board_catalog.rs"]
@@ -33,6 +34,7 @@ mod encode;
 mod fonts;
 mod freehand;
 mod geometry;
+mod gfx;
 mod kinds;
 mod paint;
 mod text;
@@ -40,6 +42,7 @@ mod text;
 use std::collections::HashMap;
 
 pub use fonts::{Face, FaceId, Fonts};
+pub use paint::Copies;
 pub use tiny_skia::Pixmap;
 
 /// The picture: WebP and its size in pixels.
@@ -87,10 +90,10 @@ pub enum Refusal {
     #[error("a server font failed: {0}")]
     Fonts(String),
     /// The finished picture past [encode::BYTES_MAX] even lossy (Epo
-    /// 2026-12-11).
+    /// 2026-12-11), its limit in whole MiB (Epo 2026-12-12).
     #[error(
-        "the picture is {bytes} bytes, over the {} a picture may be",
-        encode::BYTES_MAX
+        "the picture is {bytes} bytes, over the {} MiB a picture may be",
+        encode::BYTES_MAX >> 20
     )]
     TooLarge { bytes: usize },
     /// The encoder failed.
@@ -123,17 +126,25 @@ pub fn refused(text: &str) -> Option<char> {
     text.chars().find(|c| !drawable(*c))
 }
 
-/// The pixels a picture file of a board decodes to, from its header: 0 for
-/// one that is drawn as missing. A draw decodes its pictures one at a time,
-/// so its largest bounds what it holds of them (the server charges its
-/// draws by it).
-pub fn pixels(file: &[u8]) -> u64 {
-    kinds::image::pixels(file)
+/// The first of `ids` on `board` past its bounds ([bounds]), with its id;
+/// a board the renderer cannot read is its refusal. Collab checks an agent's
+/// write with it before the picture is drawn.
+pub fn unbounded<T: yrs::ReadTxn>(
+    board: &T,
+    ids: &[String],
+) -> Result<Option<(String, bounds::Bound)>, Refusal> {
+    let read = board::read(board)?;
+    for item in read.items.iter().filter(|item| ids.contains(&item.id)) {
+        if let Err(bound) = bounds::check(item)? {
+            return Ok(Some((item.id.clone(), bound)));
+        }
+    }
+    Ok(None)
 }
 
 /// The board's picture, as Done stores it.
 pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result<Picture, Refusal> {
-    encode::webp(&render(board, images, fonts)?)
+    encode::webp(render(board, images, fonts)?)
 }
 
 /// The picture before it is encoded: what the compare test reads.
@@ -142,8 +153,19 @@ pub fn render(
     images: &dyn ImageSource,
     fonts: &Fonts,
 ) -> Result<Pixmap, Refusal> {
+    render_with(board, images, fonts, Copies::DRAW)
+}
+
+/// [render] with notes' copies painted as `copies` says: the compare test
+/// paints them in narrow bands against whole.
+pub fn render_with(
+    board: &yrs::Doc,
+    images: &dyn ImageSource,
+    fonts: &Fonts,
+    copies: Copies,
+) -> Result<Pixmap, Refusal> {
     use yrs::Transact;
     let read = board::read(&board.transact())?;
     let list = kinds::build(&read, images, fonts)?;
-    paint::paint(&list, images, fonts)
+    paint::paint(&list, images, fonts, copies)
 }

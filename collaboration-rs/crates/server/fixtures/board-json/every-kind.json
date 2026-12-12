@@ -1,0 +1,238 @@
+{
+  "blocks": {
+    "note": {
+      "prop:background": {
+        "$map": {
+          "dark": "#000000",
+          "light": "#ffffff"
+        }
+      },
+      "prop:displayMode": "edgeless",
+      "prop:edgeless": {
+        "$map": {
+          "scale": 1,
+          "style": {
+            "$map": {
+              "borderRadius": 8,
+              "shadowType": ""
+            }
+          }
+        }
+      },
+      "prop:index": "a6",
+      "prop:mixed": {
+        "$array": [
+          {
+            "$map": {
+              "k": 1
+            }
+          },
+          {
+            "$bytes": "AQID"
+          },
+          {
+            "plain": [
+              1,
+              {
+                "deep": null
+              }
+            ]
+          },
+          "s",
+          3,
+          null,
+          {
+            "$array": []
+          },
+          {
+            "$text": [
+              {
+                "insert": "t"
+              }
+            ]
+          }
+        ]
+      },
+      "prop:xywh": "[100,100,400,200]",
+      "sys:children": {
+        "$array": ["para"]
+      },
+      "sys:flavour": "affine:note",
+      "sys:id": "note",
+      "sys:version": 1
+    },
+    "page": {
+      "prop:title": {
+        "$text": []
+      },
+      "sys:children": {
+        "$array": ["surface", "note"]
+      },
+      "sys:flavour": "affine:page",
+      "sys:id": "page",
+      "sys:version": 2
+    },
+    "para": {
+      "prop:text": {
+        "$text": [
+          {
+            "insert": "Half of "
+          },
+          {
+            "attributes": {
+              "latex": "\\frac{1}{2}bh"
+            },
+            "insert": " "
+          },
+          {
+            "insert": " and an embed "
+          },
+          {
+            "insert": {
+              "id": 7,
+              "kind": "mention"
+            }
+          },
+          {
+            "attributes": {
+              "code": true,
+              "link": "https://example.com"
+            },
+            "insert": "code"
+          }
+        ]
+      },
+      "prop:type": "text",
+      "sys:children": {
+        "$array": []
+      },
+      "sys:flavour": "affine:paragraph",
+      "sys:id": "para",
+      "sys:version": 1
+    },
+    "surface": {
+      "prop:elements": {
+        "$map": {
+          "type": "$blocksuite:internal:native$",
+          "value": {
+            "$map": {
+              "brush": {
+                "$map": {
+                  "color": {
+                    "dark": "#ffffff",
+                    "light": "#000000"
+                  },
+                  "id": "brush",
+                  "index": "a1",
+                  "lineWidth": 4,
+                  "lockedBySelf": true,
+                  "points": {
+                    "$bytes": "AgAAAAAAgD8AAABAAABgQAAAiMA="
+                  },
+                  "rotate": 0,
+                  "seed": 1001,
+                  "type": "brush",
+                  "xywh": "[10,20,30,40]"
+                }
+              },
+              "group": {
+                "$map": {
+                  "children": {
+                    "$map": {
+                      "brush": true,
+                      "shape": true
+                    }
+                  },
+                  "id": "group",
+                  "index": "a5",
+                  "title": {
+                    "$text": [
+                      {
+                        "insert": "Group"
+                      }
+                    ]
+                  },
+                  "type": "group"
+                }
+              },
+              "link": {
+                "$map": {
+                  "id": "link",
+                  "index": "a4",
+                  "labelXYWH": null,
+                  "mode": 1,
+                  "source": {
+                    "id": "shape",
+                    "position": [1, 0.5]
+                  },
+                  "target": {
+                    "position": [400, 300]
+                  },
+                  "text": {
+                    "$text": []
+                  },
+                  "type": "connector"
+                }
+              },
+              "pen": {
+                "$map": {
+                  "color": "#ffcc00",
+                  "id": "pen",
+                  "index": "a2",
+                  "lineWidth": 22.5,
+                  "points": {
+                    "$bytes": "AwAAAAAAIEEAAKBBAAAAPw=="
+                  },
+                  "type": "highlighter"
+                }
+              },
+              "shape": {
+                "$map": {
+                  "fillColor": {
+                    "normal": "#84cfff"
+                  },
+                  "filled": false,
+                  "id": "shape",
+                  "index": "a3",
+                  "padding": [10, 20],
+                  "radius": -0.125,
+                  "roughness": 1.4,
+                  "shadow": null,
+                  "shapeType": "rect",
+                  "text": {
+                    "$text": [
+                      {
+                        "insert": "Area "
+                      },
+                      {
+                        "attributes": {
+                          "bold": true
+                        },
+                        "insert": "面积 😀"
+                      },
+                      {
+                        "attributes": {
+                          "color": "#e00",
+                          "italic": true
+                        },
+                        "insert": " ok"
+                      }
+                    ]
+                  },
+                  "type": "shape",
+                  "xywh": "[0,0,200,120]"
+                }
+              }
+            }
+          }
+        }
+      },
+      "sys:children": {
+        "$array": []
+      },
+      "sys:flavour": "affine:surface",
+      "sys:id": "surface",
+      "sys:version": 5
+    }
+  }
+}

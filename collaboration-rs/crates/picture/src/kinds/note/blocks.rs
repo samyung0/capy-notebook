@@ -17,7 +17,7 @@ use tiny_skia::Color;
 use yrs::Any;
 
 use crate::board::{Block, Run, Value};
-use crate::{Refusal, colour};
+use crate::{Refusal, catalog, colour};
 
 /// A paragraph's type (`ParagraphType`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -371,13 +371,16 @@ fn orders(blocks: &[Block]) -> Result<Vec<Option<i64>>, Refusal> {
     };
     let mut orders: Vec<Option<i64>> = Vec::with_capacity(blocks.len());
     for block in blocks {
-        orders.push(if numbered(block)? {
-            number(block, "order")?
-                .filter(|n| n.fract() == 0.0)
-                .map(|n| n as i64)
-        } else {
-            None
-        });
+        let order = match numbered(block)? {
+            true => number(block, "order")?.filter(|n| n.fract() == 0.0),
+            false => None,
+        };
+        // A board the server draws numbers from 0 to LIST_ORDER_MAX, so the
+        // numbers that follow stay whole and a roman one short.
+        if order.is_some_and(|n| !(0.0..=catalog::limits::LIST_ORDER_MAX as f64).contains(&n)) {
+            return Err(wrong(block, "order"));
+        }
+        orders.push(order.map(|n| n as i64));
     }
     for i in 0..blocks.len() {
         if !numbered(&blocks[i])? || orders[i].is_some() {

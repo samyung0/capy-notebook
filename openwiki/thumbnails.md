@@ -267,6 +267,13 @@ which drew only icons before. Audio gets none.
   clone) take its key with its `object_path`: both already name the source
   asset, so sharing the thumbnail shows nothing new. Unlike file thumbnails,
   no object is copied.
+- A question canvas's pictures (the originals, not their thumbnails) are
+  also kept on the app host's disk by object path, in the board asset cache
+  the gateway reads them through for collab's picture renderer
+  (`assetcache`; deployment-runbook.md, Board asset cache). The blob reaper
+  drops a path's copy when it deletes the object, so a deleted image leaves
+  that disk with its bucket object. The boards themselves are board JSON in
+  their rows (Epo 2026-12-12), never in the bucket or this cache.
 - Charged with its asset (`thumbnail_bytes`, migration 0212), to the asset's
   payer; copies of the row are charged it too. The backfill below also
   redraws the 200 px ones from before (their `thumbnail_bytes` is 0).
@@ -575,7 +582,9 @@ blob reference, migration 0212), charged to the canvas's payer.
   everything on a workspace canvas, centred in the 16:11 panel (480 x 330) on
   white. Question boards (a question's canvas, a drawn sample, an answer
   drawing) never draw live for a thumbnail: each shows its stored picture
-  (Epo 2026-12-10, [question-bank.md](question-bank.md)).
+  (Epo 2026-12-10, [question-bank.md](question-bank.md)), which publishing
+  redraws in its request when the picture's file is gone (Epo 2026-12-12,
+  [mcp.md](mcp.md), Question canvases).
 - A clone of a canvas takes no card; its first open draws one.
 
 ## Text previews on save

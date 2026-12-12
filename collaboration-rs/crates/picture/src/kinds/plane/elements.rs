@@ -2,8 +2,8 @@
 //! `drawElement`, `drawPoints`), with the labels `graph/measure.ts` reads:
 //! strokes and fills in order, then points over them, then names and labels
 //! over everything. Formulas are drawn as KaTeX lays them out
-//! (`super::super::formula`); formula rows wait for their step and are
-//! refused while shown.
+//! (`super::super::formula`); formula rows as `super::expression` reads
+//! them and `super::curves` samples them.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ use super::super::{Align, formula};
 use super::canvas::{Baseline, Canvas};
 use super::graph::{Element, Kind, LABEL_SIZE, Screen, ShapeLine, Vec2, arial, halo_text};
 use super::number::{fixed, js_string};
+use super::{curves, expression};
 use crate::Refusal;
 use crate::geometry::Matrix;
 
@@ -303,8 +304,9 @@ pub fn length_text(length: f64) -> String {
     js_string(fixed(length, 2))
 }
 
-/// JS `String#trim` and `trimEnd`'s white space and line terminators.
-fn js_space(c: char) -> bool {
+/// JS `String#trim` and `trimEnd`'s white space and line terminators, the
+/// characters `\s` matches.
+pub(super) fn js_space(c: char) -> bool {
     matches!(
         c,
         '\t' | '\n' | '\x0B' | '\x0C' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
@@ -381,8 +383,29 @@ fn draw_element(
     canvas.set_line_width(width);
     canvas.set_line_dash(if element.dash { &DASH } else { &[] });
     match &element.kind {
-        Kind::Expression => {
-            return Err(Refusal::Unsupported("formula rows".into()));
+        Kind::Expression { latex } => {
+            // `markExpression`: a row that doesn't read draws nothing.
+            let Ok(mut read) = expression::read(latex) else {
+                return Ok(());
+            };
+            let [_, _, w, h] = at.frame;
+            canvas.begin_path();
+            for run in curves::expression_runs(&mut read, [w, h], &at.view) {
+                let mut drawing = false;
+                for point in run {
+                    let [x, y] = at.s(point);
+                    // Past a float's range at an extreme zoom: the run breaks.
+                    if !(x.is_finite() && y.is_finite()) {
+                        drawing = false;
+                    } else if drawing {
+                        canvas.line_to(x, y);
+                    } else {
+                        canvas.move_to(x, y);
+                        drawing = true;
+                    }
+                }
+            }
+            canvas.stroke();
         }
         Kind::Formula {
             latex,

@@ -52,6 +52,16 @@ pub struct Block {
     pub keys: &'static [Key],
 }
 
+/// A number of `kinds` (every kind when empty) kept from `min` to `max`:
+/// a stored key or a number each layer works out (`boardcatalog.Range`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub kinds: &'static [&'static str],
+    pub what: &'static str,
+    pub min: f64,
+    pub max: f64,
+}
+
 /// One of an enum's values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnumValue {
@@ -2188,6 +2198,76 @@ pub const ENUMS: &[(&str, &[EnumValue])] = &[
     ),
 ];
 
+/// The numbers each kind holds, as the editor makes them.
+pub const RANGES: &[Range] = &[
+    Range {
+        kinds: &["shape", "connector"],
+        what: "strokeWidth",
+        min: 2.0,
+        max: 12.0,
+    },
+    Range {
+        kinds: &["brush"],
+        what: "lineWidth",
+        min: 2.0,
+        max: 12.0,
+    },
+    Range {
+        kinds: &["highlighter"],
+        what: "lineWidth",
+        min: 10.0,
+        max: 30.0,
+    },
+    Range {
+        kinds: &["shape"],
+        what: "roughness",
+        min: 0.0,
+        max: 1.4,
+    },
+    Range {
+        kinds: &["connector"],
+        what: "roughness",
+        min: 0.0,
+        max: 1.4,
+    },
+    Range {
+        kinds: &["shape"],
+        what: "radius",
+        min: 0.0,
+        max: 1000.0,
+    },
+    Range {
+        kinds: &["plane"],
+        what: "ppu",
+        min: 1e-06,
+        max: 1e+06,
+    },
+    Range {
+        kinds: &["plane"],
+        what: "rows",
+        min: 0.0,
+        max: 100.0,
+    },
+    Range {
+        kinds: &["chart"],
+        what: "axisMax ÷ axisStep",
+        min: 0.0,
+        max: 100.0,
+    },
+    Range {
+        kinds: &[],
+        what: "xywh width",
+        min: 0.0,
+        max: 5e+06,
+    },
+    Range {
+        kinds: &[],
+        what: "xywh height",
+        min: 0.0,
+        max: 5e+06,
+    },
+];
+
 pub const EMOJI: &[&str] = &[
     "1f600",
     "1f602",
@@ -2241,22 +2321,34 @@ pub const EMOJI: &[&str] = &[
 
 /// The limits the keys' checks use.
 pub mod limits {
+    pub const AXIS_LINES_MAX: i64 = 100;
     pub const AXIS_MAX: i64 = 1000000000;
     pub const BARS_MAX: i64 = 24;
     pub const BOARD_IMAGES_MAX: i64 = 10;
     pub const BOARD_IMAGE_MAX: i64 = 1048576;
+    pub const BOARD_JSON_DEPTH_MAX: i64 = 126;
     pub const CANVAS_BOARD_MAX: i64 = 4194304;
     pub const CARD_TITLE_MAX: i64 = 120;
     pub const DRAWN_PICTURE_MAX: i64 = 1048576;
     pub const ELEMENTS_MAX: i64 = 100;
+    pub const ELEMENT_SIDE_MAX: i64 = 5000000;
+    pub const HIGHLIGHTER_WIDTH_MAX: i64 = 30;
+    pub const HIGHLIGHTER_WIDTH_MIN: i64 = 10;
     pub const IMAGE_MAX_SIDE: i64 = 2400;
     pub const LABELS_MAX: i64 = 60;
     pub const LABEL_LENGTH_MAX: i64 = 24;
     pub const LATEX_MAX: i64 = 2000;
+    pub const LINE_WIDTH_MAX: i64 = 12;
+    pub const LINE_WIDTH_MIN: i64 = 2;
     pub const LINK_URL_MAX: i64 = 2048;
+    pub const LIST_ORDER_MAX: i64 = 9999;
     pub const MATERIAL_ID_MAX: i64 = 64;
+    pub const NOTE_BLOCKS_MAX: i64 = 100;
+    pub const NUMBER_MAX: i64 = 1000000000000;
     pub const PICTURE_LABEL_MAX: i64 = 120;
     pub const PICTURE_REF_MAX: i64 = 2048;
+    pub const PLANE_ZOOM_MAX: i64 = 1000000;
+    pub const RADIUS_MAX: i64 = 1000;
     pub const SHAPE_CORNERS_MAX: i64 = 12;
     pub const SHAPE_CORNERS_MIN: i64 = 3;
     pub const SHAPE_MARKS_MAX: i64 = 100;

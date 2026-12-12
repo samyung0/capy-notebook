@@ -15,7 +15,7 @@ use tiny_skia::{Color, FillRule, PathBuilder, Rect};
 use super::icons;
 use super::inline::{TEXT_FAMILY, fill_text, layout_unit, page_baseline, run_box, snapped};
 use super::layout::icon;
-use super::{Curves, Painter};
+use super::{Curves, Painter, rgb};
 use crate::Refusal;
 use crate::fonts::Fonts;
 use crate::text::{Font, graphemes, line_breaks};
@@ -51,10 +51,6 @@ pub const CARD_HEIGHT: f64 = 2.0 * CARD_INSET + TITLE_LINE + 8.0 + DESCRIPTION_L
 /// (`${kind} not found`).
 const TITLE: &str = "Image";
 const DESCRIPTION: &str = "Image not found";
-
-fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::from_rgba8(r, g, b, 255)
-}
 
 fn caption_font(fonts: &Fonts) -> Result<Font<'_>, Refusal> {
     Font::new(fonts, TEXT_FAMILY, WEIGHT, false, CAPTION_SIZE)

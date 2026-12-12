@@ -422,8 +422,9 @@ class ConfigTest(unittest.TestCase):
 
     def test_render_sizes_collaboration_memory_per_environment(self):
         """todo-collab-memory.md steps 1 and 7: admission's share and reserve
-        (decisions 1 A and 3 B), and the container's limit, RAM up to the
-        RAM part and RAM plus swap up to the share plus 10% (Epo
+        (decisions 1 A and 3 B; the reserve counting both picture draws at
+        their 100 MiB cap, Epo 2026-12-12), and the container's limit, RAM up
+        to the RAM part and RAM plus swap up to the share plus 10% (Epo
         2026-12-11)."""
         values = {
             key: "explicit"
@@ -437,8 +438,8 @@ class ConfigTest(unittest.TestCase):
             DEPLOYMENT_APP_URL="https://app.example.com",
         )
         for environment, memory in (
-            ("production", (str(6 << 30), str(1232 << 20), "2048m", "6758m")),
-            ("uat", (str(2560 << 20), str(882 << 20), "614m", "2816m")),
+            ("production", (str(6 << 30), str(1432 << 20), "2048m", "6758m")),
+            ("uat", (str(2560 << 20), str(1082 << 20), "614m", "2816m")),
         ):
             with tempfile.TemporaryDirectory() as temp:
                 with contextlib.redirect_stdout(io.StringIO()):

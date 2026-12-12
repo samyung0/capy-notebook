@@ -241,7 +241,10 @@ audio takes the same route, which answers `302` to the five-minute bucket link G
 `Cache-Control: no-store` (Epo 2026-10-15): the player reads it in ranges, which a cached, buffered copy
 would not serve, and re-requests the route on a media error, so a seek after the link expired gets a fresh
 one (`MediaAssetView`). The share pages' policy has no `media-src` or `default-src`, so the bucket host is
-not blocked. Anything else (SVG, any other type) is still refused with `503`. A check posts
+not blocked. Anything else (SVG, any other type) is still refused with `503`. A quiz's or a note's canvas
+board is board JSON read from its row through
+`GET /p/{quizzes|notes}/{token}/boards/{assetId}` (Go's `/api/public/{quizzes|notes}/{token}/boards/{assetId}`,
+the asset route's rule; Epo 2026-12-12), cached the same way; a flashcard set's is 404. A check posts
 straight to `/api/public/.../grade`, because a Worker subrequest reaches the API without the visitor's IP, which
 the rate limit keys on. Go verifies the token again on `/api/public/...` because the API hostname is public, and
 reads visibility and the owner's lifecycle in the same statement as the content. Quiz reads are answer-free
@@ -1455,11 +1458,19 @@ Details live in [study-progress.md](study-progress.md).
   question owns, the quiz's (`material_id`) or the bank question's
   (`bank_question_id`, after its write adopts or copies it in), or the save is
   refused naming it (`ErrCanvasPicture`, 422). An agent's `save_questions`
-  checks the images its canvas ops name before collab sees them, as a
-  workspace canvas's agent writes do: the quiz's own image; for a bank
-  question one the user can open, which the write copies in. A picture
-  whose asset is gone never fails a save (Epo 2026-12-10): it stays named
-  and shows as missing; one that exists and is someone else's is refused.
+  checks every image a drawing names, its canvas ops' and each one its
+  block's sent `pictures` map names, before collab, the bucket or the
+  quiz's assets see anything (`checkPictures`), as a workspace canvas's
+  agent writes do: the quiz's own image; for a bank question one the user
+  can open, which the write copies in, and which the D33 hold on a live
+  graded quiz's images covers as it covers the question's own
+  (`heldBackAssets`). A picture whose asset is gone never fails a save (Epo
+  2026-12-10): it stays named and shows as missing; one that exists and is
+  someone else's is refused. Publishing's redraw of a lost picture
+  (`DrawMissing`) reads and writes only ready, untrashed rows of the
+  questions' owner (the assignment's quiz, a copied quiz, each picked bank
+  question); a graded quiz made with new content draws nothing, since none
+  of its rows exist yet.
   A student's drawing points to its question canvas's pictures:
   `GET /api/drawings/{id}` answers their links to whoever may read the
   drawing (its drawer, the assignment's staff), from the attempt's question.
@@ -1572,9 +1583,10 @@ Sources: [cover store](../server/internal/store/covers.go),
 
 ### Drawing answers
 
-A drawing part's answer is its saved board and its picture (the marking
-image: an assignment's kept with the attempt, Epo 2026-12-02; a practice
-check's while its part waits on the AI), stored under
+A drawing part's answer is its saved board, board JSON in its row
+(`drawings.board`, Epo 2026-12-12), and its picture (the marking image: an
+assignment's kept with the attempt, Epo 2026-12-02; a practice check's for
+good, Epo 2026-12-10), the picture and pasted pictures stored under
 `drawings/<attempt or user>/`, charged to
 the person attempting in practice and to no one in an assignment (Epo
 2026-11-25; see [study-progress.md](study-progress.md) and
@@ -1603,8 +1615,9 @@ the person attempting in practice and to no one in an assignment (Epo
   for, Q694). A quick check of a quiz in a note keeps nothing.
 - **Reading.** `GET /api/drawings/{id}` (`ReadableDrawing`) opens a drawing for
   whoever drew it, and an assignment's drawing for the class's owners and
-  editors while they are staff, as links to its board, its picture and its
-  pasted pictures; another member, a teacher who left, an
+  editors while they are staff, as links to its picture and its pasted
+  pictures, and `GET /api/drawings/{id}/board` answers its board JSON under
+  the same rule; another member, a teacher who left, an
   outsider, and the owner over a member's practice drawing get 404. Files ›
   Canvas's list (`GET /api/drawings`) links each listed drawing's picture for
   its payer alone (Epo 2026-12-10). No shared page reads a drawing.
@@ -1693,9 +1706,9 @@ room per canvas whether it is shared or not;
   the page shows the note's read-only or storage strip and tells a narrowed
   editor from a viewer. `PATCH /api/canvases/{id}` with `{shared}` shares or
   takes back. `PUT /api/canvases/{id}` (the saved board) is gone, and a
-  `board` editor asset for a canvas is refused with 400
-  (`checkEditorAsset`): a board asset is a quiz's alone, a drawn sample
-  answer's or a canvas block's board.
+  board asset for a canvas is refused with 400 (`createMaterialBoard`): a
+  board asset is a quiz's or bank question's alone, a drawn sample answer's
+  or a canvas block's board, board JSON in its row (Epo 2026-12-12).
   `UpdateMaterial` refuses a content patch for a canvas (its document is
   written by its room's projection alone).
 - **Who shares, renames and deletes (PROVISIONAL, open question 3 of the
@@ -2563,6 +2576,15 @@ reaper holds its locks from the final reference check through the B2 delete and
 queue settlement, so a transaction that already started adding a reference
 cannot commit inside that remote-delete window.
 
+The gateway's board asset cache (`assetcache`, the pictures collab draws
+question canvases with, on the app host's disk; deployment-runbook.md, Board
+asset cache) keeps copies of image objects by path. The reaper runs in the
+same process and drops a path's copy once it deletes the object, so a deleted
+picture, or a purged account's, leaves the disk with the bucket's copy. A
+publish's redraw that outlives its request queues the path it wrote
+(`EnqueueBlobDeletion`), so one whose rows went meanwhile is deleted rather
+than left for the orphan report.
+
 The reaper runs at startup and every minute. It claims at most one S3 batch at a
 time, deletes accepted keys, and leaves rejected or failed keys queued with the
 failure reason. Claiming advances a five-minute-per-attempt backoff. After eight
@@ -2654,7 +2676,8 @@ trash sweep a day later (`PurgeTrashedEditorAssets`), which releases the charge
 and sends the object to the blob outbox. A quiz's editors still resolve its
 trashed assets until they are purged (Epo 2026-11-24, `SeesTrashedAsset` in
 `resolveEditorAsset`, which also lets a bank question's unsaved upload
-resolve for its uploader alone), so a canvas their tab kept (an "Answer in" switch, a
+resolve for its uploader alone; a board asset resolves with no link, its JSON
+read from `GET /api/editor-assets/{id}/board` under the same rule), so a canvas their tab kept (an "Answer in" switch, a
 type switch) comes back after a reload; learners, viewers, share pages and
 everyone else still get 404, and a note's trashed images stay hidden from all. The minute lets a just-uploaded
 image's id reach a shared note before a collaborator's save. The children pass

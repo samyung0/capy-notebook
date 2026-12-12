@@ -184,7 +184,8 @@ pub fn paint(drawable: &Drawable, paint: &Paint) -> Vec<display::Item> {
 /// A Scribbled shape's outline and fill, in the inner frame `transform` (the
 /// box inside half the stroke, `rw` × `rh`, turned): `rect` as a rounded
 /// path, `ellipse` as rough's ellipse, the rest as polygons. `fill` is the
-/// fill colour when the shape is filled.
+/// fill colour when the shape is filled. Its hachures are kept within the
+/// `picture` (width and height in pixels) only ([generator::Cull]).
 #[allow(clippy::too_many_arguments)]
 pub fn shape(
     p: &Props,
@@ -195,6 +196,7 @@ pub fn shape(
     stroke: Option<Color>,
     fill_fallback: &str,
     transform: Matrix,
+    picture: [u32; 2],
 ) -> Result<Vec<display::Item>, Refusal> {
     let scribbled = style == "Scribbled";
     let stroke_width = p.number("strokeWidth", 4.0)?;
@@ -210,6 +212,21 @@ pub fn shape(
     o.stroke = stroke_style != "none";
     o.fill = fill.map(|_| FillStyle::Hachure);
     o.fill_skipped_by_path = transparent_word(p.raw("fillColor"), fill_fallback);
+    // A hachure is stroked half as wide as the outline, under the matrix.
+    let scale = transform
+        .a
+        .hypot(transform.b)
+        .max(transform.c.hypot(transform.d));
+    let reach = stroke_width.abs() * scale + 2.0;
+    o.cull = Some(generator::Cull {
+        matrix: transform,
+        area: [
+            -reach,
+            -reach,
+            f64::from(picture[0]) + reach,
+            f64::from(picture[1]) + reach,
+        ],
+    });
     let drawable = match shape_type {
         "rect" => {
             let radius = p.number("radius", 0.0)?;

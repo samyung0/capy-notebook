@@ -292,9 +292,10 @@ same reason. The stored answer value stays `{"drawing": id}`, as do the
 
 Canvas blocks (Epo 2026-11-23): the stem, a group's `blocks` (a part with
 sub-parts) and a part's `blocks` may each hold one canvas, empty
-`{type: 'canvas'}` or drawn `{type: 'canvas', board, image}`, its board (a
-gzipped BlockSuite board, the `board` purpose) and picture (an ordinary quiz
-image) two of the quiz's editor assets, always together; an explanation holds
+`{type: 'canvas'}` or drawn `{type: 'canvas', board, image}`, its board (the
+BlockSuite board as board JSON in its row, the `board` purpose, Epo
+2026-12-12: `boardJson.ts`, todo-canvas-picture-renderer.md §13) and picture
+(an ordinary quiz image) two of the quiz's editor assets, always together; an explanation holds
 none. A drawn one may also hold the pictures pasted on its board (Epo
 2026-12-10, P8, "allow images with a uniform constraints across all
 canvases"): `pictures` names each picture's id on the board (its image block's
@@ -323,10 +324,12 @@ server resolves each picture when it draws one. A canvas's text holds only the
 characters its picture draws (Epo 2026-12-10, plan §5a; the table and its fonts
 in [frontend/plate-editor.md](frontend/plate-editor.md), Characters on a
 question's canvas): Latin, Greek, Cyrillic, symbols, Chinese, Japanese, Korean
-and emoji, never right-to-left or complex scripts. Done on the board refuses the
-first other one ("Capy can't draw {char} on a canvas yet", the board stays
-open), and collab refuses an agent's op on a question's canvas whose text holds
-one, naming it (`op 2: Capy can't draw ש (U+05E9) on a canvas yet`,
+and emoji, never right-to-left or complex scripts. Only text the picture draws
+counts: a group's title and a picture's caption on the canvas are never drawn
+(`UNDRAWN` on both sides), a note's picture's caption is. Done on the board
+refuses the first other one ("Capy can't draw {char} on a canvas yet", the
+board stays open), and collab refuses an agent's op on a question's canvas
+whose drawn text holds one, naming it (`op 2: Capy can't draw ש (U+05E9) on a canvas yet`,
 `board_agent::server_drawn`). These rules, the picture count and sizes and the
 kinds a canvas takes are one module per side, the browser's `serverDrawn.ts`,
 collab's one table (`notes::server_drawn`, which agents' writes and the
@@ -603,8 +606,9 @@ board goes, so the last strokes stay), the board is kept on the device
 where the canvas sits, `stem`, `group:<id>` or `part:<id>`, Epo 2026-11-24),
 and reopens from there until Done; the open board is kept under the same
 name (`useOpenView`). Done on an empty
-board leaves the part unanswered; past 400 KiB (undo history stripped, the
-teacher's canvas counted in, Epo 2026-11-23; 250 KB before) it toasts and the
+board leaves the part unanswered; past 525 KiB of board JSON (undo history
+stripped, the teacher's canvas counted in; Epo 2026-12-12, 400 KiB of Yjs
+from 2026-11-23, 250 KB before) it toasts and the
 board stays open; with the student's drawing outside the area
 (`outside()`, which skips the question's parts) it asks first, "Part of your
 answer is outside the answer area", Keep drawing or Done anyway, though a
@@ -646,19 +650,24 @@ never its board drawn live (Epo 2026-12-10, P1 b): the canvas's `image`, and
 an answer's marking image, the one its Done made while in the tab, then the
 stored drawing's (`imageUrl` of `GET /api/drawings/{id}`, `useDrawingPicture`),
 so an answer's thumbnail shows the question's parts at 25 % as marking sees
-them. Boards are fetched only to open: the canvas's and the answer's while
+them; one whose links can't be fetched, or kept without a picture, says "This
+drawing can't be shown". Edit canvas shows a spinner while it fetches the
+canvas's board. Boards are fetched only to open: the canvas's and the answer's while
 taking (the one board mounted ahead needs them), else on Open canvas. A
-canvas's board and picture (and a drawn sample's) are fetched through the
-signed-in resolve, or on a shared page through the page's
-asset route (`AssetUrlContext`: `/p/quizzes/{token}/assets/{id}`, or the
-note's for a quiz it embeds), which the site Worker passes as `application/gzip`
-bytes for a quiz or a note, never a flashcard set (`workers/site/public.ts`).
+canvas's picture (and a drawn sample's) is fetched through the signed-in
+resolve and its board as JSON from `GET /api/editor-assets/{id}/board`
+(`boardFromAsset`), or on a shared page through the page's asset route
+(`AssetUrlContext`: `/p/quizzes/{token}/assets/{id}`, or the note's for a quiz
+it embeds) and its board route beside it (`anonymousBoardUrl`:
+`/p/quizzes/{token}/boards/{id}`), which the site Worker passes as JSON for a
+quiz or a note, never a flashcard set (`workers/site/public.ts`).
 A board that could not be fetched shows "This block cannot be shown" in place
 of Answer in Canvas (the canvas not yet answered on) or Open canvas.
 
 Saving (migration 0156 `drawings`, `server/internal/store/drawings.go`): a
-practice board stays on the device until Check, which sends the board and its
-image with the answers; an assignment's goes up on Done (`PUT
+practice board stays on the device until Check, which sends the board (as
+board JSON, `drawingUpload`) and its image with the answers; an assignment's
+goes up on Done (`PUT
 /api/assignment-attempts/{id}/drawings/{partId}`). The part's answer is then
 `{"drawing": id}`. The person attempting pays for a practice board (Epo
 2026-11-06), through the storage gate; an assignment's never charges the
@@ -700,9 +709,10 @@ Regrade with AI and a teacher's MCP agent (Epo 2026-12-02); a practice check's
 is kept for good too, charged to the person attempting with its board (Epo
 2026-12-10, reversing the 2026-11-06 drop once marked). Answers, results,
 Approve, the report and Files › Canvas show that picture (Epo 2026-12-10,
-reversing 2026-11-06's "we draw like in materials"), its link and the board's
-from `GET /api/drawings/{id}` (`imageUrl`, `boardUrl`, hour-stable) for the
-member or the assignment's staff; the board is fetched only to open it
+reversing 2026-11-06's "we draw like in materials"), its link from
+`GET /api/drawings/{id}` (`imageUrl`, hour-stable) for the member or the
+assignment's staff; the board, board JSON in the drawing's row (Epo
+2026-12-12), is fetched only to open it from `GET /api/drawings/{id}/board`
 (`fetchDrawingBoard`). A drawing kept without a picture (one marked before
 2026-12-10) shows an empty frame. A practice board goes
 when its quiz is deleted for good, an assignment's with the assignment; a leaving
@@ -753,9 +763,9 @@ answer that fits two parts earns both). The image is kept for good
 (`keepCheckDrawings`, Epo 2026-12-10).
 
 A quiz's canvas part may hold a drawn sample answer (Q3): `answer.sample:
-{board, image}`, two of the quiz's editor assets, the board gzipped under the
-`board` purpose (migrations 0158 and 0192, a drawing's 400 KiB cap, kept out of Files ›
-Embeds) and the image an ordinary quiz image. An item bank question holds one
+{board, image}`, two of the quiz's editor assets, the board JSON in its row
+under the `board` purpose (migrations 0158, 0192 and 0215, a drawing's 525 KiB
+cap, kept out of Files › Embeds) and the image an ordinary quiz image. An item bank question holds one
 the same way (Item banks, Canvases); the shared bank (`/qb`) holds no canvas
 part. The live
 quiz keeps it with the keys (`sampleBoard`, `sampleImage`), and it counts,
@@ -768,11 +778,21 @@ would have no reference to keep it. The pictures of the canvas it was copied
 from load from that canvas's `pictures` (P8); a sample whose canvas later
 dropped one shows it as missing on its board, its stored picture
 unchanged. Publishing redraws a sample whose picture's file is gone, as it
-redraws a canvas's (Epo 2026-12-11; [mcp.md](mcp.md), Question canvases):
-collab's picture renderer draws its board, the question's parts it was
-copied with faded under the answer as Done draws them, with its canvas's
-pictures. Such a picture may be up to 1 MiB (`DrawnPictureBytes`), which
-marking reads (`sampleImage`).
+redraws a canvas's, in the request (Epo 2026-12-11 and 2026-12-12;
+[mcp.md](mcp.md), Question canvases): collab's picture renderer draws its
+board, read from Postgres, the question's parts it was copied with faded
+under the answer as Done draws them, with its canvas's pictures; a picture it
+cannot draw again fails the publish (`canvas_picture_failed`, a toast with
+the generic words, the detail for MCP agents and Sentry). Such a picture may be up to 1 MiB (`DrawnPictureBytes`), which
+marking reads (`sampleImage`). The request draws for at most 60 s, past which
+the publish is the busy refusal with what was drawn kept; with 5 or more lost
+pictures the draft is publishing instead while the API's worker draws them
+two at a time, and it goes live after the last (Epo 2026-12-12;
+todo-canvas-picture-renderer.md §13.6). Its Settings and its Questions start
+with "Publishing status:" and a chip, Draft, Published or "Processing {done}
+of {total} canvases" with a muted Cancel publishing cross. Cancel leaves it a
+draft; a refused board stops it, the line saying which question's canvas (or
+drawn sample answer) could not be drawn.
 
 In an assignment, Done on an emptied board deletes the part's stored drawing
 (`DELETE /api/assignment-attempts/{id}/drawings/{partId}`), so it is neither
@@ -1781,14 +1801,14 @@ passed), so new images come from a quiz, a canvas or MCP.
 
 **Canvases** (Epo 2026-12-08, S1). An item bank dialog (`QuestionDialog` with
 `bankId`) draws canvases and drawn samples as a quiz's editor does
-(`bankSampleUpload` in `DrawnSample.tsx`). The board's Done uploads the board
-(`board`, gzip), its picture (`image`) and the pictures new to its board
-(`image`, P8) through
-`POST /api/item-banks/{id}/question-uploads` (then the bucket PUT and
-`…/{uploadId}/complete`), open to the bank's editors and owner, and puts them
-in the draft; the dialog's Save keeps them, Cancel drops them. A finished upload
+(`bankSampleUpload` in `DrawnSample.tsx`). The board's Done posts the board as
+board JSON to `POST /api/item-banks/{id}/question-boards` (Epo 2026-12-12) and
+uploads its picture (`image`) and the pictures new to its board (`image`, P8)
+through `POST /api/item-banks/{id}/question-uploads` (then the bucket PUT and
+`…/{uploadId}/complete`), both open to the bank's editors and owner, and puts
+them in the draft; the dialog's Save keeps them, Cancel drops them. A finished upload
 names the bank (`item_bank_id`, no question yet; migration 0214) and waits in
-the trash, resolving only for its uploader (`SeesTrashedAsset`), so one never
+the trash, opening only for its uploader (`SeesTrashedAsset`), so one never
 saved goes with the trash sweep a day later. The bank write adopts it
 (`adoptBankAssetsTx`): an upload that is ready, of that bank and the writer's
 own takes the question's id and leaves the trash under the same asset id; any
@@ -1797,9 +1817,14 @@ dialog (`OverDialog`, `src/components/ui/OverDialog.tsx`, mounted only inside a
 dialog, `InDialog`): it joins Radix's focus and dismissable-layer stacks as the
 newest entry, so the dialog's focus trap pauses and the dialog ignores Escape
 and presses outside itself while the board is up, and its scroll lock, the
-newest, lets the board's panels scroll. The board is marked `data-over-dialog`,
-and while it is shown the body takes pointers back from the dialog
-(`tailwind.css`), MathLive's keyboard on the body included.
+newest, lets the board's panels scroll, and the popups it adds to the body
+(BlockSuite's portals; `noIsolation`, as the board covers the page). The board
+is marked `data-over-dialog`, and while it is shown the body takes pointers
+back from the dialog (`tailwind.css`), MathLive's keyboard on the body
+included; while a modal menu or select the board opened is up, what it hides
+(`data-aria-hidden`: the board, for one on the body; the board's other parts,
+for one inside it) takes none, so the press closing it never reaches the
+board.
 Drawing and Done never close the dialog, Escape still reaches the board's own
 controls (the plane editor), and a dialog opened over the board closes as
 usual. A quiz page's board, under no dialog, mounts none of it.

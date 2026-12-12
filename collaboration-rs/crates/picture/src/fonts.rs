@@ -273,13 +273,25 @@ const SERVER: [&str; 9] = [
 /// Chrome's synthetic oblique (`SkFont::setSkewX(-1/4)`).
 const SYNTHETIC_SKEW: f32 = -0.25;
 
-/// A registered face: one of the embedded store's, or a server face's own
-/// store (loaded on first use).
+/// A registered face: its index among every face, the embedded ones first
+/// ([FILES], then [KATEX_FILES]), then the server's ([SERVER]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FaceId {
-    /// 0: the embedded store; n: the store of `SERVER[n - 1]`.
-    store: u8,
-    id: FontId,
+pub struct FaceId(u8);
+
+/// How many faces there are, embedded and the server's.
+const FACES: usize = FILES.len() + KATEX_FILES.len() + SERVER.len();
+const _: () = assert!(FACES <= 256);
+
+/// Each face is the first and only one of its store.
+fn first() -> FontId {
+    FontId::from_u32(0)
+}
+
+impl FaceId {
+    /// The face's index in [SERVER], for one of the server's.
+    fn server(self) -> Option<usize> {
+        usize::from(self.0).checked_sub(FILES.len() + KATEX_FILES.len())
+    }
 }
 
 /// A face as a canvas font picked it.
@@ -300,23 +312,27 @@ pub struct Vertical {
     pub line_gap: f64,
 }
 
-/// A server face's store once read, or why it could not be.
+/// A face's store once read, or why it could not be.
 type Loaded = Result<FontStore, String>;
 
-/// The server's faces in one store, loaded once, and the large ones in
-/// their own stores, each read on first use. Not `Sync`: the stores cache
-/// shapes in cells, so share it behind a lock or keep one per thread.
+/// Every face in a store of its own, registered the first time a board
+/// draws with it or looks a character up in it, so a draw holds the faces it
+/// uses only: an embedded face copied from the binary, a server face read
+/// from its folder. A server face's character map is read alone first
+/// ([Fonts::covers]), so a character the CJK faces lack (an emoji) reads
+/// none of them. Not `Sync`: the stores cache shapes in cells, so share it
+/// behind a lock or keep one per thread.
 pub struct Fonts {
-    store: FontStore,
-    ids: Vec<(&'static str, FontId)>,
     server_dir: PathBuf,
-    server: [OnceCell<Loaded>; SERVER.len()],
+    stores: [OnceCell<Loaded>; FACES],
+    /// Each server face's `cmap` table alone, in a file of its own.
+    cmaps: [OnceCell<Result<Vec<u8>, String>>; SERVER.len()],
 }
 
 impl Fonts {
     /// The embedded faces, and the server's from `server_dir` (the collab
     /// image's `COLLABORATION_PICTURE_FONTS`), each read the first time a
-    /// character needs it; every one of them must be there.
+    /// board needs it; every one of them must be there.
     pub fn open(server_dir: &Path) -> Result<Fonts, Refusal> {
         for file in SERVER {
             let path = server_dir.join(file);
@@ -327,19 +343,10 @@ impl Fonts {
                 )));
             }
         }
-        let mut store = FontStore::new();
-        let mut ids = Vec::with_capacity(FILES.len() + KATEX_FILES.len());
-        for (file, bytes) in FILES.iter().chain(KATEX_FILES) {
-            let id = store
-                .register_slice(bytes)
-                .map_err(|error| Refusal::Fonts(format!("{file}: {error}")))?;
-            ids.push((*file, id));
-        }
         Ok(Fonts {
-            store,
-            ids,
             server_dir: server_dir.to_owned(),
-            server: std::array::from_fn(|_| OnceCell::new()),
+            stores: std::array::from_fn(|_| OnceCell::new()),
+            cmaps: std::array::from_fn(|_| OnceCell::new()),
         })
     }
 
@@ -349,19 +356,39 @@ impl Fonts {
         Fonts::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/server"))
     }
 
-    /// The store a face is in, a server face's read on first use.
+    /// A face's file name.
+    fn name_of(id: FaceId) -> &'static str {
+        match id.server() {
+            Some(index) => SERVER[index],
+            None => FILES
+                .iter()
+                .chain(KATEX_FILES)
+                .nth(usize::from(id.0))
+                .map_or("", |(name, _)| name),
+        }
+    }
+
+    /// The store a face is in, registered on first use.
     fn store_of(&self, id: FaceId) -> Result<&FontStore, Refusal> {
-        let Some(index) = usize::from(id.store).checked_sub(1) else {
-            return Ok(&self.store);
-        };
-        let loaded = self.server[index].get_or_init(|| {
-            let path = self.server_dir.join(SERVER[index]);
-            let bytes =
-                std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let loaded = self.stores[usize::from(id.0)].get_or_init(|| {
             let mut store = FontStore::new();
-            store
-                .register(bytes)
-                .map_err(|error| format!("{}: {error}", path.display()))?;
+            let registered = match id.server() {
+                Some(index) => {
+                    let path = self.server_dir.join(SERVER[index]);
+                    let bytes = std::fs::read(&path)
+                        .map_err(|error| format!("{}: {error}", path.display()))?;
+                    store.register(bytes)
+                }
+                None => {
+                    let (_, bytes) = FILES
+                        .iter()
+                        .chain(KATEX_FILES)
+                        .nth(usize::from(id.0))
+                        .ok_or("no such face")?;
+                    store.register_slice(bytes)
+                }
+            };
+            registered.map_err(|error| format!("{}: {error}", Fonts::name_of(id)))?;
             Ok(store)
         });
         loaded
@@ -369,18 +396,35 @@ impl Fonts {
             .map_err(|error| Refusal::Fonts(error.clone()))
     }
 
+    /// Whether a server face not read yet maps `c`, from its `cmap` alone
+    /// (as skrifa reads a whole face's): its table directory and that table
+    /// are read from the file and laid out as a face of one table.
+    fn server_covers(&self, index: usize, c: char) -> Result<bool, Refusal> {
+        let cmap = self.cmaps[index].get_or_init(|| {
+            let path = self.server_dir.join(SERVER[index]);
+            cmap_only(&path).map_err(|error| format!("{}: {error}", path.display()))
+        });
+        let cmap = cmap
+            .as_ref()
+            .map_err(|error| Refusal::Fonts(error.clone()))?;
+        let font = skrifa::FontRef::new(cmap).map_err(|error| Refusal::Fonts(error.to_string()))?;
+        use skrifa::MetadataProvider;
+        Ok(font
+            .charmap()
+            .map(c)
+            .is_some_and(|glyph| glyph.to_u32() != 0))
+    }
+
     fn file(&self, file: &str) -> Result<FaceId, Refusal> {
-        if let Some(index) = SERVER.iter().position(|name| *name == file) {
-            return Ok(FaceId {
-                store: u8::try_from(index + 1).map_err(|_| Refusal::Fonts(file.to_owned()))?,
-                id: FontId::from_u32(0),
-            });
-        }
-        self.ids
+        FILES
             .iter()
-            .find(|(name, _)| *name == file)
-            .map(|(_, id)| FaceId { store: 0, id: *id })
-            .ok_or_else(|| Refusal::Fonts(format!("{file} is not embedded")))
+            .chain(KATEX_FILES)
+            .map(|(name, _)| *name)
+            .chain(SERVER)
+            .position(|name| name == file)
+            .and_then(|index| u8::try_from(index).ok())
+            .map(FaceId)
+            .ok_or_else(|| Refusal::Fonts(format!("{file} is not a face")))
     }
 
     fn declared(&self, declared: &[Declared], weight: u16, italic: bool) -> Result<Face, Refusal> {
@@ -476,17 +520,24 @@ impl Fonts {
             .collect()
     }
 
-    /// Whether `face` draws `c`: its file's cmap has it.
+    /// Whether `face` draws `c`: its file's cmap has it. A server face not
+    /// read yet is looked in by its cmap alone.
     pub fn covers(&self, face: Face, c: char) -> Result<bool, Refusal> {
-        self.store_of(face.id)?
-            .covers(face.id.id, c)
+        let id = face.id;
+        if let Some(index) = id.server()
+            && self.stores[usize::from(id.0)].get().is_none()
+        {
+            return self.server_covers(index, c);
+        }
+        self.store_of(id)?
+            .covers(first(), c)
             .map_err(|error| Refusal::Fonts(error.to_string()))
     }
 
     /// Whether `id` is the colour emoji face, whose glyphs are COLRv1
     /// paintings ([crate::paint]).
     pub fn is_colour(&self, id: FaceId) -> bool {
-        usize::from(id.store) == SERVER.len()
+        id.server() == Some(SERVER.len() - 1)
     }
 
     /// `text` shaped in `id` at `size`, left to right (HarfBuzz's defaults
@@ -500,7 +551,7 @@ impl Fonts {
     ) -> Result<Vec<ShapedGlyph>, Refusal> {
         shape_with_direction(
             self.store_of(id)?,
-            id.id,
+            first(),
             text,
             size,
             features,
@@ -512,20 +563,20 @@ impl Fonts {
     /// A glyph's outline, in font units (y up).
     pub fn outline(&self, id: FaceId, glyph: u16) -> Result<GlyphOutline, Refusal> {
         self.store_of(id)?
-            .outline_glyph(id.id, glyph)
+            .outline_glyph(first(), glyph)
             .map_err(|error| Refusal::Fonts(error.to_string()))
     }
 
     pub fn metrics(&self, id: FaceId) -> Result<&FontMetrics, Refusal> {
         self.store_of(id)?
-            .metrics(id.id)
+            .metrics(first())
             .map_err(|error| Refusal::Fonts(error.to_string()))
     }
 
     /// The face's file, for what the store does not read (COLR, CPAL).
     pub fn bytes(&self, id: FaceId) -> Result<&[u8], Refusal> {
         self.store_of(id)?
-            .font_bytes(id.id)
+            .font_bytes(first())
             .map_err(|error| Refusal::Fonts(error.to_string()))
     }
 
@@ -562,6 +613,45 @@ impl Fonts {
             line_gap: round(scaled(gap)),
         })
     }
+}
+
+/// A face file's `cmap` table alone, as a face of that one table: its
+/// table directory read, then the table (a CJK face's is under 100 KB of its
+/// 7 MB).
+fn cmap_only(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let invalid =
+        |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, what.to_owned());
+    let mut file = std::fs::File::open(path)?;
+    let mut header = [0; 12];
+    file.read_exact(&mut header)?;
+    let tables = usize::from(u16::from_be_bytes([header[4], header[5]]));
+    let mut records = vec![0; tables * 16];
+    file.read_exact(&mut records)?;
+    let record = records
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .find(|record| &record[..4] == b"cmap")
+        .ok_or_else(|| invalid("no cmap"))?;
+    let word = |at: usize| {
+        u32::from_be_bytes([record[at], record[at + 1], record[at + 2], record[at + 3]])
+    };
+    let (offset, length) = (word(8), word(12));
+    // sfnt version, one table, its record at 12 and the table at 28.
+    let mut out = Vec::with_capacity(28 + length as usize);
+    out.extend(&header[..4]);
+    out.extend([0, 1, 0, 16, 0, 0, 0, 0]);
+    out.extend(b"cmap");
+    out.extend(word(4).to_be_bytes());
+    out.extend(28u32.to_be_bytes());
+    out.extend(length.to_be_bytes());
+    file.seek(SeekFrom::Start(u64::from(offset)))?;
+    file.take(u64::from(length)).read_to_end(&mut out)?;
+    if out.len() != 28 + length as usize {
+        return Err(invalid("a cut cmap"));
+    }
+    Ok(out)
 }
 
 /// CSS font matching over one family's faces: italic faces for italic (else
@@ -730,10 +820,7 @@ mod tests {
     impl Fonts {
         /// The file a face was read from.
         pub(crate) fn name(&self, id: FaceId) -> &'static str {
-            match usize::from(id.store).checked_sub(1) {
-                Some(index) => SERVER[index],
-                None => self.ids.iter().find(|(_, own)| *own == id.id).unwrap().0,
-            }
+            Fonts::name_of(id)
         }
     }
 
@@ -1053,6 +1140,52 @@ mod tests {
             .map(|n| u32::from_str_radix(n.trim_start_matches("0x"), 16).unwrap())
             .collect();
         assert_eq!(browser, crate::characters::DRAWABLE);
+    }
+
+    /// A server face is read whole only once a board draws with it: whether
+    /// it has a character is read from its `cmap` alone, which answers as
+    /// the whole face does, so an emoji after Inter reads no CJK face.
+    #[test]
+    fn server_faces_are_read_when_drawn_with() {
+        let fonts = Fonts::load().unwrap();
+        let whole = Fonts::load().unwrap();
+        let held: Vec<char> = crate::characters::DRAWABLE
+            .chunks(2)
+            .flat_map(|run| run[0]..=run[1])
+            .filter_map(char::from_u32)
+            .step_by(5)
+            .chain(['😀', 'A', '中', '한', 'あ'])
+            .collect();
+        for (index, file) in SERVER.iter().enumerate() {
+            let store = whole.store_of(whole.file(file).unwrap()).unwrap();
+            for &c in &held {
+                let alone = fonts.server_covers(index, c).unwrap();
+                assert_eq!(
+                    alone,
+                    store.covers(first(), c).unwrap(),
+                    "{file} U+{:04X}",
+                    u32::from(c)
+                );
+            }
+        }
+        assert!(fonts.stores.iter().all(|store| store.get().is_none()));
+
+        let (_, chain) = fonts.chain("blocksuite:surface:Inter", 400, false).unwrap();
+        let emoji = chain
+            .iter()
+            .find(|face| fonts.covers(**face, '😀').unwrap())
+            .unwrap();
+        fonts.shape(emoji.id, "😀", 16.0, &[]).unwrap();
+        let read: Vec<&str> = SERVER
+            .iter()
+            .filter(|file| {
+                fonts.stores[usize::from(fonts.file(file).unwrap().0)]
+                    .get()
+                    .is_some()
+            })
+            .copied()
+            .collect();
+        assert_eq!(read, [EMOJI]);
     }
 
     /// Every character a board may hold draws a real glyph (none is

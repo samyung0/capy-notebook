@@ -334,8 +334,10 @@ check the recipient plan's workspace-file cap. The workspace payload reports `fi
 
 ### Drawing answers
 
-A drawing part's answer (migration 0156) is its saved board, gzipped, and its
-picture, the marking image the browser makes from the board: an assignment's
+A drawing part's answer (migration 0156) is its saved board, kept as board
+JSON in its row (`drawings.board`, migration 0215, Epo 2026-12-12; a gzipped
+bucket file before), and its picture, the marking image the browser makes
+from the board: an assignment's
 is kept with the attempt under any marking, like a paper's files (Epo
 2026-12-02, "sure keep then i guess"), a practice check's for good too, as
 every thumbnail of a drawing shows its picture (Epo 2026-12-10, P1 b). The
@@ -352,9 +354,15 @@ Its kept picture is charged to no one, not to the maker (Epo 2026-12-02,
 billed). `drawings.assignment`, set from the attempt's kind at insert, makes
 `account_drawing_storage` charge its board and pictures to its `billed_to`
 (null until billed) through every cascade, a practice one whole to its
-`user_id`. The board and image are counted blob
-references, so a replaced board, a dropped image and every cascade queue their
-objects for the reaper.
+`user_id`. The board is charged at its gzipped size (`board_bytes`,
+`boardjson.Gzipped`) though nothing is stored gzipped (the board is a `json`
+column, its text as sent, which Postgres compresses itself). The image and pictures are counted blob references, so a
+dropped image and every cascade queue their objects for the reaper; the board
+goes with its row. The two tables holding boards, `drawings` and
+`editor_assets`, count theirs with triggers reading the blob columns by name
+(`account_drawing_blob_refs`, `account_editor_asset_blob_refs`): the shared
+`account_blob_refs` reads them from `to_jsonb` of the whole row, which copied
+a board at every insert and delete (about 4.5 ms a row near the cap).
 
 - **Gate before the bucket.** An assignment's Done passes
   `CheckAssignmentDrawing` (the attempt, the part and the account's state)
@@ -413,13 +421,21 @@ objects for the reaper.
   with its drawing (a Delete on Files › Canvas, its quiz deleted for good).
   Answers, results and Files › Canvas show it through `GET /api/drawings/{id}`
   and `GET /api/drawings` (`imageUrl`, an hour-stable link).
-- **Caps.** A board is at most `DrawingBoardBytes` (400 KiB, Epo 2026-11-23;
-  250 KiB before) before gzip, an image at most `DrawingImageBytes` (300 KiB)
-  and 1,568 px on its longer side. A student's canvas answer is a copy of the
-  part's canvas, so the teacher's canvas counts in the same 400 KiB; the image
-  is the same size either way. A canvas block's board and a drawn sample
-  answer's board are quiz `board` editor assets under the same board cap
-  (`editor_assets_size_check`, migrations 0158 and 0192).
+- **Caps.** A board is at most `DrawingBoardBytes` (525 KiB of compact board
+  JSON, Epo 2026-12-12; 400 KiB of Yjs from 2026-11-23, 250 KiB before),
+  counted by the browser at Done (`drawingBoard.ts` `save()`) and by Go on
+  every write (`internal/boardjson` `Check`, which also refuses a board
+  nested past `DrawingBoardDepth`, 126 levels, the most collab's question
+  route parses; holding text Postgres refuses: invalid UTF-8, a NUL or a lone
+  surrogate; or not shaped `{blocks: {id: {…}}}`); an image at
+  most `DrawingImageBytes` (300 KiB) and 1,568 px on its longer side. A
+  student's canvas answer is a copy of the part's canvas, so the teacher's
+  canvas counts in the same 525 KiB; the image is the same size either way. A
+  canvas block's board and a drawn sample answer's board are `board` editor
+  assets holding their board JSON in `editor_assets.board` with no object
+  (`object_path` `''`, `editor_assets_board_check`), charged their gzipped size
+  under the board line of `editor_assets_size_check` (537,600, migration
+  0215).
 - **Pictures on the board (Epo 2026-11-09, migration 0166).** A picture pasted
   on an answer board goes up with the board at Done or Check, at most
   `BoardPictures` (10) of `BoardPictureBytes` (1 MiB) each, WebP, JPEG, PNG or
@@ -646,11 +662,16 @@ workspace or not (who holds it:
   paying for its images on a canvas it can no longer open until it deletes
   them from Files
   ([authorization](authorization-permissions-lifecycles.md#workspace-canvases)).
-- **Board assets.** A canvas takes none (`checkEditorAsset` answers 400).
-  Migration 0181 put `editor_assets_size_check` back to 256,000 bytes for a
-  `board` asset, a quiz's drawn sample answer alone again; 0192 raised it to
-  409,600 (`fieldlimits.DrawingBoardBytes`, 400 KiB), a quiz canvas block's
-  board being one too.
+- **Board assets.** A canvas takes none (`createMaterialBoard` answers 400
+  "a canvas takes no board asset"). Migration 0181 put
+  `editor_assets_size_check` back to 256,000 bytes for a `board` asset, a
+  quiz's drawn sample answer alone again; 0192 raised it to 409,600, a quiz
+  canvas block's board being one too; 0215 made it 537,600 on the board
+  JSON's gzipped charge (`fieldlimits.DrawingBoardBytes`, 525 KiB of compact
+  JSON, Epo 2026-12-12). A board asset is board JSON in its row, posted to
+  `POST /api/materials/{id}/boards` or `POST /api/item-banks/{id}/question-boards`
+  (`store.CreateBoardAsset`: the scope's lock, a full material refused, the
+  storage gate, the poster pays); no upload is a board.
 - The canvas goes with the membership (`dropLeaverCanvasTx`; provisional for
   a shared canvas, see authorization) and with the workspace (cascade), its
   assets and Yjs rows with it.

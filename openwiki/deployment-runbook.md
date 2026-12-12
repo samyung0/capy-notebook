@@ -755,9 +755,11 @@ The collaboration service has a share of the host's memory, RAM and swap
 swap), UAT 2.5 GiB (614 MiB + 1.9 GiB), with a reserve its room loads leave
 to transients (pictures, markdown children, agents' board work, and the
 document built for an agent's read, a replace-block or an Undo's replay,
-Epo 2026-12-11) of 1.2 and 0.86 GiB (1232 and 882 MiB, the sum of its parts:
-the 500 MiB board work pool, one 32 MiB markdown child, 100 MiB of joins and
-no-room edits in flight and about a tenth of the share; Epo 2026-12-11),
+Epo 2026-12-11) of about 1.4 and 1.06 GiB (1432 and 1082 MiB, the sum of
+its parts: the 500 MiB board work pool, the two picture draws at their
+100 MiB cap each, one 32 MiB markdown child, 100 MiB of joins and no-room
+edits in flight and about a tenth of the share; Epo 2026-12-11 and, for the
+draws, 2026-12-12),
 rendered by `scripts/env/config.py` as
 `COLLABORATION_MEMORY_SHARE_BYTES` and `COLLABORATION_MEMORY_RESERVE_BYTES`
 (required; the server refuses to start without them). Admission keeps it
@@ -1101,7 +1103,9 @@ canvases), but it has no bucket client: the gateway reads the pictures a
 board holds and sends them with each draw. It reads them through a disk
 cache (`server/internal/assetcache`), keyed by object path and evicting the
 least recently used past its byte cap. Objects are never overwritten, so a
-cached file is never stale. The folder is the image's
+cached file is never stale, and the blob reaper, which runs in the same
+gateway process, drops a file when it deletes its object
+(`assetcache.Cache.Drop`). The folder is the image's
 `/var/lib/capy/board-assets` (`BOARD_ASSET_CACHE_DIR`, set in
 `server/Dockerfile`) on the named volume `capy-board-assets`; Docker creates
 it with the folder's owner (`app`) and mode 0700. The cache keeps its files
@@ -5021,3 +5025,35 @@ for a board stored before 0200 and not folded since. Such a board projects
 by a full replay under the board work permit, as before, until its next fold
 (at the latest its next unload) writes the column, so the migration
 backfills nothing, refuses nothing and needs no hand step.
+
+## Boards in Postgres (migration 0215)
+
+[`0215_boards_in_postgres.sql`](../server/migrations/0215_boards_in_postgres.sql)
+(Epo 2026-12-12, todo-canvas-picture-renderer.md §13) keeps every question
+board as board JSON in Postgres `json` columns (the text as sent): a student's drawing answer in
+`drawings.board` (for `board_key`), a question's canvas, a drawn sample
+answer and a bank question's canvas in `editor_assets.board`, with no object
+(`object_path` `''`, `editor_assets_board_check`). Both tables' blob-ref
+triggers now read their blob columns by name (`account_drawing_blob_refs`,
+`account_editor_asset_blob_refs`), so no insert or delete copies a board.
+There is no backward
+compatibility: it deletes every drawing answer and every `board` editor asset
+first. Their images, pictures and old board files queue for the reaper
+through the rows' triggers, and their charges go with them. On UAT, drawn
+answers then read as deleted (their marks stay), and a drawn canvas keeps its
+picture but opens as "This block cannot be shown" until it is drawn again.
+Apply it before the new gateway and collaboration server start, which read
+and write only the new columns; the deploy's own order does this. Nothing
+else is needed: no environment variable, bucket rule or cache changes (the
+board asset cache never held boards).
+
+## Queued canvas publishes (migration 0216)
+
+[`0216_canvas_redraws.sql`](../server/migrations/0216_canvas_redraws.sql)
+(Epo 2026-12-12, todo-canvas-picture-renderer.md §13.6) adds
+`canvas_redraws` and the assignment columns `publishing_id`, `publishing_by`,
+`publishing_questions` and `publish_error`: a draft published with 5 or more
+lost canvas pictures waits there while the API's worker draws them, two at a
+time, through the collaboration server's renderer. The worker starts with the
+API and picks up what waited, or was mid-draw over a minute, after a restart
+or deploy. Nothing else is needed: no environment variable or service.

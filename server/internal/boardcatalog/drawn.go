@@ -10,9 +10,12 @@ import (
 // 2026-12-11, todo-canvas-picture-renderer.md §12): a question's canvas or a
 // drawn sample answer, both teachers', never a student's answer or a
 // workspace canvas. Go reads no board, so it checks only the pictures a
-// question names (their count, bytes and types); the kinds, characters and
-// formulas are the browser's (`serverDrawn.ts`) and collab's
-// (`notes::server_drawn`'s table). Each refusal below is said where it was
+// question names (their count, bytes and types); the kinds, characters,
+// formulas, notes' blocks and list numbers are the browser's
+// (`serverDrawn.ts`) and collab's (`notes::server_drawn`'s table,
+// `picture::bounds`). The numbers every canvas holds are the catalog's Ranges,
+// as the editor makes them, and every other within its NUMBER_MAX, the
+// overflow guard (Epo 2026-12-12). Each refusal below is said where it was
 // said before this file gathered them; the count and size read as Epo worded
 // them for every agent path (2026-12-11), the rest in their old words.
 

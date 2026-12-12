@@ -1,18 +1,16 @@
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
+import type { BoardJson } from '@/features/blocksuite/boardJson';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/errors';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
 import { api } from './client';
 import { uploadDirect } from './directUpload';
 import { materialQuery } from './hooks';
-import { DRAWING_BOARD_MAX } from './limits.generated';
 import { queryClient } from './queryClient';
 
-/** A note's media are images and audio only (Epo 2026-10-15). */
+/** A note's media are images and audio only (Epo 2026-10-15); a quiz's boards
+ * are board JSON, posted (storeMaterialBoard), never uploaded. */
 export type EditorAssetPurpose = 'image' | 'audio';
-/** What may be uploaded: a note's media, and a quiz's drawn sample answer's
- * gzipped board (Q3). */
-type UploadPurpose = EditorAssetPurpose | 'board';
 
 export interface EditorAsset {
   assetId: string;
@@ -43,8 +41,8 @@ export interface ResolvedEditorAsset {
 const uploadsPath = (materialId: string) =>
   `/materials/${encodeURIComponent(materialId)}/editor-assets/uploads`;
 
-/** A bank question's images and boards go up through its bank (Epo
- * 2026-12-08) and wait for the question's Save, which makes them its own. */
+/** A bank question's images go up through its bank (Epo 2026-12-08) and wait
+ * for the question's Save, which makes them its own. */
 const bankQuestionUploadsPath = (bankId: string) =>
   `/item-banks/${encodeURIComponent(bankId)}/question-uploads`;
 
@@ -94,9 +92,10 @@ function freeUploadPlace() {
 
 /** The reader's plan cap, by purpose: what they add is charged to them. The
  * editors already hold the material, so this reads the cache. */
-async function editorAssetMaxBytes(materialId: string, purpose: UploadPurpose) {
-  // A board's cap is a drawing's, whatever the plan.
-  if (purpose === 'board') return DRAWING_BOARD_MAX;
+async function editorAssetMaxBytes(
+  materialId: string,
+  purpose: EditorAssetPurpose
+) {
   const { audioMaxBytes, imageMaxBytes } = await queryClient.ensureQueryData(
     materialQuery(materialId)
   );
@@ -115,7 +114,7 @@ async function editorAssetMaxBytes(materialId: string, purpose: UploadPurpose) {
 export async function uploadEditorAsset(
   materialId: string,
   picked: File,
-  purpose: UploadPurpose,
+  purpose: EditorAssetPurpose,
   options: EditorAssetUploadOptions = {}
 ): Promise<EditorAsset> {
   return uploadAsset(
@@ -127,28 +126,49 @@ export async function uploadEditorAsset(
   );
 }
 
-/** A bank question's image or board (Epo 2026-12-08), through its bank. An
- * image's cap is 2 MiB on every plan, a board's a drawing's. */
+/** A bank question's image (Epo 2026-12-08), through its bank: 2 MiB on
+ * every plan. */
 export function uploadBankQuestionAsset(
   bankId: string,
   picked: File,
-  purpose: 'image' | 'board',
   options: EditorAssetUploadOptions = {}
 ): Promise<EditorAsset> {
   return uploadAsset(
     bankQuestionUploadsPath(bankId),
-    purpose === 'board' ? DRAWING_BOARD_MAX : PLAN_LIMITS.free.imageMaxBytes,
+    PLAN_LIMITS.free.imageMaxBytes,
     picked,
-    purpose,
+    'image',
     options
   );
 }
+
+/** A stored board's asset, as the board routes answer it. */
+interface StoredBoard {
+  assetId: string;
+  sizeBytes: number;
+}
+
+/** Stores a quiz's drawn board (a canvas's or a drawn sample answer's) as a
+ * `board` asset of the quiz holding its board JSON (Epo 2026-12-12), charged
+ * to the caller. Done has held it to the cap already (DrawingBoardScreen). */
+export const storeMaterialBoard = (materialId: string, board: BoardJson) =>
+  api.post<StoredBoard>(`/materials/${encodeURIComponent(materialId)}/boards`, {
+    board,
+  });
+
+/** The same for a bank question's board, through its bank: it waits for the
+ * question's Save, which makes it its own. */
+export const storeBankQuestionBoard = (bankId: string, board: BoardJson) =>
+  api.post<StoredBoard>(
+    `/item-banks/${encodeURIComponent(bankId)}/question-boards`,
+    { board }
+  );
 
 async function uploadAsset(
   path: string,
   maxBytes: number,
   picked: File,
-  purpose: UploadPurpose,
+  purpose: EditorAssetPurpose,
   options: EditorAssetUploadOptions
 ): Promise<EditorAsset> {
   const file =
@@ -175,8 +195,7 @@ async function uploadAsset(
   }
 }
 
-/** Deletes one of the caller's assets: a board uploaded for a save that then
- * failed (the workspace canvas), so it stops being charged. */
+/** Deletes one of the caller's assets, so it stops being charged. */
 export const deleteEditorAsset = (assetId: string) =>
   api.del<void>(`/editor-assets/${encodeURIComponent(assetId)}`);
 

@@ -21,6 +21,14 @@ pub const PICTURES_MAX: usize = limits::BOARD_IMAGES_MAX as usize;
 /// The most bytes a picture on it may be.
 pub const PICTURE_BYTES_MAX: usize = limits::BOARD_IMAGE_MAX as usize;
 
+/// The keys of an agent's record whose text the picture never draws, which
+/// the character rule leaves: a group's `title` (a group draws nothing of its
+/// own) and a canvas picture's `caption` (`picture::kinds::image` draws none;
+/// a note's picture, among the note's `blocks`, draws its caption). Each is
+/// one question-board kind's, so an edit naming one needs no kind. The
+/// browser's twin is `serverDrawn.ts`'s `UNDRAWN`.
+pub const UNDRAWN: [&str; 2] = ["title", "caption"];
+
 // The size refusal says the limit in whole MiB.
 const MIB: usize = 1 << 20;
 const _: () = assert!(PICTURE_BYTES_MAX.is_multiple_of(MIB));
@@ -37,6 +45,21 @@ pub enum Refused {
     Pictures,
     /// A picture past [PICTURE_BYTES_MAX].
     PictureBytes { id: String, bytes: usize },
+    /// A number of record `id` past what the editor makes (`picture::bounds`,
+    /// the board catalog's `RANGES`) or past the overflow guard (its
+    /// `NUMBER_MAX`, either way); Epo 2026-12-12, on every canvas an agent
+    /// writes: `what` is `value`, the board takes `min` to `max`. Each number
+    /// as JavaScript prints it.
+    Number {
+        id: String,
+        what: String,
+        value: String,
+        min: String,
+        max: String,
+    },
+    /// A formula of record `id` defining a command (`\def`, `\newcommand`,
+    /// …), which KaTeX expands up to 500 times: on a board the server draws.
+    Defines { id: String, command: String },
 }
 
 impl Refused {
@@ -55,6 +78,18 @@ impl Refused {
                 "picture {id} is {bytes} bytes; a canvas picture is at most {} MiB: upload a smaller one",
                 PICTURE_BYTES_MAX / MIB
             ),
+            Refused::Number {
+                id,
+                what,
+                value,
+                min,
+                max,
+            } => format!(
+                "{id}'s {what} is {value}; a canvas takes {min} to {max}, as the editor makes it"
+            ),
+            Refused::Defines { command, .. } => {
+                format!("a formula defines a command ({command})")
+            }
         }
     }
 }
@@ -107,6 +142,57 @@ mod tests {
             }
             .message(),
             "picture p is 2000000 bytes; a canvas picture is at most 1 MiB: upload a smaller one"
+        );
+        assert_eq!(
+            Refused::Number {
+                id: "s".into(),
+                what: "strokeWidth".into(),
+                value: "0.001".into(),
+                min: "2".into(),
+                max: "12".into(),
+            }
+            .message(),
+            "s's strokeWidth is 0.001; a canvas takes 2 to 12, as the editor makes it"
+        );
+        assert_eq!(
+            Refused::Defines {
+                id: "f".into(),
+                command: "\\def".into()
+            }
+            .message(),
+            "a formula defines a command (\\def)"
+        );
+    }
+
+    /// On a question's canvas `title` is a group's alone, which draws
+    /// nothing of its own, and `caption` a picture's alone (the page's own
+    /// title is no record).
+    #[test]
+    fn undrawn_keys_are_one_kind_each() {
+        let question = |boards: &[&str]| boards.contains(&"question");
+        let holding = |name: &str| -> Vec<&str> {
+            let prop = format!("prop:{name}");
+            let elements = board_catalog::ELEMENTS
+                .iter()
+                .filter(|row| question(row.boards) && row.keys.iter().any(|key| key.name == name))
+                .map(|row| row.kind);
+            let blocks = board_catalog::BLOCKS
+                .iter()
+                .filter(|row| {
+                    question(row.boards)
+                        && !row.parents.is_empty()
+                        && row.keys.iter().any(|key| key.name == prop)
+                })
+                .map(|row| row.flavour);
+            elements.chain(blocks).collect()
+        };
+        assert_eq!(UNDRAWN, ["title", "caption"]);
+        assert_eq!(holding("title"), ["group"]);
+        assert_eq!(holding("caption"), ["affine:image"]);
+        assert!(
+            board_catalog::ELEMENTS
+                .iter()
+                .any(|row| row.kind == "group" && row.picture == "nothing")
         );
     }
 

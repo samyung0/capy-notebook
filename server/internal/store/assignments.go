@@ -166,8 +166,13 @@ type AssignmentManage struct {
 	// QuizUpdatedAt is when its quiz was last saved, its Settings' "Last
 	// edited" (Epo 2026-11-16); absent when the quiz is gone.
 	QuizUpdatedAt *time.Time `json:"quizUpdatedAt,omitempty"`
-	AssignAll     bool       `json:"assignAll"`
-	Assignees     []string   `json:"assignees" nullable:"false"`
+	// Publishing: a draft publishing while its lost canvas pictures are drawn
+	// (canvas_redraws.go), and PublishError the error that stopped the last
+	// such publish.
+	Publishing   *AssignmentPublishing   `json:"publishing,omitempty"`
+	PublishError *AssignmentPublishError `json:"publishError,omitempty"`
+	AssignAll    bool                    `json:"assignAll"`
+	Assignees    []string                `json:"assignees" nullable:"false"`
 	// Marking: ai_approve (the AI, approved before members see it), ai or manual.
 	Marking string `json:"marking" enum:"ai_approve,ai,manual"`
 	// ShowAnswers is when members read the keys on their results: closed,
@@ -481,6 +486,9 @@ func (s *Store) readAssignments(ctx context.Context, userID string, staff bool, 
 	}
 	if len(managed) > 0 {
 		if err := s.fillAssignmentManage(ctx, userID, managed, at, list); err != nil {
+			return nil, err
+		}
+		if err := s.fillAssignmentPublishing(ctx, managed, at, list); err != nil {
 			return nil, err
 		}
 	}
@@ -1419,7 +1427,9 @@ func (s *Store) publishAssignmentTx(ctx context.Context, tx pgx.Tx, id, wsID, ac
 }
 
 // copyFrozenAssetsTx copies the quiz's ready images and returns old id → new id.
-// An image the assignment already holds from an earlier publish keeps its row.
+// An image the assignment already holds from an earlier publish (the same
+// file) keeps its row; a board, which has no file (its path is ”), only when
+// it is that row itself.
 // An assignment's are its class's images, and so are its copies.
 func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID, wsID, actorID string, ids []string, now time.Time) (map[string]string, error) {
 	idMap := map[string]string{}
@@ -1427,7 +1437,8 @@ func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID,
 		return idMap, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT s.id, s.object_path, s.size_bytes, h.id FROM editor_assets s
-		LEFT JOIN LATERAL (SELECT x.id FROM editor_assets x WHERE x.assignment_id=$3 AND x.object_path=s.object_path
+		LEFT JOIN LATERAL (SELECT x.id FROM editor_assets x WHERE x.assignment_id=$3
+			AND (x.id=s.id OR (s.purpose<>'board' AND x.object_path=s.object_path))
 			AND x.status='ready' AND x.trashed_at IS NULL LIMIT 1) h ON true
 		WHERE s.id = ANY($1) AND s.workspace_id=$2 AND s.status='ready' AND s.trashed_at IS NULL AND s.purpose<>'cover' FOR SHARE OF s`, uniqueStrings(ids), wsID, assignmentID)
 	if err != nil {
@@ -1468,9 +1479,9 @@ func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID,
 	for oldID, newID := range copies {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, assignment_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes,
-			 status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
+			 status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes, board)
 			SELECT $1::text, $6::text, NULL::text, $5::text, $2::text, $2::text, name, purpose, object_path, content_type, size_bytes,
-				'ready', etag, $3::timestamptz, $3::timestamptz, thumbnail_key, thumbnail_bytes
+				'ready', etag, $3::timestamptz, $3::timestamptz, thumbnail_key, thumbnail_bytes, board
 			FROM editor_assets WHERE id=$4`, newID, actorID, now, oldID, assignmentID, wsID); err != nil {
 			return nil, err
 		}
@@ -1697,54 +1708,36 @@ func editPaperPart(qs []map[string]any, edit func(part, item map[string]any)) er
 // PublishAssignment gives a draft to its members. questions is its quiz's
 // current content, or nil when the quiz is gone.
 func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []map[string]any, now time.Time) (Assignment, error) {
-	if err := s.drawMissingPictures(ctx, qs); err != nil {
+	// One already publishing goes on as it is (canvas_redraws.go).
+	if publishing, err := s.canvasPublishing(ctx, id); err != nil || publishing {
+		if err != nil {
+			return Assignment{}, err
+		}
+		return s.GetAssignment(ctx, actorID, id, now)
+	}
+	lost, err := s.drawAssignmentPictures(ctx, id, qs, CanvasQueueAt)
+	if err != nil {
 		return Assignment{}, err
 	}
+	if len(lost) > 0 {
+		return s.queueCanvasPublish(ctx, actorID, id, qs, lost, now)
+	}
+	return s.publishDrawnAssignment(ctx, actorID, id, qs, now)
+}
+
+// publishDrawnAssignment is PublishAssignment once its canvases' pictures are
+// there.
+func (s *Store) publishDrawnAssignment(ctx context.Context, actorID, id string, qs []map[string]any, now time.Time) (Assignment, error) {
 	wsID, err := assignmentWorkspace(ctx, s.pool, id)
 	if err != nil {
 		return Assignment{}, err
 	}
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := s.lockAssignmentStaffTx(ctx, tx, wsID, actorID); err != nil {
+		kind, draft, qs, err := s.publishChecksTx(ctx, tx, id, wsID, actorID, qs, now)
+		if err != nil || !draft {
 			return err
 		}
-		var kind string
-		var draft, paperFile bool
-		var due *time.Time
-		var stored []byte
-		var payer *string
-		if err := tx.QueryRow(ctx, `SELECT kind, draft, due_at, paper_file, questions, bill_to FROM assignments WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &draft, &due, &paperFile, &stored, &payer); err != nil {
-			if isNoRows(err) {
-				return ErrNotFound
-			}
-			return err
-		}
-		if !draft {
-			return nil
-		}
-		// A file's draft holds its copy (MakeFileGradedQuiz); it has no quiz.
-		if paperFile {
-			var err error
-			if qs, err = decodeFrozen(stored); err != nil {
-				return err
-			}
-		}
-		if kind == AssignmentMarked && due == nil {
-			return assignmentInput("choose a due date")
-		}
-		if kind == AssignmentMarked && qs == nil {
-			return ErrAssignmentQuizGone
-		}
-		// Publishing gives out work billed to its maker, whoever publishes it
-		// (Epo 2026-12-01, "whoever do the draft/maker, not publisher"): a full
-		// maker's draft publishes for nobody.
-		if payer != nil {
-			if err := s.storageFullErr(ctx, tx, *payer); err != nil {
-				return err
-			}
-		}
-		// A class has room for so many open.
-		if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE assignments SET publish_error=NULL WHERE id=$1`, id); err != nil {
 			return err
 		}
 		return s.publishAssignmentTx(ctx, tx, id, wsID, actorID, kind, qs, now)
@@ -1755,13 +1748,63 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 	return s.GetAssignment(ctx, actorID, id, now)
 }
 
+// publishChecksTx locks a draft for its publish by actorID and checks it may
+// go out: its kind, whether it is still a draft, and the questions it gives
+// out (a file's draft holds its own copy).
+func (s *Store) publishChecksTx(ctx context.Context, tx pgx.Tx, id, wsID, actorID string, qs []map[string]any, now time.Time) (string, bool, []map[string]any, error) {
+	if err := s.lockAssignmentStaffTx(ctx, tx, wsID, actorID); err != nil {
+		return "", false, nil, err
+	}
+	var kind string
+	var draft, paperFile bool
+	var due *time.Time
+	var stored []byte
+	var payer *string
+	if err := tx.QueryRow(ctx, `SELECT kind, draft, due_at, paper_file, questions, bill_to FROM assignments WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &draft, &due, &paperFile, &stored, &payer); err != nil {
+		if isNoRows(err) {
+			return "", false, nil, ErrNotFound
+		}
+		return "", false, nil, err
+	}
+	if !draft {
+		return kind, false, qs, nil
+	}
+	// A file's draft holds its copy (MakeFileGradedQuiz); it has no quiz.
+	if paperFile {
+		var err error
+		if qs, err = decodeFrozen(stored); err != nil {
+			return "", false, nil, err
+		}
+	}
+	if kind == AssignmentMarked && due == nil {
+		return "", false, nil, assignmentInput("choose a due date")
+	}
+	if kind == AssignmentMarked && qs == nil {
+		return "", false, nil, ErrAssignmentQuizGone
+	}
+	// Publishing gives out work billed to its maker, whoever publishes it
+	// (Epo 2026-12-01, "whoever do the draft/maker, not publisher"): a full
+	// maker's draft publishes for nobody.
+	if payer != nil {
+		if err := s.storageFullErr(ctx, tx, *payer); err != nil {
+			return "", false, nil, err
+		}
+	}
+	// A class has room for so many open.
+	if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
+		return "", false, nil, err
+	}
+	return kind, true, qs, nil
+}
+
 // RepublishAssignment replaces an open marked assignment's frozen copy with its
 // quiz as it is now (Epo 2026-11-05). A running attempt reads the new copy on its
 // next load, without the saved answers that no longer fit (dropStaleAnswersTx); a
 // submitted one keeps its graded copy and marks. Images it stops using stay until
 // it is deleted, as submissions may show them. questions is nil when the quiz is gone.
 func (s *Store) RepublishAssignment(ctx context.Context, actorID, id string, qs []map[string]any, now time.Time) (Assignment, error) {
-	if err := s.drawMissingPictures(ctx, qs); err != nil {
+	// A live one is never left publishing: its pictures are drawn here.
+	if _, err := s.drawAssignmentPictures(ctx, id, qs, 0); err != nil {
 		return Assignment{}, err
 	}
 	wsID, payer, err := s.assignmentPayer(ctx, id)

@@ -37,6 +37,33 @@ const getMeasureCtx = (function initMeasureContext() {
 // Capy (local change 91): keyed by the font size too, measured at each size
 // rather than scaled from the first one met, so a line's height never depends
 // on what was drawn before (the server's picture renderer measures each size).
+// Each cache keeps the MEASURED_MAX faces and sizes used last (least recently
+// used out): a corner resize, which sets a new size every frame, measures each
+// size once and leaves the board's own sizes kept. The bound is far past the
+// sizes a board shows at once (each resized label has its own), as a board
+// showing more would measure them all again every frame. At most about
+// 0.25 MB of line heights (about 240 bytes a size, measured in V8) and
+// 0.35 MB of metrics.
+const MEASURED_MAX = 1024;
+
+/** A kept measurement, now the last one used. */
+function recall<T>(cache: Map<string, T>, key: string) {
+  const kept = cache.get(key);
+  if (kept === undefined) return;
+  cache.delete(key);
+  cache.set(key, kept);
+  return kept;
+}
+
+/** Keeps a measurement, letting go of the one used longest ago past MEASURED_MAX. */
+function keep<T>(cache: Map<string, T>, key: string, value: T) {
+  if (cache.size >= MEASURED_MAX) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  cache.set(key, value);
+}
+
 const textMeasureCache = new Map<
   string,
   {
@@ -51,7 +78,7 @@ export function measureTextInDOM(
   fontWeight: string
 ) {
   const cacheKey = `${wrapFontFamily(fontFamily)}-${fontWeight}-${fontSize}`;
-  const cached = textMeasureCache.get(cacheKey);
+  const cached = recall(textMeasureCache, cacheKey);
   if (cached) return cached;
 
   const div = document.createElement('div');
@@ -87,7 +114,7 @@ export function measureTextInDOM(
 
   div.remove();
 
-  textMeasureCache.set(cacheKey, result);
+  keep(textMeasureCache, cacheKey, result);
 
   return result;
 }
@@ -128,7 +155,8 @@ export function getLineHeight(
   return lineHeight;
 }
 
-// Capy (local change 91): keyed by the font size too, as textMeasureCache.
+// Capy (local change 91): keyed by the font size too, and bounded, as
+// textMeasureCache.
 const metricsCache = new Map<string, TextMetrics>();
 export function getFontMetrics(
   fontFamily: string,
@@ -137,7 +165,7 @@ export function getFontMetrics(
 ) {
   const ctx = getMeasureCtx();
   const cacheKey = `${wrapFontFamily(fontFamily)}-${fontWeight}-${fontSize}`;
-  const cached = metricsCache.get(cacheKey);
+  const cached = recall(metricsCache, cacheKey);
   if (cached) return cached;
 
   const font = `${fontWeight} ${fontSize}px ${wrapFontFamily(fontFamily)}`;
@@ -145,7 +173,7 @@ export function getFontMetrics(
   const metrics = ctx.measureText('x');
 
   // check if font does not fallback
-  if (ctx.font === font) metricsCache.set(cacheKey, metrics);
+  if (ctx.font === font) keep(metricsCache, cacheKey, metrics);
 
   return metrics;
 }

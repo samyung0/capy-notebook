@@ -1,21 +1,20 @@
 package httpapi_test
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
 
-// A bank question's images and boards go up through the bank's
-// question-uploads route (Epo 2026-12-08): a finished upload waits in the
-// trash, its uploader still resolves it, and the question's Save makes it
-// the question's own under the same id. A stranger opens none, and audio is
-// refused.
+// A bank question's images go up through the bank's question-uploads route
+// (Epo 2026-12-08) and its boards through its question-boards route, as
+// board JSON (Epo 2026-12-12): each waits in the trash, its maker still opens
+// it, and the question's Save makes it the question's own under the same id.
+// A stranger opens none, and audio is refused.
 func TestBankQuestionUploads(t *testing.T) {
 	h, st, mem := openInternalHTTPWithBlob(t)
 	ctx := context.Background()
@@ -28,9 +27,7 @@ func TestBankQuestionUploads(t *testing.T) {
 
 	finish := func(name, contentType string, body []byte) string {
 		t.Helper()
-		meta := map[string]any{"name": name, "sizeBytes": len(body), "contentType": contentType, "purpose": map[string]string{
-			"application/gzip": "board", "image/png": "image",
-		}[contentType]}
+		meta := map[string]any{"name": name, "sizeBytes": len(body), "contentType": contentType, "purpose": "image"}
 		rec, start := createUpload(t, h, base, "u_owner", meta)
 		expectStatus(t, rec, http.StatusCreated, "opening "+name)
 		putMemory(t, mem, start, contentType, body)
@@ -42,15 +39,22 @@ func TestBankQuestionUploads(t *testing.T) {
 		}
 		return asset.AssetID
 	}
-	var packed bytes.Buffer
-	zw := gzip.NewWriter(&packed)
-	_, _ = zw.Write([]byte("a board"))
-	_ = zw.Close()
-	boardID := finish("canvas.ydoc.gz", "application/gzip", packed.Bytes())
+	const board = `{"blocks":{"page":{"sys:flavour":"affine:page"}}}`
+	rec := doReq(t, h, http.MethodPost, "/api/item-banks/"+bank.ID+"/question-boards", "u_owner",
+		map[string]any{"board": json.RawMessage(board)})
+	var stored struct{ AssetID string }
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &stored) != nil {
+		t.Fatalf("storing the board = %d %s", rec.Code, rec.Body.String())
+	}
+	boardID := stored.AssetID
 	imageID := finish("canvas.png", "image/png", testPNG(200))
 
 	if rec := doReq(t, h, http.MethodGet, "/api/editor-assets/"+imageID+"/resolve", "u_owner", nil); rec.Code != http.StatusOK {
 		t.Fatalf("the uploader resolves the picture before Save = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(t, h, http.MethodGet, "/api/editor-assets/"+boardID+"/board", "u_owner", nil); rec.Code != http.StatusOK ||
+		strings.TrimSpace(rec.Body.String()) != board {
+		t.Fatalf("its maker reads the board before Save = %d %s", rec.Code, rec.Body.String())
 	}
 
 	question := map[string]any{
@@ -65,7 +69,7 @@ func TestBankQuestionUploads(t *testing.T) {
 			"markscheme": []map[string]any{{"marks": 1, "text": "The four boxes filled in."}},
 		}},
 	}
-	rec := doReq(t, h, http.MethodPost, "/api/item-banks/"+bank.ID+"/questions", "u_owner", map[string]any{"question": question, "tags": []string{}})
+	rec = doReq(t, h, http.MethodPost, "/api/item-banks/"+bank.ID+"/questions", "u_owner", map[string]any{"question": question, "tags": []string{}})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("save the question = %d %s", rec.Code, rec.Body.String())
 	}
@@ -93,6 +97,9 @@ func TestBankQuestionUploads(t *testing.T) {
 	meta := map[string]any{"name": "canvas.png", "sizeBytes": 200, "contentType": "image/png", "purpose": "image"}
 	if rec, _ := createUpload(t, h, base, "u_other", meta); rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
 		t.Fatalf("a stranger uploads = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(t, h, http.MethodGet, "/api/editor-assets/"+boardID+"/board", "u_other", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("a stranger reads the board = %d %s", rec.Code, rec.Body.String())
 	}
 	audio := map[string]any{"name": "clip.mp3", "sizeBytes": 200, "contentType": "audio/mpeg", "purpose": "audio"}
 	if rec, _ := createUpload(t, h, base, "u_owner", audio); rec.Code != http.StatusBadRequest {

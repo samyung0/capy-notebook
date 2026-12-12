@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/copytext"
 	"github.com/samyung0/capy-notebook/server/internal/embeddingpins"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
@@ -1413,9 +1414,6 @@ func scanMaterial(row pgx.Row) (Material, error) {
 }
 
 func (s *Store) CreateMaterial(ctx context.Context, mt Material) (Material, error) {
-	if err := s.drawGradedQuizPictures(ctx, mt); err != nil {
-		return Material{}, err
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Material{}, err
@@ -1725,9 +1723,6 @@ func (s *Store) CreateMaterialDraft(ctx context.Context, draft MaterialDraft) (M
 	}
 	if draft.TopicName != "" && mt.TopicID != nil {
 		return Material{}, fmt.Errorf("%w: topic id and topic name are exclusive", materialdoc.ErrInvalid)
-	}
-	if err := s.drawGradedQuizPictures(ctx, mt); err != nil {
-		return Material{}, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -2417,15 +2412,15 @@ type QuizCheck struct {
 	// and Marks each one's marks now: unchecked questions score 0 of them.
 	Order []string
 	Marks map[string]float64
-	// Drawings are the boards (and the images of parts left Not marked) a check
-	// sent, already in the bucket, kept with the attempt and charged to the
-	// learner (Epo 2026-11-06). A quick check keeps none.
+	// Drawings are the boards a check sent, with their images and pictures
+	// already in the bucket, kept with the attempt and charged to the learner
+	// (Epo 2026-11-06). A quick check keeps none.
 	Drawings map[string]QuizDrawing
 }
 
-// QuizDrawing is one drawing part's stored objects for a check.
+// QuizDrawing is one drawing part's board and stored objects for a check.
 type QuizDrawing struct {
-	Board    DrawingObject
+	Board    boardjson.Board
 	Image    *DrawingObject
 	Pictures []DrawingPicture
 }

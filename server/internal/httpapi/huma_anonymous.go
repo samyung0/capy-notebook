@@ -56,6 +56,8 @@ func (a *api) registerAnonymousMaterials(api huma.API) {
 	reg(api, http.MethodGet, "/api/public/flashcards/{token}/assets/{assetId}", "getAnonymousFlashcardAsset", "Sharing", "Get a shared flashcard image URL", http.StatusOK, a.getAnonymousFlashcardAsset)
 	reg(api, http.MethodGet, "/api/public/notes/{token}", "getAnonymousNote", "Sharing", "Get a shared note for signed-out visitors", http.StatusOK, a.getAnonymousNote)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/assets/{assetId}", "getAnonymousNoteAsset", "Sharing", "Get a shared note image URL", http.StatusOK, a.getAnonymousNoteAsset)
+	reg(api, http.MethodGet, "/api/public/quizzes/{token}/boards/{assetId}", "getAnonymousQuizBoard", "Sharing", "Get a board a shared quiz shows, as board JSON", http.StatusOK, a.getAnonymousQuizBoard)
+	reg(api, http.MethodGet, "/api/public/notes/{token}/boards/{assetId}", "getAnonymousNoteBoard", "Sharing", "Get a board a shared note's embedded quiz shows, as board JSON", http.StatusOK, a.getAnonymousNoteBoard)
 	a.registerAnonymousGrading(api)
 }
 
@@ -137,6 +139,35 @@ func (a *api) getAnonymousNoteAsset(ctx context.Context, in *anonymousAssetInput
 		return nil, storedContentError(ctx, id, err)
 	}
 	return a.signedAnonymousAsset(ctx, objectPath, contentType)
+}
+
+// getAnonymousQuizBoard answers a board a shared quiz shows (a canvas's or a
+// drawn sample answer's) to the site Worker, which caches it as it caches
+// images (workers/site/public.ts).
+func (a *api) getAnonymousQuizBoard(ctx context.Context, in *anonymousAssetInput) (*boardOutput, error) {
+	id, err := a.sharedMaterialID(in.Token)
+	if err != nil {
+		return nil, err
+	}
+	board, err := a.s.AnonymousQuizBoard(ctx, id, in.AssetID)
+	if err != nil {
+		return nil, storedContentError(ctx, id, err)
+	}
+	return &boardOutput{Body: board}, nil
+}
+
+// getAnonymousNoteBoard is getAnonymousQuizBoard for a quiz a shared note
+// embeds.
+func (a *api) getAnonymousNoteBoard(ctx context.Context, in *anonymousAssetInput) (*boardOutput, error) {
+	id, err := a.sharedMaterialID(in.Token)
+	if err != nil {
+		return nil, err
+	}
+	board, err := a.s.AnonymousNoteBoard(ctx, id, in.AssetID)
+	if err != nil {
+		return nil, storedContentError(ctx, id, err)
+	}
+	return &boardOutput{Body: board}, nil
 }
 
 func (a *api) getAnonymousQuizAsset(ctx context.Context, in *anonymousAssetInput) (*anonymousAssetOutput, error) {

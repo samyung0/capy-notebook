@@ -107,6 +107,27 @@ func mapHTTPError(err error) error {
 	if err == nil {
 		return nil
 	}
+	// Publishing draws canvas pictures whose file is gone first, in the
+	// request (Epo 2026-12-12): one it could not draw again is a typed 503
+	// whose words MCP agents get (people get the toast's generic words), its
+	// cause reaching Sentry with the trace id. First, as its cause may be a
+	// failure mapped below.
+	// The collaboration server busy (its memory share full, or no picture
+	// draw slot in time): nothing was changed, and a person or agent may try
+	// again (Epo 2026-12-11, 2026-12-12). Never reported (reportHandlerError).
+	if errors.Is(err, store.ErrCollaborationBusy) {
+		return &huma.ErrorModel{
+			Status: http.StatusServiceUnavailable, Title: http.StatusText(http.StatusServiceUnavailable),
+			Detail: store.CollaborationBusyText, Errors: []*huma.ErrorDetail{{Message: collaborationBusy}},
+		}
+	}
+	var lost *store.CanvasPictureFailed
+	if errors.As(err, &lost) {
+		return &huma.ErrorModel{
+			Status: http.StatusServiceUnavailable, Title: http.StatusText(http.StatusServiceUnavailable),
+			Detail: lost.Error(), Errors: []*huma.ErrorDetail{{Message: canvasPictureFailed}},
+		}
+	}
 	for code, rowCap := range map[string]error{
 		"comment_limit":         store.ErrTooManyComments,
 		"annotation_limit":      store.ErrTooManyAnnotations,
@@ -118,12 +139,7 @@ func mapHTTPError(err error) error {
 			return conflictError(code, rowCap.Error())
 		}
 	}
-	// Publishing draws canvas pictures whose file is gone first (Epo
-	// 2026-12-10, P7): one still drawing past the wait, or one the renderer
-	// refuses, refuses the publish.
-	if errors.Is(err, store.ErrCanvasPicturesDrawing) {
-		return conflictError("canvas_pictures_drawing", err.Error())
-	}
+	// One the renderer refuses refuses the publish naming it.
 	var picture *store.CanvasPictureError
 	if errors.As(err, &picture) {
 		return huma.Error422UnprocessableEntity(picture.Error())
@@ -463,7 +479,14 @@ func newUnexpectedError(status int, traceID string) *unexpectedError {
 // typedServerCodes are the 5xx codes the browser gives their own copy; a 5xx
 // carrying anything else in errors[] (an error's text, even one word) is
 // unexpected. src/lib/errors.ts keeps the same list.
-var typedServerCodes = []string{"provider_busy", "ai_unavailable", "generate_empty", "bank_unavailable", "rate_limit_unavailable", "transcription_failed", "voice_unavailable"}
+var typedServerCodes = []string{"provider_busy", "ai_unavailable", "generate_empty", "bank_unavailable", "rate_limit_unavailable", "transcription_failed", "voice_unavailable", canvasPictureFailed, collaborationBusy}
+
+// canvasPictureFailed is store.CanvasPictureFailed's code, and
+// collaborationBusy store.ErrCollaborationBusy's.
+const (
+	canvasPictureFailed = "canvas_picture_failed"
+	collaborationBusy   = "collaboration_busy"
+)
 
 func typedServerError(details []*huma.ErrorDetail) bool {
 	return len(details) > 0 && !slices.ContainsFunc(details, func(detail *huma.ErrorDetail) bool {
@@ -603,7 +626,7 @@ func reportHandlerError(ctx context.Context, err error) error {
 		err = quotaError(detail)
 	}
 	var busy *providerBusyError
-	if errors.As(cause, &busy) {
+	if errors.As(cause, &busy) || errors.Is(cause, store.ErrCollaborationBusy) {
 		cause = obs.ExpectedError(cause)
 	}
 	obs.RecordHTTPError(ctx, cause)

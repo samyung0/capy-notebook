@@ -66,7 +66,11 @@ import {
   PreviewDialog,
   QuizFilePreview,
 } from './AssignmentPreview';
-import { AssignmentSettingsTab, PublishButton } from './AssignmentSettingsTab';
+import {
+  AssignmentSettingsTab,
+  PublishButton,
+  PublishingStatus,
+} from './AssignmentSettingsTab';
 import { reportView } from './assignmentPage';
 import {
   averageLegend,
@@ -289,6 +293,10 @@ export function AssignmentReport({
           </div>
         )}
       </div>
+      {/* Its publishing status over its questions too (Epo 2026-12-12). */}
+      {editing && !editorFullscreen && (
+        <PublishingStatus assignment={assignment} className="my-3" />
+      )}
       {tab === 'settings' ? (
         <AssignmentSettingsTab
           assignment={assignment}

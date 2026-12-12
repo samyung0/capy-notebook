@@ -15,7 +15,7 @@ use tiny_skia::{Color, FillRule, Path, Transform};
 use super::blocks::{Kind, List, ListItem, NoteBlock, Paragraph};
 use super::icons::{self, Icon, Paint};
 use super::inline::{self, Style, layout_unit, text_primary};
-use super::{Curves, Painter, picture};
+use super::{Curves, Painter, picture, rgb};
 use crate::fonts::Fonts;
 use crate::{ImageSource, Refusal};
 
@@ -38,10 +38,6 @@ const WEIGHT: u16 = 500;
 /// A quote's 17px in, 10px above and below, 26px lines and 8px margin.
 const QUOTE_INDENT: f64 = 17.0;
 const QUOTE_PADDING: f64 = 10.0;
-
-fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::from_rgba8(r, g, b, 255)
-}
 
 /// `--affine-blue-700`, the list prefixes' colour.
 fn blue() -> Color {
@@ -73,8 +69,8 @@ fn toggle_grey() -> Color {
     rgb(122, 122, 122)
 }
 
-/// What laying out reads, and each picture's size, its file decoded once
-/// for it (the pixels are decoded again when painted, [display::Picture]).
+/// What laying out reads, and each picture's size, read from its file's
+/// header (its pixels are decoded once, when painted: [display::Picture]).
 pub struct Env<'a> {
     pub fonts: &'a Fonts,
     pub images: &'a dyn ImageSource,
@@ -91,9 +87,12 @@ impl<'a> Env<'a> {
     }
 
     /// A picture's size in pixels, or none when the source has no file for
-    /// it or the decoders can't read it (it shows the fallback card: Epo
-    /// 2026-12-10, a board never fails on a picture it can't resolve;
-    /// 2026-12-11, uploads are not checked against these decoders).
+    /// it or the decoders can't read its header (it shows the fallback card:
+    /// Epo 2026-12-10, a board never fails on a picture it can't resolve;
+    /// 2026-12-11, uploads are not checked against these decoders), as an
+    /// `<img>` fails on one whose size it can't read. One whose header reads
+    /// but whose body does not keeps its box, empty, with its caption, as
+    /// Done's copy of the note draws it (`fixtures/broken-picture.json`).
     fn picture(&self, source: &str) -> Option<(u32, u32)> {
         if let Some(found) = self.sizes.borrow().get(source) {
             return *found;
@@ -101,8 +100,7 @@ impl<'a> Env<'a> {
         let size = self
             .images
             .image(source)
-            .and_then(|bytes| super::super::image::decode(bytes).ok())
-            .map(|pixels| (pixels.width(), pixels.height()));
+            .and_then(super::super::image::size);
         self.sizes.borrow_mut().insert(source.to_owned(), size);
         size
     }

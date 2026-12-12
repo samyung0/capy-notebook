@@ -2,14 +2,15 @@ package httpapi
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
@@ -18,15 +19,16 @@ import (
 )
 
 // A drawing answer's board, and its marking image, sent with Done (assignments)
-// or with Check (practice). The board is the drawing board's saved Yjs
-// document; only a browser opening it checks its contents (boardLoad.ts).
+// or with Check (practice). The board is board JSON (internal/boardjson), kept
+// in the drawing's row (Epo 2026-12-12); only a browser opening it checks its
+// contents (boardLoad.ts).
 
 // picturesMaxBody is one board's pictures at their most, as base64.
 const picturesMaxBody = fieldlimits.BoardPictures * fieldlimits.BoardPictureBytes * 4 / 3
 
-// drawingMaxBody bounds a request carrying one board, its marking image and
-// its pictures as base64.
-const drawingMaxBody = (fieldlimits.DrawingBoardBytes+fieldlimits.DrawingImageBytes)*4/3 + picturesMaxBody + 8<<10
+// drawingMaxBody bounds a request carrying one board as JSON, its marking
+// image and its pictures as base64.
+const drawingMaxBody = fieldlimits.DrawingBoardBytes + fieldlimits.DrawingImageBytes*4/3 + picturesMaxBody + 8<<10
 
 // drawingBodyDeadline gives a board with its pictures time to arrive on a slow
 // uplink: huma's default 5 s fits the 750 KB a board was before pictures.
@@ -34,7 +36,8 @@ func drawingBodyDeadline(op *huma.Operation) {
 	op.BodyReadTimeout = 60 * time.Second
 }
 
-// drawingWrites are the objects a request has put in the bucket so far. One
+// drawingWrites are the objects (images and pictures) a request has put in
+// the bucket so far. One
 // that then fails takes them out again: no row names them, nobody is charged
 // for them, and the bucket sweep only reports.
 type drawingWrites struct{ keys []string }
@@ -76,8 +79,8 @@ type drawingPicture struct {
 }
 
 type drawingUpload struct {
-	Board []byte `json:"board" doc:"The board's saved document, base64" maxLength:"400000"`
-	Image []byte `json:"image,omitempty" doc:"The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt" maxLength:"420000"`
+	Board json.RawMessage `json:"board" doc:"The board as board JSON (boardJson.ts), at most 525 KiB compact"`
+	Image []byte          `json:"image,omitempty" doc:"The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt" maxLength:"420000"`
 	// Pictures are every picture on the board, each time: the ones stored
 	// before are replaced.
 	Pictures []drawingPicture `json:"pictures,omitempty" maxItems:"10" doc:"The pictures pasted on the board"`
@@ -103,7 +106,9 @@ func (a *api) registerDrawings(api huma.API) {
 	reg(api, "DELETE", "/api/assignment-attempts/{id}/drawings/{partId}", "deleteAssignmentDrawing", "assignments",
 		"Forget a drawing part's stored drawing in a running attempt (Done on an emptied board)", 204, a.deleteAssignmentDrawing)
 	reg(api, "GET", "/api/drawings/{id}", "getDrawing", "assignments",
-		"A drawing answer's board and picture, as links that last the hour", 200, a.getDrawing)
+		"A drawing answer's picture and the pictures on its board, as links that last the hour", 200, a.getDrawing)
+	reg(api, "GET", "/api/drawings/{id}/board", "getDrawingBoard", "assignments",
+		"A drawing answer's board, as board JSON", 200, a.getDrawingBoard)
 	reg(api, "GET", "/api/drawings", "listDrawings", "assignments",
 		"The caller's marked drawings, newest first (Files › Canvas)", 200, a.listDrawings)
 	reg(api, "DELETE", "/api/drawings/{id}", "deleteDrawing", "assignments",
@@ -190,10 +195,9 @@ type drawingOutput struct {
 	Body struct {
 		ID       string               `json:"id"`
 		PartID   string               `json:"partId"`
-		BoardURL string               `json:"boardUrl" doc:"The board's saved document, gzipped; the link is the same all hour and lasts two"`
-		ImageURL *string              `json:"imageUrl,omitempty" doc:"The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one"`
-		Bytes    int64                `json:"bytes"`
-		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the board's does: its own, and its question's canvas's it points to"`
+		ImageURL *string              `json:"imageUrl,omitempty" doc:"The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that is the same all hour and lasts two, absent for a drawing kept without one"`
+		Bytes    int64                `json:"bytes" doc:"The board's stored size, as charged"`
+		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the picture's does: its own, and its question's canvas's it points to"`
 	}
 }
 
@@ -210,12 +214,8 @@ func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutpu
 	if a.blob == nil {
 		return nil, hErr(errors.New("blob store not configured"))
 	}
-	url, err := a.blob.PresignStableGet(ctx, d.BoardKey)
-	if err != nil {
-		return nil, hErr(err)
-	}
 	out := &drawingOutput{}
-	out.Body.ID, out.Body.PartID, out.Body.BoardURL, out.Body.Bytes = d.ID, d.PartID, url, d.BoardBytes
+	out.Body.ID, out.Body.PartID, out.Body.Bytes = d.ID, d.PartID, d.BoardBytes
 	if out.Body.ImageURL, err = a.thumbnailURL(ctx, d.ImageKey); err != nil {
 		return nil, hErr(err)
 	}
@@ -251,27 +251,67 @@ func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutpu
 	return out, nil
 }
 
+// getDrawingBoard answers a drawing's board to a reader getDrawing admits.
+// Done again replaces the board under the same id, so it is not cached.
+func (a *api) getDrawingBoard(ctx context.Context, in *drawingIDInput) (*boardOutput, error) {
+	d, err := a.s.ReadableDrawing(ctx, userID(ctx), in.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	board, err := a.s.DrawingBoard(ctx, d.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &boardOutput{Body: board}, nil
+}
+
+// boardOutput answers a board as board JSON.
+type boardOutput struct {
+	Body json.RawMessage `doc:"The board as board JSON (boardJson.ts)"`
+}
+
+// checkedBoard checks a board sent as board JSON: its outline, depth and the
+// cap on its compact bytes (boardjson.Check), tooBig said past the cap.
+func checkedBoard(raw json.RawMessage, tooBig string) (boardjson.Board, error) {
+	board, err := boardjson.Check(raw)
+	switch {
+	case errors.Is(err, boardjson.ErrTooBig):
+		return board, huma.Error422UnprocessableEntity(tooBig)
+	case errors.Is(err, boardjson.ErrNotBoard):
+		return board, huma.Error400BadRequest("this board can't be read")
+	}
+	return board, err
+}
+
+// checkedUpload is a drawing upload as checked: its board as it is kept.
+type checkedUpload struct {
+	drawingUpload
+	board boardjson.Board
+}
+
 // checkedDrawing checks a board and an image a browser sent, before anything
 // reaches the bucket.
-func checkedDrawing(in drawingUpload) (imageType string, err error) {
-	if len(in.Board) == 0 || len(in.Board) > fieldlimits.DrawingBoardBytes {
-		return "", huma.Error422UnprocessableEntity("this drawing is too big to save")
+func checkedDrawing(in drawingUpload) (checkedUpload, string, error) {
+	board, err := checkedBoard(in.Board, "this drawing is too big to save")
+	if err != nil {
+		return checkedUpload{}, "", err
 	}
+	out := checkedUpload{drawingUpload: in, board: board}
 	if len(in.Image) == 0 {
-		return "", nil
+		return out, "", nil
 	}
 	if len(in.Image) > fieldlimits.DrawingImageBytes {
-		return "", huma.Error422UnprocessableEntity("this drawing's image is too big")
+		return out, "", huma.Error422UnprocessableEntity("this drawing's image is too big")
 	}
 	format, width, height, err := imagecheck.Size(bytes.NewReader(in.Image))
 	contentType, allowed := drawingImageTypes[format]
 	if err != nil || !allowed {
-		return "", huma.Error400BadRequest("the drawing's image is not a WebP, JPEG or PNG")
+		return out, "", huma.Error400BadRequest("the drawing's image is not a WebP, JPEG or PNG")
 	}
 	if width > fieldlimits.DrawingImageSide || height > fieldlimits.DrawingImageSide {
-		return "", huma.Error422UnprocessableEntity("this drawing's image is too big")
+		return out, "", huma.Error422UnprocessableEntity("this drawing's image is too big")
 	}
-	return contentType, nil
+	return out, contentType, nil
 }
 
 // checkedPictures checks the pictures a board came with, before anything
@@ -317,7 +357,7 @@ func pictureBytes(in []drawingPicture) int64 {
 }
 
 // putDrawingPictures writes a board's checked pictures to the bucket under
-// folder, beside its board.
+// folder.
 func (a *api) putDrawingPictures(ctx context.Context, w *drawingWrites, folder string, pictures []drawingPicture, types []string) ([]store.DrawingPicture, error) {
 	out := make([]store.DrawingPicture, 0, len(pictures))
 	for i, picture := range pictures {
@@ -335,24 +375,15 @@ func (a *api) putDrawingPictures(ctx context.Context, w *drawingWrites, folder s
 	return out, nil
 }
 
-// putDrawingObjects writes a checked, gzipped board (packed) and the image to
-// the bucket under folder, once the caller is authorized; the drawing row that
-// names them is written after.
-func (a *api) putDrawingObjects(ctx context.Context, w *drawingWrites, folder string, packed, img []byte, imageType string) (store.DrawingObject, *store.DrawingObject, error) {
-	if a.blob == nil {
-		return store.DrawingObject{}, nil, errors.New("blob store not configured")
-	}
-	board := store.DrawingObject{
-		Key:   "drawings/" + folder + "/" + store.ObjectKeyID("board") + ".ydoc.gz",
-		Bytes: int64(len(packed)),
-		Type:  "application/gzip",
-	}
-	if _, err := a.blob.PutObjectOnce(ctx, board.Key, bytes.NewReader(packed), board.Type, drawingCache); err != nil {
-		return store.DrawingObject{}, nil, err
-	}
-	w.keys = append(w.keys, board.Key)
+// putDrawingImage writes a checked marking image to the bucket under folder,
+// once the caller is authorized; the drawing row that names it is written
+// after. No image type writes none.
+func (a *api) putDrawingImage(ctx context.Context, w *drawingWrites, folder string, img []byte, imageType string) (*store.DrawingObject, error) {
 	if imageType == "" {
-		return board, nil, nil
+		return nil, nil
+	}
+	if a.blob == nil {
+		return nil, errors.New("blob store not configured")
 	}
 	image := &store.DrawingObject{
 		Key:   "drawings/" + folder + "/" + store.ObjectKeyID("image") + drawingExtension(imageType),
@@ -360,10 +391,10 @@ func (a *api) putDrawingObjects(ctx context.Context, w *drawingWrites, folder st
 		Type:  imageType,
 	}
 	if _, err := a.blob.PutObjectOnce(ctx, image.Key, bytes.NewReader(img), imageType, drawingCache); err != nil {
-		return store.DrawingObject{}, nil, err
+		return nil, err
 	}
 	w.keys = append(w.keys, image.Key)
-	return board, image, nil
+	return image, nil
 }
 
 // keptImage is a drawing's marking image read back from the bucket.
@@ -422,21 +453,6 @@ func (a *api) readKeptImage(ctx context.Context, key string) ([]byte, error) {
 	return data, nil
 }
 
-func gzipBoard(board []byte) ([]byte, error) {
-	var out bytes.Buffer
-	w, err := gzip.NewWriterLevel(&out, gzip.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(board); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
-}
-
 func drawingExtension(contentType string) string {
 	switch contentType {
 	case "image/jpeg":
@@ -458,19 +474,13 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 	if len(in.Body.Image) == 0 {
 		return nil, huma.Error422UnprocessableEntity("an assignment drawing is saved with its picture")
 	}
-	imageType, err := checkedDrawing(in.Body)
+	upload, imageType, err := checkedDrawing(in.Body)
 	if err != nil {
 		return nil, err
 	}
 	pictureTypes, err := checkedPictures(in.Body.Pictures)
 	if err != nil {
 		return nil, err
-	}
-	// Gzipped, it keeps about 44% of its bytes, and the payer pays for those
-	// (Epo 2026-11-06: minimise drawing storage). Browsers inflate it on read.
-	packed, err := gzipBoard(in.Body.Board)
-	if err != nil {
-		return nil, hErr(err)
 	}
 	// Nothing reaches the bucket before the attempt, the part and the account
 	// pass (Q693). The picture is kept under any marking (Epo 2026-12-02).
@@ -481,7 +491,7 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 		return nil, drawingSaveError(err)
 	}
 	writes := &drawingWrites{}
-	board, image, err := a.putDrawingObjects(ctx, writes, in.ID, packed, in.Body.Image, imageType)
+	image, err := a.putDrawingImage(ctx, writes, in.ID, in.Body.Image, imageType)
 	if err != nil {
 		a.dropDrawingWrites(ctx, writes)
 		return nil, hErr(err)
@@ -491,7 +501,7 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 		a.dropDrawingWrites(ctx, writes)
 		return nil, hErr(err)
 	}
-	saved, err := a.s.SaveAssignmentDrawing(ctx, userID(ctx), in.ID, in.PartID, board, image, pictures, now)
+	saved, err := a.s.SaveAssignmentDrawing(ctx, userID(ctx), in.ID, in.PartID, upload.board, image, pictures, now)
 	if err != nil {
 		a.dropDrawingWrites(ctx, writes)
 		return nil, drawingSaveError(err)
@@ -508,36 +518,31 @@ func drawingSaveError(err error) error {
 	return assignmentError(err)
 }
 
-// packedCheckDrawings gzips a practice check's boards and counts what keeping
-// them could take, images included, for the storage gate before marking (Q694).
-func packedCheckDrawings(plan gradePlan) (map[string][]byte, int64, error) {
-	packed := make(map[string][]byte, len(plan.drawings))
+// checkDrawingsSize counts what keeping a practice check's drawings could
+// take, boards as charged and images included, for the storage gate before
+// marking (Q694).
+func checkDrawingsSize(plan gradePlan) int64 {
 	var size int64
 	for partID, drawing := range plan.drawings {
-		board, err := gzipBoard(drawing.Board)
-		if err != nil {
-			return nil, 0, err
-		}
-		packed[partID] = board
-		size += int64(len(board)) + pictureBytes(drawing.Pictures)
+		size += drawing.board.Bytes + pictureBytes(drawing.Pictures)
 		if plan.open[partID].imageType != "" {
 			size += int64(len(drawing.Image))
 		}
 	}
-	return packed, size, nil
+	return size
 }
 
-// keepCheckDrawings puts a practice check's boards and their pictures in the
-// bucket, the marking image kept for good: every thumbnail of the drawing
-// shows it (Epo 2026-12-10), and Check again marks a part left Not marked on
-// it (Epo 2026-11-06).
-func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan gradePlan, packed map[string][]byte) (map[string]store.QuizDrawing, error) {
+// keepCheckDrawings puts a practice check's marking images and pictures in
+// the bucket, for the boards kept in their rows: the image is kept for good,
+// as every thumbnail of the drawing shows it (Epo 2026-12-10), and Check again
+// marks a part left Not marked on it (Epo 2026-11-06).
+func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan gradePlan) (map[string]store.QuizDrawing, error) {
 	if len(plan.drawings) == 0 {
 		return nil, nil
 	}
 	out := make(map[string]store.QuizDrawing, len(plan.drawings))
 	for partID, drawing := range plan.drawings {
-		board, image, err := a.putDrawingObjects(ctx, w, userID(ctx), packed[partID], drawing.Image, plan.open[partID].imageType)
+		image, err := a.putDrawingImage(ctx, w, userID(ctx), drawing.Image, plan.open[partID].imageType)
 		if err != nil {
 			return nil, err
 		}
@@ -545,7 +550,7 @@ func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan grad
 		if err != nil {
 			return nil, err
 		}
-		out[partID] = store.QuizDrawing{Board: board, Image: image, Pictures: pictures}
+		out[partID] = store.QuizDrawing{Board: drawing.board, Image: image, Pictures: pictures}
 	}
 	return out, nil
 }

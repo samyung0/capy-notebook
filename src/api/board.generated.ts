@@ -2178,22 +2178,34 @@ export const BOARD_CATALOG = {
     ]
   },
   "limits": {
+    "AXIS_LINES_MAX": 100,
     "AXIS_MAX": 1000000000,
     "BARS_MAX": 24,
     "BOARD_IMAGES_MAX": 10,
     "BOARD_IMAGE_MAX": 1048576,
+    "BOARD_JSON_DEPTH_MAX": 126,
     "CANVAS_BOARD_MAX": 4194304,
     "CARD_TITLE_MAX": 120,
     "DRAWN_PICTURE_MAX": 1048576,
     "ELEMENTS_MAX": 100,
+    "ELEMENT_SIDE_MAX": 5000000,
+    "HIGHLIGHTER_WIDTH_MAX": 30,
+    "HIGHLIGHTER_WIDTH_MIN": 10,
     "IMAGE_MAX_SIDE": 2400,
     "LABELS_MAX": 60,
     "LABEL_LENGTH_MAX": 24,
     "LATEX_MAX": 2000,
+    "LINE_WIDTH_MAX": 12,
+    "LINE_WIDTH_MIN": 2,
     "LINK_URL_MAX": 2048,
+    "LIST_ORDER_MAX": 9999,
     "MATERIAL_ID_MAX": 64,
+    "NOTE_BLOCKS_MAX": 100,
+    "NUMBER_MAX": 1000000000000,
     "PICTURE_LABEL_MAX": 120,
     "PICTURE_REF_MAX": 2048,
+    "PLANE_ZOOM_MAX": 1000000,
+    "RADIUS_MAX": 1000,
     "SHAPE_CORNERS_MAX": 12,
     "SHAPE_CORNERS_MIN": 3,
     "SHAPE_MARKS_MAX": 100,
@@ -2207,6 +2219,93 @@ export const BOARD_CATALOG = {
     "TEXT_SIZE_MAX": 96,
     "TEXT_SIZE_MIN": 8
   },
+  "ranges": [
+    {
+      "kinds": [
+        "shape",
+        "connector"
+      ],
+      "what": "strokeWidth",
+      "min": 2,
+      "max": 12
+    },
+    {
+      "kinds": [
+        "brush"
+      ],
+      "what": "lineWidth",
+      "min": 2,
+      "max": 12
+    },
+    {
+      "kinds": [
+        "highlighter"
+      ],
+      "what": "lineWidth",
+      "min": 10,
+      "max": 30
+    },
+    {
+      "kinds": [
+        "shape"
+      ],
+      "what": "roughness",
+      "min": 0,
+      "max": 1.4
+    },
+    {
+      "kinds": [
+        "connector"
+      ],
+      "what": "roughness",
+      "min": 0,
+      "max": 1.4
+    },
+    {
+      "kinds": [
+        "shape"
+      ],
+      "what": "radius",
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "kinds": [
+        "plane"
+      ],
+      "what": "ppu",
+      "min": 0.000001,
+      "max": 1000000
+    },
+    {
+      "kinds": [
+        "plane"
+      ],
+      "what": "rows",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "kinds": [
+        "chart"
+      ],
+      "what": "axisMax ÷ axisStep",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "kinds": [],
+      "what": "xywh width",
+      "min": 0,
+      "max": 5000000
+    },
+    {
+      "kinds": [],
+      "what": "xywh height",
+      "min": 0,
+      "max": 5000000
+    }
+  ],
   "emoji": [
     "1f600",
     "1f602",

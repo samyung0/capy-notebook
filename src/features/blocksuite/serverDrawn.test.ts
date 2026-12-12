@@ -24,21 +24,27 @@ const {
   formulaRefusal,
   isServerDrawn,
   PICTURE_KINDS,
-  PICTURES_MAX,
   pictureAddRefusal,
   picturesRefusal,
   refusal,
+  rangeName,
   refusedIn,
   refusedValue,
-  tooManyPictures,
+  writtenCharacters,
 } = await import('./serverDrawn');
+const { PICTURES_MAX, tooManyPictures } = await import('./picturesMax');
 
 const SOURCE = /\.tsx?$/;
 const TEST_OR_GENERATED = /\.(test|generated)\.tsx?$/;
-// The module's messages and the character table, said anywhere but in it.
+// The module's messages and the character table, said anywhere but in it
+// (the picture count's in picturesMax.ts, which loads neither).
 const SAID =
   /m\.drawing_(board_character_refused|board_formula_too_long|board_formula_error|pictures_too_many|pictures_and_films_too_many|sample_no_pictures)\b|boardCharacters\.generated/;
-const IMPORTS_MODULE = /from '(\.\/|@\/features\/blocksuite\/)serverDrawn'/;
+const IMPORTS_MODULE =
+  /from '(\.\/|@\/features\/blocksuite\/)(serverDrawn|picturesMax)'/;
+const RULES = /(serverDrawn|picturesMax)\.ts$/;
+/** A key's name left in words: a letter, then a capital, `÷`, `×` or `.`. */
+const KEY_LIKE = /[A-Za-z]+[A-Z÷×.]/;
 
 it('the server draws a question canvas and a drawn sample, never an answer', () => {
   expect(isServerDrawn({ canvas: true, sample: false })).toBe(true);
@@ -201,13 +207,13 @@ it("a board's items are its elements, then its blocks with the blocks under them
     map.set('sys:children', Y.Array.from(children));
     return map;
   };
-  const note = add('n', 'affine:note', ['p']);
+  add('n', 'affine:note', ['p']);
   const paragraph = add('p', 'affine:paragraph');
   const text = new Y.Text();
   paragraph.set('prop:text', text);
   text.insert(0, 'Area ');
   text.insert(text.length, ' ', { latex: '\\frac{1}{2}bh' });
-  const image = add('i', 'affine:image');
+  add('i', 'affine:image');
   const element = new Y.Map<unknown>();
   expect(
     boardItems(
@@ -219,10 +225,71 @@ it("a board's items are its elements, then its blocks with the blocks under them
       inlineFormulas
     )
   ).toEqual([
-    { formulas: [], id: 'e', values: [element] },
-    { formulas: ['\\frac{1}{2}bh'], id: 'n', values: [note, paragraph] },
-    { formulas: [], id: 'i', values: [image] },
+    { bound: null, formulas: [], id: 'e', latex: [], values: [[]] },
+    {
+      bound: null,
+      formulas: ['\\frac{1}{2}bh'],
+      id: 'n',
+      values: [[], paragraph],
+    },
+    { bound: null, formulas: [], id: 'i', values: [[]] },
   ]);
+});
+
+// Review nit 7: a group's title and a canvas picture's caption are never
+// drawn, so they are never refused; a note's picture draws its caption.
+it('the character rule reads only the text the picture draws', async () => {
+  const doc = new Y.Doc();
+  const blocks = doc.getMap<unknown>('blocks');
+  const add = (id: string, props: Record<string, unknown>) => {
+    const map = new Y.Map<unknown>();
+    blocks.set(id, map);
+    for (const [key, value] of Object.entries(props)) map.set(key, value);
+    return map;
+  };
+  add('canvas-picture', {
+    'prop:caption': 'שלום',
+    'sys:flavour': 'affine:image',
+  });
+  add('note', {
+    'sys:children': Y.Array.from(['note-picture']),
+    'sys:flavour': 'affine:note',
+  });
+  const notePicture = add('note-picture', {
+    'prop:caption': 'ok',
+    'sys:flavour': 'affine:image',
+  });
+  const group = new Y.Map<unknown>();
+  doc.getMap('elements').set('g', group);
+  group.set('type', 'group');
+  group.set('title', new Y.Text('سلام'));
+  const text = new Y.Map<unknown>();
+  doc.getMap('elements').set('t', text);
+  text.set('type', 'text');
+  text.set('text', new Y.Text('fine'));
+  const items = () =>
+    boardItems(
+      {
+        blocks: [{ id: 'canvas-picture' }, { id: 'note' }],
+        elements: [
+          { id: 'g', yMap: group },
+          { id: 't', yMap: text },
+        ],
+      },
+      blocks,
+      inlineFormulas
+    );
+  expect(await refusal(items())).toBeNull();
+
+  notePicture.set('prop:caption', 'ไทย');
+  expect(await refusal(items())).toBe(
+    m.drawing_board_character_refused({ char: 'ไ' })
+  );
+  notePicture.set('prop:caption', 'ok');
+  (text.get('text') as Y.Text).insert(0, 'ש');
+  expect(await refusal(items())).toBe(
+    m.drawing_board_character_refused({ char: 'ש' })
+  );
 });
 
 /** A source file under `src`. */
@@ -246,9 +313,7 @@ const sources = (
 it("the module is the one place a server-drawn board's rules are said", () => {
   expect(
     sources().filter(
-      (path) =>
-        !path.endsWith('serverDrawn.ts') &&
-        SAID.test(readFileSync(path, 'utf8'))
+      (path) => !RULES.test(path) && SAID.test(readFileSync(path, 'utf8'))
     )
   ).toEqual([]);
   for (const caller of [
@@ -279,4 +344,235 @@ it('the formula cards ask for characters only on a board the server draws', () =
   const graph = read('features/questions/GraphEditor.tsx');
   expect(graph).toContain('checked={!!plane?.drawn}');
   expect(graph).toContain('characters: checked');
+});
+
+// Epo 2026-12-12: Done keeps a board the server may draw to the numbers the
+// editor makes and every other within the overflow guard, as collab's
+// renderer does (`picture::bounds`), and its formulas to ones defining no
+// command.
+it("Done refuses numbers past the editor's or the guard and formulas defining commands", async () => {
+  const doc = new Y.Doc();
+  const blocks = doc.getMap<unknown>('blocks');
+  const element = (props: Record<string, unknown>) => {
+    const map = new Y.Map<unknown>();
+    doc.getMap('elements').set(String(props.id), map);
+    for (const [key, value] of Object.entries(props)) map.set(key, value);
+    return { id: String(props.id), yMap: map };
+  };
+  const shape = (extra: Record<string, unknown>) =>
+    element({ id: 's', type: 'shape', xywh: '[0,0,100,100]', ...extra });
+  const said = (own: { id: string; yMap: Y.Map<unknown> }) =>
+    refusal(boardItems({ blocks: [], elements: [own] }, blocks, () => []));
+  expect(await said(shape({ strokeWidth: 0.001 }))).toBe(
+    m.drawing_board_number_refused({
+      max: '12',
+      min: '2',
+      value: '0.001',
+      what: m.drawing_board_range_line_width(),
+    })
+  );
+  expect(await said(shape({ roughness: 3 }))).toBe(
+    m.drawing_board_number_refused({
+      max: '1.4',
+      min: '0',
+      value: '3',
+      what: m.drawing_board_range_roughness(),
+    })
+  );
+  expect(
+    await said(
+      element({
+        axisMax: 1e9,
+        axisStep: 1e-9,
+        id: 'c',
+        type: 'chart',
+        xywh: '[0,0,10,10]',
+      })
+    )
+  ).toBe(
+    m.drawing_board_number_refused({
+      max: '100',
+      min: '0',
+      value: '1000000000000000000',
+      what: m.drawing_board_range_chart_lines(),
+    })
+  );
+  expect(await said(shape({ radius: 1000, strokeWidth: 12 }))).toBeNull();
+
+  // The guard, past which the renderer's maths panics (the review's polar
+  // pan, plane ellipse and note border); a plane's pan and a note's scale
+  // have no range.
+  const guard = (value: string, what: string) =>
+    m.drawing_board_number_refused({
+      max: '1000000000000',
+      min: '-1000000000000',
+      value,
+      what,
+    });
+  const plane = (extra: Record<string, unknown>) =>
+    element({ id: 'p', type: 'plane', xywh: '[0,0,320,240]', ...extra });
+  expect(await said(plane({ polar: true, x0: 1e15 }))).toBe(
+    guard('1000000000000000', m.drawing_board_range_position())
+  );
+  const rows = new Y.Map<unknown>();
+  rows.set('e', {
+    element: { center: [0, 0], id: 'e', radii: [1e15, 1e15], type: 'ellipse' },
+    order: 'a0',
+  });
+  expect(await said(plane({ elements: rows }))).toBe(
+    guard('1000000000000000', m.drawing_board_range_size())
+  );
+  expect(await said(plane({ x0: 1e9, y0: -1e9 }))).toBeNull();
+
+  const note = new Y.Map<unknown>();
+  blocks.set('n', note);
+  note.set('sys:flavour', 'affine:note');
+  note.set('prop:edgeless', { scale: 0.001, style: { borderSize: 4 } });
+  note.set('prop:meta:createdAt', 1_763_800_000_000);
+  note.set('sys:children', Y.Array.from<string>([]));
+  const noteSaid = () =>
+    refusal(
+      boardItems({ blocks: [{ id: 'n' }], elements: [] }, blocks, () => [])
+    );
+  expect(await noteSaid()).toBeNull();
+  note.set('prop:edgeless', { scale: 1, style: { borderSize: 1e15 } });
+  expect(await noteSaid()).toBe(
+    guard('1000000000000000', m.drawing_board_range_size())
+  );
+
+  const read = async () => undefined;
+  expect(
+    await formulaRefusal('\\def\\a{x}\\a', { characters: true, read })
+  ).toBe(m.drawing_board_formula_defines({ command: '\\def' }));
+  expect(
+    await formulaRefusal('a \\\\def', { characters: true, read })
+  ).toBeNull();
+  expect(
+    await formulaRefusal('\\def\\a{x}\\a', { characters: false, read })
+  ).toBeNull();
+});
+
+// Epo 2026-12-12: the toast names a range in words, picked per range: a
+// brush's lineWidth and a highlighter's read differently, and every range
+// the catalog holds has its words; a number past the guard by its key's own
+// name, a position or a size where no range's words fit.
+it('the range toast names what it refuses in words', async () => {
+  const doc = new Y.Doc();
+  const stroke = (type: string, lineWidth: number) => {
+    const map = new Y.Map<unknown>();
+    doc.getMap('elements').set(type, map);
+    map.set('type', type);
+    map.set('lineWidth', lineWidth);
+    return refusal(
+      boardItems(
+        { blocks: [], elements: [{ id: type, yMap: map }] },
+        doc.getMap<unknown>('blocks'),
+        () => []
+      )
+    );
+  };
+  expect(await stroke('brush', 40)).toBe(
+    "Capy can't draw a pen width of 40: a canvas takes 2 to 12"
+  );
+  expect(await stroke('highlighter', 40)).toBe(
+    "Capy can't draw a highlighter width of 40: a canvas takes 10 to 30"
+  );
+  const moved = new Y.Map<unknown>();
+  doc.getMap('elements').set('far', moved);
+  moved.set('type', 'shape');
+  moved.set('xywh', '[1e15,0,10,10]');
+  expect(
+    await refusal(
+      boardItems(
+        { blocks: [], elements: [{ id: 'far', yMap: moved }] },
+        doc.getMap<unknown>('blocks'),
+        () => []
+      )
+    )
+  ).toBe(
+    "Capy can't draw a position of 1000000000000000: a canvas takes -1000000000000 to 1000000000000"
+  );
+  const { BOARD_CATALOG } = await import('@/api/board.generated');
+  const names = BOARD_CATALOG.ranges.map((range) => rangeName(range));
+  expect(names).not.toContain(undefined);
+  expect(names.filter((name) => KEY_LIKE.test(name))).toEqual([]);
+});
+
+// The renderer refuses the characters a formula's layout writes, those
+// written as codes among them (the crate recheck): Done reads them too, on
+// the one table, in a formula card, an element's LaTeX and a note's formula.
+it('a character written as a code is refused as one written out', async () => {
+  const alef = m.drawing_board_character_refused({ char: 'א' });
+  const check = (latex: string, characters = true) =>
+    formulaRefusal(latex, { characters, read: katexReads });
+  for (const latex of [
+    '\\char"05D0',
+    '\\char1488',
+    "\\char'2720",
+    '\\@char{1488}',
+    'x^{\\text{\\char"5D0}}',
+  ])
+    expect(await check(latex)).toBe(alef);
+  expect(await check('\\char"41 \\char`\\a \\char"1F600')).toBeNull();
+  expect(await check('\\char"05D0', false)).toBeNull();
+
+  const doc = new Y.Doc();
+  const card = new Y.Map<unknown>();
+  doc.getMap('elements').set('f', card);
+  card.set('type', 'formula');
+  card.set('latex', '\\frac{1}{\\char"05D0}');
+  const items = boardItems(
+    { blocks: [], elements: [{ id: 'f', yMap: card }] },
+    doc.getMap('blocks'),
+    inlineFormulas
+  );
+  expect(items[0].latex).toEqual(['\\frac{1}{\\char"05D0}']);
+  expect(await refusal(items)).toBe(alef);
+  expect(
+    await refusal([{ formulas: ['x+\\char1488'], id: 'n', values: [] }])
+  ).toBe(alef);
+});
+
+// Only a code writes a character the source doesn't hold: no KaTeX command
+// writes one the table lacks where the picture lays it out (its MathML side
+// aside), so the check reads codes alone.
+it("no KaTeX command writes a character a canvas can't hold", async () => {
+  const katex = (await import('katex')).default;
+  const source = (path: string) =>
+    readFileSync(
+      new URL(`../../../node_modules/katex/src/${path}`, import.meta.url),
+      'utf8'
+    );
+  const text = [
+    'macros.ts',
+    'symbols.ts',
+    ...readdirSync(
+      new URL('../../../node_modules/katex/src/functions/', import.meta.url)
+    )
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => `functions/${file}`),
+  ]
+    .map(source)
+    .join('');
+  const names = new Set(
+    [...text.matchAll(/"(\\\\[A-Za-z@]+)"/g)].map(([, name]) =>
+      name.replaceAll('\\\\', '\\')
+    )
+  );
+  expect(names.size).toBeGreaterThan(900);
+  // `\\show` logs what it reads.
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  const refused: string[] = [];
+  for (const name of names)
+    for (const latex of [`${name}{x}{y}{z}`, `\\text{${name}{x}{y}{z}}`]) {
+      let written = '';
+      try {
+        written = writtenCharacters(katex, latex);
+      } catch {
+        continue;
+      }
+      if (refusedIn(written)) refused.push(latex);
+    }
+  log.mockRestore();
+  expect(refused).toEqual([]);
 });

@@ -12,7 +12,9 @@ mod chart;
 mod connector;
 mod formula;
 pub(crate) mod image;
-mod js;
+pub(crate) mod js;
+
+pub(crate) use plane::number::js_string;
 mod marks;
 mod note;
 mod plane;
@@ -21,6 +23,9 @@ mod shape;
 mod solid;
 mod stroke;
 mod text;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use tiny_skia::Color;
 use yrs::Any;
@@ -69,22 +74,44 @@ pub struct Ctx<'a> {
     pub frame: Frame,
     pub fonts: &'a Fonts,
     pub images: &'a dyn ImageSource,
-    /// The whole board, for what one item reads of others (a connector's
-    /// ends).
-    pub read: &'a Read,
+    /// Each note laid out once a draw ([note::measured]), taken when drawn.
+    notes: RefCell<HashMap<String, note::Laid>>,
+    /// Each connector's route, made once a draw from the whole board (its
+    /// ends are other items).
+    routes: connector::Routes,
+}
+
+impl<'a> Ctx<'a> {
+    /// The board's context, its notes laid out already (`notes`) and its
+    /// connectors routed now.
+    pub fn new(
+        read: &Read,
+        fonts: &'a Fonts,
+        images: &'a dyn ImageSource,
+        notes: HashMap<String, note::Laid>,
+    ) -> Result<Ctx<'a>, Refusal> {
+        Ok(Ctx {
+            frame: Frame::of(read.area),
+            fonts,
+            images,
+            notes: RefCell::new(notes),
+            routes: connector::routes(read)?,
+        })
+    }
 }
 
 /// The board's display list.
 pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<DisplayList, Refusal> {
+    // Nothing is laid out of a board past its bounds.
+    for item in &read.items {
+        if let Err(bound) = crate::bounds::check(item)? {
+            return Err(bound.refusal(item));
+        }
+    }
     // Notes at the size they lay out to, as the tab shows them.
-    let measured = note::measured(read, images, fonts)?;
+    let (measured, notes) = note::measured(read, images, fonts)?;
     let read = measured.as_ref().unwrap_or(read);
-    let ctx = Ctx {
-        frame: Frame::of(read.area),
-        fonts,
-        images,
-        read,
-    };
+    let ctx = Ctx::new(read, fonts, images, notes)?;
     // The parts' sheet; an empty one changes no pixel, so it is left out.
     let parts = layers(read, &ctx, |item| item.locked)?;
     let mut items = Vec::new();
@@ -110,27 +137,24 @@ fn layers(
     ctx: &Ctx,
     draws: impl Fn(&Item) -> bool,
 ) -> Result<Vec<display::Item>, Refusal> {
-    let seen = |item: &Item| -> Result<bool, Refusal> {
-        Ok(match bound(item, read)? {
-            Some(bound) => overlaps(ctx.frame.bound, bound),
-            None => false,
-        })
-    };
     let mut out = Vec::new();
     for layer in &read.layers {
         match layer {
             Layer::Canvas(ids) => {
                 let mut sheet = Vec::new();
                 for item in ids.iter().map(|&i| &read.items[i]) {
-                    if !draws(item) || !seen(item)? {
+                    if !draws(item) {
+                        continue;
+                    }
+                    let Some(bound) = bound(item, ctx)? else {
+                        continue;
+                    };
+                    if !overlaps(ctx.frame.bound, bound) {
                         continue;
                     }
                     // The renderer's own checks: shown, and in its cull.
                     let props = Props(item);
-                    if props.boolean("hidden", false)? {
-                        continue;
-                    }
-                    if !bound(item, read)?.is_some_and(|bound| intersects(bound, ctx.frame.bound)) {
+                    if props.boolean("hidden", false)? || !intersects(bound, ctx.frame.bound) {
                         continue;
                     }
                     sheet.extend(element(item, ctx)?);
@@ -144,7 +168,9 @@ fn layers(
             }
             Layer::Blocks(ids) => {
                 for item in ids.iter().map(|&i| &read.items[i]) {
-                    if draws(item) && seen(item)? {
+                    if draws(item)
+                        && bound(item, ctx)?.is_some_and(|bound| overlaps(ctx.frame.bound, bound))
+                    {
                         out.extend(block(item, ctx)?);
                     }
                 }
@@ -157,12 +183,12 @@ fn layers(
 /// An item's `elementBound`: its box turned with it. A group's comes from
 /// what it holds and draws nothing, so it has none here; a connector's is
 /// its route's with its label, none without a route.
-fn bound(item: &Item, read: &Read) -> Result<Option<[f64; 4]>, Refusal> {
+fn bound(item: &Item, ctx: &Ctx) -> Result<Option<[f64; 4]>, Refusal> {
     if item.kind == "group" {
         return Ok(None);
     }
-    if item.kind == "connector" {
-        return connector::element_bound(item, read);
+    if item.kind == "connector" && !item.block {
+        return connector::element_bound(item, ctx);
     }
     let props = Props(item);
     // A shape's figure reaches as far as its marks (`figureOf`).
@@ -413,12 +439,7 @@ mod tests {
             layers: Vec::new(),
         };
         let images = std::collections::HashMap::<String, Vec<u8>>::new();
-        let ctx = Ctx {
-            frame: Frame::of(read.area),
-            fonts: &fonts,
-            images: &images,
-            read: &read,
-        };
+        let ctx = Ctx::new(&read, &fonts, &images, HashMap::new()).unwrap();
         let item = |kind: &str| Item {
             id: "x".into(),
             kind: kind.into(),

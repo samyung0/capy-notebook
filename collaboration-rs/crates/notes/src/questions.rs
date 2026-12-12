@@ -1480,8 +1480,9 @@ fn block_list(value: &Value, min: usize, policy: &Policy) -> Result<Vec<Block>, 
         .collect()
 }
 
-/// A canvas (Epo 2026-11-23): empty, or its board (a gzipped board, the
-/// `board` editor asset purpose) and its picture (a quiz image) together,
+/// A canvas (Epo 2026-11-23): empty, or its board (an editor asset of the
+/// `board` purpose, holding the board JSON, Epo 2026-12-12) and its picture
+/// (a quiz image) together,
 /// both the quiz's editor assets, and a drawn one's pictures (Epo 2026-12-10,
 /// P8, [canvas_pictures]). Only a question's block lists take one; [block], a
 /// note's, refuses it.

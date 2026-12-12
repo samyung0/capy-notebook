@@ -9,32 +9,50 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
 // Publishing an assignment draws any canvas picture whose file is gone (Epo
 // 2026-12-10, P7: a canvas picture always exists, with no pending state;
 // todo-canvas-picture-renderer.md §7), a drawn sample answer's too (Epo
-// 2026-12-11). Every path to publishAssignmentTx
-// (PublishAssignment, RepublishAssignment and the makeGradedQuizTx creators:
-// CreateMaterial, CreateMaterialDraft, CopyQuizToGradedQuiz,
-// CreateQuizFromBank) first hands the questions it freezes to the drawer
-// (boardpictures.Pictures, set at start), outside its transaction: it starts
-// a draw for each such canvas and holds the request until they finish or its
-// wait passes, refusing the publish with ErrCanvasPicturesDrawing while they
-// go on.
+// 2026-12-11). The paths that freeze questions their owner holds first hand
+// them to the drawer (boardpictures.Pictures, set at start), outside their
+// transaction, with the owner whose rows it may read and write:
+// PublishAssignment and RepublishAssignment the assignment's quiz,
+// CopyQuizToGradedQuiz the source quiz, CreateQuizFromBank each picked bank
+// question. It draws each such canvas in the request, its drawing capped at
+// 60 s, and a picture it cannot draw again refuses the publish
+// (CanvasPictureError, CanvasPictureFailed). Publishing a draft with
+// CanvasQueueAt or more lost pictures queues them instead (Epo 2026-12-12,
+// canvas_redraws.go): the draft is publishing while a worker draws them, and
+// goes live when the last lands. A graded quiz made with new
+// content (CreateMaterial, CreateMaterialDraft) draws nothing: a drawn canvas
+// is its quiz's own assets, which a quiz has only once it exists, so nothing
+// in new content is the new quiz's to draw.
 
 // CanvasPictureDrawer draws the missing pictures of questions' canvases and
-// drawn sample answers before they are frozen.
+// drawn sample answers before they are frozen, reading and writing only the
+// asset rows owns admits for question i (from 0) of qs. With queueAt above 0
+// and at least that many lost, it draws none and answers them.
 type CanvasPictureDrawer interface {
-	DrawMissing(ctx context.Context, qs []map[string]any) error
+	DrawMissing(ctx context.Context, qs []map[string]any, owns func(i int, asset EditorAsset) bool, queueAt int) ([]LostCanvas, error)
 }
 
-// ErrCanvasPicturesDrawing refuses a publish whose canvas pictures are still
-// being drawn past the wait; the draws carry on, so publishing again finds
-// them done.
-var ErrCanvasPicturesDrawing = errors.New("Capy is still drawing this assignment's canvas pictures; publish again in a moment")
+// CanvasQueueAt is how many lost pictures queue a draft's publish rather than
+// draw in its request (Epo 2026-12-12: under 5 in the request).
+const CanvasQueueAt = 5
+
+// LostCanvas is a canvas or drawn sample answer whose picture's file is gone:
+// its board and picture assets, and the pictures on its board it may read
+// (their id on the board to their asset).
+type LostCanvas struct {
+	// Question is the question's place, from 1.
+	Question int
+	Sample   bool
+	Board    string
+	Image    string
+	Pictures map[string]string
+}
 
 // CanvasPictureError is a canvas or drawn sample answer (Sample) whose
 // missing picture could not be drawn: its board holds something the renderer
@@ -47,54 +65,139 @@ type CanvasPictureError struct {
 }
 
 func (e *CanvasPictureError) Error() string {
-	board := "canvas"
-	if e.Sample {
-		board = "drawn sample answer"
-	}
-	return fmt.Sprintf("the picture of question %d's %s could not be drawn: %s", e.Question, board, e.Reason)
+	return fmt.Sprintf("the picture of question %d's %s could not be drawn: %s", e.Question, drawnBoardName(e.Sample), e.Reason)
 }
+
+func drawnBoardName(sample bool) string {
+	if sample {
+		return "drawn sample answer"
+	}
+	return "canvas"
+}
+
+// The steps a lost picture's redraw fails at (CanvasPictureFailed.Step).
+const (
+	PictureStepCheck    = "its picture could not be checked"
+	PictureStepBoard    = "its board could not be read"
+	PictureStepPictures = "the pictures on its board could not be read"
+	PictureStepDraw     = "the drawing failed"
+	PictureStepStore    = "the new picture could not be stored"
+)
+
+// CanvasPictureFailed is a canvas or drawn sample answer (Sample) whose lost
+// picture could not be drawn again in the request (Epo 2026-12-12, §13.6):
+// a trip failed or ran past the budget, each tried once, or the renderer was
+// busy or failed (Step). Its Error is built from fixed parts, with no error
+// text: MCP agents get it (canvas_picture_failed), people the toast's generic
+// words, and Sentry the Cause with the request's trace id.
+type CanvasPictureFailed struct {
+	// Question is the question's place in the assignment, from 1.
+	Question int
+	Sample   bool
+	Step     string
+	// Copying: the questions were being copied into a new graded quiz, so
+	// nothing was made; else nothing was published.
+	Copying bool
+	Cause   error
+}
+
+func (e *CanvasPictureFailed) Error() string {
+	outcome := "nothing was published"
+	if e.Copying {
+		outcome = "nothing was made"
+	}
+	return fmt.Sprintf("the picture of question %d's %s is lost and could not be drawn again: %s; %s",
+		e.Question, drawnBoardName(e.Sample), e.Step, outcome)
+}
+
+func (e *CanvasPictureFailed) Unwrap() error { return e.Cause }
 
 // ConfigureCanvasPictures sets the drawer publishing waits on (main.go).
 func (s *Store) ConfigureCanvasPictures(d CanvasPictureDrawer) { s.canvasPictures.Store(&d) }
 
-// drawMissingPictures hands qs to the drawer when any holds a drawn canvas
-// or drawn sample answer; with none configured such a publish fails, never
-// freezing a drawn board without its picture.
-func (s *Store) drawMissingPictures(ctx context.Context, qs []map[string]any) error {
-	drawn := false
-	for _, q := range qs {
-		drawn = drawn || len(questions.DrawnBoards(q)) > 0
-	}
-	if !drawn {
-		return nil
+// drawMissingPictures hands qs to the drawer, with the owner of their rows,
+// when any holds a drawn canvas or drawn sample answer; with none configured
+// such a publish fails, never freezing a drawn board without its picture.
+func (s *Store) drawMissingPictures(ctx context.Context, qs []map[string]any, owns func(i int, asset EditorAsset) bool) error {
+	_, err := s.drawOrQueuePictures(ctx, qs, owns, 0)
+	return err
+}
+
+// drawOrQueuePictures is drawMissingPictures answering the lost pictures
+// instead when queueAt or more are (CanvasPictureDrawer).
+func (s *Store) drawOrQueuePictures(ctx context.Context, qs []map[string]any, owns func(i int, asset EditorAsset) bool, queueAt int) ([]LostCanvas, error) {
+	if !anyDrawn(qs) {
+		return nil, nil
 	}
 	d := s.canvasPictures.Load()
 	if d == nil {
-		return errors.New("store: no canvas picture drawer is configured")
+		return nil, errors.New("store: no canvas picture drawer is configured")
 	}
-	return (*d).DrawMissing(ctx, qs)
+	return (*d).DrawMissing(ctx, qs, owns, queueAt)
 }
 
-// drawGradedQuizPictures is drawMissingPictures for a quiz a graded quiz is
-// made with (makeGradedQuizTx): its questions as written, when it publishes.
-func (s *Store) drawGradedQuizPictures(ctx context.Context, mt Material) error {
-	if mt.GradedQuiz == nil || mt.GradedQuiz.Draft || mt.Kind != MaterialQuiz {
-		return nil
+// anyDrawn: some question of qs holds a drawn canvas or drawn sample answer.
+func anyDrawn(qs []map[string]any) bool {
+	for _, q := range qs {
+		if len(questions.DrawnBoards(q)) > 0 {
+			return true
+		}
 	}
-	raw, _, err := materialdoc.ExtractQuiz(mt.Content)
-	if err != nil || len(raw) == 0 {
-		// makeGradedQuizTx refuses what does not read.
-		return nil
+	return false
+}
+
+// drawAssignmentPictures is drawOrQueuePictures for an assignment's quiz as
+// it is now (qs): its rows are the quiz's.
+func (s *Store) drawAssignmentPictures(ctx context.Context, id string, qs []map[string]any, queueAt int) ([]LostCanvas, error) {
+	if !anyDrawn(qs) {
+		return nil, nil
 	}
-	var qs []map[string]any
-	if err := json.Unmarshal(raw, &qs); err != nil {
-		return nil
+	quizID, err := s.AssignmentSourceQuiz(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	return s.drawMissingPictures(ctx, qs)
+	return s.drawOrQueuePictures(ctx, qs, materialOwns(quizID), queueAt)
+}
+
+// drawCopiedPictures is drawOrQueuePictures for the questions a graded quiz
+// published as it is made copies (CreateQuizFromBank, CopyQuizToGradedQuiz):
+// a failure says nothing was made. With CanvasQueueAt or more lost it draws
+// none and answers true: the quiz is made a draft and its publish queued
+// (PublishAssignment after), as publishing it would.
+func (s *Store) drawCopiedPictures(ctx context.Context, qs []map[string]any, owns func(i int, asset EditorAsset) bool) (bool, error) {
+	lost, err := s.drawOrQueuePictures(ctx, qs, owns, CanvasQueueAt)
+	var failed *CanvasPictureFailed
+	if errors.As(err, &failed) {
+		failed.Copying = true
+	}
+	return len(lost) > 0, err
+}
+
+// materialOwns admits the rows of material id, none when id is "".
+func materialOwns(id string) func(int, EditorAsset) bool {
+	return func(_ int, asset EditorAsset) bool { return id != "" && asset.MaterialID == id }
 }
 
 // canvasPictureSlot holds the configured drawer.
 type canvasPictureSlot = atomic.Pointer[CanvasPictureDrawer]
+
+// EditorAssetBoards reads the boards of the board assets of ids, those that
+// exist, by id, in one query.
+func (s *Store) EditorAssetBoards(ctx context.Context, ids []string) (map[string]json.RawMessage, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, board FROM editor_assets
+		WHERE id = ANY($1::text[]) AND purpose='board'`, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	var id string
+	var board json.RawMessage
+	_, err = pgx.ForEachRow(rows, []any{&id, &board}, func() error {
+		out[id] = board
+		return nil
+	})
+	return out, err
+}
 
 // EditorAssetsByID reads the asset rows of ids, those that exist, by id.
 func (s *Store) EditorAssetsByID(ctx context.Context, ids []string) (map[string]EditorAsset, error) {

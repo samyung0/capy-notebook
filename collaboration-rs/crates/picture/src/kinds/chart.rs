@@ -252,17 +252,20 @@ mod tests {
     use super::super::plane::tests::{drawn, item};
     use super::*;
 
-    fn fills(items: &[display::Item]) -> usize {
+    fn count(items: &[display::Item], of: fn(&display::Item) -> bool) -> usize {
         items
             .iter()
             .map(|item| match item {
-                display::Item::Fill { .. } => 1,
                 display::Item::Clip { items, .. } | display::Item::ClipPath { items, .. } => {
-                    fills(items)
+                    count(items, of)
                 }
-                _ => 0,
+                item => usize::from(of(item)),
             })
             .sum()
+    }
+
+    fn fills(items: &[display::Item]) -> usize {
+        count(items, |item| matches!(item, display::Item::Fill { .. }))
     }
 
     #[test]
@@ -298,5 +301,27 @@ mod tests {
         );
         // The paper and the one filled bar; the axis numbers are glyphs.
         assert_eq!(fills(&drawn(&bars).unwrap()), 2);
+    }
+
+    #[test]
+    fn an_axis_up_to_zero_draws_as_the_canvas_does() {
+        // `height * value / axisMax` is NaN at 0, where the canvas draws no
+        // rule, number or bar: the paper, the bar's label and the axes stay.
+        let bars = item(
+            "chart",
+            r##"{"xywh":"[0,0,300,200]","kind":"bar","axisMax":0,"axisStep":10,"bars":{"$map":{
+                "b":{"order":"a0","element":{"id":"b","label":"b","value":4,"fill":"#84cfff"}}}}}"##,
+        );
+        let items = drawn(&bars).unwrap();
+        assert_eq!(fills(&items), 1);
+        assert_eq!(
+            count(&items, |item| matches!(item, display::Item::Glyphs(_))),
+            1
+        );
+        // The axes, then the card's edge.
+        assert_eq!(
+            count(&items, |item| matches!(item, display::Item::Stroke { .. })),
+            2
+        );
     }
 }

@@ -145,8 +145,9 @@ loading a room may not. It is the sum of:
 
 1. **Whole-board work: 500 MiB**, the weighted pool (decision 3 B, Epo
    2026-12-11; it was one 100 MiB transient at a time, and 300 MiB before
-   the trimming). The largest single work measured is a picture draw of 10
-   pictures at 2400 px (95 MiB), then a fold (92 MiB at worst, 2026-11-25)
+   the trimming). The largest single work measured was a picture draw of 10
+   pictures at 2400 px (95 MiB; draws now run in children of their own,
+   item 5), then a fold (92 MiB at worst, 2026-11-25)
    and a board agent edit (86 MiB); the pool lets several run at once up to
    500 MiB of charges.
 2. **One markdown conversion: 32 MiB**, its child's cap (Epo
@@ -161,11 +162,17 @@ loading a room may not. It is the sum of:
 4. **Growth headroom: 10% of the share.** This covers rooms growing between
    readings: typing (58–315 B a character) and a fold queue falling behind on
    fast-drawn boards (measured up to +153 MiB on one 4 MB board).
+5. **Two picture draws: 200 MiB**, both draw slots at the child's 100 MiB
+   cap (Epo 2026-12-12, "cap 100MiB", and "minimum supported must be 2
+   drawing simultaneously"): the draw's memory was cut so the worst board
+   measured needs about 66 MiB (`RLIMIT_DATA`, Linux), and two draws can
+   always run at once.
 
-That makes the reserve 1.2 GiB on prod (500 + 32 + 100 + 600 = 1232 MiB)
-and 0.86 GiB on UAT (500 + 32 + 100 + 250 = 882 MiB), the values step 8
-renders, approved by Epo as the sum of its parts (2026-12-11, "Yes, your
-picks", `194b4aae6`). With item 1 at one 100 MiB transient it was 0.81 and
+That makes the reserve about 1.4 GiB on prod (500 + 200 + 32 + 100 + 600 =
+1432 MiB) and 1.06 GiB on UAT (500 + 200 + 32 + 100 + 250 = 1082 MiB), the
+values step 8 renders, approved by Epo as the sum of its parts (2026-12-11,
+"Yes, your picks", `194b4aae6`; item 5 2026-12-12). Before item 5 it was
+1.2 and 0.86 GiB (1232 and 882 MiB). With item 1 at one 100 MiB transient it was 0.81 and
 0.47 GiB; it was 0.9 and 0.55 GiB with item 2 at 100 MiB and 0.9 and
 0.6 GiB at 150 MiB (V8). Conversions past the one item 2 holds
 are refused once the share is full (rule 3), as picture draws past the
@@ -578,8 +585,8 @@ Sizes: S is under half a day, M is one to two days.
      charges each at its cap while it runs (rule 3).
 8. **Deploy (S).** Built but the re-run and the new secret in GitHub.
    - Prod and UAT values in `scripts/env/config.py`: the share 6 and
-     2.5 GiB (6144 and 2560 MiB), the reserve 1.2 and 0.86 GiB (1232 and
-     882 MiB, Reserve).
+     2.5 GiB (6144 and 2560 MiB), the reserve about 1.4 and 1.06 GiB (1432
+     and 1082 MiB, Reserve, with both picture draws since 2026-12-12).
    - Epo's runbook lines in `human/deployment-runbook.md` (decision 4 and
      its 10% amendment, the metrics secret), and a check in
      `openwiki/uat-activation-checklist.md` (built): the container's limits,
@@ -621,7 +628,8 @@ The options are kept as they were put.
      Amended (Epo 2026-12-11, "Yes, your picks", `194b4aae6`): the reserve
      is the sum of its parts ([Reserve](#reserve)), 1.2 GiB on prod
      (1232 MiB) and 0.86 GiB on UAT (882 MiB), with decision 3 B's 500 MiB
-     pool.
+     pool; with both picture draws (Epo 2026-12-12) about 1.4 and 1.06 GiB
+     (1432 and 1082 MiB).
    - B: RAM only (prod 2 GiB, UAT 0.6 GiB), no swap counted.
    - C: more swap (prod 10 GiB).
 2. **What admission counts.** Decided: A.

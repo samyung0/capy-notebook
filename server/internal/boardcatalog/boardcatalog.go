@@ -177,9 +177,59 @@ type Catalog struct {
 	// collaboration server loads BlockSuite. Each value is a string or an int.
 	Enums  map[string][]any `json:"enums"`
 	Limits map[string]int64 `json:"limits"`
+	// The numbers an element or block holds, each kept to what the editor makes
+	// (Epo 2026-12-12): collab refuses an agent's write on any canvas past one, the
+	// picture renderer a board past one, and the browser's Done a board the server
+	// draws past one.
+	Ranges []Range `json:"ranges"`
 	// The emoji a picture may show, by code points: Noto Animated Emoji (Google, CC
 	// BY 4.0, credited on the Credits page), resized in public/emoji/noto.
 	Emoji []string `json:"emoji"`
+}
+
+// Range keeps a number of the kinds listed (every kind when none are) from Min
+// to Max. What is a stored key (a block's without `prop:`) or a number each layer
+// works out the same way: "xywh width" and "xywh height", "rows" (a plane's
+// elements) and "axisMax ÷ axisStep" (a chart's lines, defaults 10 and 2). An
+// absent value is in range. Every other number an element or block holds is
+// kept within NUMBER_MAX either way.
+type Range struct {
+	Kinds []string `json:"kinds"`
+	What  string   `json:"what"`
+	Min   float64  `json:"min"`
+	Max   float64  `json:"max"`
+}
+
+// ranges are the editor's ranges (Epo 2026-12-12), from the limits: line widths as
+// BlockSuite's LineWidth offers them (model/src/consts/line.ts), a highlighter's as
+// its menu does, the roughness the editor writes (the default), a rect's corner
+// radius in pixels, a plane's zoom either way (graph/view.ts), its rows, a chart's numbered
+// lines (boardChart.ts axisAbove) and an element's side as a resize stops
+// (BlockSuite's interactivity manager).
+func ranges(limits map[string]int64, defaults map[string]map[string]any) []Range {
+	limit := func(name string) float64 {
+		value, ok := limits[name]
+		if !ok {
+			panic("no limit " + name)
+		}
+		return float64(value)
+	}
+	roughness := func(kind string) float64 { return defaults[kind]["roughness"].(float64) }
+	lineMin, lineMax := limit("LINE_WIDTH_MIN"), limit("LINE_WIDTH_MAX")
+	side := limit("ELEMENT_SIDE_MAX")
+	return []Range{
+		{Kinds: []string{"shape", "connector"}, What: "strokeWidth", Min: lineMin, Max: lineMax},
+		{Kinds: []string{"brush"}, What: "lineWidth", Min: lineMin, Max: lineMax},
+		{Kinds: []string{"highlighter"}, What: "lineWidth", Min: limit("HIGHLIGHTER_WIDTH_MIN"), Max: limit("HIGHLIGHTER_WIDTH_MAX")},
+		{Kinds: []string{"shape"}, What: "roughness", Max: roughness("shape")},
+		{Kinds: []string{"connector"}, What: "roughness", Max: roughness("connector")},
+		{Kinds: []string{"shape"}, What: "radius", Max: limit("RADIUS_MAX")},
+		{Kinds: []string{"plane"}, What: "ppu", Min: 1 / limit("PLANE_ZOOM_MAX"), Max: limit("PLANE_ZOOM_MAX")},
+		{Kinds: []string{"plane"}, What: "rows", Max: limit("ELEMENTS_MAX")},
+		{Kinds: []string{"chart"}, What: "axisMax ÷ axisStep", Max: limit("AXIS_LINES_MAX")},
+		{Kinds: []string{}, What: "xywh width", Max: side},
+		{Kinds: []string{}, What: "xywh height", Max: side},
+	}
 }
 
 // req is a key that must be there and hold a value.
@@ -265,7 +315,7 @@ func with(keys []Key, more ...Key) []Key { return append(slices.Clone(keys), mor
 
 // Get is the catalog.
 func Get() Catalog {
-	return Catalog{
+	c := Catalog{
 		Boards: both,
 		// Each element type's stored keys: BlockSuite's `@field`s, ours on the cards.
 		// A connector's place comes from its ends, and a group's and a mind map's from
@@ -559,6 +609,37 @@ func Get() Catalog {
 			"SHAPE_CORNERS_MAX": 12,
 			// A shape's marks of one shape type, as a plane's graph elements.
 			"SHAPE_MARKS_MAX": fieldlimits.QuestionGraphElements,
+			// The numbers a board holds, as the editor makes them (Epo 2026-12-12;
+			// Ranges, picture::bounds, serverDrawn.ts): the
+			// line widths of shapes, connectors and pens (BlockSuite's LineWidth,
+			// model/src/consts/line.ts) and of highlighters; a rect's corner radius
+			// in pixels (the editor writes 0 or a share of 0.1; agents pixels); a
+			// plane's zoom either way (graph/view.ts); an element's side, as a
+			// resize stops (BlockSuite's
+			// interactivity manager, 5e6); a chart's numbered lines (boardChart.ts
+			// axisAbove); all in Ranges. The blocks a note holds and a numbered
+			// item's order, which the editor leaves open, bound only boards the
+			// server draws (Epo 2026-12-12).
+			//
+			// NUMBER_MAX is the overflow guard (Epo 2026-12-12): every number any
+			// element or block holds, on every canvas, is within it either way.
+			// Times the largest zoom (PLANE_ZOOM_MAX) it stays within 1e18, whose
+			// square f32 still holds (3.4e38), so no product or square in the
+			// drawing maths turns infinite; it is far above anything the editor
+			// makes (sides of 5e6, chart axes of AXIS_MAX). tiny-skia's fixed point
+			// panics from about 1e9 device pixels, below the guard: the renderer
+			// clips huge geometry, and the draw's child contains what it misses.
+			"NUMBER_MAX":            1_000_000_000_000,
+			"LINE_WIDTH_MIN":        2,
+			"LINE_WIDTH_MAX":        12,
+			"HIGHLIGHTER_WIDTH_MIN": 10,
+			"HIGHLIGHTER_WIDTH_MAX": 30,
+			"RADIUS_MAX":            1000,
+			"PLANE_ZOOM_MAX":        1_000_000,
+			"NOTE_BLOCKS_MAX":       100,
+			"LIST_ORDER_MAX":        9999,
+			"ELEMENT_SIDE_MAX":      5_000_000,
+			"AXIS_LINES_MAX":        100,
 			// A picture's label (an emoji, a GIF's title) and its link.
 			"PICTURE_LABEL_MAX": 120,
 			"PICTURE_REF_MAX":   2048,
@@ -569,6 +650,9 @@ func Get() Catalog {
 			// A canvas room's live Yjs state, history included (the answer board's
 			// saved bytes are DRAWING_BOARD_MAX in the question bounds).
 			"CANVAS_BOARD_MAX": fieldlimits.CanvasBoardBytes,
+			// The levels a stored board's JSON nests at most, which Go checks
+			// and collab's question route parses (fieldlimits.DrawingBoardDepth).
+			"BOARD_JSON_DEPTH_MAX": fieldlimits.DrawingBoardDepth,
 			// A picture on an answer board or a question's canvas after
 			// compression, and how many a board holds (Epo 2026-12-10, P8; the
 			// workspace canvas's are editor assets, under the plan's image cap).
@@ -591,4 +675,6 @@ func Get() Catalog {
 			"1f3af", "1f680", "1f3c6", "1f947", "23f0", "1f4c8", "1f440", "1f308",
 		},
 	}
+	c.Ranges = ranges(c.Limits, c.Defaults)
+	return c
 }

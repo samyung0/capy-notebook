@@ -587,6 +587,32 @@ export function strokeElement(
   ctx.setLineDash([]);
 }
 
+/** Where a formula row is drawn in a frame seen through `view`, in plane
+ * units: a function sampled every two pixels across; an implicit curve on a
+ * grid every few (it redraws on every pan frame). The picture renderer's
+ * parity corpus reads rows through here (rowParity.testing.ts). */
+export function expressionRuns(
+  element: { latex: string },
+  frame: Frame,
+  view: View
+): Vec[][] {
+  const right = view.left + frame.w / view.ppuX;
+  const bottom = view.top - frame.h / view.ppuY;
+  return markEquation(element.latex)
+    ? equationRuns(
+        element,
+        [view.left, bottom, right, view.top],
+        [EQUATION_CELL / view.ppuX, EQUATION_CELL / view.ppuY]
+      )
+    : functionRuns(
+        element,
+        view.left,
+        right,
+        2 / view.ppuX,
+        frame.h / view.ppuY
+      );
+}
+
 /** One element in `ink`, its strokes `width` pixels wide; its text goes on
  * `labels`, drawn over everything after. */
 function drawElement(
@@ -610,25 +636,8 @@ function drawElement(
   ctx.setLineDash('dash' in element && element.dash ? DASH : []);
   switch (element.type) {
     case 'expression': {
-      const right = view.left + frame.w / view.ppuX;
-      const bottom = view.top - frame.h / view.ppuY;
-      // A function sampled every two pixels across; an implicit curve on a
-      // grid every few (it redraws on every pan frame).
-      const runs = markEquation(element.latex)
-        ? equationRuns(
-            element,
-            [view.left, bottom, right, view.top],
-            [EQUATION_CELL / view.ppuX, EQUATION_CELL / view.ppuY]
-          )
-        : functionRuns(
-            element,
-            view.left,
-            right,
-            2 / view.ppuX,
-            frame.h / view.ppuY
-          );
       ctx.beginPath();
-      for (const run of runs) {
+      for (const run of expressionRuns(element, frame, view)) {
         let drawing = false;
         for (const point of run) {
           const [x, y] = S(point);

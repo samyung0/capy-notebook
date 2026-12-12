@@ -134,13 +134,17 @@ type fakeStore struct {
 	// boards are the boards EditQuestionBoard and ReadQuestionBoard were
 	// sent, opsSent each edit's ops and imagesSent its pictures' files; board
 	// answers both, boardErr refuses an edit. ensured are the assets
-	// EnsureAgentAssets stored, by material.
-	boards     [][]byte
+	// EnsureAgentAssets stored, by material. kept are the board assets' and
+	// drawings' boards by id, as their rows hold them.
+	boards     []json.RawMessage
+	kept       map[string]json.RawMessage
 	opsSent    [][]map[string]any
 	imagesSent []map[string][]byte
 	board      store.QuestionBoard
 	boardErr   error
 	ensured    map[string][]store.AgentAsset
+	// dropped are the asset ids DropAgentAssets deleted, by material.
+	dropped map[string][]string
 	// canvasImages are question canvases' pictures by board id, and
 	// drawingsByID the stored drawn answers fetch reads.
 	canvasImages map[string]string
@@ -247,14 +251,25 @@ func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAs
 	return asset, nil
 }
 
-func (f *fakeStore) EditQuestionBoard(_ context.Context, board []byte, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error) {
+func (f *fakeStore) EditQuestionBoard(_ context.Context, board json.RawMessage, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error) {
 	f.boards, f.opsSent, f.imagesSent = append(f.boards, board), append(f.opsSent, ops), append(f.imagesSent, images)
 	return f.board, f.boardErr
 }
 
-func (f *fakeStore) ReadQuestionBoard(_ context.Context, board []byte) (store.QuestionBoard, error) {
+func (f *fakeStore) ReadQuestionBoard(_ context.Context, board json.RawMessage) (store.QuestionBoard, error) {
 	f.boards = append(f.boards, board)
 	return f.board, nil
+}
+
+func (f *fakeStore) EditorAssetBoard(_ context.Context, id string) (json.RawMessage, error) {
+	if board, ok := f.kept[id]; ok {
+		return board, nil
+	}
+	return nil, store.ErrNotFound
+}
+
+func (f *fakeStore) DrawingBoard(_ context.Context, id string) (json.RawMessage, error) {
+	return f.EditorAssetBoard(context.Background(), id)
 }
 
 func (f *fakeStore) EnsureAgentAssets(_ context.Context, _, materialID string, assets []store.AgentAsset) ([]string, error) {
@@ -267,6 +282,24 @@ func (f *fakeStore) EnsureAgentAssets(_ context.Context, _, materialID string, a
 		ids[i] = asset.ID
 	}
 	return ids, nil
+}
+
+func (f *fakeStore) EditorAssetsByID(_ context.Context, ids []string) (map[string]store.EditorAsset, error) {
+	out := map[string]store.EditorAsset{}
+	for _, id := range ids {
+		if asset, ok := f.assets[id]; ok {
+			out[id] = asset
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) DropAgentAssets(_ context.Context, _, materialID string, ids []string) error {
+	if f.dropped == nil {
+		f.dropped = map[string][]string{}
+	}
+	f.dropped[materialID] = append(f.dropped[materialID], ids...)
+	return nil
 }
 
 func (f *fakeStore) PayerPlanLimits(context.Context, string) (planlimits.Limits, error) {

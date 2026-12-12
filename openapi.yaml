@@ -938,6 +938,10 @@ components:
         notGraded:
           format: int64
           type: integer
+        publishError:
+          $ref: "#/components/schemas/AssignmentPublishError"
+        publishing:
+          $ref: "#/components/schemas/AssignmentPublishing"
         quizChanged:
           type: boolean
         quizId:
@@ -1182,6 +1186,39 @@ components:
           type: array
       required:
         - partId
+      type: object
+    AssignmentPublishError:
+      additionalProperties: false
+      properties:
+        code:
+          enum:
+            - picture_refused
+            - quiz_gone
+            - failed
+          type: string
+        detail:
+          type: string
+        question:
+          format: int64
+          type: integer
+        sample:
+          type: boolean
+      required:
+        - code
+        - detail
+      type: object
+    AssignmentPublishing:
+      additionalProperties: false
+      properties:
+        done:
+          format: int64
+          type: integer
+        total:
+          format: int64
+          type: integer
+      required:
+        - done
+        - total
       type: object
     AssignmentQuestionReport:
       additionalProperties: false
@@ -1985,6 +2022,40 @@ components:
         - creditsPurchasedMicros
         - creditsCarriedMicros
         - creditSettings
+      type: object
+    BoardCreatedOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/BoardCreatedOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        assetId:
+          description: The board asset the question's canvas block or drawn sample answer names
+          type: string
+        sizeBytes:
+          description: The board's stored size, as charged
+          format: int64
+          type: integer
+      required:
+        - assetId
+        - sizeBytes
+      type: object
+    BoardInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/BoardInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        board:
+          description: The board as board JSON (boardJson.ts), at most 525 KiB compact
+      required:
+        - board
       type: object
     BrowserSourceSession:
       additionalProperties: false
@@ -3397,28 +3468,25 @@ components:
           format: uri
           readOnly: true
           type: string
-        boardUrl:
-          description: The board's saved document, gzipped; the link is the same all hour and lasts two
-          type: string
         bytes:
+          description: The board's stored size, as charged
           format: int64
           type: integer
         id:
           type: string
         imageUrl:
-          description: The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one
+          description: The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that is the same all hour and lasts two, absent for a drawing kept without one
           type: string
         partId:
           type: string
         pictures:
-          description: "The pictures on the board, each by the id its image block names, as links that last as the board's does: its own, and its question's canvas's it points to"
+          description: "The pictures on the board, each by the id its image block names, as links that last as the picture's does: its own, and its question's canvas's it points to"
           items:
             $ref: "#/components/schemas/DrawingPictureLink"
           type: array
       required:
         - id
         - partId
-        - boardUrl
         - bytes
         - pictures
       type: object
@@ -3475,10 +3543,7 @@ components:
           readOnly: true
           type: string
         board:
-          description: The board's saved document, base64
-          format: base64
-          maxLength: 400000
-          type: string
+          description: The board as board JSON (boardJson.ts), at most 525 KiB compact
         image:
           description: The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt
           format: base64
@@ -11656,7 +11721,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Give a draft to its members
+      summary: Give a draft to its members; with 5 or more lost canvas pictures it is publishing while they are drawn
+      tags:
+        - Assignments
+  /api/assignments/{id}/publishing:
+    delete:
+      operationId: cancelAssignmentPublishing
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Stop a draft's publish while its canvas pictures are drawn, leaving it a draft
       tags:
         - Assignments
   /api/assignments/{id}/release-grades:
@@ -13124,7 +13214,33 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: A drawing answer's board and picture, as links that last the hour
+      summary: A drawing answer's picture and the pictures on its board, as links that last the hour
+      tags:
+        - assignments
+  /api/drawings/{id}/board:
+    get:
+      operationId: getDrawingBoard
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                description: The board as board JSON (boardJson.ts)
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: A drawing answer's board, as board JSON
       tags:
         - assignments
   /api/edit-incidents:
@@ -13167,6 +13283,35 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Delete an image or audio clip the caller pays for in a note it can no longer open
+      tags:
+        - Content
+  /api/editor-assets/{assetId}/board:
+    get:
+      operationId: getEditorAssetBoard
+      parameters:
+        - in: path
+          name: assetId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                description: The board as board JSON (boardJson.ts)
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: A board asset's board, as board JSON, to whoever may open the asset
       tags:
         - Content
   /api/events:
@@ -14744,6 +14889,37 @@ paths:
       summary: Every tag a bank's questions hold, with how many hold it
       tags:
         - Item banks
+  /api/item-banks/{id}/question-boards:
+    post:
+      operationId: createBankQuestionBoard
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardCreatedOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Store a bank question's board, which waits for the question's save to name it
+      tags:
+        - Content
   /api/items:
     get:
       operationId: listItems
@@ -15310,6 +15486,37 @@ paths:
       summary: Get a material
       tags:
         - Materials
+  /api/materials/{id}/boards:
+    post:
+      operationId: createMaterialBoard
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardCreatedOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Store a quiz's board (a canvas block's or a drawn sample answer's) as an asset of the quiz
+      tags:
+        - Content
   /api/materials/{id}/clone:
     post:
       operationId: cloneMaterial
@@ -16233,6 +16440,36 @@ paths:
       summary: Get a shared note image URL
       tags:
         - Sharing
+  /api/public/notes/{token}/boards/{assetId}:
+    get:
+      operationId: getAnonymousNoteBoard
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: assetId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                description: The board as board JSON (boardJson.ts)
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a board a shared note's embedded quiz shows, as board JSON
+      tags:
+        - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/grade:
     post:
       operationId: gradeAnonymousNoteQuiz
@@ -16330,6 +16567,36 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a shared quiz image URL
+      tags:
+        - Sharing
+  /api/public/quizzes/{token}/boards/{assetId}:
+    get:
+      operationId: getAnonymousQuizBoard
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: assetId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                description: The board as board JSON (boardJson.ts)
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a board a shared quiz shows, as board JSON
       tags:
         - Sharing
   /api/public/quizzes/{token}/grade:

@@ -6,8 +6,8 @@
 // takes, such as a film's first frame. Entries are keyed by object path and
 // the least recently used go once the files pass a byte cap
 // (BOARD_ASSET_CACHE_BYTES, no default). An object is never overwritten (a
-// copy shares its source's path), so an entry never goes stale; one whose
-// object was deleted is only read again by a caller that still names it.
+// copy shares its source's path), so an entry never goes stale; the blob
+// reaper drops one when it deletes its object (Drop).
 //
 // The folder outlives the process (a volume): Open takes the files it finds,
 // oldest use first by their modification time, which every read refreshes.
@@ -202,13 +202,30 @@ func (c *Cache) evictLocked() {
 		if oldest == nil {
 			return
 		}
-		e := oldest.Value.(*entry)
-		if err := os.Remove(filepath.Join(c.dir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("assetcache: drop %s: %v", e.name, err)
+		c.removeLocked(oldest)
+	}
+}
+
+// removeLocked deletes an entry's file and forgets it.
+func (c *Cache) removeLocked(element *list.Element) {
+	e := element.Value.(*entry)
+	if err := os.Remove(filepath.Join(c.dir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("assetcache: drop %s: %v", e.name, err)
+	}
+	c.order.Remove(element)
+	delete(c.byName, e.name)
+	c.used -= e.size
+}
+
+// Drop removes the files of objects the bucket no longer holds (the blob
+// reaper's deletions), so a deleted picture leaves the disk with it.
+func (c *Cache) Drop(paths ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, path := range paths {
+		if element, ok := c.byName[name(path)]; ok {
+			c.removeLocked(element)
 		}
-		c.order.Remove(oldest)
-		delete(c.byName, e.name)
-		c.used -= e.size
 	}
 }
 

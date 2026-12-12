@@ -132,6 +132,8 @@ type Store struct {
 	// canvasPictures draws missing canvas pictures before a publish
 	// (ConfigureCanvasPictures).
 	canvasPictures canvasPictureSlot
+	// canvasPublished: a queued publish went live (OnCanvasPublished).
+	canvasPublished atomic.Pointer[func(ctx context.Context, assignmentID string)]
 }
 
 // OnPaperHandedIn sets what starts the read of a paper the server submits for

@@ -42,7 +42,7 @@ func TestGradedQuizBillsSubmittedCanvasAtClose(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		board := DrawingObject{Key: "drawings/" + run.ID + "/board.ydoc", Bytes: size, Type: "application/octet-stream"}
+		board := testBoard(size)
 		if _, err := f.s.SaveAssignmentDrawing(ctx, user, run.ID, "p4", board, nil, nil, now); err != nil {
 			t.Fatal(err)
 		}
@@ -274,7 +274,7 @@ func billedCanvas(t *testing.T, f assignmentFixture, maker string, size int64, n
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board.ydoc", Bytes: size, Type: "application/octet-stream"}
+	board := testBoard(size)
 	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p4", board, nil, nil, now); err != nil {
 		t.Fatal(err)
 	}

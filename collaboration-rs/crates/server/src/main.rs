@@ -28,6 +28,7 @@ mod memory;
 mod model;
 mod note_store;
 mod observe;
+mod pictures;
 mod presence;
 mod projection;
 mod protocol;
@@ -73,11 +74,14 @@ fn main() {
         // the answer on stdout, nothing logged there. No Sentry: a failure
         // surfaces as the server's failed conversion.
         Some("markdown") => std::process::exit(markdown::serve()),
+        // One question board's picture (pictures.rs): the board and its
+        // pictures on stdin, the picture on stdout, nothing logged there.
+        Some("picture") => std::process::exit(pictures::serve()),
         // The pin bump's seed check (openwiki/deployment-runbook.md).
         Some("seed-check") => std::process::exit(seed_check(args.next())),
         Some(other) => {
             eprintln!(
-                "unknown command {other:?}; usage: capy-collaboration [engine | markdown | seed-check [manifest]]"
+                "unknown command {other:?}; usage: capy-collaboration [engine | markdown | picture | seed-check [manifest]]"
             );
             std::process::exit(2);
         }
@@ -207,10 +211,19 @@ async fn serve(config: Config) -> Result<(), String> {
             )
         })?,
     );
-    // The picture renderer's faces, once: the embedded ones, and the server's
-    // checked to be in their folder (each read on first use).
-    let picture_fonts = picture::Fonts::open(&config.picture_fonts)
+    // The picture renderer's faces: the server's checked to be in their
+    // folder, where each picture child reads them (pictures.rs).
+    picture::Fonts::open(&config.picture_fonts)
         .map_err(|error| format!("picture fonts {}: {error}", config.picture_fonts.display()))?;
+    let pictures = pictures::Drawer::new(
+        std::env::current_exe().map_err(|error| format!("this binary's path: {error}"))?,
+        vec!["picture".into()],
+        config.picture_fonts.clone(),
+        pictures::PROCESSES,
+        pictures::WAIT,
+        pictures::DEADLINE,
+        pictures::MEMORY_LIMIT_BYTES,
+    );
     // Agent markdown conversions: child processes of this binary.
     let markdown = markdown::Converter::new(
         std::env::current_exe().map_err(|error| format!("this binary's path: {error}"))?,
@@ -227,12 +240,13 @@ async fn serve(config: Config) -> Result<(), String> {
     let joined = crate::seats::Joined::new(config.joined_per_user);
     let per_document = crate::seats::Joined::new(config.connections_per_document);
     // Admission by memory within collab's share (todo-collab-memory.md); the
-    // markdown children are charged at their cap.
+    // markdown and picture children are charged at their cap.
     let memory = Arc::new(crate::memory::Memory::of_process(
         config.memory_share_bytes,
         config.memory_reserve_bytes,
     ));
     let markdown = markdown.admitted(memory.clone());
+    let pictures = pictures.admitted(memory.clone());
     let app = Arc::new(App {
         instance_id: format!("{}-{}", std::process::id(), uuid::Uuid::new_v4()),
         config,
@@ -263,8 +277,7 @@ async fn serve(config: Config) -> Result<(), String> {
         group_slots: Default::default(),
         board_work: crate::work::WorkLimit::new(crate::work::BOARD_WORK, crate::trim::give_back),
         memory,
-        picture_fonts: std::sync::Mutex::new(picture_fonts),
-        picture_turn: Arc::default(),
+        pictures,
         markdown,
     });
     let rooms: Arc<dyn sources::Rooms> = Arc::new(source_rooms::ServerRooms {

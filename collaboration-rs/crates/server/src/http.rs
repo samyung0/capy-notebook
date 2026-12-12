@@ -479,6 +479,12 @@ async fn board(
         .await
         .unwrap_or_else(|error| Err(crate::edits::DocumentError::Unknown(error.to_string())));
     match result {
+        Ok(value) if uri.path().ends_with("/question") => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            crate::board_agent::question_text(value),
+        )
+            .into_response(),
         Ok(value) => json_response(StatusCode::OK, value),
         Err(error) => {
             let (status, body) = error.status_and_body();
@@ -890,10 +896,21 @@ pub(crate) mod tests {
                 Box::new(|| Ok(crate::memory::Reading::default())),
                 std::sync::Arc::new(|| {}),
             )),
-            // This checkout's faces (`pnpm run fonts:picture` fetches the
-            // server's).
-            picture_fonts: std::sync::Mutex::new(picture::Fonts::load().unwrap()),
-            picture_turn: std::sync::Arc::default(),
+            // A stand-in child (unit tests have no server binary;
+            // tests/picture_child.rs runs the real one): every board draws
+            // as a 1568 × 980 picture of four bytes.
+            pictures: crate::pictures::Drawer::new(
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    r"cat >/dev/null; printf 'P\040\006\000\000\324\003\000\000RIFF'".into(),
+                ],
+                "fonts".into(),
+                1,
+                std::time::Duration::from_secs(5),
+                std::time::Duration::from_secs(10),
+                1 << 30,
+            ),
             // A stand-in child (unit tests have no server binary;
             // tests/markdown_child.rs runs the real one): an edit with a
             // quiz fence has it refused, a panic fails, anything else
@@ -915,6 +932,22 @@ pub(crate) mod tests {
                 1 << 30,
             ),
         })
+    }
+
+    /// The unit tests' stand-in drawer starts and answers a 1568 × 980
+    /// picture.
+    #[tokio::test]
+    async fn the_stand_in_drawer_draws() {
+        let app = offline_app();
+        assert_eq!(
+            app.pictures.draw(b"board", &Default::default()).await,
+            crate::pictures::Outcome::Drawn(picture::Picture {
+                webp: b"RIFF".to_vec(),
+                width: 1568,
+                height: 980,
+            })
+        );
+        let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
     }
 
     /// A room being reset (a discard, a rejected lineage) refuses an agent

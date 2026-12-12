@@ -222,7 +222,7 @@ impl Converter {
 }
 
 /// The last lines of a child's stderr, for the error report.
-fn tail(stderr: &[u8]) -> String {
+pub(crate) fn tail(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let start = text.len().saturating_sub(2000);
     let start = (start..=text.len())
@@ -237,7 +237,7 @@ fn tail(stderr: &[u8]) -> String {
 /// thread, whose stack is outside the data cap; a conversion recurses at most
 /// 128 levels.
 pub fn serve() -> i32 {
-    if let Err(error) = apply_limits() {
+    if let Err(error) = apply_limits(ENV_MEMORY_LIMIT) {
         eprintln!("markdown limits not applied: {error}");
         return UNLIMITED;
     }
@@ -289,18 +289,19 @@ pub fn serve() -> i32 {
     0
 }
 
-/// The data cap (Linux): `RLIMIT_DATA` counts the heap and private
+/// A child's data cap, read from the server's variable `memory_limit`
+/// (Linux): `RLIMIT_DATA` counts the heap and private
 /// anonymous mappings, so an allocation past it fails and the child aborts;
 /// niceness [NICE]; `oom_score_adj` 1000 makes the child, not the server, the
 /// kernel's first choice on a host out of memory. Any of them not applied is
 /// an error: the child never converts without them (the 2026-12-11 final
 /// review). Elsewhere (dev builds) the cap is read but none is applied.
 #[cfg_attr(target_os = "linux", allow(unsafe_code))]
-fn apply_limits() -> Result<(), String> {
-    let limit = std::env::var(ENV_MEMORY_LIMIT)
+pub(crate) fn apply_limits(memory_limit: &str) -> Result<(), String> {
+    let limit = std::env::var(memory_limit)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .ok_or_else(|| format!("{ENV_MEMORY_LIMIT} is not a byte count"))?;
+        .ok_or_else(|| format!("{memory_limit} is not a byte count"))?;
     #[cfg(target_os = "linux")]
     {
         rlimit::setrlimit(rlimit::Resource::DATA, limit, limit)
@@ -326,7 +327,9 @@ fn passes(name: &str) -> bool {
 }
 
 /// The variables of `vars` (the server's) a child gets.
-fn child_env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
+pub(crate) fn child_env(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
     vars.filter(|(name, _)| name.to_str().is_some_and(passes))
         .collect()
 }

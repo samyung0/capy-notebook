@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/assetcache"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -31,15 +32,17 @@ type artifactTTL struct {
 	CaptionDays int
 }
 
-// runBlobReaper drains the deletion outbox until the ticker stops.
-func runBlobReaper(ctx context.Context, st *store.Store, bs blob.Store, ttl artifactTTL) {
-	reapBlobs(ctx, st, bs, ttl)
+// runBlobReaper drains the deletion outbox until the ticker stops. Each
+// deleted object also leaves the board asset cache (assetcache), which this
+// process holds.
+func runBlobReaper(ctx context.Context, st *store.Store, bs blob.Store, ttl artifactTTL, cache *assetcache.Cache) {
+	reapBlobs(ctx, st, bs, ttl, cache)
 	ticker := time.NewTicker(blobReapInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			reapBlobs(ctx, st, bs, ttl)
+			reapBlobs(ctx, st, bs, ttl, cache)
 		case <-ctx.Done():
 			return
 		}
@@ -47,7 +50,7 @@ func runBlobReaper(ctx context.Context, st *store.Store, bs blob.Store, ttl arti
 }
 
 // reapBlobs deletes every due batch, stopping at the first short or failed one.
-func reapBlobs(ctx context.Context, st *store.Store, bs blob.Store, ttl artifactTTL) {
+func reapBlobs(ctx context.Context, st *store.Store, bs blob.Store, ttl artifactTTL, cache *assetcache.Cache) {
 	if n, err := st.SweepArtifactCache(ctx, ttl.CaptionDays); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("sweep artifact cache: %v", err)
@@ -117,6 +120,9 @@ func reapBlobs(ctx context.Context, st *store.Store, bs blob.Store, ttl artifact
 			return
 		}
 		if len(deleted) > 0 {
+			for _, claim := range deleted {
+				cache.Drop(claim.ObjectPath)
+			}
 			log.Printf("reaped %d blob(s)", len(deleted))
 		}
 		// A short batch means the queue is drained for now.

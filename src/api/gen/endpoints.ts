@@ -46,6 +46,8 @@ import type {
   BankSummaryOutputBody,
   BillingCheckoutReq,
   BillingInfo,
+  BoardCreatedOutputBody,
+  BoardInputBody,
   BootstrapSourceDocumentParams,
   BrowserSourceSession,
   CanvasBoardBody,
@@ -1642,7 +1644,7 @@ export const getPublishAssignmentUrl = (id: string,) => {
 }
 
 /**
- * @summary Give a draft to its members
+ * @summary Give a draft to its members; with 5 or more lost canvas pictures it is publishing while they are drawn
  */
 export const publishAssignment = async (id: string, options?: RequestInit): Promise<publishAssignmentResponse> => {
 
@@ -1660,6 +1662,56 @@ export const publishAssignment = async (id: string, options?: RequestInit): Prom
 
   const data: publishAssignmentResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as publishAssignmentResponse
+}
+
+
+
+export type cancelAssignmentPublishingResponse200 = {
+  data: Assignment
+  status: 200
+}
+
+export type cancelAssignmentPublishingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type cancelAssignmentPublishingResponseSuccess = (cancelAssignmentPublishingResponse200) & {
+  headers: Headers;
+};
+export type cancelAssignmentPublishingResponseError = (cancelAssignmentPublishingResponseDefault) & {
+  headers: Headers;
+};
+
+export type cancelAssignmentPublishingResponse = (cancelAssignmentPublishingResponseSuccess | cancelAssignmentPublishingResponseError)
+
+export const getCancelAssignmentPublishingUrl = (id: string,) => {
+
+
+
+
+  return `/api/assignments/${id}/publishing`
+}
+
+/**
+ * @summary Stop a draft's publish while its canvas pictures are drawn, leaving it a draft
+ */
+export const cancelAssignmentPublishing = async (id: string, options?: RequestInit): Promise<cancelAssignmentPublishingResponse> => {
+
+  const res = await fetch(getCancelAssignmentPublishingUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelAssignmentPublishingResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as cancelAssignmentPublishingResponse
 }
 
 
@@ -4663,7 +4715,7 @@ export const getGetDrawingUrl = (id: string,) => {
 }
 
 /**
- * @summary A drawing answer's board and picture, as links that last the hour
+ * @summary A drawing answer's picture and the pictures on its board, as links that last the hour
  */
 export const getDrawing = async (id: string, options?: RequestInit): Promise<getDrawingResponse> => {
 
@@ -4681,6 +4733,56 @@ export const getDrawing = async (id: string, options?: RequestInit): Promise<get
 
   const data: getDrawingResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getDrawingResponse
+}
+
+
+
+export type getDrawingBoardResponse200 = {
+  data: unknown
+  status: 200
+}
+
+export type getDrawingBoardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getDrawingBoardResponseSuccess = (getDrawingBoardResponse200) & {
+  headers: Headers;
+};
+export type getDrawingBoardResponseError = (getDrawingBoardResponseDefault) & {
+  headers: Headers;
+};
+
+export type getDrawingBoardResponse = (getDrawingBoardResponseSuccess | getDrawingBoardResponseError)
+
+export const getGetDrawingBoardUrl = (id: string,) => {
+
+
+
+
+  return `/api/drawings/${id}/board`
+}
+
+/**
+ * @summary A drawing answer's board, as board JSON
+ */
+export const getDrawingBoard = async (id: string, options?: RequestInit): Promise<getDrawingBoardResponse> => {
+
+  const res = await fetch(getGetDrawingBoardUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getDrawingBoardResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getDrawingBoardResponse
 }
 
 
@@ -4795,6 +4897,56 @@ export const deleteEditorAsset = async (assetId: string, options?: RequestInit):
 
   const data: deleteEditorAssetResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as deleteEditorAssetResponse
+}
+
+
+
+export type getEditorAssetBoardResponse200 = {
+  data: unknown
+  status: 200
+}
+
+export type getEditorAssetBoardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getEditorAssetBoardResponseSuccess = (getEditorAssetBoardResponse200) & {
+  headers: Headers;
+};
+export type getEditorAssetBoardResponseError = (getEditorAssetBoardResponseDefault) & {
+  headers: Headers;
+};
+
+export type getEditorAssetBoardResponse = (getEditorAssetBoardResponseSuccess | getEditorAssetBoardResponseError)
+
+export const getGetEditorAssetBoardUrl = (assetId: string,) => {
+
+
+
+
+  return `/api/editor-assets/${assetId}/board`
+}
+
+/**
+ * @summary A board asset's board, as board JSON, to whoever may open the asset
+ */
+export const getEditorAssetBoard = async (assetId: string, options?: RequestInit): Promise<getEditorAssetBoardResponse> => {
+
+  const res = await fetch(getGetEditorAssetBoardUrl(assetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getEditorAssetBoardResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getEditorAssetBoardResponse
 }
 
 
@@ -7809,6 +7961,71 @@ export const listItemBankTags = async (bankId: string, options?: RequestInit): P
 
 
 
+export type createBankQuestionBoardResponse201 = {
+  data: BoardCreatedOutputBody
+  status: 201
+}
+
+export type createBankQuestionBoardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createBankQuestionBoardResponseSuccess = (createBankQuestionBoardResponse201) & {
+  headers: Headers;
+};
+export type createBankQuestionBoardResponseError = (createBankQuestionBoardResponseDefault) & {
+  headers: Headers;
+};
+
+export type createBankQuestionBoardResponse = (createBankQuestionBoardResponseSuccess | createBankQuestionBoardResponseError)
+
+export const getCreateBankQuestionBoardUrl = (id: string,) => {
+
+
+
+
+  return `/api/item-banks/${id}/question-boards`
+}
+
+/**
+ * @summary Store a bank question's board, which waits for the question's save to name it
+ */
+export const createBankQuestionBoard = async (id: string,
+    boardInputBody: NonReadonly<BoardInputBody>, options?: RequestInit): Promise<createBankQuestionBoardResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCreateBankQuestionBoardUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(boardInputBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: createBankQuestionBoardResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as createBankQuestionBoardResponse
+}
+
+
+
 export type listItemsResponse200 = {
   data: ItemPage
   status: 200
@@ -8596,6 +8813,71 @@ export const getMaterial = async (id: string,
 
   const data: getMaterialResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getMaterialResponse
+}
+
+
+
+export type createMaterialBoardResponse201 = {
+  data: BoardCreatedOutputBody
+  status: 201
+}
+
+export type createMaterialBoardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createMaterialBoardResponseSuccess = (createMaterialBoardResponse201) & {
+  headers: Headers;
+};
+export type createMaterialBoardResponseError = (createMaterialBoardResponseDefault) & {
+  headers: Headers;
+};
+
+export type createMaterialBoardResponse = (createMaterialBoardResponseSuccess | createMaterialBoardResponseError)
+
+export const getCreateMaterialBoardUrl = (id: string,) => {
+
+
+
+
+  return `/api/materials/${id}/boards`
+}
+
+/**
+ * @summary Store a quiz's board (a canvas block's or a drawn sample answer's) as an asset of the quiz
+ */
+export const createMaterialBoard = async (id: string,
+    boardInputBody: NonReadonly<BoardInputBody>, options?: RequestInit): Promise<createMaterialBoardResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCreateMaterialBoardUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(boardInputBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: createMaterialBoardResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as createMaterialBoardResponse
 }
 
 
@@ -10639,6 +10921,58 @@ export const getAnonymousNoteAsset = async (token: string,
 
 
 
+export type getAnonymousNoteBoardResponse200 = {
+  data: unknown
+  status: 200
+}
+
+export type getAnonymousNoteBoardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getAnonymousNoteBoardResponseSuccess = (getAnonymousNoteBoardResponse200) & {
+  headers: Headers;
+};
+export type getAnonymousNoteBoardResponseError = (getAnonymousNoteBoardResponseDefault) & {
+  headers: Headers;
+};
+
+export type getAnonymousNoteBoardResponse = (getAnonymousNoteBoardResponseSuccess | getAnonymousNoteBoardResponseError)
+
+export const getGetAnonymousNoteBoardUrl = (token: string,
+    assetId: string,) => {
+
+
+
+
+  return `/api/public/notes/${token}/boards/${assetId}`
+}
+
+/**
+ * @summary Get a board a shared note's embedded quiz shows, as board JSON
+ */
+export const getAnonymousNoteBoard = async (token: string,
+    assetId: string, options?: RequestInit): Promise<getAnonymousNoteBoardResponse> => {
+
+  const res = await fetch(getGetAnonymousNoteBoardUrl(token,assetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAnonymousNoteBoardResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getAnonymousNoteBoardResponse
+}
+
+
+
 export type gradeAnonymousNoteQuizResponse200 = {
   data: GradedQuestion
   status: 200
@@ -10804,6 +11138,58 @@ export const getAnonymousQuizAsset = async (token: string,
 
   const data: getAnonymousQuizAssetResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getAnonymousQuizAssetResponse
+}
+
+
+
+export type getAnonymousQuizBoardResponse200 = {
+  data: unknown
+  status: 200
+}
+
+export type getAnonymousQuizBoardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getAnonymousQuizBoardResponseSuccess = (getAnonymousQuizBoardResponse200) & {
+  headers: Headers;
+};
+export type getAnonymousQuizBoardResponseError = (getAnonymousQuizBoardResponseDefault) & {
+  headers: Headers;
+};
+
+export type getAnonymousQuizBoardResponse = (getAnonymousQuizBoardResponseSuccess | getAnonymousQuizBoardResponseError)
+
+export const getGetAnonymousQuizBoardUrl = (token: string,
+    assetId: string,) => {
+
+
+
+
+  return `/api/public/quizzes/${token}/boards/${assetId}`
+}
+
+/**
+ * @summary Get a board a shared quiz shows, as board JSON
+ */
+export const getAnonymousQuizBoard = async (token: string,
+    assetId: string, options?: RequestInit): Promise<getAnonymousQuizBoardResponse> => {
+
+  const res = await fetch(getGetAnonymousQuizBoardUrl(token,assetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAnonymousQuizBoardResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getAnonymousQuizBoardResponse
 }
 
 

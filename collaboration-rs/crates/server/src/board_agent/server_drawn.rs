@@ -7,7 +7,8 @@
 //! reads them; every refusal an agent's write meets for one is said by
 //! collab's one table ([Refused::message], in `notes::server_drawn`, which
 //! the question validators share): the kinds it takes, the characters its
-//! picture draws and the pictures it holds. What the renderer itself refuses when it draws
+//! picture draws, the pictures it holds, and its notes and formulas
+//! ([bounds]); the editor's ranges bound every canvas (`write.rs`). What the renderer itself refuses when it draws
 //! (`picture::Refusal`, a formula katex-rs cannot read among it) reaches the
 //! agent as the route's `picture_refused`.
 
@@ -36,8 +37,9 @@ pub fn counts(flavour: &str) -> bool {
 }
 
 /// The first op writing a character the picture cannot draw, anywhere in
-/// what it writes (as the browser's Done checks every value), counted from
-/// 0, with the character.
+/// the text it writes that the picture draws (all but
+/// [notes::server_drawn::UNDRAWN]'s keys, as the browser's Done checks),
+/// counted from 0, with the character.
 pub fn characters(ops: &[Op]) -> Option<(usize, Refused)> {
     fn first(value: &Value) -> Option<char> {
         match value {
@@ -53,9 +55,47 @@ pub fn characters(ops: &[Op]) -> Option<(usize, Refused)> {
             Op::Edit { set, .. } => set,
             Op::Remove { .. } => return None,
         };
-        let c = written.values().find_map(first)?;
+        let c = written
+            .iter()
+            .filter(|(key, _)| !notes::server_drawn::UNDRAWN.contains(&key.as_str()))
+            .find_map(|(_, value)| first(value))?;
         Some((n, Refused::Character(c)))
     })
+}
+
+/// The first of `ids` on `board` past the limits that hold because the
+/// server draws it (`picture::bounds`: formulas defining commands; the
+/// editor's ranges, which every canvas keeps to, are checked before), with
+/// its id; a board the renderer cannot read (a note past its 100 blocks or 64
+/// levels, a list number past 9999) is the renderer's refusal.
+pub fn bounds<T: yrs::ReadTxn>(
+    board: &T,
+    ids: &[String],
+) -> Result<Option<(String, Refused)>, picture::Refusal> {
+    use picture::bounds::Bound;
+    // As JavaScript prints a number: 1e-6, 1000000, 0.001.
+    let js = |n: f64| picture::bounds::js_number(n);
+    Ok(picture::unbounded(board, ids)?.map(|(id, bound)| {
+        let refused = match bound {
+            Bound::Number {
+                what,
+                value,
+                min,
+                max,
+            } => Refused::Number {
+                id: id.clone(),
+                what: what.to_owned(),
+                value: js(value),
+                min: js(min),
+                max: js(max),
+            },
+            Bound::Defines(command) => Refused::Defines {
+                id: id.clone(),
+                command,
+            },
+        };
+        (id, refused)
+    }))
 }
 
 #[cfg(test)]
@@ -107,16 +147,19 @@ mod tests {
     }
 
     /// The first op writing a refused character anywhere in its record is
-    /// named; a remove writes nothing.
+    /// named; a remove writes nothing, and a group's title and a canvas
+    /// picture's caption are never drawn, though a note's picture's is.
     #[test]
     fn characters_name_the_first_op_writing_one() {
         let ops = super::super::write::parse_ops(&[
             json!({"op": "add", "record": {"type": "text", "text": "中文 αβγ 😀"}}),
             json!({"op": "remove", "id": "x", "seen": "s"}),
-            json!({"op": "add", "record": {"type": "note", "blocks": [{"type": "paragraph", "text": "ok שלום"}]}}),
+            json!({"op": "add", "record": {"type": "group", "title": "سلام"}}),
+            json!({"op": "edit", "id": "i", "seen": "s", "set": {"caption": "ไทย"}}),
+            json!({"op": "add", "record": {"type": "note", "blocks": [{"type": "image", "asset": "a", "caption": "ok שלום"}]}}),
         ])
         .unwrap();
-        assert_eq!(characters(&ops[..2]), None);
-        assert_eq!(characters(&ops), Some((2, Refused::Character('\u{5E9}'))));
+        assert_eq!(characters(&ops[..4]), None);
+        assert_eq!(characters(&ops), Some((4, Refused::Character('\u{5E9}'))));
     }
 }

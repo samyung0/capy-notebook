@@ -2,10 +2,11 @@
 //! step 1; weighted by memory since 2026-12-11, todo-collab-memory.md
 //! decision 3 B): a canvas room's load, its folds, its durable projection,
 //! the trial of an update past a small edit, the answer to a joiner behind
-//! its base, an agent's read or edit of a board and a question board's
-//! picture each build the whole board, or its pictures, in memory. Each is
-//! charged what it may hold at its peak ([WorkKind::charge],
-//! [picture_charge]) against [BOARD_WORK], and waits, in arrival order, until
+//! its base and an agent's read or edit of a board each build the whole
+//! board in memory (a question board's picture is drawn in a child process,
+//! charged on its own: `pictures.rs`). Each is charged what it may hold at
+//! its peak ([WorkKind::charge]) against [BOARD_WORK], and waits, in arrival
+//! order, until
 //! its charge fits beside the work running. A charge past the pool takes
 //! the whole pool, so it runs alone. Office and text source rooms and notes
 //! do not take it.
@@ -39,13 +40,6 @@ const MIB: u64 = 1024 * 1024;
 /// time).
 pub const BOARD_WORK: u64 = 500 * MIB;
 
-/// What a picture draw is charged before its largest picture (the board,
-/// the canvas and the encoder; measured 2026-12-11, todo-collab-memory.md
-/// Trimmed).
-const PICTURE_BASE: u64 = 40 * MIB;
-/// What a draw holds per pixel of the picture it decodes, one at a time.
-const PICTURE_PER_PIXEL: u64 = 12;
-
 /// The pool's unit: charges are rounded up to whole KiB, so the pool's
 /// permits fit a semaphore's `u32` acquire.
 const UNIT: u64 = 1024;
@@ -76,8 +70,6 @@ pub enum WorkKind {
     /// An agent's read or edit of a board, on a copy of the whole board
     /// (`board_agent.rs`).
     Agent,
-    /// A question board's picture ([picture_charge]).
-    Picture,
 }
 
 impl WorkKind {
@@ -90,28 +82,19 @@ impl WorkKind {
             WorkKind::Trial => "trial",
             WorkKind::Rejoin => "rejoin",
             WorkKind::Agent => "agent",
-            WorkKind::Picture => "picture",
         }
     }
 
     /// What this work on a board of `bytes` stored bytes is charged (Epo
     /// 2026-12-11): a load twice its bytes (it never decodes the base);
     /// anything that builds the whole board 25 times (a typed set's 10 and a
-    /// fold's measured worst, 92 MiB on a 4 MB board, with room). A
-    /// picture's is [picture_charge].
+    /// fold's measured worst, 92 MiB on a 4 MB board, with room).
     pub fn charge(self, bytes: u64) -> u64 {
         match self {
             WorkKind::Load => 2 * bytes,
             _ => 25 * bytes,
         }
     }
-}
-
-/// A question board's picture's charge (Epo 2026-12-11): 40 MiB, plus 12
-/// bytes a pixel of its largest picture, as pictures are decoded one at a
-/// time (`picture::pixels` reads them from the files' headers).
-pub fn picture_charge(largest_pixels: u64) -> u64 {
-    PICTURE_BASE + PICTURE_PER_PIXEL * largest_pixels
 }
 
 /// A pool of bytes for whole-board work, with its waits and runs.
@@ -342,7 +325,7 @@ mod tests {
     }
 
     /// The decided charges (Epo 2026-12-11): a load twice its board's bytes,
-    /// other board work 25 times, a picture 40 MiB plus 12 bytes a pixel.
+    /// other board work 25 times.
     #[test]
     fn charges_as_decided() {
         assert_eq!(WorkKind::Load.charge(4 * MIB), 8 * MIB);
@@ -356,6 +339,5 @@ mod tests {
         ] {
             assert_eq!(kind.charge(4 * MIB), 100 * MIB, "{kind:?}");
         }
-        assert_eq!(picture_charge(2400 * 2400), 40 * MIB + 12 * 2400 * 2400);
     }
 }

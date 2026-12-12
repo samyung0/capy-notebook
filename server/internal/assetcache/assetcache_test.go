@@ -117,6 +117,27 @@ func TestAReopenedCacheKeepsItsFilesInOrder(t *testing.T) {
 	}
 }
 
+// Drop removes a deleted object's file and its bytes, so it leaves the disk
+// with the bucket's copy; dropping one the cache does not hold is nothing.
+func TestDropRemovesADeletedObjectsFile(t *testing.T) {
+	dir := t.TempDir()
+	b := newBucket(map[string]int{"a/1": 40, "b/2": 40})
+	c, err := Open(dir, 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, c, "a/1")
+	read(t, c, "b/2")
+	c.Drop("a/1", "never/read")
+	if _, err := os.Stat(filepath.Join(dir, name("a/1"))); !errors.Is(err, os.ErrNotExist) || c.Used() != 40 {
+		t.Fatalf("after the drop: stat %v, used %d", err, c.Used())
+	}
+	read(t, c, "b/2")
+	if b.reads["b/2"] != 1 {
+		t.Fatalf("reads %v: want b/2 still held", b.reads)
+	}
+}
+
 // The cache needs its folder and a positive cap: there is no default.
 func TestOpenNeedsAFolderAndACap(t *testing.T) {
 	if _, err := Open("", 10, newBucket(nil)); err == nil {

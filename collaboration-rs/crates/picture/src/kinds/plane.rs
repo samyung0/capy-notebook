@@ -5,10 +5,13 @@
 //! Liberation Sans for the browser's Arial (plan §4).
 //!
 //! The submodules are the engine, shared with charts (`canvas`, `number`)
-//! and shape marks (`graph`, `elements`).
+//! and shape marks (`graph`, `elements`); formula rows are read and sampled
+//! by `expression` and `curves`.
 
 pub(super) mod canvas;
+pub(super) mod curves;
 pub(super) mod elements;
+pub(super) mod expression;
 pub(super) mod graph;
 pub(super) mod grid;
 pub(super) mod number;
@@ -96,7 +99,6 @@ pub(super) mod tests {
 
     use super::*;
     use crate::Fonts;
-    use crate::kinds::Frame;
 
     /// An element of the board from JSON: `{"$map": {…}}` for a Y.Map of
     /// keyed entries, anything else plain.
@@ -142,12 +144,7 @@ pub(super) mod tests {
             items: Vec::new(),
             layers: Vec::new(),
         };
-        let ctx = Ctx {
-            frame: Frame::of([0.0, 0.0]),
-            fonts: &fonts,
-            images: &images,
-            read: &read,
-        };
+        let ctx = Ctx::new(&read, &fonts, &images, HashMap::new()).unwrap();
         super::super::element(item, &ctx)
     }
 
@@ -161,34 +158,40 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn formulas_draw_and_rows_wait_unless_hidden() {
+    fn formulas_and_rows_draw_unless_hidden() {
         let formula = r#"{"f":{"order":"a1","element":{"id":"f","type":"formula","coords":[0,0],"latex":"x^2"HIDDEN}}}"#;
-        let row =
-            r#"{"r":{"order":"a1","element":{"id":"r","type":"expression","latex":"y=2x"HIDDEN}}}"#;
-        let glyphs = |items: &[display::Item]| {
-            fn count(items: &[display::Item]) -> usize {
-                items
-                    .iter()
-                    .map(|item| match item {
-                        display::Item::Glyphs(_) => 1,
-                        display::Item::Clip { items, .. }
-                        | display::Item::ClipPath { items, .. }
-                        | display::Item::Layer { items, .. } => count(items),
-                        _ => 0,
-                    })
-                    .sum()
-            }
-            count(items)
+        let row = |latex: &str, hidden: &str| {
+            plane(
+                &format!(
+                    r#"{{"r":{{"order":"a1","element":{{"id":"r","type":"expression","latex":"{latex}"{hidden}}}}}}}"#
+                ),
+                0.0,
+            )
         };
+        fn count(items: &[display::Item], glyphs: bool) -> usize {
+            items
+                .iter()
+                .map(|item| match item {
+                    display::Item::Glyphs(_) if glyphs => 1,
+                    display::Item::Stroke { .. } if !glyphs => 1,
+                    display::Item::Clip { items, .. }
+                    | display::Item::ClipPath { items, .. }
+                    | display::Item::Layer { items, .. } => count(items, glyphs),
+                    _ => 0,
+                })
+                .sum()
+        }
         let shown = drawn(&plane(&formula.replace("HIDDEN", ""), 0.0)).unwrap();
         let hidden = drawn(&plane(&formula.replace("HIDDEN", r#","hidden":true"#), 0.0)).unwrap();
         // x and its square, as two runs.
-        assert_eq!(glyphs(&shown), glyphs(&hidden) + 2);
-        assert_eq!(
-            drawn(&plane(&row.replace("HIDDEN", ""), 0.0)).unwrap_err(),
-            Refusal::Unsupported("formula rows".into())
-        );
-        assert!(drawn(&plane(&row.replace("HIDDEN", r#","hidden":true"#), 0.0)).is_ok());
+        assert_eq!(count(&shown, true), count(&hidden, true) + 2);
+        let strokes =
+            |latex: &str, hidden: &str| count(&drawn(&row(latex, hidden)).unwrap(), false);
+        let none = strokes("y=2x", r#","hidden":true"#);
+        assert_eq!(strokes("y=2x", ""), none + 1);
+        assert_eq!(strokes("x^{2}+y^{2}=4", ""), none + 1);
+        // A row the browser can't read draws nothing, as in the browser.
+        assert_eq!(strokes("y=kx", ""), none);
     }
 
     #[test]

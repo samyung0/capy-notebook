@@ -1,6 +1,11 @@
 import { HttpResponse, http } from 'msw';
 import type { EditorAssetItem } from '@/api/types';
 import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
+import {
+  type BoardJson,
+  boardFromJson,
+  boardToJson,
+} from '@/features/blocksuite/boardJson';
 import { coverEmbed, forgetCoverImage } from './covers';
 import {
   cancelMockUpload,
@@ -53,7 +58,7 @@ export const mockSvgAsset = (id: string, name: string, svg: string) => {
 type MockAssetUpload = {
   contentType: string;
   name: string;
-  purpose: 'image' | 'audio' | 'board';
+  purpose: 'image' | 'audio';
   sizeBytes: number;
 };
 
@@ -64,18 +69,11 @@ const uploads = new Map<
   { contentType: string; materialId?: string; name: string; purpose: string }
 >();
 
-/** Boards (base64 snapshots) served gzipped as board assets, as the bucket
- * holds them: e.g. a drawing question's sample answer. */
+/** Board assets (base64 snapshots), served as board JSON as the server keeps
+ * them in their rows: e.g. a drawing question's sample answer. */
 export const mockBoardAssets = new Map<string, string>();
 
-async function boardUrl(board: string) {
-  const packed = await new Response(
-    new Blob([fromBase64(board) as Uint8Array<ArrayBuffer>])
-      .stream()
-      .pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer();
-  return `data:application/gzip;base64,${toBase64(new Uint8Array(packed))}`;
-}
+const boardJsonOf = (board: string) => boardToJson(fromBase64(board));
 
 /** A material's uploaded image assets: what a canvas save may name. */
 export const mockImageAssets = (materialId: string) =>
@@ -119,13 +117,13 @@ export const embeds: EditorAssetItem[] = [
 
 export const editorAssetHandlers = [
   // Signed-out share pages load images, and a quiz's canvas boards, through
-  // the site Worker's route.
-  http.get('/p/:kind/:token/assets/:assetId', async ({ params }) => {
+  // the site Worker's routes.
+  http.get('/p/:kind/:token/boards/:assetId', ({ params }) => {
     const board = mockBoardAssets.get(String(params.assetId));
-    if (board !== undefined)
-      return new HttpResponse(
-        await (await fetch(await boardUrl(board))).blob()
-      );
+    if (board === undefined) return new HttpResponse(null, { status: 404 });
+    return HttpResponse.json(boardJsonOf(board));
+  }),
+  http.get('/p/:kind/:token/assets/:assetId', async ({ params }) => {
     const asset = assets[String(params.assetId)];
     if (!asset) return new HttpResponse(null, { status: 404 });
     return new HttpResponse(await (await fetch(asset.url)).blob());
@@ -172,6 +170,25 @@ export const editorAssetHandlers = [
       cancelMockUpload(String(params.uploadId))
     ),
   ]),
+  // A quiz's or bank question's board, posted as board JSON (Epo 2026-12-12).
+  ...['/api/materials/:id/boards', '/api/item-banks/:id/question-boards'].map(
+    (path) =>
+      http.post(path, async ({ request }) => {
+        const { board } = (await request.json()) as { board: BoardJson };
+        const id = `asset_mock_${crypto.randomUUID()}`;
+        const doc = toBase64(boardFromJson(board));
+        mockBoardAssets.set(id, doc);
+        return HttpResponse.json(
+          { assetId: id, sizeBytes: JSON.stringify(board).length },
+          { status: 201 }
+        );
+      })
+  ),
+  http.get('/api/editor-assets/:id/board', ({ params }) => {
+    const board = mockBoardAssets.get(String(params.id));
+    if (board === undefined) return new HttpResponse(null, { status: 404 });
+    return HttpResponse.json(boardJsonOf(board));
+  }),
   http.delete('/api/editor-assets/:id', ({ params }) => {
     const i = embeds.findIndex((item) => item.assetId === params.id);
     if (i < 0) return new HttpResponse(null, { status: 404 });
@@ -179,18 +196,17 @@ export const editorAssetHandlers = [
     forgetCoverImage(String(params.id));
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get('/api/editor-assets/:id/resolve', async ({ params }) => {
+  http.get('/api/editor-assets/:id/resolve', ({ params }) => {
     const id = String(params.id);
     const board = mockBoardAssets.get(id);
+    // A board has no object: resolve admits its reader alone.
     if (board !== undefined)
       return HttpResponse.json({
         assetId: id,
-        contentType: 'application/gzip',
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        name: 'sample.board',
+        contentType: 'application/json',
+        name: 'board.json',
         purpose: 'board',
         sizeBytes: board.length,
-        url: await boardUrl(board),
       });
     const asset = assets[id];
     if (!asset) return new HttpResponse(null, { status: 404 });

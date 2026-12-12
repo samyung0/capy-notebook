@@ -2,12 +2,11 @@ package mcpserver
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
 	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
@@ -34,11 +34,13 @@ import (
 // todo-canvas-picture-renderer.md), and both are stored as new assets of the
 // quiz or bank question, charged to the user; the block then names them as
 // {type, board, image}. A refused op or a picture the renderer refuses saves
-// nothing. Pictures (Epo 2026-12-10, P8) follow the workspace canvas's rule
-// for agents: an image op names an image asset the question may use, checked
-// here before collab sees it, the files of the board's pictures go with the
-// ops (Options.Pictures, through the disk cache), and the block's pictures
-// then name every picture the board holds.
+// nothing. The board is kept as board JSON in its asset row (Epo 2026-12-12),
+// the picture in the bucket. Pictures (Epo 2026-12-10, P8) follow the workspace canvas's rule
+// for agents: every image asset a drawing names, an image op's and each its
+// block's sent pictures name, is one the question may use, checked here
+// before collab or the bucket sees anything; the files of the pictures the
+// board holds go with the ops (Options.Pictures, through the disk cache),
+// and the block's pictures then name every picture the board holds.
 
 // Pictures reads the files of a board's pictures for its draw
 // (boardpictures.Pictures): each id on the board to its image asset, past
@@ -64,9 +66,10 @@ type drawing struct {
 	// kept is the block's board asset, which the ops change; "" draws on a
 	// new board.
 	kept string
-	// board and image are the drawing made, stored by putDrawn.
+	// board and image are the drawing made: the board kept in its row, the
+	// image's picture stored by putDrawn.
 	board, image store.AgentAsset
-	data         [2][]byte
+	picture      []byte
 	// pictures are the block's pictures after the ops: each picture's id on
 	// the board to its image asset.
 	pictures map[string]any
@@ -74,6 +77,16 @@ type drawing struct {
 
 // where names the drawing for a refusal.
 func (d *drawing) where() string { return fmt.Sprintf("question %d's canvas", d.question+1) }
+
+// imageIDs are the image assets the drawing names: its ops' and its block's
+// sent pictures'.
+func (d *drawing) imageIDs() []string {
+	var ids []string
+	for _, op := range d.ops {
+		ids = append(ids, opAssets(op)...)
+	}
+	return append(ids, slices.Collect(maps.Values(questions.CanvasPictures(d.block)))...)
+}
 
 // takeDrawings takes draw out of every canvas block of the questions (their
 // opening text, groups and parts), checking its shape; the blocks stay in
@@ -144,7 +157,7 @@ func canvasLists(q map[string]any) [][]any {
 }
 
 // drawRules say which assets a call's drawings may use: own, a kept board
-// of the question's; picture, an image an op puts on its board.
+// of the question's; picture, an image its board shows (imageIDs).
 type drawRules struct {
 	own     func(question int, asset store.EditorAsset) bool
 	picture func(ctx context.Context, question int, asset store.EditorAsset) bool
@@ -153,8 +166,9 @@ type drawRules struct {
 }
 
 // drawCanvases makes each drawing: its kept board (one own admits for its
-// question) read, the pictures its ops name checked, the ops applied, the
-// board and its picture checked against the user's caps. Nothing is stored.
+// question) read, every image it names checked, the ops applied with the
+// files of the pictures the board holds, the board and its picture checked
+// against the user's caps. Nothing is stored.
 func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, rules drawRules) error {
 	if len(drawings) == 0 {
 		return nil
@@ -169,25 +183,19 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 		return err
 	}
 	for _, d := range drawings {
-		var kept []byte
+		var kept json.RawMessage
 		if d.kept != "" {
 			if kept, err = t.keptBoard(ctx, d, rules.own); err != nil {
 				return err
 			}
 		}
-		named, err := t.opPictures(ctx, d, rules)
+		named, err := t.checkPictures(ctx, d, rules)
 		if err != nil {
 			return err
 		}
-		// The pictures the board may hold after its ops, sent with them for
-		// its picture: the block's, by their id on the board, and the ones
-		// the ops name, by their own.
-		shown := questions.CanvasPictures(d.block)
-		if shown == nil {
-			shown = map[string]string{}
-		}
-		for id := range named {
-			shown[id] = id
+		shown, err := t.shownPictures(ctx, d, kept, named)
+		if err != nil {
+			return err
 		}
 		files, err := t.pictures.Files(ctx, shown)
 		var over *boardpictures.Refusal
@@ -208,59 +216,84 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 		if d.pictures, err = boardPictures(d, board.Records, named); err != nil {
 			return err
 		}
-		if len(board.Board) > fieldlimits.DrawingBoardBytes {
+		checked, err := boardjson.Check(board.Board)
+		if errors.Is(err, boardjson.ErrTooBig) {
 			return refusal(fmt.Sprintf("%s: the drawing would be %d bytes, over a canvas's %d; draw less; nothing was saved",
 				d.where(), len(board.Board), fieldlimits.DrawingBoardBytes))
 		}
-		packed, err := gzipped(board.Board)
 		if err != nil {
-			return err
+			return failed(err, d.where()+" could not be drawn; nothing was saved")
 		}
 		picture := board.Picture
 		if cap := limits.EditorAssetBytes("image"); int64(len(picture)) > cap {
 			return refusal(fmt.Sprintf("%s: its picture is %d bytes, over the user's image cap of %d; nothing was saved",
 				d.where(), len(picture), cap))
 		}
-		d.board = store.DrawnAsset("board", "canvas.ydoc.gz", "application/gzip", ".gz", int64(len(packed)))
+		d.board = store.DrawnBoard(checked)
 		d.image = store.DrawnAsset("image", "canvas.webp", "image/webp", ".webp", int64(len(picture)))
-		d.data = [2][]byte{packed, picture}
+		d.picture = picture
 	}
 	return nil
 }
 
-// opPictures checks the image assets a drawing's ops name, as the
-// workspace canvas's agent writes check theirs: each an image the question
-// may use, ready, within a canvas picture's bytes, a PNG, JPEG, GIF or WebP.
-// One that is gone is kept as named, shown as missing (Epo 2026-12-10: a
-// save never fails on a reference it cannot resolve). It answers the ones
-// named.
-func (t *tools) opPictures(ctx context.Context, d *drawing, rules drawRules) (map[string]bool, error) {
+// checkPictures checks every image asset a drawing names (imageIDs), its
+// ops' and its block's sent pictures', as the workspace canvas's agent
+// writes check theirs: each an image the question may use, ready, within a
+// canvas picture's bytes, a PNG, JPEG, GIF or WebP. One that is gone passes,
+// shown as missing (Epo 2026-12-10: a save never fails on a reference it
+// cannot resolve). It answers the ones the ops name.
+func (t *tools) checkPictures(ctx context.Context, d *drawing, rules drawRules) (map[string]bool, error) {
+	ids := slices.Compact(slices.Sorted(slices.Values(d.imageIDs())))
+	rows, err := t.store.EditorAssetsByID(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		asset, ok := rows[id]
+		switch {
+		case !ok:
+		case asset.Purpose != "image", asset.Status != "ready", !rules.picture(ctx, d.question, asset):
+			return nil, refusal(fmt.Sprintf("%s: asset %q %s; nothing was saved", d.where(), id, rules.refused))
+		case asset.SizeBytes > boardcatalog.PictureBytesMax:
+			return nil, refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), boardcatalog.OpPictureOver(id, asset.SizeBytes)))
+		case !boardcatalog.PictureType(asset.ContentType):
+			return nil, refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), boardcatalog.OpPictureType(id)))
+		}
+	}
 	named := map[string]bool{}
 	for _, op := range d.ops {
 		for _, id := range opAssets(op) {
-			if named[id] {
-				continue
-			}
-			asset, err := t.store.GetEditorAsset(ctx, id)
-			if errors.Is(err, store.ErrNotFound) {
-				named[id] = true
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			switch {
-			case asset.Purpose != "image", asset.Status != "ready", !rules.picture(ctx, d.question, asset):
-				return nil, refusal(fmt.Sprintf("%s: asset %q %s; nothing was saved", d.where(), id, rules.refused))
-			case asset.SizeBytes > boardcatalog.PictureBytesMax:
-				return nil, refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), boardcatalog.OpPictureOver(id, asset.SizeBytes)))
-			case !boardcatalog.PictureType(asset.ContentType):
-				return nil, refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), boardcatalog.OpPictureType(id)))
-			}
 			named[id] = true
 		}
 	}
 	return named, nil
+}
+
+// shownPictures are the pictures whose files the drawing's draw takes, each
+// id on the board to its image asset: those the kept board holds that the
+// block's sent pictures map, and the ones the ops name, by their own id. A
+// new board holds only the ops'.
+func (t *tools) shownPictures(ctx context.Context, d *drawing, kept json.RawMessage, named map[string]bool) (map[string]string, error) {
+	shown := map[string]string{}
+	if sent := questions.CanvasPictures(d.block); kept != nil && len(sent) > 0 {
+		board, err := t.store.ReadQuestionBoard(ctx, kept)
+		if err != nil {
+			return nil, drawRefusal(d, err)
+		}
+		held, err := boardPictureIDs(board.Records)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range held {
+			if sent[id] != "" {
+				shown[id] = sent[id]
+			}
+		}
+	}
+	for id := range named {
+		shown[id] = id
+	}
+	return shown, nil
 }
 
 // opAssets are the assets an op names: an image record's, or an image block's
@@ -285,55 +318,62 @@ func opAssets(v any) []string {
 }
 
 // boardPictures is the block's pictures after its ops: every picture the
-// board holds (an image record's asset, or a note's image block's), by the
-// asset the block's sent pictures name for it, else itself when an op named
-// it. Any other is refused, naming it: the block lost the pictures it kept.
+// board holds, by the asset the block's sent pictures name for it, else
+// itself when an op named it. Any other is refused, naming it: the block
+// lost the pictures it kept.
 func boardPictures(d *drawing, records []json.RawMessage, named map[string]bool) (map[string]any, error) {
+	held, err := boardPictureIDs(records)
+	if err != nil {
+		return nil, err
+	}
 	sent := questions.CanvasPictures(d.block)
 	out := map[string]any{}
-	var walk func(v any) error
-	walk = func(v any) error {
+	for _, id := range held {
+		switch {
+		case sent[id] != "":
+			out[id] = sent[id]
+		case named[id]:
+			out[id] = id
+		default:
+			return nil, refusal(fmt.Sprintf("%s: the picture %s on its board is not in the block's pictures: "+
+				"keep the block's pictures as fetch shows them; nothing was saved", d.where(), id))
+		}
+	}
+	return out, nil
+}
+
+// boardPictureIDs are the pictures a board's records hold, by their id on
+// the board: an image record's asset, or a note's image block's.
+func boardPictureIDs(records []json.RawMessage) ([]string, error) {
+	var ids []string
+	var walk func(v any)
+	walk = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
 			if id, ok := v["asset"].(string); ok && v["type"] == "image" {
-				switch {
-				case sent[id] != "":
-					out[id] = sent[id]
-				case named[id]:
-					out[id] = id
-				default:
-					return refusal(fmt.Sprintf("%s: the picture %s on its board is not in the block's pictures: "+
-						"keep the block's pictures as fetch shows them; nothing was saved", d.where(), id))
-				}
+				ids = append(ids, id)
 			}
 			for _, value := range v {
-				if err := walk(value); err != nil {
-					return err
-				}
+				walk(value)
 			}
 		case []any:
 			for _, value := range v {
-				if err := walk(value); err != nil {
-					return err
-				}
+				walk(value)
 			}
 		}
-		return nil
 	}
 	for _, raw := range records {
 		var record any
 		if err := json.Unmarshal(raw, &record); err != nil {
 			return nil, err
 		}
-		if err := walk(record); err != nil {
-			return nil, err
-		}
+		walk(record)
 	}
-	return out, nil
+	return ids, nil
 }
 
 // keptBoard reads a drawing's kept board, which must be one own admits.
-func (t *tools) keptBoard(ctx context.Context, d *drawing, own func(question int, asset store.EditorAsset) bool) ([]byte, error) {
+func (t *tools) keptBoard(ctx context.Context, d *drawing, own func(question int, asset store.EditorAsset) bool) (json.RawMessage, error) {
 	asset, err := t.store.GetEditorAsset(ctx, d.kept)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && (asset.Purpose != "board" || asset.Status != "ready" || !own(d.question, asset))) {
 		return nil, refusal(fmt.Sprintf("%s: board %s is not this question's canvas board: keep the board and image "+
@@ -342,41 +382,7 @@ func (t *tools) keptBoard(ctx context.Context, d *drawing, own func(question int
 	if err != nil {
 		return nil, err
 	}
-	return t.readBoard(ctx, asset.ObjectPath)
-}
-
-// readBoard reads and inflates a board's stored document: a board asset's or
-// a drawn answer's.
-func (t *tools) readBoard(ctx context.Context, path string) ([]byte, error) {
-	if t.blob == nil {
-		return nil, errors.New("mcpserver: no blob store for a canvas's board")
-	}
-	stored, err := t.blob.Open(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	defer stored.Close()
-	inflated, err := gzip.NewReader(io.LimitReader(stored, fieldlimits.DrawingBoardBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", path, err)
-	}
-	board, err := io.ReadAll(io.LimitReader(inflated, 4*fieldlimits.DrawingBoardBytes))
-	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", path, err)
-	}
-	return board, nil
-}
-
-func gzipped(data []byte) ([]byte, error) {
-	var out bytes.Buffer
-	w := gzip.NewWriter(&out)
-	if _, err := w.Write(data); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return t.store.EditorAssetBoard(ctx, asset.ID)
 }
 
 // drawRefusal words collab's refusal of a drawing's ops for the agent, with
@@ -403,21 +409,17 @@ func drawRefusal(d *drawing, err error) error {
 	return refusal(text + "\nNothing was saved.")
 }
 
-// putDrawn stores each drawing's board and picture and points its block at
-// them. On error nothing is left stored.
+// putDrawn stores each drawing's picture and points its block at its board
+// and picture; the board goes in with the asset rows (drawnAssets). On error
+// nothing is left stored.
 func (t *tools) putDrawn(ctx context.Context, drawings []*drawing) error {
 	if t.blob == nil {
-		return errors.New("mcpserver: no blob store for a canvas's board")
+		return errors.New("mcpserver: no blob store for a canvas's picture")
 	}
 	for i, d := range drawings {
-		for j, asset := range []store.AgentAsset{d.board, d.image} {
-			if _, err := t.blob.PutObjectOnce(ctx, asset.ObjectPath, bytes.NewReader(d.data[j]), asset.ContentType, ""); err != nil {
-				t.dropDrawn(ctx, drawings[:i])
-				if j == 1 {
-					t.dropDrawn(ctx, []*drawing{{board: d.board}})
-				}
-				return err
-			}
+		if _, err := t.blob.PutObjectOnce(ctx, d.image.ObjectPath, bytes.NewReader(d.picture), d.image.ContentType, ""); err != nil {
+			t.dropDrawn(ctx, drawings[:i])
+			return err
 		}
 		d.block["board"], d.block["image"] = d.board.ID, d.image.ID
 		if len(d.pictures) > 0 {
@@ -429,13 +431,11 @@ func (t *tools) putDrawn(ctx context.Context, drawings []*drawing) error {
 	return nil
 }
 
-// dropDrawn deletes the stored objects of drawings no asset row took.
+// dropDrawn deletes the stored pictures of drawings no asset row took.
 func (t *tools) dropDrawn(ctx context.Context, drawings []*drawing) {
 	for _, d := range drawings {
-		for _, asset := range []store.AgentAsset{d.board, d.image} {
-			if asset.ObjectPath != "" {
-				_ = t.blob.Delete(context.WithoutCancel(ctx), asset.ObjectPath)
-			}
+		if d.image.ObjectPath != "" {
+			_ = t.blob.Delete(context.WithoutCancel(ctx), d.image.ObjectPath)
 		}
 	}
 }
@@ -461,7 +461,7 @@ type quizInfo struct {
 // before the retrieval service writes its questions: the route admits the
 // user's read, and only one who edits the quiz draws on it. The assets are
 // the quiz's own, as the write's check wants; a write refused after them
-// leaves them unnamed, for the quiz's next save to trash.
+// drops them (dropQuizDrawn).
 func (t *tools) drawQuiz(ctx context.Context, c *call, args map[string]any, drawings []*drawing) error {
 	quizID, _ := args["quiz_id"].(string)
 	if quizID == "" {
@@ -499,6 +499,22 @@ func (t *tools) drawQuiz(ctx context.Context, c *call, args map[string]any, draw
 	return nil
 }
 
+// dropQuizDrawn deletes the drawn assets of a quiz write the retrieval
+// service refused, so they are no longer charged or listed; their objects
+// go with their rows (the blob reaper). A failure only leaves them for the
+// quiz's next save to trash, so it is logged.
+func (t *tools) dropQuizDrawn(ctx context.Context, c *call, quizID string, drawings []*drawing) {
+	assets := drawnAssets(drawings)
+	ids := make([]string, len(assets))
+	for i, asset := range assets {
+		ids[i] = asset.ID
+	}
+	if err := t.store.DropAgentAssets(context.WithoutCancel(ctx), c.userID, quizID, ids); err != nil {
+		obs.Log(ctx).Warn("mcp refused quiz write left its drawn canvases", "quiz_id", quizID,
+			"error", obs.ScrubText(err.Error()))
+	}
+}
+
 // storeRefusal words a store refusal of a drawing's assets: the user's
 // storage is full, or the quiz is gone.
 func storeRefusal(err error) error {
@@ -534,7 +550,7 @@ func (t *tools) fetchQuestionBoard(ctx context.Context, c *call, id, block, curs
 		return nil, refusal("asset " + id + " is " + asset.Purpose + ": fetch reads a question canvas's board " +
 			"(its block's board id); view_pages shows an image")
 	}
-	stored, err := t.readBoard(ctx, asset.ObjectPath)
+	stored, err := t.store.EditorAssetBoard(ctx, asset.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -607,7 +623,7 @@ func (t *tools) fetchDrawing(ctx context.Context, c *call, id, block, cursor str
 	if assignment != "" {
 		c.touch(aimAt(ctx, t.store, assignmentItem(assignment)).WorkspaceID, assignmentItem(assignment))
 	}
-	stored, err := t.readBoard(ctx, d.BoardKey)
+	stored, err := t.store.DrawingBoard(ctx, d.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +661,7 @@ func showPicture(ctx context.Context, c *call, out fetchOut, mime string, read f
 // answer area and its records in z-order a page at a time, as a canvas reads,
 // or with block one record whole. Its metadata says image false until
 // showPicture puts the picture after the JSON.
-func (t *tools) boardRecords(ctx context.Context, stored []byte, block, cursor string) (fetchOut, error) {
+func (t *tools) boardRecords(ctx context.Context, stored json.RawMessage, block, cursor string) (fetchOut, error) {
 	board, err := t.store.ReadQuestionBoard(ctx, stored)
 	if err != nil {
 		return fetchOut{}, err

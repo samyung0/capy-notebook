@@ -55,8 +55,8 @@ func (l Limits) EditorAssetBytes(purpose string) int64 {
 	case "image", "cover":
 		return l.ImageBytes
 	case "board":
-		// A canvas's or a drawn sample answer's board: a drawing's own cap,
-		// gzipped or not.
+		// A canvas's or a drawn sample answer's board, charged its gzipped
+		// size: at most a drawing's own cap, which its JSON is held to.
 		return fieldlimits.DrawingBoardBytes
 	}
 	return l.SourceFileBytes

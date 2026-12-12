@@ -326,21 +326,16 @@ pub struct App {
     /// Each user's one unfinished group of pieces (`GroupSlots`).
     pub group_slots: GroupSlots,
     /// Whole-board work's memory pool (`work.rs`): canvas loads, folds,
-    /// durable projections, heavy-update trials, agents' board work and
-    /// question boards' pictures.
+    /// durable projections, heavy-update trials and agents' board work.
     pub board_work: crate::work::WorkLimit,
     /// Admission by memory (`memory.rs`): room loads, agents' work,
-    /// pictures and markdown children within collab's share (the markdown
-    /// converter holds it too).
+    /// picture and markdown children within collab's share (the markdown
+    /// converter and the drawer hold it too).
     pub memory: Arc<crate::memory::Memory>,
-    /// The picture renderer's faces, loaded once at start
-    /// (`COLLABORATION_PICTURE_FONTS`). `picture::Fonts` caches shapes in
-    /// cells, so draws take turns on it.
-    pub picture_fonts: Mutex<picture::Fonts>,
-    /// A draw's turn on the faces, taken before its pool and memory charges
-    /// and held until it ends: draws waiting for theirs hold neither, so
-    /// folds and loads never queue behind them (review N6).
-    pub picture_turn: Arc<tokio::sync::Mutex<()>>,
+    /// Question boards' pictures, each drawn in a child process
+    /// (`pictures.rs`); a draw waits for a slot before its memory charge, so
+    /// folds and loads never queue behind a waiting draw (review N6).
+    pub pictures: crate::pictures::Drawer,
 }
 
 /// Each user's one unfinished group of pieces in this process, across rooms

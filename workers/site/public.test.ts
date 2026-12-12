@@ -230,33 +230,33 @@ describe('anonymous material routes', () => {
     }
   );
 
-  // A shared quiz's canvases load their boards here (Epo 2026-11-23): a
-  // quiz's or an embedding note's gzipped board passes, a set's never.
+  // A shared quiz's canvases load their boards here (Epo 2026-11-23) as
+  // board JSON Go answers itself (Epo 2026-12-12): a quiz's or an embedding
+  // note's passes, cached as images are; a set's never reaches Go.
   it.each([
     ['quizzes', 200],
     ['notes', 200],
-    ['flashcards', 503],
+    ['flashcards', 404],
   ])('serves a canvas board on %s as %i', async (kind, status) => {
+    const json = '{"blocks": {"page": {"sys:flavour": "affine:page"}}}';
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({
-          contentType: 'application/gzip',
-          url: 'https://b2.example.test/board',
-        })
-      )
-      .mockResolvedValueOnce(new Response(new Uint8Array([31, 139, 8])));
+      .mockResolvedValueOnce(new Response(json));
     const board = await handleSiteRequest(
-      request(`/p/${kind}/${TOKEN}/assets/asset_board`),
+      request(`/p/${kind}/${TOKEN}/boards/asset_board`),
       env,
       fetcher
     );
     expect(board.status).toBe(status);
-    if (status !== 200) return;
-    expect(board.headers.get('Content-Type')).toBe('application/gzip');
-    expect(new Uint8Array(await board.arrayBuffer())).toEqual(
-      new Uint8Array([31, 139, 8])
+    if (status !== 200) return expect(fetcher).not.toHaveBeenCalled();
+    expect((fetcher.mock.calls[0][0] as Request).url).toBe(
+      `https://api.example.test/api/public/${kind}/${TOKEN}/boards/asset_board`
     );
+    expect(board.headers.get('Content-Type')).toBe('application/json');
+    expect(board.headers.get('Cache-Control')).toBe(
+      'public, s-maxage=300, max-age=0, must-revalidate'
+    );
+    expect(await board.text()).toBe(json);
   });
 
   it('redirects a shared note audio to its link, uncached; images still proxy', async () => {

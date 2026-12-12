@@ -1,9 +1,9 @@
 // Package boardpictures serves the collaboration server's picture renderer
 // (collaboration-rs/crates/picture, todo-canvas-picture-renderer.md): the
 // files of the pictures a question canvas's board holds, sent with each draw
-// since collab has no bucket client (§2, P8), and the draws publishing waits
-// on for the pictures of canvases and drawn sample answers whose file is
-// gone (§7, P7; samples Epo 2026-12-11).
+// since collab has no bucket client (§2, P8), and the draws publishing makes
+// in its request for the pictures of canvases and drawn sample answers whose
+// file is gone (§13.6, Epo 2026-12-12; samples Epo 2026-12-11).
 //
 // A board's pictures are read from their rows first: past the limits a board
 // may hold (boardcatalog.PicturesMax, each at most PictureBytesMax) the
@@ -15,12 +15,11 @@ package boardpictures
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"slices"
 	"sync"
@@ -28,32 +27,23 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
-	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// PublishWait is how long a publish waits on the canvas pictures it draws
-// before it is refused (store.ErrCanvasPicturesDrawing) while they go on.
-// Epo expects under 10 s with pictures (2026-12-10). Measured 2026-12-10 on
-// the developer's Mac (8 GB, release build, `draw_times` in collab's
-// board_agent/tests.rs: the question route's replay, records and picture),
-// over the picture crate's 17 fixture boards, the pinned question board, and
-// that board with 10 pictures (5.6 MB of PNG and JPEG up to 2400 px, a
-// 270 KB WebP): with the Mac otherwise quiet the fixtures drew in 35-168 ms
-// (median of 5; slowest 365 ms), the question board in 71 ms and the 10
-// pictures in 292 ms (cold 405 ms); with the Mac loaded by Go tests and
-// another session's builds the 10 pictures took 1.8-2.7 s. The rest is the
-// bucket: the board, up to 10 pictures read at once through the cache, and
-// the picture put back, each a round trip to R2. Draws take turns in collab
-// (one whole board at a time), so each lost picture of an assignment adds
-// its draw. 8 s holds a loaded 10-picture draw and its bucket trips with
-// room, inside every browser's and Cloudflare's request time.
-const PublishWait = 8 * time.Second
+// IOBudget is the time a publish's trips for its lost pictures share (Epo
+// 2026-12-12, "5 seconds should be enough for both reading + uploading
+// attempted once"): the bucket checks of its canvas pictures, the boards'
+// read from Postgres, the files of the pictures on them and each drawn
+// picture's upload, each tried once. The draws run beside it, under collab's
+// own limits (a 3 s wait for the renderer, 5 s a draw).
+const IOBudget = 5 * time.Second
 
-// drawTimeout bounds one background draw, which outlives the request that
-// started it.
-const drawTimeout = 2 * time.Minute
+// DrawBudget caps a publish's draws in its request in total, their waits for
+// the renderer included (Epo 2026-12-12, "cap 60s"): past it the publish is
+// collab's busy refusal, the pictures already drawn kept, so trying again
+// goes on from there.
+const DrawBudget = 60 * time.Second
 
 // headsAtOnce bounds the bucket checks one publish runs at once.
 const headsAtOnce = 8
@@ -61,14 +51,15 @@ const headsAtOnce = 8
 // Store is what the pictures are read and drawn with (store.Store).
 type Store interface {
 	EditorAssetsByID(ctx context.Context, ids []string) (map[string]store.EditorAsset, error)
-	DrawQuestionBoard(ctx context.Context, board []byte, images map[string][]byte) ([]byte, error)
+	EditorAssetBoards(ctx context.Context, ids []string) (map[string]json.RawMessage, error)
+	DrawQuestionBoard(ctx context.Context, board json.RawMessage, images map[string][]byte) ([]byte, error)
 	MarkPictureWebP(ctx context.Context, path string) error
+	EnqueueBlobDeletion(ctx context.Context, path string) error
 }
 
-// Bucket holds the boards and pictures (blob.Store).
+// Bucket holds the pictures (blob.Store).
 type Bucket interface {
 	Head(ctx context.Context, path string) (blob.ObjectInfo, error)
-	Open(ctx context.Context, path string) (io.ReadCloser, error)
 	PutObjectOnce(ctx context.Context, key string, body io.ReadSeeker, contentType, cacheControl string) (string, error)
 }
 
@@ -82,23 +73,13 @@ type Pictures struct {
 	store  Store
 	bucket Bucket
 	cache  Cache
-	wait   time.Duration
-
-	mu sync.Mutex
-	// drawing are the draws running, by the object path they write: a
-	// second publish waits on the first's.
-	drawing map[string]*draw
-}
-
-// draw is one background draw; done closes when err is set.
-type draw struct {
-	done chan struct{}
-	err  error
+	budget time.Duration
+	draws  time.Duration
 }
 
 // New reads pictures from bucket through cache and draws with st.
 func New(st Store, bucket Bucket, cache Cache) *Pictures {
-	return &Pictures{store: st, bucket: bucket, cache: cache, wait: PublishWait, drawing: map[string]*draw{}}
+	return &Pictures{store: st, bucket: bucket, cache: cache, budget: IOBudget, draws: DrawBudget}
 }
 
 // Refusal is a board's pictures past the limits a board may hold, naming
@@ -170,15 +151,28 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 	return files, nil
 }
 
-// DrawMissing draws, before qs are frozen, the picture of every drawn canvas
-// and drawn sample answer whose picture's file is gone from the bucket
-// (store.CanvasPictureDrawer), each in the background, waiting until they
-// finish or PublishWait passes (store.ErrCanvasPicturesDrawing, the draws
-// going on). A sample answer's board holds its question's parts locked, which
-// the renderer fades under the answer as Done does. One whose picture's row
-// or board is gone is left as it is, shown as missing. A board the renderer
-// refuses is a *store.CanvasPictureError naming its question.
-func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any) error {
+// DrawMissing draws, before qs are frozen and in the request, the picture of
+// every drawn canvas and drawn sample answer whose picture's file is gone
+// from the bucket (store.CanvasPictureDrawer). It reads and writes only the
+// rows owns admits for their question (its quiz's, its bank question's),
+// ready and untrashed, so a question naming anyone else's rows, or a pending
+// upload's, makes it read or write nothing of theirs: a canvas whose board or
+// picture is not admitted is left as it is, and a picture on its board that
+// is not is drawn as missing. A sample answer's board holds its question's
+// parts locked, which the renderer fades under the answer as Done does. One
+// whose board is gone is left as it is, shown as missing.
+//
+// Its trips share IOBudget, each tried once, and the draws run one at a time
+// beside it, DrawBudget in all. With queueAt above 0 and at least that many
+// lost, it draws none and answers them, for the publish to queue (Epo
+// 2026-12-12, store.CanvasQueueAt). A board the renderer refuses (too slow, too big, a crash, what it
+// cannot draw) is a *store.CanvasPictureError naming its question; a busy
+// renderer (no slot within its wait, or collab's memory full), or draws past
+// DrawBudget, is collab's busy refusal as it is everywhere
+// (store.ErrCollaborationBusy, Epo 2026-12-12: not a failure); a trip that fails or runs past the budget, or a
+// draw that fails, is a *store.CanvasPictureFailed naming it and the step,
+// with the cause for Sentry.
+func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any, owns func(i int, asset store.EditorAsset) bool, queueAt int) ([]store.LostCanvas, error) {
 	type canvas struct {
 		question int
 		questions.DrawnBoard
@@ -189,155 +183,196 @@ func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any) error {
 		for _, c := range questions.DrawnBoards(q) {
 			canvases = append(canvases, canvas{i + 1, c})
 			ids = append(ids, c.Board, c.Image)
+			ids = append(ids, slices.Collect(maps.Values(c.Pictures))...)
 		}
 	}
 	if len(canvases) == 0 {
-		return nil
+		return nil, nil
 	}
 	rows, err := p.store.EditorAssetsByID(ctx, ids)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	// owned: id's row is question's owner's, ready and untrashed, of purpose.
+	owned := func(question int, id, purpose string) bool {
+		asset, ok := rows[id]
+		return ok && asset.Purpose == purpose && asset.Status == "ready" && !asset.Trashed && owns(question-1, asset)
+	}
+	// A picture not admitted is drawn as missing (each canvas's map is its
+	// own, from questions.CanvasPictures).
+	for _, c := range canvases {
+		maps.DeleteFunc(c.Pictures, func(_, asset string) bool { return !owned(c.question, asset, "image") })
+	}
+	budget := &budget{left: p.budget}
+	failed := func(c canvas, step string, cause error) error {
+		return &store.CanvasPictureFailed{Question: c.question, Sample: c.Sample, Step: step, Cause: cause}
 	}
 	// Every publish asks the bucket for each canvas's picture, a few at a
 	// time, so one with many canvases does not wait on them in a row.
 	missing := make([]bool, len(canvases))
-	heads := make(chan struct{}, headsAtOnce)
-	var group sync.WaitGroup
-	var headErr error
-	var headMu sync.Mutex
+	headErrs := make([]error, len(canvases))
+	err = budget.spend(ctx, func(ctx context.Context) error {
+		heads := make(chan struct{}, headsAtOnce)
+		var group sync.WaitGroup
+		for i, c := range canvases {
+			if !owned(c.question, c.Image, "image") || !owned(c.question, c.Board, "board") {
+				continue
+			}
+			image := rows[c.Image]
+			group.Go(func() {
+				heads <- struct{}{}
+				defer func() { <-heads }()
+				_, err := p.bucket.Head(ctx, image.ObjectPath)
+				switch {
+				case errors.Is(err, blob.ErrNotFound):
+					missing[i] = true
+				case err != nil:
+					headErrs[i] = err
+				}
+			})
+		}
+		group.Wait()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var lost []canvas
+	var boardIDs []string
 	for i, c := range canvases {
-		image, okImage := rows[c.Image]
-		board, okBoard := rows[c.Board]
-		if !okImage || !okBoard || image.Purpose != "image" || board.Purpose != "board" {
+		if headErrs[i] != nil {
+			return nil, failed(c, store.PictureStepCheck, headErrs[i])
+		}
+		if missing[i] {
+			lost = append(lost, c)
+			boardIDs = append(boardIDs, c.Board)
+		}
+	}
+	if len(lost) == 0 {
+		return nil, nil
+	}
+	if queueAt > 0 && len(lost) >= queueAt {
+		queued := make([]store.LostCanvas, len(lost))
+		for i, c := range lost {
+			queued[i] = store.LostCanvas{Question: c.question, Sample: c.Sample, Board: c.Board, Image: c.Image, Pictures: c.Pictures}
+		}
+		return queued, nil
+	}
+	var boards map[string]json.RawMessage
+	if err := budget.spend(ctx, func(ctx context.Context) (err error) {
+		boards, err = p.store.EditorAssetBoards(ctx, boardIDs)
+		return err
+	}); err != nil {
+		return nil, failed(lost[0], store.PictureStepBoard, err)
+	}
+	draws, cancel := context.WithTimeout(ctx, p.draws)
+	defer cancel()
+	for _, c := range lost {
+		board, ok := boards[c.Board]
+		if !ok {
+			// Nothing to draw from: the canvas stays shown as missing.
 			continue
 		}
-		group.Go(func() {
-			heads <- struct{}{}
-			defer func() { <-heads }()
-			_, err := p.bucket.Head(ctx, image.ObjectPath)
-			switch {
-			case errors.Is(err, blob.ErrNotFound):
-				missing[i] = true
-			case err != nil:
-				headMu.Lock()
-				headErr = errors.Join(headErr, err)
-				headMu.Unlock()
-			}
-		})
-	}
-	group.Wait()
-	if headErr != nil {
-		return headErr
-	}
-	type started struct {
-		question int
-		sample   bool
-		*draw
-	}
-	var waits []started
-	for i, c := range canvases {
-		if missing[i] {
-			waits = append(waits, started{c.question, c.Sample, p.start(ctx, rows[c.Board], rows[c.Image], c.Pictures)})
+		if draws.Err() != nil {
+			return nil, store.ErrCollaborationBusy
+		}
+		if err := p.redraw(ctx, draws, budget, board, rows[c.Image], c.Pictures); err != nil {
+			return nil, canvasError(c.question, c.Sample, err)
 		}
 	}
-	timer := time.NewTimer(p.wait)
-	defer timer.Stop()
-	for _, w := range waits {
-		select {
-		case <-w.done:
-		case <-timer.C:
-			return store.ErrCanvasPicturesDrawing
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		var refused *store.EditRefusal
-		var over *Refusal
-		switch {
-		// Collaboration's memory share is full: still drawing, as a slow
-		// draw is, and publishing again retries (todo-collab-memory.md).
-		case errors.Is(w.err, store.ErrCollaborationBusy):
-			return store.ErrCanvasPicturesDrawing
-		case errors.As(w.err, &refused) && refused.Code == store.PictureRefused:
-			return &store.CanvasPictureError{Question: w.question, Sample: w.sample, Reason: refused.Message}
-		case errors.As(w.err, &over):
-			return &store.CanvasPictureError{Question: w.question, Sample: w.sample, Reason: over.Error()}
-		case w.err != nil:
-			return w.err
-		}
-	}
-	return nil
+	return nil, nil
 }
 
-// start draws image's picture of board in the background, or joins the
-// draw of it already running.
-func (p *Pictures) start(ctx context.Context, board, image store.EditorAsset, pictures map[string]string) *draw {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if d := p.drawing[image.ObjectPath]; d != nil {
-		return d
+// canvasError is a redraw's error as its publish's, naming the question: a
+// refused board's CanvasPictureError, a step's CanvasPictureFailed, a busy
+// renderer as it is.
+func canvasError(question int, sample bool, err error) error {
+	var step *stepError
+	var refused *store.EditRefusal
+	var over *Refusal
+	switch {
+	case errors.As(err, &refused) && refused.Code == store.PictureRefused:
+		return &store.CanvasPictureError{Question: question, Sample: sample, Reason: refused.Message}
+	case errors.As(err, &over):
+		return &store.CanvasPictureError{Question: question, Sample: sample, Reason: over.Error()}
+	case errors.As(err, &step):
+		return &store.CanvasPictureFailed{Question: question, Sample: sample, Step: step.step, Cause: step.err}
 	}
-	d := &draw{done: make(chan struct{})}
-	p.drawing[image.ObjectPath] = d
-	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drawTimeout)
-		defer cancel()
-		d.err = p.redraw(ctx, board, image, pictures)
-		if d.err != nil {
-			log.Printf("boardpictures: draw %s: %v", image.ID, d.err)
-		}
-		p.mu.Lock()
-		delete(p.drawing, image.ObjectPath)
-		p.mu.Unlock()
-		close(d.done)
-	}()
-	return d
+	return err
 }
 
-// redraw draws a canvas's or sample answer's picture from its stored board
-// and puts it where its lost file was (the asset and its copies share the
-// path), as WebP.
-func (p *Pictures) redraw(ctx context.Context, board, image store.EditorAsset, pictures map[string]string) error {
-	state, err := p.readBoard(ctx, board.ObjectPath)
-	if errors.Is(err, blob.ErrNotFound) {
-		// Nothing to draw from: the canvas stays shown as missing.
-		log.Printf("boardpictures: canvas %s has lost its board too", image.ID)
+// budget is the time a publish's trips may still take (IOBudget).
+type budget struct{ left time.Duration }
+
+// spend runs one trip within what is left of the budget and takes its time
+// off; one past it is cut off by its context.
+func (b *budget) spend(ctx context.Context, trip func(context.Context) error) error {
+	if b.left <= 0 {
+		return context.DeadlineExceeded
+	}
+	ctx, cancel := context.WithTimeout(ctx, b.left)
+	defer cancel()
+	started := time.Now()
+	err := trip(ctx)
+	b.left -= time.Since(started)
+	return err
+}
+
+// stepError is a redraw's failure at one step (store.PictureStep*).
+type stepError struct {
+	step string
+	err  error
+}
+
+func (e *stepError) Error() string { return e.step + ": " + e.err.Error() }
+func (e *stepError) Unwrap() error { return e.err }
+
+// redraw draws a canvas's or sample answer's picture from its board and puts
+// it where its lost file was (the asset and its copies share the path), as
+// WebP: the pictures' files and the upload within the budget, the draw
+// beside it within draws. The path is queued for the reaper too, which deletes it only
+// while no row names it, in case the rows went while it drew (the quiz
+// deleted).
+func (p *Pictures) redraw(ctx, draws context.Context, budget *budget, board json.RawMessage, image store.EditorAsset, pictures map[string]string) error {
+	var files map[string][]byte
+	err := budget.spend(ctx, func(ctx context.Context) (err error) {
+		files, err = p.Files(ctx, pictures)
+		return err
+	})
+	var over *Refusal
+	if errors.As(err, &over) {
+		return err
+	}
+	if err != nil {
+		return &stepError{store.PictureStepPictures, err}
+	}
+	picture, err := p.store.DrawQuestionBoard(draws, board, files)
+	var refused *store.EditRefusal
+	switch {
+	case errors.As(err, &refused) && refused.Code == store.PictureRefused:
+		return err
+	case errors.Is(err, store.ErrCollaborationBusy):
+		return err
+	case err != nil && draws.Err() != nil && ctx.Err() == nil:
+		// Past the publish's draws in all.
+		return store.ErrCollaborationBusy
+	case err != nil:
+		return &stepError{store.PictureStepDraw, err}
+	}
+	err = budget.spend(ctx, func(ctx context.Context) error {
+		if _, err := p.bucket.PutObjectOnce(ctx, image.ObjectPath, bytes.NewReader(picture), "image/webp", ""); err != nil {
+			return err
+		}
+		if err := p.store.EnqueueBlobDeletion(ctx, image.ObjectPath); err != nil {
+			return err
+		}
+		if image.ContentType != "image/webp" {
+			return p.store.MarkPictureWebP(ctx, image.ObjectPath)
+		}
 		return nil
-	}
+	})
 	if err != nil {
-		return err
-	}
-	files, err := p.Files(ctx, pictures)
-	if err != nil {
-		return err
-	}
-	picture, err := p.store.DrawQuestionBoard(ctx, state, files)
-	if err != nil {
-		return err
-	}
-	if _, err := p.bucket.PutObjectOnce(ctx, image.ObjectPath, bytes.NewReader(picture), "image/webp", ""); err != nil {
-		return err
-	}
-	if image.ContentType != "image/webp" {
-		return p.store.MarkPictureWebP(ctx, image.ObjectPath)
+		return &stepError{store.PictureStepStore, err}
 	}
 	return nil
-}
-
-// readBoard reads and inflates a canvas's stored board (gzipped by the
-// browser or the MCP draw), within a board's bounds.
-func (p *Pictures) readBoard(ctx context.Context, path string) ([]byte, error) {
-	stored, err := p.bucket.Open(ctx, path)
-	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", path, err)
-	}
-	defer stored.Close()
-	inflated, err := gzip.NewReader(io.LimitReader(stored, fieldlimits.DrawingBoardBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", path, err)
-	}
-	state, err := io.ReadAll(io.LimitReader(inflated, 4*fieldlimits.DrawingBoardBytes))
-	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", path, err)
-	}
-	return state, nil
 }

@@ -2406,6 +2406,7 @@ dependencies = [
  "thiserror",
  "tiny-skia",
  "unicode-bidi",
+ "ydoc",
  "yrs",
 ]
 

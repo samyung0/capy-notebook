@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
@@ -769,7 +770,7 @@ func TestItemBankCopiesQuestionImages(t *testing.T) {
 func TestItemBankQuestionTakesDrawnCanvas(t *testing.T) {
 	f := newStudyFixture(t, "item-bank-drawn")
 	ctx := context.Background()
-	board := DrawnAsset("board", "canvas.ydoc.gz", "application/gzip", ".gz", 120)
+	board := DrawnBoard(boardjson.Board{JSON: json.RawMessage(`{"blocks":{}}`), Bytes: 120})
 	image := DrawnAsset("image", "canvas.webp", "image/webp", ".webp", 300)
 	canvas := map[string]any{"type": "canvas", "board": board.ID, "image": image.ID}
 	drawn := WithDrawnAssets(ctx, []AgentAsset{board, image})

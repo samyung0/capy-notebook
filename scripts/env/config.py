@@ -234,15 +234,18 @@ def render(values, environment, output, revision):
     # Collab's memory share of the host, RAM and swap, and the reserve its
     # room loads leave to transients (todo-collab-memory.md, decisions 1 A
     # and 3 B): production 6 GiB (2 GiB RAM + 4 GiB swap), UAT 2.5 GiB
-    # (0.6 + 1.9). The reserve is the 500 MiB whole-board work pool, one
-    # markdown child (32 MiB), 100 MiB of joins and no-room edits in flight
-    # and growth headroom of about a tenth of the share (600 and 250 MiB):
-    # 1.2 GiB (1232 MiB) and 0.86 GiB (882 MiB), Epo 2026-12-11.
+    # (0.6 + 1.9). The reserve is the 500 MiB whole-board work pool, the
+    # two picture draws at their 100 MiB cap each (Epo 2026-12-12, so two can
+    # always draw at once; `pictures.rs` MEMORY_LIMIT_BYTES), one markdown
+    # child (32 MiB), 100 MiB of joins and no-room edits in flight and growth
+    # headroom of about a tenth of the share (600 and 250 MiB): about 1.4 GiB
+    # (1432 MiB) and 1.06 GiB (1082 MiB), Epo 2026-12-11 and 2026-12-12.
     collaboration_ram = (2048 if production else 614) << 20
     collaboration_share = (6144 if production else 2560) << 20
+    picture_draws = 2 * 100
     app["COLLABORATION_MEMORY_SHARE_BYTES"] = str(collaboration_share)
     app["COLLABORATION_MEMORY_RESERVE_BYTES"] = str(
-        (500 + 32 + 100 + (600 if production else 250)) << 20
+        (500 + picture_draws + 32 + 100 + (600 if production else 250)) << 20
     )
     # Its container (step 7, decision 4 B): RAM up to the RAM part, RAM and
     # swap up to the share plus 10% (production 6.6 GiB, UAT 2.75 GiB; Epo

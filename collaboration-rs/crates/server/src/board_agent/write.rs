@@ -284,6 +284,8 @@ pub fn apply<R: rand::Rng + ?Sized>(
         apply.references(&txn, &layout)?;
         ydoc::committed_update(txn)
     };
+    // On every canvas, the numbers stay within the editor's (Epo 2026-12-12).
+    apply.in_range(doc)?;
     let answered =
         |id: &str, kind: &str, seen: &str| json!({ "id": id, "type": kind, "seen": seen });
     let (version, touched): (String, Vec<Value>) = match board {
@@ -291,6 +293,7 @@ pub fn apply<R: rand::Rng + ?Sized>(
             let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
             apply.inside_area(doc, &after)?;
             apply.images_within(doc, &pictured)?;
+            apply.bounded(doc)?;
             let touched = apply
                 .touched
                 .iter()
@@ -517,6 +520,68 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
             .flat_map(|(_, holders)| holders)
             .collect();
         Err(self.by_op(&added, Refusal::invalid(refused.message())))
+    }
+
+    /// Every record the call wrote within the editor's ranges (the board
+    /// catalog's `RANGES`, `picture::bounds`) and its other numbers within
+    /// the overflow guard (`NUMBER_MAX`; Epo 2026-12-12, every canvas), or
+    /// the call is refused at the op that first wrote the one past them.
+    fn in_range(&self, doc: &Doc) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        let layout = records::layout(&txn).map_err(Refusal::broken)?;
+        for id in &self.touched {
+            let found = match (layout.elements.get(&txn, id), layout.blocks.get(&txn, id)) {
+                (Some(Out::YMap(map)), _) => {
+                    text_at(&txn, &map, "type").map(|kind| (map, kind, ""))
+                }
+                (_, Some(Out::YMap(map))) => {
+                    text_at(&txn, &map, "sys:flavour").map(|kind| (map, kind, "prop:"))
+                }
+                _ => None,
+            };
+            let Some((map, kind, prefix)) = found else {
+                continue;
+            };
+            if let Some(bound) = range_outside(&txn, &map, &kind, prefix) {
+                let picture::bounds::Bound::Number {
+                    what,
+                    value,
+                    min,
+                    max,
+                } = bound
+                else {
+                    continue;
+                };
+                let js = picture::bounds::js_number;
+                let refused = server_drawn::Refused::Number {
+                    id: id.clone(),
+                    what: what.to_owned(),
+                    value: js(value),
+                    min: js(min),
+                    max: js(max),
+                };
+                return Err(self.by_op(
+                    std::slice::from_ref(id),
+                    Refusal::invalid(refused.message()),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Every record the call wrote on a question's canvas within the limits
+    /// that hold because the server draws it ([server_drawn::bounds]), or the
+    /// call is refused at the op that first wrote the one past them.
+    fn bounded(&self, doc: &Doc) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        match server_drawn::bounds(&txn, &self.touched) {
+            Ok(None) => Ok(()),
+            Ok(Some((id, refused))) => Err(self.by_op(
+                std::slice::from_ref(&id),
+                Refusal::invalid(refused.message()),
+            )),
+            Err(refusal) => Err(Refusal::invalid(refusal.to_string())),
+        }
     }
 
     /// `refusal` of the board after the call, naming the first op that
@@ -1912,6 +1977,80 @@ fn write_runs(txn: &mut TransactionMut, text: &yrs::TextRef, runs: &Texts) {
     }
 }
 
+/// A stored element's or block's (`prop:` its keys' `prefix`) first number
+/// outside the editor's ranges (`picture::bounds::outside`), then past the
+/// overflow guard.
+fn range_outside<T: ReadTxn>(
+    txn: &T,
+    map: &MapRef,
+    kind: &str,
+    prefix: &str,
+) -> Option<picture::bounds::Bound> {
+    let at = |key: &str| map.get(txn, &format!("{prefix}{key}"));
+    let number = |key: &str| match at(key) {
+        Some(Out::Any(Any::Number(n))) => Some(n),
+        Some(Out::Any(Any::BigInt(n))) => Some(n as f64),
+        _ => None,
+    };
+    let xywh = match at("xywh") {
+        Some(Out::Any(Any::String(text))) => serde_json::from_str::<[f64; 4]>(&text).ok(),
+        _ => None,
+    };
+    let rows = match at("elements") {
+        Some(Out::YMap(rows)) => Some(rows.len(txn) as usize),
+        Some(Out::Any(Any::Map(rows))) => Some(rows.len()),
+        _ => None,
+    };
+    picture::bounds::outside(&picture::bounds::Numbers {
+        kind,
+        number: &number,
+        xywh,
+        rows,
+    })
+    .or_else(|| past_guard(txn, map, ""))
+}
+
+/// The first number a stored map holds past the overflow guard
+/// (`picture::bounds::NUMBER_MAX`, Epo 2026-12-12), at its dotted path (a
+/// block's keys without `prop:`); BlockSuite's `sys:*` keys and a block's
+/// bookkeeping (`meta:*`) are left out.
+fn past_guard<T: ReadTxn>(txn: &T, map: &MapRef, path: &str) -> Option<picture::bounds::Bound> {
+    use picture::bounds;
+    map.iter(txn).find_map(|(key, value)| {
+        let key = key.strip_prefix("prop:").unwrap_or(key);
+        if key.starts_with("sys:") || bounds::bookkeeping(key) {
+            return None;
+        }
+        let at = if path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{path}.{key}")
+        };
+        match value {
+            Out::Any(Any::String(text)) if key == "xywh" => bounds::past_guard_in_box(&at, &text),
+            Out::Any(Any::Buffer(bytes)) if key == "points" => {
+                bounds::past_guard_in_points(&at, &bytes)
+            }
+            Out::Any(value) => bounds::past_guard_in(&at, &value),
+            Out::YMap(inner) => past_guard(txn, &inner, &at),
+            Out::YArray(items) => items.iter(txn).find_map(|item| match item {
+                Out::Any(value) => bounds::past_guard_in(&at, &value),
+                Out::YMap(inner) => past_guard(txn, &inner, &at),
+                _ => None,
+            }),
+            _ => None,
+        }
+    })
+}
+
+/// A plain string a map holds at `key`.
+fn text_at<T: ReadTxn>(txn: &T, map: &MapRef, key: &str) -> Option<String> {
+    match map.get(txn, key) {
+        Some(Out::Any(Any::String(text))) => Some(text.to_string()),
+        _ => None,
+    }
+}
+
 /// An agent's inline formula in a note within the formula card's length
 /// (`LATEX_MAX`, in UTF-16 units), refused with the renderer's words; its
 /// characters are checked with the op's ([server_drawn::characters]) and KaTeX reads it
@@ -2067,14 +2206,8 @@ mod note_formula_tests {
             "op 1: the board can't be read: a formula in a note: LaTeX past 2000 characters"
         );
         let ops = parse_ops(json!([note(r"Half $\frac{1}{$")]).as_array().unwrap()).unwrap();
-        let images = HashMap::new();
-        let fonts = std::sync::Mutex::new(picture::Fonts::load().unwrap());
-        let painter = super::super::Painter {
-            images: &images,
-            fonts: &fonts,
-        };
         let state = crate::model::BOARD_FIRST_STATE.to_vec();
-        match super::super::question_board(state, false, Some(&ops), Some(&painter)) {
+        match super::super::tests::drawn_board(state, Some(&ops), &HashMap::new()) {
             Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
                 assert_eq!(code, super::super::PICTURE_REFUSED);
                 assert!(

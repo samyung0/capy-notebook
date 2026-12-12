@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import { toBase64 } from '@/features/blocksuite/base64';
+import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
 import { copyLocalDrawingDrafts } from '@/lib/localDb';
 import type { Answer, Answers } from '../grade';
 
@@ -51,8 +51,9 @@ export const heldDrawingPictures = (value: DrawingValue) =>
 export const missingDrawingPictures = (value: DrawingValue) =>
   (value.pictures && pictures.get(value.pictures)?.missing) || [];
 
-/** Lets go of a value's pictures once the server holds them (an assignment's
- * Done): from then they are read from the stored drawing. */
+/** Lets go of a value's pictures once a store ends (an assignment's, a
+ * question canvas's or a sample's Done): from then they are read from what it
+ * stored. */
 export function releaseDrawingPictures(value: DrawingValue) {
   if (value.pictures) pictures.delete(value.pictures);
   value.pictures = undefined;
@@ -120,8 +121,9 @@ export const DrawingUploader = createContext<{
 
 const DATA_URL_PREFIX = /^data:[^;,]+;base64,/;
 
-/** A drawing as a check or a Done sends it: the board, the marking image and,
- * where the drawing is stored, the board's pictures, all in base64. */
+/** A drawing as a check or a Done sends it: the board as board JSON (Epo
+ * 2026-12-12), the marking image and, where the drawing is stored, the
+ * board's pictures, in base64. */
 export async function drawingUpload(value: DrawingValue, withPictures = true) {
   const held =
     withPictures && value.pictures ? pictures.get(value.pictures)?.held : [];
@@ -133,8 +135,10 @@ export async function drawingUpload(value: DrawingValue, withPictures = true) {
       sourceId: id,
     }))
   );
+  // Loaded here, as it brings yjs, which the app's first load leaves out.
+  const { boardToJson } = await import('@/features/blocksuite/boardJson');
   return {
-    board: value.board,
+    board: boardToJson(fromBase64(value.board)),
     image: value.image.replace(DATA_URL_PREFIX, ''),
     ...(sent.length ? { pictures: sent } : {}),
   };

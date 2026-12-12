@@ -238,6 +238,11 @@ func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (d
 		if err != nil {
 			return downloadFileOut{}, err
 		}
+		// A board is no file (Epo 2026-12-12: board JSON in its row).
+		if asset.Purpose == "board" {
+			return downloadFileOut{}, refusal("asset " + asset.ID + " is a question canvas's board, which is no file: " +
+				"fetch reads its records and its picture")
+		}
 		out := downloadFileOut{Name: asset.Name, Kind: asset.Purpose, SizeBytes: asset.SizeBytes}
 		out.URL, out.ExpiresAt = t.links.mint(dlTarget{kind: dlAsset, file: asset.ID}, c.connectionID)
 		out.Curl = "curl -fL -o " + shellQuote(strings.ReplaceAll(out.Name, "/", "_")) + " " + shellQuote(out.URL)

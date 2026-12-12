@@ -40,6 +40,13 @@ export const anonymousFlashcardAssetUrl = (token: string, assetId: string) =>
 export const anonymousNoteAssetUrl = (token: string, assetId: string) =>
   `/p/notes/${token}/assets/${assetId}`;
 
+const ASSET_ROUTE = /\/assets\/([^/]+)$/;
+
+/** A shared page's board route for one of its board assets, beside the asset
+ * route `assetUrl` names it by: its board JSON (workers/site/public.ts). */
+export const anonymousBoardUrl = (assetUrl: string) =>
+  assetUrl.replace(ASSET_ROUTE, '/boards/$1');
+
 /** Checks one question of a shared quiz; the result carries its key, so the
  * page shows it and keeps it in this browser. An answered open part comes back
  * Not marked. */

@@ -1,0 +1,62 @@
+{
+  "budget": 63,
+  "images": {
+    "broken": "broken.png"
+  },
+  "elements": [],
+  "blocks": [
+    {
+      "id": "n",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[100,100,500,100]",
+        "index": "a1",
+        "displayMode": "edgeless",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": ""
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "t",
+      "flavour": "affine:paragraph",
+      "parent": "n",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Above the broken picture"
+        }
+      }
+    },
+    {
+      "id": "i",
+      "flavour": "affine:image",
+      "parent": "n",
+      "props": {
+        "sourceId": "broken",
+        "caption": "Its body is broken"
+      }
+    },
+    {
+      "id": "u",
+      "flavour": "affine:paragraph",
+      "parent": "n",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Below it"
+        }
+      }
+    }
+  ]
+}

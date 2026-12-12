@@ -201,7 +201,8 @@ only sizes differing:
   from the user's mobile app, desktop app, or web browser") unless KLIPY
   approves otherwise in writing, and they say nothing about a frame kept in a
   stored picture or sent to the grader. KLIPY cards stay on workspace canvases
-  only (board catalog), where the list card draws them as a grey box.
+  only (board catalog), where neither the list card (their row's `card` is
+  `nothing`) nor the MCP viewer draws them (Epo 2026-12-10).
 
 ## 3. Element kinds and how close each gets to Done
 
@@ -241,6 +242,28 @@ The ones the editor computes and never saves are the work: connector routes,
 note layout, stroke outlines, Scribbled outlines, text wraps, plane grids and
 formula layout. Everything else is geometry that is saved and matches by
 construction.
+
+- **State (2026-12-12), a plane's formula rows**: drawn as the browser draws
+  them (Epo 2026-12-12): `graphSyntax.ts`'s `readExpression` (tokens, parser,
+  `CALLS`, restrictions, its refusals by message key) and `curves.ts`'s
+  sampling are ported one to one (`kinds/plane/expression.rs`, `curves.rs`,
+  ~1,630 Rust lines and ~210 of tests), numbers as JavaScript's (f64, `**`,
+  `Math.max`/`min`, `toPrecision`). A row the browser can't read draws
+  nothing, as in the browser and as the agent guides say; no new refusal or
+  text. The parity corpus (`fixtures/rows/results.jsonl`, 379 rows,
+  `gen:row-parity`) agrees on every refusal and on every point within
+  8.5e-13 px; `expressions.json` is within its budget against Done (954
+  pixels: label glyphs and the polar grid's vertical spoke on a pixel
+  boundary, none on a curve). Cost (release, the Mac): 4–40 µs a function row
+  and 0.1–0.9 ms an implicit curve at the fixture's 640 × 480 (3.3 ms for its
+  18 rows); at the caps, a 1,000-character function at 4,000 samples about
+  19 ms, and a 1,000-character implicit curve on the 600 × 600 grid (a plane
+  4,800 units each way) 0.6 s smooth to 8.2 s noisy (most coarse cells split,
+  490,000 points), so 100 such rows take minutes: the bounds and the draw's
+  time limit decide. The reader nests per bracket (at most 2,000 deep) on
+  the caller's stack: the deepest row within 1,000 characters reads in
+  1.2 MiB of a release build's stack and the depth limit in 2.4 MiB, so the
+  child reads rows on its main thread (2026-12-12).
 
 Two things that look like vendored BlockSuite changes are not needed:
 
@@ -440,14 +463,13 @@ picture in the same request, as a person's Done does.
 creation (`makeGradedQuizTx` → `publishAssignmentTx`: quiz create, generate,
 extraction, bank to graded quiz, copy to graded quiz, and the MCP's
 `save_assignment`, which makes it published unless `draft` is set). One Go
-helper runs before each of them, outside the transaction: each canvas part
-whose picture is missing starts a draw in the background (reading its board
-from R2), and the request waits until every one finishes or a time limit
-passes. Past the limit the publish is refused ("Capy is still drawing this
-assignment's canvas pictures; publish again in a moment") while the draws
-carry on, so publishing again finds them done. The limit comes from the
-measured draw time on UAT, pictures included (step 7); Epo expects under
-10 s, short enough for every browser to hold the request. Every save path already requires a canvas's
+helper runs before each of them, outside the transaction, and redraws each
+canvas part whose picture is missing inside the request (Epo 2026-12-12,
+§13.6, which replaced the background draw, its wait and its "still drawing"
+refusals): its board read from Postgres and the picture's upload are each
+tried once within 5 s, the draws beside them under collab's limits, and a
+picture it cannot draw again fails the publish (`canvas_picture_failed`).
+Every save path already requires a canvas's
 board and picture together (`questions.go:669-685`, the live quiz room, and
 copies), so "missing" means the picture's file is gone from the bucket, which
 nothing checks today; the helper checks that the file is there.
@@ -465,7 +487,7 @@ it does a canvas, sending the pictures of the canvas the part answers in.
 - **State (2026-12-11)**: built. `questions.DrawnBoards` lists a question's
   drawn canvases, then its drawn sample answers with their answer canvas's
   pictures; `boardpictures.DrawMissing` draws both in the same wait and
-  refusal (`CanvasPictureError` names "question N's drawn sample answer").
+  failure (`CanvasPictureError` names "question N's drawn sample answer").
   Every read of a stored canvas or sample picture takes 1 MiB
   (`fieldlimits.DrawnPictureBytes`): the grader's `sampleImage` (300 KiB
   before) and the pipeline's `sampleImage` / paper `sample` caps
@@ -744,8 +766,9 @@ before it still is, except where Epo decided otherwise (below).
      shared fixture `graph-formula-latex-utf16-rejected.json` holds it.
      A graph's expression rows (`y=0.5x^{2}-3`, their own cap
      `QUESTION_GRAPH_EXPRESSION_MAX`) keep counting characters (Epo
-     2026-12-11, "Yes, your picks"): KaTeX never lays them out and the
-     renderer refuses them, so no renderer count applies.
+     2026-12-11, "Yes, your picks"): KaTeX never lays them out, so no
+     renderer count applies (the renderer reads them as the browser's row
+     reader does, §3).
   3. No KaTeX check at an agent's write: the redraw in the same request
      refuses an unreadable formula with nothing saved, and stays the one
      place (Epo: the server may later export the board itself).
@@ -767,3 +790,468 @@ before it still is, except where Epo decided otherwise (below).
   8. Picture types stay checked at save (Go's MCP op and a question's save)
      only; collab draws an unreadable one as missing.
   9. The answer area stays refused for agents and asked of people.
+
+## 13. Boards as JSON in Postgres (plan, 2026-12-12)
+
+**Status: built (phase 2, 2026-12-12), not committed; Epo's picks are in
+§13.9.** Epo's decisions
+(human/question-bank.md, 2026-12-12): every board saved today as a gzipped
+Yjs file in the bucket (a question's canvas, a drawn sample answer, a
+student's drawing answer, a bank question's canvas) is stored as JSON in
+Postgres before the handoff; publishing redraws a missing picture inside the
+request (§13.6). Nothing here touches `crates/picture`,
+`crates/server/src/pictures.rs`, the server-drawn rules modules or the board
+catalog: the renderer keeps drawing the `yrs::Doc` the question route builds.
+
+### 13.1 The format
+
+What there is today:
+
+- A board file is BlockSuite's whole Yjs document with one root, `blocks`
+  (collab refuses any other, `board_agent/mod.rs:834-887`): block id to a map
+  of `sys:id`, `sys:flavour`, `sys:version`, `sys:children` (a Y.Array of
+  ids) and `prop:*`; the surface's `prop:elements` is BlockSuite's boxed map
+  `{type: "$blocksuite:internal:native$", value: element id → element map}`
+  (`records.rs:6-11`).
+- The workspace canvas's `base_projection` (migration 0200) is not its board:
+  it is the `canvas_board` block `{version, images}`, the image ids alone
+  (openwiki/frontend/plate-editor.md, "Projection"). The board is Yjs in
+  `material_yjs_documents`, and its full JSON was left for later ("Full JSON
+  later", plate-editor.md:7612). There is no workspace JSON shape to copy:
+  this section defines it.
+- `fetch`'s records (`records.rs` `element_record`, `block_record`) are the
+  agent's view and drop `index`, `seed`, `comments`, the points (a count) and
+  text formatting. They cannot be what is stored.
+
+**Board JSON** is the `blocks` root as it is, nothing dropped:
+
+```json
+{"blocks": {
+  "page": {"sys:id": "page", "sys:flavour": "affine:page", "sys:version": 2,
+           "sys:children": {"$array": ["surface", "n1"]}, "prop:title": {"$text": []}},
+  "surface": {"sys:id": "surface", "sys:flavour": "affine:surface", "sys:version": 5,
+    "sys:children": {"$array": []},
+    "prop:elements": {"$map": {"type": "$blocksuite:internal:native$", "value": {"$map": {
+      "e1": {"$map": {"id": "e1", "type": "brush", "index": "a1", "seed": 7,
+                      "xywh": "[0,0,40,30]", "color": {"light": "#000", "dark": "#fff"},
+                      "lineWidth": 4, "points": {"$bytes": "AgAAAAAA…"}}}}}}}},
+  "p1": {"sys:id": "p1", "sys:flavour": "affine:paragraph", "…": "…",
+         "prop:text": {"$text": [{"insert": "Hi "}, {"insert": "there", "attributes": {"bold": true}}]}}}}
+```
+
+The rules are the picture fixtures' own (`crates/picture/tests/compare.rs:22-40`)
+made exact: each value of `blocks` is a block's map; inside it
+`{"$map": {…}}` is a Y.Map, `{"$array": […]}` a Y.Array, `{"$text": delta}` a
+Y.Text (Yjs's delta, formats as attributes, an inline formula's `latex`
+included), `{"$bytes": "<base64>"}` a binary value (a stroke's points, vendor
+local change 79; as numbers, exact Float32s are 3× the bytes), and any other
+object or array is a plain value, as BlockSuite stores a colour, a connector's
+ends or a padding; a plain object whose only key is a tag's name, `$plain`
+included, sits inside `{"$plain": …}` so it reads back as itself. Keys come
+in JavaScript's order (array indices first by number, then by UTF-8 bytes)
+and numbers as JavaScript writes them, so both converters write a board as
+the same text (collab's `board_json::text` and the answer's `question_text`,
+the browser's `JSON.stringify`; `keys-and-numbers.json` and the corpus hold
+both to it). Both build in time linear in the board's size: collab builds
+an array from its end, each item at its front (yrs walks an array from its
+start for any other index, so a 450 KiB list of zeros took 92 s), plain runs
+as one insert, under the question route's work admission; the browser
+pushes a long list onto a new Y.Array in parts (one push of 268,000 items
+overflowed the call stack). A board at the cap of one long list converts in
+24 ms (zeros) and 86 ms (maps) in collab's debug build, 24 ms and 50 ms in
+the browser's converter.
+
+Both sides convert it mechanically, knowing no flavour: Rust
+`board_agent/board_json.rs` (`json_of` a document, `doc_from_json`,
+`update_of` its Yjs update; `records.rs`'s `Held` already reads exactly these
+kinds) and TypeScript `src/features/blocksuite/boardJson.ts`
+(`docToBoardJson`, `boardToJson` an update, `boardJsonToDoc`,
+`boardFromJson` its update, `boardJsonBytes` the compact size; Yjs only). A
+board is built under client id 1 in key order, so one JSON is one document,
+with the same records and `version` at every read. A tag inside a plain value
+is refused, and collab bounds the nesting at 64 Yjs levels. One corpus
+(`crates/server/fixtures/board-json/`) round-trips on both sides to the same
+JSON; the browser builds `every-kind.json` to its saved `every-kind.ydoc` byte
+for byte, and collab reads that update, and the browser's first state, back to
+the corpus.
+
+Not BlockSuite's snapshot (`Transformer.docToSnapshot`): its import is async
+and goes through block models (defaults written, an unknown flavour fails),
+its surface transformer writes points as a list of byte numbers
+(`surface-transformer.ts:59-63`, about 4× their size), and collab would mirror
+every transformer in Rust. Not the agent's records: lossy. Board JSON is
+BlockSuite's own stored layout, so the board code still takes a Yjs document:
+the mount, `questionCopy`, `checkSavedBoard`, `savedCopy` and the drafts stay.
+
+**The browser converts at the server's edge only.** A board fetched as JSON
+becomes the Yjs update the board mounts from today (`boardFromJson`); a board
+leaving for the server (Done's store, Check, a canvas's or sample's upload)
+becomes JSON from `save()`'s copy (`boardToJson`). In memory and on the device
+it stays the editor's Yjs update: the device drafts (`localDb.ts:58-64`,
+rewritten whole at every pause in drawing, where a JSON build would cost a
+phone more), a practice answer held until Check, a signed-out visitor's local
+attempt, `rememberBoardAsset`. Offline is as today: a board drawn offline waits
+as its draft until Done or Check reaches the server.
+
+**Workspace canvases** stay Yjs rooms (they need the CRDT) with no stored
+JSON. A later feature that needs one (the "pick an existing canvas") converts
+it on demand with the same converter and keeps the result with the stored
+version it came from (§13.9 P1). Nothing is built for them.
+
+### 13.2 Where it lives, caps and quota
+
+- **A student's drawing answer**: `drawings.board json NOT NULL` in place of
+  `board_key`; `board_bytes` stays.
+- **A question's canvas, a drawn sample answer, a bank question's canvas**:
+  the board's `editor_assets` row keeps its id, owner (quiz, assignment, bank
+  question, bank upload), adoption, copies, freezing, charge and trash, and
+  holds the board in `editor_assets.board json` with no object
+  (`object_path` `''`, which the blob-ref trigger and `lockCloneBlobPathsTx`
+  skip; `editor_assets_board_check` ties `purpose = 'board'` to a
+  board and an empty path). The question JSON keeps naming `board: <asset id>`, so
+  `questions.AssetIDs`, `RewriteAssetIDs` and `DrawnBoards`
+  (`questions.go:1793-1999`) do not change (§13.9 P2). The question's own JSON
+  cannot hold it: 200 questions × 4 canvases × 525 KiB would sit in the quiz
+  room and in every quiz read.
+- **Size.** Measured on generated boards in BlockSuite's layout (yjs 13.6, a
+  scratch script): pen strokes of 41 points are 1.08–1.14× their Yjs bytes as
+  board JSON, shapes and notes 0.79×; gzipped, pen boards are the same within
+  1% and a board of shapes and notes is a third of its Yjs size.
+- **The cap** (`DrawingBoardBytes`, 525 KiB, §13.9 P3) counts the compact
+  JSON's UTF-8 bytes: the browser at Done (`drawingBoard.ts` `save()` answers
+  `boardJsonBytes(boardToJson(…))`, which `DrawingBoardScreen.tsx` holds to
+  `DRAWING_BOARD_MAX`) and Go on every write (`internal/boardjson` `Check`:
+  compact, the cap, text Postgres would refuse (invalid UTF-8, a NUL, a
+  lone surrogate), nesting past `DrawingBoardDepth` (126 levels: collab's
+  serde_json reads 127 and its request wraps the board in one; the catalog's
+  `BOARD_JSON_DEPTH_MAX`, which collab's test parses at the edge), the
+  `{blocks: {id: {…}}}` outline, then the charge; drawings, the board routes
+  and the MCP draw, each "this board can't be read" past them).
+  Collab's request bound (`MAX_QUESTION_BODY`) stays.
+- **Quota.** The charge stays the board's gzipped size, as today
+  (`drawings.go:469`; Epo 2026-11-06, every stored byte of a drawing cut as
+  far as it goes): Go gzips the JSON to measure it (`boardjson.Gzipped`, one
+  helper for drawings, board assets and the MCP draw) and stores that as `board_bytes` /
+  `size_bytes`. Nothing is stored gzipped; Postgres compresses the json
+  itself (TOAST). `account_drawing_storage`, the frozen copies' bytes and
+  `storageBreakdown`'s canvas line (`storage.go:816-820`) read those columns
+  unchanged; a copy charges its copier as now.
+
+### 13.3 Every path that reads or writes a board file
+
+Browser:
+
+- **Load a board asset**: `boardAsset.ts` `boardFromAsset` (resolve link,
+  gunzip before) reads `GET /api/editor-assets/{id}/board`
+  (`getEditorAssetBoard`, resolve's read rule in `readableEditorAsset`,
+  `private, max-age=3600`) or, on a shared page, `anonymousBoardUrl`'s
+  `/p/{kind}/{token}/boards/{id}`, then `boardFromJson`. Its callers stay:
+  `CanvasFrame.tsx`, `CanvasField.tsx`, `DrawnSample.tsx`, `CanvasAnswer.tsx`,
+  `boardPrefetch.tsx`. Resolve answers a board's metadata with no link (the
+  MCP's read admission asks it).
+- **Done on a canvas or a sample, quiz or bank**: `DrawnSample.tsx`
+  `drawnUpload` sends `{board, image}` through a `DrawnStore`: the board as
+  one JSON POST answering the asset id (`storeMaterialBoard`,
+  `storeBankQuestionBoard` in `editorAssets.ts`), the picture as an image
+  upload. `POST /api/materials/{id}/boards` (`createMaterialBoard`: the
+  quiz's editors, a canvas refused "a canvas takes no board asset") and
+  `POST /api/item-banks/{id}/question-boards` (`createBankQuestionBoard`: the
+  bank's editors and owner, waiting in the trash for the Save to adopt, as
+  migration 0214's uploads do); both through `store.CreateBoardAsset`
+  (scope lock, full-material check, storage gate, uploader pays). The upload
+  routes refuse a `board` purpose. `gzipBoard`, `boardFile` and
+  `boardAsset.test.ts` went.
+- **Answers**: `drawingBoards.ts` `fetchDrawingBoard` (`boardUrl`, gunzip
+  before) reads `GET /api/drawings/{id}/board` (`getDrawingBoard`, the
+  drawing's read rule); `drawingValue.ts` `drawingUpload` sends
+  `boardToJson(value.board)` for an assignment's Done and a practice or
+  shared page's Check.
+- **Shared pages**: `workers/site/public.ts` (the gzip pass-through before)
+  serves `/p/{quizzes|notes}/{token}/boards/{assetId}` from Go's
+  `GET /api/public/{quizzes|notes}/{token}/boards/{assetId}`
+  (`huma_anonymous.go`), passing its JSON under `SHARED_CACHE` (2 MiB bound);
+  a flashcard set's is 404. Its asset route serves images alone.
+- **Mocks**: `src/mocks/editorAssets.ts` (the board routes, resolve with no
+  link), `src/mocks/assignments.ts` (`/api/drawings/:id/board`),
+  `src/mocks/answerKeys.ts` (`isSentDrawing`).
+
+Go:
+
+- **Drawing answers** (`httpapi/drawings.go`): `putDrawingObjects` became
+  `putDrawingImage`, `gzipBoard` and `packedCheckDrawings` went
+  (`checkDrawingsSize`, `keepCheckDrawings`), and `checkedDrawing` answers a
+  `checkedUpload` holding the checked board: the board goes in the row
+  (`store.putDrawingTx`, `SaveAssignmentDrawing`, `keepQuizDrawingsTx`) and
+  `getDrawing`'s `boardUrl` gave way to `GET /api/drawings/{id}/board`; the
+  bucket keeps the marking image and the pasted pictures.
+  `drawingUpload.Board` is `json.RawMessage`, and `quiz_grading.go`
+  `sentDrawing` reads a check's board as an object.
+- **Board assets**: `checkEditorAsset` refuses an upload of purpose `board`
+  ("purpose must be image, audio or cover"; a bank question's "upload is an
+  image"), and the `.gz` rule went. `EditorAssetBytes("board")` stays for the
+  copy paths. The board routes above write the row through `boardjson.Check`;
+  what a board holds stays the browser's Done check and collab's read, as
+  today.
+- **Copies** (`questions.AssetIDs` to new rows): `editor_assets.go`,
+  `item_banks.go` (two), `assignments.go`, `share.go` (two) and `embedded.go`
+  take `board` from their source row as they take `thumbnail_key`;
+  `lockCloneBlobPathsTx` already skips an empty path. The MCP draw's new rows
+  (`agent_assets.go`, `DrawnBoard`) write it. Bank adoption moves rows and
+  did not change. Signed-out reads: `AnonymousQuizBoard`,
+  `AnonymousNoteBoard` (`anonymous_materials.go`).
+- **MCP**: `drawn.go` `drawCanvases` checks collab's board with
+  `boardjson.Check` (past the cap, the same refusal as before) and makes it a
+  `store.DrawnBoard` row; `keptBoard` reads `EditorAssetBoard`; `readBoard`
+  and `gzipped` went, and `putDrawn` / `dropDrawn` store and drop the picture
+  alone. `fetch` on a question board (`fetchQuestionBoard`) and on a drawing
+  (`fetchDrawing`) reads the row (`EditorAssetBoard`, `DrawingBoard`) and
+  posts its JSON for the records; what `fetch` answers does not change.
+  `download_file` on a board asset refuses it: "asset X is a question
+  canvas's board, which is no file: fetch reads its records and its
+  picture".
+- `store/canvas_board.go` (`ReadQuestionBoard`, `EditQuestionBoard`,
+  `DrawQuestionBoard`): the board as `json.RawMessage`.
+- **Shared pages' asset route** (`huma_anonymous.go`): a board has a route of
+  its own answering its JSON (above); the asset route never serves one.
+
+Collab:
+
+- `/internal/boards/question` (`board_agent/mod.rs`, `question`,
+  `question_board`) takes and answers board JSON instead of a base64 update:
+  `QuestionRequest.board` is JSON, built with `board_json::update_of` off the
+  async thread (an unreadable one: "the canvas's board does not load: …"),
+  the first state when there is none; the answer's `board` is `json_of` the
+  edited document. The decode and `inspect_bounded` of a kept update went, as
+  JSON carries no Yjs structs to bound (the converter's depth check and the
+  body cap bound it). Records, the area and the version are read as now.
+- **The renderer's input** does not change: the route hands `pictures.rs` the
+  Yjs update of the document it built, as today.
+
+Reaper, account deletion, grading:
+
+- **The reaper**: `drawings_blob_refs_after` counts `image_key` alone
+  (0215); the editor asset trigger meets an empty path for a board, which
+  `blob_ref` skips. Both triggers read their blob columns by name
+  (`account_drawing_blob_refs`, `account_editor_asset_blob_refs`, 0215):
+  `account_blob_refs`'s `to_jsonb` of the whole row copied the board at every
+  insert and delete (2026-12-12, Postgres 16, 200 rows of a `json` board near
+  the cap: inserted in 1,086 ms and deleted in 903 ms, by name 193 ms and
+  24 ms, with no trigger 243 ms and 11 ms). The sweep's `drawings/` prefix
+  (`blob_workers.go:173`) stays for images and pictures.
+- **Account deletion**: boards go with their rows (`account_purge.go:221`,
+  drawings by cascade), and nothing of them is in the bucket.
+- **Grading** reads no board: it marks the kept image (`keptDrawingImages`,
+  `drawings.go:382`) and the sample's image (`quiz_grading.go:845-870`); only
+  `sentDrawing` parses a check's board.
+
+### 13.4 What goes away
+
+- Board files in the bucket, the `.ydoc.gz` keys, upload sessions for boards,
+  gzip on both sides (`gzipBoard` in `drawings.go`, `gzipped` in `drawn.go`,
+  `gzipBoard` and `boardFile` in TypeScript, both `DecompressionStream`s),
+  `boardUrl`, and the boards' blob references. The `board` purpose stays as
+  the row's kind (§13.9 P2).
+- The disk cache never held boards (`boardpictures.go:350` and `drawn.go:389`
+  read them straight from the bucket), so it loses nothing.
+  `BOARD_ASSET_CACHE_BYTES` stays for what it holds, a board's pictures
+  (pasted images, later film frames), under its name.
+
+### 13.5 Migration
+
+`0215_boards_in_postgres.sql`: main ends at 0213 and this branch's 0214 is
+not pushed (renumber at landing if main moves). There is no backfill:
+`DELETE FROM drawings` and `DELETE FROM editor_assets WHERE purpose = 'board'`
+(their objects, images and pictures queue for the reaper through the
+triggers), then `drawings.board json NOT NULL` for `board_key` with the
+blob-reference trigger on `image_key` alone, read by name like the editor
+asset trigger's columns (so neither copies a board), and `editor_assets.board json`
+with `editor_assets_board_check` (a board row, and only one, holds a board and
+an empty `object_path`) and `editor_assets_size_check`'s board line at 537600
+on `size_bytes` (the charge). `store/canvas_test.go`'s replay of 0181–0183
+drops the board check to rewind.
+
+UAT holds main's gzipped boards (0156, 0158), and the migration drops them:
+drawn answers then read as deleted (their marks stay), and canvases keep their
+picture but open as "This block cannot be shown" (Epo 2026-12-10, an
+unresolvable reference never fails what holds it).
+
+### 13.6 Publishing's redraw, in the request (decision 2)
+
+`boardpictures.DrawMissing` (`boardpictures.go:188-288`) keeps its callers and
+owners (`store/canvas_publish.go`: publish and republish the assignment's
+quiz, a graded copy the source quiz, a bank quiz each picked question) and is
+rebuilt:
+
+1. Rows by id and the owner filter, as now.
+2. One budget (`IOBudget`, 5 s; `budget.spend` runs each trip under what is
+   left and takes its time off) covers every trip: the heads of the canvas
+   pictures (8 at once), one Postgres read of the missing boards' JSON
+   (`EditorAssetBoards`), each board's pictures through the disk cache, and
+   each drawn picture's upload (`PutObjectOnce`, one attempt) with
+   `EnqueueBlobDeletion` and `MarkPictureWebP`. The read and the upload are
+   each tried once.
+3. The draws run one at a time in the request, outside the 5 s, under collab's
+   limits (3 s slot wait, 5 s draw, 100 MiB), and 60 s in all (`DrawBudget`,
+   Epo 2026-12-12 "cap 60s"): past it the publish is the busy refusal, the
+   pictures drawn by then kept, so publishing again goes on from there.
+4. A board the renderer refuses (what it cannot draw, a draw past 5 s or
+   100 MiB, a crashed draw: collab's `picture_refused`) stays
+   `CanvasPictureError` (422, naming the question). A busy renderer (no slot
+   within 3 s, or collab's memory share full) is no failure (coordinator,
+   2026-12-12): it is collab's busy refusal as on every route, 503
+   `collaboration_busy` with "The server is busy; nothing was changed. Try
+   again in a minute." for people and agents alike, never reported to
+   Sentry. A failed or late check, read or upload, or a draw that fails
+   otherwise, is `CanvasPictureFailed{Question, Sample, Step, Copying, Cause}`
+   (`canvas_publish.go`): 503 with the typed code `canvas_picture_failed`
+   (§13.7), its cause kept for Sentry. Two publishes drawing the same picture
+   write the same bytes, and the last write stands.
+
+What went: `PublishWait` and `drawTimeout` (`boardpictures.go:35-56`), the
+`drawing` map and `start` (`:81-99`, `:290-316`), `readBoard` from the bucket
+(`:350-365`), `ErrCanvasPicturesDrawing` and `ErrCopiedPicturesDrawing`
+(`canvas_publish.go:36-44`, `drawCopiedPictures` `:103-112`), their cases in
+`mapHTTPError` (`huma_register.go:121-130`) and in `errors.ts:233-246`, the
+messages `error_canvas_pictures_drawing` and `error_canvas_pictures_copying`
+(en, zh), §7's background draw and its refusal, and the human/question-bank.md
+entries decision 2 replaces (2026-12-10 P7's background draw, 2026-12-12's
+"still drawing" refusal for copies). A publish with N lost pictures takes at
+most 5 s plus 60 s of draws; a picture is lost only when its bucket file is,
+so N is normally 0.
+
+**Many lost pictures, queued (Epo 2026-12-12, human/question-bank.md's last
+line; it supersedes "nothing keeps drawing after the request" for this
+case).** Publishing a draft with `store.CanvasQueueAt` (5) or more lost
+pictures draws none in the request: `DrawMissing(…, queueAt)` answers them as
+`LostCanvas` rows, and `queueCanvasPublish` (`store/canvas_redraws.go`), after
+the checks publishing makes (`publishChecksTx`), writes them to
+`canvas_redraws` (migration 0216: the publish's id, board, picture, its
+pictures, `status` waiting/drawing/drawn, `claimed_at`, `attempts`) and marks
+the draft publishing (`assignments.publishing_id`, a new one per queueing so
+a worker still on an earlier publish changes nothing; `publishing_by`;
+`publishing_questions`, the questions it was asked with). Publishing it again changes nothing. A graded
+quiz made published with as many (a graded copy, a bank quiz, `save_assignment`)
+is made a draft and queued the same way.
+
+- `boardpictures.Worker` (started in `cmd/api/main.go`) runs two slots
+  (`WorkerSlots`), each claiming the next canvas (`ClaimCanvasRedraw`, `FOR
+  UPDATE SKIP LOCKED`, a canvas claimed over a minute ago included, so a
+  restart or a dead API picks up what waited or was mid-draw) and redrawing it
+  as the request does, with its own 5 s of trips. Drawn: `CanvasRedrawn`;
+  after the last, `FinishCanvasPublish` publishes the draft as its publisher
+  asked, with the kept questions (what is lost again is redrawn inline, or
+  queued again), in the same transaction that clears the queue, and tells its
+  members' To do (`OnCanvasPublished`). Until that commits it stays
+  publishing: a restart, a stop or a busy renderer at the finish leaves it to
+  `NextCanvasFinish`, which an idle worker slot picks up. A quiz deleted or
+  trashed meanwhile stops it as `quiz_gone`. A worker stopping mid-draw hands
+  its canvas back, unreported.
+- A board the renderer refuses stops the publish (`StopCanvasPublish`, which
+  matches the publish's id): the rows go, it stays a draft, and
+  `publish_error` keeps `{code, question, sample, detail}` (`picture_refused`,
+  `quiz_gone` or `failed`; detail is the English agents read) until the next
+  publish. The app words it from the code (en, zh). Busy: the
+  canvas waits again, the slot idles 2 s. Any other failure goes to Sentry and
+  waits again; the third stops the publish with "the graded quiz could not be
+  published; try again" (`CanvasPublishFailedText`).
+- A republish copies each board as its own frozen asset: `copyFrozenAssetsTx`
+  reuses an earlier copy by its file's path, which boards have none of (`''`),
+  so a board is reused only when it is that row itself.
+- Cancel (`DELETE /api/assignments/{id}/publishing`, `CancelCanvasPublish`)
+  drops every row: a draw running finishes and keeps its picture, its
+  `CanvasRedrawn` changes nothing, and the draft stays one.
+- Status (Epo 2026-12-12): `manage.publishing {done, total}` and
+  `manage.publishError` on the assignment. Its Settings start with a line
+  "Publishing status:" and a chip, Draft, Published or "Processing {done} of
+  {total} canvases" with a muted cross (`IconButton` xs, a 16 px icon, dark on
+  hover) "Cancel publishing", and a stopped publish's reason; the draft note
+  "Members can't see this yet…" is gone. The same line heads a graded quiz's
+  Questions. Publish is held while processing; the assignment query polls
+  every 3 s while publishing. Over MCP,
+  `set_assignment_state` publish answers `processing` with the counts.
+
+### 13.7 The trace id
+
+Today: the browser mints a `traceparent` per request, and the gateway
+continues it and echoes `X-Request-Id` (observability-metering.md §1). An
+untyped 5xx answers `{"detail": "Something went wrong", "traceId"}`, and a
+typed 5xx (`typedServerCodes`) keeps its code but gets the same generic text
+(`huma_register.go` `publicError`). The browser keeps `ApiError.traceId` and
+shows "Error ID" only where an error stays on screen (boundaries, Retry panes,
+`FormAlert`); toasts show none (Epo 2026-10-16). An MCP tool's failure reads
+"`<tool>` failed; Capy's logs hold the detail (trace <id>)"
+(`mcpserver/tools.go:315-322`), and the tools publish through the app's routes
+in process, so they only ever see the generic body.
+
+The gaps, and what closes them:
+
+As built (§13.9 P4):
+
+- **People**: Publish and Republish report a failure as a toast with the
+  generic server copy and no error id, as every toast. `canvas_picture_failed`
+  is in `TYPED_SERVER_CODES` (`src/lib/errors.ts`) as in Go's
+  `typedServerCodes`, so nothing shows an id for it.
+- **Sentry**: `obs.SentryMiddleware` captures the 503 (a 5xx that is not an
+  expected refusal) with its cause and the hub's `trace_id` tag, the id the
+  gateway echoes as `X-Request-Id` (`TestALostCanvasPictureReachesSentryWithItsTraceID`).
+- **MCP**: `canvas_picture_failed` is a typed code, so `publicError` passes
+  its `detail` as it does every typed 5xx's: `CanvasPictureFailed.Error()`, built from fixed parts
+  with no error text in it ("the picture of question N's canvas|drawn sample
+  answer is lost and could not be drawn again: <step>; nothing was
+  published|nothing was made", the steps in `canvas_publish.go`
+  `PictureStep*`). The tools answer "`<tool>` failed: <detail>. Capy's logs
+  hold the detail (trace <id>)" (`mcpserver/tools.go`). The wording went to
+  Epo with phase 2's report.
+
+### 13.8 Size and order
+
+Lines touched (estimates, about half tests):
+
+- Collab, ~600: `board_json.rs` ~250 with ~150 of tests; the route and its
+  tests ~200.
+- Go, ~1,800: the migration ~50; the JSON check and charge ~80; httpapi ~350;
+  store ~250 with the copy sites; `boardpictures` rebuilt ~200; mcpserver ~150;
+  tests ~700.
+- Browser, ~700: `boardJson.ts` ~130 and ~150 of tests; the edges ~250; mocks
+  ~120; the publish error ~50; plus the worker ~40 and the generated API.
+- Docs, ~250: backend-storage-quota (drawing answers, board assets, caps),
+  question-bank, mcp (question canvases, `fetch`, `download_file`),
+  plate-editor ("Full JSON later" points here), observability-metering (the
+  typed code), test-catalog, this file's §7.
+
+Order (all done 2026-12-12):
+
+1. The format on both sides with the shared corpus (everything rests on it).
+2. Collab's route on JSON.
+3. The migration, Go's store and routes, the MCP draw and `fetch`.
+4. The browser's edges, mocks and the worker.
+5. The in-request redraw with its errors and trace id (after P4).
+6. Docs; `test:go`, vitest, tsrs, `typecheck:board`, `cargo test -p server`;
+   no e2e.
+
+### 13.9 Epo's picks (all decided 2026-12-12, human/question-bank.md)
+
+- **P1. Workspace canvases' JSON**: none stored ("i htink we cna do on
+  demand"). A workspace canvas stays Yjs. A later feature that needs a
+  canvas's JSON (such as picking an existing canvas for a question) converts
+  it on demand with the shared converter (`board_json.rs` / `boardJson.ts`)
+  and stores the result with the stored version it came from, so unchanged
+  content is never converted twice. Nothing is built for it now.
+- **P2. Where a question board's JSON sits**: a `board` column on its
+  existing `editor_assets` row ("sure"); the `board` purpose stays, so copies
+  into quizzes and banks carry it as they carry the row. A student's drawing
+  answer's board is `drawings.board`. No bucket file. Both are Postgres
+  `json`, the text as sent and checked, not `jsonb` (Epo 2026-12-12, "sure":
+  jsonb writes numbers back in full, so a 455 KB board of `5e-324` read back
+  as 21 MB, and a board is always read whole).
+- **P3. The cap**: 525 KiB (`fieldlimits.DrawingBoardBytes`, was 400 KiB of
+  Yjs), counted on the JSON's compact bytes: first 450 KiB ("sure, round it
+  to 450KiB"), then 525 KiB (Epo 2026-12-12, "sure"), as a pen stroke's
+  points are base64 in JSON and long strokes come out 1.26–1.31× their Yjs
+  size, so every board that saves today still saves. The charge is the
+  gzipped size, as today.
+- **P4. People's trace id**: none shown ("we dont have to show if thats the
+  case, as long as we can properly trace the error (likely from sentry)"). A
+  failed publish stays a toast with no error id, as every toast (2026-10-16
+  rule); the failure reaches Sentry with its trace id, server side; MCP agents
+  get the detailed error with the trace id, as every MCP failure carries it.

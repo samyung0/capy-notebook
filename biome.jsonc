@@ -36,7 +36,10 @@
       // Prompt text: the deck style's reference slides and its str.format template.
       "!!pipeline/pipeline/prompts/deck_styles",
       // Live film vectors, one per line; Go, TS and the exporter read them.
-      "!!server/internal/cmvfile/testdata/live-vectors.json"
+      "!!server/internal/cmvfile/testdata/live-vectors.json",
+      // Board JSON as JSON.stringify writes it (1e+21), which both converters
+      // must match byte for byte: a formatter would rewrite its numbers.
+      "!!collaboration-rs/crates/server/fixtures/board-json/keys-and-numbers.json"
     ]
   },
   "linter": {

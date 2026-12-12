@@ -612,7 +612,7 @@ func TestQuizCheckAgainMarksADrawingFromItsKeptImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	drawing := map[string]any{
-		"board": base64.StdEncoding.EncodeToString([]byte("a saved board")),
+		"board": map[string]any{"blocks": map[string]any{}},
 		"image": base64.StdEncoding.EncodeToString(png.Bytes()),
 	}
 	check := func(attempt string) (int, map[string]any, string) {
@@ -644,8 +644,11 @@ func TestQuizCheckAgainMarksADrawingFromItsKeptImage(t *testing.T) {
 		t.Fatalf("grading calls with the image = %d, want 2", gradedImages.Load()-before)
 	}
 	held, err = st.AttemptDrawings(context.Background(), attempt)
-	if err != nil || held["draw-a"].ImageKey == "" || held["draw-a"].BoardKey == "" {
+	if err != nil || held["draw-a"].ImageKey == "" {
 		t.Fatalf("after marking = %+v, err %v", held, err)
+	}
+	if board, err := st.DrawingBoard(context.Background(), held["draw-a"].ID); err != nil || len(board) == 0 {
+		t.Fatalf("after marking the board = %s, err %v", board, err)
 	}
 	rec = doReq(t, h, http.MethodGet, "/api/drawings", "u_owner", nil)
 	var listed struct {

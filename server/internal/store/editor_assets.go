@@ -2,12 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/planlimits"
 )
@@ -135,6 +137,54 @@ func (s *Store) CreateEditorAssetReservation(ctx context.Context, in NewEditorAs
 	}
 	upload, err := s.GetEditorAssetUpload(ctx, in.UploadID)
 	return asset, upload, err
+}
+
+// BoardAssetName and BoardAssetType name every board asset: board JSON kept
+// in its row (Epo 2026-12-12, migration 0215), with no object.
+const (
+	BoardAssetName = "board.json"
+	BoardAssetType = "application/json"
+)
+
+// CreateBoardAsset stores a checked board as a ready editor asset of the
+// scope's material or bank (a canvas block's or a drawn sample answer's
+// board), charged to its maker, as an upload's complete would: a material's
+// is the material's until its saves prune it, a bank question's waits in the
+// trash for the question's save (adoptBankAssetsTx).
+func (s *Store) CreateBoardAsset(ctx context.Context, scope AssetScope, actorID string, board boardjson.Board) (EditorAsset, error) {
+	var asset EditorAsset
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		payerID, err := s.lockAssetScopeTx(ctx, tx, scope, actorID)
+		if err != nil {
+			return err
+		}
+		if err := s.assertMaterialNotFullTx(ctx, tx, scope); err != nil {
+			return err
+		}
+		if err := s.gateStorageTx(ctx, tx, payerID, board.Bytes); err != nil {
+			return err
+		}
+		asset, err = scanEditorAsset(tx.QueryRow(ctx, `INSERT INTO editor_assets
+			(id, workspace_id, material_id, item_bank_id, user_id, created_by, name, purpose, object_path,
+			 board, content_type, size_bytes, status, completed_at, trashed_at)
+			VALUES ($1,$2,$3,$4,$5,$5,$6,'board','',$7,$8,$9,'ready',now(), CASE WHEN $4::text IS NOT NULL THEN now() END)
+			RETURNING `+editorAssetCols,
+			uid("asset"), nullStr(scope.WorkspaceID), nullStr(scope.MaterialID), nullStr(scope.BankID), payerID,
+			BoardAssetName, string(board.JSON), BoardAssetType, board.Bytes))
+		return err
+	})
+	return asset, err
+}
+
+// EditorAssetBoard is a board asset's board JSON.
+func (s *Store) EditorAssetBoard(ctx context.Context, assetID string) (json.RawMessage, error) {
+	var board json.RawMessage
+	err := s.pool.QueryRow(ctx, `SELECT board FROM editor_assets
+		WHERE id=$1 AND purpose='board' AND status='ready'`, assetID).Scan(&board)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return board, err
 }
 
 // AssertEditorAssetRoom runs an editor-asset upload's reservation gates (the
@@ -625,10 +675,11 @@ func (s *Store) AdoptEditorAssets(
 		newID := uid("asset")
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ready',$11,now(),
 			 (SELECT thumbnail_key FROM editor_assets WHERE id=$12),
-			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$12))`,
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$12),
+			 (SELECT board FROM editor_assets WHERE id=$12))`,
 			newID, nullStr(workspaceID), materialID, ownerID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return nil, false, err

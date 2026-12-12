@@ -1,0 +1,27 @@
+{
+  "blocks": {
+    "page": {
+      "prop:title": {
+        "$text": []
+      },
+      "sys:children": {
+        "$array": ["surface"]
+      },
+      "sys:flavour": "affine:page"
+    },
+    "surface": {
+      "prop:elements": {
+        "$map": {
+          "type": "$blocksuite:internal:native$",
+          "value": {
+            "$map": {}
+          }
+        }
+      },
+      "sys:children": {
+        "$array": []
+      },
+      "sys:flavour": "affine:surface"
+    }
+  }
+}

@@ -66,7 +66,7 @@ services:
       COLLABORATION_SOURCE_DISK_BYTES: "5368709120"
       # Memory admission's share and reserve, UAT's (todo-collab-memory.md).
       COLLABORATION_MEMORY_SHARE_BYTES: "2684354560"
-      COLLABORATION_MEMORY_RESERVE_BYTES: "924844032"
+      COLLABORATION_MEMORY_RESERVE_BYTES: "1134559232"
       # Opens /metrics and nothing else (no default in the server).
       COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:-e2e-collaboration-metrics-secret}
     ports:

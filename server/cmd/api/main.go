@@ -400,6 +400,9 @@ func main() {
 	}
 	boardPictures := boardpictures.New(st, blobStore, assets)
 	st.ConfigureCanvasPictures(boardPictures)
+	// A draft publishing with many lost canvas pictures is drawn here, two at
+	// a time, from what waits at start on (Epo 2026-12-12).
+	go boardpictures.NewWorker(boardPictures, st).Run(ctx)
 
 	pipeSecret := env("PIPELINE_SECRET", "")
 	collaborationSecret := env("COLLABORATION_SECRET", "dev-collaboration-secret")
@@ -536,7 +539,7 @@ func main() {
 	go runTrashSweep(ctx, st)
 	go runBlobReaper(ctx, st, blobStore, artifactTTL{
 		CaptionDays: envInt("CAPY_CAPTION_CACHE_TTL_DAYS", 90),
-	})
+	}, assets)
 	go runBlobSweep(ctx, st, blobStore)
 	go runOverQuotaNoticeWorker(ctx, st)
 	go runCollaborationEvictionWorker(ctx, st, rdb)

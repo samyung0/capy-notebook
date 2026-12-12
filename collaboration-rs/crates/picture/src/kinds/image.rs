@@ -10,7 +10,8 @@
 
 use std::io::Cursor;
 
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+use image::metadata::Orientation;
+use image::{ColorType, DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
 use tiny_skia::{IntSize, Pixmap, Rect};
 
 use super::plane::canvas::{Baseline, Canvas};
@@ -97,19 +98,30 @@ fn missing(ctx: &Ctx, [x, y, w, h]: [f64; 4]) -> Result<Vec<display::Item>, Refu
     Ok(c.items)
 }
 
-/// The pixels a picture file decodes to, read from its header alone; 0 for
-/// one [decode] refuses for its size or cannot read, which is never
-/// decoded.
-pub fn pixels(bytes: &[u8]) -> u64 {
-    let Ok(reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
-        return 0;
-    };
-    match reader.into_dimensions() {
-        Ok((width, height)) if width <= SIDE_MAX && height <= SIDE_MAX => {
-            u64::from(width) * u64::from(height)
-        }
-        _ => 0,
+/// A picture file's size upright (turned by its EXIF orientation), read
+/// from its header alone; none for one whose header the decoders can't
+/// read or whose side is past [SIDE_MAX], which [decode] refuses.
+pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    if width > SIDE_MAX || height > SIDE_MAX {
+        return None;
     }
+    let turned = matches!(
+        decoder.orientation().ok()?,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    Some(if turned {
+        (height, width)
+    } else {
+        (width, height)
+    })
 }
 
 /// A PNG, JPEG, GIF (its first frame) or WebP as premultiplied pixels.
@@ -124,7 +136,12 @@ pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
     let orientation = decoder.orientation().map_err(|error| error.to_string())?;
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
+    let (width, height) = decoder.dimensions();
+    let rgba = rgba8(decoder).map_err(|error| error.to_string())?;
+    let mut image = DynamicImage::ImageRgba8(
+        RgbaImage::from_raw(width, height, rgba).ok_or("pixels that don't fit their size")?,
+    );
+    // Turned after the conversion, which is per pixel: the same pixels.
     image.apply_orientation(orientation);
     let rgba = image.into_rgba8();
     let (width, height) = rgba.dimensions();
@@ -140,20 +157,75 @@ pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
     Pixmap::from_vec(data, size).ok_or_else(|| "pixels that don't fit their size".to_owned())
 }
 
+/// The decoder's pixels as 8-bit RGBA, converted as `into_rgba8` converts
+/// them, in the one buffer they are decoded into: a narrower pixel (RGB, grey)
+/// is decoded at the buffer's end and widened forward, a wider one (16 bits a
+/// sample) at its start and narrowed forward, so no pixel is written over
+/// before it is read. A 2400² JPEG holds 22 MiB at once, not 38; a 16-bit
+/// PNG 44, not 66. Float pixels, which no board's file has, are converted
+/// as before.
+fn rgba8(decoder: impl ImageDecoder) -> image::ImageResult<Vec<u8>> {
+    let colour = decoder.color_type();
+    let sixteen = match colour {
+        ColorType::Rgba8 | ColorType::Rgb8 | ColorType::L8 | ColorType::La8 => false,
+        ColorType::Rgba16 | ColorType::Rgb16 | ColorType::L16 | ColorType::La16 => true,
+        _ => return Ok(DynamicImage::from_decoder(decoder)?.into_rgba8().into_raw()),
+    };
+    let (width, height) = decoder.dimensions();
+    let pixels = width as usize * height as usize;
+    let channels = usize::from(colour.channel_count());
+    let size = usize::from(colour.bytes_per_pixel());
+    let total = pixels * size;
+    let length = total.max(pixels * 4);
+    let mut data = vec![0; length];
+    let at = length - total;
+    decoder.read_image(&mut data[at..])?;
+    if colour == ColorType::Rgba8 {
+        return Ok(data);
+    }
+    for i in 0..pixels {
+        let from = at + i * size;
+        let mut c = [0; 4];
+        for (k, channel) in c.iter_mut().enumerate().take(channels) {
+            *channel = if sixteen {
+                // `FromPrimitive<u16> for u8`: round(v × 255 / 65535).
+                let v = u16::from_ne_bytes([data[from + 2 * k], data[from + 2 * k + 1]]);
+                ((u32::from(v) + 128) / 257) as u8
+            } else {
+                data[from + k]
+            };
+        }
+        let pixel = match channels {
+            4 => c,
+            3 => [c[0], c[1], c[2], 255],
+            2 => [c[0], c[0], c[0], c[1]],
+            _ => [c[0], c[0], c[0], 255],
+        };
+        data[4 * i..4 * i + 4].copy_from_slice(&pixel);
+    }
+    data.truncate(pixels * 4);
+    data.shrink_to_fit();
+    Ok(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A picture's pixels are read from its header; a file that is no
-    /// picture has none.
+    /// A picture's size is read from its header; a file that is no picture
+    /// has none, nor one past the side a board's pictures keep to.
     #[test]
-    fn pixels_are_read_from_the_header() {
-        let mut png = Vec::new();
-        image::RgbaImage::new(30, 20)
-            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        assert_eq!(pixels(&png), 600);
-        assert_eq!(pixels(b"not a picture"), 0);
+    fn sizes_are_read_from_the_header() {
+        let png = |width: u32, height: u32| {
+            let mut png = Vec::new();
+            image::GrayImage::new(width, height)
+                .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            png
+        };
+        assert_eq!(size(&png(30, 20)), Some((30, 20)));
+        assert_eq!(size(b"not a picture"), None);
+        assert_eq!(size(&png(SIDE_MAX + 1, 1)), None);
     }
 
     #[test]
@@ -168,6 +240,55 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (2, 1));
         assert_eq!(decoded.data(), &[255, 0, 0, 255, 0, 0, 128, 128]);
         assert!(decode(b"not a picture").is_err());
+    }
+
+    /// Every 8- and 16-bit layout a PNG or JPEG decodes to converts in its
+    /// own buffer to the pixels `into_rgba8` gives.
+    #[test]
+    fn pixels_convert_as_into_rgba8() {
+        use image::ImageEncoder;
+        use image::codecs::png::PngEncoder;
+        fn decoder(bytes: &[u8]) -> impl ImageDecoder + '_ {
+            ImageReader::new(Cursor::new(bytes))
+                .with_guessed_format()
+                .unwrap()
+                .into_decoder()
+                .unwrap()
+        }
+        let (width, height) = (7, 5);
+        let mut files = Vec::new();
+        for colour in [
+            image::ExtendedColorType::L8,
+            image::ExtendedColorType::La8,
+            image::ExtendedColorType::Rgb8,
+            image::ExtendedColorType::Rgba8,
+            image::ExtendedColorType::L16,
+            image::ExtendedColorType::La16,
+            image::ExtendedColorType::Rgb16,
+            image::ExtendedColorType::Rgba16,
+        ] {
+            let samples: Vec<u8> = (0..width * height * u32::from(colour.bits_per_pixel()) / 8)
+                .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+                .collect();
+            let mut png = Vec::new();
+            PngEncoder::new(&mut png)
+                .write_image(&samples, width, height, colour)
+                .unwrap();
+            files.push(png);
+        }
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([x as u8 * 30, y as u8 * 50, 7])
+        })
+        .write_to(&mut Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+        .unwrap();
+        files.push(jpeg);
+        for file in &files {
+            let expected = DynamicImage::from_decoder(decoder(file))
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(rgba8(decoder(file)).unwrap(), expected.into_raw());
+        }
     }
 
     /// Done draws a GIF's first frame, whatever frame the page shows (plan
@@ -213,7 +334,6 @@ mod tests {
         use std::collections::HashMap;
 
         use crate::board::Read;
-        use crate::kinds::Frame;
         let fonts = crate::Fonts::load().unwrap();
         let images: HashMap<String, Vec<u8>> = HashMap::new();
         let read = Read {
@@ -221,12 +341,7 @@ mod tests {
             items: Vec::new(),
             layers: Vec::new(),
         };
-        let ctx = Ctx {
-            frame: Frame::of([0.0, 0.0]),
-            fonts: &fonts,
-            images: &images,
-            read: &read,
-        };
+        let ctx = Ctx::new(&read, &fonts, &images, HashMap::new()).unwrap();
         let scale = ctx.frame.scale;
         for (w, squeezed) in [(400.0, false), (40.0, true)] {
             let items = missing(&ctx, [10.0, 20.0, w * scale, 100.0 * scale]).unwrap();

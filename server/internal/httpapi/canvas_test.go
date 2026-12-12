@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 	"github.com/samyung0/capy-notebook/server/internal/testdb"
@@ -324,25 +325,29 @@ func TestASharedCanvasTakesItsEditorsImages(t *testing.T) {
 }
 
 // A canvas takes no board asset, its board living in its room; a quiz's drawn
-// sample answer still uploads one, and a canvas still takes its images.
+// sample answer still stores one, as board JSON (Epo 2026-12-12), and a
+// canvas still takes its images. No upload is a board any more.
 func TestACanvasTakesNoBoardAsset(t *testing.T) {
 	h, st := openCanvasHTTP(t)
 	canvas := makeCanvas(t, h, st, "u_owner", "ws_e2e_private", false)
-	board := map[string]any{"name": "board.ydoc.gz", "purpose": "board", "sizeBytes": 4096, "contentType": "application/gzip"}
-	image := map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": 10, "contentType": "image/png"}
-	for _, c := range []struct {
-		what     string
-		material string
-		meta     map[string]any
-		status   int
-	}{
-		{"a board asset for a canvas", canvas.ID, board, http.StatusBadRequest},
-		{"an image for a canvas", canvas.ID, image, http.StatusCreated},
-		{"a quiz's sample answer board", "qz_e2e_private", board, http.StatusCreated},
-	} {
-		rec, _ := createUpload(t, h, "/api/materials/"+c.material+"/editor-assets/uploads", "u_owner", c.meta)
-		expectStatus(t, rec, c.status, c.what)
+	board := map[string]any{"board": map[string]any{"blocks": map[string]any{}}}
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/materials/"+canvas.ID+"/boards", "u_owner", board),
+		http.StatusBadRequest, "a board asset for a canvas")
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/materials/qz_e2e_private/boards", "u_owner", board),
+		http.StatusCreated, "a quiz's sample answer board")
+	// 525 KiB of compact JSON at most (Epo 2026-12-12).
+	head, tail := `{"blocks":{"b":{"k":"`, `"}}}`
+	big := json.RawMessage(head + strings.Repeat("a", fieldlimits.DrawingBoardBytes+1-len(head)-len(tail)) + tail)
+	rec := doReq(t, h, http.MethodPost, "/api/materials/qz_e2e_private/boards", "u_owner", map[string]any{"board": big})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "this board is too big to save") {
+		t.Fatalf("a board past the cap = %d %s", rec.Code, rec.Body.String())
 	}
+	image := map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": 10, "contentType": "image/png"}
+	rec, _ = createUpload(t, h, "/api/materials/"+canvas.ID+"/editor-assets/uploads", "u_owner", image)
+	expectStatus(t, rec, http.StatusCreated, "an image for a canvas")
+	upload := map[string]any{"name": "board.ydoc.gz", "purpose": "board", "sizeBytes": 4096, "contentType": "application/gzip"}
+	rec, _ = createUpload(t, h, "/api/materials/qz_e2e_private/editor-assets/uploads", "u_owner", upload)
+	expectStatus(t, rec, http.StatusBadRequest, "a board upload")
 }
 
 // canvasAccessJSON is what a canvas's response says of the caller's editing,

@@ -187,6 +187,8 @@ func renderTypeScriptLimits() []byte {
 	fmt.Fprintf(&out, "export const ASSIGNMENT_POINTS_MAX = %d;\n", fieldlimits.AssignmentPoints)
 	fmt.Fprintf(&out, "export const IMAGE_MAX_SIDE = %d;\n", imagecheck.MaxSide)
 	fmt.Fprintf(&out, "export const SOURCE_IMAGE_MAX_PIXELS = %d;\n", imagecheck.SourceMaxPixels)
+	// The board catalog's BOARD_IMAGES_MAX, for checks that load no catalog.
+	fmt.Fprintf(&out, "export const BOARD_PICTURES_MAX = %d;\n", fieldlimits.BoardPictures)
 	return out.Bytes()
 }
 

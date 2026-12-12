@@ -2,10 +2,8 @@ package mcpserver
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -17,6 +15,7 @@ import (
 
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
+	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -64,48 +63,35 @@ func partCanvas(q any) any {
 	return q.(map[string]any)["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[1]
 }
 
-func gzipOf(t *testing.T, data []byte) []byte {
-	t.Helper()
-	packed, err := gzipped(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return packed
-}
+// keptBoard is a stored board, as its row holds it, and drawnBoard the one
+// collab answers a draw with.
+var (
+	keptBoard  = json.RawMessage(`{"blocks":{"kept":{}}}`)
+	drawnBoard = json.RawMessage(`{"blocks":{"drawn":{}}}`)
+)
 
-func inflate(t *testing.T, data []byte) []byte {
-	t.Helper()
-	r, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
+// boardRow is a quiz's board asset's row: no object (Epo 2026-12-12).
+var boardRow = store.EditorAsset{ID: "asset_board", MaterialID: "mat_q", Purpose: "board", Status: "ready"}
 
 var drawOps = []any{map[string]any{"op": "add", "record": map[string]any{"id": "arrow", "type": "connector"}}}
 
 // Epo 2026-12-08 (todo-canvas-question-mcp.md Q1): a quiz question's canvas
 // block with draw is drawn before the retrieval service writes it: collab
-// applies the ops to a new board, or to the block's kept board, and draws its
-// picture (Epo 2026-12-10, its renderer), and both are stored as the quiz's
-// assets, the picture as WebP; the service is sent the block naming them,
-// without draw.
+// applies the ops to a new board, or to the block's kept board read from its
+// row, and draws its picture (Epo 2026-12-10, its renderer), and both are
+// stored as the quiz's assets, the board as JSON in its row and the picture
+// as WebP in the bucket (Epo 2026-12-12); the service is sent the block
+// naming them, without draw.
 func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/materials/mat_q", func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, map[string]any{"id": "mat_q", "kind": "quiz",
 			"capabilities": map[string]bool{"canEditContent": true}})
 	})
-	kept := []byte("kept board")
-	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, kept)}
+	blobs := fakeBlob{}
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
-		assets: map[string]store.EditorAsset{"asset_board": {ID: "asset_board", MaterialID: "mat_q", Purpose: "board",
-			Status: "ready", ObjectPath: "editor-assets/asset_board"}},
-		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v2"},
+		assets: map[string]store.EditorAsset{"asset_board": boardRow}, kept: map[string]json.RawMessage{"asset_board": keptBoard},
+		board: store.QuestionBoard{Board: drawnBoard, Edited: &store.CanvasBoardEdit{Version: "v2"},
 			Picture: []byte("RIFF-picture")}}
 	pipe := &fakePipeline{answer: `{"result":{"id":"mat_q","kind":"quiz"},"images":[],"reads":[],` +
 		`"wrote":{"operation":"edit_document","workspaceId":"ws_1","itemKind":"material","itemId":"mat_q"}}`}
@@ -117,7 +103,7 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 	if res.IsError {
 		t.Fatal(resultText(res))
 	}
-	if !reflect.DeepEqual(st.boards, [][]byte{nil, kept}) || len(st.opsSent) != 2 {
+	if !reflect.DeepEqual(st.boards, []json.RawMessage{nil, keptBoard}) || len(st.opsSent) != 2 {
 		t.Fatalf("boards edited %q with %v", st.boards, st.opsSent)
 	}
 	stored := st.ensured["mat_q"]
@@ -134,10 +120,13 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 			image.ContentType != "image/webp" {
 			t.Fatalf("question %d sent %v, stored %+v %+v", i+1, canvas, board, image)
 		}
-		if got := inflate(t, blobs[board.ObjectPath]); string(got) != "drawn board" ||
+		if string(board.Board) != string(drawnBoard) || board.ObjectPath != "" || board.SizeBytes <= 0 ||
 			string(blobs[image.ObjectPath]) != "RIFF-picture" {
-			t.Fatalf("question %d stored board %q, picture %q", i+1, got, blobs[image.ObjectPath])
+			t.Fatalf("question %d stored board %+v, picture %q", i+1, board, blobs[image.ObjectPath])
 		}
+	}
+	if len(blobs) != 2 {
+		t.Fatalf("the bucket holds %d objects, want the two pictures", len(blobs))
 	}
 }
 
@@ -160,22 +149,21 @@ func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	}
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
 		assets: map[string]store.EditorAsset{
-			"asset_board": {ID: "asset_board", MaterialID: "mat_q", Purpose: "board", Status: "ready",
-				ObjectPath: "editor-assets/asset_board"},
+			"asset_board": boardRow,
 			"asset_pic":   picture("asset_pic", "mat_q", 1000),
 			"asset_big":   picture("asset_big", "mat_q", 2<<20),
 			"asset_other": picture("asset_other", "mat_other", 1000),
 		},
-		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v2"},
+		kept: map[string]json.RawMessage{"asset_board": keptBoard},
+		board: store.QuestionBoard{Board: drawnBoard, Edited: &store.CanvasBoardEdit{Version: "v2"},
 			Records: []json.RawMessage{
 				json.RawMessage(`{"id":"i1","type":"image","asset":"asset_pic"}`),
 				json.RawMessage(`{"id":"n1","type":"note","blocks":[{"type":"image","asset":"hash_kept"}]}`),
 			}}}
 	pipe := &fakePipeline{answer: `{"result":{"id":"mat_q","kind":"quiz"},"images":[],"reads":[],` +
 		`"wrote":{"operation":"edit_document","workspaceId":"ws_1","itemKind":"material","itemId":"mat_q"}}`}
-	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, []byte("kept board"))}
 	pictures := &fakePictures{}
-	session := drawSession(t, st, mux, pipe, blobs, pictures)
+	session := drawSession(t, st, mux, pipe, fakeBlob{}, pictures)
 	save := func(asset string, kept map[string]any) *mcp.CallToolResult {
 		ops := []any{map[string]any{"op": "add", "record": map[string]any{"type": "image", "asset": asset,
 			"x": 0, "y": 0, "w": 100, "h": 100}}}
@@ -224,6 +212,66 @@ func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	if got := partCanvas(sent[0]).(map[string]any)["pictures"]; !reflect.DeepEqual(got,
 		map[string]any{"hash_kept": "asset_old", "asset_gone": "asset_gone"}) {
 		t.Fatalf("pictures sent %v", got)
+	}
+}
+
+// The block's sent pictures are checked as an op's images are, before
+// anything is drawn or stored: one naming another quiz's image is refused
+// naming it, and neither collab, the bucket nor the quiz's assets see
+// anything. Fails if a foreign picture reaches the draw.
+func TestSaveQuestionsRefusesAForeignBlockPicture(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/materials/mat_q", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"id": "mat_q", "kind": "quiz",
+			"capabilities": map[string]bool{"canEditContent": true}})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
+		assets: map[string]store.EditorAsset{
+			"asset_board": boardRow,
+			"asset_other": {ID: "asset_other", MaterialID: "mat_other", Purpose: "image", Status: "ready",
+				ContentType: "image/png", SizeBytes: 1000},
+		},
+		kept: map[string]json.RawMessage{"asset_board": keptBoard},
+		board: store.QuestionBoard{Board: drawnBoard, Edited: &store.CanvasBoardEdit{Version: "v2"},
+			Picture: []byte("RIFF-picture"),
+			Records: []json.RawMessage{json.RawMessage(`{"id":"i1","type":"image","asset":"hash_p"}`)}}}
+	blobs := fakeBlob{}
+	pipe, pictures := &fakePipeline{}, &fakePictures{}
+	session := drawSession(t, st, mux, pipe, blobs, pictures)
+	res := callTool(t, session, "save_questions", map[string]any{"quiz_id": "mat_q", "questions": []any{
+		canvasQuestion("q1", map[string]any{"type": "canvas", "board": "asset_board", "image": "asset_image",
+			"pictures": map[string]any{"hash_p": "asset_other"}, "draw": drawOps})}})
+	if !res.IsError || !strings.HasPrefix(resultText(res), `question 1's canvas: asset "asset_other" is not an image uploaded to this quiz`) {
+		t.Fatal(resultText(res))
+	}
+	if len(pictures.asked) != 0 || len(st.opsSent) != 0 || len(blobs) != 0 || len(st.ensured) != 0 || len(pipe.bodies) != 0 {
+		t.Fatalf("drawn: pictures %v, ops %v, bucket %d, assets %v, pipeline %v",
+			pictures.asked, st.opsSent, len(blobs), st.ensured, pipe.bodies)
+	}
+}
+
+// A quiz write the retrieval service refuses after its canvases were drawn
+// drops their assets at once, so nothing stays charged. Fails if they stay.
+func TestSaveQuestionsRefusedQuizWriteDropsItsDrawings(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/materials/mat_q", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"id": "mat_q", "kind": "quiz",
+			"capabilities": map[string]bool{"canEditContent": true}})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
+		board: store.QuestionBoard{Board: drawnBoard, Edited: &store.CanvasBoardEdit{Version: "v1"},
+			Picture: []byte("RIFF-picture")}}
+	pipe := &fakePipeline{err: &pipeline.Error{Status: http.StatusUnprocessableEntity,
+		Body: []byte(`{"code":"invalid_input","message":"question q1: missing solution"}`)}}
+	session := drawSession(t, st, mux, pipe, fakeBlob{}, &fakePictures{})
+	res := callTool(t, session, "save_questions", map[string]any{"quiz_id": "mat_q", "questions": []any{
+		canvasQuestion("q1", map[string]any{"type": "canvas", "draw": drawOps})}})
+	if !res.IsError {
+		t.Fatal("saved")
+	}
+	stored := st.ensured["mat_q"]
+	if len(stored) != 2 || !reflect.DeepEqual(st.dropped["mat_q"], []string{stored[0].ID, stored[1].ID}) {
+		t.Fatalf("stored %+v, dropped %v", stored, st.dropped)
 	}
 }
 
@@ -286,7 +334,7 @@ func TestSaveQuestionsDrawsABankCanvas(t *testing.T) {
 		answer(w, http.StatusCreated, map[string]any{"id": "bq_new"})
 	})
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
-		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v1"},
+		board: store.QuestionBoard{Board: drawnBoard, Edited: &store.CanvasBoardEdit{Version: "v1"},
 			Picture: []byte("RIFF-picture")}}
 	blobs := fakeBlob{}
 	session := drawSession(t, st, mux, nil, blobs, &fakePictures{})
@@ -300,8 +348,39 @@ func TestSaveQuestionsDrawsABankCanvas(t *testing.T) {
 	}
 	canvas := partCanvas(sent["question"])
 	want := map[string]any{"type": "canvas", "board": carried[0].ID, "image": carried[1].ID}
-	if !reflect.DeepEqual(canvas, want) || string(inflate(t, blobs[carried[0].ObjectPath])) != "drawn board" {
+	if !reflect.DeepEqual(canvas, want) || string(carried[0].Board) != string(drawnBoard) ||
+		string(blobs[carried[1].ObjectPath]) != "RIFF-picture" {
 		t.Fatalf("sent %v, carried %+v", canvas, carried)
+	}
+}
+
+// D33 holds a bank draw's images as it holds the question's: an image of a
+// graded quiz live for the user, which its resolve route opens to them, named
+// by a draw op is refused before collab draws it into the bank's picture.
+// Fails if the op's image is drawn.
+func TestSaveQuestionsHoldsABankDrawsLiveQuizImage(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/item-banks/ib_1", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, store.ItemBank{ID: "ib_1", Name: "Forces", Role: store.BankOwner})
+	})
+	mux.HandleFunc("GET /api/editor-assets/asset_frozen/resolve", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"url": "https://bucket.example/frozen"})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, live: map[string]bool{"asg_live": true},
+		assets: map[string]store.EditorAsset{"asset_frozen": {ID: "asset_frozen", AssignmentID: "asg_live",
+			Purpose: "image", Status: "ready", ContentType: "image/png", SizeBytes: 1000}},
+		board: store.QuestionBoard{Board: drawnBoard, Edited: &store.CanvasBoardEdit{Version: "v1"},
+			Picture: []byte("RIFF-picture")}}
+	session := drawSession(t, st, mux, nil, fakeBlob{}, &fakePictures{})
+	ops := []any{map[string]any{"op": "add", "record": map[string]any{"type": "image", "asset": "asset_frozen",
+		"x": 0, "y": 0, "w": 100, "h": 100}}}
+	res := callTool(t, session, "save_questions", map[string]any{"bank_id": "ib_1", "questions": []any{
+		canvasQuestion("q1", map[string]any{"type": "canvas", "draw": ops})}})
+	if !res.IsError || !strings.Contains(resultText(res), "Image asset_frozen is part of a graded quiz the user has not submitted yet") {
+		t.Fatal(resultText(res))
+	}
+	if len(st.opsSent) != 0 {
+		t.Fatalf("collab drew %v", st.opsSent)
 	}
 }
 
@@ -332,22 +411,23 @@ func TestFetchReadsAQuestionCanvas(t *testing.T) {
 			answer(w, http.StatusOK, map[string]any{})
 		})
 	}
-	stored := []byte("stored board")
+	board := boardRow
+	board.WorkspaceID = "ws_1"
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
+		kept: map[string]json.RawMessage{"asset_board": keptBoard},
 		assets: map[string]store.EditorAsset{
-			"asset_board": {ID: "asset_board", MaterialID: "mat_q", WorkspaceID: "ws_1", Purpose: "board", Status: "ready",
-				ObjectPath: "editor-assets/asset_board"},
+			"asset_board": board,
 			"asset_image": {ID: "asset_image", MaterialID: "mat_q", WorkspaceID: "ws_1", Purpose: "image", Status: "ready",
 				ObjectPath: "editor-assets/asset_image"},
 		},
 		canvasImages: map[string]string{"asset_board": "asset_image"}, board: arrowRecord}
-	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, stored), "editor-assets/asset_image": pngOf(t)}
+	blobs := fakeBlob{"editor-assets/asset_image": pngOf(t)}
 	session := drawSession(t, st, mux, nil, blobs, &fakePictures{})
 	res := callTool(t, session, "fetch", map[string]any{"id": "asset_board"})
 	out := fetchJSON(t, res)
 	area, _ := out.Metadata["area"].(map[string]any)
 	if out.Text != `[{"id":"arrow","type":"connector","seen":"s1"}]` || area["w"] != 1920.0 || area["h"] != 1200.0 ||
-		out.Kind != "question_canvas" || !reflect.DeepEqual(st.boards, [][]byte{stored}) ||
+		out.Kind != "question_canvas" || !reflect.DeepEqual(st.boards, []json.RawMessage{keptBoard}) ||
 		out.Metadata["image"] != true || out.Metadata["image_id"] != "asset_image" ||
 		out.Metadata["image_url"] != "https://bucket.test/editor-assets/asset_image" {
 		t.Fatalf("fetch = %+v, boards read %q", out, st.boards)
@@ -385,23 +465,22 @@ func TestFetchReadsADrawing(t *testing.T) {
 			answer(w, http.StatusNotFound, map[string]any{"message": "not found"})
 			return
 		}
-		body := map[string]any{"id": id, "partId": "p1", "boardUrl": "https://bucket/board", "pictures": []any{}}
+		body := map[string]any{"id": id, "partId": "p1", "pictures": []any{}}
 		if id != "dr_bare" {
 			body["imageUrl"] = "https://bucket/" + id + ".png"
 		}
 		answer(w, http.StatusOK, body)
 	})
-	stored := []byte("drawn board")
-	drawings, blobs := map[string]store.Drawing{}, fakeBlob{}
+	drawings, kept, blobs := map[string]store.Drawing{}, map[string]json.RawMessage{}, fakeBlob{}
 	for id := range readers {
-		d := store.Drawing{ID: id, AttemptID: "att_" + id, PartID: "p1", BoardKey: "drawings/" + id + "/board.ydoc.gz"}
+		d := store.Drawing{ID: id, AttemptID: "att_" + id, PartID: "p1"}
 		if id != "dr_bare" {
 			d.ImageKey, d.ImageType = "drawings/"+id+"/image.png", "image/png"
 			blobs[d.ImageKey] = picture
 		}
-		drawings[id], blobs[d.BoardKey] = d, gzipOf(t, stored)
+		drawings[id], kept[id] = d, keptBoard
 	}
-	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, drawingsByID: drawings, board: arrowRecord,
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, drawingsByID: drawings, kept: kept, board: arrowRecord,
 		live: map[string]bool{"att_dr_live": true}, attemptAssignment: "asg_1"}
 	session := drawSession(t, st, mux, nil, blobs, &fakePictures{})
 

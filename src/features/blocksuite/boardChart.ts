@@ -31,6 +31,7 @@ import {
 } from '@/features/graph/keyed';
 import type { Frame } from '@/features/graph/model';
 import {
+  AXIS_LINES_MAX,
   AXIS_MAX,
   BAR_SHARE,
   barPlot,
@@ -437,8 +438,6 @@ export function typedBars(
   return bars.map((bar) => (bar.id === id ? { ...bar, label: text } : bar));
 }
 
-/** Most numbered lines a chart's axis takes. */
-export const AXIS_LINES_MAX = 100;
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 
 /** An axis to a top, about five numbered lines in 1, 2, 2.5 or 5 steps, its top

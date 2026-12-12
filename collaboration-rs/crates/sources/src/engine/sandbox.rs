@@ -123,8 +123,17 @@ pub(super) fn confine() -> std::io::Result<()> {
 /// (crates/server/src/markdown.rs), started from any tokio thread and killed
 /// by the server instead (or with its container).
 pub fn restrict() -> std::io::Result<()> {
+    restrict_reading(&[])
+}
+
+/// [`restrict`] that also reads files under `dirs`: collab's picture
+/// children read the server's faces there as a board needs them
+/// (crates/server/src/pictures.rs).
+pub fn restrict_reading(dirs: &[&std::path::Path]) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
-    linux::confine()?;
+    linux::confine(dirs)?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = dirs;
     Ok(())
 }
 
@@ -158,25 +167,32 @@ mod linux {
             .is_ok()
     }
 
-    pub(super) fn confine() -> io::Result<()> {
+    pub(super) fn confine(reads: &[&std::path::Path]) -> io::Result<()> {
         close_inherited()?;
         Resource::NOFILE.set(64, 64)?;
         Resource::CORE.set(0, 0)?;
         nix::sys::prctl::set_no_new_privs()?;
-        // Reads of its own /proc files only (the usage it reports). Without
-        // Landlock (development only: a production server refuses to start)
-        // the engine runs on with seccomp and its limits.
-        let own = PathFd::new("/proc/self").map_err(io::Error::other)?;
+        // Reads of its own /proc files (the usage it reports) and under
+        // `reads` only. Without Landlock (development only: a production
+        // server refuses to start) the engine runs on with seccomp and its
+        // limits.
+        let mut readable = vec![PathFd::new("/proc/self").map_err(io::Error::other)?];
+        for dir in reads {
+            readable.push(PathFd::new(dir).map_err(io::Error::other)?);
+        }
         Ruleset::default()
             .handle_access(AccessFs::from_all(ABI))
             .and_then(|ruleset| ruleset.handle_access(AccessNet::from_all(ABI)))
             .and_then(|ruleset| ruleset.scope(Scope::from_all(ABI)))
             .and_then(Ruleset::create)
-            .and_then(|ruleset| {
-                ruleset.add_rule(PathBeneath::new(
-                    own,
-                    AccessFs::ReadFile | AccessFs::ReadDir,
-                ))
+            .and_then(|mut ruleset| {
+                for dir in readable {
+                    ruleset = ruleset.add_rule(PathBeneath::new(
+                        dir,
+                        AccessFs::ReadFile | AccessFs::ReadDir,
+                    ))?;
+                }
+                Ok(ruleset)
             })
             .and_then(|ruleset| ruleset.restrict_self())
             .map_err(io::Error::other)?;

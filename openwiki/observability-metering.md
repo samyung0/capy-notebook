@@ -42,8 +42,21 @@ typed answers `{"title", "status", "detail": "Something went wrong",
 "traceId"}`, never the error's own text; the cause stays in the logs and Sentry
 under that id. A typed 5xx carries only codes from one short list in
 `errors[]` (`typedServerCodes`: `provider_busy`, `ai_unavailable`,
-`generate_empty`, `bank_unavailable`; `src/lib/errors.ts` keeps the same list),
-so an error's text there, even one word, still gets the generic answer. Every
+`generate_empty`, `bank_unavailable`, `rate_limit_unavailable`,
+`transcription_failed`, `voice_unavailable`, `canvas_picture_failed`,
+`collaboration_busy`;
+`src/lib/errors.ts` keeps the same list), so an error's text there, even one
+word, still gets the generic answer. A typed 5xx keeps its own `detail`:
+`canvas_picture_failed` (a publish whose lost canvas picture could not be
+drawn again, Epo 2026-12-12) carries `store.CanvasPictureFailed`'s sentence,
+built from fixed parts with no error text, for MCP agents
+("`<tool>` failed: <detail>. Capy's logs hold the detail (trace <id>)"); the
+app shows its toast with the generic server words and no id, and the Sentry
+middleware captures it with its cause under the request's `trace_id` tag.
+`collaboration_busy` (collab's memory share full, or a publish's picture
+redraw finding no draw slot in 3 s) is no failure: "The server is busy;
+nothing was changed. Try again in a minute." for people and agents, its cause
+marked expected so nothing is reported (`reportHandlerError`). Every
 4xx keeps its status and code. One rule covers every path
 (`server/internal/httpapi/huma_register.go`, `server.go`):
 
@@ -169,8 +182,8 @@ atomic increment, nothing allocates):
 | `connections`, `rooms` | Open connections and loaded rooms at the line |
 | `log_bytes` | Bytes in the loaded rooms' update logs not yet folded |
 | `office` | The Office engine processes per lane, `save` and `background`: `processes` running, `restarts`, `crashes`, `timeouts`, `calls` finished, `busy_ms` running, `queue`/`queue_max` calls waiting, `run_p95_ms`/`run_max_ms`, `wait_p95_ms`/`wait_max_ms`, `rss_mib`; and the XLSX room replicas the save processes keep ([office files](frontend/office-files.md)): `replicas`, `replica_mib` (estimated), `replica_hits`/`replica_misses`/`replica_evictions` in the interval |
-| `board_work` | The board work pool (`work.rs`; Epo 2026-11-24, weighted by memory since 2026-12-11, todo-collab-memory.md decision 3 B: whole-board work takes a charge from a 500 MiB pool in arrival order, a canvas room's load twice its stored bytes, a board fold, the replay projection of a board base stored before its projection was (migration 0200; every other board projection takes none), the trial of a board update past a small edit or near the cap, the answer to a joiner holding part of a board's base, or an agent's read or edit of a board 25 times them, and a question board's picture 40 MiB plus 12 bytes a pixel of its largest picture): `held` permits, `held_kib` charged and `queue` (acquires waiting) at the line, and over the interval `calls` (permits given), `wait_max_ms` and `run_max_ms`. `/metrics` carries them as the gauges `capy_collaboration_board_work_held`, `capy_collaboration_board_work_held_bytes` and `capy_collaboration_board_work_queue`; a `queue` that stays above 0 or a `wait_max_ms` in seconds means boards are waiting for each other |
-| `memory` | Admission by memory (`memory.rs`, todo-collab-memory.md): `rss_kib`, `swap_kib` and `used_kib` (their sum) against `share_kib` and `reserve_kib` (prod 6 GiB with a 1.2 GiB reserve, UAT 2.5 GiB with 0.86 GiB), `in_flight_kib` (loads in flight and transients running), and `refusals` since the last line by path (`join`, `drafts`, `edit`, `picture`, `markdown`). `/metrics` carries `capy_collaboration_memory_used_bytes`, `capy_collaboration_swap_bytes`, `capy_collaboration_memory_share_bytes`, `capy_collaboration_memory_reserve_bytes`, `capy_collaboration_memory_in_flight_bytes`, `capy_collaboration_memory_refusals_total{path}` and `capy_collaboration_memory_refusals_24h`, which the ops Health page's Collaboration memory card reads with `COLLABORATION_METRICS_SECRET`, a secret that opens `/metrics` and nothing else (Epo 2026-12-11) |
+| `board_work` | The board work pool (`work.rs`; Epo 2026-11-24, weighted by memory since 2026-12-11, todo-collab-memory.md decision 3 B: whole-board work takes a charge from a 500 MiB pool in arrival order, a canvas room's load twice its stored bytes, a board fold, the replay projection of a board base stored before its projection was (migration 0200; every other board projection takes none), the trial of a board update past a small edit or near the cap, the answer to a joiner holding part of a board's base, or an agent's read or edit of a board 25 times them; a question board's picture is drawn in a child charged its cap on the memory admission's `picture` path instead, `pictures.rs`): `held` permits, `held_kib` charged and `queue` (acquires waiting) at the line, and over the interval `calls` (permits given), `wait_max_ms` and `run_max_ms`. `/metrics` carries them as the gauges `capy_collaboration_board_work_held`, `capy_collaboration_board_work_held_bytes` and `capy_collaboration_board_work_queue`; a `queue` that stays above 0 or a `wait_max_ms` in seconds means boards are waiting for each other |
+| `memory` | Admission by memory (`memory.rs`, todo-collab-memory.md): `rss_kib`, `swap_kib` and `used_kib` (their sum) against `share_kib` and `reserve_kib` (prod 6 GiB with a 1.4 GiB reserve, UAT 2.5 GiB with 1.06 GiB, each counting both picture draws at their 100 MiB cap), `in_flight_kib` (loads in flight and transients running), and `refusals` since the last line by path (`join`, `drafts`, `edit`, `picture`, `markdown`). `/metrics` carries `capy_collaboration_memory_used_bytes`, `capy_collaboration_swap_bytes`, `capy_collaboration_memory_share_bytes`, `capy_collaboration_memory_reserve_bytes`, `capy_collaboration_memory_in_flight_bytes`, `capy_collaboration_memory_refusals_total{path}` and `capy_collaboration_memory_refusals_24h`, which the ops Health page's Collaboration memory card reads with `COLLABORATION_METRICS_SECRET`, a secret that opens `/metrics` and nothing else (Epo 2026-12-11) |
 
 Read it from the delay first. Every room shares the server's async runtime,
 so a lag p99 near or above about 100 ms means something holds its threads:

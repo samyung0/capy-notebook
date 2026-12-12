@@ -73,8 +73,14 @@ export type ChartData = {
   spokes: PieSpoke[];
 };
 
-export const { AXIS_MAX, BARS_MAX, LABEL_LENGTH_MAX, LABELS_MAX, SPOKES_MAX } =
-  BOARD_CATALOG.limits;
+export const {
+  AXIS_LINES_MAX,
+  AXIS_MAX,
+  BARS_MAX,
+  LABEL_LENGTH_MAX,
+  LABELS_MAX,
+  SPOKES_MAX,
+} = BOARD_CATALOG.limits;
 
 /** Text sizes in pixels: a plane label's and formula's, and a chart's text, until a
  * frame's corner sets one (Epo 2026-11-13); and the range a corner sets. */

@@ -207,9 +207,11 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
     }
     // The blocks on the canvas: notes under the page, pictures and cards
     // under the surface. A note shown only in the document is not on it.
+    // Each block is read once, wherever else a child list names it again.
+    let mut read_once = HashSet::from([page_id.clone(), surface_id.clone()]);
     for parent in [page_id, &surface_id] {
         for id in children(&blocks[parent]) {
-            if id == surface_id {
+            if !read_once.insert(id.clone()) {
                 continue;
             }
             let Some(stored) = blocks.get(&id) else {
@@ -226,10 +228,14 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
                 continue;
             }
             if kind == "affine:note" {
-                let mut path = vec![id.clone()];
+                let mut walk = Walk {
+                    path: vec![id.clone()],
+                    read_once: &mut read_once,
+                    count: 0,
+                };
                 props.insert(
                     "sys:children".to_owned(),
-                    Value::Blocks(note_blocks(txn, &root, stored, &mut path)?),
+                    Value::Blocks(note_blocks(txn, &root, stored, &mut walk)?),
                 );
             }
             items.push(Item {
@@ -253,9 +259,10 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
     items.sort_by(|a, b| a.id.cmp(&b.id));
     let mut canvas: Vec<usize> = (0..items.len()).filter(|&i| !items[i].block).collect();
     let mut on_blocks: Vec<usize> = (0..items.len()).filter(|&i| items[i].block).collect();
-    canvas.sort_by(|&a, &b| compare(&items, a, b));
-    on_blocks.sort_by(|&a, &b| compare(&items, a, b));
-    let layers = layers(&items, &on_blocks, &canvas);
+    let order = Order::of(&items);
+    canvas.sort_by(|&a, &b| order.compare(a, b));
+    on_blocks.sort_by(|&a, &b| order.compare(a, b));
+    let layers = layers(&order, &on_blocks, &canvas);
 
     Ok(Read {
         area: area(page),
@@ -264,19 +271,50 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
     })
 }
 
+/// The deepest a note's blocks nest below it, as deep as collab reads a
+/// block's subtree and any room nests a type (`ydoc::MAX_DEPTH`); a stored
+/// board may name children deeper, which this walk would follow by recursion.
+const NOTE_DEPTH: usize = ydoc::MAX_DEPTH as usize;
+const NOTE_BLOCKS_MAX: usize = crate::catalog::limits::NOTE_BLOCKS_MAX as usize;
+
+/// A note's walk: the blocks above (`path`, the note first), every block
+/// read so far on the board, and how many the note holds.
+struct Walk<'a> {
+    path: Vec<String>,
+    read_once: &'a mut HashSet<String>,
+    count: usize,
+}
+
 /// A note's blocks (or a block's), read with their texts' formats, as the
-/// note's view renders them from the store; `path` holds the blocks above,
-/// so a loop of children is refused rather than followed.
+/// note's view renders them from the store. A loop of children is refused
+/// rather than followed, as is nesting past [NOTE_DEPTH] and a note of more
+/// than `NOTE_BLOCKS_MAX` blocks (a board the server draws, Epo
+/// 2026-12-12); a block a second child list names is drawn once, where it
+/// is first met.
 fn note_blocks<T: ReadTxn>(
     txn: &T,
     root: &MapRef,
     parent: &BTreeMap<String, Value>,
-    path: &mut Vec<String>,
+    walk: &mut Walk,
 ) -> Result<Vec<Block>, Refusal> {
     let mut out = Vec::new();
     for id in children(parent) {
-        if path.contains(&id) {
+        if walk.path.contains(&id) {
             return Err(bad("a note's blocks hold themselves"));
+        }
+        if !walk.read_once.insert(id.clone()) {
+            continue;
+        }
+        if walk.path.len() > NOTE_DEPTH {
+            return Err(bad(&format!(
+                "a note's blocks nest more than {NOTE_DEPTH} deep"
+            )));
+        }
+        walk.count += 1;
+        if walk.count > NOTE_BLOCKS_MAX {
+            return Err(bad(&format!(
+                "a note holds more than {NOTE_BLOCKS_MAX} blocks"
+            )));
         }
         let Some(Out::YMap(map)) = root.get(txn, &id) else {
             return Err(bad("a note's block is missing"));
@@ -293,9 +331,9 @@ fn note_blocks<T: ReadTxn>(
             };
             props.insert(name.to_owned(), value);
         }
-        path.push(id.clone());
-        let children = note_blocks(txn, root, &stored, path)?;
-        path.pop();
+        walk.path.push(id.clone());
+        let children = note_blocks(txn, root, &stored, walk)?;
+        walk.path.pop();
         out.push(Block {
             flavour: string(&stored, "sys:flavour")
                 .unwrap_or_default()
@@ -369,8 +407,9 @@ fn group_items(items: &mut [Item]) {
     }
     for item in items.iter_mut() {
         let mut at = item.id.clone();
+        let mut met = HashSet::from([at.clone()]);
         while let Some(up) = parent.get(&at) {
-            if up == &item.id || item.groups.contains(up) {
+            if !met.insert(up.clone()) {
                 break;
             }
             item.groups.push(up.clone());
@@ -383,38 +422,58 @@ fn group_items(items: &mut [Item]) {
     }
 }
 
-/// BlockSuite's `compare`: a group before what it holds, else the indexes
-/// of the outermost groups that differ (or the items themselves).
-fn compare(items: &[Item], a: usize, b: usize) -> Ordering {
-    let (a, b) = (&items[a], &items[b]);
-    if b.groups.contains(&a.id) {
-        return Ordering::Less;
-    }
-    if a.groups.contains(&b.id) {
-        return Ordering::Greater;
-    }
-    let shared = a
-        .groups
-        .iter()
-        .rev()
-        .zip(b.groups.iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let index_of = |item: &Item| -> String {
-        match item.groups.iter().rev().nth(shared) {
-            Some(group) => items
-                .iter()
-                .find(|other| &other.id == group)
-                .map_or_else(|| FIRST_INDEX.to_owned(), |other| other.index.clone()),
-            None => item.index.clone(),
+/// The items' z-order: BlockSuite's `compare`, each element's `index` found
+/// by its id.
+struct Order<'a> {
+    items: &'a [Item],
+    index: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> Order<'a> {
+    fn of(items: &'a [Item]) -> Order<'a> {
+        // An element's id, as a group names what it holds (the first of
+        // two that share one, as `find` met it).
+        let mut index = HashMap::new();
+        for item in items.iter().filter(|item| !item.block) {
+            index.entry(item.id.as_str()).or_insert(item.index.as_str());
         }
-    };
-    index_of(a).cmp(&index_of(b))
+        Order { items, index }
+    }
+
+    /// A group before what it holds, else the indexes of the outermost
+    /// groups that differ (or the items themselves).
+    fn compare(&self, a: usize, b: usize) -> Ordering {
+        let (a, b) = (&self.items[a], &self.items[b]);
+        if b.groups.contains(&a.id) {
+            return Ordering::Less;
+        }
+        if a.groups.contains(&b.id) {
+            return Ordering::Greater;
+        }
+        let shared = a
+            .groups
+            .iter()
+            .rev()
+            .zip(b.groups.iter().rev())
+            .take_while(|(x, y)| x == y)
+            .count();
+        let index_of = |item: &'a Item| -> &'a str {
+            match item.groups.iter().rev().nth(shared) {
+                Some(group) => self
+                    .index
+                    .get(group.as_str())
+                    .copied()
+                    .unwrap_or(FIRST_INDEX),
+                None => &item.index,
+            }
+        };
+        index_of(a).cmp(index_of(b))
+    }
 }
 
 /// The layer manager's merge of the sorted blocks and canvas elements:
 /// runs of each, a tie going to the run open.
-fn layers(items: &[Item], blocks: &[usize], canvas: &[usize]) -> Vec<Layer> {
+fn layers(order: &Order, blocks: &[usize], canvas: &[usize]) -> Vec<Layer> {
     let mut layers: Vec<Layer> = Vec::new();
     let push = |layers: &mut Vec<Layer>, block: bool, item: usize| match (layers.last_mut(), block)
     {
@@ -435,7 +494,7 @@ fn layers(items: &[Item], blocks: &[usize], canvas: &[usize]) -> Vec<Layer> {
                 c += 1;
             }
             (Some(&block), Some(&element)) => {
-                let takes_block = match compare(items, block, element) {
+                let takes_block = match order.compare(block, element) {
                     Ordering::Less => true,
                     Ordering::Greater => false,
                     Ordering::Equal => !matches!(layers.last(), Some(Layer::Canvas(_))),

@@ -430,8 +430,15 @@ export default function DrawingBoardScreen({
           // screen's), for the store or the check that sends them.
           pictures: holdDrawingPictures(draft ?? screen, files, missing),
         };
-        if (store) value.drawing = (await store(value)) ?? undefined;
-        if (value.drawing) releaseDrawingPictures(value);
+        // A store takes them, or fails and the next Done holds them again:
+        // from then the stored drawing (an answer's) or the canvas's assets
+        // (a question canvas's, a sample's) name them.
+        if (store)
+          try {
+            value.drawing = (await store(value)) ?? undefined;
+          } finally {
+            releaseDrawingPictures(value);
+          }
       } else if (store) await store(null);
       // Stored, the board has left the device; practice keeps its draft until
       // Check sends it (Epo 2026-11-06).

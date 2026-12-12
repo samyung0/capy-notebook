@@ -25,6 +25,11 @@ func TestMapHTTPErrorCodes(t *testing.T) {
 		{store.ErrAudioTranscribing, http.StatusConflict, "audio_transcribing"},
 		{store.ErrInvalidPDFAnnotation, http.StatusBadRequest, ""},
 		{store.ErrSourceRoleLost, http.StatusNotFound, "role_lost"},
+		// A lost canvas picture is its own typed 503 (Epo 2026-12-12); collab
+		// busy is collab's busy refusal wherever it comes from.
+		{&store.CanvasPictureFailed{Question: 1, Step: store.PictureStepStore, Cause: errors.New("bucket down")},
+			http.StatusServiceUnavailable, "canvas_picture_failed"},
+		{fmt.Errorf("publish: %w", store.ErrCollaborationBusy), http.StatusServiceUnavailable, "collaboration_busy"},
 	} {
 		var model *huma.ErrorModel
 		if !errors.As(mapHTTPError(tc.err), &model) || model.Status != tc.status {

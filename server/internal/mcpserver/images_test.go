@@ -300,7 +300,8 @@ func TestGetAssignmentCutsWhatIsTooLargeAlone(t *testing.T) {
 // Every picture an agent has an asset id for can be seen (Epo 2026-12-05):
 // view_pages shows a note's image after the JSON, admitted by the app's
 // resolve route and logged against its note, and download_file links to an
-// asset's original bytes.
+// asset's original bytes; a question canvas's board, JSON in its row (Epo
+// 2026-12-12), is no file and points to fetch.
 func TestAssetsAreSeenByTheirIDs(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/editor-assets/{id}/resolve", func(w http.ResponseWriter, r *http.Request) {
@@ -311,6 +312,8 @@ func TestAssetsAreSeenByTheirIDs(t *testing.T) {
 			Status: "ready", ObjectPath: "editor-assets/as_img"},
 		"as_clip": {ID: "as_clip", WorkspaceID: "ws_1", MaterialID: "m_note", Name: "clip.mp3", Purpose: "audio",
 			Status: "ready", SizeBytes: 10},
+		"as_board": {ID: "as_board", WorkspaceID: "ws_1", MaterialID: "m_quiz", Name: "board.json", Purpose: "board",
+			Status: "ready"},
 		// An image of a live graded quiz's quiz, and of a graded quiz's
 		// frozen copy, which belongs to its assignment alone.
 		"as_live":   {ID: "as_live", MaterialID: "m_live", Name: "q.png", Purpose: "image", Status: "ready"},
@@ -345,6 +348,11 @@ func TestAssetsAreSeenByTheirIDs(t *testing.T) {
 	}
 	if !strings.Contains(link.URL, "/dl/asset.as_clip.") || link.Kind != "audio" || link.Name != "clip.mp3" {
 		t.Fatalf("download_file = %+v", link)
+	}
+	res = callTool(t, session, "download_file", map[string]any{"asset_id": "as_board"})
+	if !res.IsError || resultText(res) != "asset as_board is a question canvas's board, which is no file: "+
+		"fetch reads its records and its picture" {
+		t.Fatalf("download_file of a board = %s", resultText(res))
 	}
 
 	// Held back as what they belong to is, by both tools.

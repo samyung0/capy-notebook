@@ -430,7 +430,7 @@ mod tests {
             ("COLLABORATION_SOURCE_DISK_BYTES", "5368709120"),
             ("COLLABORATION_PICTURE_FONTS", "/usr/local/share/capy/fonts"),
             ("COLLABORATION_MEMORY_SHARE_BYTES", "2684354560"),
-            ("COLLABORATION_MEMORY_RESERVE_BYTES", "924844032"),
+            ("COLLABORATION_MEMORY_RESERVE_BYTES", "1134559232"),
             ("COLLABORATION_METRICS_SECRET", METRICS),
         ]
         .iter()
@@ -636,7 +636,7 @@ mod tests {
         let config = Config::load(&env(&[])).unwrap();
         assert_eq!(
             (config.memory_share_bytes, config.memory_reserve_bytes),
-            (2_684_354_560, 924_844_032)
+            (2_684_354_560, 1_134_559_232)
         );
         assert_eq!(
             Config::load(&env(&[(

@@ -4,6 +4,7 @@ import { loadKatex } from '@/features/graph/formula';
 import { formulaOptions } from '@/features/graph/katexOptions';
 import { m } from '@/i18n';
 import { DRAWABLE } from './boardCharacters.generated';
+import { PICTURES_MAX, tooManyPictures } from './picturesMax';
 
 /* A board the server may draw (Epo 2026-12-11, todo-canvas-picture-renderer.md
  * §12): a question's canvas or a drawn sample answer, both teachers', never a
@@ -12,7 +13,7 @@ import { DRAWABLE } from './boardCharacters.generated';
  * collab's twin (`notes::server_drawn`'s table, `board_agent::server_drawn`)
  * reads them for agents' writes:
  * the characters its picture draws, formulas KaTeX reads and the pictures it
- * holds. The kinds it takes are the catalog's question board, which loading
+ * holds, and the numbers its records hold. The kinds it takes are the catalog's question board, which loading
  * any question board already keeps to (boardRules.ts `holds`). Done, the
  * formula card's and the plane's Save call it; the list card reads its rows. */
 
@@ -121,12 +122,38 @@ const characterRefusal = (char: string) =>
 
 const { LATEX_MAX } = BOARD_CATALOG.limits;
 
+/** The commands that define another, which KaTeX expands up to 500 times
+ * each, as long as the formula (collab's `picture::bounds::DEFINING`). */
+const DEFINING = new Set([
+  'def',
+  'gdef',
+  'edef',
+  'xdef',
+  'global',
+  'let',
+  'futurelet',
+  'newcommand',
+  'renewcommand',
+  'providecommand',
+]);
+
+/** The first command `latex` defines another with, or null. */
+export const definedBy = (latex: string) => {
+  for (const [, name] of latex.matchAll(/\\([A-Za-z]+|.)/g))
+    if (DEFINING.has(name)) return `\\${name}`;
+  return null;
+};
+
 /** Why `latex` may not be kept for what it holds, or null: past LATEX_MAX, or
- * a character the server's picture can't draw (`characters`). */
+ * on a board the server may draw (`characters`) a character its picture
+ * can't draw or a command defining another (Epo 2026-12-12). */
 const textRefusal = (latex: string, characters: boolean) => {
   if (latex.length > LATEX_MAX) return m.drawing_board_formula_too_long();
-  const char = characters ? refusedIn(latex) : null;
-  return char ? characterRefusal(char) : null;
+  if (!characters) return null;
+  const char = refusedIn(latex);
+  if (char) return characterRefusal(char);
+  const command = definedBy(latex);
+  return command ? m.drawing_board_formula_defines({ command }) : null;
 };
 
 /** Why a formula card's `latex` may not be kept, as the card says it, or
@@ -144,7 +171,9 @@ export async function formulaRefusal(
     read: (latex: string) => Promise<unknown>;
   }
 ) {
-  const refusal = textRefusal(latex, characters);
+  const refusal =
+    textRefusal(latex, characters) ??
+    (characters ? await codedRefusal(latex) : null);
   if (refusal) return refusal;
   try {
     await read(latex);
@@ -158,7 +187,7 @@ export async function formulaRefusal(
  * reads it with the board's options. KaTeX loads outside the refusal, so a
  * chunk that fails to load fails Done instead of blaming the formula. */
 async function inlineRefusal(latex: string) {
-  const refusal = textRefusal(latex, true);
+  const refusal = textRefusal(latex, true) ?? (await codedRefusal(latex));
   if (refusal) return refusal;
   const katex = await loadKatex();
   try {
@@ -169,26 +198,73 @@ async function inlineRefusal(latex: string) {
   }
 }
 
+/** KaTeX, with the parse its build exports and its types leave out. */
+type Katex = Awaited<ReturnType<typeof loadKatex>>;
+type Parsing = {
+  __parse: (
+    latex: string,
+    options: ReturnType<typeof formulaOptions>
+  ) => unknown;
+};
+
+/** The characters KaTeX writes for `latex` on the side the picture lays out
+ * (`picture` `kinds/formula`, katex-rs's parse, refusing there a character
+ * the table lacks): the source's own and those written as codes, which the
+ * source holds only as digits. A command's node names the command, and
+ * `\html@mathml`'s MathML side is never drawn. Throws what the parse throws. */
+export function writtenCharacters(katex: Katex, latex: string) {
+  let written = '';
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    if ('type' in node && node.type === 'htmlmathml' && 'html' in node) {
+      walk(node.html);
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'loc') continue;
+      if (key !== 'text') walk(value);
+      else if (typeof value === 'string' && !value.startsWith('\\'))
+        written += value;
+    }
+  };
+  walk((katex as Katex & Parsing).__parse(latex, formulaOptions()));
+  return written;
+}
+
+/** A character written as a code: `\char` (decimal, `'` octal, `"` hex, a
+ * backquoted character) and `\@char`, which it expands to. No KaTeX built-in
+ * writes one the table lacks (serverDrawn.test.ts), and a board the server
+ * draws defines no command (`definedBy`), so only these can. */
+const CODED = /\\@?char/;
+
+/** The first character `latex` writes as a code that a canvas may not hold,
+ * as its toast, or null; KaTeX loads only for a formula holding a code, and
+ * one it can't parse is left to the rule reading it. */
+async function codedRefusal(latex: string) {
+  if (!CODED.test(latex)) return null;
+  const katex = await loadKatex();
+  let written: string;
+  try {
+    written = writtenCharacters(katex, latex);
+  } catch {
+    return null;
+  }
+  const char = refusedIn(written);
+  return char ? characterRefusal(char) : null;
+}
+
 /* Pictures (Epo 2026-12-10, P8): every question board's rule, a student's
  * answer's too, since the server resolves each picture when it draws one.
  * Pictures and films count together, by the board's blocks (COUNTED_KINDS),
  * as collab counts an agent's: two blocks showing one file count twice (Epo
  * 2026-12-11). A question's check counts the files a canvas names
- * (validation.ts), as Go's save does. */
+ * (validation.ts), as Go's save does; its count and words are picturesMax.ts's. */
 
-export const {
-  BOARD_IMAGE_MAX: PICTURE_BYTES_MAX,
-  BOARD_IMAGES_MAX: PICTURES_MAX,
-} = BOARD_CATALOG.limits;
-
-/** What a board past PICTURES_MAX says, at a paste, at Done and in a
- * question's check (validation.ts): on a board the server draws, pictures
- * and films together; on a student's answer, which never holds a film,
- * pictures (Epo 2026-12-11). */
-export const tooManyPictures = (drawn: boolean) =>
-  drawn
-    ? m.drawing_pictures_and_films_too_many({ max: PICTURES_MAX })
-    : m.drawing_pictures_too_many({ max: PICTURES_MAX });
+export const { BOARD_IMAGE_MAX: PICTURE_BYTES_MAX } = BOARD_CATALOG.limits;
 
 /** Why a pasted picture can't land on `board` holding `held` picture blocks
  * (those still landing counted): a drawn sample takes none of its own (Epo
@@ -210,22 +286,278 @@ export const picturesRefusal = (
   board: { canvas: boolean; sample: boolean }
 ) => (count > PICTURES_MAX ? tooManyPictures(isServerDrawn(board)) : null);
 
+/* Numbers (Epo 2026-12-12): each kept to what the editor makes, the board
+ * catalog's `ranges`, and every other within its overflow guard
+ * (`NUMBER_MAX`; every canvas an agent writes keeps to both, collab's
+ * `picture::bounds` reading the same table): what lets a small board make a
+ * draw allocate gigabytes, run for minutes or panic. A note's blocks and
+ * list numbers are kept only on a board the server draws. */
+
+const LIMITS = BOARD_CATALOG.limits;
+type Range = readonly [number, number];
+
+const numberIn = (value: unknown) =>
+  typeof value === 'number' ? value : undefined;
+
+/** What a catalog range reads of a record's map (`boardcatalog.Range`): a
+ * key's number (a block's under `prop:`) or one worked out from them, with
+ * the editor's defaults; undefined when absent. */
+function rangeValue(map: Y.Map<unknown>, prefix: string, what: string) {
+  const at = (key: string) => map.get(prefix + key);
+  const or = (key: string, fallback: number) => numberIn(at(key)) ?? fallback;
+  const xywh = at('xywh');
+  const box =
+    typeof xywh === 'string' ? (JSON.parse(xywh) as number[]) : undefined;
+  switch (what) {
+    case 'xywh width':
+      return box?.[2];
+    case 'xywh height':
+      return box?.[3];
+    case 'rows': {
+      const rows = at('elements');
+      return rows instanceof Y.Map ? rows.size : undefined;
+    }
+    case 'axisMax ÷ axisStep':
+      return or('axisMax', 10) / or('axisStep', 2);
+    default:
+      return numberIn(at(what));
+  }
+}
+
+type CatalogRange = (typeof BOARD_CATALOG.ranges)[number];
+
+/** The words the toast names a range by (Epo 2026-12-12), per range rather
+ * than per key: a brush's lineWidth is a pen width, a highlighter's a
+ * highlighter width. A range with no words throws. */
+export function rangeName({ kinds, what }: CatalogRange) {
+  switch (what) {
+    case 'strokeWidth':
+      return m.drawing_board_range_line_width();
+    case 'lineWidth':
+      return (kinds as readonly string[]).includes('highlighter')
+        ? m.drawing_board_range_highlighter_width()
+        : m.drawing_board_range_pen_width();
+    case 'roughness':
+      return m.drawing_board_range_roughness();
+    case 'radius':
+      return m.drawing_board_range_corner_radius();
+    case 'ppu':
+      return m.drawing_board_range_graph_zoom();
+    case 'rows':
+      return m.drawing_board_range_graph_rows();
+    case 'axisMax ÷ axisStep':
+      return m.drawing_board_range_chart_lines();
+    case 'xywh width':
+      return m.drawing_board_range_width();
+    case 'xywh height':
+      return m.drawing_board_range_height();
+    default:
+      throw new Error(`board catalog: no words for the range ${what}`);
+  }
+}
+
+/** The first number of a record's map past the catalog's ranges, as [its
+ * words, value, range], or null. */
+function outside(record: Y.Map<unknown>): [string, number, Range] | null {
+  const element = record.has('type');
+  const kind = String(record.get(element ? 'type' : 'sys:flavour'));
+  for (const range of BOARD_CATALOG.ranges) {
+    const { kinds, max, min, what } = range;
+    if (kinds.length && !(kinds as readonly string[]).includes(kind)) continue;
+    const value = rangeValue(record, element ? '' : 'prop:', what);
+    if (value !== undefined && !(value >= min && value <= max))
+      return [rangeName(range), value, [min, max]];
+  }
+  return null;
+}
+
+const GUARD = LIMITS.NUMBER_MAX;
+const PROP = /^prop:/;
+/** A number past the guard: its key, its place in a box, its value. */
+type PastGuard = [key: string, place: number | undefined, value: number];
+
+const pastGuardIn = (
+  values: readonly unknown[],
+  key: string
+): PastGuard | null => {
+  for (const [place, value] of values.entries()) {
+    const found = pastGuard(value, key);
+    if (found) return found[1] === undefined ? [key, place, found[2]] : found;
+  }
+  return null;
+};
+
+/** The first number a stored value at `key` holds past the overflow guard:
+ * a box's numbers, a stroke's points, every map and array within; a key's
+ * `prop:` is dropped, BlockSuite's `sys:` keys and a block's bookkeeping
+ * (`meta:`, a time in milliseconds) left out. */
+function pastGuard(value: unknown, key = ''): PastGuard | null {
+  if (typeof value === 'number')
+    return Math.abs(value) <= GUARD ? null : [key, undefined, value];
+  if (typeof value === 'string' && key === 'xywh')
+    return pastGuardIn(JSON.parse(value) as number[], key);
+  if (value instanceof Uint8Array && key === 'points') {
+    // A 4-byte header, then 32-bit floats.
+    const view = new DataView(value.buffer, value.byteOffset, value.length);
+    const floats = Array.from({ length: (value.length - 4) >> 2 }, (_, n) =>
+      view.getFloat32(4 + n * 4, true)
+    );
+    return pastGuardIn(floats, key);
+  }
+  if (value instanceof Y.Array) return pastGuardIn(value.toArray(), key);
+  if (Array.isArray(value)) return pastGuardIn(value, key);
+  const entries =
+    value instanceof Y.Map
+      ? [...value.entries()]
+      : value && typeof value === 'object' && !(value instanceof Y.AbstractType)
+        ? Object.entries(value)
+        : [];
+  for (const [stored, inner] of entries) {
+    const name = stored.replace(PROP, '');
+    if (name.startsWith('sys:') || name.startsWith('meta:')) continue;
+    const found = pastGuard(inner, name);
+    if (found) return found;
+  }
+  return null;
+}
+
+const POSITIONS = new Set(['x', 'y', 'x0', 'y0', 'center', 'coords', 'points']);
+
+/** The words the toast names a number past the guard by, from its key's own
+ * name: a range's words where one of `kind` reads it, else a width, height,
+ * corner radius, position or size. */
+function guardName(kind: string, [key, place]: PastGuard) {
+  if (key === 'xywh')
+    return place === 2
+      ? m.drawing_board_range_width()
+      : place === 3
+        ? m.drawing_board_range_height()
+        : m.drawing_board_range_position();
+  const range = BOARD_CATALOG.ranges.find(
+    ({ kinds, what }) =>
+      what === key && (kinds as readonly string[]).includes(kind)
+  );
+  if (range) return rangeName(range);
+  if (key === 'width') return m.drawing_board_range_width();
+  if (key === 'height') return m.drawing_board_range_height();
+  if (key === 'borderRadius') return m.drawing_board_range_corner_radius();
+  return POSITIONS.has(key)
+    ? m.drawing_board_range_position()
+    : m.drawing_board_range_size();
+}
+
+/** The first number past the guard in `records` (a block and those under
+ * it, or an element), as `outside` gives one. */
+function guardOutside(
+  records: readonly unknown[]
+): [string, number, Range] | null {
+  for (const record of records) {
+    if (!(record instanceof Y.Map)) continue;
+    const found = pastGuard(record);
+    if (!found) continue;
+    const kind = String(record.get('type') ?? record.get('sys:flavour'));
+    return [guardName(kind, found), found[2], [-GUARD, GUARD]];
+  }
+  return null;
+}
+
+/** Why Done refuses one of a board's items for a number it holds past what
+ * the editor makes (`outside`) or past the guard (`guardOutside`), or null;
+ * a note also for its blocks past
+ * NOTE_BLOCKS_MAX and a numbered item's stored order past LIST_ORDER_MAX,
+ * which hold because the server draws the board. `blocks` are the block's
+ * own map and those under it, as `boardItems` reads them. */
+function boundRefusal(
+  record: unknown,
+  blocks: readonly unknown[] = []
+): string | null {
+  if (!(record instanceof Y.Map)) return null;
+  if (
+    record.get('sys:flavour') === 'affine:note' &&
+    blocks.length - 1 > LIMITS.NOTE_BLOCKS_MAX
+  )
+    return m.drawing_board_note_blocks({ max: LIMITS.NOTE_BLOCKS_MAX });
+  let found = outside(record);
+  for (const block of blocks) {
+    const order = block instanceof Y.Map ? block.get('prop:order') : null;
+    if (
+      !found &&
+      typeof order === 'number' &&
+      !(order >= 0 && order <= LIMITS.LIST_ORDER_MAX)
+    )
+      found = [
+        m.drawing_board_range_list_number(),
+        order,
+        [0, LIMITS.LIST_ORDER_MAX],
+      ];
+  }
+  found ??= guardOutside(blocks.length ? blocks : [record]);
+  if (!found) return null;
+  const [what, value, [min, max]] = found;
+  return m.drawing_board_number_refused({
+    max: String(max),
+    min: String(min),
+    value: String(value),
+    what,
+  });
+}
+
 /* The whole board. */
 
 /** One thing on a board its author drew (not the question's parts on an
- * answer or a sample): an element's Y map, or a block's with every block
- * under it, and the inline formulas those hold. */
+ * answer or a sample): what its picture draws of an element's Y map, or of a
+ * block's with every block under it, and the inline formulas those hold. */
 export type BoardItem = {
+  /** Why it holds a number past the editor's, or null (`boundRefusal`). */
+  bound?: string | null;
   formulas: readonly string[];
   id: string;
+  /** An element's LaTeX (a formula card's, a plane's formulas and rows),
+   * whose characters written as codes the character rule reads. */
+  latex?: readonly string[];
   values: readonly unknown[];
 };
+
+/** The strings `value` holds under a `latex` key, at any depth of its maps,
+ * arrays and plain objects (a plane's keyed rows). */
+const latexIn = (value: unknown): string[] => {
+  const entries =
+    value instanceof Y.Map
+      ? [...value.entries()]
+      : value instanceof Y.Array
+        ? value.toArray().map((item) => ['', item] as const)
+        : Array.isArray(value)
+          ? value.map((item) => ['', item] as const)
+          : value && Object.getPrototypeOf(value) === Object.prototype
+            ? Object.entries(value)
+            : [];
+  return entries.flatMap(([key, held]) =>
+    key === 'latex' && typeof held === 'string' ? [held] : latexIn(held)
+  );
+};
+
+/** The keys of a canvas record whose text its picture never draws: a group's
+ * title (a group draws nothing of its own; BlockSuite shows the title only
+ * while it is selected) and a canvas picture's caption (Done's `blockImage`
+ * draws none; a note's picture, under the note, does draw its caption). Each
+ * is one question-board kind's (collab's `notes::server_drawn::UNDRAWN`). */
+const UNDRAWN = new Set(['title', 'prop:caption']);
+
+/** What the picture draws of a record on the canvas: its values, but for
+ * BlockSuite's `sys:*` keys and UNDRAWN's. */
+const drawnOf = (record: unknown) =>
+  record instanceof Y.Map
+    ? [...record.entries()].flatMap(([key, value]) =>
+        key.startsWith('sys:') || UNDRAWN.has(key) ? [] : [value]
+      )
+    : record;
 
 /** A board's own items as Done checks them (`refused()` on the board): each
  * canvas element by its Y map, then each block (a note, a picture) with every
  * block under it in `blocks` (the doc's `blocks` map: a note's paragraphs),
  * and the inline formulas `formulas` finds in those (boardLatex.ts
- * `inlineFormulas`). */
+ * `inlineFormulas`); of the element and the block on the canvas, what its
+ * picture draws (`drawnOf`). */
 export function boardItems(
   own: {
     blocks: readonly { id: string }[];
@@ -247,13 +579,21 @@ export function boardItems(
   };
   return [
     ...own.elements.map(({ id, yMap }) => ({
+      bound: boundRefusal(yMap),
       formulas: [],
       id,
-      values: [yMap],
+      latex: latexIn(yMap),
+      values: [drawnOf(yMap)],
     })),
     ...own.blocks.map(({ id }) => {
       const values = tree(id);
-      return { formulas: values.flatMap(formulas), id, values };
+      return {
+        bound: boundRefusal(values[0], values),
+        formulas: values.flatMap(formulas),
+        id,
+        // The block on the canvas, then the blocks under it, drawn whole.
+        values: values.map((value, n) => (n === 0 ? drawnOf(value) : value)),
+      };
     }),
   ];
 }
@@ -262,16 +602,25 @@ export function boardItems(
 export type Finding = { id: string; message: string };
 
 /** Every finding on a board the server may draw, lazily, in the order Done
- * says the first: each item's characters, then each item's inline formulas
- * under the formula card's rule. A "pick an existing canvas" mode would read
+ * says the first: each item's characters, then each item's numbers past the
+ * editor's, then each item's inline formulas under the formula card's rule. A "pick an existing canvas" mode would read
  * them all and remove their items (plan §12). */
 export async function* findings(
   items: readonly BoardItem[]
 ): AsyncGenerator<Finding> {
-  for (const { id, values } of items) {
+  for (const { id, latex = [], values } of items) {
     const char = refusedValue(values);
     if (char) yield { id, message: characterRefusal(char) };
+    else
+      for (const formula of latex) {
+        const message = await codedRefusal(formula);
+        if (message) {
+          yield { id, message };
+          break;
+        }
+      }
   }
+  for (const { bound, id } of items) if (bound) yield { id, message: bound };
   for (const { formulas, id } of items)
     for (const latex of formulas) {
       const message = await inlineRefusal(latex);

@@ -35,8 +35,9 @@ func (e *EditRefusal) Unwrap() error { return e.cause }
 // a markdown conversion was refused before anything applied. It is an
 // EditRefusal with unavailable_target and CollaborationBusyText, which the
 // chat agent and MCP read (a person or the model may try again; nothing
-// retries by itself), and publishing's picture wait answers it as pictures
-// still drawing.
+// retries by itself). An app route answers it 503 collaboration_busy in the
+// same words, unreported: publishing's and copying's picture redraw too, its
+// draw finding no slot in time or the memory share full (Epo 2026-12-12).
 var ErrCollaborationBusy = errors.New("collaboration server busy")
 
 // CollaborationBusyText is what the agent reads for a busy refusal (Epo

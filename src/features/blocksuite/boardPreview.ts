@@ -318,8 +318,9 @@ function drawItem(
       return drawMaterialCard(box, fields);
     case LINK_CARD:
       return drawLinkCard(box, fields);
-    // A KLIPY GIF draws nothing (Epo 2026-12-10): its terms forbid keeping a
-    // copy, and a stand-in box looks wrong.
+    // Only the MCP viewer places a picture card. A KLIPY GIF draws nothing
+    // there (Epo 2026-12-10): its terms forbid keeping a copy, and a stand-in
+    // box looks wrong.
     case PICTURE_CARD:
       return fields['prop:kind'] === 'emoji'
         ? emoji(box, String(fields['prop:label'] ?? ''))

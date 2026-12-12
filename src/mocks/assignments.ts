@@ -24,6 +24,11 @@ import type {
 } from '@/api/types';
 import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
 import { SAVED, withElements } from '@/features/blocksuite/boardFixture';
+import {
+  type BoardJson,
+  boardFromJson,
+  boardToJson,
+} from '@/features/blocksuite/boardJson';
 import { drawBoardPreview } from '@/features/blocksuite/boardPreview';
 import { encodeStrokePoints } from '@/features/blocksuite/strokePoints';
 import {
@@ -239,17 +244,17 @@ const pictureType = (data: string) =>
         ? 'image/gif'
         : 'image/webp';
 
-/** Keeps a drawing as Done or a check sends it (its board, image and
- * pictures, base64) and answers its id, the part's answer being
+/** Keeps a drawing as Done or a check sends it (its board as board JSON, its
+ * image and pictures base64) and answers its id, the part's answer being
  * {drawing: id}. */
 export function keepMockDrawing(
   partId: string,
-  board: string,
+  board: BoardJson,
   image: string,
   pictures: { data: string; sourceId: string }[] = []
 ) {
   const id = `dr_${partId}_${Date.now()}`;
-  mockDrawings.set(id, board);
+  mockDrawings.set(id, toBase64(boardFromJson(board)));
   mockDrawingImages.set(id, `data:${pictureType(image)};base64,${image}`);
   mockDrawingPictures.set(id, pictures);
   return id;
@@ -3217,7 +3222,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
             { status: 422 }
           );
         const body = (await request.json()) as {
-          board: string;
+          board: BoardJson;
           image: string;
           pictures?: { data: string; sourceId: string }[];
         };
@@ -3265,17 +3270,16 @@ export const assignmentHandlers = (viewer: Viewer) => {
       for (const d of markedDrawings.splice(0)) mockDrawings.delete(d.id);
       return HttpResponse.json({ deleted });
     }),
-    http.get('/api/drawings/:id', async ({ params }) => {
+    // Its board as board JSON, as drawings.go keeps it in the row.
+    http.get('/api/drawings/:id/board', ({ params }) => {
       const board = mockDrawings.get(String(params.id));
       if (board === undefined) return gone();
-      // Stored gzipped, as drawings.go stores it.
-      const packed = await new Response(
-        new Blob([fromBase64(board) as Uint8Array<ArrayBuffer>])
-          .stream()
-          .pipeThrough(new CompressionStream('gzip'))
-      ).arrayBuffer();
+      return HttpResponse.json(boardToJson(fromBase64(board)));
+    }),
+    http.get('/api/drawings/:id', ({ params }) => {
+      const board = mockDrawings.get(String(params.id));
+      if (board === undefined) return gone();
       return HttpResponse.json({
-        boardUrl: `data:application/gzip;base64,${toBase64(new Uint8Array(packed))}`,
         bytes: board.length,
         id: params.id,
         imageUrl: mockDrawingImages.get(String(params.id)),

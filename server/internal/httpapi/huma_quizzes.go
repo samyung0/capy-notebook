@@ -264,15 +264,10 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	}
 	// A quick check in a note keeps nothing, drawings included.
 	keep := quiz.ParentMaterialID == ""
-	var packed map[string][]byte
 	if keep && len(plan.drawings) > 0 {
-		var size int64
-		if packed, size, err = packedCheckDrawings(plan); err != nil {
-			return nil, hErr(err)
-		}
 		// Keeping them must fit the learner's storage before marking is paid
 		// for (Q694); CheckQuizQuestion's own gate still decides.
-		if err := a.s.AssertStorageRoom(ctx, userID(ctx), size); err != nil {
+		if err := a.s.AssertStorageRoom(ctx, userID(ctx), checkDrawingsSize(plan)); err != nil {
 			return nil, hErr(err)
 		}
 	}
@@ -283,7 +278,7 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	var drawings map[string]store.QuizDrawing
 	writes := &drawingWrites{}
 	if keep {
-		if drawings, err = a.keepCheckDrawings(ctx, writes, plan, packed); err != nil {
+		if drawings, err = a.keepCheckDrawings(ctx, writes, plan); err != nil {
 			a.dropDrawingWrites(ctx, writes)
 			return nil, hErr(err)
 		}

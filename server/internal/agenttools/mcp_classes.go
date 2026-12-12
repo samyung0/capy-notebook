@@ -133,8 +133,10 @@ func mcpClassDefinitions() []Definition {
 				"change at once. Capy stores no time zone: give times in RFC 3339 with the client's local " +
 				"offset, or ask the user. marking ai or ai_approve has Capy's AI mark answers when members " +
 				"submit, as when a teacher picks it in the app. Publishing first draws any canvas picture " +
-				"that is missing; if that takes more than a few seconds the call is refused — call again " +
-				"shortly. Returns the assignment.",
+				"that is missing, for up to a minute; past that the call is refused as busy — call again, " +
+				"as the pictures drawn are kept. With 5 or more missing it is processing instead " +
+				"(processing gives the counts): it stays a draft until Capy has drawn the last, then goes " +
+				"live. Returns the assignment.",
 			InputSchema: obj(map[string]any{
 				"assignment_id": str("An assignment to change, from list_assignments. Omit to create."),
 				"workspace_id": str("Creating an assignment: the class, from " +
@@ -202,7 +204,10 @@ func mcpClassDefinitions() []Definition {
 				"uploads) the tick is its done, which staff see. As in the app, a closed item takes no tick " +
 				"(assignment_closed), and not_done cannot put back what was submitted or handed in: it stays " +
 				"done (submitted). Members see each change at once; close and reopen, and done and not_done, " +
-				"undo each other, nothing else does. Returns the assignment after a staff change.",
+				"undo each other, nothing else does. Publishing first draws any canvas picture that is " +
+				"missing, for up to a minute (past that it is refused as busy; call again); with 5 or more " +
+				"missing it is processing instead (processing gives the counts) and goes live once Capy has " +
+				"drawn the last. Returns the assignment after a staff change.",
 			InputSchema: obj(map[string]any{
 				"assignment_id": str("An assignment id from list_assignments."),
 				"state": enum("publish, republish, close, reopen or release_grades (staff); done or "+

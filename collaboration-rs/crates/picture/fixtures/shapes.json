@@ -1,5 +1,5 @@
 {
-  "budget": 200,
+  "budget": 146,
   "elements": [
     {
       "id": "rect",
@@ -295,7 +295,7 @@
       "xywh": "[1520,320,160,120]",
       "shapeStyle": "General",
       "rotate": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 2,
       "strokeStyle": "solid",
       "strokeColor": "#1c70a5",
       "fillColor": "#84cfff",

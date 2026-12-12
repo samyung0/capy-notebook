@@ -543,7 +543,8 @@ impl<'a> Canvas<'a> {
         }))
     }
 
-    /// `fillText(text, x, y)` at `textAlign` and `textBaseline`.
+    /// `fillText(text, x, y)` at `textAlign` and `textBaseline`; nothing at
+    /// an infinite or NaN place, as the canvas draws nothing there.
     pub fn fill_text(
         &mut self,
         font: &Font,
@@ -553,6 +554,9 @@ impl<'a> Canvas<'a> {
         align: Align,
         baseline: Baseline,
     ) -> Result<(), Refusal> {
+        if !(x.is_finite() && y.is_finite()) {
+            return Ok(());
+        }
         let at = y + self.baseline(font, baseline)?;
         let color = self.with_alpha(self.pen.fill);
         self.items
@@ -561,7 +565,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// `strokeText(text, x, y)`: each glyph's outline stroked at the line
-    /// width, placed as `fillText` places it (snapped on an unturned line, as
+    /// width, placed (or not) as `fillText` places it (snapped on an unturned line, as
     /// Skia caches stroked glyphs at small sizes as it does filled ones).
     pub fn stroke_text(
         &mut self,
@@ -572,6 +576,9 @@ impl<'a> Canvas<'a> {
         align: Align,
         baseline: Baseline,
     ) -> Result<(), Refusal> {
+        if !(x.is_finite() && y.is_finite()) {
+            return Ok(());
+        }
         let (glyphs, width) = font.shape(text)?;
         let at = y + self.baseline(font, baseline)?;
         let Some(color) = self.with_alpha(self.pen.stroke) else {

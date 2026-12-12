@@ -160,14 +160,23 @@ const (
 	// GenerateInstructions bounds the optional instructions a Generate run
 	// sends the model as the user's own words, in characters (Epo 2026-11-21).
 	GenerateInstructions = 1_000
-	// A saved board (undo history stripped) and its marking image, each at
-	// most this many bytes (Epo 2026-11-06: 250 KB and 300 KB; the board 400 KB
-	// since 2026-11-23, as a student's canvas answer holds the teacher's canvas
-	// too), the image at most DrawingImageSide px on its longer side, as the
-	// browser makes it (Epo 2026-11-06, "go with 1568px").
-	DrawingBoardBytes = 400 << 10
+	// A saved board and its marking image, each at most this many bytes (Epo
+	// 2026-11-06: 250 KB and 300 KB; the board 400 KB since 2026-11-23, as a
+	// student's canvas answer holds the teacher's canvas too; 525 KiB since
+	// 2026-12-12, counted on its board JSON's compact bytes, as a pen stroke's
+	// points are base64 there and long strokes come out 1.26–1.31× their Yjs
+	// size, so every board that saved as a Yjs update still saves), the image
+	// at most DrawingImageSide px on its longer side, as the browser makes it
+	// (Epo 2026-11-06, "go with 1568px").
+	DrawingBoardBytes = 525 << 10
 	DrawingImageBytes = 300 << 10
 	DrawingImageSide  = 1_568
+	// The most levels a board's JSON nests, its objects and lists: collab's
+	// JSON parser (serde_json) reads 127, and its question request wraps the
+	// board in one, so every board Go stores is one collab reads (the board
+	// catalog's BOARD_JSON_DEPTH_MAX). A board this deep holds Yjs types 62
+	// levels deep at most, within collab's 64.
+	DrawingBoardDepth = 126
 	// A question canvas's or drawn sample answer's picture the server drew
 	// (collab's picture renderer, todo-canvas-picture-renderer.md): lossless
 	// WebP up to 400 KiB, lossy at 0.75 past it, refused past this (Epo

@@ -1,7 +1,8 @@
-//! The plane geometry the connector code reads (`framework/global/src/gfx`:
-//! `model/vec.ts`, `model/bound.ts`, `model/point-location.ts`, `math.ts`,
-//! `curve.ts`, `polyline.ts`, `bound.ts`), ported function for function in
-//! f64 with V8's `Math.hypot`.
+//! The plane geometry the connectors and pen strokes read
+//! (`framework/global/src/gfx`: `model/vec.ts`, `model/bound.ts`,
+//! `model/point-location.ts`, `math.ts`, `curve.ts`, `polyline.ts`,
+//! `bound.ts`; perfect-freehand's `vec.ts` holds the same vector functions),
+//! ported function for function in f64 with V8's `Math.hypot`.
 
 use crate::geometry::Matrix;
 use crate::kinds::js;

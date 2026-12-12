@@ -27,11 +27,17 @@ vi.mock('./DrawingBoardScreen', () => ({
     <i data-board={hidden ? 'hidden' : 'shown'} />
   ),
 }));
-// Asset links (the sample's board and its picture) resolve when the test says.
+// Asset links (the sample's picture) and boards (its board JSON) resolve
+// when the test says.
 const links = vi.hoisted(() => [] as ((link: { url: string }) => void)[]);
 vi.mock('@/features/materials/resolvedAssetLinks', () => ({
   assetLink: () => new Promise((resolve) => links.push(resolve)),
   heldAssetLink: () => undefined,
+}));
+const boards = vi.hoisted(() => [] as ((board: unknown) => void)[]);
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  api: { get: () => new Promise((resolve) => boards.push(resolve)) },
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -121,15 +127,6 @@ it('a part in review or disabled mounts no board ahead; one taking an answer doe
 });
 
 it('a sample field holds the board only once its sample board is fetched', async () => {
-  const gzipped = await new Response(
-    new Blob([new Uint8Array([1, 2, 3])])
-      .stream()
-      .pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer();
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(gzipped))
-  );
   const root = mount();
   await act(async () =>
     root.render(
@@ -146,10 +143,10 @@ it('a sample field holds the board only once its sample board is fetched', async
   expect(document.querySelector('[data-board]')).toBeNull();
 
   await act(async () => {
-    for (const resolve of links.splice(0))
-      resolve({ url: 'https://assets.invalid/board' });
+    for (const resolve of boards.splice(0))
+      resolve({ blocks: { page: { 'sys:flavour': 'affine:page' } } });
   });
-  // Fetched and inflated, the board waits for idle time.
+  // Fetched and built, the board waits for idle time.
   for (let i = 0; i < 50 && idle.size === 0; i++)
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
   await runIdle();
@@ -157,5 +154,4 @@ it('a sample field holds the board only once its sample board is fetched', async
     document.querySelector('[data-board]')?.getAttribute('data-board')
   ).toBe('hidden');
   await act(async () => root.unmount());
-  vi.unstubAllGlobals();
 });

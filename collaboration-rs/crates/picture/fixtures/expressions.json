@@ -1,0 +1,245 @@
+{
+  "budget": 970,
+  "elements": [
+    {
+      "id": "functions",
+      "type": "plane",
+      "index": "a1",
+      "xywh": "[60,60,640,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "parabola": {
+            "element": {
+              "id": "parabola",
+              "type": "expression",
+              "latex": "y=0.5x^{2}-3"
+            },
+            "order": "a00"
+          },
+          "sine": {
+            "element": {
+              "id": "sine",
+              "type": "expression",
+              "latex": "y=2\\sin x",
+              "dash": true
+            },
+            "order": "a01"
+          },
+          "tangent": {
+            "element": {
+              "id": "tangent",
+              "type": "expression",
+              "latex": "y=\\tan x"
+            },
+            "order": "a02"
+          },
+          "reciprocal": {
+            "element": {
+              "id": "reciprocal",
+              "type": "expression",
+              "latex": "y=\\frac{1}{x}"
+            },
+            "order": "a03"
+          },
+          "root": {
+            "element": {
+              "id": "root",
+              "type": "expression",
+              "latex": "y=\\sqrt{x}\\left\\lbrace 0\\le x\\le 4\\right\\rbrace"
+            },
+            "order": "a04"
+          },
+          "exp": {
+            "element": {
+              "id": "exp",
+              "type": "expression",
+              "latex": "f\\left(x\\right)=e^{x}-5"
+            },
+            "order": "a05"
+          },
+          "abs": {
+            "element": {
+              "id": "abs",
+              "type": "expression",
+              "latex": "y=\\left|x+3\\right|-5"
+            },
+            "order": "a06"
+          },
+          "floor": {
+            "element": {
+              "id": "floor",
+              "type": "expression",
+              "latex": "y=\\left\\lfloor x\\right\\rfloor-4\\left\\lbrace x>2\\right\\rbrace"
+            },
+            "order": "a07"
+          },
+          "hidden": {
+            "element": {
+              "id": "hidden",
+              "type": "expression",
+              "latex": "y=x",
+              "hidden": true
+            },
+            "order": "a08"
+          },
+          "unread": {
+            "element": {
+              "id": "unread",
+              "type": "expression",
+              "latex": "y=kx"
+            },
+            "order": "a09"
+          }
+        }
+      },
+      "ppu": 40,
+      "x0": -8,
+      "y0": 6
+    },
+    {
+      "id": "curves",
+      "type": "plane",
+      "index": "a2",
+      "xywh": "[760,60,480,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "circle": {
+            "element": {
+              "id": "circle",
+              "type": "expression",
+              "latex": "x^{2}+y^{2}=16"
+            },
+            "order": "a00"
+          },
+          "hyperbola": {
+            "element": {
+              "id": "hyperbola",
+              "type": "expression",
+              "latex": "x^{2}-y^{2}=1"
+            },
+            "order": "a01"
+          },
+          "product": {
+            "element": {
+              "id": "product",
+              "type": "expression",
+              "latex": "xy=-2",
+              "dash": true
+            },
+            "order": "a02"
+          },
+          "ellipse": {
+            "element": {
+              "id": "ellipse",
+              "type": "expression",
+              "latex": "\\frac{x^{2}}{9}+\\frac{y^{2}}{4}=1"
+            },
+            "order": "a03"
+          },
+          "arc": {
+            "element": {
+              "id": "arc",
+              "type": "expression",
+              "latex": "\\left(x-1\\right)^{2}+\\left(y+1\\right)^{2}=4\\left\\lbrace x>1\\right\\rbrace"
+            },
+            "order": "a04"
+          },
+          "folium": {
+            "element": {
+              "id": "folium",
+              "type": "expression",
+              "latex": "x^{3}+y^{3}=3xy"
+            },
+            "order": "a05"
+          },
+          "P": {
+            "element": {
+              "id": "P",
+              "type": "point",
+              "coords": [0, 4],
+              "name": "P"
+            },
+            "order": "a06"
+          }
+        }
+      },
+      "ppu": 40,
+      "x0": -6,
+      "y0": 6
+    },
+    {
+      "id": "turned",
+      "type": "plane",
+      "index": "a3",
+      "xywh": "[1300,120,320,400]",
+      "rotate": 30,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "cubic": {
+            "element": {
+              "id": "cubic",
+              "type": "expression",
+              "latex": "y=x^{3}-3x"
+            },
+            "order": "a00"
+          },
+          "waves": {
+            "element": {
+              "id": "waves",
+              "type": "expression",
+              "latex": "\\sin\\left(x^{2}+y^{2}\\right)=0.5"
+            },
+            "order": "a01"
+          }
+        }
+      },
+      "ppu": 50,
+      "x0": -3.2,
+      "y0": 4
+    },
+    {
+      "id": "polar",
+      "type": "plane",
+      "index": "a4",
+      "xywh": "[60,620,480,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": true,
+      "elements": {
+        "$map": {
+          "rose": {
+            "element": {
+              "id": "rose",
+              "type": "expression",
+              "latex": "\\left(x^{2}+y^{2}\\right)^{2}=8xy"
+            },
+            "order": "a00"
+          },
+          "line": {
+            "element": {
+              "id": "line",
+              "type": "expression",
+              "latex": "y=-x+1"
+            },
+            "order": "a01"
+          }
+        }
+      },
+      "ppu": 60,
+      "x0": -4,
+      "y0": 4
+    }
+  ]
+}

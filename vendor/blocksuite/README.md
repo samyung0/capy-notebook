@@ -1377,7 +1377,17 @@ Outside this directory, for BlockSuite:
     height depended on what the page had drawn before; now each size is
     measured once and kept, so Done's picture is the same every time and the
     Rust renderer (`collaboration-rs/crates/picture`), which measures each
-    size, matches it.
+    size, matches it. Each cache keeps the 1,024 sizes used last, least
+    recently used out (`recall` and `keep`): a corner resize of a text sets a
+    new size every frame (`element-view.ts`), so it lays out one measuring
+    element a frame (about 1 ms on the app page) for the size it reaches, never
+    one size twice, and the board's own sizes, used every frame, stay kept;
+    unbounded, they grew with every size a resize reached. The bound is far
+    past what a board shows at once (each corner-resized label has its own
+    size): a board showing more would measure every one again each frame. It
+    holds at most about 0.25 MB of line heights (about 240 bytes a size,
+    measured in V8) and 0.35 MB of metrics. Pinned by "measures each size once and keeps only
+    the sizes used last" in `src/features/blocksuite/drawingBoard.test.ts`.
 92. No shiki in inline LaTeX (`affine/inlines/latex` `latex-node/latex-editor-menu.ts`
     and `latex-editor-unit.ts`, marked `Capy (local change 92)`; Epo 2026-12-10,
     "remove shiki immediately"). Upstream coloured the LaTeX source in the inline
@@ -1414,7 +1424,11 @@ Outside this directory, for BlockSuite:
     defined before it opens the editor of a formula just inserted. `setLatexOptions`
     (`latex-node/options.ts`, exported from the package) gives the node KaTeX's
     options (the board's `formulaOptions()`; upstream rendered with
-    `{ displayMode: false }`). `latex-node.ts` reads a delta without attributes as
+    `{ displayMode: false }`). `setLatexNodeLoader` (`latex-node/options.ts`,
+    exported) gives the inline spec's renderer what to run when a formula renders
+    while the node is still undefined: the board loads the node's code then
+    (`boardLatex.ts`), so a load that failed is tried again the next time a
+    formula renders, with no timer. `latex-node.ts` reads a delta without attributes as
     an empty formula: a node upgraded in place, made before it was defined, has no
     delta until its first update. And the editor's unit spec's key is optional
     (`inline-spec.ts`), as zod 3 read it; zod 4 (local change 5) refused every run

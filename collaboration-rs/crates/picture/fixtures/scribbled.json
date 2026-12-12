@@ -1,5 +1,5 @@
 {
-  "budget": 250,
+  "budget": 240,
   "elements": [
     {
       "id": "rect",
@@ -198,7 +198,7 @@
       "fillColor": "transparent",
       "filled": true,
       "radius": 0,
-      "roughness": 3
+      "roughness": 1.4
     },
     {
       "id": "clearEllipse",

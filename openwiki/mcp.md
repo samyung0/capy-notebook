@@ -372,7 +372,7 @@ deleting a whole bank stay in the app (D7, decisions 2 and 10).
 |---|---|---|
 | `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags), paged by `cursor`; with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
 | `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
-| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to") | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256` (a file's; an asset has none), and a `curl -fL -o '<name>' '<url>'` command |
+| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"); a question canvas's board asset is no file and is refused: "asset X is a question canvas's board, which is no file: fetch reads its records and its picture" (Epo 2026-12-12) | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256` (a file's; an asset has none), and a `curl -fL -o '<name>' '<url>'` command |
 | `browse_bank` | `GET /api/item-banks`, or with `workspace_id` `GET /api/workspaces/{id}/item-banks`; with `bank_id`, `GET /api/item-banks/{id}`, `…/tags` (first page only) and `…/questions` (`q`, `tags`, `ascending`, `limit` 1–50, default 20, or `ids` for `question_ids`, at most 50) | without `bank_id`, `banks` as the app lists them (My bank first; "My bank" or "<owner>’s bank" for a default bank; role, privacy, question count, owner, `by_you`, `url`, `shares` to the owner only, `workspace_role` with `workspace_id`; never `sharePath`), offset-paged; a bank reached only as the public is not listed (`explore` lists those). With `bank_id`, the `bank` (with `public_only`), `tags` with counts (cut with `tags_cut`), `questions` in the stored format with keys, each with its `bq_` id, `tags` and dates, and `total`. A question too large alone becomes `{id, cut: true, json}`, as the pipeline cuts a quiz's |
 | `explore` | `GET /api/explore` (`kind` required; `q`, `sort`, `author`, `limit`, `cursor` as the route takes them) | `items` with id, kind, name (a default bank as "<author>’s bank"), author, `by_you`, dates, `url` (the item itself, never `/explore`), counts, a bank's description, a quiz's `first_question` and a set's `first_card` from the stored preview (snake_cased, a gap as `[blank]`; no cover, avatar, icon or a bank's newest question); `counts` with a query. No flag gates it (decision 12), and it logs nothing (decision 13) |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
@@ -539,6 +539,10 @@ A failure (a route's 5xx, a database error, the
 retrieval service unreachable) reads only
 `<tool> failed; Capy's logs hold the detail (trace <id>)`: its detail, which
 can name an internal host or a SQL state, stays in the log line and Sentry.
+A publish whose lost canvas picture could not be drawn again
+(`canvas_picture_failed`, Epo 2026-12-12) reads `<tool> failed: <detail>.
+Capy's logs…`, its detail naming the question and the step (Question
+canvases, Publishing, above).
 A question bank write (`save_bank`, `save_questions` with `bank_id`,
 `copy_bank_questions`) says what landed between the two (Epo 2026-12-07,
 `failedWrite` in `bank.go`): `<tool> failed: nothing was saved. Capy's
@@ -818,7 +822,7 @@ Undo (D14): an undo payload a receipt carries is dropped.
 | Tool | Writes | Result |
 |---|---|---|
 | `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (its Rust port in collab since 2026-12-11, which refuses markdown past its cost bounds, [plate-editor.md](frontend/plate-editor.md); fenced quizzes and sets become embedded items, a ```` ```table-view ```` fence a table view, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
-| `save_questions` | with `bank_id`, a Go handler instead (`mcpserver/bank.go`; the retrieval service never sees the call): it reads the bank's role, checks every question (`questions.Validate`, the route's tag rules) and every image it names against the live-quiz hold (D33) before the first write, reads which ids are the bank's (`GET …/questions?ids`), then one `PUT …/questions/{id}` (tags left out are kept, decision 7) or `POST …/questions` per question, in order; a refusal partway names what was saved and the images those left out. It answers `bank_id`, `url`, `questions` (`id`, `replaced`) and `images_dropped`, operation `save_bank_questions`. Without `bank_id`, as follows: without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question. An added question's parts get fresh ids from the call id too (`p_`, as its own `q_`): answers are keyed by part id, which the validator holds unique across a quiz (Epo 2026-12-03, "Tool renames them"); a replacement keeps the part ids sent, and the room refuses a question naming a part id another question of the quiz holds (`refuse_claimed_parts` in `items::quiz::apply_commands`, `invalid_input` "part id … belongs to question …"), which would otherwise overwrite that question's answer key (MCP testing on UAT, 2026-12-03). A refusal naming a `q_` or `p_` id the tool gave an added question or part names it as the call sent it instead, with where it sits (`part "a" (questions[1].parts[0])`, and `question q_…` as `questions[1]`), since the agent never saw Capy's ids (MCP testing on UAT, 2026-12-08). Every refusal of a question names its part or else the question (`questions.Validate`, the quiz room's caps, and a new quiz's check, which drops its own `questions[i]:` for a question with an id), so one reads `invalid question: part "a" (questions[1].parts[0]): missing solution` or `questions[1]: a question's parts: at most 7` (Epo 2026-12-08, "Yes, add positions"); a section's cap says which section (`the part's canvases`, `the stem's canvases`, `group g1's canvases`), and a `bank_id` write names a question once, by its id or else as `questions[i]`, its progress lines too (`whether questions[1] was saved is not known`; Epo 2026-12-08, "Yes, fix them"). The description and the quizzes guide spell out drawn parts (the empty `{"type": "canvas"}` block in the part, or `shared: true` with one in the stem or its group; one per stem, group or part; `fieldlimits.QuestionCanvases` a question) and question groups (`groups`, a part's `group`), both of which the validator takes | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id`, `parts` (its part ids) and `replaced`, in the order sent |
+| `save_questions` | with `bank_id`, a Go handler instead (`mcpserver/bank.go`; the retrieval service never sees the call): it reads the bank's role, checks every question (`questions.Validate`, the route's tag rules) and every image it names, its drawings' op and `pictures` images included, against the live-quiz hold (D33) before the first write, reads which ids are the bank's (`GET …/questions?ids`), then one `PUT …/questions/{id}` (tags left out are kept, decision 7) or `POST …/questions` per question, in order; a refusal partway names what was saved and the images those left out. It answers `bank_id`, `url`, `questions` (`id`, `replaced`) and `images_dropped`, operation `save_bank_questions`. Without `bank_id`, as follows: without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question. An added question's parts get fresh ids from the call id too (`p_`, as its own `q_`): answers are keyed by part id, which the validator holds unique across a quiz (Epo 2026-12-03, "Tool renames them"); a replacement keeps the part ids sent, and the room refuses a question naming a part id another question of the quiz holds (`refuse_claimed_parts` in `items::quiz::apply_commands`, `invalid_input` "part id … belongs to question …"), which would otherwise overwrite that question's answer key (MCP testing on UAT, 2026-12-03). A refusal naming a `q_` or `p_` id the tool gave an added question or part names it as the call sent it instead, with where it sits (`part "a" (questions[1].parts[0])`, and `question q_…` as `questions[1]`), since the agent never saw Capy's ids (MCP testing on UAT, 2026-12-08). Every refusal of a question names its part or else the question (`questions.Validate`, the quiz room's caps, and a new quiz's check, which drops its own `questions[i]:` for a question with an id), so one reads `invalid question: part "a" (questions[1].parts[0]): missing solution` or `questions[1]: a question's parts: at most 7` (Epo 2026-12-08, "Yes, add positions"); a section's cap says which section (`the part's canvases`, `the stem's canvases`, `group g1's canvases`), and a `bank_id` write names a question once, by its id or else as `questions[i]`, its progress lines too (`whether questions[1] was saved is not known`; Epo 2026-12-08, "Yes, fix them"). The description and the quizzes guide spell out drawn parts (the empty `{"type": "canvas"}` block in the part, or `shared: true` with one in the stem or its group; one per stem, group or part; `fieldlimits.QuestionCanvases` a question) and question groups (`groups`, a part's `group`), both of which the validator takes | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id`, `parts` (its part ids) and `replaced`, in the order sent |
 | `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card. A card's `image` (Epo 2026-12-05, card images) is an image asset of the set (`store.material_asset_ids` with purpose `image`; a new set has none, so it is refused on a create): `add_card` puts it on the new card (`materialdoc.CardNode`), `replace_card` sets it, null removing it (sent to the room as `""`, `ReplaceCard.image`) and left out keeping it. `fetch` of a set shows each card's `image` (MCP's inspect sends `assets`, and Go adds it from the set's live projection, `cardImages`); the chat's read is unchanged. A set holds at most 500 cards (Epo 2026-12-11): a create past it is refused by Go ("a flashcard set holds at most 500 cards"), and an add past it by the collaboration server's writer check ("501 flashcards over 500"), unless a merge already took the set past it; the schema names no count | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
 | `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `update_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
 
@@ -1157,9 +1161,10 @@ none (`board_agent/write.rs`).
   `view_canvas` for the board's saved state. It draws the board with
   `drawBoardPreview`'s detail option: plane and shape labels, formulas as math, link
   cards as their address, emoji, and mind maps' lines (one grey curve each;
-  BlockSuite draws them from the tree and never stores them). Images and GIFs
-  stay grey boxes, as the page fetches nothing. It has an Open in Capy button
-  (`ui/open-link`).
+  BlockSuite draws them from the tree and never stores them). Images stay grey
+  boxes, as the page fetches nothing; a KLIPY GIF or sticker draws nothing, not
+  even a box (Epo 2026-12-10: KLIPY's terms forbid keeping a copy). It has an
+  Open in Capy button (`ui/open-link`).
 - **Limits:**
   - It's view-only.
   - The model sees none of it.
@@ -1197,7 +1202,8 @@ gets nothing new.
   (bank path). Go takes `draw` out of every block before anything else.
 - **The board:** collab's `POST /internal/boards/question` (the secret's
   internal route, no room, no access check: Go admitted the caller) applies
-  the ops to the board's bytes under the question board's rules
+  the ops to the board, sent and answered as board JSON (Epo 2026-12-12,
+  `board_agent/board_json.rs`), under the question board's rules
   (`rules::Board::Question`: the question catalog's kinds, image records and
   note images included since P8 with at most `BOARD_IMAGES_MAX` (10) on the
   board, `write::apply`'s area check; the kinds, characters and pictures and
@@ -1207,10 +1213,13 @@ gets nothing new.
   together") and answers the whole board, the
   area, the version and every record. Without ops it reads.
 - **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
-  before collab sees an op, every `asset` the ops name must be a ready
-  `image` the question may use (`opPictures`): the quiz's own (uploaded with
-  `create_upload_link` and the quiz's id), or for a bank question one the
-  user can open (its resolve route), which the bank write copies in; at most
+  before collab, the bucket or the quiz's assets see anything, every image a
+  drawing names, each `asset` its ops name and each one its block's sent
+  `pictures` map names, must be a ready `image` the question may use
+  (`checkPictures`): the quiz's own (uploaded with `create_upload_link` and
+  the quiz's id), or for a bank question one the user can open (its resolve
+  route) and that the D33 hold lets into a bank (`heldBackAssets`, as for the
+  question's own images), which the bank write copies in; at most
   1 MiB, a PNG, JPEG, GIF or WebP (`boardcatalog`'s `drawn.go`, with the
   refusals' words); else refused naming it (a big one as "picture X is N
   bytes; a canvas picture is at most 1 MiB: upload a smaller one", the words
@@ -1236,74 +1245,130 @@ gets nothing new.
   400 KiB, lossy at quality 0.75 through libwebp past that, refused past
   1 MiB (`fieldlimits.DrawnPictureBytes`, the board catalog's
   `DRAWN_PICTURE_MAX`; Epo 2026-12-11). Collab has no bucket client, so Go
-  sends the files of the pictures the board may hold with the ops (`images`,
-  base64 by their id on the board): the block's `pictures` and the ops' own,
+  sends the files of the pictures the board holds with the ops (`images`,
+  base64 by their id on the board): those on the kept board (read through
+  collab first, only when the block sends `pictures`) that the block's
+  `pictures` map, and the ops' own; a new board takes only the ops'. They are
   read by `boardpictures.Pictures.Files` from their rows first (past 10
   pictures or a picture past 1 MiB is refused naming it before any file is
   read) and then through the gateway's disk cache (`assetcache`,
-  `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache). A
+  `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache; the
+  blob reaper drops a file when it deletes its object). A
   picture whose row or file is gone is left out and drawn as missing, as is
   one whose file the renderer's decoders can't read (Epo 2026-12-11: uploads
   are not checked against them). A board the
   renderer refuses (a kind or character it cannot draw yet, a picture past
   1 MiB even lossy) is collab's `picture_refused`, 409 with the
   renderer's words, and refuses the write before anything is stored ("its
-  picture could not be drawn: …; nothing was saved"). Draws share collab's
-  whole-board work pool (`BOARD_WORK`, 500 MiB of charges at once), each
-  charged 40 MiB plus 12 bytes a pixel of its largest picture, read from
-  the files' headers (`picture::pixels`); past collab's memory share a draw
-  is refused 503 `collaboration_busy`, which Go reads as a refusal
+  picture could not be drawn: …; nothing was saved"). The board's records
+  are held to formulas defining no command, notes of at most 100 blocks and
+  64 levels and list numbers up to 9999, as every canvas an agent writes is
+  held to the numbers the editor makes (the catalog's `ranges`,
+  `picture::bounds`; Epo 2026-12-12) and every other number within the
+  overflow guard (`NUMBER_MAX`, 1e12 either way: times the largest zoom its
+  square still fits f32; a block's `meta:*` times are left out), an agent's
+  write past either refused at its op in collab's table's words. Each
+  draw runs in a fresh child of collab (`capy-collaboration picture`,
+  `pictures.rs`, as markdown's): empty environment, the Office engines'
+  sandbox reading only the server's faces, a 100 MiB data cap charged to
+  collab's memory admission, 5 s once started, 2 at once after a 3 s wait
+  for a slot (Epo 2026-12-12). A child past its time or cap, or
+  one that crashes, is the board's `picture_refused` ("the canvas's picture
+  took longer than 5 s to draw", "…needed more than 100 MiB to draw", "…could
+  not be drawn: its drawing stopped"), nothing saved; past collab's memory
+  share a draw is refused 503 `collaboration_busy`, which Go reads as a refusal
   (`unavailable_target`, nothing saved; the tool reads "The server is busy;
   nothing was changed. Try again in a minute.", Epo 2026-12-11) and
-  publishing's picture wait as pictures still drawing (todo-collab-memory.md). Each picture's file
+  publishing's redraw as the same busy refusal, which the app's routes answer
+  503 `collaboration_busy` in those words (todo-collab-memory.md). Each picture's file
   is decoded as it is painted and dropped once drawn, so a draw holds one
   picture's pixels at a time (todo-collab-memory.md: ten 2400 px pictures
   peaked at 236 to 242 MiB decoded together, 45 to 72 MiB one at a time). The
   faces are loaded once at start (`COLLABORATION_PICTURE_FONTS`, the image's
   `/usr/local/share/capy/fonts`).
-- **Caps:** the board's raw bytes at most 400 KiB (`DrawingBoardBytes`, as
-  Done checks), gzipped as the browser stores it; the picture under the
-  caller's image cap. Both are new editor assets charged to the caller
-  (`store.DrawnAsset`): `board` (`canvas.ydoc.gz`, application/gzip) and
-  `image` (`canvas.webp`, image/webp), named by the block as
-  `{type, board, image}`.
+- **Caps:** the board's compact JSON at most 525 KiB (`DrawingBoardBytes`,
+  as Done checks; `boardjson.Check`, Epo 2026-12-12), charged at its gzipped
+  size; the picture under the caller's image cap. Both are new editor assets
+  charged to the caller: the board a `board` row holding its JSON
+  (`store.DrawnBoard`, `board.json`, no object) and the picture an `image`
+  (`store.DrawnAsset`, `canvas.webp`, image/webp, in the bucket), named by
+  the block as `{type, board, image}`.
 - **Publishing** (P7: a canvas picture always exists): before an assignment
-  freezes its questions (`PublishAssignment`, `RepublishAssignment` and every
-  graded quiz creator: a quiz create or generate, an extraction, a bank or a
-  copy made a graded quiz, MCP's `save_assignment` unless `draft`), the store
-  hands them to `boardpictures.Pictures.DrawMissing` outside the
-  transaction. Each drawn canvas, and each drawn sample answer (Epo
+  freezes questions their owner holds (`PublishAssignment` and
+  `RepublishAssignment`, MCP's `save_assignment` unless `draft`, the
+  assignment's quiz; a quiz copied to a graded quiz, the source quiz; a bank
+  made a graded quiz, each picked bank question), the store hands them to
+  `boardpictures.Pictures.DrawMissing` outside the transaction, with that
+  owner: it reads and writes only the owner's ready, untrashed rows, so no
+  board or picture of anyone else's, and no pending upload's row, is read or
+  written (a canvas naming one is left as it is; such a picture on a board is
+  drawn as missing). A graded quiz made with new content (a quiz create or
+  generate, an extraction) draws nothing: its quiz has no rows yet. Each
+  drawn canvas, and each drawn sample answer (Epo
   2026-12-11), whose picture's file is gone from the bucket
-  (`questions.DrawnBoards`) starts a draw in the background from its stored
-  board (a second publish joins it), with the pictures of its canvas (a
-  sample's: the canvas its part answers in). A sample's board holds the
-  question's parts locked, as copied from its canvas (`questionCopy`), and
-  the renderer draws locked parts at 0.25 under the rest, as Done draws an
-  answer, so it takes the same route with `picture: true`; the request waits up to `PublishWait` (8 s) and past it is
-  refused 409 `canvas_pictures_drawing` ("Capy is still drawing this
-  assignment's canvas pictures; publish again in a moment") while the draws
-  go on. The redraw is put where the lost file was, as WebP, and the rows
-  over that path say `image/webp`. A board the renderer refuses fails the
-  publish 422 naming the question and whether its canvas or its drawn sample
-  answer ("the picture of question 2's drawn sample answer could not be
-  drawn: …"). One whose board is gone too stays shown as missing. The grader
+  (`questions.DrawnBoards`) is drawn again in the request (Epo 2026-12-12,
+  todo-canvas-picture-renderer.md §13.6) from its board read from Postgres,
+  with the pictures of its canvas (a sample's: the canvas its part answers
+  in). A sample's board holds the question's parts locked, as copied from its
+  canvas (`questionCopy`), and the renderer draws locked parts at 0.25 under
+  the rest, as Done draws an answer, so it takes the same route with
+  `picture: true`. The trips share 5 s (`IOBudget`): the bucket checks, one
+  read of the lost boards, their pictures' files and each upload, the read
+  and each upload tried once; the draws run beside it under collab's limits,
+  60 s in all (`DrawBudget`, Epo 2026-12-12), past which the publish is the
+  busy refusal with the pictures drawn so far kept, so calling again goes on.
+  With 5 or more lost (`store.CanvasQueueAt`) none is drawn in the request:
+  the draft is publishing while the API's worker draws them two at a time
+  (todo-canvas-picture-renderer.md §13.6, `store/canvas_redraws.go`) and goes
+  live after the last; `set_assignment_state` publish answers `processing`,
+  "Publishing is processing: {done} of {total} canvases drawn. Capy draws its
+  lost canvas pictures and publishes it after the last; read it with
+  get_assignment to follow it.", and a graded quiz `save_assignment` makes
+  published with as many is made a draft publishing. A refused board stops
+  that publish, kept as the assignment's `manage.publishError`
+  (`{code: picture_refused, question, sample, detail}`, the detail the
+  refusal's English; `quiz_gone` and `failed` otherwise).
+  The redraw is put where the lost file was, as WebP, and the rows over that
+  path say `image/webp`; the path is then queued for the reaper, which
+  deletes it only if no row names it any more. A board the renderer refuses
+  fails the publish 422 naming the question and whether its canvas or its
+  drawn sample answer ("the picture of question 2's drawn sample answer could
+  not be drawn: …"), a draw too slow, too big or crashed included. A busy
+  renderer (no draw slot within 3 s, or collab's memory full) is collab's
+  busy refusal, 503 `collaboration_busy`, which the tool reads as every busy
+  refusal ("The server is busy; nothing was changed. Try again in a minute.",
+  unreported). A failed or late trip, or a draw that fails otherwise, fails it 503
+  `canvas_picture_failed` (`store.CanvasPictureFailed`, its cause kept for
+  Sentry), whose detail is the one a typed 5xx passes: "the picture of
+  question 2's canvas is lost and could not be drawn again: the new picture
+  could not be stored; nothing was published" (or "nothing was made" for a
+  graded quiz from a bank or a copy; the steps: "its picture could not be
+  checked", "its board could not be read", "the pictures on its board could
+  not be read", "the drawing failed",
+  "the new picture could not be stored"). The tool reads "`<tool>` failed:
+  <detail>. Capy's logs hold the detail (trace <id>)"; the app's toast shows
+  its generic words and no id. One whose board is gone too stays shown as
+  missing. The grader
   reads a sample's picture up to 1 MiB (`sampleImage`, and the pipeline's
   `sampleImage` and paper `sample` caps, `DRAWN_PICTURE_MAX` in base64).
 - **Quiz path:** Go reads the quiz (`GET /api/materials/{id}`, a quiz the user
-  edits), draws, puts both objects in the bucket and inserts the rows as the
-  quiz's ready assets (`EnsureAgentAssets`), then sends the call to the
-  retrieval service, whose own-asset check passes. A write refused after that
-  leaves the assets unnamed, for the quiz's next save to trash. A new quiz
+  edits), draws, puts the picture in the bucket and inserts the rows, the
+  board's JSON in its own, as the quiz's ready assets (`EnsureAgentAssets`),
+  then sends the call to the
+  retrieval service, whose own-asset check passes. A write the service
+  refuses after that deletes them at once (`DropAgentAssets`), so nothing
+  stays charged or listed. A new quiz
   takes no drawing: the refusal says to create it with empty canvas blocks
   and draw with `quiz_id`.
 - **Bank path:** each question's drawings go to its bank route in the
   request's context (`store.WithDrawnAssets`); `writeBankQuestionTx` inserts
   them as the bank question's own assets inside the write's transaction,
   charged after the storage gate, before it maps the rest. A refused write
-  deletes their objects.
+  deletes their pictures' objects.
 - **Reads** (Q4): `fetch` with a board asset id (`asset_…`, from the question
-  JSON) is admitted by the asset's resolve route (`readAsset`), inflates the
-  board and reads it through the same collab route: its records a page at a
+  JSON) is admitted by the asset's resolve route (`readAsset`; a board
+  resolves with no link), reads the board's JSON from its row
+  (`EditorAssetBoard`) and reads it through the same collab route: its records a page at a
   time or one with `block_id`, `kind: "question_canvas"`, the `area` in
   metadata, and its picture (Drawn canvases, below). `view_pages` with the
   image id shows the picture too.
@@ -1342,8 +1407,9 @@ whole with `block_id`, the answer area in metadata.
   (`ReadableDrawing`: the member who drew it, and for an assignment's drawing
   its class's owner, editors and teaching assistants; a practice drawing is its
   drawer's alone), then held back on its attempt as `get_assignment`'s
-  `attempt_id` is (`heldBack`). Its board and kept picture (an assignment's
-  since Epo 2026-12-02, a practice check's since 2026-12-10) are read from the
+  `attempt_id` is (`heldBack`). Its board is read from its row
+  (`DrawingBoard`, Epo 2026-12-12) and its kept picture (an assignment's
+  since Epo 2026-12-02, a practice check's since 2026-12-10) from the
   bucket; the picture is sent as `get_assignment` sends it, and `image_url` is
   the route's hour-stable `imageUrl`. A drawing kept without a picture says
   `image: false` and has no link. `kind: "drawing"`, `part_id` in metadata. An

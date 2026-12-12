@@ -32,9 +32,6 @@ var editorAssetRules = map[string]map[string][]string{
 		".png": {"image/png"}, ".jpg": {"image/jpeg"}, ".jpeg": {"image/jpeg"},
 		".gif": {"image/gif"}, ".webp": {"image/webp"},
 	},
-	// A quiz's drawn board, gzipped: a drawn sample answer's (Q3) or a canvas
-	// block's (Epo 2026-11-23), the quiz's own asset.
-	"board": {".gz": {"application/gzip"}},
 	"audio": {
 		".mp3": {"audio/mpeg"}, ".wav": {"audio/wav", "audio/x-wav"},
 		".ogg": {"audio/ogg"}, ".flac": {"audio/flac"}, ".m4a": {"audio/mp4", "audio/x-m4a"},
@@ -83,7 +80,7 @@ func validateEditorAssetMetadata(
 	}
 	rule, ok := editorAssetRules[in.Purpose]
 	if !ok {
-		return "", "", "", errors.New("purpose must be image, audio, board or cover")
+		return "", "", "", errors.New("purpose must be image, audio or cover")
 	}
 	// The uploader's plan cap (the browser shrinks larger images first), never
 	// above the storage ceiling.
@@ -208,7 +205,7 @@ func (a *api) bankCoverScope(w http.ResponseWriter, r *http.Request) (editorAsse
 }
 
 // bankQuestionScope admits the route's bank's editors to its questions'
-// images and boards (Epo 2026-12-08), which they upload before the question's
+// images (Epo 2026-12-08), which they upload before the question's
 // Save names them (store.adoptBankAssetsTx); the store rechecks. The uploader
 // pays, as for a material's.
 func (a *api) bankQuestionScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
@@ -228,7 +225,7 @@ func (a *api) bankQuestionScope(w http.ResponseWriter, r *http.Request) (editorA
 	return editorAssetScope{bankID: bank.ID, limits: limits}, true
 }
 
-// createAssetUpload opens one image, audio clip or board upload for a
+// createAssetUpload opens one image or audio clip upload for a
 // material, or a cover image for an item (Epo 2026-12-02; see uploads.go):
 // it checks the metadata, reserves the uploader's storage (M16) and answers
 // the presigned PUT to the upload's pending key. An upload past the upload
@@ -335,13 +332,10 @@ func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetSc
 	if scope.cover != (in.Purpose == "cover") {
 		return "", "", "", huma.Error400BadRequest("a cover image goes through its item's cover-uploads route, and only there")
 	}
-	if scope.bankID != "" && !scope.cover && in.Purpose != "image" && in.Purpose != "board" {
-		return "", "", "", huma.Error400BadRequest("a bank question's upload is an image or a board")
-	}
-	// A canvas's board lives in its room (Epo 2026-11-18); a board asset is a
-	// quiz's: a drawn canvas block's or a drawn sample answer's.
-	if in.Purpose == "board" && scope.kind == store.MaterialCanvas {
-		return "", "", "", huma.Error400BadRequest("a canvas takes no board asset")
+	// A board is no upload: it is posted as board JSON (createMaterialBoard,
+	// createBankQuestionBoard).
+	if scope.bankID != "" && !scope.cover && in.Purpose != "image" {
+		return "", "", "", huma.Error400BadRequest("a bank question's upload is an image")
 	}
 	name, ext, contentType, err = validateEditorAssetMetadata(in, freeLimits.StorageBytes, scope.limits)
 	if err != nil {
@@ -491,38 +485,53 @@ func (a *api) releaseEditorAssetUpload(ctx context.Context, uploadID string) {
 	}
 }
 
-func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {
-	asset, err := a.s.GetEditorAsset(r.Context(), chi.URLParam(r, "assetId"))
+// readableEditorAsset is a ready asset its reader may open, or ErrNotFound.
+// A trashed asset stays hidden until its material's save restores it, but
+// for the editors of the quiz it belongs to, until it is purged (Epo
+// 2026-11-24): a canvas their tab kept comes back after a reload. A bank
+// question's upload shows its uploader before the question's save.
+func (a *api) readableEditorAsset(ctx context.Context, actorID, assetID string) (store.EditorAsset, error) {
+	asset, err := a.s.GetEditorAsset(ctx, assetID)
 	if err != nil || asset.Status != "ready" {
-		a.fail(w, store.ErrNotFound)
-		return
+		return store.EditorAsset{}, store.ErrNotFound
 	}
-	// A trashed asset stays hidden until its material's save restores it, but
-	// for the editors of the quiz it belongs to, until it is purged (Epo
-	// 2026-11-24): a canvas their tab kept comes back after a reload. A bank
-	// question's upload shows its uploader before the question's save.
 	if asset.Trashed {
-		editor, err := a.s.SeesTrashedAsset(r.Context(), uid(r), asset)
+		editor, err := a.s.SeesTrashedAsset(ctx, actorID, asset)
 		if err != nil {
-			a.fail(w, err)
-			return
+			return store.EditorAsset{}, err
 		}
 		if !editor {
-			a.fail(w, store.ErrNotFound)
-			return
+			return store.EditorAsset{}, store.ErrNotFound
 		}
 	}
-	readable, err := a.s.EditorAssetReadable(r.Context(), uid(r), asset)
+	readable, err := a.s.EditorAssetReadable(ctx, actorID, asset)
 	// A material opened from the Trash shows its images and audio.
 	if err == nil && !readable && asset.MaterialID != "" {
-		readable, err = a.s.MaterialInTrashFor(r.Context(), uid(r), asset.MaterialID)
+		readable, err = a.s.MaterialInTrashFor(ctx, actorID, asset.MaterialID)
 	}
+	if err != nil {
+		return store.EditorAsset{}, err
+	}
+	if !readable {
+		return store.EditorAsset{}, store.ErrNotFound
+	}
+	return asset, nil
+}
+
+func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {
+	asset, err := a.readableEditorAsset(r.Context(), uid(r), chi.URLParam(r, "assetId"))
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	if !readable {
-		a.fail(w, store.ErrNotFound)
+	w.Header().Set("Cache-Control", "no-store")
+	// A board has no object: its board JSON is read from its board route
+	// (getEditorAssetBoard), and resolve only admits the reader.
+	if asset.Purpose == "board" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"assetId": asset.ID, "name": asset.Name, "purpose": asset.Purpose, "contentType": asset.ContentType,
+			"sizeBytes": asset.SizeBytes, "materialId": asset.MaterialID,
+		})
 		return
 	}
 	if a.blob == nil {
@@ -539,7 +548,6 @@ func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"assetId": asset.ID, "url": signed.URL, "expiresAt": signed.ExpiresAt,
 		"name": asset.Name, "purpose": asset.Purpose, "contentType": asset.ContentType,

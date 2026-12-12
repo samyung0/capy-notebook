@@ -1,5 +1,6 @@
 import { Suspense, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Spinner } from '@/components/ui/feedback';
 import {
   boardFromAsset,
   rememberBoardAsset,
@@ -71,6 +72,8 @@ export function CanvasField({
   useBoardAhead(false);
   const codeFailed = useCodeFailed(boardCode);
   const failed = codeFailed || (lost && !opened);
+  // Its board on its way: Edit canvas waits with the board's spinner.
+  const fetching = open && !opened;
   return (
     <div className="flex flex-col gap-1.5">
       <CanvasFrame
@@ -84,12 +87,14 @@ export function CanvasField({
         ) : (
           <Button
             className="absolute top-2 right-2"
-            iconLeft="pencil"
+            disabled={fetching}
+            iconLeft={fetching ? undefined : 'pencil'}
             onClick={() => setOpen(true)}
             size="sm"
             type="button"
             variant="outline"
           >
+            {fetching && <Spinner className="size-4" />}
             {m.question_canvas_edit()}
           </Button>
         )}

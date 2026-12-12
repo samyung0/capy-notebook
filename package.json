@@ -215,6 +215,7 @@
     "gen:katex-parity": "tsx scripts/katex-parity.ts",
     "gen:markdown-parity": "tsx scripts/markdown-parity.ts",
     "gen:picture-references": "tsx collaboration-rs/crates/picture/scripts/references.ts",
+    "gen:row-parity": "tsx scripts/row-parity.ts",
     "fix": "ultracite fix",
     "prepare": "husky",
     "office:prepare": "node scripts/prepare-betteroffice.mjs && node scripts/build-late-merge.mjs",

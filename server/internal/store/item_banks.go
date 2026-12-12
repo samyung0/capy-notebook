@@ -1354,10 +1354,11 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		newID := uid("asset")
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, bank_question_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
 			VALUES ($1,$2,$3,$3,$4,$5,$6,$7,$8,'ready',$9,now(),
 			 (SELECT thumbnail_key FROM editor_assets WHERE id=$10),
-			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$10))`,
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$10),
+			 (SELECT board FROM editor_assets WHERE id=$10))`,
 			newID, questionID, actorID, asset.Name, asset.Purpose, asset.ObjectPath,
 			asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return nil, err
@@ -1409,14 +1410,20 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 	if err != nil {
 		return Material{}, nil, err
 	}
+	queued := false
 	if in.GradedQuiz != nil && !in.GradedQuiz.Draft {
-		if err := s.drawMissingPictures(ctx, picked.sources); err != nil {
+		owns := func(i int, asset EditorAsset) bool { return asset.BankQuestionID == in.QuestionIDs[i] }
+		if queued, err = s.drawCopiedPictures(ctx, picked.sources, owns); err != nil {
 			return Material{}, nil, err
 		}
+		if queued {
+			draft := *in.GradedQuiz
+			draft.Draft, in.GradedQuiz = true, &draft
+		}
 	}
-	var id string
+	var id, assignmentID string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		id, _, err = s.createQuizCopyTx(ctx, tx, Material{
+		id, assignmentID, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
 			Title: in.Title, GradedQuiz: in.GradedQuiz, Hidden: in.Hidden, TopicID: in.TopicID,
 		}, picked, time.Now())
@@ -1424,6 +1431,11 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 	})
 	if err != nil {
 		return Material{}, nil, err
+	}
+	if queued {
+		if _, err := s.PublishAssignment(ctx, in.ActorID, assignmentID, picked.questions, time.Now()); err != nil {
+			return Material{}, nil, err
+		}
 	}
 	mt, err := s.GetMaterial(ctx, id)
 	return mt, picked.dropped, err
@@ -1449,10 +1461,14 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	if err := checkGradedQuizForm(in.Form); err != nil {
 		return Assignment{}, err
 	}
-	if !in.Form.Draft {
-		if err := s.drawMissingPictures(ctx, in.Questions); err != nil {
+	form := in.Form
+	queued := false
+	if !form.Draft {
+		var err error
+		if queued, err = s.drawCopiedPictures(ctx, in.Questions, materialOwns(in.SourceID)); err != nil {
 			return Assignment{}, err
 		}
+		form.Draft = queued
 	}
 	var named []string
 	for _, q := range in.Questions {
@@ -1480,7 +1496,6 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	if err != nil {
 		return Assignment{}, err
 	}
-	form := in.Form
 	var assignmentID string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		_, assignmentID, err = s.createQuizCopyTx(ctx, tx, Material{
@@ -1491,6 +1506,10 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	})
 	if err != nil {
 		return Assignment{}, err
+	}
+	// Its lost pictures queued: made a draft, it is publishing.
+	if queued {
+		return s.PublishAssignment(ctx, in.ActorID, assignmentID, picked.questions, now)
 	}
 	return s.GetAssignment(ctx, in.ActorID, assignmentID, now)
 }
@@ -1757,10 +1776,11 @@ func (s *Store) copyQuizAssetsTx(ctx context.Context, tx pgx.Tx, actorID, worksp
 	for _, asset := range sources {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,now(),
 			 (SELECT thumbnail_key FROM editor_assets WHERE id=$11),
-			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$11))`,
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$11),
+			 (SELECT board FROM editor_assets WHERE id=$11))`,
 			picked.assets[asset.ID], nullStr(workspaceID), materialID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return err

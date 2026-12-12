@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,5 +149,80 @@ func TestSentryRetryRequiresServiceAuthentication(t *testing.T) {
 				t.Fatal("retry identity lost")
 			}
 		})
+	}
+}
+
+// A publish whose lost canvas picture could not be drawn again (Epo
+// 2026-12-12) answers its typed 503 with its words, which MCP agents read,
+// and reaches Sentry once with its cause and the request's trace id, the one
+// the gateway echoes: people's toast shows no id, so Sentry is where it is
+// traced.
+func TestALostCanvasPictureReachesSentryWithItsTraceID(t *testing.T) {
+	previous := sentry.CurrentHub().Client()
+	defer sentry.CurrentHub().BindClient(previous)
+	transport := &sentryTestTransport{}
+	if err := sentry.Init(sentry.ClientOptions{Dsn: "https://test@example.invalid/1", Transport: transport}); err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	r.Use(obs.Middleware, middleware.Recoverer, obs.SentryMiddleware)
+	api := humachi.New(r, humaConfig(false))
+	lost := &store.CanvasPictureFailed{Question: 2, Step: store.PictureStepStore, Cause: errors.New("bucket down")}
+	reg(api, http.MethodPost, "/publish", "publish", "test", "test", 200, func(context.Context, *struct{}) (*Empty, error) {
+		return nil, hErr(lost)
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/publish", nil))
+	var body struct {
+		Detail string `json:"detail"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &body)
+	if response.Code != http.StatusServiceUnavailable || body.Detail != lost.Error() ||
+		len(body.Errors) != 1 || body.Errors[0].Message != "canvas_picture_failed" {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	traceID := response.Header().Get(obs.HeaderRequestID)
+	if len(transport.events) != 1 || traceID == "" || transport.events[0].Tags["trace_id"] != traceID ||
+		!strings.Contains(eventText(transport.events[0]), "bucket down") {
+		t.Fatalf("events=%d trace %q tags %v", len(transport.events), traceID, transport.events)
+	}
+}
+
+// A publish or a copy whose picture redraw finds collab busy (no draw slot in
+// time, or its memory share full) answers collab's busy refusal as every app
+// route does, 503 collaboration_busy in the agents' words, and is not
+// reported (Epo 2026-12-12: busy is no failure). Fails if it reads as a lost
+// picture or reaches Sentry.
+func TestABusyRendererAtPublishIsCollabsBusyUnreported(t *testing.T) {
+	previous := sentry.CurrentHub().Client()
+	defer sentry.CurrentHub().BindClient(previous)
+	transport := &sentryTestTransport{}
+	if err := sentry.Init(sentry.ClientOptions{Dsn: "https://test@example.invalid/1", Transport: transport}); err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	r.Use(obs.Middleware, middleware.Recoverer, obs.SentryMiddleware)
+	api := humachi.New(r, humaConfig(false))
+	reg(api, http.MethodPost, "/publish", "publish", "test", "test", 200, func(context.Context, *struct{}) (*Empty, error) {
+		return nil, assignmentError(fmt.Errorf("draw: %w", store.ErrCollaborationBusy))
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/publish", nil))
+	var body struct {
+		Detail string `json:"detail"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &body)
+	if response.Code != http.StatusServiceUnavailable || body.Detail != "The server is busy; nothing was changed. Try again in a minute." ||
+		len(body.Errors) != 1 || body.Errors[0].Message != "collaboration_busy" {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if len(transport.events) != 0 {
+		t.Fatalf("reported %d events", len(transport.events))
 	}
 }
