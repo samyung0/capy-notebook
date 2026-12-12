@@ -17,11 +17,15 @@ type drawer struct {
 	owns   func(int, EditorAsset) bool
 	err    error
 	// lost is answered as the lost canvases when a publish may queue them.
-	lost []LostCanvas
+	lost    []LostCanvas
+	onCheck func()
 }
 
 func (d *drawer) DrawMissing(_ context.Context, qs []map[string]any, owns func(int, EditorAsset) bool, queueAt int) ([]LostCanvas, error) {
 	d.handed, d.owns = append(d.handed, qs), owns
+	if d.onCheck != nil {
+		d.onCheck()
+	}
 	if queueAt > 0 && len(d.lost) >= queueAt {
 		return d.lost, nil
 	}
@@ -49,7 +53,7 @@ func TestPublishingDrawsCanvasPicturesFirst(t *testing.T) {
 	drawn := frozenFixture(t)
 	stem, _ := drawn[0]["stem"].([]any)
 	drawn[0]["stem"] = append(stem, map[string]any{"type": "canvas", "board": "asset_board", "image": "asset_image"})
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, drawn, now); !errors.Is(err, lost) {
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(drawn), now); !errors.Is(err, lost) {
 		t.Fatalf("lost picture: %v", err)
 	}
 	if got, err := f.s.GetAssignment(ctx, f.user, draft.ID, now); err != nil || !got.Draft || len(d.handed) != 1 {
@@ -60,7 +64,7 @@ func TestPublishingDrawsCanvasPicturesFirst(t *testing.T) {
 	}
 	// Without a drawn canvas the drawer is not asked.
 	d.err = nil
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now); err != nil || len(d.handed) != 1 {
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(frozenFixture(t)), now); err != nil || len(d.handed) != 1 {
 		t.Fatalf("publish: %v, handed %d", err, len(d.handed))
 	}
 }

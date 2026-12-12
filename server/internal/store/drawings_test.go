@@ -417,7 +417,7 @@ func TestRepublishMovesADrawingWithItsCanvas(t *testing.T) {
 	}
 	republish := func(qs []map[string]any) {
 		t.Helper()
-		if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, qs, now); err != nil {
+		if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(qs), now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -732,5 +732,47 @@ func TestReadableDrawingFollowsTheAssignmentStaff(t *testing.T) {
 	}
 	if reads(f.editor, drawing) {
 		t.Fatal("an editor who left still reads a member's drawing")
+	}
+}
+
+func TestRepublishKeepsSubmittedDrawingPictures(t *testing.T) {
+	f := newAssignmentFixture(t, "drawing-quiz-submission")
+	ctx := context.Background()
+	now := time.Now().UTC()
+	form := f.form(t, now.Add(time.Hour))
+	board := readyAsset(t, f.s, f.quiz.ID, f.user, "board")
+	image := readyAsset(t, f.s, f.quiz.ID, f.user, "image")
+	photo := picture(t, f.s, f.quiz.ID, f.user, "image/png", 100)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE editor_assets SET workspace_id=$2 WHERE material_id=$1`, f.quiz.ID, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	var q map[string]any
+	if err := json.Unmarshal([]byte(sharedDrawingQuestion), &q); err != nil {
+		t.Fatal(err)
+	}
+	q["stem"].([]any)[1] = map[string]any{"type": "canvas", "board": board, "image": image,
+		"pictures": map[string]any{"hash": photo}}
+	form.Questions = append(form.Questions, q)
+	created, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.s.StartAssignment(ctx, f.viewer, created.ID, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawing, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "s1", testBoard(100), nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(frozenFixture(t)), now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.DrawingQuestionPictures(ctx, drawing)
+	if err != nil || len(got) != 1 || got[0].SourceID != "hash" || got[0].Object.Bytes != 100 {
+		t.Fatalf("submitted question picture after republish: %+v, %v", got, err)
 	}
 }

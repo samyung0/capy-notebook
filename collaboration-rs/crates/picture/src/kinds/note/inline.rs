@@ -236,13 +236,13 @@ impl VLine<'_> {
         self.clusters.partition_point(|cluster| cluster.start < at)
     }
 
-    /// The room before each cluster from `from` on, in a line that starts
+    /// The room before each cluster in `range`, in a row that starts
     /// at it: `xs[k - from]`, and the whole row's at the end.
-    fn row(&self, from: usize) -> Vec<f64> {
-        let mut xs = Vec::with_capacity(self.clusters.len() - from + 1);
+    fn row(&self, range: Range<usize>) -> Vec<f64> {
+        let mut xs = Vec::with_capacity(range.len() + 1);
         let mut x = 0.0;
         xs.push(x);
-        for cluster in &self.clusters[from..] {
+        for cluster in &self.clusters[range] {
             x += cluster.width + cluster.tab.map_or(0.0, |tab| tab.advance(x + cluster.lead));
             xs.push(x);
         }
@@ -255,7 +255,7 @@ impl VLine<'_> {
         if self.pieces.is_empty() {
             return 0.0;
         }
-        snapped(*self.row(0).last().expect("a start")) + 1.0
+        snapped(*self.row(0..self.clusters.len()).last().expect("a start")) + 1.0
     }
 }
 
@@ -538,20 +538,29 @@ fn wrap(line: &VLine, room: f64) -> Vec<Range<usize>> {
     let mut start = 0;
     while start < len {
         let from = line.index(start);
-        let xs = line.row(from);
-        let fits = |to: usize| snapped(xs[line.index(to) - from]) <= room;
-        let furthest = |stops: &[usize]| {
-            stops
-                .iter()
-                .copied()
-                .skip_while(|&at| at <= start)
-                .take_while(|&at| fits(at))
-                .last()
+        // Measure only this row. Recomputing the whole suffix for each
+        // wrap makes a narrow card quadratic in the paragraph length.
+        let after = |stops: &[usize]| stops.partition_point(|&at| at <= start);
+        let remaining = &clusters[after(&clusters)..];
+        let mut x = 0.0;
+        let mut pos = from;
+        let mut fit = start;
+        for &stop in remaining {
+            let to = line.index(stop);
+            for c in &line.clusters[pos..to] {
+                x += c.width + c.tab.map_or(0.0, |tab| tab.advance(x + c.lead));
+            }
+            if snapped(x) > room {
+                break;
+            }
+            fit = stop;
+            pos = to;
+        }
+        let end = match breaks.partition_point(|&at| at <= fit) {
+            n if n > 0 && breaks[n - 1] > start => breaks[n - 1],
+            _ if fit > start => fit,
+            _ => remaining.first().copied().unwrap_or(len),
         };
-        let end = furthest(&breaks)
-            .or_else(|| furthest(&clusters))
-            .or_else(|| clusters.iter().copied().find(|&at| at > start))
-            .unwrap_or(len);
         out.push(start..end);
         start = end;
     }
@@ -619,7 +628,12 @@ pub fn lay_out(
             let (up, down) = formula_extent(&line, from..to);
             let line_top = top + (up - above).max(0.0);
             top = line_top + above + down.max(below);
-            let xs = line.row(from);
+            // A note with no inner width still needs the measured height
+            // for connectors. Its content cannot paint through the clip.
+            if width <= 0.0 {
+                continue;
+            }
+            let xs = line.row(from..to);
             // Tabs stop from the row's start, before it is aligned.
             let pen = left + 0.5 + align.offset(block - 1.0 - xs[to - from]);
             for k in from..to {
@@ -864,7 +878,7 @@ mod tests {
 
     /// Where each byte's cluster starts in `line` laid out unwrapped.
     fn x_at(line: &VLine, at: usize) -> f64 {
-        line.row(0)[line.index(at)]
+        line.row(0..line.clusters.len())[line.index(at)]
     }
 
     /// The text of each line Chrome breaks `text` into in a block `width`
@@ -876,6 +890,11 @@ mod tests {
             .into_iter()
             .map(|range| line.text[range].to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_zero_width_paragraph_still_counts_each_row() {
+        assert_eq!(rows(&fonts(), &"x".repeat(4000), 0.0), vec!["x"; 4000]);
     }
 
     /// Chrome's lines at these widths (/dev/drawing, a 15px paragraph's

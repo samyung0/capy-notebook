@@ -147,3 +147,29 @@ func TestOpenNeedsAFolderAndACap(t *testing.T) {
 		t.Fatal("no cap opened")
 	}
 }
+
+type droppingBucket struct {
+	*bucket
+	drop func(string)
+}
+
+func (b droppingBucket) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	r, err := b.bucket.Open(ctx, path)
+	b.drop(path)
+	return r, err
+}
+
+func TestDropInvalidatesAReadInProgress(t *testing.T) {
+	dir := t.TempDir()
+	b := &droppingBucket{bucket: newBucket(map[string]int{"a": 50})}
+	c, err := Open(dir, 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.drop = func(path string) { c.Drop(path) }
+	read(t, c, "a")
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 0 || c.Used() != 0 || len(c.fills) != 0 {
+		t.Fatalf("after a drop mid-read: files %v, used %d, pending %d, err %v", files, c.Used(), len(c.fills), err)
+	}
+}

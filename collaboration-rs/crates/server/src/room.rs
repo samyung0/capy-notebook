@@ -4916,7 +4916,10 @@ impl Room {
         sent: usize,
         fresh: &mut board::Fresh,
     ) -> Result<(), Outcome> {
-        let bytes = stored_bytes(&self.kind).max(0) as u64;
+        let State::Board(board) = &self.state else {
+            return Err(Outcome::refused(Class::Unavailable, "not a board room"));
+        };
+        let bytes = board.trial_bytes(stored_bytes(&self.kind).max(0) as u64, fresh);
         let permit = self
             .app
             .board_work
@@ -4925,7 +4928,7 @@ impl Room {
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let (State::Board(board), Kindly::Note(note)) = (&self.state, &mut self.kind) else {
+        let Kindly::Note(note) = &mut self.kind else {
             return Err(Outcome::refused(Class::Unavailable, "not a board room"));
         };
         let tried = tokio::task::block_in_place(|| -> Result<Verdict, String> {

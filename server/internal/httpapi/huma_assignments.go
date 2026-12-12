@@ -186,17 +186,17 @@ func (a *api) listAssignments(ctx context.Context, in *assignmentListInput) (*as
 }
 
 // quizForFreezing reads a quiz's current questions, live edits projected first.
-func (a *api) quizForFreezing(ctx context.Context, quizID string) ([]map[string]any, error) {
+func (a *api) quizForFreezing(ctx context.Context, quizID string) (store.AssignmentQuiz, error) {
 	a.projectLive(ctx, quizID)
 	quiz, err := a.s.GetQuiz(ctx, quizID)
 	if err != nil {
-		return nil, storedContentError(ctx, quizID, err)
+		return store.AssignmentQuiz{}, storedContentError(ctx, quizID, err)
 	}
 	qs, err := decodeStoredQuestions(quiz.Questions)
 	if err != nil {
-		return nil, hErr(err)
+		return store.AssignmentQuiz{}, hErr(err)
 	}
-	return qs, nil
+	return store.AssignmentQuiz{Questions: qs, Revision: quiz.Revision}, nil
 }
 
 func assignmentForm(b apimodel.AssignmentFormReq) store.AssignmentForm {
@@ -274,7 +274,7 @@ func (a *api) copyQuizToGradedQuiz(ctx context.Context, in *copyQuizToGradedQuiz
 	if err != nil {
 		return nil, hErr(err)
 	}
-	qs, err := a.quizForFreezing(ctx, source.ID)
+	quiz, err := a.quizForFreezing(ctx, source.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,7 @@ func (a *api) copyQuizToGradedQuiz(ctx context.Context, in *copyQuizToGradedQuiz
 	form := assignmentForm(in.Body.GradedQuiz)
 	res, err := a.s.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
 		ActorID: userID(ctx), WorkspaceID: ws.ID, WorkspaceName: ws.Name,
-		SourceID: source.ID, Questions: qs, Title: form.Title, Form: form,
+		SourceID: source.ID, Questions: quiz.Questions, Title: form.Title, Form: form,
 	}, time.Now())
 	if errors.Is(err, materialdoc.ErrInvalid) {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
@@ -408,7 +408,7 @@ func (a *api) republishAssignment(ctx context.Context, in *assignmentIDInput) (*
 }
 
 // freezeAssignment gives the store its quiz as it is now, to publish or republish.
-func (a *api) freezeAssignment(ctx context.Context, id string, freeze func(context.Context, string, string, []map[string]any, time.Time) (store.Assignment, error)) (*assignmentOutput, error) {
+func (a *api) freezeAssignment(ctx context.Context, id string, freeze func(context.Context, string, string, store.AssignmentQuiz, time.Time) (store.Assignment, error)) (*assignmentOutput, error) {
 	if err := a.requireAccountEdit(ctx); err != nil {
 		return nil, err
 	}
@@ -424,13 +424,13 @@ func (a *api) freezeAssignment(ctx context.Context, id string, freeze func(conte
 	if err != nil {
 		return nil, assignmentError(err)
 	}
-	var qs []map[string]any
+	var quiz store.AssignmentQuiz
 	if quizID != "" {
-		if qs, err = a.quizForFreezing(ctx, quizID); err != nil {
+		if quiz, err = a.quizForFreezing(ctx, quizID); err != nil {
 			return nil, err
 		}
 	}
-	res, err := freeze(ctx, userID(ctx), id, qs, time.Now())
+	res, err := freeze(ctx, userID(ctx), id, quiz, time.Now())
 	if err != nil {
 		return nil, assignmentError(err)
 	}

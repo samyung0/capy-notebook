@@ -290,13 +290,13 @@ func (s *Store) DrawingPictures(ctx context.Context, drawingID string) ([]Drawin
 // on, by their ids on its board (Epo 2026-12-10, "im fine with pointing to
 // teachers photos"): an answer's board points to its question's pictures
 // instead of holding copies, so whoever reads the drawing loads them from the
-// question, uncharged to the drawer. An assignment's come from its frozen
-// questions, a practice drawing's from its attempt's copy of the question.
+// question, uncharged to the drawer. A running assignment reads its current
+// questions. Submitted work and practice read the attempt's own copy.
 // One whose asset is gone is left out: the board shows it as missing.
 func (s *Store) DrawingQuestionPictures(ctx context.Context, d Drawing) ([]DrawingPicture, error) {
 	var raw []byte
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(a.questions, t.questions) FROM attempts t
-		LEFT JOIN assignments a ON a.id=t.assignment_id WHERE t.id=$1`, d.AttemptID).Scan(&raw)
+		LEFT JOIN assignments a ON a.id=t.assignment_id AND t.submitted_at IS NULL WHERE t.id=$1`, d.AttemptID).Scan(&raw)
 	if isNoRows(err) {
 		return nil, nil
 	}

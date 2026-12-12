@@ -18,7 +18,7 @@
 //! (rule 2), and nothing loaded is unloaded or blocked for memory (rule 4).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -101,12 +101,27 @@ impl Reading {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Busy;
 
+/// Keep the reading and the estimates it needs behind one lock. A load
+/// ending during a check is either counted here or in a new reading.
+#[derive(Default)]
+struct Flight {
+    last: Option<(Instant, Reading)>,
+    loads: u64,
+    transients: u64,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Load,
+    Transient,
+}
+
 /// What a load in flight or a running transient adds to used, until dropped.
 #[must_use]
 pub struct Charge {
-    counter: Arc<AtomicU64>,
+    flight: Arc<Mutex<Flight>>,
+    kind: Kind,
     bytes: u64,
-    stale: Arc<AtomicBool>,
 }
 
 impl Charge {
@@ -129,8 +144,12 @@ impl Drop for Charge {
     /// The next check reads used again: an ended load's memory is resident
     /// now, and a reading taken before it ended lacks it (review N1).
     fn drop(&mut self) {
-        self.counter.fetch_sub(self.bytes, Ordering::Relaxed);
-        self.stale.store(true, Ordering::Release);
+        let mut flight = lock(&self.flight);
+        match self.kind {
+            Kind::Load => flight.loads -= self.bytes,
+            Kind::Transient => flight.transients -= self.bytes,
+        }
+        flight.last = None;
     }
 }
 
@@ -143,13 +162,7 @@ pub struct Memory {
     read: Read,
     /// Trims unless a trim ended under a second ago.
     trim: Trim,
-    last: Mutex<Option<(Instant, Reading)>>,
-    /// A charge ended since the last reading, which no longer stands.
-    stale: Arc<AtomicBool>,
-    /// Estimates of the loads in flight.
-    loads: Arc<AtomicU64>,
-    /// Charges of the transients running.
-    transients: Arc<AtomicU64>,
+    flight: Arc<Mutex<Flight>>,
     /// Refusals by path since the start, and since the last health line.
     refusals: [AtomicU64; 5],
     recent: [AtomicU64; 5],
@@ -202,10 +215,7 @@ impl Memory {
             reserve,
             read,
             trim,
-            last: Mutex::new(None),
-            stale: Arc::default(),
-            loads: Arc::default(),
-            transients: Arc::default(),
+            flight: Arc::default(),
             refusals: Default::default(),
             recent: Default::default(),
             hours: Mutex::default(),
@@ -221,12 +231,7 @@ impl Memory {
     /// by the caller that hears it ([Memory::refused]): a load serves joins,
     /// drafts and edits alike.
     pub async fn load(&self, room: &str, estimate: u64) -> Result<Charge, Busy> {
-        let limit = self.share.saturating_sub(self.reserve);
-        let admitted = self
-            .admit(&self.loads, estimate, |used, loads, _| {
-                used + loads <= limit
-            })
-            .await;
+        let admitted = self.admit(Kind::Load, estimate).await;
         if admitted.is_err() {
             self.log_refusal(5, "load", room, estimate);
         }
@@ -237,12 +242,7 @@ impl Memory {
     /// loads in flight, the transients running and it fit the share (rule 3:
     /// transients may use the reserve). Refused, it is counted.
     pub async fn transient(&self, path: Path, room: &str, charge: u64) -> Result<Charge, Busy> {
-        let share = self.share;
-        let admitted = self
-            .admit(&self.transients, charge, |used, loads, transients| {
-                used + loads + transients <= share
-            })
-            .await;
+        let admitted = self.admit(Kind::Transient, charge).await;
         if admitted.is_err() {
             self.log_refusal(path as usize, path.as_str(), room, charge);
             self.refused(path);
@@ -250,43 +250,40 @@ impl Memory {
         admitted
     }
 
-    /// `bytes` added to `counter` while `fits(used, loads, transients)`
-    /// holds with it, trying once more after a trim. Added before the check,
-    /// so two at once each count the other: at worst both are refused where
-    /// one would fit, never both admitted past it. The second try reads used
-    /// again even when no trim ran (one ended under a second ago, or ran for
-    /// a refusal at once): a refusal rests on a reading taken after the last
-    /// trim (review N2).
-    async fn admit(
-        &self,
-        counter: &Arc<AtomicU64>,
-        bytes: u64,
-        fits: impl Fn(u64, u64, u64) -> bool,
-    ) -> Result<Charge, Busy> {
-        counter.fetch_add(bytes, Ordering::Relaxed);
-        let charge = Charge {
-            counter: counter.clone(),
-            bytes,
-            stale: self.stale.clone(),
-        };
-        let check = |reading: Option<Reading>| {
-            reading.is_some_and(|reading| {
-                fits(
-                    reading.used(),
-                    self.loads.load(Ordering::Relaxed),
-                    self.transients.load(Ordering::Relaxed),
-                )
+    /// Every charge must fit beside all current work. Loads additionally
+    /// leave the reserve free for transients. Check and reserve together,
+    /// releasing the lock before trimming or running the admitted work.
+    async fn admit(&self, kind: Kind, bytes: u64) -> Result<Charge, Busy> {
+        let reserve = |fresh| {
+            self.with_reading(fresh, |flight, reading| {
+                let used = reading.used() + flight.loads;
+                if used + flight.transients + bytes > self.share {
+                    return None;
+                }
+                match kind {
+                    Kind::Load => {
+                        if used + bytes > self.share.saturating_sub(self.reserve) {
+                            return None;
+                        }
+                        flight.loads += bytes;
+                    }
+                    Kind::Transient => flight.transients += bytes,
+                }
+                Some(Charge {
+                    flight: self.flight.clone(),
+                    kind,
+                    bytes,
+                })
             })
+            .flatten()
         };
-        if check(self.reading(false)) {
+        if let Some(charge) = reserve(false) {
             return Ok(charge);
         }
         let trim = self.trim.clone();
         let _ = tokio::task::spawn_blocking(move || trim()).await;
-        if check(self.reading(true)) {
-            return Ok(charge);
-        }
-        Err(Busy)
+        // Always read again, even if a recent trim made us skip this one.
+        reserve(true).ok_or(Busy)
     }
 
     /// Counts a refusal on `path`, and tells Sentry refusals happen, at most
@@ -318,7 +315,7 @@ impl Memory {
         if !due(&mut lock(&self.logged)[index], LOG_EVERY) {
             return;
         }
-        let used = (*lock(&self.last)).map(|(_, reading)| reading.used());
+        let used = lock(&self.flight).last.map(|(_, reading)| reading.used());
         log(
             Level::Info,
             "memory admission refused",
@@ -336,7 +333,8 @@ impl Memory {
 
     /// The loads in flight and transients running, in bytes.
     pub fn in_flight(&self) -> u64 {
-        self.loads.load(Ordering::Relaxed) + self.transients.load(Ordering::Relaxed)
+        let flight = lock(&self.flight);
+        flight.loads + flight.transients
     }
 
     /// Used now: the last reading while it stands (under [READING_FOR], no
@@ -345,19 +343,25 @@ impl Memory {
     /// reading past the share is reported as an error, at most every ten
     /// minutes: growth outran the reserve.
     fn reading(&self, fresh: bool) -> Option<Reading> {
-        let mut last = lock(&self.last);
-        let stale = self.stale.swap(false, Ordering::AcqRel);
-        if let Some((at, reading)) = *last
+        self.with_reading(fresh, |_, reading| reading)
+    }
+
+    fn with_reading<T>(
+        &self,
+        fresh: bool,
+        check: impl FnOnce(&mut Flight, Reading) -> T,
+    ) -> Option<T> {
+        let mut flight = lock(&self.flight);
+        if let Some((at, reading)) = flight.last
             && !fresh
-            && !stale
             && at.elapsed() < READING_FOR
         {
-            return Some(reading);
+            return Some(check(&mut flight, reading));
         }
         let reading = match (self.read)() {
             Ok(reading) => reading,
             Err(error) => {
-                drop(last);
+                drop(flight);
                 if due(&mut lock(&self.reported)[UNREAD], REPORT_EVERY) {
                     crate::observe::capture(
                         &format!("collaboration memory unread: {error}"),
@@ -368,8 +372,9 @@ impl Memory {
                 return None;
             }
         };
-        *last = Some((Instant::now(), reading));
-        drop(last);
+        flight.last = Some((Instant::now(), reading));
+        let result = check(&mut flight, reading);
+        drop(flight);
         if reading.used() > self.share && due(&mut lock(&self.reported)[PAST_SHARE], REPORT_EVERY) {
             crate::observe::capture(
                 &format!(
@@ -381,7 +386,7 @@ impl Memory {
                 &[("stage", "memory")],
             );
         }
-        Some(reading)
+        Some(result)
     }
 
     /// For `collab_health`: used against the share and reserve, what is in
@@ -509,6 +514,8 @@ fn status_reading(status: &str) -> Result<Reading, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use super::*;
 
     /// A memory of `share` and `reserve` whose used is `used` and whose trim
@@ -566,10 +573,18 @@ mod tests {
             memory.transient(Path::Edit, "c", 10 * MIB).await.err(),
             Some(Busy)
         );
+        // Loads must also fit the whole share if a transient went first.
+        assert_eq!(memory.load("b", 20 * MIB).await.err(), Some(Busy));
+        let last = memory.load("b", 5 * MIB).await.expect("50 + 45 + 5 fit");
         drop(picture);
+        assert_eq!(
+            memory.transient(Path::Edit, "c", 46 * MIB).await.err(),
+            Some(Busy)
+        );
+        drop(last);
         assert_eq!(memory.in_flight(), 0);
         let stats = memory.take_stats();
-        assert_eq!(stats["refusals"]["edit"], 1);
+        assert_eq!(stats["refusals"]["edit"], 2);
         assert_eq!(stats["used_kib"], 50 * 1024);
         assert_eq!(stats["share_kib"], 100 * 1024);
         assert_eq!(memory.take_stats()["refusals"]["edit"], 0);

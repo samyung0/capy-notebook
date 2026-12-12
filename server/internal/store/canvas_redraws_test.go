@@ -28,7 +28,7 @@ func queuedDraft(t *testing.T, name string) (assignmentFixture, *drawer, Assignm
 			Pictures: map[string]string{"hash": "asset_photo"}})
 	}
 	f.s.ConfigureCanvasPictures(d)
-	got, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenWithCanvas(t), now)
+	got, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(frozenWithCanvas(t)), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func frozenWithCanvas(t *testing.T) []map[string]any {
 func TestAQueuedPublishGoesLiveWithItsLastPicture(t *testing.T) {
 	f, d, draft := queuedDraft(t, "canvas-queue-live")
 	ctx := context.Background()
-	again, err := f.s.PublishAssignment(ctx, f.user, draft.ID, nil, time.Now())
+	again, err := f.s.PublishAssignment(ctx, f.user, draft.ID, AssignmentQuiz{}, time.Now())
 	if err != nil || !again.Draft || len(d.handed) != 1 {
 		t.Fatalf("publish again: %v, draft %v, handed %d", err, again.Draft, len(d.handed))
 	}
@@ -156,7 +156,7 @@ func TestARefusedBoardStopsAQueuedPublish(t *testing.T) {
 	if _, err := f.s.CancelCanvasPublish(ctx, f.user, draft.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenWithCanvas(t), time.Now()); err != nil {
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(frozenWithCanvas(t)), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	refused := PublishErrorOf(&CanvasPictureError{Question: 3, Reason: "it took longer than 5 s to draw"})
@@ -250,16 +250,34 @@ func TestAGradedQuizMadeWithManyLostPicturesIsPublishing(t *testing.T) {
 	f := newAssignmentFixture(t, "canvas-queue-copy")
 	ctx := context.Background()
 	now := time.Now().UTC()
+	board := readyAsset(t, f.s, f.quiz.ID, f.user, "board")
+	image := readyAsset(t, f.s, f.quiz.ID, f.user, "image")
+	photo := picture(t, f.s, f.quiz.ID, f.user, "image/png", 100)
 	d := &drawer{}
 	for i := range CanvasQueueAt {
-		d.lost = append(d.lost, LostCanvas{Question: i + 1, Board: "asset_board", Image: "asset_image"})
+		d.lost = append(d.lost, LostCanvas{Question: i + 1, Board: board, Image: image, Pictures: map[string]string{"photo": photo}})
 	}
 	f.s.ConfigureCanvasPictures(d)
-	drawn := bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": "asset_board", "image": "asset_image"})
+	drawn := bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": board, "image": image,
+		"pictures": map[string]any{"photo": photo}})
 	got, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
 		SourceID: f.quiz.ID, Questions: []map[string]any{drawn}, Title: "Copied", Form: *gradedForm(now.Add(time.Hour))}, now)
 	if err != nil || !got.Draft || got.Manage.Publishing == nil || got.Manage.Publishing.Total != CanvasQueueAt {
 		t.Fatalf("copied: %v, draft %v, publishing %+v", err, got.Draft, got.Manage)
+	}
+	r, err := f.s.ClaimCanvasRedraw(ctx)
+	if err != nil || r == nil || len(d.handed) != 1 {
+		t.Fatalf("claim %+v after %d checks: %v", r, len(d.handed), err)
+	}
+	quizID, err := f.s.AssignmentSourceQuiz(ctx, got.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, copied := range []string{r.Board, r.Image, r.Pictures["photo"]} {
+		asset, err := f.s.GetEditorAsset(ctx, copied)
+		if err != nil || asset.MaterialID != quizID {
+			t.Fatalf("queued %q for copy %q: %+v, %v", copied, quizID, asset, err)
+		}
 	}
 }
 
@@ -295,9 +313,16 @@ func TestARepublishKeepsEachCanvasItsOwnBoard(t *testing.T) {
 		}
 		return idMap
 	}
-	freeze()
+	first := freeze()
+	charged := storageUsed(t, f, f.user)
 	again := freeze()
+	if now := storageUsed(t, f, f.user); now != charged {
+		t.Fatalf("storage after unchanged republish = %d, want %d", now, charged)
+	}
 	for i, id := range boards {
+		if again[id] != first[id] {
+			t.Fatalf("board %d changed id from %s to %s", i, first[id], again[id])
+		}
 		var board string
 		if err := f.s.pool.QueryRow(ctx, `SELECT board::text FROM editor_assets WHERE id=$1`, again[id]).Scan(&board); err != nil {
 			t.Fatal(err)
@@ -305,5 +330,90 @@ func TestARepublishKeepsEachCanvasItsOwnBoard(t *testing.T) {
 		if want := `{"blocks":{"b` + string(rune('0'+i)) + `":{}}}`; board != want {
 			t.Fatalf("board %d republished as %s", i, board)
 		}
+	}
+}
+
+func TestCanceledPublishStaysCanceledDuringRequeue(t *testing.T) {
+	f, d, draft := queuedDraft(t, "canvas-canceled-requeue")
+	ctx := context.Background()
+	r, err := f.s.ClaimCanvasRedraw(ctx)
+	if err != nil || r == nil {
+		t.Fatalf("claim: %+v %v", r, err)
+	}
+	d.onCheck = func() {
+		if _, err := f.s.CancelCanvasPublish(ctx, f.user, draft.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.FinishCanvasPublish(ctx, draft.ID, r.PublishID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.GetAssignment(ctx, f.user, draft.ID, time.Now())
+	if err != nil || !got.Draft || got.Manage.Publishing != nil {
+		t.Fatalf("canceled while checking pictures: %+v, %v", got, err)
+	}
+}
+
+func TestEditedQuizStaysDraftAfterQueuedPublish(t *testing.T) {
+	f, d, draft := queuedDraft(t, "canvas-publish-revised")
+	ctx := context.Background()
+	r, err := f.s.ClaimCanvasRedraw(ctx)
+	if err != nil || r == nil {
+		t.Fatalf("claim: %+v %v", r, err)
+	}
+	d.lost = nil
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET revision=revision+1, updated_at=now()
+		WHERE id=$1`, f.quiz.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.FinishCanvasPublish(ctx, draft.ID, r.PublishID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.GetAssignment(ctx, f.user, draft.ID, time.Now())
+	if err != nil || !got.Draft || got.Manage.Publishing != nil || got.Manage.PublishError == nil {
+		t.Fatalf("edited while drawing: %+v, %v", got, err)
+	}
+}
+
+func TestRefusedQueuedCopiesRollBackAtOpenAssignmentCap(t *testing.T) {
+	f := newAssignmentFixture(t, "canvas-copy-open-cap")
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO assignments (id, workspace_id, created_by, kind, title, attempts_allowed,
+			no_late, late_penalty_pct, assign_all, draft, marking, answers_shown, grades_shown, shuffle, allow_uploads, posted_at, created_at)
+		SELECT $1::text || n, $2, $3, 'unmarked', 'Read', 1, false, 0, true, false, $4, $5, $6, false, false, now(), now()
+		FROM generate_series(1, $7::int) n`, uid("as"), f.ws.ID, f.user, MarkingAIApprove, AnswersAfterClose, GradesAutomatic, OpenAssignmentsPerClass); err != nil {
+		t.Fatal(err)
+	}
+	board := readyAsset(t, f.s, f.quiz.ID, f.user, "board")
+	image := readyAsset(t, f.s, f.quiz.ID, f.user, "image")
+	drawn := bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": board, "image": image})
+	bank := defaultBank(t, f.s, f.user)
+	item, err := f.s.CreateItemBankQuestion(ctx, f.user, bank, drawn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &drawer{}
+	for i := range CanvasQueueAt {
+		d.lost = append(d.lost, LostCanvas{Question: i + 1, Board: board, Image: image})
+	}
+	f.s.ConfigureCanvasPictures(d)
+	before := storageUsed(t, f, f.user)
+	_, err = f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		SourceID: f.quiz.ID, Questions: []map[string]any{drawn}, Title: "Copy", Form: *gradedForm(now.Add(time.Hour))}, now)
+	if !errors.Is(err, ErrTooManyOpenAssignments) {
+		t.Fatalf("from quiz: %v", err)
+	}
+	_, _, err = f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: f.user, BankID: bank, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		QuestionIDs: []string{item.ID}, Title: "Bank", GradedQuiz: gradedForm(now.Add(time.Hour))})
+	if !errors.Is(err, ErrTooManyOpenAssignments) {
+		t.Fatalf("from bank: %v", err)
+	}
+	var copies int
+	if err := f.s.pool.QueryRow(ctx, `SELECT count(*) FROM materials WHERE workspace_id=$1 AND assignment_id IS NOT NULL`, f.ws.ID).Scan(&copies); err != nil {
+		t.Fatal(err)
+	}
+	if after := storageUsed(t, f, f.user); copies != 0 || after != before {
+		t.Fatalf("rejected copies left %d materials, storage %d -> %d", copies, before, after)
 	}
 }

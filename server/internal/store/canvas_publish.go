@@ -162,15 +162,14 @@ func (s *Store) drawAssignmentPictures(ctx context.Context, id string, qs []map[
 // drawCopiedPictures is drawOrQueuePictures for the questions a graded quiz
 // published as it is made copies (CreateQuizFromBank, CopyQuizToGradedQuiz):
 // a failure says nothing was made. With CanvasQueueAt or more lost it draws
-// none and answers true: the quiz is made a draft and its publish queued
-// (PublishAssignment after), as publishing it would.
-func (s *Store) drawCopiedPictures(ctx context.Context, qs []map[string]any, owns func(i int, asset EditorAsset) bool) (bool, error) {
+// none and returns the entries to queue along with creation of the copy.
+func (s *Store) drawCopiedPictures(ctx context.Context, qs []map[string]any, owns func(i int, asset EditorAsset) bool) ([]LostCanvas, error) {
 	lost, err := s.drawOrQueuePictures(ctx, qs, owns, CanvasQueueAt)
 	var failed *CanvasPictureFailed
 	if errors.As(err, &failed) {
 		failed.Copying = true
 	}
-	return len(lost) > 0, err
+	return lost, err
 }
 
 // materialOwns admits the rows of material id, none when id is "".

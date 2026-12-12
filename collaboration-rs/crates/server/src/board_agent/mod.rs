@@ -157,16 +157,17 @@ pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
     + 64 * 1024;
 
 /// `/internal/boards/{read,edit,question}` after the secret check.
-pub async fn board(app: &Shared, path: &str, body: &[u8]) -> Result<Value, DocumentError> {
+pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value, DocumentError> {
     let invalid = || DocumentError::Invalid("invalid board request".into());
     if path.ends_with("/read") {
-        let request: ReadRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        let request: ReadRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         read(app, &request).await
     } else if path.ends_with("/question") {
-        let request: QuestionRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        let request: QuestionRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
+        drop(body);
         question(app, request).await
     } else {
-        let request: EditRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        let request: EditRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         edit(app, &request).await
     }
 }
@@ -689,7 +690,7 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
 }
 
 /// What the board work permits name a question's canvas by: it has no room.
-const QUESTION_WORK: &str = "question-board";
+pub(crate) const QUESTION_WORK: &str = "question-board";
 
 /// An agent's read or edit of a board of `state`, charged 25 times its
 /// bytes ([WorkKind::charge]).
@@ -755,7 +756,8 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         false => Some(write::parse_ops(&request.ops)?),
     };
     let draw = ops.is_some() || request.picture;
-    let images = question_images(&request.images, draw)?;
+    drop(request.ops);
+    let images = question_images(request.images, draw)?;
     // The board's work is an agent's on it, charged on its board JSON's
     // bytes, and the JSON is built into the update the rest works on within
     // it (in time linear in its size, [board_json]); a draw's child is
@@ -831,7 +833,7 @@ fn with_picture(answer: &mut Value, picture: &picture::Picture) {
 /// past them, naming the picture, before it reads any). Only a draw takes
 /// them.
 fn question_images(
-    sent: &HashMap<String, String>,
+    sent: HashMap<String, String>,
     draw: bool,
 ) -> Result<HashMap<String, Vec<u8>>, DocumentError> {
     let refused = |refused: server_drawn::Refused| DocumentError::Invalid(refused.message());
@@ -841,13 +843,13 @@ fn question_images(
         ));
     }
     server_drawn::pictures(sent.len()).map_err(refused)?;
-    sent.iter()
+    sent.into_iter()
         .map(|(id, file)| {
             let bytes = BASE64
                 .decode(file)
                 .map_err(|_| DocumentError::Invalid(format!("picture {id} is not base64")))?;
-            server_drawn::picture_bytes(id, bytes.len()).map_err(refused)?;
-            Ok((id.clone(), bytes))
+            server_drawn::picture_bytes(&id, bytes.len()).map_err(refused)?;
+            Ok((id, bytes))
         })
         .collect()
 }

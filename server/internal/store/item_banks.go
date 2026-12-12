@@ -1410,32 +1410,23 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 	if err != nil {
 		return Material{}, nil, err
 	}
-	queued := false
+	var lost []LostCanvas
 	if in.GradedQuiz != nil && !in.GradedQuiz.Draft {
 		owns := func(i int, asset EditorAsset) bool { return asset.BankQuestionID == in.QuestionIDs[i] }
-		if queued, err = s.drawCopiedPictures(ctx, picked.sources, owns); err != nil {
+		if lost, err = s.drawCopiedPictures(ctx, picked.sources, owns); err != nil {
 			return Material{}, nil, err
 		}
-		if queued {
-			draft := *in.GradedQuiz
-			draft.Draft, in.GradedQuiz = true, &draft
-		}
 	}
-	var id, assignmentID string
+	var id string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		id, assignmentID, err = s.createQuizCopyTx(ctx, tx, Material{
+		id, _, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
 			Title: in.Title, GradedQuiz: in.GradedQuiz, Hidden: in.Hidden, TopicID: in.TopicID,
-		}, picked, time.Now())
+		}, picked, lost, time.Now())
 		return err
 	})
 	if err != nil {
 		return Material{}, nil, err
-	}
-	if queued {
-		if _, err := s.PublishAssignment(ctx, in.ActorID, assignmentID, picked.questions, time.Now()); err != nil {
-			return Material{}, nil, err
-		}
 	}
 	mt, err := s.GetMaterial(ctx, id)
 	return mt, picked.dropped, err
@@ -1461,14 +1452,12 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	if err := checkGradedQuizForm(in.Form); err != nil {
 		return Assignment{}, err
 	}
-	form := in.Form
-	queued := false
-	if !form.Draft {
+	var lost []LostCanvas
+	if !in.Form.Draft {
 		var err error
-		if queued, err = s.drawCopiedPictures(ctx, in.Questions, materialOwns(in.SourceID)); err != nil {
+		if lost, err = s.drawCopiedPictures(ctx, in.Questions, materialOwns(in.SourceID)); err != nil {
 			return Assignment{}, err
 		}
-		form.Draft = queued
 	}
 	var named []string
 	for _, q := range in.Questions {
@@ -1500,23 +1489,19 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		_, assignmentID, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
-			Title: in.Title, GradedQuiz: &form, Hidden: true,
-		}, picked, now)
+			Title: in.Title, GradedQuiz: &in.Form, Hidden: true,
+		}, picked, lost, now)
 		return err
 	})
 	if err != nil {
 		return Assignment{}, err
-	}
-	// Its lost pictures queued: made a draft, it is publishing.
-	if queued {
-		return s.PublishAssignment(ctx, in.ActorID, assignmentID, picked.questions, now)
 	}
 	return s.GetAssignment(ctx, in.ActorID, assignmentID, now)
 }
 
 // createQuizCopyTx writes copied questions as a new quiz mt with their images,
 // and its graded quiz when mt carries one (makeGradedQuizTx).
-func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, picked quizCopies, now time.Time) (quizID, assignmentID string, err error) {
+func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, picked quizCopies, lost []LostCanvas, now time.Time) (quizID, assignmentID string, err error) {
 	encoded, err := json.Marshal(picked.questions)
 	if err != nil {
 		return "", "", err
@@ -1533,8 +1518,39 @@ func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, pi
 	if err := s.copyQuizAssetsTx(ctx, tx, mt.CreatedBy, mt.WorkspaceID, mt.ID, picked); err != nil {
 		return "", "", err
 	}
+	if len(lost) > 0 {
+		draft := *mt.GradedQuiz
+		draft.Draft = true
+		mt.GradedQuiz = &draft
+	}
 	assignmentID, err = s.makeGradedQuizTx(ctx, tx, mt, now)
-	return mt.ID, assignmentID, err
+	if err != nil || len(lost) == 0 {
+		return mt.ID, assignmentID, err
+	}
+
+	// Queue against the new quiz's immutable assets. No second bucket
+	// check, and a refusal rolls back the material and all its charges.
+	quiz := AssignmentQuiz{Questions: picked.questions}
+	if err := tx.QueryRow(ctx, `SELECT revision FROM materials WHERE id=$1`, mt.ID).Scan(&quiz.Revision); err != nil {
+		return "", "", err
+	}
+	if _, _, _, err := s.publishChecksTx(ctx, tx, assignmentID, mt.WorkspaceID, mt.CreatedBy, "", quiz, now); err != nil {
+		return "", "", err
+	}
+	for i, c := range lost {
+		c.Board, c.Image = picked.assets[c.Board], picked.assets[c.Image]
+		if c.Board == "" || c.Image == "" {
+			return "", "", ErrBankQuestionAssets
+		}
+		for hash, sourceID := range c.Pictures {
+			if picked.assets[sourceID] == "" {
+				return "", "", ErrBankQuestionAssets
+			}
+			c.Pictures[hash] = picked.assets[sourceID]
+		}
+		lost[i] = c
+	}
+	return mt.ID, assignmentID, queueCanvasPublishTx(ctx, tx, mt.CreatedBy, assignmentID, quiz, lost)
 }
 
 // CopyBankQuestionsToQuiz copies the picked questions, in the order given, for

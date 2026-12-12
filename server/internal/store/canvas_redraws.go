@@ -93,48 +93,33 @@ func (s *Store) canvasPublishing(ctx context.Context, id string) (bool, error) {
 	return publishing, err
 }
 
-// queueCanvasPublish marks a draft publishing, its lost canvases waiting, once
-// the checks publishing makes pass; a publish being finished queued again
-// replaces its rows under a new id.
-func (s *Store) queueCanvasPublish(ctx context.Context, actorID, id string, qs []map[string]any, lost []LostCanvas, now time.Time) (Assignment, error) {
-	wsID, err := assignmentWorkspace(ctx, s.pool, id)
+// queueCanvasPublishTx replaces a locked draft's queue. Every batch gets a
+// new id so workers from an older batch can no longer finish the draft.
+func queueCanvasPublishTx(ctx context.Context, tx pgx.Tx, actorID, id string, quiz AssignmentQuiz, lost []LostCanvas) error {
+	frozen, err := json.Marshal(quiz.Questions)
 	if err != nil {
-		return Assignment{}, err
-	}
-	frozen, err := json.Marshal(qs)
-	if err != nil {
-		return Assignment{}, err
+		return err
 	}
 	publishID := uid("publish")
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		_, draft, _, err := s.publishChecksTx(ctx, tx, id, wsID, actorID, qs, now)
-		if err != nil || !draft {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE assignments SET publishing_id=$2, publishing_by=$3, publishing_questions=$4,
-			publish_error=NULL WHERE id=$1`, id, publishID, actorID, frozen); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM canvas_redraws WHERE assignment_id=$1`, id); err != nil {
-			return err
-		}
-		for i, c := range lost {
-			pictures, err := json.Marshal(c.Pictures)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO canvas_redraws
-				(assignment_id, publish_id, position, question, sample, board_id, image_id, pictures) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-				id, publishID, i, c.Question, c.Sample, c.Board, c.Image, pictures); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return Assignment{}, err
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET publishing_id=$2, publishing_by=$3, publishing_questions=$4, publishing_revision=$5,
+			publish_error=NULL WHERE id=$1`, id, publishID, actorID, frozen, quiz.Revision); err != nil {
+		return err
 	}
-	return s.GetAssignment(ctx, actorID, id, now)
+	if _, err := tx.Exec(ctx, `DELETE FROM canvas_redraws WHERE assignment_id=$1`, id); err != nil {
+		return err
+	}
+	for i, c := range lost {
+		pictures, err := json.Marshal(c.Pictures)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO canvas_redraws
+				(assignment_id, publish_id, position, question, sample, board_id, image_id, pictures) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			id, publishID, i, c.Question, c.Sample, c.Board, c.Image, pictures); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // OnCanvasPublished sets what a queued publish going live tells (the
@@ -203,33 +188,21 @@ func (s *Store) NextCanvasFinish(ctx context.Context) (id, publishID string, err
 func (s *Store) FinishCanvasPublish(ctx context.Context, id, publishID string) error {
 	var actorID string
 	var frozen []byte
-	err := s.pool.QueryRow(ctx, `SELECT publishing_by, publishing_questions FROM assignments
-		WHERE id=$1 AND publishing_id=$2`, id, publishID).Scan(&actorID, &frozen)
+	var quiz AssignmentQuiz
+	err := s.pool.QueryRow(ctx, `SELECT publishing_by, publishing_questions, COALESCE(publishing_revision,0) FROM assignments
+		WHERE id=$1 AND publishing_id=$2`, id, publishID).Scan(&actorID, &frozen, &quiz.Revision)
 	if isNoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var qs []map[string]any
-	if err := json.Unmarshal(frozen, &qs); err != nil {
+	if err := json.Unmarshal(frozen, &quiz.Questions); err != nil {
 		return err
-	}
-	// A quiz deleted or trashed since gives nothing to publish.
-	quizID, err := s.AssignmentSourceQuiz(ctx, id)
-	if err != nil {
-		return err
-	}
-	if quizID == "" {
-		qs = nil
 	}
 	now := time.Now()
-	lost, err := s.drawAssignmentPictures(ctx, id, qs, CanvasQueueAt)
+	lost, err := s.drawAssignmentPictures(ctx, id, quiz.Questions, CanvasQueueAt)
 	if err != nil {
-		return err
-	}
-	if len(lost) > 0 {
-		_, err := s.queueCanvasPublish(ctx, actorID, id, qs, lost, now)
 		return err
 	}
 	wsID, err := assignmentWorkspace(ctx, s.pool, id)
@@ -238,23 +211,20 @@ func (s *Store) FinishCanvasPublish(ctx context.Context, id, publishID string) e
 	}
 	published := false
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		kind, draft, qs, err := s.publishChecksTx(ctx, tx, id, wsID, actorID, qs, now)
-		if err != nil {
+		kind, draft, qs, err := s.publishChecksTx(ctx, tx, id, wsID, actorID, publishID, quiz, now)
+		if errors.Is(err, ErrConflict) {
+			return clearCanvasPublishTx(ctx, tx, id, PublishErrorOf(err))
+		}
+		if err != nil || !draft {
 			return err
 		}
-		var current *string
-		if err := tx.QueryRow(ctx, `SELECT publishing_id FROM assignments WHERE id=$1`, id).Scan(&current); err != nil {
+		if len(lost) > 0 {
+			return queueCanvasPublishTx(ctx, tx, actorID, id, quiz, lost)
+		}
+		if err := s.publishAssignmentTx(ctx, tx, id, wsID, actorID, kind, qs, now); err != nil {
 			return err
 		}
-		if current == nil || *current != publishID {
-			return nil
-		}
-		if draft {
-			if err := s.publishAssignmentTx(ctx, tx, id, wsID, actorID, kind, qs, now); err != nil {
-				return err
-			}
-			published = true
-		}
+		published = true
 		return clearCanvasPublishTx(ctx, tx, id, nil)
 	})
 	if err == nil && published {
@@ -268,11 +238,12 @@ func (s *Store) FinishCanvasPublish(ctx context.Context, id, publishID string) e
 // clearCanvasPublishTx ends a draft's queued publish, keeping publishErr as
 // what stopped it (none: cleared).
 func clearCanvasPublishTx(ctx context.Context, tx pgx.Tx, id string, publishErr *AssignmentPublishError) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM canvas_redraws WHERE assignment_id=$1`, id); err != nil {
+	// Lock the assignment first, also when Cancel races a requeue.
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET publishing_id=NULL, publishing_by=NULL, publishing_questions=NULL,
+		publishing_revision=NULL, publish_error=$2 WHERE id=$1`, id, publishErr); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE assignments SET publishing_id=NULL, publishing_by=NULL, publishing_questions=NULL,
-		publish_error=$2 WHERE id=$1`, id, publishErr)
+	_, err := tx.Exec(ctx, `DELETE FROM canvas_redraws WHERE assignment_id=$1`, id)
 	return err
 }
 

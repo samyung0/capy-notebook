@@ -5,9 +5,9 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
 
-use axum::body::Bytes;
+use axum::body::{Bytes, HttpBody};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::{ConnectInfo, Path, State, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, FromRequest, Path, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -450,19 +450,52 @@ async fn document(
 async fn board(
     State(app): State<Shared>,
     uri: axum::http::Uri,
-    headers: HeaderMap,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> Response {
-    if !authorized(&app, &headers) {
+    if !authorized(&app, request.headers()) {
         return json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "message": "invalid service secret" }),
         );
     }
-    let limit = if uri.path().ends_with("/question") {
+    let question = uri.path().ends_with("/question");
+    let limit = if question {
         crate::board_agent::MAX_QUESTION_BODY
     } else {
         MAX_INTERNAL_BODY
+    };
+    // Reserve the parent buffers before reading. The wire body can coexist
+    // with its parsed strings, then the decoded files with the child input.
+    // For a stream with no known size reserve the entire allowed body.
+    let _buffers = if question {
+        let bytes = request
+            .body()
+            .size_hint()
+            .upper()
+            .unwrap_or(limit as u64)
+            .min(limit as u64);
+        match app
+            .memory
+            .transient(
+                crate::memory::Path::Edit,
+                crate::board_agent::QUESTION_WORK,
+                2 * bytes,
+            )
+            .await
+        {
+            Ok(charge) => Some(charge),
+            Err(_) => {
+                let reason = crate::edits::MEMORY_BUSY;
+                let (_, body) = crate::edits::DocumentError::Unavailable(reason).status_and_body();
+                return unavailable(uri.path(), reason, body);
+            }
+        }
+    } else {
+        None
+    };
+    let body = match Bytes::from_request(request, &app).await {
+        Ok(body) => body,
+        Err(error) => return error.into_response(),
     };
     if body.len() > limit {
         return json_response(
@@ -470,16 +503,18 @@ async fn board(
             json!({ "code": "invalid_input", "message": "board request body is too large" }),
         );
     }
-    // Runs to its end once started, as a document edit does (r1 M2).
-    let work = tokio::spawn({
-        let (app, path) = (app.clone(), uri.path().to_owned());
-        async move { crate::board_agent::board(&app, &path, &body).await }
-    });
-    let result = work
-        .await
-        .unwrap_or_else(|error| Err(crate::edits::DocumentError::Unknown(error.to_string())));
+    let result = if question {
+        // Go stores the result. If it leaves, cancel the wait or child.
+        crate::board_agent::board(&app, uri.path(), body).await
+    } else {
+        // Durable workspace edits still run to completion (r1 M2).
+        let path = uri.path().to_owned();
+        tokio::spawn(async move { crate::board_agent::board(&app, &path, body).await })
+            .await
+            .unwrap_or_else(|error| Err(crate::edits::DocumentError::Unknown(error.to_string())))
+    };
     match result {
-        Ok(value) if uri.path().ends_with("/question") => (
+        Ok(value) if question => (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "application/json")],
             crate::board_agent::question_text(value),
@@ -932,6 +967,91 @@ pub(crate) mod tests {
                 1 << 30,
             ),
         })
+    }
+
+    fn question_request(app: &Shared, body: Body) -> Request<Body> {
+        Request::post("/internal/boards/question")
+            .header("x-collaboration-secret", &app.config.secret)
+            .body(body)
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_question_reserves_its_buffers_before_reading() {
+        let app = offline_app();
+        let _held = app
+            .memory
+            .transient(
+                crate::memory::Path::Edit,
+                "busy",
+                (8 << 30) - crate::board_agent::MAX_QUESTION_BODY as u64,
+            )
+            .await
+            .unwrap();
+        // One copy fits, two don't. The chunked body has no upper bound.
+        let stream = futures::stream::poll_fn::<Result<Bytes, std::io::Error>, _>(|_| {
+            panic!("read an unadmitted body")
+        });
+        let request = question_request(&app, Body::from_stream(stream));
+        let response = router(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["code"],
+            "collaboration_busy"
+        );
+
+        // A known, small request still fits.
+        let request = question_request(&app, Body::from("{}"));
+        let response = router(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+    }
+
+    #[tokio::test]
+    async fn cancelled_questions_release_their_buffers_and_running_child() {
+        use crate::pictures::{Drawer, MEMORY_LIMIT_BYTES};
+        use std::time::Duration;
+
+        let mut app = offline_app();
+        let drawer = Drawer::new(
+            "/bin/sleep".into(),
+            vec!["30".into()],
+            "fonts".into(),
+            1,
+            Duration::from_secs(10),
+            Duration::from_secs(10),
+            MEMORY_LIMIT_BYTES,
+        )
+        .admitted(app.memory.clone());
+        std::sync::Arc::get_mut(&mut app).unwrap().pictures = drawer;
+        let body = json!({"picture": true, "images": {"p": "AAAA".repeat(65536)}}).to_string();
+        let buffers = body.len() as u64 * 2;
+        let start = || {
+            let request = question_request(&app, Body::from(body.clone()));
+            tokio::spawn(router(app.clone()).oneshot(request))
+        };
+        let wait_for = |bytes| {
+            let memory = app.memory.clone();
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                while memory.in_flight() != bytes {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+        };
+        let running = start();
+        wait_for(MEMORY_LIMIT_BYTES + buffers).await.unwrap();
+        let waiting = start();
+        wait_for(MEMORY_LIMIT_BYTES + 2 * buffers).await.unwrap();
+        waiting.abort();
+        assert!(waiting.await.unwrap_err().is_cancelled());
+        assert_eq!(app.memory.in_flight(), MEMORY_LIMIT_BYTES + buffers);
+        running.abort();
+        assert!(running.await.unwrap_err().is_cancelled());
+        assert_eq!(app.memory.in_flight(), 0);
+        let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
     }
 
     /// The unit tests' stand-in drawer starts and answers a 1568 × 980

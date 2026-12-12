@@ -129,7 +129,6 @@ impl Drawer {
     /// Draws `board` (a Yjs update of the whole board) with its pictures'
     /// files. Dropping the future kills the child.
     pub async fn draw(&self, board: &[u8], images: &HashMap<String, Vec<u8>>) -> Outcome {
-        let input = request(board, images);
         // Dropped while waiting, the acquire leaves the semaphore's queue.
         let Ok(Ok(_slot)) = tokio::time::timeout(self.wait, self.slots.acquire()).await else {
             if let Some(memory) = &self.memory {
@@ -151,6 +150,7 @@ impl Drawer {
             },
             None => None,
         };
+        let input = request(board, images);
         let mut child = match Command::new(&self.program)
             .args(&self.args)
             .env_clear()

@@ -106,14 +106,14 @@ func TestAssignmentCaps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a draft with the open ones full: %v", err)
 	}
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, nil, now); !errors.Is(err, ErrTooManyOpenAssignments) {
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, AssignmentQuiz{}, now); !errors.Is(err, ErrTooManyOpenAssignments) {
 		t.Fatalf("publishing past the cap: %v, want ErrTooManyOpenAssignments", err)
 	}
 	// Closing one makes room for the draft; reopening it then has none.
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, first.ID, true, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, nil, now); err != nil {
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, AssignmentQuiz{}, now); err != nil {
 		t.Fatalf("publishing after one closed: %v", err)
 	}
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, first.ID, false, now); !errors.Is(err, ErrTooManyOpenAssignments) {

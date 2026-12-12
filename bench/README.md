@@ -190,6 +190,12 @@ with exit 2. The
 the gitignored `collaboration/.results/`. `STRESS_TARGET=uat` runs it against UAT with disposable
 journey-style users and store-only, unindexed rooms (see
 [editor-perf.md](../openwiki/editor-perf.md#collaboration-stress-pnpm-benchstress)).
+The [canvas reconnect and note draw measurements](collaboration/reports/2026-12-12-room-capacity.md)
+use `collaboration/scripts/room-capacity/run.sh` against disposable Postgres
+and Redis and `node bench/collaboration/scripts/note-draw.mjs` with a release
+binary. They cover offline batches, peer convergence, folds, live typing,
+question pictures and refusal of a new room under memory pressure.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

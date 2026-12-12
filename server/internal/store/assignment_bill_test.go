@@ -231,18 +231,18 @@ func TestFullStorageRefusesNewAssignments(t *testing.T) {
 		Files: []AssignmentFileRef{}}, now); !errors.As(err, &quota) {
 		t.Fatalf("an Assignment on full storage = %v", err)
 	}
-	if _, err := f.s.PublishAssignment(ctx, f.editor, draft.ID, frozenFixture(t), now); !errors.As(err, &quota) {
+	if _, err := f.s.PublishAssignment(ctx, f.editor, draft.ID, f.snapshot(frozenFixture(t)), now); !errors.As(err, &quota) {
 		t.Fatalf("publishing on full storage = %v", err)
 	}
 	// Its maker pays whoever publishes it (Epo 2026-12-01, "whoever do the
 	// draft/maker, not publisher"), so the owner can't publish it either.
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now); !errors.As(err, &quota) || quota.UserID != f.editor {
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(frozenFixture(t)), now); !errors.As(err, &quota) || quota.UserID != f.editor {
 		t.Fatalf("the owner publishing a full maker's draft = %v", err)
 	}
 	if _, err := f.s.pool.Exec(ctx, `UPDATE user_storage SET used_bytes=0 WHERE user_id=$1`, f.editor); err != nil {
 		t.Fatal(err)
 	}
-	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now)
+	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(frozenFixture(t)), now)
 	if err != nil {
 		t.Fatal(err)
 	}

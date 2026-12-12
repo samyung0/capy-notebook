@@ -794,6 +794,17 @@ of {total} canvases" with a muted Cancel publishing cross. Cancel leaves it a
 draft; a refused board stops it, the line saying which question's canvas (or
 drawn sample answer) could not be drawn.
 
+Migration 0217 ties each queued publish to the quiz revision the teacher
+chose. The final transaction checks the queue ID, revision and any edits
+still awaiting projection. A changed quiz or an old queue with no recorded
+revision stays a draft for the teacher to publish again. A canceled batch
+cannot replace a newer one. Creating a graded copy and queuing its redraws
+commit together, so a refused publish leaves no extra copy.
+
+Republishing reuses a frozen board from the same immutable source ID
+within that assignment. Submitted drawings continue to use the pictures
+from the questions stored with the submission.
+
 In an assignment, Done on an emptied board deletes the part's stored drawing
 (`DELETE /api/assignment-attempts/{id}/drawings/{partId}`), so it is neither
 submitted nor charged. A board still being drawn on the device belongs to the

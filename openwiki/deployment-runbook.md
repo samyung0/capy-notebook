@@ -784,6 +784,14 @@ it too, so it is set in the UAT and production GitHub environments before
 any app, ingest or Ops deploy. Change the share with the host size, in
 `scripts/env/config.py`.
 
+A new load must fit both the room allowance and the total share including
+outstanding loads and transient work. These checks and the reservation
+happen under one lock. A board trial counts stored, pending and incoming
+updates. Question draws reserve request buffers before reading the body,
+including chunked requests. Canceling the request releases those buffers
+and stops the draw. A room that is already open can still accept edits
+when admission refuses a new room.
+
 Its Office engines are child processes of the same binary, each with its
 own data cap (`RLIMIT_DATA`, `COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES`) and
 `oom_score_adj` 1000, so under memory pressure the kernel kills an engine

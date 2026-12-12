@@ -885,17 +885,7 @@ fn capture_in_bands(
                     read,
                 }),
             };
-            for (item, extent) in list.iter().zip(&extents) {
-                let meets = extent.rect.is_none_or(|r| {
-                    r.left() < read[2]
-                        && r.right() > read[0]
-                        && r.top() < read[3]
-                        && r.bottom() > read[1]
-                });
-                if meets {
-                    paint_item(&mut band, item, inks, None, at)?;
-                }
-            }
+            paint_band(&mut band, list, &extents, inks, None, at)?;
             let window = bitmap::Window {
                 pixels: &band,
                 left,
@@ -922,6 +912,34 @@ fn capture_in_bands(
     Ok(())
 }
 
+fn paint_band(
+    band: &mut Pixmap,
+    list: &[Item],
+    extents: &[Extent],
+    inks: &mut Inks,
+    mask: Option<&Mask>,
+    at: Place,
+) -> Result<(), Refusal> {
+    let read = at.band.expect("painting a band").read;
+    for (item, extent) in list.iter().zip(extents) {
+        if extent.rect.is_some_and(|r| {
+            r.left() >= read[2]
+                || r.right() <= read[0]
+                || r.top() >= read[3]
+                || r.bottom() <= read[1]
+        }) {
+            continue;
+        }
+        if let Item::ClipPath { path, items } = item {
+            let clip = clip_mask(band, path, mask, at)?;
+            paint_band(band, items, &extent.children, inks, Some(&clip), at)?;
+        } else {
+            paint_item(band, item, inks, mask, at)?;
+        }
+    }
+    Ok(())
+}
+
 /// Where an item of a note's copy paints, in the copy's pixels, and how far
 /// past a band's rows the band reaches for the item meeting them to be cut
 /// only where it runs straight down. tiny-skia cuts a path at a band's top
@@ -933,6 +951,9 @@ fn capture_in_bands(
 /// glyph is its own path), and a taller one has each slanted or curved
 /// piece in it.
 struct Extent {
+    // A note clips all of its paragraphs together. Keep their bounds so
+    // a band skips entire glyph runs before visiting individual glyphs.
+    children: Vec<Extent>,
     /// A pixel to spare; None where it is not worked out (it paints in
     /// every band).
     rect: Option<tiny_skia::Rect>,
@@ -971,17 +992,25 @@ fn extent(item: &Item, inks: &mut Inks) -> Result<Extent, Refusal> {
                 (tall + ends + 2.0, wide + ends + 2.0)
             }
         };
-        Extent { rect, tall, wide }
+        Extent {
+            rect,
+            tall,
+            wide,
+            children: Vec::new(),
+        }
     };
-    let inner = |list: &[Item], inks: &mut Inks| -> Result<[f32; 2], Refusal> {
+    let inner = |list: &[Item], inks: &mut Inks| -> Result<_, Refusal> {
+        let mut children = Vec::with_capacity(list.len());
         let mut most = [0.0f32; 2];
         for item in list {
             let e = extent(item, inks)?;
             most = [most[0].max(e.tall), most[1].max(e.wide)];
+            children.push(e);
         }
-        Ok(most)
+        Ok((most, children))
     };
     let whole = |rect: Option<tiny_skia::Rect>| Extent {
+        children: Vec::new(),
         rect,
         tall: rect.map_or(0.0, |r| r.height().min(ITEM_WHOLE)),
         wide: rect.map_or(0.0, |r| r.width().min(ITEM_WHOLE)),
@@ -1018,6 +1047,7 @@ fn extent(item: &Item, inks: &mut Inks) -> Result<Extent, Refusal> {
         Item::Glyphs(run) => glyph_extent(run, inks)?,
         // Sampled the same on any band.
         Item::Image { rect, .. } | Item::Capture { rect, .. } => Extent {
+            children: Vec::new(),
             rect: outset(*rect, 2.0),
             tall: 0.0,
             wide: 0.0,
@@ -1026,8 +1056,9 @@ fn extent(item: &Item, inks: &mut Inks) -> Result<Extent, Refusal> {
             rect, transform, ..
         } => whole(mapped(*rect, *transform, 2.0)),
         Item::Clip { rect, items } => {
-            let [tall, wide] = inner(items, inks)?;
+            let ([tall, wide], children) = inner(items, inks)?;
             Extent {
+                children,
                 rect: outset(*rect, 2.0),
                 tall,
                 wide,
@@ -1035,16 +1066,18 @@ fn extent(item: &Item, inks: &mut Inks) -> Result<Extent, Refusal> {
         }
         Item::ClipPath { path, items } => {
             let own = path_extent(outset(path.bounds(), 2.0), path, Transform::identity(), 0.0);
-            let [tall, wide] = inner(items, inks)?;
+            let ([tall, wide], children) = inner(items, inks)?;
             Extent {
+                children,
                 rect: own.rect,
                 tall: own.tall.max(tall),
                 wide: own.wide.max(wide),
             }
         }
         Item::Layer { items, .. } => {
-            let [tall, wide] = inner(items, inks)?;
+            let ([tall, wide], children) = inner(items, inks)?;
             Extent {
+                children,
                 rect: None,
                 tall,
                 wide,
@@ -1140,6 +1173,7 @@ fn glyph_extent(run: &GlyphRun, inks: &mut Inks) -> Result<Extent, Refusal> {
     }
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
     Ok(Extent {
+        children: Vec::new(),
         rect: tiny_skia::Rect::from_ltrb(l - 2.0, t - 2.0, r + 2.0, b + 2.0),
         tall: finite(tall),
         wide: finite(wide),

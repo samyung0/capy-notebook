@@ -400,9 +400,6 @@ func main() {
 	}
 	boardPictures := boardpictures.New(st, blobStore, assets)
 	st.ConfigureCanvasPictures(boardPictures)
-	// A draft publishing with many lost canvas pictures is drawn here, two at
-	// a time, from what waits at start on (Epo 2026-12-12).
-	go boardpictures.NewWorker(boardPictures, st).Run(ctx)
 
 	pipeSecret := env("PIPELINE_SECRET", "")
 	collaborationSecret := env("COLLABORATION_SECRET", "dev-collaboration-secret")
@@ -603,6 +600,9 @@ func main() {
 	// Read-back spools of completes a crashed run left behind.
 	httpapi.RemoveUploadSpools(os.TempDir())
 	srv := httpapi.NewServer(addr, httpapi.New(st, blobStore, pipe, rdb, parser, cfg))
+	// Finishing an outstanding publish needs the plan catalog and the
+	// notification hook installed by httpapi.New.
+	go boardpictures.NewWorker(boardPictures, st).Run(ctx)
 	// After New: a paper the sweep submits starts its read through the handler.
 	go runAssignmentSweep(ctx, st, rdb)
 	runUsageWorkers(ctx, st, rdb, reconcile.Config{

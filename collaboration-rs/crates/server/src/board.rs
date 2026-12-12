@@ -1800,6 +1800,13 @@ impl Board {
         Ok(Join { updates, step2 })
     }
 
+    /// A trial replays what the store holds, the writers' updates not
+    /// committed yet and the part of the new update the board lacks.
+    pub fn trial_bytes(&self, stored: u64, fresh: &Fresh) -> u64 {
+        let recent = self.recent.iter().map(Vec::len).sum::<usize>();
+        stored + (recent + fresh.bytes().len()) as u64
+    }
+
     /// The board as one short-lived document, nothing left pending: for a
     /// flagged update's trial and an exact size, under the board work permit.
     pub fn replica(&self) -> Result<Doc, BoardError> {
@@ -3141,6 +3148,46 @@ pub(crate) mod tests {
         for doc in [&room.join(), &replica] {
             assert!(held(doc) == held(&room.reference));
         }
+    }
+
+    #[tokio::test]
+    async fn a_trial_charges_a_large_first_sync_and_unstored_updates() {
+        use crate::memory::MIB;
+        use crate::work::{WorkKind, WorkLimit};
+
+        let mut room = Room::new();
+        let tab = synced(&room, 11);
+        let sent = edited(&tab, |txn, blocks| {
+            for key in 0..20 {
+                blocks.insert(txn, format!("k{key}"), "v".repeat(4096));
+            }
+        });
+        let Read::New(first) = read(&room.board, &sent) else {
+            panic!("first sync")
+        };
+        assert_eq!(first.check, Check::Flagged);
+        let stored = room.stored_base.len() as u64;
+        let bytes = room.board.trial_bytes(stored, &first);
+        let pool = WorkLimit::new(10 * MIB, || {});
+        let busy = pool.acquire(WorkKind::Fold, "a", 9 * MIB).await;
+        let trial = WorkKind::Trial;
+        let permit = pool.acquire(trial, "b", trial.charge(bytes));
+        tokio::pin!(permit);
+        assert!(futures::poll!(&mut permit).is_pending());
+        drop(busy);
+        let _permit = permit.await;
+
+        room.board.append(first);
+        let next = edited(&tab, |txn, blocks| {
+            blocks.insert(txn, "next", "v");
+        });
+        let Read::New(fresh) = read(&room.board, &next) else {
+            panic!("next sync")
+        };
+        assert_eq!(
+            room.board.trial_bytes(stored, &fresh),
+            bytes + fresh.bytes().len() as u64
+        );
     }
 
     /// The approved flag rule's counts: more than 16 new structs or delete
