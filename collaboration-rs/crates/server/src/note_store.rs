@@ -930,6 +930,53 @@ const IT_STORE_LATER: &str = "capy-it-store-later";
 /// this: its open room still holds what the stored copy collected meanwhile.
 const IT_FOLDED_LATER: &str = "capy-it-folded-later";
 
+/// A room can reopen before its unload runs. Check the durable log under
+/// the same lock as a writer, even when the closing board saw no rows.
+/// Release both the lock and the connection before waiting for memory.
+/// A dirty board goes through the regular locked fold, which reads the
+/// current rows and rechecks the schema after the wait.
+pub async fn fold_unloaded_board(
+    pool: &Pool,
+    material_id: &str,
+    schema: i64,
+    work: &crate::work::WorkLimit,
+) -> Result<(), StoreError> {
+    let pending = {
+        let mut client = pool.get().await?;
+        let tx = client.transaction().await?;
+        access::lock_material(&tx, material_id).await?;
+        let row = tx
+            .query_opt(
+                "SELECT octet_length(d.state)::bigint + d.log_bytes
+                 FROM material_yjs_documents d
+                 WHERE d.material_id=$1 AND d.room_schema::bigint=$2 AND EXISTS (
+                     SELECT 1 FROM material_yjs_updates WHERE material_id=$1
+                 ) FOR UPDATE OF d",
+                &[&material_id, &schema],
+            )
+            .await?;
+        tx.commit().await?;
+        row
+    };
+    let Some(row) = pending else {
+        return Ok(());
+    };
+    let kind = crate::work::WorkKind::UnloadFold;
+    let bytes = row.get::<_, i64>(0).max(0) as u64;
+    let permit = work.acquire(kind, material_id, kind.charge(bytes)).await;
+    fold(
+        pool,
+        material_id,
+        schema,
+        Doc::Content,
+        None,
+        None,
+        Some(permit),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Merges the base and the rows up to `through` (all when `None`) into a new
 /// base after the load check (DESIGN.md 3.5). Rows appended meanwhile stay.
 /// With `holds` (the collection's switch on, notes only) the new base is
@@ -1928,6 +1975,85 @@ mod tests {
         ydoc::replay(&doc, &state, &[] as &[&[u8]]).unwrap();
         assert_eq!(indexes, Indexes::of_doc(&doc.transact()));
         (state, indexes)
+    }
+
+    #[tokio::test]
+    async fn board_unload_skips_clean_work_and_folds_writes_during_the_wait() {
+        use crate::work::{WorkKind, WorkLimit};
+        use tokio::time::{Duration, timeout};
+        use yrs::Map as _;
+
+        let Some(pool) = it_pool() else { return };
+        let block = serde_json::json!({
+            "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
+            "version": 0, "images": [],
+        });
+        let board = it_material(&pool, "canvas", block).await;
+        let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();
+        let work = WorkLimit::new(1024, || {});
+        let held = work.acquire(WorkKind::Fold, "other", 1024).await;
+        let limit = Duration::from_secs(5);
+        timeout(limit, fold_unloaded_board(&pool, &board, 1, &work))
+            .await
+            .expect("a clean unload does not need the pool")
+            .unwrap();
+
+        let writer = yrs::Doc::with_options(ydoc::doc_options(7));
+        ydoc::replay(&writer, &loaded.base, &loaded.rows).unwrap();
+        let blocks = writer.get_or_insert_map("blocks");
+        let draw = |id: &'static str| {
+            let before = writer.transact().state_vector();
+            blocks.insert(&mut writer.transact_mut(), id, yrs::MapPrelim::default());
+            writer.transact().encode_state_as_update_v1(&before)
+        };
+        let none = sessions::Unsaved::default();
+        append(
+            &pool,
+            &board,
+            1,
+            Doc::Content,
+            &draw("first"),
+            &[],
+            &none,
+            &[],
+        )
+        .await
+        .unwrap();
+        let closing = fold_unloaded_board(&pool, &board, 1, &work);
+        let concurrent_write = async {
+            while work.queue() == 0 {
+                tokio::task::yield_now().await;
+            }
+            // This append needs the same material lock. It must commit
+            // while the unload is queued for memory.
+            append(
+                &pool,
+                &board,
+                1,
+                Doc::Content,
+                &draw("second"),
+                &[],
+                &none,
+                &[],
+            )
+            .await
+            .unwrap();
+            drop(held);
+        };
+        timeout(limit, async {
+            let (folded, ()) = tokio::join!(closing, concurrent_write);
+            folded.unwrap();
+        })
+        .await
+        .expect("the memory wait leaves the material unlocked");
+        let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();
+        assert!(loaded.rows.is_empty());
+        let reopened = ydoc::scratch_doc();
+        ydoc::replay(&reopened, &loaded.base, &loaded.rows).unwrap();
+        let blocks = reopened.get_or_insert_map("blocks");
+        for id in ["first", "second"] {
+            assert!(blocks.contains_key(&reopened.transact(), id));
+        }
     }
 
     /// Bytes-room steps 1b and 2: a board's base is stored with all its

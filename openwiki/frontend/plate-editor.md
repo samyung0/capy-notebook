@@ -7579,6 +7579,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       since the room's last read is named by the next projection that runs
       (the idle one at the latest); none prunes it before, as each reads the
       assets anew.
+    - **Closing a board.** A new room can open before the old room finishes
+      unloading. Under the material lock, `note_store::fold_unloaded_board`
+      checks the schema and looks for pending rows in Postgres. A clean
+      board skips the fold and its memory permit. With rows pending,
+      the server estimates the charge from the stored base and log,
+      releases the lock and database connection, then waits for the permit.
+      The fold locks the material again and reads the current rows, including
+      writes that landed while it waited. They can increase the actual
+      replay size beyond the estimate. Both paths still run the durable
+      projection check.
     - **The projection rides on the fold (Epo 2026-11-26).** Every board fold already
       replays the board into a whole document under the board work permit
       (`note_store::fold`); it runs `Model::projection` on that document and stores the

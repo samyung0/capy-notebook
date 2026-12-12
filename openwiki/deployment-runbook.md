@@ -799,6 +799,13 @@ five-second warning include both waits. This limits concurrent rebuilds
 without pinning CPU cores. Recheck the [two-host measurements](../bench/collaboration/reports/2026-12-12-trial-scheduling.md)
 when changing the CPU allocation.
 
+At disconnect, the server checks the board's durable log under the
+material lock. Only a board with pending updates queues for an
+`unload_fold` memory permit. The room can leave the active room count
+before the fold and projection finish. To measure how soon those writes
+settle, check the update rows and projected versions as in the
+[disconnect benchmark](../bench/collaboration/reports/2026-12-13-clean-board-unload.md).
+
 Its Office engines are child processes of the same binary, each with its
 own data cap (`RLIMIT_DATA`, `COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES`) and
 `oom_score_adj` 1000, so under memory pressure the kernel kills an engine

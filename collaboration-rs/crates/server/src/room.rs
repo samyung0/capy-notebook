@@ -7374,7 +7374,6 @@ impl Room {
         } else {
             None
         };
-        let bytes = (note.base_bytes + note.log_bytes).max(0) as u64;
         let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
             note.material_id.clone(),
@@ -7414,13 +7413,16 @@ impl Room {
                         json!({ "error": error.to_string(), "room": material_id }),
                     );
                 }
-                let holds = one_process(&app, &material_id, holds).await;
-                let permit =
-                    board_permit(&app, model, WorkKind::UnloadFold, &material_id, bytes).await;
-                if let Err(error) =
-                    note_store::fold(&app.db, &material_id, schema, doc_kind, None, holds, permit)
+                let result = if model == crate::model::Model::Board {
+                    note_store::fold_unloaded_board(&app.db, &material_id, schema, &app.board_work)
                         .await
-                {
+                } else {
+                    let holds = one_process(&app, &material_id, holds).await;
+                    note_store::fold(&app.db, &material_id, schema, doc_kind, None, holds, None)
+                        .await
+                        .map(|_| ())
+                };
+                if let Err(error) = result {
                     observe::capture(
                         &error.to_string(),
                         None,

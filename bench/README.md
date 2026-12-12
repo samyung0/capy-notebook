@@ -235,6 +235,9 @@ keeps two writers in each of eight large notes and boards while adding idle
 rooms. Run `pressure_seed`, `pressure_traffic` and `pressure_check` with the
 same room driver. The traffic stage checks admission and saves at every
 step. The last stage reopens the edited rooms in a fresh process.
+The [clean board unload comparison](collaboration/reports/2026-12-13-clean-board-unload.md)
+uses the same workload and times the folds and projections after all
+clients disconnect together.
 
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
