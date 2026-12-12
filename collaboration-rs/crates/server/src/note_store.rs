@@ -791,6 +791,28 @@ pub async fn save_sessions_now(
     Ok(())
 }
 
+/// The caller holds the material lock and replayed the entire prior log.
+/// Leave the version, agent holds and collection windows untouched. The
+/// next row is appended in this same transaction.
+pub(crate) async fn fold_before_append(
+    tx: &Transaction<'_>,
+    doc: Doc,
+    material_id: &str,
+    through: i64,
+    base: &[u8],
+) -> Result<(), StoreError> {
+    let (state_table, log) = doc.tables();
+    tx.execute(
+        &format!(
+            "WITH folded AS (DELETE FROM {log} WHERE material_id=$1 AND seq <= $2)
+                  UPDATE {state_table} SET state=$3, log_rows=0, log_bytes=0 WHERE material_id=$1"
+        ),
+        &[&material_id, &through, &base],
+    )
+    .await?;
+    Ok(())
+}
+
 /// Appends `row` as version `version` of `doc` under the caller's lock: the
 /// material's version moves for either document, the log counters are the
 /// document's own.
@@ -1496,6 +1518,8 @@ pub struct Held {
 
 /// What a projection reads of a material's durable state.
 pub enum Stored {
+    /// A background quiz projection already covered by another writer.
+    Current(i64),
     /// A board whose base was stored with its projection.
     Board(BoardRows),
     /// Every other material, and a board whose base was stored before its
@@ -1506,7 +1530,11 @@ pub enum Stored {
 /// What a projection from the durable rows reads: a board's base projection
 /// and log, or else the base and the whole log. `None` when the material
 /// has no Yjs row.
-pub async fn durable(pool: &Pool, material_id: &str) -> Result<Option<Stored>, StoreError> {
+pub async fn durable(
+    pool: &Pool,
+    material_id: &str,
+    skip_current_quiz: bool,
+) -> Result<Option<Stored>, StoreError> {
     let mut pooled = Pooled::new(pool.get().await?);
     let (client, largest) = pooled.parts();
     // One snapshot: a fold committing between the base and the rows would
@@ -1521,12 +1549,13 @@ pub async fn durable(pool: &Pool, material_id: &str) -> Result<Option<Stored>, S
     let found = tx
         .query(
             "SELECT d.stored_version, d.projected_version, m.kind, d.base_projection,
-                    CASE WHEN m.kind='canvas' AND d.base_projection IS NOT NULL
+                    CASE WHEN ($2 AND m.kind='quiz' AND d.stored_version=d.projected_version)
+                           OR (m.kind='canvas' AND d.base_projection IS NOT NULL)
                          THEN NULL ELSE d.state END AS state,
                     CASE WHEN m.kind='canvas' THEN m.content->'value'->0->'images' END AS images
              FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
              WHERE d.material_id=$1",
-            &[&material_id],
+            &[&material_id, &skip_current_quiz],
         )
         .await?;
     let Some(row) = found.first() else {
@@ -1534,6 +1563,10 @@ pub async fn durable(pool: &Pool, material_id: &str) -> Result<Option<Stored>, S
     };
     let version: i64 = row.get("stored_version");
     let kind: String = row.get("kind");
+    if skip_current_quiz && kind == "quiz" && row.get::<_, i64>("projected_version") == version {
+        tx.commit().await?;
+        return Ok(Some(Stored::Current(version)));
+    }
     let log = rows(&tx, material_id, Some(version)).await?;
     let first = log.first().map(|(seq, _)| *seq);
     let log: Vec<Vec<u8>> = log.into_iter().map(|(_, update)| update).collect();
@@ -1832,6 +1865,34 @@ mod tests {
         material
     }
 
+    #[tokio::test]
+    async fn only_a_current_background_quiz_skips_both_replays() {
+        let Some(pool) = it_pool() else { return };
+        let block = serde_json::json!({"type":"quiz","id":"quiz","children":[]});
+        let quiz = it_material(&pool, "quiz", block).await;
+        let loaded = load(&pool, &quiz, 1, Doc::Content).await.unwrap();
+        assert!(
+            matches!(durable(&pool, &quiz, true).await.unwrap(), Some(Stored::Current(v)) if v == loaded.stored_version)
+        );
+        assert!(matches!(
+            durable(&pool, &quiz, false).await.unwrap(),
+            Some(Stored::Replay(Durable { keys: Some(_), .. }))
+        ));
+        let client = pool.get().await.unwrap();
+        client.execute(
+            "UPDATE material_yjs_documents SET stored_version=stored_version+1 WHERE material_id=$1",
+            &[&quiz],
+        ).await.unwrap();
+        assert!(matches!(
+            durable(&pool, &quiz, true).await.unwrap(),
+            Some(Stored::Replay(Durable { keys: Some(_), .. }))
+        ));
+        client.execute(
+            "UPDATE material_yjs_documents SET projected_version=stored_version WHERE material_id=$1",
+            &[&quiz],
+        ).await.unwrap();
+    }
+
     /// A board's stored base and its stored indexes, checked against the
     /// state: they read back as the indexes of the document the state
     /// decodes to (`board::Indexes::of_doc`), its state vector and delete
@@ -1981,7 +2042,7 @@ mod tests {
         let version = append(&pool, &board, 1, Doc::Content, &row, &[], &none, &[])
             .await
             .unwrap();
-        let Some(Stored::Board(between)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Board(between)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a board with its projection reads it");
         };
         assert_eq!(
@@ -2010,7 +2071,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let Some(Stored::Replay(replay)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Replay(replay)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a board without its projection is replayed");
         };
         assert_eq!(replay.base, stored_indexes_match(&pool, &board).await.0);
@@ -2076,12 +2137,12 @@ mod tests {
             }
         };
         // The fold took the first row: the second is left, right after it.
-        let Some(Stored::Board(between)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Board(between)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a board with its own projection reads it");
         };
         assert_eq!(between.rows.len(), 1);
         stale(stored[0] - 1).await;
-        let Some(Stored::Replay(replay)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Replay(replay)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a stale projection before the rows left is replayed");
         };
         assert_eq!(replay.base, stored_indexes_match(&pool, &board).await.0);
@@ -2092,11 +2153,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(matches!(
-            durable(&pool, &board).await.unwrap(),
+            durable(&pool, &board, true).await.unwrap(),
             Some(Stored::Board(_))
         ));
         stale(stored[0]).await;
-        let Some(Stored::Replay(replay)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Replay(replay)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a stale projection with no rows left is replayed");
         };
         assert!(replay.rows.is_empty());

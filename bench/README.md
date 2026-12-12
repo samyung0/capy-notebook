@@ -203,6 +203,11 @@ Set `CAPY_IT_API_URL` to the matching disposable Go API to include its
 projection checks. The same setting adds flashcard and quiz edits to
 `capacity_mix`.
 
+The [agent log and canvas history measurements](collaboration/reports/2026-12-12-agent-logs-and-canvas-history.md)
+use the same script with `agent_log` for 1,200 small and 120 large
+replacements, or `erased_canvas` for the state and index bytes left by
+deleting 2,048 blocks on the server. Use `--release` for timings.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

@@ -17578,6 +17578,131 @@ fn observe_iso(time: std::time::SystemTime) -> String {
     )
 }
 
+/// Each log keeps exactly the last delta, including its byte charge.
+async fn one_delta(env: &Env, material: &str, keys: bool) -> i64 {
+    let (state, log) = if keys {
+        ("material_yjs_keys", "material_yjs_key_updates")
+    } else {
+        ("material_yjs_documents", "material_yjs_updates")
+    };
+    let row = db(env)
+        .await
+        .query_one(
+            &format!(
+                "SELECT u.seq, d.log_rows=1 AND d.log_bytes=octet_length(u.update)
+                  FROM {state} d JOIN {log} u USING (material_id) WHERE material_id=$1"
+            ),
+            &[&material],
+        )
+        .await
+        .expect("one durable delta");
+    assert!(row.get::<_, bool>(1));
+    row.get(0)
+}
+
+#[tokio::test]
+async fn roomless_folds_keep_undo_receipts_and_older_offline_edits() {
+    let Some(env) = env() else { return };
+    let server = start_configured(
+        &env,
+        env.api.as_deref(),
+        &[("COLLABORATION_FOLD_MIN_BYTES", "1")],
+    )
+    .await;
+    let (user, material) = note(&env, "old").await;
+    let room = format!("material:{material}:schema:1");
+    let mut editor = synced(server.port, &room, &user, "old").await;
+    // The server records the draft writer's client ID on the first save.
+    editor.type_text(" note.").await;
+    editor.until(6).await.expect("ack");
+    persisted(&mut editor, "online").await;
+    let draft = drafted(&editor.doc, typed_into_note(" offline"));
+    drop(editor);
+    unloaded(server.port).await;
+    assert!(log_folded(&env, &material).await);
+    let edit = |id: &str, before: &str, after: &str| {
+        note_edit(
+            &user,
+            &material,
+            &format!("{id}_{material}"),
+            serde_json::json!([{ "type":"replace_text", "blockId":"b1", "expectedText":before, "text":after }]),
+        )
+    };
+    let send = |body| async move {
+        let (status, receipt) = internal(server.port, "/internal/documents/edit", &body).await;
+        assert_eq!(status, 200, "{receipt}");
+        receipt
+    };
+    let first = edit("first", "old", &"a".repeat(400));
+    let receipt = send(first.clone()).await;
+    let seq = one_delta(&env, &material, false).await;
+    send(edit("second", "note", "page")).await;
+    assert_eq!(one_delta(&env, &material, false).await, seq + 1);
+    assert_eq!(send(first).await["operationId"], receipt["operationId"]);
+    let (status, undo) = internal(
+        server.port,
+        "/internal/documents/undo",
+        &undo_step(&user, &format!("u_{material}"), &material, &receipt),
+    )
+    .await;
+    assert_eq!(status, 200, "{undo}");
+    // The small second edit stayed below the new base's byte threshold.
+    // Retrying the first operation wrote nothing, then Undo appended once.
+    assert_eq!(log_rows(&env, &material).await, 2);
+    let (status, result) = send_drafts(
+        server.port,
+        &room,
+        Some(&token(&room, &user, "write")),
+        Some(ORIGIN),
+        draft,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    drop(synced(server.port, &room, &user, "old page. offline").await);
+}
+
+#[tokio::test]
+async fn roomless_quiz_folds_keep_both_logs_at_their_own_sequences() {
+    let Some(env) = env() else { return };
+    let server = start_configured(
+        &env,
+        env.api.as_deref(),
+        &[("COLLABORATION_FOLD_MAX_ROWS", "1")],
+    )
+    .await;
+    let owner = user(&env).await;
+    let quiz = quiz_material(&env, &owner, "private").await;
+    let edit = note_edit(
+        &owner,
+        &quiz,
+        &format!("e_{quiz}"),
+        serde_json::json!([{ "type": "remove_child", "parentType": "quiz", "nodeId": "q2" }]),
+    );
+    let (status, receipt) = internal(server.port, "/internal/documents/edit", &edit).await;
+    assert_eq!(status, 200, "{receipt}");
+    let seq = one_delta(&env, &quiz, false).await;
+    assert_eq!(one_delta(&env, &quiz, true).await, seq + 1);
+    let (status, undo) = internal(
+        server.port,
+        "/internal/documents/undo",
+        &undo_step(&owner, &format!("u_{quiz}"), &quiz, &receipt),
+    )
+    .await;
+    assert_eq!(status, 200, "{undo}");
+    assert_eq!(one_delta(&env, &quiz, false).await, seq + 2);
+    assert_eq!(one_delta(&env, &quiz, true).await, seq + 3);
+    for (kind, root, id) in [("material", "questions", "q2"), ("keys", "keys", "q2-p")] {
+        let room = format!("{kind}:{quiz}:schema:1");
+        let mut reader = Client::open(server.port).await;
+        reader.joined(&room, &token(&room, &owner, "write")).await;
+        assert!(
+            reader
+                .settle(|c| map_at(&c.doc, &[root, id]).is_some())
+                .await
+        );
+    }
+}
+
 /// The no-room line (Epo 2026-10-22, Q165): an agent edit of plain text in
 /// a note nobody has open, and its Undo, write the stored note and load no
 /// room (a children pass, which loads it, runs only for a write naming

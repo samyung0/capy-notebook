@@ -441,3 +441,141 @@ async fn agent_edits() {
         sample("folded");
     }
 }
+
+// Cross both default fold thresholds without opening a room between writes.
+#[tokio::test]
+async fn agent_log() {
+    use std::time::Instant;
+    let env = env().expect("integration environment");
+    let server = start_configured(&env, env.api.as_deref(), &[]).await;
+    let port = server.port;
+    let database = db(&env).await;
+    for (size, batch) in [(6, 200), (16000, 20)] {
+        let words = ["a".repeat(size), "b".repeat(size)];
+        let (owner, mid) = note(&env, &words[0]).await;
+        let room = format!("material:{mid}:schema:1");
+        drop(synced(port, &room, &owner, &words[0]).await);
+        unloaded(port).await;
+        let mut times = Vec::new();
+        let edits = 6 * batch;
+        for i in 0..edits {
+            let edit = serde_json::json!({
+                "actorUserId":owner,
+                "commands":[{"type":"replace_text","blockId":"b1","expectedText":words[i%2],"text":words[(i+1)%2]}],
+                "operation":{"id":format!("op_{mid}_{i}"),"requestHash":format!("h{i}"),"toolVersion":1},
+                "room":room,
+                "target":{"id":mid,"kind":"material"}
+            });
+            let start = Instant::now();
+            let (code, receipt) = internal(port, "/internal/documents/edit", &edit).await;
+            times.push(start.elapsed().as_micros());
+            assert_eq!(code, 200, "{receipt}");
+            if times.len() == batch {
+                let state = database
+                    .query_one(
+                        "SELECT log_rows::bigint, log_bytes, octet_length(state)
+                     FROM material_yjs_documents WHERE material_id=$1",
+                        &[&mid],
+                    )
+                    .await
+                    .unwrap();
+                let usage = std::process::Command::new("ps")
+                    .args(["-p", &server.child.id().to_string(), "-o", "time=,rss="])
+                    .output()
+                    .unwrap();
+                let first = times[0];
+                times.sort_unstable();
+                println!(
+                    "size={size} edits={} rows={} log={} base={} first_us={first} median_us={} p95_us={} batch_ms={} cpu_and_rss_kib={}",
+                    i + 1,
+                    state.get::<_, i64>(0),
+                    state.get::<_, i64>(1),
+                    state.get::<_, i32>(2),
+                    times[batch / 2],
+                    times[batch * 95 / 100],
+                    times.iter().sum::<u128>() / 1000,
+                    String::from_utf8_lossy(&usage.stdout).trim()
+                );
+                times.clear();
+            }
+        }
+        if env.api.is_some() {
+            let wait = Instant::now();
+            loop {
+                let current: bool = database.query_one(
+                    "SELECT d.stored_version=d.projected_version AND m.content#>>'{value,0,children,0,text}'=$2
+                     FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id WHERE m.id=$1",
+                    &[&mid, &words[edits % 2]],
+                ).await.unwrap().get(0);
+                if current {
+                    break;
+                }
+                assert!(
+                    wait.elapsed() < Duration::from_secs(20),
+                    "projection stalled"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        drop(synced(port, &room, &owner, &words[edits % 2]).await);
+        unloaded(port).await;
+        assert!(log_folded(&env, &mid).await);
+    }
+}
+
+// Measure the server's actual folded Yrs state and persisted indexes. Match
+// the number of distinct deleted map entries while varying payload length.
+#[tokio::test]
+async fn erased_canvas() {
+    use yrs::Map as _;
+    let env = env().expect("integration environment");
+    let server = start_configured(&env, env.api.as_deref(), &[]).await;
+    let database = db(&env).await;
+    for size in [8, 512] {
+        let (owner, mid, room) = canvas(&env).await;
+        let mut client = Client::at_board(server.port, &room, &owner).await;
+        let payload = "x".repeat(size);
+        let snapshot = async |erased: usize| {
+            let row = database
+                .query_one(
+                    "SELECT octet_length(state), octet_length(base_state_vector) +
+                 octet_length(base_delete_set) + octet_length(base_indexes)
+                 FROM material_yjs_documents WHERE material_id=$1",
+                    &[&mid],
+                )
+                .await
+                .unwrap();
+            println!(
+                "payload={size} erased={erased} state={} indexes={}",
+                row.get::<_, i32>(0),
+                row.get::<_, i32>(1)
+            );
+        };
+        snapshot(0).await;
+        for batch in 0..8 {
+            let ids: Vec<_> = (0..256).map(|i| format!("b{batch}_{i:04}")).collect();
+            let added = client.edited(|doc| {
+                for id in &ids {
+                    draw_block(doc, id, "affine:note", &[("prop:text", &payload)]);
+                }
+            });
+            client.stored(&added, &format!("added{batch}")).await;
+            let removed = client.edited(|doc| {
+                let blocks = doc.get_or_insert_map("blocks");
+                let mut txn = doc.transact_mut();
+                for id in &ids {
+                    blocks.remove(&mut txn, id);
+                }
+            });
+            client.stored(&removed, &format!("removed{batch}")).await;
+            if batch == 0 || batch == 7 {
+                drop(client);
+                unloaded(server.port).await;
+                assert!(log_folded(&env, &mid).await);
+                snapshot((batch + 1) * 256).await;
+                client = Client::at_board(server.port, &room, &owner).await;
+                assert_eq!(client.board_blocks().len(), 2);
+            }
+        }
+    }
+}

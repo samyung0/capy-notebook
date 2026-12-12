@@ -7149,9 +7149,17 @@ impl Room {
         let (app, material_id) = (self.app.clone(), note.material_id.clone());
         let edited_by = note.last_editor.clone();
         tokio::spawn(async move {
-            let checked =
-                projection::project_durable(&app, &material_id, catch_up, edited_by.as_deref())
-                    .await;
+            let checked = projection::project_durable(
+                &app,
+                &material_id,
+                if catch_up {
+                    projection::Goal::CatchUp
+                } else {
+                    projection::Goal::Images
+                },
+                edited_by.as_deref(),
+            )
+            .await;
             let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
         });
     }
@@ -7206,9 +7214,13 @@ impl Room {
                 };
                 // The idle projection and an on-demand one catch Go up.
                 tokio::spawn(async move {
-                    let checked =
-                        projection::project_durable(&app, &material_id, true, edited_by.as_deref())
-                            .await;
+                    let checked = projection::project_durable(
+                        &app,
+                        &material_id,
+                        projection::Goal::CatchUp,
+                        edited_by.as_deref(),
+                    )
+                    .await;
                     let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
                 });
                 return;
@@ -7232,7 +7244,7 @@ impl Room {
                         &app,
                         &material_id,
                         version,
-                        &content,
+                        content,
                         None,
                         edited_by.as_deref(),
                     )
@@ -7355,9 +7367,14 @@ impl Room {
             return;
         };
         let app = self.app.clone();
-        // None for a board, which projects from its durable rows.
-        let doc = self.document();
         let (model, doc_kind) = (note.model, note.doc);
+        // Quizzes and boards project from storage. Only retain a live tree
+        // while a dirty note or set needs it for its final projection.
+        let doc = if !model.quiz() && note.stored_version > note.projected_version {
+            self.document()
+        } else {
+            None
+        };
         let bytes = (note.base_bytes + note.log_bytes).max(0) as u64;
         let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
@@ -7420,9 +7437,13 @@ impl Room {
                 // changed or Go's version lags (`projection::project_durable`),
                 // which keeps the canvas's charge to its board at unload.
                 folding.await;
-                if let Err(error) =
-                    projection::project_durable(&app, &material_id, true, edited_by.as_deref())
-                        .await
+                if let Err(error) = projection::project_durable(
+                    &app,
+                    &material_id,
+                    projection::Goal::Background,
+                    edited_by.as_deref(),
+                )
+                .await
                 {
                     failed(error);
                 }
@@ -7432,7 +7453,7 @@ impl Room {
                 let projecting = async {
                     if stored > projected
                         && let Err(error) = match doc {
-                            Some(doc) if !model.quiz() => {
+                            Some(doc) => {
                                 projection::project_doc(
                                     &app,
                                     &material_id,
@@ -7446,7 +7467,7 @@ impl Room {
                             _ => projection::project_durable(
                                 &app,
                                 &material_id,
-                                true,
+                                projection::Goal::Background,
                                 edited_by.as_deref(),
                             )
                             .await

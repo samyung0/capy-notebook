@@ -113,7 +113,7 @@ impl Drop for Slot<'_> {
 }
 
 /// What a projection did: the version Go's projection reaches after it (the
-/// stored version it sent, or for a board it did not send, the one Go held
+/// stored version it sent, or for a skipped projection, the one Go held
 /// already), whether it reached Go, whether Go holds the stored version it
 /// read, and for a canvas its editor assets as read (`note_store::Held`),
 /// which the room's [crate::model::names_asset] checks updates against.
@@ -147,7 +147,9 @@ pub const IN_TRASH: &str = "the material is in Trash";
 /// The Plate envelope of a projection's value, as `materials.content` holds
 /// it.
 pub fn envelope(value: impl Into<Value>) -> Value {
-    json!({ "schemaVersion": 1, "value": value.into() })
+    let mut content = json!({ "schemaVersion": 1 });
+    content["value"] = value.into();
+    content
 }
 
 /// The Plate envelope of a document holding the stored `version`, off the
@@ -172,7 +174,19 @@ pub async fn project_doc(
     edited_by: Option<&str>,
 ) -> Result<(), String> {
     let content = content_of(doc, model, version).await?;
-    project(app, material_id, version, &content, None, edited_by).await
+    project(app, material_id, version, content, None, edited_by).await
+}
+
+// Serialize the projection directly and free the tree before waiting on Go.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Projection<'a> {
+    content: Value,
+    yjs_version: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asset_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edited_by: Option<&'a str>,
 }
 
 /// `POST /internal/collaboration/materials/{id}/projection`. A quiz also
@@ -184,7 +198,7 @@ pub async fn project(
     app: &Shared,
     material_id: &str,
     version: i64,
-    content: &Value,
+    content: Value,
     asset_ids: Option<Vec<String>>,
     edited_by: Option<&str>,
 ) -> Result<(), String> {
@@ -199,15 +213,11 @@ pub async fn project(
         .post(url)
         .header("x-collaboration-secret", &app.config.secret)
         .timeout(Duration::from_secs(15))
-        .json(&{
-            let mut body = json!({ "content": content, "yjsVersion": version });
-            if let Some(ids) = asset_ids {
-                body["assetIds"] = json!(ids);
-            }
-            if let Some(user) = edited_by {
-                body["editedBy"] = json!(user);
-            }
-            body
+        .json(&Projection {
+            content,
+            yjs_version: version,
+            asset_ids,
+            edited_by,
         });
     if let Some(event) = &previous {
         request = request.header(RETRY_EVENT_HEADER, event);
@@ -283,11 +293,20 @@ pub async fn project(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Goal {
+    Images,
+    CatchUp,
+    /// No caller waiting or room to notify. A sibling quiz room may
+    /// already have projected both documents while we waited for the slot.
+    Background,
+}
+
 /// Projects a material from its durable rows: a room loaded nowhere here,
 /// the cadence, every board projection, and every quiz projection (a quiz
 /// projects from both its documents, read together at one version), in
 /// the material's slot ([Slots]). A board reaches Go when its images differ
-/// from what Go holds, at once (Epo 2026-11-26), or, with `catch_up` (the
+/// from what Go holds, at once (Epo 2026-11-26), or, for catch-up (the
 /// idle projection, the cadence, an on-demand one, the unload and the
 /// pending scan), when Go's projected version lags the stored one, as every
 /// projection did before: that send moves the watermark the pending scan
@@ -296,14 +315,24 @@ pub async fn project(
 pub async fn project_durable(
     app: &Shared,
     material_id: &str,
-    catch_up: bool,
+    goal: Goal,
     edited_by: Option<&str>,
 ) -> Result<Checked, String> {
     let _slot = app.projection_slots.take(material_id).await;
-    let board = match note_store::durable(&app.db, material_id)
+    let board = match note_store::durable(&app.db, material_id, goal == Goal::Background)
         .await
         .map_err(|error| error.to_string())?
     {
+        Some(note_store::Stored::Current(version)) => {
+            // Go may have committed even if its response timed out.
+            app.projection_failures.clear(material_id);
+            return Ok(Checked {
+                version,
+                sent: false,
+                current: true,
+                assets: None,
+            });
+        }
         Some(note_store::Stored::Board(board)) => board,
         Some(note_store::Stored::Replay(durable)) => match durable.held {
             Some(_) => replay_board(app, material_id, durable).await?,
@@ -311,7 +340,7 @@ pub async fn project_durable(
         },
         None => return Err("material not found".into()),
     };
-    project_board(app, material_id, board, catch_up).await
+    project_board(app, material_id, board, goal != Goal::Images).await
 }
 
 /// A board whose base was stored before its projection was
@@ -385,7 +414,7 @@ async fn project_board(
     let sent = images != held.images || (catch_up && held.projected_version < version);
     if sent {
         // A canvas's page shows no "Last edited by".
-        project(app, material_id, version, &envelope(value), None, None).await?;
+        project(app, material_id, version, envelope(value), None, None).await?;
     }
     Ok(Checked {
         version: if sent {
@@ -408,13 +437,9 @@ async fn project_replay(
 ) -> Result<Checked, String> {
     let version = durable.version;
     // The rows and their replay go before the projection is sent.
-    let projected = tokio::task::spawn_blocking(move || {
-        let projected = projected(&durable);
-        drop(durable);
-        projected
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let projected = tokio::task::spawn_blocking(move || projected(durable))
+        .await
+        .map_err(|error| error.to_string())??;
     let Some((content, asset_ids)) = projected else {
         if app.projection_refused.refuse(material_id, version) {
             observe::log(
@@ -438,7 +463,7 @@ async fn project_replay(
         }
         return Err(UNREADABLE_QUIZ.into());
     };
-    project(app, material_id, version, &content, asset_ids, edited_by).await?;
+    project(app, material_id, version, content, asset_ids, edited_by).await?;
     Ok(Checked::sent(version))
 }
 
@@ -448,15 +473,15 @@ type Projected = (Value, Option<Vec<String>>);
 /// The content a material's durable documents project to, with a quiz's
 /// editor assets; none for a quiz holding a block this version cannot read,
 /// which the projection, and so the stored quiz, would drop (Epo 2026-10-13).
-fn projected(durable: &note_store::Durable) -> Result<Option<Projected>, String> {
+fn projected(durable: note_store::Durable) -> Result<Option<Projected>, String> {
     use yrs::Transact;
-    let replay = |base: &[u8], rows: &[Vec<u8>]| -> Result<Doc, String> {
+    let replay = |base: Vec<u8>, rows: Vec<Vec<u8>>| -> Result<Doc, String> {
         let doc = ydoc::scratch_doc();
-        ydoc::replay(&doc, base, rows).map_err(|error| error.to_string())?;
+        ydoc::replay(&doc, &base, &rows).map_err(|error| error.to_string())?;
         Ok(doc)
     };
-    let doc = replay(&durable.base, &durable.rows)?;
-    let (value, asset_ids) = match &durable.keys {
+    let doc = replay(durable.base, durable.rows)?;
+    let (value, asset_ids) = match durable.keys {
         Some((base, rows)) => {
             let keys = replay(base, rows)?;
             let (content, keys) = (doc.transact(), keys.transact());
@@ -514,7 +539,7 @@ pub async fn run_pending(app: Shared) {
                 continue;
             }
             // project() records and reports its own failure.
-            let _ = project_durable(&app, &material_id, true, None).await;
+            let _ = project_durable(&app, &material_id, Goal::Background, None).await;
         }
     }
 }
@@ -541,6 +566,25 @@ mod tests {
 
     use super::{Refused, projected};
     use crate::note_store::Durable;
+
+    #[test]
+    fn projection_wire_keeps_empty_asset_lists_and_omits_absent_fields() {
+        let body = |asset_ids, edited_by| {
+            serde_json::to_value(super::Projection {
+                content: super::envelope(vec![json!({"type":"p"})]),
+                yjs_version: 7,
+                asset_ids,
+                edited_by,
+            })
+            .unwrap()
+        };
+        let mut expected =
+            json!({"content":{"schemaVersion":1,"value":[{"type":"p"}]},"yjsVersion":7});
+        assert_eq!(body(None, None), expected);
+        expected["assetIds"] = json!([]);
+        expected["editedBy"] = json!("user");
+        assert_eq!(body(Some(vec![]), Some("user")), expected);
+    }
 
     /// A quiz holding a block this version cannot read projects to nothing
     /// (the projection would drop the block), and its refusal is held per
@@ -572,12 +616,12 @@ mod tests {
             }
         };
         assert!(
-            projected(&durable(json!([{ "type": "timeline", "events": [] }])))
+            projected(durable(json!([{ "type": "timeline", "events": [] }])))
                 .unwrap()
                 .is_none()
         );
         assert!(
-            projected(&durable(json!([{ "type": "text", "text": "Stem" }])))
+            projected(durable(json!([{ "type": "text", "text": "Stem" }])))
                 .unwrap()
                 .is_some()
         );

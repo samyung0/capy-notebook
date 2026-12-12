@@ -4972,7 +4972,16 @@ changes. A direct note write reuses the validated content for projection.
 A set still filters blank cards, and a quiz projects questions with their
 keys and tracks assets separately. Loaded rooms perform their own projection
 after admission, so their working copies only produce the changes and edit
-metadata.
+metadata. A direct edit can also [fold the prior log](backend-storage-quota.md#agent-writes-while-the-room-is-closed)
+from that replay.
+
+Projections move their JSON into one request and release it before waiting
+for Go. On unload only a dirty note or set needs to retain its live document
+for projection. Quiz rooms share one stored version. After obtaining the
+projection slot, background work checks that version against the gateway's
+watermark in the same snapshot as the documents. If already current it skips
+both documents. On-demand projections still read both, and a board can still
+correct its images at the same version.
 
 **A loaded room admits the edit** (Q402, Q403, Epo 2026-10-26). When the
 material's or source's room is loaded (a quiz's either room), the edit, Undo

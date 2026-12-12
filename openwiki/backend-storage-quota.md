@@ -1536,6 +1536,21 @@ bounds measure the content, not its history. A heavily edited note costs load
 time and memory instead, and a full answer of at least 256 KiB waits behind
 its user's spent open budget (`rate.rs`).
 
+### Agent writes while the room is closed
+
+A direct material edit, Undo or Redo can fold its prior log using the
+working document it already replayed. Each changed document qualifies
+independently at the room's row threshold or when its log reaches the larger
+of the byte threshold and its base size. The server encodes only durable
+state, before applying the command. The material lock covers rewriting the
+base, removing those rows, appending the new delta and storing the receipt.
+A room opening before the final check takes the edit instead.
+
+Only the append advances the version. The newest row remains for a room
+fold. A quiet document can therefore stay past threshold until its next
+write or room close. This pass preserves deletes, holds and sessions.
+Collection still runs only with the room's history checks.
+
 ### In-place collection at the fold
 
 The fold checks under the material lock for a row in the selected log
@@ -1544,7 +1559,7 @@ base and the server still checks the schema and clears unreadable agent
 holds. For a dirty fold the worker borrows the returned base during replay,
 then releases the query result before encoding the next base.
 
-Every fold of a note's document, at unload and at the log threshold, replays
+Each room fold of a note, at unload and at the log threshold, replays
 its base and rows into a scratch document and, with the collection on,
 writes that document without the deleted units no replica can still name
 (`ydoc::gc::collect`). Quizzes, flashcard sets and other item rooms keep

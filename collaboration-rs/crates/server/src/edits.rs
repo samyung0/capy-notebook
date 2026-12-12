@@ -1096,6 +1096,46 @@ fn quiz_commands(
     ))
 }
 
+/// Only a roomless write can fold the log it just replayed. Capture the
+/// durable state before any commands or Undo, without collecting history.
+struct AgentFolds {
+    min_bytes: u64,
+    max_rows: u64,
+    content: Option<Vec<u8>>,
+    keys: Option<Vec<u8>>,
+}
+
+impl AgentFolds {
+    fn new(min_bytes: u64, max_rows: u64) -> Self {
+        Self {
+            min_bytes,
+            max_rows,
+            content: None,
+            keys: None,
+        }
+    }
+
+    fn capture(
+        &self,
+        scratch: &Scratch,
+        model: Model,
+        base: &[u8],
+        rows: &[Vec<u8>],
+    ) -> Result<Option<Vec<u8>>, DocumentError> {
+        if rows.is_empty()
+            || scratch.live.is_some()
+            || ((rows.len() as u64) < self.max_rows
+                && rows.iter().map(|row| row.len() as u64).sum::<u64>()
+                    < self.min_bytes.max(base.len() as u64))
+        {
+            return Ok(None);
+        }
+        let txn = scratch.doc.transact();
+        model.assert_roots(&txn).map_err(DocumentError::Unknown)?;
+        Ok(Some(txn.encode_state_as_update_v1(&StateVector::default())))
+    }
+}
+
 /// The edit itself, on a document of the durable state plus the live room
 /// (a quiz: on both its documents). An agent edit builds its Undo payload
 /// when its estimate fits the update cap; an Undo always builds its Redo
@@ -1109,10 +1149,14 @@ fn compute(
     change: Change,
     quiz: Option<QuizInput>,
     assigned: &HashSet<u64>,
-    on_room: bool,
+    mut stored: Option<&mut AgentFolds>,
 ) -> Result<Computed, DocumentError> {
+    let on_room = stored.is_none();
     let unknown = |error: String| DocumentError::Unknown(error);
     let mut scratch = Scratch::new(&base, &rows, live.as_deref(), assigned).map_err(unknown)?;
+    if let Some(folds) = stored.as_deref_mut() {
+        folds.content = folds.capture(&scratch, Model::of(&kind), &base, &rows)?;
+    }
     drop((base, rows, live));
     scratch.on_room = on_room;
     if let Some(quiz) = quiz {
@@ -1123,6 +1167,14 @@ fn compute(
             assigned,
         )
         .map_err(unknown)?;
+        if let Some(folds) = stored {
+            folds.keys = folds.capture(
+                &keys,
+                Model::Item(items::Kind::QuizKeys),
+                &quiz.keys.0,
+                &quiz.keys.1,
+            )?;
+        }
         drop(quiz);
         keys.on_room = on_room;
         let computed = match change {
@@ -1523,6 +1575,7 @@ async fn material_stored(
     let base: Vec<u8> = current.get("state");
     let kind: String = current.get("kind");
     let stored = current.get::<_, i64>("stored_version");
+    drop(found);
     let rows: Vec<Vec<u8>> = note_store::rows(&tx, material_id, None)
         .await?
         .into_iter()
@@ -1553,8 +1606,21 @@ async fn material_stored(
     };
     // The charge goes with the build, not this request: a caller that stops
     // waiting leaves the build counted while it runs (review N3).
-    let computed = building
-        .blocking(move || compute(base, rows, live, kind, change, quiz, &assigned, false))
+    let mut folds = AgentFolds::new(app.config.fold_min_bytes, app.config.fold_max_rows);
+    let (computed, mut folds) = building
+        .blocking(move || {
+            let result = compute(
+                base,
+                rows,
+                live,
+                kind,
+                change,
+                quiz,
+                &assigned,
+                Some(&mut folds),
+            );
+            (result, folds)
+        })
         .await
         .map_err(|error| DocumentError::Unknown(error.to_string()))?;
     // What the build freed goes back (todo-collab-memory.md step 2).
@@ -1592,11 +1658,20 @@ async fn material_stored(
     let mut version = stored;
     let mut versions = Vec::new();
     for write in &computed.writes {
+        let base = match write.doc {
+            note_store::Doc::Content => folds.content.take(),
+            note_store::Doc::Keys => folds.keys.take(),
+        };
+        if let Some(base) = base {
+            largest.note(base.len());
+            note_store::fold_before_append(&tx, write.doc, material_id, stored, &base).await?;
+        }
         version += 1;
         largest.note(write.row.len());
         note_store::append_row(&tx, write.doc, material_id, version, &write.row).await?;
         versions.push(version);
     }
+    drop(folds);
     let payload = computed
         .undo
         .map(|updates| UndoPayload::of(schema, issued_at, updates));
@@ -1639,12 +1714,12 @@ async fn material_stored(
     if let Some(row) = child_row {
         crate::children::queue(app, room, &actor, row);
     }
-    let content = json!({ "schemaVersion": 1, "value": computed.value });
+    let content = projection::envelope(computed.value);
     match projection::project(
         app,
         material_id,
         version,
-        &content,
+        content,
         computed.asset_ids,
         Some(&actor),
     )
@@ -2123,7 +2198,7 @@ async fn edit_in_room(
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     }
     let computed = tokio::task::spawn_blocking(move || {
-        compute(live, Vec::new(), None, kind, change, keys, &assigned, true)
+        compute(live, Vec::new(), None, kind, change, keys, &assigned, None)
     })
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))?
@@ -2517,6 +2592,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     }
     let base: Vec<u8> = current.get("state");
     let kind: String = current.get("kind");
+    drop(found);
     let rows: Vec<Vec<u8>> = note_store::rows(&tx, &material_id, None)
         .await
         .map_err(|error| error.to_string())?
@@ -2591,12 +2667,12 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     tx.commit().await.map_err(|error| error.to_string())?;
     drop(pooled);
     send_writes(app, &room, &keys_room, computed.writes, &versions).await;
-    let content = json!({ "schemaVersion": 1, "value": computed.value });
+    let content = projection::envelope(computed.value);
     projection::project(
         app,
         &material_id,
         version,
-        &content,
+        content,
         computed.asset_ids,
         Some(&actor),
     )
@@ -3128,7 +3204,7 @@ mod tests {
             Change::Commands(vec![insert]),
             None,
             &HashSet::new(),
-            false,
+            Some(&mut super::AgentFolds::new(1, 1)),
         )
         .err();
         assert!(
@@ -3161,7 +3237,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let paragraph = json!({ "type": "p", "id": "p1", "children": [{ "text": "more" }] });
@@ -3218,7 +3294,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let kept = replace(8).map(|computed| computed.value);
@@ -3268,7 +3344,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let refused = |result: Result<_, DocumentError>, want: String| {
@@ -3337,7 +3413,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let cap = notes::catalog::CARD_FRONT_MAX;
@@ -3424,7 +3500,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let computed = remove(
@@ -3583,7 +3659,7 @@ mod tests {
             Change::Commands(commands),
             quiz,
             &HashSet::new(),
-            false,
+            Some(&mut super::AgentFolds::new(1, 1)),
         )
         .ok()?;
         let sent = computed
