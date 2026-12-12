@@ -104,6 +104,7 @@
     </div>
     <select aria-label="Page" id="page">
       <option value="/workspaces/ws_bio?material=mat_note_1">Open note</option>
+      <option value="/materials/qz_1">Biology quiz</option>
       <option value="/workspaces/ws_bio">Dashboard</option>
       <option value="/workspaces/ws_bio/members">Members</option>
       <option value="/workspaces/ws_bio?view=chats">Agent</option>
@@ -121,6 +122,12 @@
   <main>
     <iframe title="Capy Notebook" id="app" allow="clipboard-write"></iframe>
   </main>
+  <script type="module">
+    // MathLive fields inside the preview frame use the parent keyboard.
+    import { loadMathLiveModule } from "/src/features/materials/mathLive.ts";
+    const { MathfieldElement } = await loadMathLiveModule();
+    MathfieldElement.fontsDirectory = "/mathlive/fonts";
+  </script>
   <script>
     const el = (id) => document.getElementById(id);
     const app = el("app");

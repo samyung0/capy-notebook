@@ -245,11 +245,11 @@ it('a chart two editors took past six series reads every one, up to twice the ca
   expect(past.series).toHaveLength(2 * QUESTION_CHART_SERIES_MAX);
 });
 
-it('Remove last column takes the last series on screen, never one a read leaves out', () => {
+it('deleting the last visible column removes that series by id, even with more past the read cap', () => {
   const entry = chartEntry(bars(2 * QUESTION_CHART_SERIES_MAX + 1));
   const live = readFigure(entry, 'chart');
   const block = live?.block as ChartBlock;
-  // BlockEditor's rule: the id of the last series the block shows.
+  // Use the visible column's id, as the chart grid does.
   const last = live?.series[block.series.length - 1] as string;
   entry.doc?.transact(() => removeChartItem(entry, 'series', last));
   const after = readFigure(entry, 'chart')?.block as ChartBlock;

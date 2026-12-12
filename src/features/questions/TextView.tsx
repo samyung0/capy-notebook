@@ -18,7 +18,7 @@ const TRAILING_BREAKS = /\n+$/;
 
 const marked = (marks: Marks | undefined, node: ReactNode) => {
   let out = node;
-  if (marks?.bold) out = <strong>{out}</strong>;
+  if (marks?.bold) out = <strong className="font-content-strong">{out}</strong>;
   if (marks?.italic) out = <em>{out}</em>;
   if (marks?.underline) out = <u>{out}</u>;
   return out;

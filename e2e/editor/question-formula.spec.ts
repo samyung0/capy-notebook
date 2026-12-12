@@ -251,3 +251,40 @@ test('a question formula selects on click for Delete and edits on double click',
   await page.keyboard.press('Delete');
   await expect(formulas).toHaveCount(count - 1);
 });
+
+test('the framed quiz edits formulas with the parent keyboard and keeps bold at the reading weight', async ({
+  page,
+}) => {
+  await page.goto('/artifacts/2026-12-12-flat-preview/index.html');
+  await page.getByLabel('Page').selectOption('/materials/qz_1');
+  const app = page.frameLocator('#app');
+  await expect(app.locator('[data-save-state="saved"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  await app.locator('[data-question-row]').nth(4).click();
+  const card = app.locator('[data-question-open]');
+  const bold = card.locator('strong').filter({ hasText: '1. Synthesize' });
+  await expect(bold).toHaveCSS('font-weight', '600');
+  await bold.click();
+  await expect(card.locator('[contenteditable=true] strong')).toHaveCSS(
+    'font-weight',
+    '600'
+  );
+  await card
+    .getByRole('button', { name: m.question_ui_display_formula() })
+    .click();
+  const field = card.locator('math-field:not([read-only])');
+  await expect(field).toBeVisible();
+  await field.press('5');
+  await expect(field).toHaveJSProperty('value', '5');
+  await card
+    .getByRole('button', { name: m.question_ui_formula_keyboard() })
+    .click();
+  await page
+    .locator('.ML__keyboard [data-keycap-value="5"]')
+    .filter({ visible: true })
+    .click();
+  await expect(field).toHaveJSProperty('value', '55');
+  await field.press('Enter');
+  await expect(field).toHaveCount(0);
+});

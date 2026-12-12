@@ -1831,7 +1831,11 @@ html.dark:not([data-board-light]) .capy-board {
 .capy-board {
   --affine-note-shadow-box: 0 0 0 1px var(--capy-note-edge);
 }
+.capy-board .affine-note-container :is(.h1, .h2, .h3, .h4, .h5, .h6) {
+  --capy-note-bold: bolder;
+}
 .capy-board .affine-note-container {
+  --capy-note-bold: 600;
   --affine-font-sans-family:
     "Google Sans Flex Soft", "Google Sans Flex Fallback", var(--font-cjk),
     system-ui, -apple-system, "Segoe UI", sans-serif;

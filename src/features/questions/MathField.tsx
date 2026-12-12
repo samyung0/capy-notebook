@@ -12,6 +12,7 @@ import {
   loadedMathLive,
   loadMathLive,
   loadMathLiveModule,
+  setMathKeyboardContainer,
 } from '@/features/materials/mathLive';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -225,9 +226,9 @@ export function MathField({
       });
       field.current = element;
       // Keep keyboard taps inside the modal's focus and pointer boundary.
-      window.mathVirtualKeyboard.container =
-        host.current.closest<HTMLElement>('[data-slot="dialog-content"]') ??
-        document.body;
+      setMathKeyboardContainer(
+        host.current.closest<HTMLElement>('[data-slot="dialog-content"]')
+      );
       const keyboardChanged = () =>
         setKeyboardVisible(window.mathVirtualKeyboard.visible);
       window.mathVirtualKeyboard.addEventListener(
@@ -265,7 +266,7 @@ export function MathField({
           keyboardChanged
         );
         window.mathVirtualKeyboard.hide();
-        window.mathVirtualKeyboard.container = document.body;
+        setMathKeyboardContainer(null);
         element.removeEventListener('beforeinput', beforeInput);
         element.removeEventListener('input', input);
         element.removeEventListener('blur', blur);

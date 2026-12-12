@@ -91,11 +91,12 @@ pub fn snapped(px: f64) -> f64 {
     (px * 64.0 - 1e-6).ceil() / 64.0
 }
 
-/// `font-weight: bolder` (CSS Fonts 4 §2.2).
-fn bolder(weight: u16) -> u16 {
+/// Canvas note body emphasis uses 600. Headings keep CSS `bolder`
+/// (drawingBoard.css, BlockSuite local change 98).
+fn bold_weight(weight: u16) -> u16 {
     match weight {
         0..350 => 400,
-        350..550 => 700,
+        350..550 => 600,
         550..900 => 900,
         _ => weight,
     }
@@ -381,7 +382,7 @@ fn shape_line<'f>(
         };
         let marked = matches!(element, Element::Run(..));
         let weight = if marked && run.bold {
-            bolder(style.weight)
+            bold_weight(style.weight)
         } else {
             style.weight
         };

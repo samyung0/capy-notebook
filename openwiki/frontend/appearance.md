@@ -195,7 +195,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   previews), quizzes, flashcards, CSV previews (`CsvView`), and chat answers
   (`.streamdown-body`). Content components read `--content-weight-{body,heading,
   strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
-  (floored at `550`, where `Capy CJK` draws Semibold; Plate inline bold uses `strong` at `600`).
+  (floored at `550`, where `Capy CJK` draws Semibold; inline bold in notes and in both quiz editing and reading uses `strong` at `600`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
   `--radius-button-xl` (Button `lg` uses 10px in Normal),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the

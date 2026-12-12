@@ -1,6 +1,7 @@
 import type { MathfieldElement } from 'mathlive';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
+import { setMathKeyboardContainer } from '@/features/materials/mathLive';
 import { getLocale } from '@/i18n';
 import { COMMAND_SHORTCUTS } from './graphSyntax';
 import mathFieldStyles from './mathField.css?inline';
@@ -123,7 +124,7 @@ export function GraphRowField({
         '[data-slot="dialog-content"]'
       );
       const keyboardIn = () => {
-        window.mathVirtualKeyboard.container = dialog ?? document.body;
+        setMathKeyboardContainer(dialog);
       };
       element.addEventListener('focus', keyboardIn);
       cleanup = () => {

@@ -29,7 +29,8 @@ export function affineTextStyles(
   }
 
   return {
-    'font-weight': props.bold ? 'bolder' : 'inherit',
+    // Capy (local change 98): board notes set the weight of inline emphasis.
+    'font-weight': props.bold ? 'var(--capy-note-bold, bolder)' : 'inherit',
     'font-style': props.italic ? 'italic' : 'normal',
     'background-color': props.background ? props.background : undefined,
     color: props.color ? props.color : undefined,

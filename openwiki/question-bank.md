@@ -1211,6 +1211,13 @@ question-editing previews. Read-only previews use the shared `MathPreview`
 component with matching fonts/layout and no keyboard or menu controls. `BlockToolbar`
 is shared by question blocks, note embeds, tables and columns.
 
+Chart data and ordinary question tables share `TableGrid`, with row and column
+menus for insertion or deletion and add bars at the right and bottom edges.
+The chart's first column holds labels. Only series columns can be inserted
+or deleted, and a pie or stacked chart keeps one series. Chart fields commit
+to their live binding by id. Row dragging remains specific to ordinary tables.
+Graph row menus align the fields, Hide switch and separator above Delete.
+
 Charts reuse the SVG renderer extracted from ChatChart. A chart's category
 labels may be empty (every validator and the embed catalog's chart schema,
 Epo 2026-10-14); `CategoryChart` draws an empty

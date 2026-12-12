@@ -5,12 +5,11 @@ import * as limits from '@/api/limits.generated';
 import { CategoryChart } from '@/components/charts/CategoryChart';
 import { PlotChart } from '@/components/charts/PlotChart';
 import { Button } from '@/components/ui/Button';
-import { DropdownMenuSeparator } from '@/components/ui/DropdownMenu';
 import { Icon } from '@/components/ui/Icon';
 import { Input, type InputProps } from '@/components/ui/Input';
+import { Textarea } from '@/components/ui/TextArea';
 import { ToolbarGroup } from '@/components/ui/Toolbar';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
-import { BlockMenuItem, TableHandle } from '@/features/notes/blockMenu';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -28,6 +27,7 @@ import { type FigureBinding, useBoundFigure } from './figureBinding';
 import { IssueIcon } from './IssueViews';
 import { QuestionBlockView } from './QuestionView';
 import { repairFigureBlock } from './repair';
+import { GridHandle, TableGrid } from './TableGrid';
 import { clickPoint, IdleFormulaTools, TextEditor } from './TextEditor';
 import {
   CHART_KINDS,
@@ -74,6 +74,14 @@ const ChartEditor = memo(function ChartEditor({
   // the labels (a draft's): the table shows them with their issue, readers
   // the repaired chart. Series past the cap (adds merged at once) are kept
   // and edit as any other (Epo 2026-11-22).
+  const insertRow =
+    rowIds.length < limits.QUESTION_CHART_LABELS_MAX
+      ? (at: number) => binding.addChartItem('labels', at, '')
+      : undefined;
+  const insertSeries =
+    block.series.length < (single ? 1 : limits.QUESTION_CHART_SERIES_MAX)
+      ? (at: number) => binding.addChartItem('series', at, '')
+      : undefined;
   // A pie or stacked chart a merge left with another series, a negative or
   // no positive value (Epo 2026-10-18): its first column says which.
   const first = block.series[0]?.values ?? [];
@@ -136,207 +144,183 @@ const ChartEditor = memo(function ChartEditor({
               ))}
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr>
-                  <th className="w-0" />
-                  <th className="border border-divider bg-surface-hover-bg p-2 text-left">
-                    {m.question_ui_label()}
-                  </th>
-                  {block.series.map((series, i) => (
-                    <th
-                      className="min-w-20 border border-divider bg-surface-hover-bg"
-                      key={seriesIds[i]}
-                    >
-                      {single && i > 0 && (
-                        <IssueIcon messages={[m.question_issue_pie_series()]} />
-                      )}
-                      {i === 0 && pieIssue && (
-                        <IssueIcon messages={[pieIssue]} />
-                      )}
-                      <CommitCell
-                        aria-label={m.question_ui_series_name({
-                          number: i + 1,
-                        })}
-                        maxLength={limits.QUESTION_CHART_SERIES_NAME_MAX}
-                        onCommit={(name) =>
-                          binding.setChartName(seriesIds[i], name)
-                        }
-                        placeholder={m.question_ui_chart_series_placeholder()}
-                        value={series.name}
-                      />
+          <TableGrid
+            fill
+            onAddColumn={insertSeries && (() => insertSeries(seriesIds.length))}
+            onAddRow={insertRow && (() => insertRow(rowIds.length))}
+          >
+            {(hoveredColumn) => (
+              <>
+                <thead>
+                  <tr>
+                    <td className="w-2 min-w-2 max-w-2 p-0" />
+                    <th className="min-w-24 border border-line bg-surface-hover-bg px-2 text-left font-semibold sm:min-w-28 sm:px-3">
+                      {m.question_ui_label()}
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rowIds.map((label, row) => (
-                  <tr key={label}>
-                    <td className="w-0 whitespace-nowrap pr-1">
-                      {row >= block.labels.length && (
-                        <IssueIcon
-                          messages={[m.question_validation_series_values()]}
-                        />
-                      )}
-                      <ToolbarButton
-                        label={m.question_ui_remove_row_number({
-                          number: row + 1,
-                        })}
-                        onClick={() => binding.removeChartItem('labels', label)}
+                    {block.series.map((series, i) => (
+                      <th
+                        className="relative min-w-24 border border-line bg-surface-hover-bg p-0 text-left font-semibold sm:min-w-32"
+                        data-table-column={i}
+                        key={seriesIds[i]}
                       >
-                        <Icon name="trash" />
-                      </ToolbarButton>
-                    </td>
-                    <td className="min-w-20 border border-divider">
-                      <CommitCell
-                        aria-label={m.question_ui_label_number({
-                          number: row + 1,
-                        })}
-                        maxLength={limits.QUESTION_CHART_LABEL_MAX}
-                        onCommit={(name) => binding.setChartName(label, name)}
-                        placeholder={m.question_ui_chart_label_placeholder()}
-                        value={block.labels[row] ?? ''}
-                      />
-                    </td>
-                    {block.series.map((series, column) => (
-                      <td
-                        className="min-w-20 border border-divider"
-                        key={seriesIds[column]}
-                      >
-                        <CommitCell
-                          aria-label={m.question_ui_series_row({
-                            name: series.name,
-                            number: row + 1,
-                          })}
-                          max={limits.QUESTION_CHART_VALUE_MAX}
-                          // Parts of a whole are never negative (Epo 2026-10-14).
-                          min={single ? 0 : -limits.QUESTION_CHART_VALUE_MAX}
-                          onCommit={(text) => {
-                            // An empty cell is null and draws nothing; a value
-                            // stops at the bounds as text stops at its length.
-                            const typed = Number(text);
-                            binding.setChartCell(
-                              seriesIds[column],
-                              label,
-                              !text.trim() || Number.isNaN(typed)
-                                ? null
-                                : Math.min(
-                                    limits.QUESTION_CHART_VALUE_MAX,
-                                    Math.max(
-                                      single
-                                        ? 0
-                                        : -limits.QUESTION_CHART_VALUE_MAX,
-                                      typed
+                        {(insertSeries || block.series.length > 1) && (
+                          <GridHandle
+                            axis="column"
+                            hovered={hoveredColumn === i}
+                            index={i}
+                            onDelete={
+                              block.series.length > 1
+                                ? () =>
+                                    binding.removeChartItem(
+                                      'series',
+                                      seriesIds[i]
                                     )
-                                  )
-                            );
-                          }}
-                          placeholder={m.question_ui_chart_value_placeholder()}
-                          type="number"
-                          value={String(series.values[row] ?? '')}
+                                : undefined
+                            }
+                            onInsert={insertSeries}
+                          />
+                        )}
+                        {single && i > 0 && (
+                          <IssueIcon
+                            messages={[m.question_issue_pie_series()]}
+                          />
+                        )}
+                        {i === 0 && pieIssue && (
+                          <IssueIcon messages={[pieIssue]} />
+                        )}
+                        <CommitCell
+                          aria-label={m.question_ui_series_name({
+                            number: i + 1,
+                          })}
+                          maxLength={limits.QUESTION_CHART_SERIES_NAME_MAX}
+                          onCommit={(name) =>
+                            binding.setChartName(seriesIds[i], name)
+                          }
+                          placeholder={m.question_ui_chart_series_placeholder()}
+                          value={series.name}
                         />
-                      </td>
+                      </th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="space-y-3">
-            <div className="-ml-4 flex flex-wrap gap-2">
+                </thead>
+                <tbody>
+                  {rowIds.map((label, row) => (
+                    <tr className="group/row" key={label}>
+                      <td className="relative w-2 min-w-2 max-w-2 p-0">
+                        <GridHandle
+                          axis="row"
+                          index={row}
+                          onDelete={() =>
+                            binding.removeChartItem('labels', label)
+                          }
+                          onInsert={insertRow}
+                        />
+                      </td>
+                      <td className="min-w-24 border border-line p-0 sm:min-w-28">
+                        {row >= block.labels.length && (
+                          <IssueIcon
+                            messages={[m.question_validation_series_values()]}
+                          />
+                        )}
+                        <CommitCell
+                          aria-label={m.question_ui_label_number({
+                            number: row + 1,
+                          })}
+                          maxLength={limits.QUESTION_CHART_LABEL_MAX}
+                          onCommit={(name) => binding.setChartName(label, name)}
+                          placeholder={m.question_ui_chart_label_placeholder()}
+                          value={block.labels[row] ?? ''}
+                        />
+                      </td>
+                      {block.series.map((series, column) => (
+                        <td
+                          className="border border-line p-0"
+                          data-table-column={column}
+                          key={seriesIds[column]}
+                        >
+                          <CommitCell
+                            aria-label={m.question_ui_series_row({
+                              name: series.name,
+                              number: row + 1,
+                            })}
+                            max={limits.QUESTION_CHART_VALUE_MAX}
+                            // Parts of a whole are never negative (Epo 2026-10-14).
+                            min={single ? 0 : -limits.QUESTION_CHART_VALUE_MAX}
+                            onCommit={(text) => {
+                              // An empty cell is null and draws nothing; a value
+                              // stops at the bounds as text stops at its length.
+                              const typed = Number(text);
+                              binding.setChartCell(
+                                seriesIds[column],
+                                label,
+                                !text.trim() || Number.isNaN(typed)
+                                  ? null
+                                  : Math.min(
+                                      limits.QUESTION_CHART_VALUE_MAX,
+                                      Math.max(
+                                        single
+                                          ? 0
+                                          : -limits.QUESTION_CHART_VALUE_MAX,
+                                        typed
+                                      )
+                                    )
+                              );
+                            }}
+                            placeholder={m.question_ui_chart_value_placeholder()}
+                            type="number"
+                            value={String(series.values[row] ?? '')}
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </>
+            )}
+          </TableGrid>
+          {/* Opens on its own when the chart already has a description. */}
+          <Collapsible.Root defaultOpen={Boolean(block.description)}>
+            <Collapsible.Trigger asChild>
               <Button
-                disabled={
-                  block.labels.length >= limits.QUESTION_CHART_LABELS_MAX
-                }
-                iconLeft="plus"
-                onClick={() =>
-                  binding.addChartItem('labels', rowIds.length, '')
-                }
+                className="-ml-4"
+                iconLeft="chevronDown"
                 size="sm"
                 type="button"
-                variant="ghost-hover"
+                variant="ghost"
               >
-                {m.question_ui_add_row()}
+                {m.question_ui_advanced()}
               </Button>
-              {/* A pie or stacked chart offers a series only when it has
-               * none, and a removal only when a merge left it more than one. */}
-              {(!single || block.series.length === 0) && (
-                <Button
-                  disabled={
-                    block.series.length >= limits.QUESTION_CHART_SERIES_MAX
+            </Collapsible.Trigger>
+            {/* Nudged under the chevron's ink, which sits inside its box. */}
+            <Collapsible.Content className="translate-x-0.5 space-y-3 pt-3">
+              {/* Pie and stacked charts have no gridlines. */}
+              {!single && (
+                <SelectField
+                  className="w-44"
+                  label={m.question_ui_gridlines()}
+                  onChange={(value) =>
+                    binding.setFields({
+                      gridlines: value as 'normal' | 'fine',
+                    })
                   }
-                  iconLeft="plus"
-                  onClick={() =>
-                    binding.addChartItem('series', seriesIds.length, '')
-                  }
-                  size="sm"
-                  type="button"
-                  variant="ghost-hover"
-                >
-                  {m.question_ui_add_column()}
-                </Button>
-              )}
-              {(!single || block.series.length > 1) && (
-                <Button
-                  disabled={block.series.length <= 1}
-                  onClick={() => {
-                    // The last one on screen, not a series the read leaves out.
-                    const last = seriesIds[block.series.length - 1];
-                    if (last) binding.removeChartItem('series', last);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="danger-light"
-                >
-                  {m.question_ui_remove_last_column()}
-                </Button>
-              )}
-            </div>
-            {/* Opens on its own when the chart already has a description. */}
-            <Collapsible.Root defaultOpen={Boolean(block.description)}>
-              <Collapsible.Trigger asChild>
-                <Button
-                  className="-ml-4"
-                  iconLeft="chevronDown"
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {m.question_ui_advanced()}
-                </Button>
-              </Collapsible.Trigger>
-              {/* Nudged under the chevron's ink, which sits inside its box. */}
-              <Collapsible.Content className="translate-x-0.5 space-y-3 pt-3">
-                {/* Pie and stacked charts have no gridlines. */}
-                {!single && (
-                  <SelectField
-                    className="w-44"
-                    label={m.question_ui_gridlines()}
-                    onChange={(value) =>
-                      binding.setFields({
-                        gridlines: value as 'normal' | 'fine',
-                      })
-                    }
-                    options={[
-                      { label: m.question_ui_normal(), value: 'normal' },
-                      { label: m.question_ui_fine(), value: 'fine' },
-                    ]}
-                    value={block.gridlines ?? 'normal'}
-                  />
-                )}
-                <CommitField
-                  count={descriptionMax}
-                  label={m.question_ui_description()}
-                  maxLength={descriptionMax}
-                  onCommit={(text) =>
-                    binding.setFields({ description: text || undefined })
-                  }
-                  value={block.description ?? ''}
+                  options={[
+                    { label: m.question_ui_normal(), value: 'normal' },
+                    { label: m.question_ui_fine(), value: 'fine' },
+                  ]}
+                  value={block.gridlines ?? 'normal'}
                 />
-              </Collapsible.Content>
-            </Collapsible.Root>
-          </div>
+              )}
+              <CommitField
+                count={descriptionMax}
+                label={m.question_ui_description()}
+                maxLength={descriptionMax}
+                onCommit={(text) =>
+                  binding.setFields({ description: text || undefined })
+                }
+                value={block.description ?? ''}
+              />
+            </Collapsible.Content>
+          </Collapsible.Root>
         </div>
         <div className="min-w-0">
           {block.labels.length > 0 &&
@@ -375,12 +359,37 @@ function CommitCell({
   onCommit,
   value,
   ...props
-}: Omit<InputProps, 'value' | 'onChange' | 'onBlur' | 'onKeyDown'> & {
+}: Pick<
+  InputProps,
+  'aria-label' | 'maxLength' | 'placeholder' | 'max' | 'min'
+> & {
+  type?: 'number';
   onCommit: (text: string) => void;
   value: string;
 }) {
   const { input } = useCommitted(value, onCommit);
-  return <CellInput {...props} {...input} />;
+  // Let long labels wrap without widening the grid or changing Enter to a newline.
+  if (props.type !== 'number') {
+    return (
+      <Textarea
+        aria-label={props['aria-label']}
+        className="min-h-12 w-0 min-w-full resize-none rounded-none border-0 bg-transparent px-2 py-3 text-sm leading-5 focus:ring-1 focus:ring-action-accent focus:ring-inset sm:px-3"
+        maxLength={props.maxLength}
+        placeholder={props.placeholder}
+        rows={1}
+        {...input}
+      />
+    );
+  }
+  return (
+    <Input
+      className="w-0 text-sm"
+      variant="transparent"
+      wrapperClassName="h-12 rounded-none px-2 focus-within:ring-1 focus-within:ring-action-accent focus-within:ring-inset sm:px-3"
+      {...props}
+      {...input}
+    />
+  );
 }
 
 /** A number cell: an empty cell is NaN, which the plot's issues name, until
@@ -1154,8 +1163,6 @@ function TableBlockEditor({
   const [formulaTools, setFormulaTools] = useState<HTMLSpanElement | null>(
     null
   );
-  // The column under the pointer, whose pill shows over its first cell.
-  const [hoveredColumn, setHoveredColumn] = useState<number | null>(null);
   // A row being dragged by its pill, and where it would go.
   const [drag, setDrag] = useState<{
     from: number;
@@ -1196,8 +1203,6 @@ function TableBlockEditor({
     change(rows);
   };
   const tools = toolbarTarget ?? ownTools;
-  const plusBar =
-    'absolute flex items-center justify-center rounded-(--radius-toolbar-button) bg-surface-hover-bg text-fg-muted opacity-0 outline-none transition-opacity hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-action disabled:hidden group-focus-within/table:opacity-100 group-hover/table:opacity-100';
   return (
     <div>
       {!toolbarTarget && (
@@ -1224,221 +1229,153 @@ function TableBlockEditor({
           </>,
           tools
         )}
-      {/* Room for the column pills above, the + bars right and below. */}
-      <div className="overflow-x-auto pt-2 pr-5 pb-5">
-        <div
-          className="group/table relative w-fit"
-          onMouseLeave={() => setHoveredColumn(null)}
-          onMouseOver={(event) => {
-            const column = (event.target as Element)
-              .closest?.('[data-table-column]')
-              ?.getAttribute('data-table-column');
-            if (column != null) setHoveredColumn(Number(column));
-          }}
-        >
-          <table className="border-collapse text-sm">
-            <tbody>
-              {block.rows.map((row, i) => (
-                <tr
-                  className={cn(
-                    'group/row',
-                    drag?.from === i && 'opacity-45',
-                    drag?.over === i &&
-                      drag.from !== i &&
-                      (drag.side === 'top'
-                        ? '[&>td]:border-t-2! [&>td]:border-t-action-accent!'
-                        : '[&>td]:border-b-2! [&>td]:border-b-action-accent!')
-                  )}
-                  key={i}
-                  onDragOver={(event) => {
-                    if (!drag) return;
-                    event.preventDefault();
-                    const box = event.currentTarget.getBoundingClientRect();
-                    const side =
-                      event.clientY < box.top + box.height / 2
-                        ? 'top'
-                        : 'bottom';
-                    if (drag.over !== i || drag.side !== side)
-                      setDrag({ ...drag, over: i, side });
-                  }}
-                  onDrop={(event) => {
-                    if (!drag) return;
-                    event.preventDefault();
-                    const to = drag.side === 'top' ? i : i + 1;
-                    if (to !== drag.from && to !== drag.from + 1)
-                      moveRow(drag.from, to);
-                    setDrag(null);
-                  }}
-                >
-                  <td className="relative w-2 min-w-2 max-w-2 select-none p-0">
-                    {/* The row's pill: a drag moves the row, a press opens
+      <TableGrid
+        onAddColumn={columnsFull ? undefined : () => insertColumn(columns)}
+        onAddRow={rowsFull ? undefined : () => insertRow(block.rows.length)}
+      >
+        {(hoveredColumn) => (
+          <tbody>
+            {block.rows.map((row, i) => (
+              <tr
+                className={cn(
+                  'group/row',
+                  drag?.from === i && 'opacity-45',
+                  drag?.over === i &&
+                    drag.from !== i &&
+                    (drag.side === 'top'
+                      ? '[&>td]:border-t-2! [&>td]:border-t-action-accent!'
+                      : '[&>td]:border-b-2! [&>td]:border-b-action-accent!')
+                )}
+                key={i}
+                onDragOver={(event) => {
+                  if (!drag) return;
+                  event.preventDefault();
+                  const box = event.currentTarget.getBoundingClientRect();
+                  const side =
+                    event.clientY < box.top + box.height / 2 ? 'top' : 'bottom';
+                  if (drag.over !== i || drag.side !== side)
+                    setDrag({ ...drag, over: i, side });
+                }}
+                onDrop={(event) => {
+                  if (!drag) return;
+                  event.preventDefault();
+                  const to = drag.side === 'top' ? i : i + 1;
+                  if (to !== drag.from && to !== drag.from + 1)
+                    moveRow(drag.from, to);
+                  setDrag(null);
+                }}
+              >
+                <td className="relative w-2 min-w-2 max-w-2 select-none p-0">
+                  {/* The row's pill: a drag moves the row, a press opens
                         its menu. */}
-                    <TableHandle
-                      className="top-1/2 left-0 h-7 w-4 -translate-y-1/2 cursor-grab active:cursor-grabbing group-focus-within/row:opacity-100 group-hover/row:opacity-100"
-                      handleProps={{
-                        draggable: true,
-                        onDragEnd: () => setDrag(null),
-                        onDragStart: (event) => {
-                          event.dataTransfer.effectAllowed = 'move';
-                          setDrag({ from: i, over: i, side: 'top' });
-                        },
-                      }}
-                      icon="moreVertical"
-                      label={m.editor_row()}
-                      side="right"
+                  <GridHandle
+                    axis="row"
+                    handleProps={{
+                      draggable: true,
+                      onDragEnd: () => setDrag(null),
+                      onDragStart: (event) => {
+                        event.dataTransfer.effectAllowed = 'move';
+                        setDrag({ from: i, over: i, side: 'top' });
+                      },
+                    }}
+                    index={i}
+                    onDelete={
+                      block.rows.length <= 1
+                        ? undefined
+                        : () => change(block.rows.filter((_, j) => j !== i))
+                    }
+                    onInsert={rowsFull ? undefined : insertRow}
+                  />
+                </td>
+                {row.map((text, j) => {
+                  const id = `${i}:${j}`;
+                  const header = block.header && i === 0;
+                  // What an empty cell is for, until it holds text.
+                  const placeholder = header
+                    ? m.question_ui_table_heading_placeholder()
+                    : m.question_ui_table_cell_placeholder();
+                  return (
+                    <td
+                      className={cn(
+                        'relative border border-line p-0 align-top',
+                        header && 'bg-surface-hover-bg font-semibold'
+                      )}
+                      data-table-column={j}
+                      key={j}
                     >
-                      <BlockMenuItem
-                        disabled={rowsFull}
-                        icon="arrowUp"
-                        label={m.editor_insert_row_before()}
-                        onSelect={() => insertRow(i)}
-                      />
-                      <BlockMenuItem
-                        disabled={rowsFull}
-                        icon="arrowDown"
-                        label={m.editor_insert_row_after()}
-                        onSelect={() => insertRow(i + 1)}
-                      />
-                      <DropdownMenuSeparator />
-                      <BlockMenuItem
-                        disabled={block.rows.length <= 1}
-                        icon="trash"
-                        label={m.editor_delete_row()}
-                        onSelect={() =>
-                          change(block.rows.filter((_, j) => j !== i))
-                        }
-                      />
-                    </TableHandle>
-                  </td>
-                  {row.map((text, j) => {
-                    const id = `${i}:${j}`;
-                    const header = block.header && i === 0;
-                    // What an empty cell is for, until it holds text.
-                    const placeholder = header
-                      ? m.question_ui_table_heading_placeholder()
-                      : m.question_ui_table_cell_placeholder();
-                    return (
-                      <td
-                        className={cn(
-                          'relative border border-line p-0 align-top',
-                          header && 'bg-surface-hover-bg font-semibold'
-                        )}
-                        data-table-column={j}
-                        key={j}
-                      >
-                        {/* Columns grow with their text between these
+                      {/* Columns grow with their text between these
                             widths, then wrap. */}
-                        <div className="min-h-12 min-w-28 max-w-80 px-2 py-1.5 sm:px-3 sm:py-2">
-                          {cell === id ? (
-                            <TextEditor
-                              caretAt={cellClick.current}
-                              compact
-                              maxLength={limits.QUESTION_TEXT_MAX}
-                              onChange={(value) => updateCell(i, j, value)}
-                              placeholder={placeholder}
-                              toolbarTarget={formulaTools}
-                              value={text}
-                            />
-                          ) : (
-                            <button
-                              aria-label={m.question_ui_edit_cell({
-                                column: j + 1,
-                                row: i + 1,
-                              })}
-                              // The open cell's own lines, 20px from its 4px
-                              // top, so typing moves no text (Epo 2026-11-19).
-                              className="flex min-h-8 w-full cursor-text flex-col pt-1 text-left [&>div]:leading-5"
-                              onClick={(event) => {
-                                cellClick.current =
-                                  event.detail &&
-                                  event.currentTarget.parentElement
-                                    ? clickPoint(
-                                        event,
-                                        event.currentTarget.parentElement
-                                      )
-                                    : null;
-                                setCell(id);
-                              }}
-                              type="button"
-                            >
-                              {text.trim() ? (
-                                <QuestionBlockView
-                                  block={{ text, type: 'text' }}
-                                />
-                              ) : (
-                                <p className="font-normal text-placeholder leading-5">
-                                  {placeholder}
-                                </p>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                        {i === 0 && (
-                          <TableHandle
-                            className={cn(
-                              '-top-2 left-1/2 h-4 w-7 -translate-x-1/2 group-focus-within/table:opacity-100',
-                              hoveredColumn === j && 'opacity-100'
-                            )}
-                            icon="moreHorizontal"
-                            label={m.editor_column()}
-                            side="bottom"
+                      <div className="min-h-12 min-w-28 max-w-80 px-2 py-1.5 sm:px-3 sm:py-2">
+                        {cell === id ? (
+                          <TextEditor
+                            caretAt={cellClick.current}
+                            compact
+                            maxLength={limits.QUESTION_TEXT_MAX}
+                            onChange={(value) => updateCell(i, j, value)}
+                            placeholder={placeholder}
+                            toolbarTarget={formulaTools}
+                            value={text}
+                          />
+                        ) : (
+                          <button
+                            aria-label={m.question_ui_edit_cell({
+                              column: j + 1,
+                              row: i + 1,
+                            })}
+                            // The open cell's own lines, 20px from its 4px
+                            // top, so typing moves no text (Epo 2026-11-19).
+                            className="flex min-h-8 w-full cursor-text flex-col pt-1 text-left [&>div]:leading-5"
+                            onClick={(event) => {
+                              cellClick.current =
+                                event.detail &&
+                                event.currentTarget.parentElement
+                                  ? clickPoint(
+                                      event,
+                                      event.currentTarget.parentElement
+                                    )
+                                  : null;
+                              setCell(id);
+                            }}
+                            type="button"
                           >
-                            <BlockMenuItem
-                              disabled={columnsFull}
-                              icon="arrowLeft"
-                              label={m.editor_insert_col_before()}
-                              onSelect={() => insertColumn(j)}
-                            />
-                            <BlockMenuItem
-                              disabled={columnsFull}
-                              icon="arrowRight"
-                              label={m.editor_insert_col_after()}
-                              onSelect={() => insertColumn(j + 1)}
-                            />
-                            <DropdownMenuSeparator />
-                            <BlockMenuItem
-                              disabled={columns <= 1}
-                              icon="trash"
-                              label={m.editor_delete_col()}
-                              onSelect={() =>
-                                change(
-                                  block.rows.map((cells) =>
-                                    cells.filter((_, k) => k !== j)
-                                  )
-                                )
-                              }
-                            />
-                          </TableHandle>
+                            {text.trim() ? (
+                              <QuestionBlockView
+                                block={{ text, type: 'text' }}
+                              />
+                            ) : (
+                              <p className="font-normal text-placeholder leading-5">
+                                {placeholder}
+                              </p>
+                            )}
+                          </button>
                         )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <button
-            aria-label={m.editor_insert_col_after()}
-            className={cn(plusBar, 'top-0 bottom-0 left-full ml-1 w-4')}
-            disabled={columnsFull}
-            onClick={() => insertColumn(columns)}
-            title={m.editor_insert_col_after()}
-            type="button"
-          >
-            <EditorIcon className="size-3.5" name="plus" />
-          </button>
-          <button
-            aria-label={m.editor_insert_row_after()}
-            className={cn(plusBar, 'top-full right-0 left-2 mt-0.5 h-4')}
-            disabled={rowsFull}
-            onClick={() => insertRow(block.rows.length)}
-            title={m.editor_insert_row_after()}
-            type="button"
-          >
-            <EditorIcon className="size-3.5" name="plus" />
-          </button>
-        </div>
-      </div>
+                      </div>
+                      {i === 0 && (
+                        <GridHandle
+                          axis="column"
+                          hovered={hoveredColumn === j}
+                          index={j}
+                          onDelete={
+                            columns <= 1
+                              ? undefined
+                              : () =>
+                                  change(
+                                    block.rows.map((cells) =>
+                                      cells.filter((_, k) => k !== j)
+                                    )
+                                  )
+                          }
+                          onInsert={columnsFull ? undefined : insertColumn}
+                        />
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        )}
+      </TableGrid>
     </div>
   );
 }

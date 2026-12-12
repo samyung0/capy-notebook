@@ -1214,8 +1214,8 @@ at its Save. No merge is refused (Epo 2026-10-18):
 readers draw it repaired, a chart or plot left without series as an empty
 frame and a pie without a positive value through the chart's empty state. The
 editors show a merge's raw block with its issues: a chart's rows past its
-labels, a pie's other series (Remove last series shows for it), its negative
-or missing positive value, no series (Add series shows even on a pie), and a
+labels, a pie's other series (each column has a Delete action), its negative
+or missing positive value, no series (the column add bar shows even on a pie), and a
 graph's rows naming a gone point, each marked (a plot's Save held until they
 are fixed). Series and graph rows two editors' adds merged past the cap, or a pasted or
 duplicated figure that held them, are
@@ -1225,7 +1225,7 @@ any other. An add stops at the cap as the figure reads when written
 (`addChartItem` gives no id, `graphFull` hides the graph's new row), a
 whole-figure write (`writeFigure`) removes only the series and elements its
 read showed, so a pie's other series or a row a read leaves out stays, and
-Remove last column takes the last series on screen. A graph stores no picture (Epo
+deleting a chart column removes the visible series by its id. A graph stores no picture (Epo
 2026-11-16): every view, the editor's and readers', draws its elements (repaired)
 with the graph engine (`GraphView`, [embeds](../embeds.md)), so a co-editor's
 change shows as it arrives and nothing is written back. The Rust server writes the same maps on bootstrap and an agent's insert
@@ -5706,6 +5706,10 @@ popover's rounded-lg corners; shared confirm/cancel actions remain in the footer
 Plate's FloatingLinkUrlInput composes the shared Input via asChild to preserve
 URL state and focus behavior.
 
+In an iframe MathLive sends keyboard requests to the top window. Only a
+top-level field sets the keyboard container to the dialog or body. The local
+style preview loads MathLive in its parent page to host the virtual keyboard.
+
 MathLive's inline editor removes the internal container's minimum height and
 padding; its outline and vertically centered menu trigger do not increase line
 height. Inline formulas omit the keyboard button, including question-editor
@@ -8435,7 +8439,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   has them) from those files and the `@fontsource` packages; the weight menu lists a font's faces, so a
   single variable range left it blank. AFFiNE's other names (in mind map styles) alias to
   Google Sans Flex Soft or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
-  `document.fonts` `loadingdone`. Board sticky notes (`.affine-note-container`, weight 400),
+  `document.fonts` `loadingdone`. Board sticky notes (`.affine-note-container`, weight 400, inline bold 600 in body text and
+  relative to the heading in headings, local change 98),
   their footnote numbers and BlockSuite's missing-picture card ("Image", "Image not found")
   are pinned to `"Google Sans Flex Soft"` (`chrome.css`, `drawingBoard.css`), and the
   server's picture draws them in the matching static TTFs as well.

@@ -1434,6 +1434,11 @@ Outside this directory, for BlockSuite:
     "Equation" placeholder shows on the canvas only, is left out of Done's copy
     of its note.
 
+98. A canvas note can set its inline bold weight through `--capy-note-bold`
+    (`affine/shared/src/styles/text.ts`, Epo 2026-12-12). The board uses 600
+    for body emphasis and keeps the heading-relative weight in headings.
+    The picture renderer follows the same rule in `kinds/note/inline.rs`.
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

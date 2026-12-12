@@ -2857,6 +2857,12 @@ test('a double click places an inline note on the workspace canvas', async ({
     await expect(note.filter({ hasText: text })).toHaveCount(1);
   }
   await expect(note).toHaveCount(3);
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type(' ATP');
+  await expect(note.locator('v-text').filter({ hasText: 'ATP' })).toHaveCSS(
+    'font-weight',
+    '600'
+  );
 });
 
 /** Links `length` characters at `index` of the note's text to `href`, as the

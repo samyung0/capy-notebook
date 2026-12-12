@@ -521,7 +521,7 @@ export function TextEditor({
               className={cn(
                 // Paragraphs (a blank line in the text) sit a line apart, as
                 // the preview draws them.
-                'min-w-0 outline-none [&_.slate-p+.slate-p]:mt-[1lh]',
+                'min-w-0 outline-none [&_.slate-p+.slate-p]:mt-[1lh] [&_strong]:font-content-strong',
                 answer
                   ? 'ruled-lines max-h-[calc(var(--ruled-line)*8)] min-h-[calc(var(--ruled-line)*3)]! overflow-y-auto px-0.5'
                   : compact
