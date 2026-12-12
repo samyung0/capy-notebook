@@ -246,6 +246,12 @@ runs `pressure_reconnect` in place of `pressure_traffic`. Set
 `CAPY_BENCH_RECONNECT_MS` to the pause before clients start to return.
 Use the final wave count for the cold check, including offline edits.
 
+The [load scheduling experiment](collaboration/reports/2026-12-13-load-scheduling.md)
+measures Linux process peaks with `pressure_load_peaks` and compares
+`pressure_reconnect` on the ordinary server with a benchmark-only build
+that bounds concurrent loads. The [document heap test](collaboration/reports/2026-12-13-load-shapes.md)
+breaks down the peak by load stage and document structure.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

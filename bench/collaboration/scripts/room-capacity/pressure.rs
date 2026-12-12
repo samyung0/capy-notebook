@@ -652,3 +652,80 @@ async fn reconnect_pressure(
         waves + 1
     );
 }
+
+// Linux only. Stop every peer at JOINED so the first peak excludes the
+// server encoding the document for a client. Reset the high water mark
+// before asking for the full state. The clients live in another process.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn pressure_load_peaks() {
+    use futures::future::join_all;
+
+    let env = env().expect("integration environment");
+    let rooms = pressure_roster();
+    for board in [false, true] {
+        let group: Vec<_> = rooms.iter().filter(|r| r.board == board).collect();
+        assert!(group.len() > 16, "need a separate warm-up room");
+        for width in [1, 2, 4, 8, 16] {
+            let server = start(&env).await;
+            let port = server.port;
+            let proc = std::path::PathBuf::from(format!("/proc/{}", server.child.id()));
+            let read = || {
+                let status = std::fs::read_to_string(proc.join("status")).unwrap();
+                let kib = |key: &str| {
+                    status
+                        .lines()
+                        .find_map(|line| line.strip_prefix(key))
+                        .unwrap()
+                        .split_whitespace()
+                        .next()
+                        .unwrap()
+                        .parse::<u64>()
+                        .unwrap()
+                };
+                assert_eq!(kib("VmSwap:"), 0, "swapping invalidates RSS peaks");
+                (kib("VmRSS:"), kib("VmHWM:"))
+            };
+            let reset = || std::fs::write(proc.join("clear_refs"), "5").unwrap();
+            drop(group[16].open("127.0.0.1", port, 0).await.unwrap());
+            unloaded(port).await;
+            // Allow the spaced trim after the warm room unload.
+            tokio::time::sleep(Duration::from_secs(7)).await;
+            let (base, _) = read();
+            reset();
+            let batch = &group[..width];
+            let mut clients = join_all(batch.iter().map(|room| async move {
+                let mut client = Client::open(port).await;
+                client
+                    .join(&room.name, &token(&room.name, &room.user, "write"))
+                    .await;
+                assert!(pressure_admitted(&mut client).await.expect("join socket"));
+                client
+            }))
+            .await;
+            let (joined, load_peak) = read();
+            reset();
+            join_all(
+                clients
+                    .iter_mut()
+                    .zip(batch)
+                    .map(|(client, room)| async move {
+                        let sv = client.doc.transact().state_vector().encode_v1();
+                        client.send(5, &sync(0, &sv)).await;
+                        assert!(client.settle(|c| room.complete(c, 0)).await);
+                        assert_eq!(client.acked_count().await, 1);
+                    }),
+            )
+            .await;
+            let (synced, sync_peak) = read();
+            tokio::time::sleep(Duration::from_secs(7)).await;
+            assert_eq!(active_rooms(port).await, width as u64);
+            let (held, _) = read();
+            println!(
+                "load_peak_kib board={board} width={width} base={base} load_peak={load_peak} joined={joined} sync_peak={sync_peak} synced={synced} held={held}"
+            );
+            drop(clients);
+            unloaded(port).await;
+        }
+    }
+}

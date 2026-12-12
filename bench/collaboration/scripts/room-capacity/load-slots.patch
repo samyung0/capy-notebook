@@ -1,0 +1,44 @@
+--- a/collaboration-rs/crates/server/src/room.rs
++++ b/collaboration-rs/crates/server/src/room.rs
+@@ -1318,6 +1318,41 @@
+     actor: &str,
+     short: bool,
+ ) -> Result<Loaded, LoadError> {
++    // Benchmark only. Queue before the first metadata query and hold
++    // the slot through replay and validation, never through room service.
++    let _slot = if !short && matches!(name, RoomName::Material { .. }) {
++        use std::sync::OnceLock;
++        use tokio::sync::Semaphore;
++
++        static LIMIT: OnceLock<Semaphore> = OnceLock::new();
++        static WAITING: Semaphore = Semaphore::const_new(256);
++        let limit = LIMIT.get_or_init(|| {
++            let slots = std::env::var("CAPY_BENCH_LOAD_SLOTS")
++                .expect("load slots")
++                .parse::<usize>()
++                .expect("slot count");
++            assert!(slots > 0);
++            Semaphore::new(slots)
++        });
++        if let Ok(permit) = limit.try_acquire() {
++            Some(permit)
++        } else {
++            let _waiting = WAITING.try_acquire().map_err(|_| {
++                log(Level::Info, "load queue full", json!({}));
++                LoadError::Busy
++            })?;
++            let permit = tokio::time::timeout(Duration::from_secs(5), limit.acquire())
++                .await
++                .map_err(|_| {
++                    log(Level::Info, "load queue timeout", json!({}));
++                    LoadError::Busy
++                })?
++                .expect("the load queue stays open");
++            Some(permit)
++        }
++    } else {
++        None
++    };
+     let admitted = match name {
+         RoomName::Material { material_id, .. } => {
+             admit_stored(app, name, material_id, short).await?
