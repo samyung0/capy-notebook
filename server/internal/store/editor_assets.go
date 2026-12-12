@@ -286,13 +286,23 @@ func (s *Store) GetEditorAsset(ctx context.Context, assetID string) (EditorAsset
 	return asset, err
 }
 
-func (s *Store) EditorAssetObjectPath(ctx context.Context, assetID string) (string, error) {
-	var objectPath string
-	err := s.pool.QueryRow(ctx, `SELECT object_path FROM editor_assets WHERE id=$1`, assetID).Scan(&objectPath)
-	if isNoRows(err) {
-		return "", ErrNotFound
+// GetEditorAssets reads the named assets in one query, keyed by id; an id
+// with no row is left out.
+func (s *Store) GetEditorAssets(ctx context.Context, assetIDs []string) (map[string]EditorAsset, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets WHERE id = ANY($1::text[])`, assetIDs)
+	if err != nil {
+		return nil, err
 	}
-	return objectPath, err
+	defer rows.Close()
+	assets := make(map[string]EditorAsset, len(assetIDs))
+	for rows.Next() {
+		asset, err := scanEditorAsset(rows)
+		if err != nil {
+			return nil, err
+		}
+		assets[asset.ID] = asset
+	}
+	return assets, rows.Err()
 }
 
 const editorAssetUploadCols = `id, asset_id, COALESCE(workspace_id,''), COALESCE(material_id,''), COALESCE(item_bank_id,''), user_id,

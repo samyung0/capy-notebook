@@ -823,6 +823,22 @@ Sources: [membership handlers](../server/internal/httpapi/huma_membership.go#L39
   links carry no overrides ([thumbnails.md](thumbnails.md)). The e2e stack's
   blob server answers its links the same way. The bank's public figures are
   not presigned and keep their server-detected type.
+- Editor assets are checked per file and kept on the device (Epo 2026-12-10,
+  `todo-asset-loader.md`). `POST /api/editor-assets/check` answers up to 200
+  ids at once, each `readable` with a fresh read link or not, by the rules of
+  `GET /api/editor-assets/{id}/resolve` (one function for both; resolve stays
+  for one id, which the MCP server reads assets through). The browser's
+  loader (`assetLoader.ts`) asks for every id a page wants within a few
+  milliseconds in one check, and checks first unless the asset was confirmed
+  readable in the last 5 minutes, so a trashed or refused file never shows;
+  files on screen are checked again every 5 minutes. An image or board it
+  may read shows from the device copy (`assetStore.ts`: 100 MB of the
+  account's own, least recently used out first, deleted at sign-out or when
+  another account signs in) or downloads once and is kept; a clip streams
+  from its link and is never kept. A refused or gone answer deletes the copy;
+  no answer (offline, a 5xx, a 429, a 401) shows the copy until the next
+  check. A film's file is kept by its SHA-256 beside Office bytes
+  (`sourceCache.ts`), its `/links` call being its check.
 - The ingest worker signs one other read link: a GET for the one audio source
   object it is transcribing, valid for the ten minutes Alibaba has to fetch
   it, handed only to that Alibaba Filetrans task. It is never stored, logged
@@ -2031,7 +2047,9 @@ their own drafts are kept. Copies other users already made belong to them and
 stay readable. The 404 applies to new requests: presigned links handed out
 before stay valid until they expire (about five minutes for file and asset
 links, up to two hours for thumbnail links), and shared pages the edge cached
-are served for up to five minutes.
+are served for up to five minutes. An editor asset kept on a member's device
+stops showing at its next check: on the next load after 5 minutes, or within
+5 minutes while shown; offline it shows until the connection is back.
 
 Grace and frozen accounts may still open a Pro Checkout session: resubscribing
 is a recovery action, not content creation. Checkout completion retrieves the

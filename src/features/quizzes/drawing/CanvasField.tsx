@@ -5,13 +5,13 @@ import {
   boardFromAsset,
   rememberBoardAsset,
 } from '@/features/blocksuite/boardAsset';
+import { assetReadable } from '@/features/materials/assetLoader';
 import {
   boardCode,
   DrawingBoardScreen,
   useCodeFailed,
 } from '@/features/materials/blockCode';
 import { CannotShow } from '@/features/materials/CannotShow';
-import { assetLink } from '@/features/materials/resolvedAssetLinks';
 import type { CanvasBlock } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { useBoardAhead } from './boardPrefetch';
@@ -138,19 +138,18 @@ export function CanvasField({
 
 /** Whether a canvas kept for the tab still loads, its board, its picture and
  * the pictures on its board (an empty one has none): the server trashes the
- * assets a quiz's saves stop naming and purges them a day later. A board or
- * link this page already holds counts as loaded. */
+ * assets a quiz's saves stop naming and purges them a day later. Each is
+ * checked as any asset is (assetLoader.ts). */
 export async function canvasLoads(block: CanvasBlock): Promise<boolean> {
   if (!('board' in block)) return true;
-  const signal = new AbortController().signal;
   try {
-    await Promise.all([
+    const [, ...readable] = await Promise.all([
       boardFromAsset(block.board),
       ...[block.image, ...Object.values(block.pictures ?? {})].map((asset) =>
-        assetLink(asset, signal, false)
+        assetReadable(asset)
       ),
     ]);
-    return true;
+    return readable.every(Boolean);
   } catch {
     return false;
   }

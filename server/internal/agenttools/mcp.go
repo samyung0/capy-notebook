@@ -70,7 +70,8 @@ type MCPEntry struct {
 	FileParams  []string
 	Viewer      string
 	AppOnly     bool
-	// UsesEmbedding: the call embeds its query, charged to the user (D10).
+	// UsesEmbedding: the call embeds its query, on a session metered at zero
+	// credits (MCP spends none, Epo 2026-12-08).
 	UsesEmbedding bool
 }
 

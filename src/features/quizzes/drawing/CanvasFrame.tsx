@@ -10,6 +10,7 @@ import {
   boardFromAsset,
   pictureFromAsset,
 } from '@/features/blocksuite/boardAsset';
+import { holdAsset } from '@/features/materials/assetLoader';
 import {
   boardCode,
   DrawingBoardScreen,
@@ -42,12 +43,22 @@ export function useBoardAsset(id: string | undefined) {
   useEffect(() => {
     if (!id) return;
     let live = true;
+    let release: (() => void) | undefined;
     boardFromAsset(id, url).then(
-      (board) => live && setHeld({ board, id }),
+      (board) => {
+        if (!live) return;
+        setHeld({ board, id });
+        // Checked again every 5 minutes while shown; gone, it fails.
+        if (!url)
+          release = holdAsset(id, undefined, () => {
+            if (live) setHeld({ board: null, id });
+          });
+      },
       () => live && setHeld({ board: null, id })
     );
     return () => {
       live = false;
+      release?.();
     };
   }, [id, url]);
   const here = held?.id === id ? held : null;

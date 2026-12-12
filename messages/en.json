@@ -437,7 +437,6 @@
   "billing_surface_generate": "Quiz creation and grading",
   "billing_surface_editor": "Editor",
   "billing_surface_ingest": "File processing",
-  "billing_surface_mcp": "Connected apps",
   "cloud_connect_title": "Connect cloud storage",
   "cloud_connect_body": "Import sources from Google Drive or OneDrive.",
   "cloud_connect_dismiss": "Not now",

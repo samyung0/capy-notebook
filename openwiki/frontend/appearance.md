@@ -196,9 +196,9 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   at every width, Epo 2026-12-08): back (a phone's bare arrow, named Files for
   screen readers), the file's icon, name, Hidden chip and save status on the
   left; presence and Undo/Redo on the right, with ⋮ last. An Office file's menu
-  bar (File, View) and Present are a 30px row under it once its menus arrive,
-  and a ready Office file without an index shows no "not indexed" strip (a
-  failed one still says so). Preview and Practice are not in the header: a
+  bar (File, View) and Present are a 30px row under it once its menus arrive.
+  A ready file without an index, of any type, shows no "not indexed" strip
+  (Epo 2026-12-10); a failed one still says so. Preview and Practice are not in the header: a
   note's, quiz's or set's sit in the quiet row above its title
   (`ItemActionRow`; `NoteHeading`, `QuizPaneTitle`, `PaintedCards`), at every
   width. A note's, quiz's or set's cover shows as a 160px banner on its page

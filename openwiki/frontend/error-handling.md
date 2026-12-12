@@ -332,7 +332,8 @@ not offline use: without a service worker the app itself does not load offline.
   does nothing. Undo and Redo answered in the tab outlive a seed. A failed
   refetch's kept data is stored like any other (every persisted query).
 - Never stored in this cache: file, note, quiz and card bodies (a device keeps
-  those apart, as [device copies](plate-editor.md#device-copies)), collaboration tokens,
+  those apart, as [device copies](plate-editor.md#device-copies), and keeps
+  editor assets in their own store, `assetStore.ts`), collaboration tokens,
   presigned links, review sessions,
   answer keys (quiz and bank edit views), ingest slots, workspace stats, upload
   policy, billing, usage, account deletion preflight, searches, members and
@@ -694,9 +695,11 @@ reconnects without the banner. An ingest `pending` or
 `processing` event updates the file row in place; a `failed` event updates
 the affected file state and triggers a refetch. A file that finished without
 retrieval chunks (`indexed: false`, including ingest failure and
-`parseMode=none` store-only uploads) still renders its viewer. The center pane
-shows a status strip (`[data-testid="file-not-indexed"]`) under the header
-instead of replacing the body with a full-page error.
+`parseMode=none` store-only uploads) still renders its viewer. Only a failed
+file gets a strip (`[data-testid="file-not-indexed"]`, an alert) under the
+header instead of a full-page error; a ready file without an index shows none
+(Epo 2026-12-10). The transfer panel still says why a ready file is not
+indexed.
 
 A legacy Office file (`.doc`, `.xls`, `.ppt`) is converted before it is
 parsed, and the conversion is read from the file's name
@@ -908,7 +911,7 @@ See the [coverage audit](msw-scenarios-audit.md) for those limits.
 - Non-disclosing shared-resource state:
   `[data-testid="private-or-unavailable"]`.
 - Development panel: `[data-testid="mock-scenario-panel"]`.
-- Unindexed/failed source file banner: `[data-testid="file-not-indexed"]`.
+- Failed source file banner: `[data-testid="file-not-indexed"]`.
 
 Playwright tests should use `expectErrorSurface(page, variant, text?)` from
 `e2e/helpers/errors.ts` instead of duplicating selector details.

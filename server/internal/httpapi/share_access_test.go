@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -640,6 +643,199 @@ func TestResolveTrashedQuizAssetForItsEditors(t *testing.T) {
 	}
 	for user, status := range map[string]int{"u_owner": 200, "u_editor": 200, "u_viewer": 404, "u_other": 404} {
 		expectStatus(t, doReq(t, h, http.MethodGet, "/api/editor-assets/"+assetID+"/resolve", user, nil), status, "a trashed quiz asset for "+user)
+	}
+}
+
+// checkAssets posts ids to the batched check as user and answers its entries.
+func checkAssets(t *testing.T, h http.Handler, user string, ids []string) []map[string]any {
+	t.Helper()
+	rec := doReq(t, h, http.MethodPost, "/api/editor-assets/check", user, map[string]any{"ids": ids})
+	expectStatus(t, rec, http.StatusOK, "check as "+user)
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("check Cache-Control = %q", got)
+	}
+	var body struct {
+		Assets []map[string]any `json:"assets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Assets
+}
+
+// The batched check answers each asset by resolve's rule, whatever it belongs
+// to: a material, a trashed asset for its quiz's editors, an assignment's
+// frozen copy, a bank question, a bank's cover, a workspace alone, and a
+// trashed material for its trash readers. Resolve answers one id as the check
+// does: the same fields, or 404 for what the check calls unreadable.
+func TestCheckEditorAssetsAnswersAsResolve(t *testing.T) {
+	h, st, mem := openInternalHTTPWithBlob(t)
+	ctx := context.Background()
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
+	const questions = `[{"id":"q1","stem":[],"layout":"paper","labels":"letters","parts":[{"id":"p1","blocks":[{"type":"text","text":"Pick"}],"answer":{"type":"mcq","options":["a","b"],"correct":[1]},"marks":1,"solution":[]}]}]`
+	ws, err := st.CreateWorkspace(ctx, "u_owner", store.WorkspaceCreate{Name: "Checked assets", Tags: []store.TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = st.Pool().Exec(context.Background(), `DELETE FROM workspaces WHERE id=$1`, ws.ID) })
+	// A class, for the graded quiz.
+	if _, err := st.Pool().Exec(ctx, `UPDATE workspaces SET kind='class' WHERE id=$1`, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role)
+		VALUES ($1,'u_editor','editor'), ($1,'u_viewer','viewer')`, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := st.CreateMaterialDraft(ctx, store.MaterialDraft{
+		ActorUserID: "u_owner", WorkspaceID: ws.ID, WorkspaceName: ws.Name, Kind: store.MaterialQuiz, Title: "Quiz " + suffix,
+		Questions: json.RawMessage(questions),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupMaterial(t, st, quiz.ID)
+	note, err := st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", WorkspaceID: ws.ID, WorkspaceName: ws.Name,
+		Kind: "note", Title: "Note " + suffix, Content: noteTestContent(t, "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupMaterial(t, st, note.ID)
+	bank, err := st.CreateItemBank(ctx, "u_owner", "Checked bank "+suffix, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = st.Pool().Exec(context.Background(), `DELETE FROM item_banks WHERE id=$1`, bank.ID) })
+	var question map[string]any
+	if err := json.Unmarshal([]byte(keyedQuestion), &question); err != nil {
+		t.Fatal(err)
+	}
+	banked, err := st.CreateItemBankQuestion(ctx, "u_owner", bank.ID, question, []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// row is what an asset belongs to, and its purpose.
+	type row struct {
+		workspace, material, bankQuestion, bank, purpose string
+		trashed                                          bool
+	}
+	asset := func(name string, r row) string {
+		t.Helper()
+		id := "asset_" + name + "_" + suffix
+		path := "editor-assets/" + id + "/blob.png"
+		if _, _, err := mem.Put(path, bytes.NewReader(testPNG(10))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
+			(id, workspace_id, material_id, bank_question_id, item_bank_id, user_id, created_by, name, purpose,
+			 object_path, content_type, size_bytes, status, completed_at, trashed_at)
+			VALUES ($1, NULLIF($2,''), NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), 'u_owner', 'u_owner', $6, $7,
+			 $8, 'image/png', 10, 'ready', now(), CASE WHEN $9::boolean THEN now() END)`,
+			id, r.workspace, r.material, r.bankQuestion, r.bank, name+".png", r.purpose, path, r.trashed); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	material := asset("material", row{workspace: ws.ID, material: quiz.ID, purpose: "image"})
+	trashed := asset("trashed", row{workspace: ws.ID, material: quiz.ID, purpose: "image", trashed: true})
+	bankQuestion := asset("bank_question", row{bankQuestion: banked.ID, purpose: "image"})
+	bankCover := asset("bank_cover", row{bank: bank.ID, purpose: "cover"})
+	workspaceCover := asset("workspace", row{workspace: ws.ID, purpose: "cover"})
+	inTrash := asset("in_trash", row{workspace: ws.ID, material: note.ID, purpose: "image"})
+	if _, err := st.TrashMaterial(ctx, "u_owner", note.ID, "", store.AgentOperation{}); err != nil {
+		t.Fatal(err)
+	}
+	// A graded quiz made from the quiz freezes a copy of its image for the
+	// assignment.
+	var frozen []map[string]any
+	if err := json.Unmarshal([]byte(questions), &frozen); err != nil {
+		t.Fatal(err)
+	}
+	frozen[0]["stem"] = []any{map[string]any{"type": "image", "image": map[string]any{"assetId": material}, "width": 10, "height": 10, "description": "Figure"}}
+	due := time.Now().Add(time.Hour)
+	made, err := st.CopyQuizToGradedQuiz(ctx, store.QuizCopy{
+		ActorID: "u_owner", WorkspaceID: ws.ID, WorkspaceName: ws.Name, SourceID: quiz.ID, Questions: frozen, Title: "Paper " + suffix,
+		Form: store.AssignmentForm{Kind: store.AssignmentMarked, Title: "Paper", DueAt: &due, Attempts: 1,
+			Assignees: []string{"u_viewer"}, Marking: store.MarkingAIApprove, ShowAnswers: store.AnswersAfterSubmit, ShowGrades: store.GradesAutomatic, Files: []store.AssignmentFileRef{}},
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copied string
+	if err := st.Pool().QueryRow(ctx, `SELECT id FROM editor_assets WHERE assignment_id=$1`, made.ID).Scan(&copied); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		what, id string
+		readable map[string]bool
+	}{
+		{"a material's", material, map[string]bool{"u_owner": true, "u_viewer": true, "u_other": false}},
+		{"a trashed quiz asset", trashed, map[string]bool{"u_editor": true, "u_viewer": false}},
+		{"an assignment's copy", copied, map[string]bool{"u_owner": true, "u_viewer": true, "u_other": false}},
+		{"a bank question's", bankQuestion, map[string]bool{"u_owner": true, "u_viewer": false}},
+		{"a bank's cover", bankCover, map[string]bool{"u_owner": true, "u_viewer": false}},
+		{"a workspace's", workspaceCover, map[string]bool{"u_viewer": true, "u_other": false}},
+		{"a trashed note's", inTrash, map[string]bool{"u_owner": true, "u_editor": false}},
+	} {
+		for user, want := range c.readable {
+			what := c.what + " for " + user
+			got := checkAssets(t, h, user, []string{c.id})
+			if len(got) != 1 || got[0]["assetId"] != c.id || got[0]["readable"] != want {
+				t.Fatalf("%s: check = %v, want readable %v", what, got, want)
+			}
+			rec := doReq(t, h, http.MethodGet, "/api/editor-assets/"+c.id+"/resolve", user, nil)
+			if !want {
+				expectStatus(t, rec, http.StatusNotFound, what)
+				if len(got[0]) != 2 {
+					t.Fatalf("%s: an unreadable entry = %v", what, got[0])
+				}
+				continue
+			}
+			expectStatus(t, rec, http.StatusOK, what)
+			var resolved map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &resolved); err != nil {
+				t.Fatal(err)
+			}
+			entry := got[0]
+			if entry["url"] == "" || entry["expiresAt"] == nil || resolved["expiresAt"] == nil {
+				t.Fatalf("%s: check %v, resolve %v", what, entry, resolved)
+			}
+			// The same answer, its link's expiry signed afresh.
+			delete(entry, "readable")
+			delete(entry, "expiresAt")
+			delete(resolved, "expiresAt")
+			if !maps.Equal(entry, resolved) {
+				t.Fatalf("%s: check %v, resolve %v", what, entry, resolved)
+			}
+		}
+	}
+
+	// A mixed batch keeps the request's order and answers each id once.
+	missing := "asset_missing_" + suffix
+	got := checkAssets(t, h, "u_viewer", []string{bankCover, material, missing, copied, material, trashed, workspaceCover, bankCover})
+	var ids []string
+	var readable []bool
+	for _, entry := range got {
+		ids = append(ids, entry["assetId"].(string))
+		readable = append(readable, entry["readable"].(bool))
+	}
+	if !slices.Equal(ids, []string{bankCover, material, missing, copied, trashed, workspaceCover}) ||
+		!slices.Equal(readable, []bool{false, true, false, true, false, true}) {
+		t.Fatalf("mixed batch = %v", got)
+	}
+
+	// 1 to 200 distinct ids, counted after duplicates go.
+	many := make([]string, 0, 200)
+	for i := range 200 {
+		many = append(many, fmt.Sprintf("asset_none_%d", i))
+	}
+	if got := checkAssets(t, h, "u_owner", append(many, many[0])); len(got) != 200 {
+		t.Fatalf("200 distinct ids answered %d", len(got))
+	}
+	for _, ids := range [][]string{{}, append(many, "asset_none_200")} {
+		rec := doReq(t, h, http.MethodPost, "/api/editor-assets/check", "u_owner", map[string]any{"ids": ids})
+		expectStatus(t, rec, http.StatusBadRequest, fmt.Sprintf("a check of %d ids", len(ids)))
 	}
 }
 

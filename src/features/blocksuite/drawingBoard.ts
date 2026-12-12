@@ -755,6 +755,28 @@ export function mountDrawingBoard(
         ],
     store,
   });
+  // An image whose read was refused while the board is open loses its
+  // picture and asks its file again, refused now too, so it draws as missing
+  // (boardBlobs.ts `onLost`). BlockSuite keeps the last URL when a file comes
+  // back empty, so it is taken off here first.
+  blobs.onLost = (key) => {
+    for (const model of imageBlocks()) {
+      if (model.props.sourceId !== key) continue;
+      const block = std.view.getBlock(model.id) as {
+        refreshData?: () => void;
+        resourceController?: {
+          blobUrl$: { peek(): string | null; value: string | null };
+        };
+      } | null;
+      const shown = block?.resourceController?.blobUrl$;
+      const url = shown?.peek();
+      if (shown && url) {
+        shown.value = null;
+        URL.revokeObjectURL(url);
+      }
+      block?.refreshData?.();
+    }
+  };
   markBoard(std, options.board, !options.images?.none, !!options.serverDrawn);
   if (options.workspace) lendWorkspace(std, options.workspace);
   // The board is one element of its own in the container, which goes with it:

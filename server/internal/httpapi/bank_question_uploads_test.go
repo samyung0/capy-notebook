@@ -48,6 +48,19 @@ func TestBankQuestionUploads(t *testing.T) {
 	}
 	boardID := stored.AssetID
 	imageID := finish("canvas.png", "image/png", testPNG(200))
+	checked := doReq(t, h, http.MethodPost, "/api/editor-assets/check", "u_owner",
+		map[string]any{"ids": []string{boardID, imageID}})
+	var batch struct {
+		Assets []struct {
+			Readable                bool
+			Purpose, URL, ExpiresAt string
+		}
+	}
+	if checked.Code != http.StatusOK || json.Unmarshal(checked.Body.Bytes(), &batch) != nil || len(batch.Assets) != 2 ||
+		!batch.Assets[0].Readable || batch.Assets[0].Purpose != "board" || batch.Assets[0].URL != "" || batch.Assets[0].ExpiresAt != "" ||
+		!batch.Assets[1].Readable || batch.Assets[1].URL == "" {
+		t.Fatalf("board access and picture link = %d %s", checked.Code, checked.Body.String())
+	}
 
 	if rec := doReq(t, h, http.MethodGet, "/api/editor-assets/"+imageID+"/resolve", "u_owner", nil); rec.Code != http.StatusOK {
 		t.Fatalf("the uploader resolves the picture before Save = %d %s", rec.Code, rec.Body.String())

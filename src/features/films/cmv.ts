@@ -264,6 +264,26 @@ function step(meta: FilmMeta, name: string): number {
 }
 
 /** The header and chunk index of a film. */
+/** How many of a film's first bytes its header and index take; undefined
+ * until enough of them are in to say. */
+export function headLength(bytes: Uint8Array): number | undefined {
+  if (bytes.length < 8) return;
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== MAGIC)
+    throw new Error('not a CMV film');
+  const json =
+    8 +
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
+      4,
+      true
+    );
+  if (bytes.length < json) return;
+  const { chunks } = JSON.parse(
+    new TextDecoder().decode(bytes.subarray(8, json))
+  ) as FilmMeta;
+  return json + chunks * INDEX_ENTRY;
+}
+
+/** A film's header and index (its first `headLength` bytes). */
 export function readFilm(bytes: Uint8Array): {
   body: number;
   chunks: FilmChunk[];
@@ -317,9 +337,11 @@ export class Film {
 
   readonly bytes: Uint8Array;
 
-  constructor(bytes: Uint8Array) {
+  /** `bytes` may still be arriving past its header and index (`head`, read
+   * already by a caller that had only those): a chunk is read when asked for. */
+  constructor(bytes: Uint8Array, head = readFilm(bytes)) {
     this.bytes = bytes;
-    const { body, chunks, meta } = readFilm(bytes);
+    const { body, chunks, meta } = head;
     this.body = body;
     this.chunks = chunks;
     this.meta = meta;

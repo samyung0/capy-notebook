@@ -54,9 +54,11 @@ export function FilmEmbed({
           <FilmView
             contain={contain}
             embedded
+            id={fileId}
             key={links.url}
             name={file?.name ?? ''}
             onRetry={() => void refetch()}
+            sha={links.sourceSHA256}
             url={links.url}
           />
         </Suspense>

@@ -109,14 +109,14 @@ func (a *api) createBoard(ctx context.Context, scope store.AssetScope, raw json.
 // asset, as resolve admits them. A board asset's board never changes (a new
 // drawing is a new asset), so it is cached privately.
 func (a *api) getEditorAssetBoard(ctx context.Context, in *editorAssetIDInput) (*cachedBoardOutput, error) {
-	asset, err := a.readableEditorAsset(ctx, userID(ctx), in.AssetID)
+	assets, err := a.checkEditorAssets(ctx, userID(ctx), []string{in.AssetID})
 	if err != nil {
 		return nil, hErr(err)
 	}
-	if asset.Purpose != "board" {
+	if !assets[0].Readable || assets[0].Purpose != "board" {
 		return nil, hErr(store.ErrNotFound)
 	}
-	board, err := a.s.EditorAssetBoard(ctx, asset.ID)
+	board, err := a.s.EditorAssetBoard(ctx, in.AssetID)
 	if err != nil {
 		return nil, hErr(err)
 	}

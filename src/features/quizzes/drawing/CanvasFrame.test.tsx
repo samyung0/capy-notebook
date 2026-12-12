@@ -29,7 +29,12 @@ vi.mock('./DrawingBoardScreen', () => ({
 const get = vi.hoisted(() => vi.fn());
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
-  api: { get },
+  api: {
+    get,
+    post: async (_path: string, { ids }: { ids: string[] }) => ({
+      assets: ids.map((assetId) => ({ assetId, readable: false })),
+    }),
+  },
 }));
 
 const { createRoot } = await import('react-dom/client');

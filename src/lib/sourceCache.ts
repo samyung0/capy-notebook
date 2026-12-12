@@ -127,7 +127,7 @@ async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 /** Whether storing `bytes` more leaves offline drafts their reserve. Without
  * an estimate (a browser or context without one) nothing is cached, as in
  * private mode. */
-async function leavesDraftReserve(bytes: number): Promise<boolean> {
+export async function leavesDraftReserve(bytes: number): Promise<boolean> {
   try {
     const { quota, usage } = await navigator.storage.estimate();
     return (

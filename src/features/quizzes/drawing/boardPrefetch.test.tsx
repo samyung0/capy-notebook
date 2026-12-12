@@ -27,17 +27,16 @@ vi.mock('./DrawingBoardScreen', () => ({
     <i data-board={hidden ? 'hidden' : 'shown'} />
   ),
 }));
-// Asset links (the sample's picture) and boards (its board JSON) resolve
-// when the test says.
-const links = vi.hoisted(() => [] as ((link: { url: string }) => void)[]);
-vi.mock('@/features/materials/resolvedAssetLinks', () => ({
-  assetLink: () => new Promise((resolve) => links.push(resolve)),
-  heldAssetLink: () => undefined,
+const link = vi.hoisted(() => ({
+  resolve: (_asset: { blob: Blob }) => undefined as void,
 }));
-const boards = vi.hoisted(() => [] as ((board: unknown) => void)[]);
-vi.mock('@/api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/client')>()),
-  api: { get: () => new Promise((resolve) => boards.push(resolve)) },
+vi.mock('@/features/materials/assetLoader', () => ({
+  holdAsset: () => () => undefined,
+  loadAsset: (id: string) =>
+    new Promise((resolve) => {
+      if (id === 'asset_board') link.resolve = resolve;
+    }),
+  peekAsset: () => undefined,
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -127,6 +126,9 @@ it('a part in review or disabled mounts no board ahead; one taking an answer doe
 });
 
 it('a sample field holds the board only once its sample board is fetched', async () => {
+  const json = JSON.stringify({
+    blocks: { page: { 'sys:flavour': 'affine:page' } },
+  });
   const root = mount();
   await act(async () =>
     root.render(
@@ -142,11 +144,9 @@ it('a sample field holds the board only once its sample board is fetched', async
   await runIdle();
   expect(document.querySelector('[data-board]')).toBeNull();
 
-  await act(async () => {
-    for (const resolve of boards.splice(0))
-      resolve({ blocks: { page: { 'sys:flavour': 'affine:page' } } });
-  });
-  // Fetched and built, the board waits for idle time.
+  await act(async () => link.resolve({ blob: new Blob([json]) }));
+  // Fetched and built, the sample shows (unreadable here) and the board waits
+  // for idle time.
   for (let i = 0; i < 50 && idle.size === 0; i++)
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
   await runIdle();

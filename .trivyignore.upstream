@@ -11,6 +11,12 @@ CVE-2025-6020 exp:2026-12-20
 CVE-2026-124851 exp:2026-12-20
 CVE-2026-85091 exp:2026-12-20
 
+# pgvector/pgvector:0.8.7-pg16 (same build, none newer; Epo 2026-12-11):
+# util-linux (mount TOCTOU) and glibc (OUTPUT_CHARSET). Postgres binds the
+# private address only and runs no mount program.
+CVE-2026-53613 exp:2026-12-25
+CVE-2026-136270 exp:2026-12-25
+
 # redis:7.4.12-alpine (alpine 3.21.10, upstream build 2026-11-12, none newer;
 # Epo 2026-12-06): busybox and ssl_client. Redis binds the private address only.
 CVE-2026-140044 exp:2026-12-20

@@ -54,6 +54,10 @@ var aiSuffixes = []string{
 	"/check",
 }
 
+// editorAssetCheck reads which images and audio the caller may open and calls
+// no model: the default class, though it ends in /check.
+const editorAssetCheck = "/api/editor-assets/check"
+
 var editorSuffixes = []string{
 	"/ai/copilot",
 }
@@ -106,6 +110,9 @@ func classify(method, path string) class {
 	}
 	if path == "/api/edit-incidents" {
 		return classIncident
+	}
+	if path == editorAssetCheck {
+		return classDefault
 	}
 	if (strings.HasPrefix(path, "/api/files/") || strings.HasPrefix(path, "/api/canvases/")) &&
 		strings.HasSuffix(path, "/thumbnail") {

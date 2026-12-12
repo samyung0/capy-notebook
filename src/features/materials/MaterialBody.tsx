@@ -89,6 +89,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { dropDeviceCopies } from '@/lib/sourceCache';
+import { forgetAssetChecks } from './assetLoader';
 import type { MaterialDocument } from './document';
 import { HeavyMaterialGate } from './HeavyMaterialGate';
 import { type HeavyMaterialChoice, heavyMaterial } from './heavyDocument';
@@ -98,7 +99,6 @@ import { RemovedAssetsContext, useRemovedAssets } from './MediaAssetView';
 import { MermaidMaterialView } from './MermaidMaterialView';
 import { DocumentAttribution, loadPreview, NoteBody } from './NoteBody';
 import type { NoteCitationTarget } from './openItem';
-import { forgetAssetLinks } from './resolvedAssetLinks';
 import { useShowDeleted } from './shownDeleted';
 import { storedCards, storedQuestions } from './storedItems';
 
@@ -404,8 +404,8 @@ function MaterialContentBody({
     if (!lost) return;
     if (deleted) void dropDeletedCopies(owner, materialId);
     else void dropDeviceCopies(materialId);
-    // Signed links outlast access by their lifetime, but no further (Epo Q678 A).
-    forgetAssetLinks();
+    // Every asset is checked again before it shows (assetLoader.ts).
+    forgetAssetChecks();
   }, [lost, deleted, owner, materialId]);
   // Deleted while this page showed it, live or from its device copy: that
   // stays, read-only, while this device holds unsent edits to it (`kept`),

@@ -13,7 +13,7 @@ import type { User } from '@/api/types';
 import { signInHref } from '@/features/auth/clerk';
 import { CLERK_JS_VERSION } from '@/features/auth/clerkVersion';
 import { forgetMadeMaterials } from '@/features/canvas/useCanvasMaterials';
-import { forgetAssetLinks } from '@/features/materials/resolvedAssetLinks';
+import { forgetAssets } from '@/features/materials/assetLoader';
 import { claimAccountData } from '@/lib/accountData';
 import { isAuthForm, likelySignedOut } from '@/lib/clerkSession';
 import { claimSentOpens } from '@/lib/sentOpens';
@@ -74,7 +74,7 @@ function AuthTokenBridge({ children, pending }: AuthProviderProps) {
       // that account's (before the token getter below releases them).
       if (previousIdentity.current !== undefined) dropHeldRequests();
       forgetMadeMaterials();
-      forgetAssetLinks();
+      forgetAssets();
       // An Office open can only be pending after a page started one, so
       // the first identity has none, and the open code stays out of the
       // app's entry (Q908).
