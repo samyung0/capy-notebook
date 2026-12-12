@@ -3,6 +3,7 @@
 @import "tailwindcss/preflight.css" layer(base);
 /* Capy's role tokens, selected by the data-style, data-radius and data-theme
    the host sends (set-appearance). */
+@import "../styles/tokens/themes/shared.css";
 @import "../styles/tokens/themes/capy.css";
 @import "../styles/tokens/themes/flat.css";
 @import "../styles/cjkFont.css";

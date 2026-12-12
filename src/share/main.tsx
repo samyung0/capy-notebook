@@ -7,7 +7,7 @@ import {
 } from '@/features/materials/youtubeUrl';
 import {
   currentNoteFont,
-  defaultNoteFont,
+  DEFAULT_NOTE_FONT,
   setNoteFont,
 } from '@/features/notes/noteFont';
 // @ts-expect-error generated at build time by the Paraglide Vite plugin
@@ -55,9 +55,8 @@ if (state.kind === 'notes') {
     const toc = target.closest<HTMLElement>('[data-toc-order]');
     if (toc) scrollToTocHeading(toc, Number(toc.dataset.tocOrder));
     if (target.closest('[data-note-font-toggle]')) {
-      const style = document.documentElement.dataset.style;
       setNoteFont(
-        currentNoteFont(style) === 'system' ? defaultNoteFont(style) : 'system'
+        currentNoteFont() === 'system' ? DEFAULT_NOTE_FONT : 'system'
       );
     }
     // The poster stands in for the player until clicked (YouTubeEmbed.tsx).

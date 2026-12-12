@@ -119,7 +119,7 @@ export function Menu({
       <DropdownMenuContent
         align={align}
         className={cn(
-          'w-auto min-w-40 p-1 py-1.5',
+          'w-auto min-w-40 p-1 flat:pointer-fine:py-1 py-1.5',
           alignWidthToTrigger && 'w-(--radix-dropdown-menu-trigger-width)',
           className
         )}
@@ -133,7 +133,7 @@ export function Menu({
           {items.map((it) => (
             <Fragment key={it.id ?? it.label}>
               {it.separated && (
-                <DropdownMenuSeparator className="mx-1.5 my-1.5 bg-overlay-line" />
+                <DropdownMenuSeparator className="mx-1.5 flat:pointer-fine:my-1 my-1.5 bg-overlay-line" />
               )}
               {it.heading && (
                 <DropdownMenuLabel>{it.heading}</DropdownMenuLabel>

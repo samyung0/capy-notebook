@@ -27,7 +27,7 @@ export function SegmentedControl<T extends string>({
     <div
       aria-label={label}
       className={cn(
-        'grid w-full auto-cols-fr grid-flow-col overflow-hidden rounded-input border border-line sm:inline-grid sm:w-auto',
+        'grid w-full auto-cols-fr grid-flow-col overflow-hidden flat:rounded-(--radius-segmented) rounded-input border border-line sm:inline-grid sm:w-auto',
         className
       )}
       data-slot="segmented"

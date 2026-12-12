@@ -5447,21 +5447,15 @@ note's column at 912px (720px of text between 96px margins); Full width keeps
 the margins and drops the cap. In a box of 640px or less both fill the width
 with the note's gutters. Note previews use the same preference.
 
-General also holds Note font (scoped to notes only): Google Sans Flex (`ROND 40`,
-400 base) or Fustat (`500` base), both with roomy block gaps, or the system font
-with the Plate playground's compact ones (paragraphs 4px padding and 1.5 line
-height, my-1 lists, quotes, code, callouts and columns; headings unchanged).
-Without a pick the style decides: capy shows Google Sans Flex (`gsf`), flat the
-system font. A pick is per browser in `capy.noteFont` (`noteFont.ts`), not the prefs
-blob, so the head scripts in `index.html` and `share.html` set
-`<html data-note-font>` before first paint; `tailwind.css` maps it to
-`--font-sans`, `--content-weight-*` and the `--note-*` gap variables on
-`.note-editor`, which the editor, View and shared note pages all render in.
-Applying an unchanged font stores nothing, so the default keeps following the
-style. Shared note pages show the viewer's own choice (visitors without one get
-capy, so Google Sans Flex Soft) and carry a server-rendered Aa button that
-toggles the style default against `system` with plain script
-(`src/share/main.tsx`); the edge-cached HTML stays the same for everyone.
+General also holds Note font. Both styles default to Google Sans Flex Soft
+(`gsf`, `ROND 40`, weight 400). Readers can pick Fustat (weight 500) or
+System (weight 400). The choice affects notes only and keeps the same block
+spacing. The head scripts in `index.html` and `share.html` read the browser's
+`capy.noteFont` (`noteFont.ts`) and set `<html data-note-font>` before paint.
+The editor, View and shared notes use the same `.note-editor` rules in
+`tailwind.css`. Applying an unchanged font stores nothing. The shared note
+header's Aa button toggles Google Sans Flex Soft and System in `src/share/main.tsx`.
+The edge-cached HTML stays the same for everyone.
 
 The width pick also has a shortcut in the quiet row above the note's title, in
 View and Edit alike (`NoteActions` in `NoteHeading.tsx`, Epo 2026-12-08, board

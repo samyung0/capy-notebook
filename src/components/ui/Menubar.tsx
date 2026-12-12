@@ -127,7 +127,7 @@ function MenubarItem({
   return (
     <MenubarPrimitive.Item
       className={cn(
-        'relative flex cursor-default select-none items-center gap-2 rounded-button px-2 py-1.5 text-sm outline-none',
+        'relative flex cursor-default select-none items-center gap-2 rounded-button px-2 flat:pointer-fine:py-1 py-1.5 text-sm flat:pointer-fine:leading-5 outline-none',
         'focus:bg-surface-hover-bg data-[highlighted]:bg-surface-hover-bg',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
         '[&_svg]:size-4.5 [&_svg]:shrink-0',
@@ -161,7 +161,7 @@ function MenubarSubTrigger({
   return (
     <MenubarPrimitive.SubTrigger
       className={cn(
-        'flex cursor-default select-none items-center gap-2 rounded-button px-2 py-1.5 text-sm outline-none',
+        'flex cursor-default select-none items-center gap-2 rounded-button px-2 flat:pointer-fine:py-1 py-1.5 text-sm flat:pointer-fine:leading-5 outline-none',
         'focus:bg-surface-hover-bg data-[highlighted]:bg-surface-hover-bg data-[state=open]:bg-surface-hover-bg',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
         '[&_svg]:size-4.5 [&_svg]:shrink-0',

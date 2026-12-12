@@ -7,13 +7,6 @@
    ============================================================ */
 
 [data-style="capy"] {
-  /* "Fustat" is the Office frame's own static faces (office-runtime.css);
-     "Fustat Fallback" is Arial sized to Fustat (fontFallbacks.css);
-     --font-cjk is cjkFont.css. */
-  --font-sans:
-    "Fustat Variable", "Fustat", "Fustat Fallback", var(--font-cjk), system-ui,
-    -apple-system, "Segoe UI", sans-serif;
-
   /* Titles above 18px shrink on narrow screens with the notes' rule
      (tailwind.css note-fs): at 360px wide a size keeps 16px plus half of
      what it has above 16px, growing linearly to its full size at 768px.
@@ -70,8 +63,7 @@
   --label-letter-spacing: 0.06rem;
 }
 
-/* Capy's shape and density: Normal radii by default, Pill when
-   [data-radius="pill"] is selected. */
+/* Normal corners and control sizes. shared.css supplies Pill. */
 [data-style="capy"] {
   --radius-input: 8px;
   --radius-button: 8px;
@@ -109,23 +101,6 @@
     --button-h-lg: 38px;
     --control-h: 34px;
   }
-}
-
-[data-style="capy"][data-radius="pill"] {
-  --radius-input: 10px;
-  --radius-button: 10px;
-  --radius-button-lg: 10px;
-  --radius-button-xl: 10px;
-  --radius-tile: 10px;
-  --radius-toolbar: 14px;
-  --radius-toolbar-button: 10px;
-  --radius-card: 12px;
-  --radius-card-lg: 14px;
-  --radius-card-xl: 16px;
-  --radius-group: 14px;
-  --radius-select: 9999px;
-  --radius-segmented: 9999px;
-  --radius-segmented-thumb: 9999px;
 }
 
 /* ---------------- capy · LIGHT ---------------- */

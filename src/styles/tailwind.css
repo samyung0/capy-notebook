@@ -6,6 +6,7 @@
 @import "./fontFallbacks.css";
 @import "./cjkFont.css";
 @import "tailwindcss" source("../");
+@import "./tokens/themes/shared.css";
 @import "./tokens/themes/capy.css";
 @import "./tokens/themes/flat.css";
 @import "./tokens/catppuccin.css";
@@ -364,7 +365,7 @@
 
 /* The Plate settings font picker shows each option in its own font. */
 @utility font-note-fustat {
-  font-family: var(--note-font-fustat);
+  font-family: var(--font-fustat);
 }
 @utility font-note-gsf {
   font-family: var(--note-font-gsf);
@@ -599,19 +600,12 @@ math-field {
 
 @layer components {
   /* Content reading font and font-aware weight tokens:
-     - Notes (noteFont.ts): Google Sans Flex Soft (capy default), Fustat or
-       system font (flat default); an explicit pick on <html data-note-font>
-       wins for notes.
-     - Quizzes, flashcards, CSV previews ([data-content-surface]) and chat
-       answers (.streamdown-body) follow the active style (Google Sans Flex Soft
-       in capy).
+     - Both styles use Google Sans Flex Soft on notes, chat answers, quizzes,
+       flashcards and CSV previews. Only notes honour a browser font pick.
      - Content weight tokens step ~100 units lighter where Google Sans Flex Soft
        draws, floored at 550 where Capy CJK draws Semibold, while defaulting to
        Fustat's weights everywhere else. */
   :root {
-    --note-font-fustat:
-      "Fustat Variable", "Fustat", "Fustat Fallback", var(--font-cjk),
-      system-ui, -apple-system, "Segoe UI", sans-serif;
     --note-font-gsf:
       "Google Sans Flex Variable", "Google Sans Flex Fallback", var(--font-cjk),
       system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -636,14 +630,9 @@ math-field {
     --note-leading: 1.5;
   }
 
-  :root[data-note-font="gsf"] .note-editor,
-  :root[data-style="capy"]:not(
-      [data-note-font="fustat"],
-      [data-note-font="system"]
-    )
-    .note-editor,
-  :root[data-style="capy"] .streamdown-body,
-  :root[data-style="capy"] [data-content-surface] {
+  :root:not([data-note-font="fustat"], [data-note-font="system"]) .note-editor,
+  :root .streamdown-body,
+  :root [data-content-surface] {
     --font-sans: var(--note-font-gsf);
     font-family: var(--note-font-gsf);
     font-variation-settings: "ROND" 40;
@@ -661,21 +650,16 @@ math-field {
   }
 
   :root[data-note-font="fustat"] .note-editor {
-    --font-sans: var(--note-font-fustat);
-    font-family: var(--note-font-fustat);
+    --font-sans: var(--font-fustat);
+    font-family: var(--font-fustat);
     font-variation-settings: normal;
   }
 
-  :root[data-note-font="system"] .note-editor,
-  :root[data-style="flat"]:not(
-      [data-note-font="fustat"],
-      [data-note-font="gsf"]
-    )
-    .note-editor {
+  :root[data-note-font="system"] .note-editor {
     --font-sans: var(--note-font-system);
     font-family: var(--note-font-system);
     font-variation-settings: normal;
-    /* capy's body weight (500) suits Fustat; system text reads at 400. */
+    /* System text reads at 400, Fustat at 500. */
     font-weight: 400;
   }
 

@@ -165,17 +165,21 @@ A style is the app's look on `<html data-style>`: `capy` (the default) or
 Mocha) picks its light or dark palette. Settings → Customizations and
 `ThemeDrawer` choose Mode and Corners.
 
-- Capy's colours, type and Normal/Pill shape blocks live in
+- Capy's colours, type scale and Normal corners live in
   `src/styles/tokens/themes/capy.css` (with `[data-style="capy"]`-scoped tonal
   control and grouped-settings rules in `src/styles/capy-components.css`),
-  Flat's in `flat.css`.
-- Flat is a local preview. Set `capy.style` to `flat` in localStorage and
-  reload. Clear that key to return to Capy. The `flat:` Tailwind variant
-  scopes layout changes to this style. System type, a warm grey sidebar,
+  Flat's in `flat.css`. Both use the Fustat app font stack and Pill corners
+  in `shared.css`. The local preview's Normal/Pill switch changes controls
+  and cards in either style. Flat keeps the outer panels square.
+- For the local preview run `pnpm dev` with mock data and open
+  `/artifacts/2026-12-12-flat-preview/index.html`. The toolbar switches style,
+  mode and corners on this browser. Select Capy to restore the default style. The `flat:` Tailwind variant
+  scopes layout changes to this style. A warm grey sidebar,
   28px desktop nav rows, 44px workspace section headers and square shell
   panels keep controls compact. From 768px Workspaces shares its heading
   row with the filters and New workspace. The rail, Files and chat keep
-  Capy's breakpoints. The stored Capy corner preference stays independent.
+  Capy's breakpoints. On a fine pointer Flat uses 28px single-line menu
+  and select rows with 14px labels. Touch retains the larger rows.
 - App UI chrome in `capy` uses **Fustat** (`500/800` scale) with a dark active
   sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
   page, softer dividers and borders), accent-filled checked `Switch`, tonal
@@ -183,7 +187,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   phones, with a compact menu and accent-tinted bold checked item), card-track
   `SegmentedControl`, and grouped `SettingGroup` cards across all Settings tabs
   at a `44rem` narrow max-width.
-- Content reading surfaces in `capy` default to **Google Sans Flex Soft**
+- Content reading surfaces in both styles default to **Google Sans Flex Soft**
   (`@fontsource-variable/google-sans-flex/rond.css` with
   `font-variation-settings: "ROND" 40`, metric-matched `"Google Sans Flex
   Fallback"`, base weight `400`): Plate notes (`.note-editor` and Markdown file
@@ -192,15 +196,14 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
   (floored at `550`, where `Capy CJK` draws Semibold; Plate bold mark `700`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
-  `--radius-button-xl` (Button `lg`: 10px in both Capy corners, 6px in Flat),
+  `--radius-button-xl` (Button `lg`: 6px in Flat Normal, 10px otherwise),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the
   thumbnail's outer focus ring is 1px more, its image 1px less),
   `--radius-card`, `--radius-card-lg`, `--radius-card-xl` (shell panels),
   `--radius-flashcard` (study and grid flashcards; 24px in both Capy Normal and
   Pill). `--radius-toolbar` and `--radius-toolbar-button` are every floating bar
   and its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
-  BlockSuite's menus (8 and 5px in Capy Normal and Flat, 14 and 10px in Capy
-  Pill); see "The note's and the board's chrome" in
+  BlockSuite's menus (8 and 5px in Normal, 14 and 10px in Pill); see "The note's and the board's chrome" in
   [plate-editor.md](plate-editor.md#the-notes-and-the-boards-chrome).
 - Control heights: `--button-h-sm`, `--button-h-lg` and `--control-h`
   (Button, Input and Select `md`, one value so a button beside a field lines
@@ -210,7 +213,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   A page or file header's action (New workspace, the workspace
   Dashboard's Upload and Make a quiz, New assignment, Add practice, a
   file's Preview, a quiz's or set's Practice) is `PageButton`, sized by
-  `--page-button-h` (`34px` in Capy, `36px` on phones and `30px` from sm in Flat). The center header row
+  `--page-button-h` (`34px` in Capy, `36px` on phones and `34px` from sm in Flat). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
   Files view is, cannot squeeze it below its 44px.
   An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row

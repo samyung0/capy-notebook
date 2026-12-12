@@ -111,7 +111,7 @@ export function NoteBlocks({
   );
 }
 
-/** Swaps the note between the style's default note font and the system font for
+/** Swaps the note between Google Sans Flex Soft and the system font for
  * this browser; main.tsx handles the click, so the server renders it for every
  * visitor. */
 function NoteFontButton() {

@@ -1,9 +1,6 @@
 /* Flat shares Capy's semantic tokens. The outer panels meet edge to edge,
    while fields, buttons and cards inside them keep small corners. */
 [data-style="flat"] {
-  --font-sans:
-    system-ui, -apple-system, "Segoe UI", var(--font-cjk), sans-serif;
-
   --display-font-size: 1.75rem;
   --display-font-weight: 700;
   --display-line-height: 1.2;
@@ -28,11 +25,11 @@
   --subtitle-line-height: 1.45;
 
   --body-font-size: 0.875rem;
-  --body-font-weight: 400;
+  --body-font-weight: 500;
   --body-line-height: 1.45;
 
   --meta-font-size: 0.8125rem;
-  --meta-font-weight: 400;
+  --meta-font-weight: 500;
   --meta-line-height: 1.35;
 
   --label-font-size: 0.6875rem;
@@ -45,7 +42,8 @@
   --radius-button: 6px;
   --radius-button-lg: 6px;
   --radius-button-xl: 6px;
-  --radius-row: 6px;
+  --radius-select: 6px;
+  --radius-segmented: 6px;
   --radius-tile: 6px;
   /* BlockSuite's floating bars and menus, and a bar's buttons. */
   --radius-toolbar: 8px;
@@ -61,9 +59,9 @@
   --button-h-lg: 40px;
   --control-h: 36px;
   --page-button-h: 36px;
-  --button-px: 12px;
+  --button-px: 14px;
   --button-lg-px: 16px;
-  --button-text: 0.8125rem;
+  --button-text: 0.875rem;
   --button-lg-text: 0.875rem;
 
   /* Top inset bar geometry (flat edition) */
@@ -74,9 +72,9 @@
 
 @media (min-width: 640px) {
   [data-style="flat"] {
-    --button-h-lg: 36px;
-    --control-h: 30px;
-    --page-button-h: 30px;
+    --button-h-lg: 38px;
+    --control-h: 34px;
+    --page-button-h: 34px;
   }
 }
 

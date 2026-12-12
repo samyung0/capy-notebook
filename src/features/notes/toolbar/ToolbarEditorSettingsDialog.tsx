@@ -31,7 +31,6 @@ import {
 } from '@/features/notes/noteEditorPrefs';
 import { currentNoteFont, setNoteFont } from '@/features/notes/noteFont';
 import { m } from '@/i18n';
-import { useTheme } from '@/theme/theme';
 import { ToolbarButton } from './ToolbarButton';
 
 export function EditorSettingsDialog() {
@@ -41,7 +40,6 @@ export function EditorSettingsDialog() {
   const setDisplayWidth = useNoteEditorPrefs((state) => state.setDisplayWidth);
   const mermaidTheme = useNoteEditorPrefs((state) => state.mermaidTheme);
   const setMermaidTheme = useNoteEditorPrefs((state) => state.setMermaidTheme);
-  const { style } = useTheme();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('general');
   const formId = useId();
@@ -51,7 +49,7 @@ export function EditorSettingsDialog() {
       displayWidth,
       enabled,
       mermaidTheme,
-      noteFont: currentNoteFont(style),
+      noteFont: currentNoteFont(),
     },
   });
 
@@ -61,7 +59,7 @@ export function EditorSettingsDialog() {
         displayWidth,
         enabled,
         mermaidTheme,
-        noteFont: currentNoteFont(style),
+        noteFont: currentNoteFont(),
       });
       setTab('general');
     }
@@ -98,8 +96,7 @@ export function EditorSettingsDialog() {
             setEnabled(draft.enabled);
             setDisplayWidth(draft.displayWidth);
             setMermaidTheme(draft.mermaidTheme);
-            // An unchanged font stays unpicked, so it keeps following the style.
-            if (draft.noteFont !== currentNoteFont(style))
+            if (draft.noteFont !== currentNoteFont())
               setNoteFont(draft.noteFont);
             setOpen(false);
           })}
