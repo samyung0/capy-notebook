@@ -885,6 +885,15 @@ After a deploy that changes them, compare the container's memory
 (`docker stats --no-stream $(docker ps -qf name=collaboration)`) at idle
 and after a busy period with the numbers from before.
 
+When material rooms close together, freeing idle Yrs trees can fault
+swapped pages back into RAM. The server releases up to two trees at a
+time on Tokio's blocking pool while final session writes and folds run
+independently. A note or flashcard set that still needs projection hands
+its tree to the existing blocking projection task instead. Boards use saved
+bytes and quizzes project from storage. Pending releases
+still count toward the admission check through RSS and swap, even after
+the active room count falls to zero.
+
 Those settings return only a heap's top, so the collaboration server also
 gives memory back itself (Epo 2026-11-24). Measured on the production box
 with production's settings (the room-memory reports
@@ -898,8 +907,9 @@ the bench behind them is
   besides the room: the stored state's decode, the projection it measures,
   a quiz's other document; todo-collab-memory.md, 2026-12-11), once a room
   unloaded and its projection and fold ended, or once a discard moved its
-  lineage, glibc's `malloc_trim(0)` runs on a blocking thread, never a
-  room's. `/metrics` counts the requests
+  lineage, glibc's `malloc_trim(0)` runs on a blocking thread. On material
+  unload and discard the trim request also waits for the room to release
+  its tree. `/metrics` counts the requests
   (`capy_collaboration_trim_requests_total`), merged or not. glibc
   holds each arena's lock while it trims it, and production runs two arenas
   (`MALLOC_ARENA_MAX=2`), so a trim stalls allocations server-wide: trims run

@@ -237,7 +237,10 @@ same room driver. The traffic stage checks admission and saves at every
 step. The last stage reopens the edited rooms in a fresh process.
 The [clean board unload comparison](collaboration/reports/2026-12-13-clean-board-unload.md)
 uses the same workload and times the folds and projections after all
-clients disconnect together.
+clients disconnect together. The
+[background release comparison](collaboration/reports/2026-12-13-background-release.md)
+also tracks server responsiveness and memory while idle Yrs documents
+are freed under swap pressure.
 
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)

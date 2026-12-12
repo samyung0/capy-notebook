@@ -1788,7 +1788,7 @@ async fn run(
 }
 
 impl Room {
-    async fn serve(&mut self, rx: &mut mpsc::Receiver<RoomCmd>) {
+    async fn serve(mut self, rx: &mut mpsc::Receiver<RoomCmd>) {
         loop {
             let deadline = self.next_deadline();
             use futures::FutureExt;
@@ -1831,7 +1831,7 @@ impl Room {
                             let _ = reply.send(Err("room unloaded".into()));
                         }
                     }
-                    self.unload().await;
+                    self.unload();
                     return;
                 }
             }
@@ -7303,7 +7303,7 @@ impl Room {
 
     // -------------------------------------------------------------------- unload
 
-    async fn unload(&mut self) {
+    fn unload(mut self) {
         log(
             Level::Info,
             "room_unload",
@@ -7367,12 +7367,18 @@ impl Room {
         };
         let app = self.app.clone();
         let (model, doc_kind) = (note.model, note.doc);
-        // Quizzes and boards project from storage. Only retain a live tree
-        // while a dirty note or set needs it for its final projection.
-        let doc = if !model.quiz() && note.stored_version > note.projected_version {
-            self.document()
-        } else {
-            None
+        // Move the tree exactly once. A dirty note or set releases it in
+        // content_of's blocking task. Quizzes project from storage.
+        let (doc, release) = match self.state {
+            State::Doc(doc)
+                if self.discard_pending.is_none()
+                    && !model.quiz()
+                    && note.stored_version > note.projected_version =>
+            {
+                (Some(doc), None)
+            }
+            State::Doc(doc) => (None, Some(doc)),
+            State::Board(_) => (None, None),
         };
         let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
@@ -7382,13 +7388,10 @@ impl Room {
             note.projected_version,
         );
         let discarded = self.discard_pending.take();
-        let room = self.name.clone();
-        tokio::spawn(async move {
+        let room = self.name;
+        let finish = async move {
             if let Some(cause) = discarded {
                 crate::eviction::move_lineage(&app, &room, cause).await;
-                // Usually the document's last reference: freed before the trim.
-                drop(doc);
-                crate::trim::give_back();
                 return;
             }
             let failed = |error: String| {
@@ -7480,10 +7483,30 @@ impl Room {
                 };
                 tokio::join!(projecting, folding);
             }
+        };
+        tokio::spawn(async move {
+            // A backlog of cold trees must not delay session writes or folds.
+            tokio::join!(finish, release_document(release));
             // What the room, its fold and its projection freed goes back.
             crate::trim::give_back();
         });
     }
+}
+
+/// Dropping a swapped-out Yrs tree can fault in thousands of allocations.
+/// Limit concurrent drops before they enter the shared blocking pool.
+async fn release_document(doc: Option<Doc>) {
+    static DROPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let Some(doc) = doc else { return };
+    let permit = DROPS
+        .acquire()
+        .await
+        .expect("the drop semaphore stays open");
+    let _ = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        drop(doc);
+    })
+    .await;
 }
 
 /// The board work permit (`work.rs`) for a board's `kind` of work on `room`
@@ -7998,6 +8021,26 @@ mod tests {
 
     use crate::markers;
     use crate::model::Model;
+
+    #[tokio::test]
+    async fn release_waits_for_the_tree_to_drop_off_the_runtime_thread() {
+        struct LastReference(std::sync::mpsc::Sender<std::thread::ThreadId>);
+        impl Drop for LastReference {
+            fn drop(&mut self) {
+                self.0.send(std::thread::current().id()).unwrap();
+            }
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let last = LastReference(tx);
+        let doc = Doc::new();
+        doc.observe_update_v1_with("release", move |_, _| {
+            let _ = &last;
+        })
+        .unwrap();
+        super::release_document(Some(doc)).await;
+        assert_ne!(rx.try_recv().unwrap(), std::thread::current().id());
+    }
 
     /// A room's document as its load built it before cut 1: the stored state
     /// replayed into a scratch document, encoded whole and applied into the
