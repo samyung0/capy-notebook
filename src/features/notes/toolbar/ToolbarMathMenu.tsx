@@ -10,6 +10,7 @@ import {
   MATH_TEMPLATES,
 } from '@/features/notes/mathInsert';
 import { ToolbarButton } from '@/features/notes/toolbar/ToolbarButton';
+import { m } from '@/i18n';
 
 /** The toolbar's Σ: an inline formula and the common templates, which go
  * into the formula being edited. The note toolbar and the question text
@@ -40,10 +41,10 @@ export function ToolbarMathMenu({
       >
         <BlockToolbar className="border-0 shadow-none">
           <ToolbarButton
-            label={label}
+            label={m.editor_math_new()}
             onClick={() => insertInlineEquation(editor)}
           >
-            <EditorIcon name="sigma" />
+            <EditorIcon name="plus" />
           </ToolbarButton>
           {MATH_TEMPLATES.map(([glyph, tex, title]) => (
             <ToolbarButton

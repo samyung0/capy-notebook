@@ -68,7 +68,7 @@ export function TextView({
             className={cn(
               trailing[index] && 'whitespace-nowrap',
               // The editor's formula box: 16px above and below.
-              token.type === 'display' && 'block py-4 text-center'
+              token.type === 'display' ? 'block py-4 text-center' : 'mx-0.75'
             )}
             key={index}
           >

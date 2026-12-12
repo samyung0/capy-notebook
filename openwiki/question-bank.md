@@ -2040,8 +2040,8 @@ learners' open answers have the same 5,000-character cap, counted on the
 written text with its formulas as `$…$` LaTeX. A learner writes a long answer
 in `TextEditor` with `answer` (Epo 2026-11-16, mock B at
 claude.ai/artifact/Ldhc6HwtzkHbXbTEp2zQ7Z): text on ruled lines, one
-Formula button (it opens the Σ templates: Formula, Sum, Integral, Limit, Nth
-root, Logarithm, Vector), the formula keyboard and the formula menu beside it,
+borderless Formula button (its Σ templates start with + New formula, then Sum,
+Integral, Limit, Nth root, Logarithm and Vector), the formula keyboard and the formula menu beside it,
 the character count at the right; an inline formula on the ruled lines is
 marked by an accent underline on its line while edited or selected, not an
 outline the line would clip (`FormulaUnderline` in `TextEditor.tsx`,
@@ -2049,7 +2049,11 @@ outline the line would clip (`FormulaUnderline` in `TextEditor.tsx`,
 not on it, puts the caret on the side clicked (`FormulaCaretPlugin` in `src/features/notes/formulaCaret.ts`, notes too: Chrome lands it in
 the formula's hidden spacer, where typing wrote nothing); the editor loads lazily, and a read-only or checked answer is a
 `TextView` on the same lines. Results, Approve and the report draw the answer
-with its formulas (`TextView marks`). A marking point is edited in place as
+with its formulas (`TextView marks`). Inline formulas have 3 px on each side in both views.
+In the question editor and long answers, a single click opens MathLive. Enter
+returns to text after an inline formula. Escape selects an existing formula
+for deletion. A new vector opens with its argument selected for typing.
+A marking point is edited in place as
 the Solution's text is (`BlocksColumn` with `inline`: bold, italic,
 underline and inline formulas, no display formulas), and every place that
 shows points draws them with `TextView marks`. The grading model receives the

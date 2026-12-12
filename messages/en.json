@@ -2097,6 +2097,7 @@
   "editor_graph": "Graph",
   "editor_plot": "Plot",
   "editor_embed_save_failed": "The block could not be saved.",
+  "editor_math_new": "New formula",
   "editor_math_sum": "Sum",
   "editor_math_integral": "Integral",
   "editor_math_limit": "Limit",

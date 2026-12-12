@@ -79,12 +79,39 @@ async function typeIntoNote(page: Page, typed: string) {
   await expect(editable(page)).toContainText(typed);
 }
 
+test('the editor actions disappear on the first frame of Preview', async ({
+  page,
+}) => {
+  await page.goto(SCENARIOS);
+  const button = page.getByRole('button', {
+    exact: true,
+    name: m.editor_embed_preview(),
+  });
+  await expect(button).toBeEnabled({ timeout: 30_000 });
+  const visibility = await button.evaluate((control) => {
+    const mount = control.closest('[data-note-mount]')!;
+    return new Promise<string>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!mount.hasAttribute('inert')) return;
+        observer.disconnect();
+        requestAnimationFrame(() =>
+          resolve(getComputedStyle(control).visibility)
+        );
+      });
+      observer.observe(mount, { attributeFilter: ['inert'], attributes: true });
+      control.click();
+    });
+  });
+  expect(visibility).toBe('hidden');
+  await expect(preview(page)).toBeVisible();
+});
+
 test('Edit comes back with the caret where it was', async ({ page }) => {
   await typeIntoNote(page, ' Before preview.');
   await pressPreview(page);
   await expect(preview(page)).toContainText('Before preview.');
   await pressEdit(page);
-  await expect(editable(page)).toBeVisible({ timeout: 30_000 });
+  await expect(editable(page)).toBeFocused({ timeout: 30_000 });
   await page.keyboard.type(' Back.');
   await expect(editable(page)).toContainText('Before preview. Back.');
 });

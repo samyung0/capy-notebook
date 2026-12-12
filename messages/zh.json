@@ -1967,6 +1967,7 @@
   "editor_graph": "函数图",
   "editor_plot": "曲线图",
   "editor_embed_save_failed": "无法保存此内容。",
+  "editor_math_new": "新建公式",
   "editor_math_sum": "求和",
   "editor_math_integral": "积分",
   "editor_math_limit": "极限",

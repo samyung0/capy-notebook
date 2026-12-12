@@ -3579,6 +3579,8 @@ question or card from a review summary scrolls into view in the quiz's list or
 the set's grid. Preview, in the quiet row above the note's title, shows the whole note as its readers read it,
 with embeds answerable and cards to study; the button turns into Edit, which goes back.
 The editor stays mounted, joined and undoable behind it (its mounts hidden and `inert`).
+Shared buttons exclude visibility from their transitions so the editor's actions
+disappear on the first frame of Preview.
 `NotePreview` portals into a host under the editor's save strips, so the strips and their
 actions stay reachable (Review leaves Preview first), and it reads none of the editor's
 contexts. It draws `PaintedNote` from the editor's own value, so it reads no note body,

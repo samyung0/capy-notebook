@@ -29,7 +29,7 @@ export interface MathFieldProps {
   minHeight?: number;
   onCancel?: () => void;
   onChange: (value: string) => void;
-  onCommit?: (value: string) => void;
+  onCommit?: (value: string, reason: 'enter' | 'blur') => void;
   onControlsReady?: (controls: MathFieldControls | null) => void;
   /** An accent underline in place of the outline, for a formula on ruled
    * lines (a learner's long answer, Epo 2026-11-16). */
@@ -95,14 +95,14 @@ export function MathField({
         callbacks.current.onChange(element.value);
       };
       let finished = false;
-      const commit = () => {
+      const commit = (reason: 'enter' | 'blur') => {
         if (!finished) {
           finished = true;
           element.menuItems = [];
-          callbacks.current.onCommit?.(element.value);
+          callbacks.current.onCommit?.(element.value, reason);
         }
       };
-      const blur = commit;
+      const blur = () => commit('blur');
       const isConjugateBoundary = (position: number) => {
         if (position < 0 || position > element.lastOffset) return false;
         const info = element.getElementInfo(position);
@@ -202,7 +202,7 @@ export function MathField({
         }
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
-          commit();
+          commit('enter');
         }
       };
       element.addEventListener('beforeinput', beforeInput);
@@ -221,7 +221,9 @@ export function MathField({
       styles.textContent = mathFieldStyles;
       element.shadowRoot?.append(styles);
       element.setValue(initial.current, {
-        selectionMode: 'after',
+        selectionMode: initial.current.includes('\\placeholder{')
+          ? 'placeholder'
+          : 'after',
         silenceNotifications: true,
       });
       field.current = element;

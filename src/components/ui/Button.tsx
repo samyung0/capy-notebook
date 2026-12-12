@@ -7,7 +7,7 @@ import { Icon, type IconName } from './Icon';
 // tint and shrink from the moment it lands (pressFeedback.ts), letting go over
 // the micro duration, as Chrome on Android sets `:active` only as it lifts.
 export const BASE_BUTTON_STYLE =
-  'press inline-flex relative rounded-button min-w-0 text-sm cursor-pointer select-none items-center justify-center whitespace-nowrap font-semibold leading-none outline-none transition-all duration-150 pointer-coarse:duration-(--motion-duration-micro) ease-out focus-visible:ring-2 focus-visible:ring-action pointer-fine:active:scale-[0.96] data-pressed:scale-[0.96] data-pressing:scale-[0.96] data-pressing:duration-0 disabled:pointer-events-none disabled:opacity-50';
+  'press inline-flex relative rounded-button min-w-0 text-sm cursor-pointer select-none items-center justify-center whitespace-nowrap font-semibold leading-none outline-none transition duration-150 pointer-coarse:duration-(--motion-duration-micro) ease-out focus-visible:ring-2 focus-visible:ring-action pointer-fine:active:scale-[0.96] data-pressed:scale-[0.96] data-pressing:scale-[0.96] data-pressing:duration-0 disabled:pointer-events-none disabled:opacity-50';
 
 export const buttonVariants = cva(BASE_BUTTON_STYLE, {
   // Radius classes live here because compound classes come after every
