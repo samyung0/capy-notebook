@@ -1910,7 +1910,10 @@ so the file ends partial rather than failing `provider_busy` (parts design
 §6). One job reads at most `CAPY_VLM_PAGES_PER_JOB` pages at once
 (production 40, a production input in the env manifest; UAT and local 10,
 fixed in their Compose files and the code's fallback; at least 1 or the worker
-refuses to start). Across jobs, page reads have no gate of their own (Epo
+refuses to start). The worker takes a slot before reading a JPEG or encoding
+it as a data URL. Queued pages remain on disk. Successful reads merge into
+the block list in page order after the last native block on or before their
+page. Across jobs, page reads have no gate of their own (Epo
 2026-11-04): they lease the captioning model's `model_capacities` row like its
 other calls and, past its total, wait in its one line, round-robin by job and
 user ([observability-metering.md](observability-metering.md)). A scan's reads
@@ -2071,7 +2074,13 @@ Pillow:
   vanished from the index. Each such heading becomes its own small chunk when
   the page's glyphs prove it is real visible text, including short English and
   CJK labels. Numeric-only labels, invisible text and repeated margin furniture
-  remain excluded. Existing chunks are not changed. Ported from
+  remain excluded. The worker determines insertion positions after packing.
+  For PDFs it sends only those candidates to the decoder for glyph checks,
+  still collecting every page's text for confidence. For Office the parser
+  has already verified all candidates before discarding its conversion.
+  Chunker v13 counts only native blocks when matching these saved positions
+  after scan reads, so a scan cannot shift proof to another heading.
+  Existing chunks are unchanged. Ported from
   `bench/parsers/scripts/experiment_odl_heading_retention.py`.
 - **Extraction confidence** (`retrieval/confidence.py`, stored as
   `rag_chunks.confidence` / `confidence_reasons`): agreement of the chunk's
@@ -2192,6 +2201,8 @@ whole book) and the old prose stays usable. Neither slot is user selectable
 so nobody's choice is being overridden.
 
 A parser or chunker version bump invalidates every donor and re-parses.
+The v13 change applies to all routes on the next upload. It schedules no
+background reindex of published files.
 Delete-and-re-upload with identical parse params re-parses unless a donor row
 exists; the local bundle is gone once the first ingest finished.
 
@@ -2207,10 +2218,13 @@ exists; the local bundle is gone once the first ingest finished.
   vectors and descriptor to steps 2 and 4, until step 5 publishes, and a
   failed re-ingest leaves it in place (parts design R5, 2026-10-15). A first
   ingest's alias points at its processing content at once.
-2. Embed all canonical `indexed_text` values in provider-sized batches. These
-  use heading breadcrumbs but not a mutable logical file name.
-3. Replace that content's `rag_chunks` (delete-then-insert so a shorter
-  re-ingest does not leave a stale tail).
+2. Reuse exact `indexed_text` matches under the same model pin as pgvector
+  text. Embed distinct missing inputs in provider-sized batches. Inputs use
+  heading breadcrumbs and exclude the mutable file name. The worker converts
+  each batch to SQL literals and frees the floats before its next request.
+3. Replace that content's `rag_chunks` and vectors in the same transaction.
+  After deleting the old rows, two `executemany` calls insert chunks and
+  then their vectors. Release those rows before waiting for the descriptor.
 4. The file descriptor (~50 words, one call on the ingest pin, DeepSeek V4
   Flash 0731 through OpenRouter on Reka, then DigitalOcean, then StreamLake); upsert
   `rag_content_summaries`. Like compaction's summary, the call asks for plain

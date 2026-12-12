@@ -526,10 +526,11 @@ def _validate_bundle(
     version: str,
     *,
     office: bool,
-) -> None:
+    raw_dir: Path | None = None,
+) -> list[dict[str, Any]]:
     """Verify a private copy's bounds, identity, and required contents."""
     with zipfile.ZipFile(archive_path) as archive:
-        _validated_entries(archive)
+        entries = _validated_entries(archive)
         _check_manifest(json.loads(archive.read("manifest.json")), artifact, version)
         content_list = json.loads(archive.read("content_list.json"))
         if not isinstance(content_list, list):
@@ -563,6 +564,10 @@ def _validate_bundle(
                 raise ParserClientError(
                     "Office parse artifact has invalid heading evidence"
                 )
+        if raw_dir is not None:
+            for info in entries:
+                _read_entry(archive, info, raw_dir / info.filename)
+        return content_list
 
 
 def _read_entry(
@@ -587,12 +592,11 @@ def _extract(
     version: str,
     *,
     office: bool = False,
-) -> None:
+) -> list[dict[str, Any]]:
     with _private_copy(artifact) as bundle:
-        _validate_bundle(bundle, artifact, version, office=office)
-        with zipfile.ZipFile(bundle) as archive:
-            for info in _validated_entries(archive):
-                _read_entry(archive, info, raw_dir / info.filename)
+        return _validate_bundle(
+            bundle, artifact, version, office=office, raw_dir=raw_dir
+        )
 
 
 def convert_legacy(
@@ -682,25 +686,16 @@ def extract_artifact(
         raise ParserClientError("parsed artifact handoff has an unexpected version")
     raw_dir.mkdir(parents=True, exist_ok=True)
     try:
-        _extract(
+        return _extract(
             artifact,
             raw_dir,
             expected_version,
             office=office,
         )
-        content_path = raw_dir / "content_list.json"
-        if content_path.stat().st_size > cfg.parse_content_max_bytes:
-            raise ParserClientError("content_list.json exceeds configured byte limit")
-        content_list = json.loads(content_path.read_text(encoding="utf-8"))
     except ParserClientError:
         raise
     except (KeyError, OSError, ValueError, zipfile.BadZipFile) as exc:
         raise ParserClientError("parsed artifact could not be read") from exc
-    if not isinstance(content_list, list):
-        raise ParserClientError("content_list.json is not a list of blocks")
-    if len(content_list) > cfg.parse_content_max_blocks:
-        raise ParserClientError("content_list.json contains too many blocks")
-    return content_list
 
 
 def discard_artifact(artifact: Mapping[str, Any]) -> None:
@@ -744,7 +739,7 @@ def parse_to_bundle(
     raw_dir.mkdir(parents=True, exist_ok=True)
     artifact = _request_artifact(descriptor, upload_name, request_id)
     try:
-        _extract(
+        content_list = _extract(
             artifact,
             raw_dir,
             version,
@@ -763,21 +758,13 @@ def parse_to_bundle(
         shutil.rmtree(raw_dir, ignore_errors=True)
         raw_dir.mkdir(parents=True, exist_ok=True)
         artifact = _request_artifact(descriptor, upload_name, request_id)
-        _extract(
+        content_list = _extract(
             artifact,
             raw_dir,
             version,
             office=office,
         )
 
-    content_path = raw_dir / "content_list.json"
-    if content_path.stat().st_size > cfg.parse_content_max_bytes:
-        raise ParserClientError("content_list.json exceeds configured byte limit")
-    content_list = json.loads(content_path.read_text(encoding="utf-8"))
-    if not isinstance(content_list, list):
-        raise ParserClientError("content_list.json is not a list of blocks")
-    if len(content_list) > cfg.parse_content_max_blocks:
-        raise ParserClientError("content_list.json contains too many blocks")
     return content_list, str(artifact["key"]), str(artifact.get("fingerprint") or "")
 
 

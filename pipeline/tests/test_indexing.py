@@ -118,8 +118,7 @@ async def test_every_chunk_is_stored_with_the_vector_embedded_for_it(
         (content_id,),
     ) == list(enumerate(chunk.text for chunk in chunks))
 
-    # The zip over (chunks, texts, vectors) is what pairs a passage with its
-    # embedding. Transposed vectors would leave every row present and every
+    # Transposed vectors would leave every row present and every
     # search wrong, so match each stored vector back to the input it came from.
     spec = registry.embedding_spec()
     table = store.vector_table(spec.provider_slug, spec.model_slug, spec.version)
@@ -223,6 +222,72 @@ async def test_reindex_reuses_only_exact_embedding_inputs(workspace, fake_models
         chunks=changed,
     )
     assert fake_models["embedded"][-1] == [changed[0].indexed_text()]
+
+
+async def test_batched_vectors_keep_order_and_exact_halfvec_values_on_refresh(
+    workspace, fake_models, monkeypatch
+):
+    file_id = workspace.add_file("batched.md")
+    content_id = await _attach(workspace, file_id)
+    monkeypatch.setattr(cfg, "embedding_batch", 2)
+    values = {"A": -0.123456, "B": 0.00827, "C": 0.525, "D": -0.9991}
+
+    def vector(text):
+        return [values[text]] + [0.0] * (cfg.embedding_dim - 1)
+
+    async def embed(texts, *, spec):
+        fake_models["embedded"].append(list(texts))
+        return [vector(text) for text in texts]
+
+    monkeypatch.setattr(indexing.models, "embed", embed)
+    spec = registry.embedding_spec()
+    table = store.vector_table(spec.provider_slug, spec.model_slug, spec.version)
+    for texts in ("ABAC", "ABAD"):
+        await indexing.index_file(
+            workspace_id=workspace.id,
+            content_id=content_id,
+            file_id=file_id,
+            file_name="batched.md",
+            chunks=[Chunk(text=t) for t in texts],
+        )
+        for position, text in enumerate(texts):
+            assert _rows(
+                workspace,
+                f"SELECT v.embedding = %s::halfvec FROM {table} v "
+                "JOIN rag_chunks c ON c.id = v.chunk_id "
+                "WHERE c.content_id = %s AND c.chunk_idx = %s",
+                (store.vector_literal(vector(text)), content_id, position),
+            ) == [(True,)]
+    assert fake_models["embedded"] == [["A", "B"], ["C"], ["D"]]
+
+
+async def test_incomplete_batch_stops_before_replacing_the_published_index(
+    workspace, fake_models, monkeypatch
+):
+    file_id = workspace.add_file("short.md")
+    content_id = await _attach(workspace, file_id)
+
+    async def index(texts):
+        return await indexing.index_file(
+            workspace_id=workspace.id,
+            content_id=content_id,
+            file_id=file_id,
+            file_name="short.md",
+            chunks=[Chunk(text=t) for t in texts],
+        )
+
+    await index(["Original"])
+    monkeypatch.setattr(cfg, "embedding_batch", 2)
+
+    async def embed(texts, *, spec):
+        return [_one_hot(0)]
+
+    monkeypatch.setattr(indexing.models, "embed", embed)
+    with pytest.raises(RuntimeError, match="embedding response count"):
+        await index(["First", "Second", "Third"])
+    assert _rows(
+        workspace, "SELECT text FROM rag_chunks WHERE content_id = %s", (content_id,)
+    ) == [("Original",)]
 
 
 async def test_a_refresh_reuses_the_descriptor_until_the_change_reaches_the_share(

@@ -154,6 +154,7 @@ def parse_pdf(data: bytes, work_dir: Path, *, java_timeout_s: float) -> ParseOut
         blocks = step(context.contextualize)(blocks)
         blocks, _ = step(tables.mark_footer_tables)(blocks, native)
         blocks, _ = step(lists.repair_list_geometry)(blocks, native, pdf)
+        del native  # The remaining repairs read only adapted blocks and the PDF.
         blocks, _ = step(source_text.repair_text)(blocks, pdf, paragraphs=True)
         blocks, _ = step(lists.repair_lists)(blocks, pdf)
         blocks, _ = step(exponents.restore_exponents)(blocks, pdf)

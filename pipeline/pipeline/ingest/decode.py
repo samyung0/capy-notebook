@@ -39,6 +39,7 @@ import sys
 import tempfile
 import unicodedata
 import warnings
+from collections.abc import Iterable
 from pathlib import Path
 
 import capy_sandbox
@@ -188,12 +189,17 @@ def _bytes(answer: dict, key: str) -> bytes:
         raise DecodeFailed(f"the decode's {key} is not base64") from None
 
 
-def page_evidence(pdf: Path, blocks: list[dict]) -> dict:
+def page_evidence(
+    pdf: Path, blocks: list[dict], *, indices: Iterable[int] | None = None
+) -> dict:
     """``{"page_texts": [...], "visible_headings": [block index, ...]}`` for
     the heading blocks of ``blocks`` the PDF's glyphs confirm."""
+    selected = (
+        enumerate(blocks) if indices is None else ((i, blocks[i]) for i in indices)
+    )
     candidates = [
         [index, block["page_idx"], block["bbox"], block.get("text", "")]
-        for index, block in enumerate(blocks)
+        for index, block in selected
         if block.get("text_level")
         and len(block.get("bbox", [])) == 4
         and isinstance(block.get("page_idx"), int)

@@ -54,7 +54,8 @@ log = logging.getLogger("capy.retrieval.chunking")
 # v11: newly discarded source-backed banners retain a neutral heading boundary.
 # v12: a heading the parser marks as the book title closes the heading stack at
 #      its level without entering the path, and its text stays in the chunk.
-CHUNKER_VERSION = "v12"
+# v13: retain verified Office headings after inserting VLM page reads.
+CHUNKER_VERSION = "v13"
 
 # Picture blocks arrive under two labels: ``image`` for photos and diagrams,
 # ``chart`` for plots the layout model recognises as data graphics. Same shape,

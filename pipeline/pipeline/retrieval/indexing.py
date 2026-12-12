@@ -18,12 +18,13 @@ from datetime import datetime
 from typing import Any
 
 from .. import elitellm
+from ..config import cfg
 from ..ingest import uat
 from ..jobs import RetryableError
 from ..prompts.ingest import (
     summary_messages,
 )
-from ..registry import embedding_spec, ingest_spec
+from ..registry import ModelConfig, embedding_spec, ingest_spec
 from . import accounting, models, store
 from .chunking import (
     NOTE_BLOCK_SPACE,
@@ -92,6 +93,19 @@ def _space(workspace_id: str | None, pin: dict[str, Any] | None) -> dict[str, An
     return {} if workspace_id else {"pin": pin}
 
 
+async def _embed_literals(texts: list[str], spec: ModelConfig) -> list[str]:
+    """Keep just one provider batch of Python floats alongside the SQL literals."""
+    literals = []
+    for start in range(0, len(texts), cfg.embedding_batch):
+        batch = texts[start : start + cfg.embedding_batch]
+        vectors = await models.embed(batch, spec=spec)
+        if len(vectors) != len(batch):
+            raise RuntimeError("embedding response count differs from input count")
+        literals.extend(store.vector_literal(v) for v in vectors)
+        del vectors
+    return literals
+
+
 async def index_file(
     *,
     workspace_id: str | None,
@@ -149,14 +163,12 @@ async def index_file(
         inputs=indexed,
     )
     missing = list(dict.fromkeys(text for text in indexed if text not in reusable))
-    if missing:
-        reusable.update(zip(missing, await models.embed(missing, spec=spec)))
-    vectors = [reusable[text] for text in indexed]
+    reusable.update(zip(missing, await _embed_literals(missing, spec), strict=True))
     if on_progress:
         on_progress(70)
 
     rows: list[dict[str, Any]] = []
-    for idx, (chunk, text, vector) in enumerate(zip(chunks, indexed, vectors)):
+    for idx, (chunk, text) in enumerate(zip(chunks, indexed)):
         rows.append(
             {
                 "id": _uid("chk"),
@@ -177,7 +189,7 @@ async def index_file(
                 "search_text": "" if chunk.reference else tokenize_for_search(text),
                 "confidence": chunk.confidence,
                 "confidence_reasons": list(chunk.confidence_reasons),
-                "embedding": store.vector_literal(vector),
+                "embedding": reusable[text],
             }
         )
     await store.replace_content_chunks(
@@ -187,6 +199,7 @@ async def index_file(
         claim_job_id=claim_job_id,
         **_space(workspace_id, pin),
     )
+    del rows, reusable
     if on_progress:
         on_progress(85)
 
@@ -204,7 +217,7 @@ async def index_file(
     if on_progress:
         on_progress(95)
     return {
-        "chunks": len(rows),
+        "chunks": len(chunks),
         "fingerprint": fingerprint,
         "summary_error": summary_error,
     }
@@ -313,8 +326,7 @@ async def index_material(
         else {}
     )
     missing = list(dict.fromkeys(text for text in indexed if text not in reusable))
-    if missing:
-        reusable.update(zip(missing, await models.embed(missing, spec=spec)))
+    reusable.update(zip(missing, await _embed_literals(missing, spec), strict=True))
     regions = note_block_regions(chunks, blocks)
     rows = [
         {
@@ -331,7 +343,7 @@ async def index_material(
             "search_text": "" if chunk.reference else tokenize_for_search(text),
             "confidence": chunk.confidence,
             "confidence_reasons": list(chunk.confidence_reasons),
-            "embedding": store.vector_literal(reusable[text]),
+            "embedding": reusable[text],
         }
         for idx, (chunk, text) in enumerate(zip(chunks, indexed))
     ]
@@ -341,6 +353,7 @@ async def index_material(
         rows=rows,
         claim_job_id=claim_job_id,
     )
+    del rows, reusable
     await _note_summary(
         workspace_id=workspace_id,
         name=f"{title} ({material_id})",
@@ -355,7 +368,7 @@ async def index_material(
         claim_job_id=claim_job_id,
         blocks=blocks,
     )
-    return {"chunks": len(rows), "embedded": len(missing)}
+    return {"chunks": len(chunks), "embedded": len(missing)}
 
 
 async def embed_copied_chunks(
@@ -371,7 +384,7 @@ async def embed_copied_chunks(
     if not chunks:
         return {"chunks": 0, "reembedded": True}
     texts = [str(row["indexed_text"] or row["text"]) for row in chunks]
-    vectors = await models.embed(texts, spec=embedding_spec())
+    vectors = await _embed_literals(texts, embedding_spec())
     rows = []
     for row, text, vector in zip(chunks, texts, vectors):
         rows.append(
@@ -394,7 +407,7 @@ async def embed_copied_chunks(
                 else tokenize_for_search(text),
                 "confidence": row.get("confidence"),
                 "confidence_reasons": list(row.get("confidence_reasons") or []),
-                "embedding": store.vector_literal(vector),
+                "embedding": vector,
             }
         )
     await store.replace_content_chunks(

@@ -91,6 +91,16 @@ def meminfo() -> dict[str, int]:
     }
 
 
+def host_swap_io() -> tuple[int, int]:
+    """Cumulative swap traffic in bytes. Used space alone hides churn."""
+    page_size = os.sysconf("SC_PAGE_SIZE")
+    counters = dict(
+        line.split() for line in Path("/proc/vmstat").read_text().splitlines()
+        if line.startswith(("pswpin ", "pswpout "))
+    )
+    return int(counters["pswpin"]) * page_size, int(counters["pswpout"]) * page_size
+
+
 class Sampler(threading.Thread):
     def __init__(self, cgroup: Path, out: Path) -> None:
         super().__init__(daemon=True)
@@ -161,7 +171,7 @@ class Sampler(threading.Thread):
                 # point; its resource tracker counts with the API process.
                 name = "child" if b"spawn_main" in cmdline else "api"
 
-            def kib(key: str) -> int:
+            def kib(key: str, fields=fields) -> int:
                 return int(fields.get(key, "0 kB").split()[0]) * 1024
 
             rss = kib("VmRSS")
@@ -184,6 +194,7 @@ class Sampler(threading.Thread):
             cpu = self.keyed("cpu.stat")
             rss = self.rss_by_name()
             mem = meminfo()
+            swap_in, swap_out = host_swap_io()
             busy, idle, steal, iowait = host_cpu()
             known = ("java", "api", "child", "soffice.bin", *PER_PROCESS, *COUNTS.values())
             self.rows.append(
@@ -203,6 +214,8 @@ class Sampler(threading.Thread):
                     "pids_refused": self.keyed("pids.events").get("max", 0),
                     "host_available": mem["MemAvailable"],
                     "host_swap_used": mem["SwapTotal"] - mem["SwapFree"],
+                    "host_swap_in": swap_in,
+                    "host_swap_out": swap_out,
                     "host_busy": busy,
                     "host_idle": idle,
                     "host_steal": steal,
@@ -274,6 +287,8 @@ class Sampler(threading.Thread):
                 min(r["host_available"] for r in rows) / GIB, 2
             ),
             "peak_host_swap_gib": peak("host_swap_used"),
+            "host_swap_in_mib": round((last["host_swap_in"] - first["host_swap_in"]) / (1 << 20), 2),
+            "host_swap_out_mib": round((last["host_swap_out"] - first["host_swap_out"]) / (1 << 20), 2),
         }
 
     def busiest(self, seconds: float = 10.0) -> float:
@@ -413,6 +428,10 @@ def summarize(results: list[dict], sampler: Sampler, health: dict, abort: str) -
     rows = sampler.rows
     whole = sampler.window(rows[0]["t"], rows[-1]["t"])
     ok = [r for r in results if r["status"] == 200]
+    wall = max(r["_ended"] for r in results) - min(r["_started"] for r in results)
+    rate = None
+    if not abort and wall > 0 and ok and all(r["page_count"] is not None for r in ok):
+        rate = round(60 * sum(r["page_count"] for r in ok) / wall, 1)
     return {
         "parser_version": health.get("parser_version"),
         "parse_workers": health.get("parse_workers"),
@@ -421,8 +440,9 @@ def summarize(results: list[dict], sampler: Sampler, health: dict, abort: str) -
         "ok": len(ok),
         "of": len(results),
         "failed": [(r["id"], r["status"], r["code"], r["detail"]) for r in results if r["status"] != 200],
-        "wall_s": round(max(r["_ended"] for r in results) - min(r["_started"] for r in results), 1),
+        "wall_s": round(wall, 1),
         "pages_ok": sum(r["pages"] or 0 for r in ok),
+        "pages_per_minute": rate,
         "longest_queue_s": max((r["queue_s"] for r in ok), default=None),
         "longest_execution_s": max((r["execution_s"] or 0 for r in ok), default=None),
         "busiest_10s_cores": sampler.busiest(10.0),

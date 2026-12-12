@@ -57,13 +57,14 @@ def _thin(span: tuple[float, float, float, float], rect: pymupdf.Rect) -> bool:
 def _source_spans(
     blocks: list[dict],
     document: pymupdf.Document,
-    pages: dict[int, list[dict]] | None = None,
+    body_styles: dict[int, tuple[str, int] | None] | None = None,
     band=None,
 ) -> dict[int, list[dict]]:
     """Literal native spans for unrotated, source-matched heading boxes and
     paragraphs in the margin ``band`` (running heads ODL typed as body text).
-    ``pages`` collects each visited page's spans for the caller."""
-    pages = {} if pages is None else pages
+    Keep only matching spans and each page's dominant style past that page."""
+    current = None
+    page_spans = []
     band = band or _folio_band
     evidence: dict[int, list[dict]] = {}
     for index, block in enumerate(blocks):
@@ -79,8 +80,9 @@ def _source_spans(
         page = page_text.page_at(document, page_index)
         if page.rotation:
             continue
-        if page_index not in pages:
-            pages[page_index] = [
+        if page_index != current:
+            current = page_index
+            page_spans = [
                 span
                 for group in page_text.page_dict(page)["blocks"]
                 for line in group.get("lines", [])
@@ -88,6 +90,8 @@ def _source_spans(
                 for span in line["spans"]
                 if span["text"].strip()
             ]
+            if body_styles is not None:
+                body_styles[page_index] = _main_style(page_spans)
         rect = pymupdf.Rect(
             box[0] * page.rect.width / 1000,
             box[1] * page.rect.height / 1000,
@@ -98,7 +102,7 @@ def _source_spans(
         # The thin-box test runs only when centre containment finds no match,
         # so it never replaces evidence the centre test already proves.
         for inside in (center_inside, _thin):
-            spans = [s for s in pages[page_index] if inside(s["bbox"], rect)]
+            spans = [s for s in page_spans if inside(s["bbox"], rect)]
             if spans and _literal(text) == _literal(" ".join(s["text"] for s in spans)):
                 evidence[index] = spans
                 break
@@ -425,7 +429,7 @@ def _repeated_heads(
     blocks: list[dict],
     evidence: dict[int, list[dict]],
     outline: set[tuple[int, str]],
-    page_spans: dict[int, list[dict]],
+    body_styles: dict[int, tuple[str, int] | None],
 ) -> set[int]:
     """Folio-less running heads: the page's first (or last) line in the top (or
     bottom) fifth, no larger than the page's body text, whose exact text recurs
@@ -459,7 +463,7 @@ def _repeated_heads(
         # folio rules' to prove (Exercise N at page tops stays a heading).
         title = _literal(text) if any(c.isalpha() for c in text) else ""
         style = max(spans, key=lambda s: len(s["text"]))
-        body = _main_style(page_spans.get(page, []))
+        body = body_styles[page]
         if not title or (body and style["size"] > body[1] + 0.5):
             continue
         key = (top, round(box[1] / 20), style["font"], round(style["size"]), title)
@@ -560,18 +564,17 @@ def correct_roles(blocks: list[dict], document: pymupdf.Document) -> list[dict]:
         for _, text, page in page_text.outline(document)
         if page > 0
     }
-    page_spans: dict[int, list[dict]] = {}
+    body_styles: dict[int, tuple[str, int] | None] = {}
     # Margin paragraphs join the banner rules only; every other rule and the
     # outline roots see headings alone. The wide band's evidence holds the
     # narrow margin band's.
-    wide = _source_spans(blocks, document, page_spans, _wide_band)
+    wide = _source_spans(blocks, document, body_styles, _wide_band)
     evidence = {
         i: s
         for i, s in wide.items()
         if blocks[i].get("text_level") or _folio_band(blocks[i]["bbox"])
     }
     roles: dict[int, str] = {}
-    body_styles: dict[int, tuple] = {}
     for index, spans in evidence.items():
         block = blocks[index]
         text, box, page_index = block["text"], block["bbox"], block["page_idx"]
@@ -589,12 +592,12 @@ def correct_roles(blocks: list[dict], document: pymupdf.Document) -> list[dict]:
             continue
         # A sentence set in the page's body font and size is a paragraph ODL
         # ranked as a heading (College Research's carried-over lines).
-        if SENTENCE_END.search(text.strip()):
-            if page_index not in body_styles:
-                body_styles[page_index] = _main_style(page_spans[page_index])
-            if _main_style(spans) == body_styles[page_index]:
-                roles[index] = "body-style-heading"
-                continue
+        if (
+            SENTENCE_END.search(text.strip())
+            and _main_style(spans) == body_styles[page_index]
+        ):
+            roles[index] = "body-style-heading"
+            continue
         if (
             len(spans) < 2
             or re.match(
@@ -625,7 +628,7 @@ def correct_roles(blocks: list[dict], document: pymupdf.Document) -> list[dict]:
     found = family | (_additional_banners(blocks, wide, outline) - heading_roles.keys())
     extra = [i for i in sorted(found) if roles.get(i) != "running-banner"]
     roles.update((index, "running-banner") for index in _wide_only(blocks, extra))
-    repeated = _repeated_heads(blocks, wide, outline, page_spans) - roles.keys()
+    repeated = _repeated_heads(blocks, wide, outline, body_styles) - roles.keys()
     roles.update((index, "running-banner") for index in repeated)
     runs = _margin_runs(blocks, outline) - roles.keys()
     roles.update((index, "running-banner") for index in runs)

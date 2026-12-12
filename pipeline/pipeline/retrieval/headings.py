@@ -30,10 +30,8 @@ def canonical(text: str) -> str:
     return compact(text)
 
 
-def retain_headings(
-    blocks: list[dict], chunks: list[Chunk], *, verified: set[int]
-) -> list[Chunk]:
-    """Add literal source headings, keeping every original chunk unchanged."""
+def heading_slots(blocks: list[dict], chunks: list[Chunk]) -> dict[int, int]:
+    """Map missing heading block indexes to insertion slots before glyph checks."""
     locations: dict[tuple[int, tuple], list[int]] = defaultdict(list)
     furniture: dict[tuple[str, bool], set[int]] = defaultdict(set)
     for index, block in enumerate(blocks):
@@ -53,7 +51,7 @@ def retain_headings(
             for i in locations.get((region.page, tuple(region.bbox)), [])
         ]
         spans.append((min(positions), max(positions)) if positions else None)
-    insertions: dict[int, list[Chunk]] = defaultdict(list)
+    slots = {}
     for index, block in enumerate(blocks):
         text = block.get("text", "")
         box = block.get("bbox", [])
@@ -64,14 +62,15 @@ def retain_headings(
         ):
             continue
         page_number = block["page_idx"] + 1
-        page_chunks = [
+        title = canonical(text)
+        page_chunks = (
             c
             for c in chunks
             if c.page_start is not None
             and c.page_start <= page_number <= (c.page_end or c.page_start)
-        ]
+        )
         if any(
-            canonical(text) in canonical(value)
+            title in canonical(value)
             for c in page_chunks
             for value in (c.text, c.section_path, c.indexed_text())
         ):
@@ -81,20 +80,38 @@ def retain_headings(
             furniture[(label, box[3] < 100)]
         ) >= 3:
             continue
-        if index not in verified:
-            continue
         if any(span and span[0] < index < span[1] for span in spans):
             continue
         slot = next(
             (j for j, span in enumerate(spans) if span and span[0] > index),
             len(chunks),
         )
+        slots[index] = slot
+    return slots
+
+
+def retain_headings(
+    blocks: list[dict],
+    chunks: list[Chunk],
+    *,
+    verified: set[int],
+    slots: dict[int, int] | None = None,
+) -> list[Chunk]:
+    """Insert verified headings in block order, preserving existing chunks."""
+    if slots is None:
+        slots = heading_slots(blocks, chunks)
+    insertions: dict[int, list[Chunk]] = defaultdict(list)
+    for index, slot in slots.items():
+        if index not in verified:
+            continue
+        block = blocks[index]
+        page_number = block["page_idx"] + 1
         insertions[slot].append(
             Chunk(
-                text=text,
+                text=block["text"],
                 page_start=page_number,
                 page_end=page_number,
-                regions=[Region(page_number, list(box))],
+                regions=[Region(page_number, list(block["bbox"]))],
             )
         )
     result: list[Chunk] = []

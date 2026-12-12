@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import copy
-
 import pymupdf
 
 from . import page_text
@@ -18,11 +16,10 @@ def color_name(fill: tuple) -> str | None:
 
 
 def annotate(document: pymupdf.Document, native: dict) -> tuple[dict, int]:
-    """Append ``[yellow background]`` to cells painted over exactly one fill."""
-    candidate = copy.deepcopy(native)
+    """Annotate the parser-owned Java tree in place for cells over one fill."""
     marked = 0
     page_data: dict[int, tuple[list, list]] = {}
-    for cell in nodes(candidate):
+    for cell in nodes(native):
         if cell.get("type") != "table cell" or not node_text(cell).strip():
             continue
         page_number = cell.get("page number")
@@ -97,4 +94,4 @@ def annotate(document: pymupdf.Document, native: dict) -> tuple[dict, int]:
             {"content": f"[{color_name(matches[0]['fill'])} background]"}
         )
         marked += 1
-    return candidate, marked
+    return native, marked
