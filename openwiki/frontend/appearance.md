@@ -194,7 +194,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   previews), quizzes, flashcards, CSV previews (`CsvView`), and chat answers
   (`.streamdown-body`). Content components read `--content-weight-{body,heading,
   strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
-  (floored at `550`, where `Capy CJK` draws Semibold; Plate bold mark `700`).
+  (floored at `550`, where `Capy CJK` draws Semibold; Plate inline bold uses `strong` at `600`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
   `--radius-button-xl` (Button `lg` uses 10px in Normal),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the
@@ -224,8 +224,10 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   A ready file without an index, of any type, shows no "not indexed" strip
   (Epo 2026-12-10); a failed one still says so. Preview and Practice are not in the header: a
   note's, quiz's or set's sit in the quiet row above its title
-  (`ItemActionRow`; `NoteHeading`, `QuizPaneTitle`, `PaintedCards`), at every
-  width. A note's, quiz's or set's cover shows as a 160px banner on its page
+  (`ItemActionRow` in `NoteHeading`, `QuizPaneTitle` and `PaintedCards`) at every
+  width. Actions have 14px icons, a 4px gap to the label and 28px hit areas.
+  The header and `TagSelect` use the same 22px `TagBadge` with a light page
+  fill. The input's remove button has a 24px target. A note's, quiz's or set's cover shows as a 160px banner on its page
   (`MaterialBanner`: across the note's area and the set's pane, over the
   quiz's column; under it a note's row sits 22px down in place of the
   column's top space). Its editors get Edit details at the end of the row

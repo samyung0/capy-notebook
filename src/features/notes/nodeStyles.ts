@@ -3,8 +3,8 @@
  * (materials/staticNodeComponents.tsx) consume these so the two surfaces
  * cannot drift apart visually. */
 import type { TElement } from 'platejs';
-import type { CSSProperties } from 'react';
 import { isIndent, isStyleValue } from '@/features/materials/document';
+import { cn } from '@/lib/cn';
 
 /** Heading sizes shrink on narrow screens through `note-fs` (tailwind.css).
  * The Notion look (Epo 2026-11-10, mock N2): 30, 24 and 20px at 600 on a 1.3
@@ -102,12 +102,22 @@ export const COLUMN_CLASS =
   'group/column relative min-w-0 shrink rounded-button border border-transparent p-1.5 sm:p-2 w-(--column-width) basis-(--column-width)';
 
 export const TOC_BOX_CLASS = 'my-3 rounded-md';
-export const TOC_ITEM_CLASS =
-  'w-full justify-start whitespace-normal rounded-none px-0 py-1 text-left text-base font-content-body leading-normal underline active:scale-100';
 export const TOC_EMPTY_CLASS = 'text-sm text-fg-muted';
-export function tocItemIndent(headingType: string): CSSProperties {
+
+/** Keep the marker on the first line of a wrapped title. The whole row stays
+ * still on press, including touch feedback from the shared Button. */
+export function tocItemProps(headingType: string) {
+  const depth = Number(headingType.slice(1)) - 1;
   return {
-    paddingLeft: `${8 + Math.max(0, Number(headingType.slice(1)) - 1) * 12}px`,
+    className: cn(
+      'wrap-anywhere w-full items-start justify-start gap-2.5 whitespace-normal rounded-none py-1 pr-2 text-left font-normal text-base text-fg-secondary leading-6 hover:text-fg pointer-fine:active:scale-100 data-pressed:scale-100 data-pressing:scale-100',
+      'before:mt-[9px] before:size-1.5 before:shrink-0',
+      depth % 3 === 0 && 'before:rounded-full before:bg-fg-muted',
+      depth % 3 === 1 &&
+        'before:rounded-full before:border before:border-fg-muted',
+      depth % 3 === 2 && 'before:rounded-[1px] before:bg-fg-muted'
+    ),
+    style: { paddingInlineStart: 6 + depth * 18 },
   };
 }
 
@@ -125,7 +135,7 @@ export const HIGHLIGHT_MARK_CLASS =
   'bg-highlight border-b border-highlight-line text-inherit';
 export const KBD_MARK_CLASS =
   'rounded border border-kbd-line bg-kbd px-1.5 py-0.5 text-sm font-mono text-fg';
-export const BOLD_MARK_CLASS = 'font-content-mark';
+export const BOLD_MARK_CLASS = 'font-content-strong';
 export const ITALIC_MARK_CLASS = 'italic';
 
 /* custom study blocks */

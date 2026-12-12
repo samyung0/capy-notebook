@@ -6,18 +6,18 @@ import {
   useState,
 } from 'react';
 import type { CoverConfig, Material } from '@/api/types';
-import { Badge } from '@/components/ui/Badge';
+import { TagBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CoverArt, useCoverPaint } from '@/components/ui/CoverArt';
 import { Spinner } from '@/components/ui/feedback';
-import { Icon } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
 /**
  * The quiet row above a note's, quiz's or set's title (Epo 2026-12-08, board
  * Note B): its Preview, Practice, toolbar and width buttons, muted until
- * hovered, the first label in line with the title.
+ * hovered, the first icon in line with the title.
  */
 export function ItemActionRow({
   children,
@@ -28,7 +28,7 @@ export function ItemActionRow({
 }) {
   return (
     <div
-      className={cn('-ml-2 flex flex-wrap items-center gap-0.5', className)}
+      className={cn('-ml-1.5 flex flex-wrap items-center', className)}
       data-item-actions=""
     >
       {children}
@@ -45,20 +45,20 @@ export function ItemAction({
   ...props
 }: Omit<ComponentProps<typeof Button>, 'size' | 'variant'> & {
   busy?: boolean;
-  icon: ReactNode;
+  icon: IconName;
 }) {
   return (
     <Button
       aria-busy={busy || undefined}
       className={cn(
-        'h-7 gap-1.5 px-2 font-normal text-[0.8125rem] text-fg-muted hover:text-fg aria-pressed:text-fg',
+        'h-7 gap-1 px-1.5 font-normal text-[0.8125rem] text-fg-muted hover:text-fg aria-pressed:text-fg',
         className
       )}
       size="sm"
       variant="ghost-hover"
       {...props}
     >
-      {busy ? <Spinner className="size-4" /> : icon}
+      {busy ? <Spinner className="size-3.5" /> : <Icon name={icon} size={14} />}
       {children}
     </Button>
   );
@@ -134,10 +134,7 @@ export function EditDetailsAction({ material }: { material: Material }) {
   if (!material.capabilities.canEdit) return null;
   return (
     <>
-      <ItemAction
-        icon={<Icon name="pencil" size={16} />}
-        onClick={() => setOpen(true)}
-      >
+      <ItemAction icon="pencil" onClick={() => setOpen(true)}>
         {m.item_details_edit()}
       </ItemAction>
       {open && (
@@ -169,7 +166,7 @@ export function MaterialMeta({
     year: 'numeric',
   }).format(new Date(material.updatedAt));
   return (
-    <div className={cn('flex flex-col gap-2.5', className)}>
+    <div className={cn('flex flex-col gap-3', className)}>
       <p className="t-meta text-fg-muted">
         {material.lastEditedBy
           ? m.item_last_edited_by({ date, name: material.lastEditedBy })
@@ -181,11 +178,8 @@ export function MaterialMeta({
           className="flex flex-wrap items-center gap-1.5"
         >
           {tags.map((tag) => (
-            <li key={tag.id || tag.value}>
-              {/* Grey on the page's own white, as board NoteTags draws them. */}
-              <Badge className="bg-fg/6 font-medium" size="md">
-                # {tag.value}
-              </Badge>
+            <li className="flex min-w-0" key={tag.id || tag.value}>
+              <TagBadge value={tag.value} />
             </li>
           ))}
           {canEdit && (

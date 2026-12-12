@@ -60,8 +60,7 @@ import {
   TH_CLASS,
   TOC_BOX_CLASS,
   TOC_EMPTY_CLASS,
-  TOC_ITEM_CLASS,
-  tocItemIndent,
+  tocItemProps,
   UL_CLASS,
 } from '@/features/notes/nodeStyles';
 import {
@@ -261,14 +260,13 @@ function Toc(props: SlateElementProps) {
           <nav aria-label={m.toc_title()} className="flex flex-col gap-0">
             {headings.map((node, order) => (
               <Button
-                className={TOC_ITEM_CLASS}
+                {...tocItemProps(node.type as string)}
                 data-toc-order={order}
                 key={(node.id as string | undefined) ?? order}
                 onClick={(event) =>
                   scrollToTocHeading(event.currentTarget, order)
                 }
                 size="xs"
-                style={tocItemIndent(node.type as string)}
                 type="button"
                 variant="ghost-hover"
               >

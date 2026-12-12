@@ -53,3 +53,25 @@ test('Flat and Capy share Files text, Edit details controls and live corner chan
   await page.getByLabel('Style').selectOption('capy');
   expect(await check('capy')).toEqual(flat);
 });
+
+test('the note outline keeps its width on press and jumps to the heading', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/ws_bio?material=mat_note_1');
+  const editor = page.locator('[contenteditable="true"]').first();
+  const entry = editor
+    .getByRole('navigation', { name: m.toc_title() })
+    .getByRole('button', { name: 'Self-check' });
+  await expect(entry).toBeVisible({ timeout: 30_000 });
+  await expect(entry).toHaveCSS('font-weight', '400');
+  await expect(
+    editor.locator('strong').filter({ hasText: /^cell$/ })
+  ).toHaveCSS('font-weight', '600');
+  await entry.hover();
+  await page.mouse.down();
+  await expect(entry).toHaveCSS('scale', '1');
+  await page.mouse.up();
+  await expect(
+    editor.getByRole('heading', { name: 'Self-check' })
+  ).toBeInViewport();
+});

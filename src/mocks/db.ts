@@ -3779,7 +3779,7 @@ const demoCovers: [string, CoverConfig][] = [
 ];
 for (const [id, cover] of demoCovers) materialCovers.set(id, cover);
 
-// Tags on a quiz and a set (Edit details, Epo 2026-12-08), from the mock
+// Tags on a note, a quiz and a set (Edit details, Epo 2026-12-08), from the mock
 // user's material tag list.
 tagCatalog.push(
   { id: 'tag_m_cells', kind: 'material', value: 'cell biology' },
@@ -3787,6 +3787,7 @@ tagCatalog.push(
   { id: 'tag_m_rev', kind: 'material', value: 'revision' }
 );
 for (const [id, tags] of [
+  ['mat_note_1', ['tag_m_cells', 'tag_m_rev']],
   ['qz_1', ['tag_m_cells', 'tag_m_resp']],
   ['dk_1', ['tag_m_cells', 'tag_m_rev']],
 ] as const) {

@@ -203,9 +203,10 @@ Plate's indent;
 the checkbox sits 24px before the text in both editable and static renderers,
 so empty slash-command hints share the text position without overlapping it.
 
-TOC entries reuse `Button` in Edit and View modes, retaining heading indentation
-and hover transitions. Rows are square, full-width and gapless, with a local
-override disabling press shrink. The TOC margin sits on its Plate element so
+TOC entries reuse `Button` and `tocItemProps` in Edit and View. Regular-weight
+rows indent 18px per level, cycling through solid discs, hollow circles and
+squares. They stay full-width and gapless on mouse, keyboard and touch presses
+and keep the hover and pressed tints. The TOC margin sits on its Plate element so
 the drag handle aligns with the first text line. The navigation has an accessible
 label without a visible caption; selected TOC blocks use accent hover colors.
 Both modes scroll to headings with the shared 250ms `--motion-duration-fast`
@@ -6007,7 +6008,7 @@ that branch.
   appearance.md), muted until hovered (`ItemActionRow`, shared with quizzes and
   sets). Under it one muted line, "Last edited by {name} on {date}"
   (`MaterialMeta`, Epo 2026-12-08, board NoteTags; "Last edited on {date}"
-  when no editor is known), then the material's tags as grey `# tag` pills
+  when no editor is known), then the same slim `# tag` badges as in Edit details
   and, for its editors, Add tag (opens Edit details). Quizzes and sets show
   the same pair under their titles. Before the read answers the line holds
   its height, empty. A reader's title cannot be typed in.

@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { updateMaterialBodyTitleMax } from '@/api/gen/validatorLimits';
 import { useUpdateMaterial } from '@/api/hooks';
 import type { Material } from '@/api/types';
-import { Icon, type IconName } from '@/components/ui/Icon';
+import type { IconName } from '@/components/ui/Icon';
 import {
   EditDetailsAction,
   ItemAction,
@@ -20,7 +20,6 @@ import {
   MaterialMeta,
 } from '@/features/materials/ItemActions';
 import { MaterialBanner } from '@/features/materials/MaterialBanner';
-import { EditorIcon } from '@/features/notes/EditorIcon';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -258,7 +257,7 @@ function NoteActions({ material }: { material: Material | undefined }) {
         <ItemAction
           busy={preview.busy}
           disabled={preview.disabled}
-          icon={<Icon name={preview.icon} size={16} />}
+          icon={preview.icon}
           onClick={preview.onClick}
           onPointerDown={preview.onPointerDown}
         >
@@ -271,7 +270,7 @@ function NoteActions({ material }: { material: Material | undefined }) {
             toolbar.shown ? m.editor_toolbar_hide() : m.editor_toolbar_show()
           }
           aria-pressed={toolbar.shown}
-          icon={<EditorIcon name="pencil" />}
+          icon="pencil"
           onClick={toolbar.onToggle}
         >
           {m.note_toolbar()}
@@ -280,7 +279,7 @@ function NoteActions({ material }: { material: Material | undefined }) {
       <ItemAction
         aria-pressed={displayWidth === 'full'}
         className="max-md:hidden"
-        icon={<EditorIcon name="width" />}
+        icon="width"
         onClick={() =>
           setDisplayWidth(displayWidth === 'half' ? 'full' : 'half')
         }
