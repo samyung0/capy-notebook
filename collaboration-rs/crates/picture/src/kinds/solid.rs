@@ -27,6 +27,7 @@ use crate::board::{Item, Value};
 use crate::text::Font;
 use crate::{Refusal, display};
 use figure::{Figure, Look, MarkKind, Turn, card_figure};
+use form::Style;
 use mesh::V2;
 
 /// `DEFAULT_TURN`, which a new card writes.
@@ -40,6 +41,7 @@ const HIDDEN: f64 = 1.4;
 const SEGMENT: f64 = 1.6;
 const ARC: f64 = 1.4;
 const DASH: [f64; 2] = [6.0, 5.0];
+const DOT: [f64; 2] = [1.0, 5.0];
 const POINT_DOT: f64 = 3.5;
 const CENTRE_DOT: f64 = 3.0;
 
@@ -82,14 +84,13 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     Ok(canvas.items)
 }
 
-/// `stroke` in `paintFigure`: the lines as one path at `width`, dashed or
-/// whole.
-fn stroke(c: &mut Canvas, lines: &[Vec<V2>], width: f64, dashed: bool) {
+/// `stroke` in `paintFigure`: the lines as one path at `width`.
+fn stroke(c: &mut Canvas, lines: &[Vec<V2>], width: f64, dash: &[f64]) {
     if lines.is_empty() {
         return;
     }
     c.set_line_width(width);
-    c.set_line_dash(if dashed { &DASH } else { &[] });
+    c.set_line_dash(dash);
     c.begin_path();
     // `trace`.
     for line in lines {
@@ -106,19 +107,23 @@ fn paint(c: &mut Canvas, figure: &Figure, ink: Option<Color>, quiet: Color) -> R
     c.pen.stroke = ink;
     c.pen.cap = LineCap::Round;
     c.pen.join = LineJoin::Round;
-    // `markLines`: the marks' lines, dashed or whole.
-    let mark_lines = |dashed: bool| -> Vec<Vec<V2>> {
-        figure
-            .marks
-            .iter()
-            .flat_map(|mark| &mark.lines)
-            .filter(|one| one.dashed == dashed)
-            .map(|one| one.line.to_vec())
-            .collect()
+    // Batch equal strokes, as in markStrokes.
+    let mark_strokes = |c: &mut Canvas, style: Style, base: f64, dash: &[f64]| {
+        for weight in 1..=3 {
+            let lines: Vec<_> = figure
+                .marks
+                .iter()
+                .flat_map(|mark| &mark.lines)
+                .filter(|line| line.style == style && line.weight == weight)
+                .map(|line| line.line.to_vec())
+                .collect();
+            stroke(c, &lines, base * f64::from(weight) / 2.0, dash);
+        }
     };
-    stroke(c, &figure.hidden, HIDDEN, true);
-    stroke(c, &mark_lines(true), HIDDEN, true);
-    stroke(c, &figure.edges, EDGE, false);
+    stroke(c, &figure.hidden, HIDDEN, &DASH);
+    mark_strokes(c, Style::Dashed, HIDDEN, &DASH);
+    mark_strokes(c, Style::Dotted, SEGMENT, &DOT);
+    stroke(c, &figure.edges, EDGE, &[]);
     if let Some((at, r)) = figure.circle {
         c.set_line_width(EDGE);
         c.set_line_dash(&[]);
@@ -126,14 +131,20 @@ fn paint(c: &mut Canvas, figure: &Figure, ink: Option<Color>, quiet: Color) -> R
         c.arc(at[0], at[1], r, 0.0, PI * 2.0, false)?;
         c.stroke();
     }
-    stroke(c, &mark_lines(false), SEGMENT, false);
+    mark_strokes(c, Style::Solid, SEGMENT, &[]);
+    let chevrons: Vec<_> = figure
+        .marks
+        .iter()
+        .flat_map(|mark| mark.chevrons.iter().cloned())
+        .collect();
+    stroke(c, &chevrons, 1.5, &[]);
     // `markArcs`: the marks' arcs and right angles.
     let arcs: Vec<Vec<V2>> = figure
         .marks
         .iter()
         .flat_map(|mark| mark.arc.iter().chain(&mark.squares).cloned())
         .collect();
-    stroke(c, &arcs, ARC, false);
+    stroke(c, &arcs, ARC, &[]);
     c.pen.fill = ink;
     // `dotsOf`: every dot and its size.
     let dots = figure.dots.iter().map(|&at| (at, CENTRE_DOT)).chain(
@@ -225,6 +236,32 @@ mod tests {
             })
             .collect();
         assert_eq!(sizes, [14.0; 8]);
+    }
+
+    #[test]
+    fn a_styled_edge_paints_its_dots_and_parallel_marks() {
+        let marks = r#","marks":{"$map":{"s":{"order":"a0","element":{"id":"s","type":"segment","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"style":"dotted","weight":3,"parallel":2}}}}"#;
+        let items = drawn(&card(CUBOID, marks)).unwrap();
+        let strokes: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Stroke { stroke, dash, .. } => Some((
+                    stroke.width,
+                    dash.as_ref().map(|dash| dash.intervals.clone()),
+                )),
+                _ => None,
+            })
+            .collect();
+        assert!(strokes.contains(&(2.4, Some(vec![1.0, 5.0]))));
+        assert!(strokes.contains(&(1.5, None)));
+        assert!(drawn(&card(CUBOID, &marks.replace("dotted", "bad"))).is_err());
+        assert!(
+            drawn(&card(
+                CUBOID,
+                &marks.replace(r#""weight":3"#, r#""weight":4"#)
+            ))
+            .is_err()
+        );
     }
 
     #[test]

@@ -210,8 +210,8 @@ shapeMarksPainter.extent = (model) => {
   if (!takesMarks(model)) return null;
   const known = drawnMarks(model);
   if (known.extent !== undefined) return known.extent;
-  const box = marksBox(known.elements);
   const [kx, ky] = scaleOf(known.outline);
+  const box = marksBox(known.elements, [kx, ky]);
   const [w, h] = known.outline.size;
   const inset = Math.max(model.strokeWidth, 0) / 2;
   known.extent = box
@@ -258,10 +258,16 @@ shapeMarksPainter.hit = (model, [x, y], zoom) => {
         y <= box.y + box.h + reach
       );
     }
+    if (element.type === 'point' && element.name && element.labelOffset) {
+      const [dx, dy] = element.labelOffset;
+      const r = reach + DOT_RADIUS + NAME_ROOM;
+      if (distanceTo(element, [x - dx, y - dy], view, points, r) <= r)
+        return true;
+    }
     const near =
       reach +
       (element.type === 'point'
-        ? DOT_RADIUS + (element.name ? NAME_ROOM : 0)
+        ? DOT_RADIUS + (element.name && !element.labelOffset ? NAME_ROOM : 0)
         : Math.max(model.strokeWidth, 0) / 2);
     return distanceTo(element, [x, y], view, points, near) <= near;
   });

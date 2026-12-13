@@ -6444,7 +6444,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     `form` stays one value, so of two people's part changes at once one wins, and the
     marks of whatever parts it holds show.
   - **How marks draw**: a placed point is a dot (3.5) with its name; a ready-made
-    centre a mark uses is a smaller dot. A segment lying in a face dashes while every
+    centre a mark uses is a smaller dot. An added segment's Auto style follows the solid's hidden
+    edges. Solid, Dashed and Dotted override that choice on the entire added
+    segment, including over a coincident mesh edge. The Segment tool sets the
+    next line's style, weight and parallel marks. Select edits one already drawn.
+    With Auto, a segment lying in a face dashes while every
     such face faces away, so does one straight up a round side whose side faces away
     there. One through the inside, or in the face two stacked parts share (a stacked
     part covers all of it), dashes with hidden edges dashed (Epo 2026-12-07, a pyramid's
@@ -6927,14 +6931,29 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   its label (Size with its value, Text…, None), one, two or three arcs and Reflex; a
   point's its name (a valid untaken row name renames it, anything else becomes its label;
   a new point whose name a row already holds keeps it as its label) and Hide dot / Show dot; a segment's
-  its label (Length, Text…, None), its ticks and Dashed; an arc's Dashed and Swap ends,
-  a sector's Shade too; a polygon's Shade and Dashed; a circle's Dashed; each ends with
-  Delete. Swap ends toggles `clockwise` (Epo 2026-12-05): the arc or sector runs the
+  its label (Length, Text…, None), its ticks and Line style. Line style offers solid, dashed and
+  dotted strokes with three weights. On segments it also offers one to three
+  chevrons for parallel sides. Arcs and sectors have Swap ends, polygons and
+  sectors have Shade. Label position moves a point name, segment or angle label
+  relative to its automatic position by four drawing pixels per press, one with
+  Shift, within ±512 along each axis. Reset returns to automatic placement.
+  Each bar ends with Delete. Swap ends toggles `clockwise` (Epo 2026-12-05): the arc or sector runs the
   other way round the same circle, its radius still the first point's (`arcSweep`). Each
   choice is one undo step. A typed name or label is an `Input` committed on Enter or
   leaving (`useCommitted`); Escape puts it back without closing the editor. Which
   editors measure is the host's (`GraphEditor`'s required `measures`: a teacher's figure
   dialog passes true, the board's plane its `answering` flag's opposite).
+- **Regions** (2026-12-13, `graph/regions.ts`, `GraphStyleFields.tsx` and Rust
+  `picture/src/kinds/plane`). Shading can be a tint or clipped diagonal hatching.
+  Polygons and sectors use their outlines. Two arcs enclosing a region name the
+  same endpoint ids, in either order. Both endpoints must lie on both circles
+  within half a drawing pixel at the larger scale. One arc names the other in
+  `fillTo`. A function's `fillRange` limits the fill to an increasing X interval
+  and `fillTo` optionally names another function in place of the X axis. Both
+  rows are sampled at common X positions in view within their domains, splitting
+  at gaps in either. Hidden, missing or unsuitable boundaries suppress the fill.
+  The original formulas and curves stay editable. Use Line style or the object's
+  row menu to change these options.
 - **Bending a curve** (Epo 2026-11-13, K1 and K2, both boards): a curve may store
   `handles`, an [in, out] pair of plane points per point; with none it keeps the
   automatic bend, so saved curves draw as before. Select on a curve's point picks it and

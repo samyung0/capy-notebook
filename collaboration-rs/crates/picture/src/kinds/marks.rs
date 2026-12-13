@@ -362,7 +362,10 @@ fn marks_to_graph(
                 Element {
                     id,
                     hidden: true,
-                    dash: false,
+                    dash: &[],
+                    weight: 2.0,
+                    label_offset: [0.0; 2],
+                    hatch: false,
                     kind: Kind::Point {
                         name: None,
                         coords,
@@ -383,7 +386,7 @@ fn marks_to_graph(
 /// `marksBox`: where the marks reach in frame units, `[left, bottom,
 /// right, top]`: points, circles (an arc or sector by its circle), labels
 /// by their point; None with none shown.
-fn marks_box(elements: &[Element]) -> Option<[f64; 4]> {
+fn marks_box(elements: &[Element], [kx, ky]: Vec2) -> Option<[f64; 4]> {
     let at: HashMap<&str, Vec2> = elements
         .iter()
         .filter_map(|element| match &element.kind {
@@ -404,6 +407,32 @@ fn marks_box(elements: &[Element]) -> Option<[f64; 4]> {
         });
     };
     for element in elements.iter().filter(|element| !element.hidden) {
+        let [dx, dy] = element.label_offset;
+        if (dx != 0.0 || dy != 0.0) && kx != 0.0 && ky != 0.0 {
+            let named = |s: &Option<String>| s.as_ref().is_some_and(|s| !s.is_empty());
+            let anchor = match &element.kind {
+                Kind::Point { name, coords, .. } if named(name) => Some(*coords),
+                Kind::Segment {
+                    points: [a, b],
+                    measure,
+                    label,
+                    ..
+                } if *measure || named(label) => at
+                    .get(a.as_str())
+                    .zip(at.get(b.as_str()))
+                    .map(|(a, b)| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]),
+                Kind::Angle {
+                    points: [_, v, _],
+                    measure,
+                    label,
+                    ..
+                } if *measure || named(label) => at.get(v.as_str()).copied(),
+                _ => None,
+            };
+            if let Some([x, y]) = anchor {
+                take([x + dx / kx, y - dy / ky], 0.0);
+            }
+        }
         match &element.kind {
             Kind::Point { coords, .. } | Kind::Text { coords, .. } => take(*coords, 0.0),
             Kind::Circle { center, radius } => {
@@ -431,14 +460,14 @@ pub fn figure(p: &Props) -> Result<[f64; 4], Refusal> {
     let Some(marked) = drawn(p)? else {
         return Ok([x, y, w, h]);
     };
-    let Some(reach) = marks_box(&marked.elements) else {
-        return Ok([x, y, w, h]);
-    };
     let outline = &marked.outline;
     let (kx, ky) = (
         outline.size[0] / outline.span[0],
         outline.size[1] / outline.span[1],
     );
+    let Some(reach) = marks_box(&marked.elements, [kx, ky]) else {
+        return Ok([x, y, w, h]);
+    };
     let inset = p.number("strokeWidth", 4.0)?.max(0.0) / 2.0;
     let [dx, dy, dw, dh] = [
         inset + outline.size[0] / 2.0 + reach[0] * kx,
@@ -584,7 +613,21 @@ mod tests {
         assert_eq!(coords(3), [74.0, 0.0]);
         assert_eq!(coords(4), [177.6, 141.6]);
         assert!(matches!(elements[6].kind, Kind::Circle { radius, .. } if radius == 53.2));
-        assert_eq!(marks_box(&elements), Some([-148.0, -171.2, 201.2, 141.6]));
+        assert_eq!(
+            marks_box(&elements, [1.0, 1.0]),
+            Some([-148.0, -171.2, 201.2, 141.6])
+        );
+    }
+
+    #[test]
+    fn label_offsets_expand_the_figure_in_frame_units() {
+        let elements = [
+            r#"{"type":"point","id":"a","name":"A","coords":[0,0],"labelOffset":[-20,40]}"#,
+            r#"{"type":"point","id":"b","coords":[10,0]}"#,
+            r#"{"type":"segment","id":"s","points":["a","b"],"label":"s","labelOffset":[30,-40]}"#,
+        ]
+        .map(|row| graph::element(&mark(row), "test").unwrap());
+        assert_eq!(marks_box(&elements, [2., 4.]), Some([-10., -10., 20., 10.]));
     }
 
     #[test]

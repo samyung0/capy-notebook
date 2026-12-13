@@ -337,7 +337,14 @@ fn image_size(map: &Map<String, Value>, what: &str) -> Check {
 }
 
 fn style(map: &Map<String, Value>, what: &str) -> Check {
-    optional(map, "dash", |v| boolean(v, what))?;
+    optional(map, "dash", |v| {
+        if v == "dotted" {
+            Ok(())
+        } else {
+            boolean(v, what)
+        }
+    })?;
+    optional(map, "weight", |v| one_to_three(v, what, "weight"))?;
     optional(map, "hidden", |v| boolean(v, what))
 }
 
@@ -451,13 +458,36 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
     let what = "graph element";
     let map = object(value, what)?;
     let kind = map.get("type").and_then(Value::as_str).unwrap_or("");
+    optional(map, "labelOffset", |v| {
+        for n in array(v, what, 2, 2)? {
+            if number(n, what)?.abs() > 512.0 {
+                return fail(format!("{what}: invalid label offset"));
+            }
+        }
+        Ok(())
+    })?;
+    optional(map, "hatch", |v| boolean(v, what))?;
+    optional(map, "fillTo", |v| identifier(v, what).map(|_| ()))?;
+    optional(map, "fillRange", |v| {
+        let pair = array(v, what, 2, 2)?;
+        let (a, b) = (number(&pair[0], what)?, number(&pair[1], what)?);
+        if a >= b || a < -1e12 || b > 1e12 {
+            return fail(format!("{what}: invalid fill interval"));
+        }
+        Ok(())
+    })?;
     let mut points = Vec::new();
     let mut center = None;
     let kind: &'static str = match kind {
         // A formula row's LaTeX as typed (Epo 2026-11-18): browsers read what
         // it draws, so no grammar is checked here.
         "expression" => {
-            strict(map, what, &["id", "latex", "type"], &["dash", "hidden"])?;
+            strict(
+                map,
+                what,
+                &["id", "latex", "type"],
+                &["dash", "weight", "hidden", "fillRange", "fillTo", "hatch"],
+            )?;
             latex(map, QUESTION_GRAPH_EXPRESSION_MAX, code_points, what)?;
             style(map, what)?;
             "expression"
@@ -469,7 +499,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["dotless", "hidden", "name", "rule"],
+                &["dotless", "hidden", "name", "rule", "labelOffset"],
             )?;
             coords(&map["coords"], what)?;
             optional(map, "dotless", |v| boolean(v, what))?;
@@ -483,15 +513,26 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             // A segment's label is typed text by its middle, or with measure
             // its length.
             let extra: &[&str] = if segment {
-                &["ticks", "arrow", "label", "measure", "dash", "hidden"]
+                &[
+                    "ticks",
+                    "parallel",
+                    "labelOffset",
+                    "arrow",
+                    "label",
+                    "measure",
+                    "dash",
+                    "weight",
+                    "hidden",
+                ]
             } else {
-                &["dash", "hidden"]
+                &["dash", "weight", "hidden"]
             };
             strict(map, what, &["id", "points", "type"], extra)?;
             for p in array(&map["points"], what, 2, 2)? {
                 points.push(identifier(p, what)?);
             }
             if segment {
+                optional(map, "parallel", |v| one_to_three(v, what, "parallel"))?;
                 optional(map, "ticks", |v| one_to_three(v, what, "ticks"))?;
                 optional(map, "arrow", |v| boolean(v, what))?;
                 optional(map, "label", |v| graph_name(v, what))?;
@@ -505,7 +546,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["center", "id", "radius", "type"],
-                &["dash", "hidden"],
+                &["dash", "weight", "hidden"],
             )?;
             center = Some(identifier(&map["center"], what)?);
             if number(&map["radius"], what)? <= 0.0 {
@@ -540,7 +581,14 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["id", "points", "type"],
-                &["arcs", "hidden", "label", "measure", "reflex"],
+                &[
+                    "arcs",
+                    "hidden",
+                    "label",
+                    "labelOffset",
+                    "measure",
+                    "reflex",
+                ],
             )?;
             optional(map, "arcs", |v| one_to_three(v, what, "arcs"))?;
             optional(map, "hidden", |v| boolean(v, what))?;
@@ -556,9 +604,9 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             let sector = kind == "sector";
             // clockwise: the arc the other way round (Swap ends).
             let extra: &[&str] = if sector {
-                &["shade", "dash", "hidden", "clockwise"]
+                &["shade", "hatch", "dash", "weight", "hidden", "clockwise"]
             } else {
-                &["dash", "hidden", "clockwise"]
+                &["dash", "weight", "hidden", "clockwise", "fillTo", "hatch"]
             };
             strict(map, what, &["center", "id", "points", "type"], extra)?;
             center = Some(identifier(&map["center"], what)?);
@@ -577,7 +625,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["id", "points", "type"],
-                &["shade", "dash", "hidden"],
+                &["shade", "hatch", "dash", "weight", "hidden"],
             )?;
             for p in array(&map["points"], what, 3, QUESTION_GRAPH_POLYGON_MAX)? {
                 points.push(identifier(p, what)?);
@@ -592,7 +640,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["arrow", "dash", "hidden"],
+                &["arrow", "dash", "weight", "hidden"],
             )?;
             path_points(&map["coords"], what)?;
             optional(map, "arrow", |v| boolean(v, what))?;
@@ -605,7 +653,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["dash", "handles", "hidden"],
+                &["dash", "weight", "handles", "hidden"],
             )?;
             let count = path_points(&map["coords"], what)?;
             optional(map, "handles", |v| {
@@ -624,7 +672,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["center", "id", "radii", "type"],
-                &["dash", "hidden"],
+                &["dash", "weight", "hidden"],
             )?;
             coords(&map["center"], what)?;
             coords(&map["radii"], what)?;

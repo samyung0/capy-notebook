@@ -5,6 +5,7 @@ import {
   PICTURES_MAX,
   tooManyPictures,
 } from '@/features/blocksuite/picturesMax';
+import { LABEL_OFFSET_MAX } from '@/features/graph/model';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import { quantityValuePattern } from './quantity';
@@ -145,7 +146,6 @@ const imageSize = {
   height: z.number().int().min(1).max(limits.QUESTION_IMAGE_DIMENSION_MAX),
   width: z.number().int().min(1).max(limits.QUESTION_IMAGE_DIMENSION_MAX),
 };
-const style = { dash: z.boolean().optional(), hidden: z.boolean().optional() };
 
 const nonzeroDigit = /[1-9]/;
 const scientificSeparator = /[eE]/;
@@ -176,6 +176,21 @@ const textSize = z
 // A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
 // equal sides or angles.
 const marks = z.number().int().min(1).max(3);
+const count = z.literal([1, 2, 3]);
+const style = {
+  dash: z.union([z.boolean(), z.literal('dotted')]).optional(),
+  hidden: z.boolean().optional(),
+  weight: count.optional(),
+};
+const offset = finite.min(-LABEL_OFFSET_MAX).max(LABEL_OFFSET_MAX);
+const labelOffset = z.tuple([offset, offset]).optional();
+const hatch = z.boolean().optional();
+const fillTo = identifier.optional();
+const fillLimit = finite.min(-1e12).max(1e12);
+const fillRange = z
+  .tuple([fillLimit, fillLimit])
+  .refine(([from, to]) => from < to)
+  .optional();
 // A stroke's or curve's points: one while a stroke is drawn on the plane.
 const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
 
@@ -219,6 +234,9 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   // A formula row's LaTeX as typed (Epo 2026-11-18); what it draws is read
   // where it is drawn, so no grammar is checked here.
   z.strictObject({
+    fillRange,
+    fillTo,
+    hatch,
     id: identifier,
     latex: graphLatex(
       limits.QUESTION_GRAPH_EXPRESSION_MAX,
@@ -232,6 +250,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     dotless: z.boolean().optional(),
     hidden: z.boolean().optional(),
     id: identifier,
+    labelOffset,
     name: graphName.optional(),
     rule: pointRule.optional(),
     type: z.literal('point'),
@@ -246,7 +265,9 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     arrow: z.boolean().optional(),
     id: identifier,
     label: graphName.optional(),
+    labelOffset,
     measure: z.boolean().optional(),
+    parallel: count.optional(),
     points: z.tuple([identifier, identifier]),
     ticks: marks.optional(),
     type: z.literal('segment'),
@@ -272,6 +293,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     hidden: z.boolean().optional(),
     id: identifier,
     label: graphName.optional(),
+    labelOffset,
     measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier, identifier]),
     reflex: z.boolean().optional(),
@@ -280,6 +302,8 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     center: identifier,
     clockwise: z.boolean().optional(),
+    fillTo,
+    hatch,
     id: identifier,
     points: z.tuple([identifier, identifier]),
     type: z.literal('arc'),
@@ -288,6 +312,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     center: identifier,
     clockwise: z.boolean().optional(),
+    hatch,
     id: identifier,
     points: z.tuple([identifier, identifier]),
     shade: z.boolean().optional(),
@@ -295,6 +320,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     ...style,
   }),
   z.strictObject({
+    hatch,
     id: identifier,
     points: z.array(identifier).min(3).max(limits.QUESTION_GRAPH_POLYGON_MAX),
     shade: z.boolean().optional(),

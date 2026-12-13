@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { angleDegrees, angleLabel, degreesText, segmentLabel } from './measure';
+import {
+  angleDegrees,
+  angleLabel,
+  degreesText,
+  nudgedLabel,
+  offsetLabel,
+  segmentLabel,
+} from './measure';
 
 describe('measured labels (Epo 2026-12-05, L1)', () => {
   it('reads an angle under 180°, or the reflex one round the other way', () => {
@@ -38,4 +45,15 @@ describe('measured labels (Epo 2026-12-05, L1)', () => {
     expect(angleLabel(angle, points)).toBe('x');
     expect(angleLabel({ ...angle, measure: true }, points)).toBe('90°');
   });
+});
+
+it('moves labels in drawing pixels, bounds each offset and releases it at the origin', () => {
+  const offset = nudgedLabel([511, -510], [4, -4]);
+  expect(offset).toEqual([512, -512]);
+  expect(offsetLabel({ labelOffset: [-15, 10] }, 50, 80)).toEqual({
+    x: 35,
+    y: 90,
+  });
+  expect(nudgedLabel(offset, [-512, 512])).toBeUndefined();
+  expect(offsetLabel({}, 50, 80)).toEqual({ x: 50, y: 80 });
 });

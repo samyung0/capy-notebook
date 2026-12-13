@@ -8,6 +8,7 @@ import {
 import { textBox } from './draw';
 import { formulaBox, laidOut } from './formula';
 import { pointsById, pointsOf } from './marks';
+import { offsetLabel } from './measure';
 import { type GraphElement, LABEL_SIZE } from './model';
 
 type Vec = [number, number];
@@ -39,6 +40,47 @@ export function markPoints(marks: readonly GraphElement[]) {
       ];
     }),
   ];
+}
+
+/** Label moves are screen pixels. Include the displaced anchors as well
+ * as their points. The usual padding accommodates the automatic gap.
+ * If a fixed frame cannot hold the offset, further zooming out won't help. */
+function displacedLabels(
+  marks: readonly GraphElement[],
+  px: number,
+  py: number,
+  frame?: { width: number; height: number }
+) {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  let points: ReturnType<typeof pointsById> | undefined;
+  for (const mark of marks) {
+    if (mark.hidden || !('labelOffset' in mark) || !mark.labelOffset) continue;
+    let anchor: Vec | undefined;
+    if (mark.type === 'point') {
+      if (mark.name) anchor = mark.coords;
+    } else if (mark.measure || mark.label) {
+      points ??= pointsById(marks);
+      if (mark.type === 'angle') anchor = points.get(mark.points[1]);
+      else {
+        const [a, b] = mark.points.map((id) => points?.get(id));
+        if (a && b) anchor = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      }
+    }
+    if (!anchor) continue;
+    const { x, y } = offsetLabel(mark, anchor[0] * px, -anchor[1] * py);
+    if (
+      !frame ||
+      Math.abs(mark.labelOffset[0]) < (frame.width - 2 * FIT_PAD) / 2
+    )
+      xs.push(x);
+    if (
+      !frame ||
+      Math.abs(mark.labelOffset[1]) < (frame.height - 2 * FIT_PAD) / 2
+    )
+      ys.push(-y);
+  }
+  return { xs, ys };
 }
 
 /** A canvas only for measuring text, made once. */
@@ -81,7 +123,8 @@ export function fitMarks(
   /** What is shown now: functions count across its x range and the marks',
    * within its y range (Epo 2026-11-18, so x² or eˣ doesn't stretch the frame
    * past what was looked at); implicit curves' open parts within it. */
-  shown: { x: [number, number]; y: [number, number] }
+  shown: { x: [number, number]; y: [number, number] },
+  frame?: { width: number; height: number }
 ) {
   const seen = markPoints(marks);
   const xs = seen.map(([x]) => x);
@@ -156,19 +199,24 @@ export function fitMarks(
   const [px, py] = [ppu.x * k, ppu.y * k];
   // The plane's pixels at that scale: the points, and the text round its own.
   const texts = textReach(marks);
+  const offsets = displacedLabels(marks, px, py, frame);
   const left = Math.min(
+    ...offsets.xs,
     ...xs.map((x) => x * px),
     ...texts.map((t) => t.at[0] * px - t.x)
   );
   const right = Math.max(
+    ...offsets.xs,
     ...xs.map((x) => x * px),
     ...texts.map((t) => t.at[0] * px + t.x)
   );
   const bottom = Math.min(
+    ...offsets.ys,
     ...ys.map((y) => y * py),
     ...texts.map((t) => t.at[1] * py - t.y)
   );
   const top = Math.max(
+    ...offsets.ys,
     ...ys.map((y) => y * py),
     ...texts.map((t) => t.at[1] * py + t.y)
   );
@@ -213,7 +261,8 @@ export function fitWindow(
       marks,
       { x: width / (right - left), y: height / (top - bottom) },
       size,
-      { x: [left, right], y: [bottom, top] }
+      { x: [left, right], y: [bottom, top] },
+      { height, width }
     );
     if (!fitted) return pass ? box : null;
     const { h, ppu, spread, w, x0, y0 } = fitted;

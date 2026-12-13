@@ -182,6 +182,11 @@ const BARRED = new Set<GraphElement['type']>([
   'angle',
   'arc',
   'circle',
+  'curve',
+  'ellipse',
+  'expression',
+  'line',
+  'polyline',
   'point',
   'polygon',
   'sector',
@@ -419,6 +424,8 @@ export function graphTools(host: ToolHost) {
   /** What Select clicked, boxed or dragged, as the board's Select does: Shift adds or
    * takes away, Delete removes them all (Epo 2026-11-09). */
   let selected = new Set<string>();
+  // A function or implicit curve has no control points to anchor the bar.
+  let curvePick: { id: string; at: Vec } | null = null;
   /** The selection box being dragged out on empty paper, in pixels. */
   let boxing: { adding: boolean; from: Vec; to: Vec } | null = null;
   /** What the eraser has passed over while pressed; gone in one step when it lifts. */
@@ -2075,6 +2082,8 @@ export function graphTools(host: ToolHost) {
       if (event.shiftKey && selected.has(held.id)) next.delete(held.id);
       else next.add(held.id);
       selected = next;
+      if (find(held.id)?.type === 'expression')
+        curvePick = { at: plane(held.start), id: held.id };
     } else if (was && pressed && tool !== 'select') {
       // A tap on a point does the tool's job right at it: Line starts from it.
       const mark = held && find(held.id);
@@ -2312,6 +2321,12 @@ export function graphTools(host: ToolHost) {
         return point ? [point] : [];
       });
       const spots = [...pointsOf(mark), ...named].map(screen);
+      if (mark.type === 'expression') {
+        const { w, h } = host.size();
+        spots.push(
+          curvePick?.id === mark.id ? screen(curvePick.at) : [w / 2, h / 2]
+        );
+      }
       if (!spots.length) return null;
       // An angle's arcs round its vertex, a point's name beside it.
       const reachX =

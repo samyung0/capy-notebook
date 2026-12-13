@@ -1,0 +1,51 @@
+{
+  "name": "graph-fill-range-rejected",
+  "valid": false,
+  "policy": {},
+  "question": {
+    "id": "q1",
+    "labels": "letters",
+    "layout": "paper",
+    "stem": [
+      {
+        "type": "text",
+        "text": "Read the graph."
+      },
+      {
+        "type": "graph",
+        "board": {
+          "bbox": [-6, 6, 6, -6],
+          "axis": true,
+          "grid": true
+        },
+        "width": 480,
+        "height": 480,
+        "elements": [
+          {
+            "type": "expression",
+            "id": "f",
+            "latex": "y=x",
+            "fillRange": [1, 0]
+          }
+        ]
+      }
+    ],
+    "parts": [
+      {
+        "id": "part-1",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Answer?"
+          }
+        ],
+        "answer": {
+          "type": "short",
+          "accepted": ["alpha"]
+        },
+        "marks": 1,
+        "solution": []
+      }
+    ]
+  }
+}

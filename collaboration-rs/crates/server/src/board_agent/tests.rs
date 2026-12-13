@@ -2680,3 +2680,27 @@ fn plane_axis_controls_survive_records_and_drawing_limits() {
     assert_eq!(rec["hideNumbers"], true);
     assert!(run(&doc, json!([plane("high", 1_000_001.0)])).is_err());
 }
+
+#[test]
+fn exam_notation_survives_an_agent_edit_and_renders() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../server/internal/questions/testdata/graph-exam-notation.json"
+    ))
+    .unwrap();
+    let elements = &fixture["question"]["stem"][1]["elements"];
+    let doc = first_state();
+    run(&doc,json!([add(json!({"type":"plane","id":"pl","x":0,"y":0,"w":480,"h":480,"x0":-3.75,"y0":2,"ppu":64,"hideGrid":true,"hideXAxis":true,"hideYAxis":true,"elements":elements}))])).unwrap();
+    let plane = record(&doc, "pl");
+    assert!(
+        plane["elements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["fillTo"] == "inner" && e["hatch"] == true)
+    );
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let answer = drawn_board(state, None, &Default::default()).unwrap();
+    webp_of(&answer);
+}

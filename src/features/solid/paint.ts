@@ -18,6 +18,13 @@ const HIDDEN = 1.4;
 const SEGMENT = 1.6;
 const ARC = 1.4;
 const DASH = [6, 5];
+const PATTERNS = { dashed: DASH, dotted: [1, 5], solid: [] };
+export const dashOf = (style: FigureLine['style']) => PATTERNS[style];
+export const widthOf = ({
+  style,
+  weight,
+}: Pick<FigureLine, 'style' | 'weight'>) =>
+  ((style === 'dashed' ? HIDDEN : SEGMENT) * weight) / 2;
 const POINT_DOT = 3.5;
 const CENTRE_DOT = 3;
 /** Each label's font, for the editor's hit tests too. */
@@ -32,13 +39,29 @@ function trace(ctx: CanvasRenderingContext2D, line: Vec[]) {
   for (let i = 1; i < line.length; i++) ctx.lineTo(line[i][0], line[i][1]);
 }
 
-/** The marks' lines, dashed or whole. */
-const markLines = (figure: Figure, dashed: boolean) =>
-  figure.marks.flatMap(({ lines = [] }) =>
-    lines.flatMap((one: FigureLine) =>
-      one.dashed === dashed ? [one.line] : []
-    )
-  );
+/** Batch equal strokes in both the canvas and its SVG preview. */
+function markStrokes(figure: Figure) {
+  const strokes = new Map<
+    string,
+    { lines: Vec[][]; width: number; dash: number[] }
+  >();
+  for (const { lines } of figure.marks) {
+    for (const line of lines ?? []) {
+      const key = line.style + line.weight;
+      const found = strokes.get(key);
+      if (found) found.lines.push(line.line);
+      else
+        strokes.set(key, {
+          dash: dashOf(line.style),
+          lines: [line.line],
+          width: widthOf(line),
+        });
+    }
+  }
+  return [...strokes.values()];
+}
+const chevrons = (figure: Figure) =>
+  figure.marks.flatMap((mark) => mark.chevrons ?? []);
 /** The marks' arcs and right angles. */
 const markArcs = (figure: Figure) =>
   figure.marks.flatMap(({ arc, squares = [] }) => [
@@ -62,16 +85,18 @@ export function paintFigure(
   ctx.strokeStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const stroke = (lines: Vec[][], width: number, dashed = false) => {
+  const stroke = (lines: Vec[][], width: number, dash: number[] = []) => {
     if (!lines.length) return;
     ctx.lineWidth = width;
-    ctx.setLineDash(dashed ? DASH : []);
+    ctx.setLineDash(dash);
     ctx.beginPath();
     for (const line of lines) trace(ctx, line);
     ctx.stroke();
   };
-  stroke(figure.hidden, HIDDEN, true);
-  stroke(markLines(figure, true), HIDDEN, true);
+  const strokes = markStrokes(figure);
+  stroke(figure.hidden, HIDDEN, DASH);
+  for (const { lines, width, dash } of strokes)
+    if (dash.length) stroke(lines, width, dash);
   stroke(figure.edges, EDGE);
   if (figure.circle) {
     const { at, r } = figure.circle;
@@ -81,7 +106,9 @@ export function paintFigure(
     ctx.arc(at[0], at[1], r, 0, Math.PI * 2);
     ctx.stroke();
   }
-  stroke(markLines(figure, false), SEGMENT);
+  for (const { lines, width, dash } of strokes)
+    if (!dash.length) stroke(lines, width);
+  stroke(chevrons(figure), 1.5);
   stroke(markArcs(figure), ARC);
   ctx.fillStyle = ink;
   for (const [[x, y], r] of dotsOf(figure)) {
@@ -127,9 +154,9 @@ export function figureSvg(
   pixel = 0
 ) {
   const width = (value: number) => num(Math.max(value, pixel));
-  const path = (lines: Vec[][], weight: number, dashed = false) =>
+  const path = (lines: Vec[][], weight: number, dash: number[] = []) =>
     lines.length
-      ? `<path d="${pathOf(lines)}" fill="none" stroke="${ink}" stroke-width="${width(weight)}"${dashed ? ` stroke-dasharray="${DASH.join(' ')}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`
+      ? `<path d="${pathOf(lines)}" fill="none" stroke="${ink}" stroke-width="${width(weight)}"${dash.length ? ` stroke-dasharray="${dash.join(' ')}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`
       : '';
   const text = (
     [x, y]: Vec,
@@ -139,14 +166,20 @@ export function figureSvg(
     serif = false
   ) =>
     `<text x="${num(x)}" y="${num(y)}" font-size="${size}" font-family="${serif ? 'Times New Roman, serif' : 'Arial, sans-serif'}"${serif ? ' font-style="italic"' : ''} text-anchor="middle" dominant-baseline="central" fill="${fill}" stroke="none">${escapeText(value)}</text>`;
+  const strokes = markStrokes(figure);
   const parts = [
-    path(figure.hidden, HIDDEN, true),
-    path(markLines(figure, true), HIDDEN, true),
+    path(figure.hidden, HIDDEN, DASH),
+    ...strokes.map(({ lines, width, dash }) =>
+      dash.length ? path(lines, width, dash) : ''
+    ),
     path(figure.edges, EDGE),
     figure.circle
       ? `<circle cx="${num(figure.circle.at[0])}" cy="${num(figure.circle.at[1])}" r="${num(figure.circle.r)}" fill="none" stroke="${ink}" stroke-width="${width(EDGE)}"/>`
       : '',
-    path(markLines(figure, false), SEGMENT),
+    ...strokes.map(({ lines, width, dash }) =>
+      dash.length ? '' : path(lines, width)
+    ),
+    path(chevrons(figure), 1.5),
     path(markArcs(figure), ARC),
     ...dotsOf(figure).map(
       ([[x, y], r]) =>

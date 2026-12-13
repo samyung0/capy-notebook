@@ -267,7 +267,7 @@ decimal, the shortest that reads back exactly, never with an exponent
   A point is named by its `name`, otherwise by its coordinates. A hidden
   element is left out (a hidden point is still named where another element
   uses it), as is an element naming a point that is gone (a merged graph is
-  repaired on read). Board, size, styles (dash, shade, ticks, an angle's
+  repaired on read). Board, size, styles (dash including dots, weight, parallel chevrons, label offsets, fillRange, fillTo, hatch, shade, ticks, an angle's
   arcs, a dotless point, an arc's clockwise), a measured size or length (Go
   and Rust draw nothing to measure, and the points' coordinates are there;
   Epo 2026-12-05) and the SVG give nothing.

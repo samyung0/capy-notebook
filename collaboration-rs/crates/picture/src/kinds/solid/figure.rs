@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use super::super::js;
-use super::form::{At, Body, LengthAt, Mark, Part, Placed, Ref, Side, placed_marks};
+use super::form::{At, Body, LengthAt, Mark, Part, Placed, Ref, Side, Style, placed_marks};
 use super::mesh::{
     EPS, Flat, Shared, Solid, V2, V3, add, centre_of, cross, dot, edge_key, flat_of, length3, mul,
     place_on, plane_of, point_of, runs_inside, same_place, shared_surface, side_normal, sub, unit,
@@ -198,25 +198,17 @@ pub fn chain(pairs: &[[usize; 2]]) -> Vec<Vec<usize>> {
     runs
 }
 
-/// How a line on the solid draws (`lineLook`'s answers).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum How {
-    Dashed,
-    None,
-    Whole,
-}
-
 /// `lineLook`: lying in a face it dashes while every such face faces away
 /// (as do hidden edges), and so up a round side. Through the inside, or in a
 /// face two parts share, it dashes with hidden edges dashed and is drawn
 /// whole with them shown or hidden; out through the air beside a stacked
 /// part it is drawn whole.
-fn line_look(p: &Projection, look: Look, a: V3, b: V3) -> How {
+fn line_look(p: &Projection, look: Look, a: V3, b: V3) -> Option<Style> {
     let inside = || {
         if look == Look::Dashed && runs_inside(p.solid, a, b) {
-            How::Dashed
+            Some(Style::Dashed)
         } else {
-            How::Whole
+            Some(Style::Solid)
         }
     };
     let away = match shared_surface(p.solid, a, b) {
@@ -237,11 +229,11 @@ fn line_look(p: &Projection, look: Look, a: V3, b: V3) -> How {
         }
     };
     if !away || look == Look::Shown {
-        How::Whole
+        Some(Style::Solid)
     } else if look == Look::Hidden {
-        How::None
+        None
     } else {
-        How::Dashed
+        Some(Style::Dashed)
     }
 }
 
@@ -480,10 +472,97 @@ fn faces_bend(solid: &Solid, a: usize, b: usize) -> Option<([V3; 2], V3)> {
     Some(([arm(&solid.flats[a]), arm(&solid.flats[b])], middle))
 }
 
+/// `parallelMarks`: use the same screen direction for opposite endpoint orders.
+fn parallel_marks([[x, y], [a, b]]: [V2; 2], count: u8) -> Vec<Vec<V2>> {
+    let dx = a - x;
+    let dy = b - y;
+    let length = dx.hypot(dy);
+    if count == 0 || length < 12.0 + 6.0 * f64::from(count) {
+        return Vec::new();
+    }
+    let by = if dx < 0.0 || (dx == 0.0 && dy < 0.0) {
+        -length
+    } else {
+        length
+    };
+    let (u, v) = (dx / by, dy / by);
+    (0..count)
+        .map(|i| {
+            let shift = 6.0 * (f64::from(i) - f64::from(count - 1) / 2.0);
+            let at = |along: f64, across: f64| {
+                [
+                    (x + a) / 2.0 + (along + shift) * u - across * v,
+                    (y + b) / 2.0 + (along + shift) * v + across * u,
+                ]
+            };
+            vec![at(-3.0, -5.0), at(3.0, 0.0), at(-3.0, 5.0)]
+        })
+        .collect()
+}
+
+/// `trimEdges`: split a mesh run only at overlaps with a styled segment,
+/// including partial overlaps and edges that coincide after projection.
+fn trim_edges(runs: Vec<Vec<V2>>, cuts: &[[V2; 2]]) -> Vec<Vec<V2>> {
+    if cuts.is_empty() {
+        return runs;
+    }
+    let mut pieces = Vec::new();
+    let mut gaps = Vec::new();
+    for run in runs {
+        let mut piece = vec![run[0]];
+        for pair in run.windows(2) {
+            let [x, y] = pair[0];
+            let (dx, dy) = (pair[1][0] - x, pair[1][1] - y);
+            let length = dx.hypot(dy);
+            if length < EPS {
+                continue;
+            }
+            let (u, v) = (dx / length, dy / length);
+            gaps.clear();
+            for &[[a, b], [c, d]] in cuts {
+                if ((a - x) * v - (b - y) * u).abs() > EPS
+                    || ((c - x) * v - (d - y) * u).abs() > EPS
+                {
+                    continue;
+                }
+                let (s, t) = ((a - x) * u + (b - y) * v, (c - x) * u + (d - y) * v);
+                let (start, end) = (s.min(t).max(0.0), s.max(t).min(length));
+                if end - start > EPS {
+                    gaps.push((start, end));
+                }
+            }
+            gaps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            let at = |distance: f64| [x + distance * u, y + distance * v];
+            let mut cursor = 0.0;
+            for &(start, end) in &gaps {
+                if end <= cursor {
+                    continue;
+                }
+                if start > cursor + EPS {
+                    piece.push(at(start));
+                }
+                if piece.len() > 1 {
+                    pieces.push(piece);
+                }
+                piece = vec![at(end)];
+                cursor = end;
+            }
+            if cursor < length - EPS {
+                piece.push(pair[1]);
+            }
+        }
+        if piece.len() > 1 {
+            pieces.push(piece);
+        }
+    }
+    pieces
+}
+
 /// `FigureLine`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FigureLine {
-    pub dashed: bool,
+    pub style: Style,
+    pub weight: u8,
     pub line: [V2; 2],
 }
 
@@ -514,6 +593,7 @@ pub struct FigureMark {
     pub label: Option<Label>,
     pub lines: Vec<FigureLine>,
     pub squares: Vec<Vec<V2>>,
+    pub chevrons: Vec<Vec<V2>>,
     pub kind: MarkKind,
 }
 
@@ -526,6 +606,7 @@ impl FigureMark {
             label: None,
             lines: Vec::new(),
             squares: Vec::new(),
+            chevrons: Vec::new(),
             kind,
         }
     }
@@ -546,7 +627,7 @@ pub struct Figure {
 fn points_of(body: &Body<Ref<Option<usize>>>) -> Vec<&Ref<Option<usize>>> {
     match body {
         Body::Point { at, .. } => vec![at],
-        Body::Segment { from, to } => vec![from, to],
+        Body::Segment { from, to, .. } => vec![from, to],
         Body::Angle { at, .. } => at.iter().collect(),
         Body::LineFace { line, .. } => line.iter().collect(),
         _ => Vec::new(),
@@ -708,9 +789,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         }
     }
 
+    let mut cuts = Vec::new();
     let mut drawn_segments: Vec<(&str, [V3; 2])> = Vec::new();
     for mark in &marks {
-        if let Body::Segment { from, to } = &mark.body
+        if let Body::Segment { from, to, .. } = &mark.body
             && let (Some(from), Some(to)) = (point_of(solid, from), point_of(solid, to))
             && !same_place(from, to)
         {
@@ -794,17 +876,26 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     ..FigureMark::new(id, MarkKind::Point)
                 });
             }
-            Body::Segment { .. } => {
+            Body::Segment { pen, .. } => {
                 let Some(line) = segment(id) else { continue };
-                let how = line_look(p, look, line[0], line[1]);
+                let style = pen.style.or_else(|| line_look(p, look, line[0], line[1]));
+                let screen = line.map(|q| p.on_screen(q));
+                if style.is_some() && (pen.style.is_some() || pen.weight != 2) {
+                    cuts.push(screen);
+                }
                 drawn.push(FigureMark {
-                    lines: if how == How::None {
-                        Vec::new()
+                    lines: style
+                        .into_iter()
+                        .map(|style| FigureLine {
+                            style,
+                            weight: pen.weight,
+                            line: screen,
+                        })
+                        .collect(),
+                    chevrons: if style.is_some() {
+                        parallel_marks(screen, pen.parallel)
                     } else {
-                        vec![FigureLine {
-                            dashed: how == How::Dashed,
-                            line: line.map(|q| p.on_screen(q)),
-                        }]
+                        Vec::new()
                     },
                     squares: right_angles(id, line),
                     ..FigureMark::new(id, MarkKind::Segment)
@@ -843,9 +934,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 let mut lines = Vec::new();
                 for (a, b) in [(near, foot), (far, foot)] {
                     let how = line_look(p, look, a, b);
-                    if how != How::None {
+                    if let Some(style) = how {
                         lines.push(FigureLine {
-                            dashed: how == How::Dashed,
+                            style,
+                            weight: 2,
                             line: [p.on_screen(a), p.on_screen(b)],
                         });
                     }
@@ -878,9 +970,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 let mut lines = Vec::new();
                 for arm in arms {
                     let how = line_look(p, look, middle, arm);
-                    if how != How::None {
+                    if let Some(style) = how {
                         lines.push(FigureLine {
-                            dashed: how == How::Dashed,
+                            style,
+                            weight: 2,
                             line: [p.on_screen(middle), p.on_screen(arm)],
                         });
                     }
@@ -935,8 +1028,8 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     Figure {
         circle,
         dots,
-        edges,
-        hidden,
+        edges: trim_edges(edges, &cuts),
+        hidden: trim_edges(hidden, &cuts),
         marks: drawn,
         names,
     }
@@ -1098,6 +1191,26 @@ mod tests {
     }
 
     #[test]
+    fn a_styled_edge_replaces_the_mesh_beneath_it() {
+        let marks = r#"[{"id":"s","type":"segment","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"style":"dotted","weight":3,"parallel":2}]"#;
+        let figure = drawn(CUBOID, marks, DEFAULT, Look::Shown, CARD);
+        assert_eq!(pieces(&figure.edges), 11);
+        let s = mark(&figure, "s");
+        assert_eq!(s.lines[0].style, Style::Dotted);
+        assert_eq!(s.lines[0].weight, 3);
+        assert_eq!(s.chevrons.len(), 2);
+        let row = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 10.0]];
+        let cuts = [[[80.0, 0.0], [50.0, 0.0]], [[25.0, 0.0], [60.0, 0.0]]];
+        assert_eq!(
+            trim_edges(vec![row], &cuts),
+            vec![
+                vec![[0.0, 0.0], [25.0, 0.0]],
+                vec![[80.0, 0.0], [100.0, 0.0], [100.0, 10.0]]
+            ]
+        );
+    }
+
+    #[test]
     fn round_parts_draw_their_outlines() {
         let on = r#"[{"id":"c0","kind":"cylinder"}]"#;
         let cylinder = drawn(
@@ -1123,7 +1236,7 @@ mod tests {
         assert!(near(label("rs"), [233.13465080446065, 123.52890263202474]));
         // Up the side in front whole, behind dashed; a radius on the bottom
         // dashed.
-        let dashed = |id| mark(&cylinder, id).lines[0].dashed;
+        let dashed = |id| mark(&cylinder, id).lines[0].style == Style::Dashed;
         assert_eq!(
             [dashed("up1"), dashed("up2"), dashed("rad")],
             [false, true, true]
@@ -1197,7 +1310,8 @@ mod tests {
         assert_eq!(
             height.lines,
             [FigureLine {
-                dashed: true,
+                style: Style::Dashed,
+                weight: 2,
                 line: [[150.0, 36.0], [150.0, 177.5469423572323]]
             }]
         );
@@ -1237,7 +1351,7 @@ mod tests {
         assert_eq!(
             bend.lines
                 .iter()
-                .map(|line| line.dashed)
+                .map(|line| line.style == Style::Dashed)
                 .collect::<Vec<_>>(),
             [true, false]
         );
@@ -1277,11 +1391,12 @@ mod tests {
         assert_eq!(
             mark(&figure, "ch").lines,
             [FigureLine {
-                dashed: true,
+                style: Style::Dashed,
+                weight: 2,
                 line: [[150.0, 36.0], [150.0, 100.0806661240375]]
             }]
         );
-        assert!(mark(&figure, "cb").lines[0].dashed);
+        assert!(mark(&figure, "cb").lines[0].style == Style::Dashed);
         assert!(all_near(
             &figure.dots,
             &[[150.0, 100.0806661240375], [150.0, 196.2016653100938]]

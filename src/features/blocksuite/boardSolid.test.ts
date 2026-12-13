@@ -76,7 +76,16 @@ const MARKS: SolidMark[] = [
     text: 'O',
     type: 'point',
   },
-  { from: corner(0), id: 'ag', on: ON, to: corner(6), type: 'segment' },
+  {
+    from: corner(0),
+    id: 'ag',
+    on: ON,
+    parallel: 2,
+    style: 'dotted',
+    to: corner(6),
+    type: 'segment',
+    weight: 3,
+  },
   {
     at: [corner(6), corner(0), corner(2)],
     id: 'th',
@@ -224,11 +233,13 @@ it('keeps up to twice the marks a card keeps, whatever parts they name', () => {
 it('previews a solid as its card draws it: edges, dashed ones, names, points and marks', () => {
   const svg = drawBoardPreview(
     toBase64(savedSolid()),
-    { height: 250, width: 300 },
+    { height: 1200, width: 1920 },
     'question',
     true
   );
   expect(svg).toContain('stroke-dasharray="6 5"');
+  expect(svg).toContain('stroke-width="2.4" stroke-dasharray="1 5"');
+  expect(svg).toContain('stroke-width="1.5"');
   expect(svg).toContain('>P</text>');
   expect(svg).toContain('>O</text>');
   expect(svg).toMatch(POINT_DOT);

@@ -264,9 +264,9 @@ function lineLook(
   look: HiddenEdges,
   a: Vec3,
   b: Vec3
-): 'dashed' | 'none' | 'whole' {
+): 'dashed' | 'none' | 'solid' {
   const inside = () =>
-    look === 'dashed' && runsInside(p.solid, a, b) ? 'dashed' : 'whole';
+    look === 'dashed' && runsInside(p.solid, a, b) ? 'dashed' : 'solid';
   const shared = sharedSurface(p.solid, a, b);
   if (!shared) return inside();
   const { faces, flats, parts } = p.solid;
@@ -282,7 +282,7 @@ function lineLook(
     if (!outer.length) return inside();
     away = !outer.some((face) => p.shown[face]);
   }
-  if (!away || look === 'shown') return 'whole';
+  if (!away || look === 'shown') return 'solid';
   return look === 'hidden' ? 'none' : 'dashed';
 }
 
@@ -466,11 +466,86 @@ export function facesBend(solid: Solid, a: Flat, b: Flat) {
 
 // ---------------------------------------------------------------- the figure
 
-export type FigureLine = { dashed: boolean; line: [Vec, Vec] };
+export type FigureLine = {
+  line: [Vec, Vec];
+  style: 'solid' | 'dashed' | 'dotted';
+  weight: 1 | 2 | 3;
+};
+
+/** Point the same way even when the two segments were drawn in opposite directions. */
+export function parallelMarks(
+  [[x, y], [a, b]]: [Vec, Vec],
+  count: number
+): Vec[][] {
+  const dx = a - x,
+    dy = b - y;
+  const length = Math.hypot(dx, dy);
+  if (!count || length < 12 + 6 * count) return [];
+  const by = dx < 0 || (dx === 0 && dy < 0) ? -length : length;
+  const u = dx / by,
+    v = dy / by;
+  return Array.from({ length: count }, (_, i) => {
+    const shift = 6 * (i - (count - 1) / 2);
+    const at = (along: number, across: number): Vec => [
+      (x + a) / 2 + (along + shift) * u - across * v,
+      (y + b) / 2 + (along + shift) * v + across * u,
+    ];
+    return [at(-3, -5), at(3, 0), at(-3, 5)];
+  });
+}
+
+/** A styled segment replaces the mesh underneath it, even partway along an
+ * edge or with front and back edges coincident in a straight-on view.
+ * Split runs only at overlaps so dashes keep running around corners. */
+function trimEdges(runs: Vec[][], cuts: [Vec, Vec][]) {
+  if (!cuts.length) return runs;
+  const pieces: Vec[][] = [];
+  for (const run of runs) {
+    let piece = [run[0]];
+    for (let i = 1; i < run.length; i++) {
+      const [x, y] = run[i - 1];
+      const dx = run[i][0] - x,
+        dy = run[i][1] - y;
+      const length = Math.hypot(dx, dy);
+      if (length < EPS) continue;
+      const u = dx / length,
+        v = dy / length;
+      const gaps: [number, number][] = [];
+      for (const [[a, b], [c, d]] of cuts) {
+        if (
+          Math.abs((a - x) * v - (b - y) * u) > EPS ||
+          Math.abs((c - x) * v - (d - y) * u) > EPS
+        )
+          continue;
+        const s = (a - x) * u + (b - y) * v,
+          t = (c - x) * u + (d - y) * v;
+        const start = Math.max(0, Math.min(s, t)),
+          end = Math.min(length, Math.max(s, t));
+        if (end - start > EPS) gaps.push([start, end]);
+      }
+      const at = (distance: number): Vec => [
+        x + distance * u,
+        y + distance * v,
+      ];
+      let cursor = 0;
+      for (const [start, end] of gaps.sort(([a], [b]) => a - b)) {
+        if (end <= cursor) continue;
+        if (start > cursor + EPS) piece.push(at(start));
+        if (piece.length > 1) pieces.push(piece);
+        piece = [at(end)];
+        cursor = end;
+      }
+      if (cursor < length - EPS) piece.push(run[i]);
+    }
+    if (piece.length > 1) pieces.push(piece);
+  }
+  return pieces;
+}
 
 export type FigureMark = {
   /** An angle's arc. */
   arc?: Vec[];
+  chevrons?: Vec[][];
   /** A placed point's dot. */
   dot?: Vec;
   id: string;
@@ -620,6 +695,7 @@ export function figureOf(
       }
     }
 
+  const cuts: [Vec, Vec][] = [];
   const drawnSegments = new Map<string, [Vec3, Vec3]>();
   for (const mark of marks)
     if (mark.type === 'segment') {
@@ -679,21 +755,21 @@ export function figureOf(
       case 'segment': {
         const line = drawnSegments.get(mark.id);
         if (!line) return [];
-        const how = lineLook(p, look, ...line);
-        const squares = rightAngles(mark.id, line);
+        const manual =
+          mark.style && mark.style !== 'auto' ? mark.style : undefined;
+        const style = manual ?? lineLook(p, look, ...line);
+        const screen: [Vec, Vec] = [p.onScreen(line[0]), p.onScreen(line[1])];
+        const weight = mark.weight ?? 2;
+        if (style !== 'none' && (manual || weight !== 2)) cuts.push(screen);
         return [
           {
+            chevrons:
+              mark.parallel && style !== 'none'
+                ? parallelMarks(screen, mark.parallel)
+                : undefined,
             id: mark.id,
-            lines:
-              how === 'none'
-                ? []
-                : [
-                    {
-                      dashed: how === 'dashed',
-                      line: [p.onScreen(line[0]), p.onScreen(line[1])],
-                    },
-                  ],
-            squares,
+            lines: style === 'none' ? [] : [{ line: screen, style, weight }],
+            squares: rightAngles(mark.id, line),
             type: 'segment',
           },
         ];
@@ -728,8 +804,9 @@ export function figureOf(
           const how = lineLook(p, look, a, b);
           if (how !== 'none')
             drawnLines.push({
-              dashed: how === 'dashed',
               line: [p.onScreen(a), p.onScreen(b)],
+              style: how,
+              weight: 2,
             });
         }
         const square = squareAt(
@@ -759,8 +836,9 @@ export function figureOf(
           const how = lineLook(p, look, bend.middle, arm);
           if (how !== 'none')
             drawnLines.push({
-              dashed: how === 'dashed',
               line: [p.onScreen(bend.middle), p.onScreen(arm)],
+              style: how,
+              weight: 2,
             });
         }
         return [
@@ -785,7 +863,14 @@ export function figureOf(
         return [];
     }
   });
-  return { circle, dots, edges, hidden, marks: drawn, names };
+  return {
+    circle,
+    dots,
+    edges: trimEdges(edges, cuts),
+    hidden: trimEdges(hidden, cuts),
+    marks: drawn,
+    names,
+  };
 }
 
 /** Where a length label sits: past an edge's middle, beside a segment, or beside

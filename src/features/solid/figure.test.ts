@@ -9,6 +9,7 @@ import {
   type Figure,
   facesBend,
   figureOf,
+  parallelMarks,
   project,
   settledTurn,
   type Turn,
@@ -299,7 +300,7 @@ it('dashes a segment through the inside from any side, one on a face only behind
   const dashed = (pitch: number) =>
     Object.fromEntries(
       draw(cuboid, { pitch, yaw: -34 }, 'dashed', marks).marks.map(
-        ({ id, lines }) => [id, lines?.[0]?.dashed]
+        ({ id, lines }) => [id, lines?.[0]?.style === 'dashed']
       )
     );
   // From above the base faces away; from below it faces the viewer.
@@ -312,7 +313,117 @@ it('dashes a segment through the inside from any side, one on a face only behind
   ).toEqual(['ag:1', 'ac:0']);
   // Hidden edges shown: drawn whole.
   expect(
-    marked(draw(cuboid, DEFAULT_TURN, 'shown', marks), 'ag')?.lines?.[0]?.dashed
+    marked(draw(cuboid, DEFAULT_TURN, 'shown', marks), 'ag')?.lines?.[0]
+      ?.style === 'dashed'
+  ).toBe(false);
+});
+
+const edgeAB = {
+  from: corner(0, 0),
+  id: 'ab',
+  on: made('cuboid'),
+  to: corner(0, 1),
+  type: 'segment',
+} as const;
+
+it('keeps Auto and overrides interior, hidden and visible segments', () => {
+  const ac = { ...edgeAB, to: corner(0, 2) };
+  const ag = { ...edgeAB, to: corner(0, 6) };
+  const view = (mark: SolidMark) =>
+    marked(draw(cuboid, DEFAULT_TURN, 'dashed', [mark]), 'ab')?.lines?.[0];
+  expect(view({ ...ag, style: 'auto' })).toEqual(view(ag));
+  expect(view({ ...ag, style: 'solid' })).toMatchObject({
+    style: 'solid',
+    weight: 2,
+  });
+  expect(view({ ...edgeAB, style: 'dashed', weight: 1 })).toMatchObject({
+    style: 'dashed',
+    weight: 1,
+  });
+  const dotted = draw(cuboid, DEFAULT_TURN, 'hidden', [
+    { ...ac, parallel: 2, style: 'dotted', weight: 3 },
+  ]);
+  expect(dotted.marks[0].lines?.[0]).toMatchObject({
+    style: 'dotted',
+    weight: 3,
+  });
+  expect(dotted.marks[0].chevrons).toHaveLength(2);
+});
+
+it('replaces only the mesh underneath the segment including a coincident back edge', () => {
+  const ab = { ...edgeAB, style: 'dotted' } as const;
+  expect(pieces(draw(cuboid, DEFAULT_TURN, 'shown', [ab]).edges)).toBe(11);
+  const point = (t: number) => ({
+    edge: [0, 1] as [number, number],
+    part: 0,
+    t,
+  });
+  const half = draw(cuboid, VIEWS.front, 'dashed', [{ ...ab, to: point(0.5) }]);
+  const line = half.marks[0].lines?.[0].line;
+  if (!line) throw new Error('Missing segment');
+  const [[x, y], [middle]] = line;
+  for (const runs of [half.edges, half.hidden]) {
+    const bottom = runs.flatMap((run) => run.filter((point) => point[1] === y));
+    expect(Math.min(...bottom.map((point) => point[0]))).toBe(x);
+    expect(bottom.some((point) => point[0] === middle)).toBe(true);
+    for (const run of runs)
+      for (const [i, [a, b]] of run.entries()) {
+        if (i && b === y && run[i - 1][1] === y)
+          expect(Math.min(run[i - 1][0], a)).toBeGreaterThanOrEqual(middle);
+      }
+  }
+});
+
+it('keeps parallel chevrons facing the same way and skips short projections', () => {
+  const ab: [Vec, Vec] = [
+    [0, 0],
+    [30, 0],
+  ];
+  const marks = parallelMarks(ab, 3);
+  expect(marks).toHaveLength(3);
+  expect(marks[1]).toEqual([
+    [12, -5],
+    [18, 0],
+    [12, 5],
+  ]);
+  expect(parallelMarks([ab[1], ab[0]], 3)).toEqual(marks);
+  expect(
+    parallelMarks(
+      [
+        [0, 0],
+        [0, 29],
+      ],
+      3
+    )
+  ).toHaveLength(0);
+});
+
+it('checks style, weight and parallel keys only on segments', () => {
+  for (const style of ['auto', 'solid', 'dashed', 'dotted'])
+    expect(
+      isSolidMark({ ...edgeAB, parallel: 3, style, weight: 1 }, isId)
+    ).toBe(true);
+  for (const extra of [
+    { style: 'dash' },
+    { weight: 0 },
+    { weight: 1.5 },
+    { parallel: 4 },
+    { parallel: '1' },
+    { parallel: null },
+  ])
+    expect(isSolidMark({ ...edgeAB, ...extra }, isId)).toBe(false);
+  expect(
+    isSolidMark(
+      {
+        at: corner(0, 0),
+        id: 'p',
+        on: made('cuboid'),
+        style: 'solid',
+        text: 'P',
+        type: 'point',
+      },
+      isId
+    )
   ).toBe(false);
 });
 
@@ -327,7 +438,7 @@ it('dashes a radius on the face a cone covers, not a line out through the air be
   };
   const look = (form: SolidForm, mark: SolidMark) =>
     marked(draw(form, DEFAULT_TURN, 'dashed', [mark]), mark.id)?.lines?.[0]
-      ?.dashed;
+      ?.style === 'dashed';
   expect(look(cylinderCone, radius)).toBe(true);
   // A frustum narrowing less steeply than the cone on it: from its bottom
   // rim the line to the apex leaves the solid, to its top's middle it stays in.
@@ -377,7 +488,7 @@ it('dashes a diameter of a cylinder’s base from above, a line up its side only
   const look = (yaw: number) =>
     Object.fromEntries(
       draw(cylinder, { pitch: 24, yaw }, 'dashed', marks).marks.map(
-        ({ id, lines }) => [id, lines?.[0]?.dashed]
+        ({ id, lines }) => [id, lines?.[0]?.style === 'dashed']
       )
     );
   // Turned so +x faces the viewer, then away.
@@ -427,7 +538,10 @@ it("marks a line's angle with a face: its foot, the line to it on the face and t
     },
   ]);
   const mark = marked(figure, 'th');
-  expect(mark?.lines?.map(({ dashed }) => dashed)).toEqual([true, false]);
+  expect(mark?.lines?.map(({ style }) => style === 'dashed')).toEqual([
+    true,
+    false,
+  ]);
   expect(mark?.squares).toHaveLength(1);
   expect(mark?.arc).toHaveLength(17);
   expect(mark?.label?.text).toBe('θ');
@@ -505,7 +619,7 @@ it('dashes a segment across the back faces of stacked cuboids, one plane', () =>
       },
     ]
   );
-  expect(marked(figure, 'back')?.lines?.[0]?.dashed).toBe(true);
+  expect(marked(figure, 'back')?.lines?.[0]?.style === 'dashed').toBe(true);
 });
 
 it('puts a place a hair past its face back on it', () => {

@@ -189,6 +189,13 @@ export type LengthAt =
 /** A part a mark stands on: its id and the kind it was made on. */
 export type MarkPart = { id: string; kind: SolidKind };
 
+export const SEGMENT_STYLES = ['auto', 'solid', 'dashed', 'dotted'] as const;
+export type SegmentPen = {
+  style?: (typeof SEGMENT_STYLES)[number];
+  weight?: 1 | 2 | 3;
+  parallel?: 1 | 2 | 3;
+};
+
 /** What the editor adds: a corner's own name, a placed point and its name, a
  * segment joining two points, an angle at the middle of three points, the angle
  * between a line and a face, the angle between two faces along their shared
@@ -196,7 +203,7 @@ export type MarkPart = { id: string; kind: SolidKind };
 type MarkBody =
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
-  | { from: PointRef; to: PointRef; type: 'segment' }
+  | ({ from: PointRef; to: PointRef; type: 'segment' } & SegmentPen)
   | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
   | {
       face: FaceRef;
@@ -589,7 +596,25 @@ export function isSolidMark(
       );
     case 'segment':
       return (
-        keys('from', 'to', 'type') && isPoint(mark.from) && isPoint(mark.to)
+        keys(
+          'from',
+          'to',
+          'type',
+          ...['style', 'weight', 'parallel'].filter((key) =>
+            Object.hasOwn(mark, key)
+          )
+        ) &&
+        isPoint(mark.from) &&
+        isPoint(mark.to) &&
+        (!('style' in mark) ||
+          SEGMENT_STYLES.some((value) => value === mark.style)) &&
+        ['weight', 'parallel'].every(
+          (key) =>
+            !(key in mark) ||
+            mark[key] === 1 ||
+            mark[key] === 2 ||
+            mark[key] === 3
+        )
       );
     case 'angle':
       return (

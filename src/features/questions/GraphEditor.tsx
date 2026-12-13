@@ -74,6 +74,7 @@ import { useTheme } from '@/theme/theme';
 import { CommitField, Field, FieldInput, SelectField } from './editorFields';
 import { type FigureBinding, useBoundFigure } from './figureBinding';
 import { GraphRowField } from './GraphRowField';
+import { GraphStyleFields, LabelPosition, restyled } from './GraphStyleFields';
 import { GraphMarkBar, GraphToolRow, ToolIcon } from './GraphToolBars';
 import { GraphError, graphFull, validateGraphRecipe } from './graph';
 import {
@@ -668,6 +669,7 @@ export const GraphEditor = memo(function GraphEditor({
                   <ExpressionItem
                     {...lit}
                     autoFocus={key === startKey}
+                    elements={drawn.elements}
                     error={row ? errors.get(key) : undefined}
                     key={key}
                     label={m.question_ui_graph_expression({
@@ -1736,6 +1738,7 @@ function GraphStage({
             markBar.current = bar;
             if (bar) placeBar();
           }}
+          elements={graph.elements}
           key={chosen.id}
           mark={chosen}
           measures={measures}
@@ -1864,6 +1867,7 @@ type RowLight = {
 
 function ExpressionItem({
   autoFocus,
+  elements,
   onFieldFocus,
   onHover,
   selected,
@@ -1879,6 +1883,7 @@ function ExpressionItem({
   register,
 }: {
   autoFocus?: boolean;
+  elements: GraphElement[];
   row: ExpressionRow | undefined;
   error: string | undefined;
   label: string;
@@ -1923,7 +1928,12 @@ function ExpressionItem({
       {onRemove ? (
         <RowMenu onRemove={onRemove}>
           {type && row && (
-            <StyleFields onChange={onRestyle} row={row} type={type} />
+            <StyleFields
+              elements={elements}
+              onChange={onRestyle}
+              row={row}
+              type={type}
+            />
           )}
         </RowMenu>
       ) : (
@@ -1977,7 +1987,10 @@ function RowMenu({
       </PopoverTrigger>
       <ToolbarPopoverContent
         align="end"
-        className={cn(children ? 'w-60' : 'w-40')}
+        className={cn(
+          'max-h-(--radix-popover-content-available-height) overflow-y-auto',
+          children ? 'w-60' : 'w-40'
+        )}
       >
         {children && (
           <div className="space-y-3 border-divider border-b p-3">
@@ -1998,34 +2011,35 @@ function RowMenu({
 
 /** A row's style in its ⋮ menu: dash, marks, shading, label and Hide. */
 function StyleFields({
+  elements,
   row,
   type,
   onChange,
 }: {
   row: ExpressionRow;
+  elements: GraphElement[];
   type: RowElement['type'];
   onChange: (style: RowStyle) => void;
 }) {
   const keys = styleKeys(type);
+  const mark = elements.find((el) => el.id === row.key);
   const { style } = row;
   const pointName = row.parsed?.kind === 'point' ? (row.parsed.name ?? '') : '';
   const label =
     type === 'point' ? (style.label ?? pointName) : (style.label ?? '');
   return (
     <>
-      {keys.includes('dash') && (
-        <SelectField
-          label={m.question_ui_graph_line_style()}
-          onChange={(next) =>
-            onChange({ ...style, dash: next === 'dashed' || undefined })
-          }
-          options={[
-            { label: m.question_ui_graph_solid(), value: 'solid' },
-            { label: m.question_ui_graph_dashed(), value: 'dashed' },
-          ]}
-          value={style.dash ? 'dashed' : 'solid'}
-        />
-      )}
+      {mark &&
+        mark.type !== 'point' &&
+        mark.type !== 'angle' &&
+        mark.type !== 'formula' &&
+        mark.type !== 'text' && (
+          <GraphStyleFields
+            change={(patch) => onChange(restyled(style, patch))}
+            elements={elements}
+            mark={mark}
+          />
+        )}
       {keys.includes('ticks') && (
         <SelectField
           label={m.question_ui_graph_marks()}
@@ -2039,20 +2053,13 @@ function StyleFields({
           value={String(style.ticks ?? 0)}
         />
       )}
-      {keys.includes('shade') && (
-        <SelectField
-          label={m.question_ui_graph_shading()}
-          onChange={(next) =>
-            onChange({ ...style, shade: next === 'shaded' || undefined })
-          }
-          options={[
-            { label: m.question_ui_graph_none(), value: 'none' },
-            { label: m.question_ui_graph_shaded(), value: 'shaded' },
-          ]}
-          value={style.shade ? 'shaded' : 'none'}
+      {keys.includes('labelOffset') && (label || style.measure) && (
+        <LabelPosition
+          change={(patch) => onChange(restyled(style, patch))}
+          offset={style.labelOffset}
         />
       )}
-      {(type === 'point' || type === 'angle') && (
+      {(type === 'point' || type === 'angle' || type === 'segment') && (
         <Field
           count={{
             max: limits.QUESTION_GRAPH_NAME_MAX,
@@ -2069,7 +2076,7 @@ function StyleFields({
                 label:
                   type === 'point' && next === pointName ? undefined : next,
                 // A typed label takes the place of a measured size.
-                ...(type === 'angle' && { measure: undefined }),
+                ...(type !== 'point' && { measure: undefined }),
               });
             }}
             value={label}
@@ -2212,7 +2219,15 @@ function MarkRow({
       ) : (
         <span className="truncate">{shown.text}</span>
       )}
-      <RowMenu onRemove={onRemove} />
+      <RowMenu onRemove={onRemove}>
+        {row.element.type !== 'formula' && (
+          <GraphStyleFields
+            change={(patch) => onChange(restyled(row.element, patch))}
+            elements={[]}
+            mark={row.element}
+          />
+        )}
+      </RowMenu>
     </li>
   );
 }

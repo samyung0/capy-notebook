@@ -64,6 +64,8 @@ The shape's `marks` are graph elements, as a plane's elements are (canvas-math),
 
 **Limits.** Up to {{.Limit.SHAPE_MARKS_MAX}} marks a shape type. Every list of marks is replaced whole by an edit: send them all.
 
+For dotted strokes, weights, parallel chevrons, label offsets and hatched figures, use the same fields as in canvas-math. To keep a crescent editable, add two arcs with shared endpoints and give one the other's id as `fillTo`.
+
 The figure draws in the shape's own strokeColor and strokeWidth. A new shape's are the editor's yellow and 4, so give a figure black, 2 and no fill, as below. Give lengths as a segment's `label` (`"5 cm"`): `measure` reads the figure's own units, which are board pixels.
 
 An isosceles triangle ABC, with AB = AC ticked, the angle at B marked, and the midpoint M of BC joined to A with a dashed line:
@@ -219,6 +221,8 @@ Mark types:
 - `name` replaces a corner's letter with `text`. List one part in `on`. Give `at` as **an object** with `part` 0 and the corner number. Use the same number in the id `name-<part id>-<kind>-<corner>`. For example, to rename D to X on cuboid p1, use `{"id": "name-p1-cuboid-3", "type": "name", "on": [{"id": "p1", "kind": "cuboid"}], "at": {"part": 0, "corner": 3}, "text": "X"}`. A corner shared by two parts takes its name on either part. The later mark shows.
 - `point`: `{"at": <place>, "text"}`, a dot and its name (`""` for none).
 - `segment`: `{"from": <place>, "to": <place>}`, dashed where it runs behind a face or through the inside (a height, a space diagonal) while hidden edges are dashed; with `hidden` one behind a face is not drawn and one through the inside is drawn whole. Its ends need no point marks.
+  - This is `"style": "auto"`. Set `style` to `"solid"`, `"dashed"` or `"dotted"` to draw the entire added segment that way, independently of the solid's hidden edges. For a dotted space diagonal keep `hiddenEdges` dashed and set `"style": "dotted"` on the diagonal alone.
+  - Optional `weight` is 1 (thin), 2 (normal) or 3 (bold). Use `parallel` 1 to 3 for matching chevrons. A projection too short for them omits them.
 - `angle`: `{"at": [<place>, <vertex place>, <place>], "text"}`.
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.

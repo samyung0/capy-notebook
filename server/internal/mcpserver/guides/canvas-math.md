@@ -26,6 +26,10 @@ A coordinate plane card with axes and a grid, drawing a graph:
   - text: coords and text (up to {{.GraphLabel}} characters). formula: coords and latex (up to {{.GraphLatex}} characters), drawn as math. Each takes size, {{.TextMin}} to {{.TextMax}} pixels, optional.
   - polyline and curve: coords, 1 to {{.GraphPath}} points `[x, y]`; a curve's handles, optional, give each point a pair of Bézier handles `[[x, y], [x, y]]`. ellipse: center `[x, y]` and radii `[rx, ry]`.
   - dash: true draws an expression, line, segment, polygon, circle, arc, sector, polyline, curve or ellipse dashed; arrow: true puts an arrowhead at a polyline's last point.
+  - The same strokes take `"dash": "dotted"` for dots and `weight` 1 (thin), 2 (normal) or 3 (bold). A segment's `parallel` 1 to 3 adds chevrons. Match counts on parallel sides. Ticks still mark equal lengths.
+  - Move a point name, segment label or angle label with `"labelOffset": [12, -8]` for 12 drawing pixels right and 8 up from automatic placement. Each coordinate runs from −512 to 512.
+  - Use `"hatch": true` on a polygon or sector for diagonal lines in place of a tint. To fill a crescent or lens, give one arc `"fillTo": "otherArcId"`. Both arcs must pass through the same two point ids. Choose each direction independently. No chord is drawn.
+  - To shade under a function use `{"id":"f","type":"expression","latex":"y=x^2","fillRange":[0,1]}`. Give it `"fillTo":"g"` to shade to a second function with id g instead of the X axis. Give an increasing interval within ±10¹². Both functions must give y from x. The fill respects their domains. Either curved fill takes `"hatch":true`. A missing or hidden boundary leaves a region empty.
 - Elements name points by id, each once in a list, and only points of the same plane.
 
 An edit's elements replace the list whole: send every element, changed or not.

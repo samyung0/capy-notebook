@@ -587,3 +587,69 @@ it('reads a row still being typed as no element and no issue', () => {
     parsed: undefined,
   });
 });
+
+it('keeps offsets, line notation and curved fill boundaries when tools restyle typed rows', () => {
+  const before: GraphElement[] = [
+    { coords: [0, 0], id: 'o', name: 'O', type: 'point' },
+    { coords: [3, 0], id: 'a', name: 'A', type: 'point' },
+    { coords: [0, 3], id: 'b', name: 'B', type: 'point' },
+    { id: 's', points: ['a', 'b'], type: 'segment' },
+    { id: 't', points: ['a', 'o', 'b'], type: 'angle' },
+    { center: 'o', id: 'r', points: ['a', 'b'], type: 'arc' },
+    { center: 'o', id: 'u', points: ['b', 'a'], type: 'arc' },
+    { id: 'f', latex: 'y=x^2', type: 'expression' },
+    { id: 'g', latex: 'y=x', type: 'expression' },
+  ];
+  const styled: GraphElement[] = [
+    {
+      coords: [0, 0],
+      id: 'o',
+      labelOffset: [0, -12],
+      name: 'O',
+      type: 'point',
+    },
+    before[1],
+    before[2],
+    {
+      dash: 'dotted',
+      id: 's',
+      label: 's',
+      labelOffset: [6, 4],
+      parallel: 2,
+      points: ['a', 'b'],
+      type: 'segment',
+      weight: 3,
+    },
+    {
+      id: 't',
+      labelOffset: [0, -8],
+      measure: true,
+      points: ['a', 'o', 'b'],
+      type: 'angle',
+    },
+    {
+      center: 'o',
+      fillTo: 'u',
+      hatch: true,
+      id: 'r',
+      points: ['a', 'b'],
+      type: 'arc',
+    },
+    before[6],
+    {
+      fillRange: [-1, 2],
+      fillTo: 'g',
+      hatch: true,
+      id: 'f',
+      latex: 'y=x^2',
+      type: 'expression',
+      weight: 1,
+    },
+    before[8],
+  ];
+  expect(buildElements(rowsFromElements(styled)).elements).toEqual(styled);
+  expect(
+    buildElements(rowsAfterEdit(rowsFromElements(before), before, styled))
+      .elements
+  ).toEqual(styled);
+});

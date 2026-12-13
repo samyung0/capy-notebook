@@ -247,3 +247,23 @@ it('fits an empty graph to ten units round the origin', () => {
     fitPressed([], { height: 320, width: 480 }, [-1, 7.47, 15, -3.2], 10)
   ).toEqual([-5, 5, 5, -5]);
 });
+
+it('keeps offset labels in a fitted card while a fixed frame keeps its scale when the offset cannot fit', () => {
+  const marks: GraphElement[] = [
+    {
+      coords: [0, 0],
+      id: 'a',
+      labelOffset: [100, -120],
+      name: 'A',
+      type: 'point',
+    },
+  ];
+  const result = fitMarks(marks, { x: 20, y: 40 }, SIZE, {
+    x: [-1, 1],
+    y: [-1, 1],
+  });
+  expect(result).toMatchObject({ h: 200, w: 180, x0: -2, y0: 4 });
+  expect(
+    fitWindow(marks, { height: 120, width: 120 }, [-3, 3, 3, -3], SIZE)
+  ).toEqual([-3, 3, 3, -3]);
+});

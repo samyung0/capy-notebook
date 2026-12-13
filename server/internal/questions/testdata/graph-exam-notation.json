@@ -1,0 +1,109 @@
+{
+  "name": "graph-exam-notation",
+  "valid": true,
+  "policy": {},
+  "question": {
+    "id": "q1",
+    "labels": "letters",
+    "layout": "paper",
+    "stem": [
+      {
+        "type": "text",
+        "text": "Read the graph."
+      },
+      {
+        "type": "graph",
+        "board": {
+          "bbox": [-6, 6, 6, -6],
+          "axis": true,
+          "grid": true
+        },
+        "width": 480,
+        "height": 480,
+        "elements": [
+          {
+            "type": "point",
+            "id": "A",
+            "name": "A",
+            "coords": [-1, 0],
+            "labelOffset": [-26, 12]
+          },
+          {
+            "type": "point",
+            "id": "B",
+            "name": "B",
+            "coords": [1, 0]
+          },
+          {
+            "type": "point",
+            "id": "O",
+            "coords": [0, 0],
+            "hidden": true
+          },
+          {
+            "type": "point",
+            "id": "P",
+            "coords": [0, -0.75],
+            "hidden": true
+          },
+          {
+            "type": "segment",
+            "id": "AB",
+            "points": ["A", "B"],
+            "measure": true,
+            "parallel": 2,
+            "dash": "dotted",
+            "weight": 3,
+            "labelOffset": [0, 40]
+          },
+          {
+            "type": "arc",
+            "id": "cap",
+            "points": ["A", "B"],
+            "center": "O",
+            "clockwise": true,
+            "hatch": true,
+            "fillTo": "inner"
+          },
+          {
+            "type": "arc",
+            "id": "inner",
+            "points": ["A", "B"],
+            "center": "P",
+            "clockwise": true
+          },
+          {
+            "type": "expression",
+            "id": "f",
+            "latex": "y=x^2-4",
+            "fillRange": [-1, 1],
+            "fillTo": "g"
+          },
+          {
+            "type": "expression",
+            "id": "g",
+            "latex": "y=-3",
+            "weight": 1
+          }
+        ]
+      }
+    ],
+    "parts": [
+      {
+        "id": "part-1",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Answer?"
+          }
+        ],
+        "answer": {
+          "type": "short",
+          "accepted": ["alpha"]
+        },
+        "marks": 1,
+        "solution": []
+      }
+    ]
+  }
+}

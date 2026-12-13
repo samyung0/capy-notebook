@@ -2650,6 +2650,8 @@ test("a plane's curve bends by its stroke, and the workspace's objects list plot
               elementList: {
                 coords?: Vec[];
                 handles?: [Vec, Vec][];
+                fillRange?: Vec;
+                hatch?: boolean;
                 latex?: string;
                 type: string;
               }[];
@@ -2710,6 +2712,31 @@ test("a plane's curve bends by its stroke, and the workspace's objects list plot
       )
     )
     .toEqual([expect.stringContaining('\\sin')]);
+  // Shading changes the row's style while keeping its typed formula.
+  await planeEditor(page)
+    .getByRole('button', { name: 'More actions' })
+    .last()
+    .click();
+  await page
+    .getByRole('combobox', { name: 'Shading' })
+    .click({ timeout: 4500 });
+  await page.getByRole('option', { name: 'Hatched' }).click();
+  for (const [name, value] of [
+    ['x minimum', '0'],
+    ['x maximum', '3'],
+  ]) {
+    const input = page.getByRole('spinbutton', { name });
+    await input.fill(value);
+    await input.press('Enter');
+  }
+  await expect
+    .poll(async () => (await marks()).find((m) => m.type === 'expression'))
+    .toMatchObject({
+      fillRange: [0, 3],
+      hatch: true,
+      latex: expect.stringContaining('\\sin'),
+    });
+  await page.keyboard.press('Escape');
   // It takes the graph dialog's rows too: named points and what's built on them.
   for (const row of ['A=(1,2)', 'B=(4,3)', 'segment(A,B)']) await typeRow(row);
   await expect
@@ -3630,3 +3657,81 @@ for (const width of [360, 1280]) {
     await expect(equal).toHaveText('Y 1×');
   });
 }
+
+for (const width of [360, 1280]) {
+  test(`exam line styles persist at ${width}px`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ height: 740, width });
+    await openBoard(page);
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    await page.mouse.dblclick(...(await onCard(page))(0.5, 0.5));
+    await expect(planeEditor(page)).toBeVisible();
+    const at = await onPlane(page);
+    const button = (name: string) =>
+      page.getByRole('button', { exact: true, name });
+    await button('Segment between two points').click();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(0.28, 0.48));
+    await page.mouse.click(...at(0.72, 0.48));
+    await button('Select').click();
+    await page.mouse.click(...at(0.5, 0.48));
+    await expect(button('Line style')).toBeVisible({ timeout: 4500 });
+    await button('Line style').click();
+    const field = (name: string) =>
+      page.getByRole('combobox', { exact: true, name });
+    for (const [name, value] of [
+      ['Line', 'Dotted'],
+      ['Line weight', 'Bold'],
+      ['Parallel marks', '2'],
+    ]) {
+      await expect(field(name)).toBeInViewport();
+      await field(name).click();
+      await page.getByRole('option', { exact: true, name: value }).click();
+      await expect(field(name)).toHaveText(value);
+    }
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(0.5, 0.7));
+    await page.mouse.click(...at(0.5, 0.48));
+    await button('Line style').click();
+    await expect(field('Parallel marks')).toHaveText('2');
+    await expect(field('Line')).toHaveText('Dotted');
+    await expect(field('Line weight')).toHaveText('Bold');
+  });
+}
+
+test('solid segment controls keep Auto and offer explicit exam styles', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] { display:none; }',
+  });
+  const at = await onCard(page);
+  await page.locator('capy-shape-button').first().click();
+  await page.getByRole('button', { exact: true, name: 'Cuboid' }).click();
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await page
+    .getByRole('button', { name: 'Segment between two points' })
+    .click({ timeout: 6500 });
+  const panel = page.locator('.capy-solid-panel');
+  const field = (name: string) =>
+    panel.getByRole('combobox', { exact: true, name });
+  await expect(field('Line style')).toHaveValue('auto');
+  await field('Line style').selectOption('dotted');
+  await field('Weight').selectOption('3');
+  await field('Parallel marks').selectOption('2');
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ height: 740, width });
+    await expect(field('Line style')).toHaveValue('dotted');
+    await expect(field('Weight')).toHaveValue('3');
+    await expect(field('Parallel marks')).toHaveValue('2');
+    await expect(field('Parallel marks')).toBeInViewport();
+  }
+  await field('Line style').selectOption('auto');
+  await expect(field('Line style')).toHaveValue('auto');
+});

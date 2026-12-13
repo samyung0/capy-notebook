@@ -1208,6 +1208,12 @@ catalog. `canvas-geometry` covers:
   and face numbers, and the mark types with stored refs (Epo 2026-12-07:
   agents write a solid's marks as stored, not by letter).
 
+Exam diagrams use the same fields in the editor, viewer and Rust picture.
+`canvas-math` shows how to offset labels, mark parallel sides, vary line weight
+and fill between arcs or functions. `canvas-geometry` explains how an added
+solid segment can override Auto while the underlying mesh keeps its hidden edges.
+Check the rendered preview at the intended scale, especially for short segments.
+
 The viewer draws a shape's labels as it draws a plane's (Epo 2026-12-07). A marked shape is framed with room for its points' names, which the viewer's crop to the drawing would otherwise cut (`boardPreview.ts` `NAME_ROOM`).
 
 ## Question canvases

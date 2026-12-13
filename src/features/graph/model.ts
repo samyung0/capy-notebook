@@ -6,7 +6,21 @@
 
 export type Vec = [number, number];
 
-type Style = { dash?: boolean; hidden?: boolean };
+export type Count = 1 | 2 | 3;
+export type LineStyle = {
+  dash?: boolean | 'dotted';
+  /** Thin, normal or bold (half, one or one and a half times the line). */
+  weight?: Count;
+  hidden?: boolean;
+};
+
+export const LABEL_OFFSET_MAX = 512;
+
+type Fill = {
+  /** The other curve by id. A missing boundary leaves the fill out. */
+  fillTo?: string;
+  hatch?: boolean;
+};
 
 /** What keeps a point where it was caught (Epo 2026-12-06, P3–P5); its
  * `coords` are written where the rule puts it, so a reader that knows no rule
@@ -42,30 +56,40 @@ export type PointRule =
  * restriction `\left\lbrace a\le x\le b\right\rbrace` inside it; what
  * it draws is read from it (`readExpression`). */
 type Construction =
-  | ({ type: 'expression'; id: string; latex: string } & Style)
+  | ({
+      type: 'expression';
+      id: string;
+      latex: string;
+      /** Fill a function of x over this interval, to another or the x axis. */
+      fillRange?: Vec;
+    } & LineStyle &
+      Fill)
   | {
       type: 'point';
       id: string;
       name?: string;
+      labelOffset?: Vec;
       coords: Vec;
       /** Its name without the dot, as exam figures print vertices. */
       dotless?: boolean;
       hidden?: boolean;
       rule?: PointRule;
     }
-  | ({ type: 'line'; id: string; points: [string, string] } & Style)
+  | ({ type: 'line'; id: string; points: [string, string] } & LineStyle)
   | ({
       type: 'segment';
       id: string;
       points: [string, string];
       /** 1 to 3 hatch marks; segments with the same count are equal in length. */
       ticks?: number;
+      parallel?: Count;
       arrow?: boolean;
       /** Typed text by its middle, or with `measure` its length. */
       label?: string;
+      labelOffset?: Vec;
       measure?: boolean;
-    } & Style)
-  | ({ type: 'circle'; id: string; center: string; radius: number } & Style)
+    } & LineStyle)
+  | ({ type: 'circle'; id: string; center: string; radius: number } & LineStyle)
   | {
       type: 'text';
       id: string;
@@ -83,6 +107,7 @@ type Construction =
       id: string;
       points: [string, string, string];
       label?: string;
+      labelOffset?: Vec;
       measure?: boolean;
       arcs?: number;
       reflex?: boolean;
@@ -97,7 +122,8 @@ type Construction =
       center: string;
       points: [string, string];
       clockwise?: boolean;
-    } & Style)
+    } & LineStyle &
+      Fill)
   | ({
       type: 'sector';
       id: string;
@@ -105,26 +131,33 @@ type Construction =
       points: [string, string];
       clockwise?: boolean;
       shade?: boolean;
-    } & Style)
+      hatch?: boolean;
+    } & LineStyle)
   | ({
       type: 'polygon';
       id: string;
       points: string[];
       shade?: boolean;
-    } & Style);
+      hatch?: boolean;
+    } & LineStyle);
 
 /** The free marks: a stroke (a two-point one with `arrow` is a vector), a
  * curve with optional [in, out] Bézier handles per point, an upright ellipse
  * and a LaTeX formula centred on its point at `size` pixels. */
 export type FreeMark =
-  | ({ type: 'polyline'; id: string; coords: Vec[]; arrow?: boolean } & Style)
+  | ({
+      type: 'polyline';
+      id: string;
+      coords: Vec[];
+      arrow?: boolean;
+    } & LineStyle)
   | ({
       type: 'curve';
       id: string;
       coords: Vec[];
       handles?: [Vec, Vec][];
-    } & Style)
-  | ({ type: 'ellipse'; id: string; center: Vec; radii: Vec } & Style)
+    } & LineStyle)
+  | ({ type: 'ellipse'; id: string; center: Vec; radii: Vec } & LineStyle)
   | {
       type: 'formula';
       id: string;

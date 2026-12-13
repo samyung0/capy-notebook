@@ -214,6 +214,20 @@ pub enum LengthAt<R> {
     Segment(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SegmentPen {
+    pub style: Option<Style>,
+    pub weight: u8,
+    pub parallel: u8,
+}
+
 /// `MarkBody`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<R> {
@@ -226,6 +240,7 @@ pub enum Body<R> {
         text: Option<String>,
     },
     Segment {
+        pen: SegmentPen,
         from: R,
         to: R,
     },
@@ -254,7 +269,8 @@ impl<R> Body<R> {
         match self {
             Body::Name { at, text } => Body::Name { at: to(at), text },
             Body::Point { at, text } => Body::Point { at: to(at), text },
-            Body::Segment { from, to: end } => Body::Segment {
+            Body::Segment { pen, from, to: end } => Body::Segment {
+                pen,
                 from: to(from),
                 to: to(end),
             },
@@ -317,6 +333,36 @@ impl<'a> Fields<'a> {
 
     fn number(&self, key: &str) -> Result<f64, Refusal> {
         self.get(key).and_then(number).ok_or_else(|| self.wrong())
+    }
+
+    fn pen(&self) -> Result<SegmentPen, Refusal> {
+        let style = match self.get("style") {
+            None => None,
+            Some(Any::String(value)) => match value.as_ref() {
+                "auto" => None,
+                "solid" => Some(Style::Solid),
+                "dashed" => Some(Style::Dashed),
+                "dotted" => Some(Style::Dotted),
+                _ => return Err(self.wrong()),
+            },
+            _ => return Err(self.wrong()),
+        };
+        let level = |key: &str, absent: u8| {
+            if !self.has(key) {
+                return Ok(absent);
+            }
+            match self.number(key)? {
+                1.0 => Ok(1),
+                2.0 => Ok(2),
+                3.0 => Ok(3),
+                _ => Err(self.wrong()),
+            }
+        };
+        Ok(SegmentPen {
+            style,
+            weight: level("weight", 2)?,
+            parallel: level("parallel", 0)?,
+        })
     }
 
     fn pair(&self, key: &str) -> Result<[f64; 2], Refusal> {
@@ -444,6 +490,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             text: text()?,
         },
         "segment" => Body::Segment {
+            pen: f.pen()?,
             from: f.inner(f.get("from"))?.point()?,
             to: f.inner(f.get("to"))?.point()?,
         },
@@ -620,6 +667,11 @@ mod tests {
         assert_eq!(
             placed[0].body,
             Body::Segment {
+                pen: SegmentPen {
+                    style: None,
+                    weight: 2,
+                    parallel: 0
+                },
                 from: Ref {
                     part: Some(1),
                     at: At::Corner(4.0)

@@ -459,6 +459,20 @@ describe('geometry tools (Epo 2026-12-05)', () => {
     expect(coords[1]).toBeCloseTo(1.25, 9);
   });
 
+  it('anchors the style bar to the selected point of a formula curve', () => {
+    const mark: GraphElement = { id: 'f', latex: 'y=x', type: 'expression' };
+    const { click, tools, state } = setup([mark]);
+    click(px(3, 3));
+    expect(tools.chosen()).toEqual(mark);
+    expect(tools.markBox(mark)).toMatchObject({ left: 120, top: 280 });
+    tools.update({ ...mark, dash: 'dotted', fillRange: [1, 3], weight: 3 });
+    expect(state.elements[0]).toMatchObject({
+      dash: 'dotted',
+      fillRange: [1, 3],
+      weight: 3,
+    });
+  });
+
   it('picks the one mark Select has chosen for its bar', () => {
     const { click, tools } = setup([
       at('A', [1, 1]),

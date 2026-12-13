@@ -97,7 +97,10 @@ pub struct ShapeLine {
 pub struct Element {
     pub id: String,
     pub hidden: bool,
-    pub dash: bool,
+    pub dash: &'static [f64],
+    pub weight: f64,
+    pub label_offset: Vec2,
+    pub hatch: bool,
     pub kind: Kind,
 }
 
@@ -107,6 +110,8 @@ pub enum Kind {
     /// (`super::expression`).
     Expression {
         latex: String,
+        fill_range: Option<Vec2>,
+        fill_to: Option<String>,
     },
     Point {
         name: Option<String>,
@@ -119,6 +124,7 @@ pub enum Kind {
     Segment {
         points: [String; 2],
         ticks: u32,
+        parallel: u32,
         arrow: bool,
         label: Option<String>,
         measure: bool,
@@ -140,6 +146,7 @@ pub enum Kind {
         reflex: bool,
     },
     Arc {
+        fill_to: Option<String>,
         center: String,
         points: [String; 2],
         clockwise: bool,
@@ -225,6 +232,20 @@ impl<'a> Fields<'a> {
         self.get(key).and_then(vec2).ok_or_else(|| self.wrong(key))
     }
 
+    fn optional_pair(&self, key: &str) -> Result<Option<Vec2>, Refusal> {
+        self.get(key)
+            .map(|v| vec2(v).ok_or_else(|| self.wrong(key)))
+            .transpose()
+    }
+
+    fn one_to_three(&self, key: &str) -> Result<Option<u32>, Refusal> {
+        match self.number(key)? {
+            None => Ok(None),
+            Some(n @ (1.0 | 2.0 | 3.0)) => Ok(Some(n as u32)),
+            Some(_) => Err(self.wrong(key)),
+        }
+    }
+
     fn coords(&self, key: &str) -> Result<Vec<Vec2>, Refusal> {
         match self.get(key) {
             Some(Any::Array(items)) => items
@@ -278,6 +299,8 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
     let kind = match f.text("type")?.as_deref() {
         Some("expression") => Kind::Expression {
             latex: f.text("latex")?.ok_or_else(|| f.wrong("latex"))?,
+            fill_range: f.optional_pair("fillRange")?,
+            fill_to: f.text("fillTo")?,
         },
         Some("formula") => Kind::Formula {
             latex: f.text("latex")?.ok_or_else(|| f.wrong("latex"))?,
@@ -295,6 +318,7 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
         Some("segment") => Kind::Segment {
             points: f.id_array("points")?,
             ticks: f.number("ticks")?.map_or(0, |n| n.max(0.0) as u32),
+            parallel: f.one_to_three("parallel")?.unwrap_or(0),
             arrow: f.flag("arrow")?,
             label: f.text("label")?,
             measure: f.flag("measure")?,
@@ -316,6 +340,7 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
             reflex: f.flag("reflex")?,
         },
         Some("arc") => Kind::Arc {
+            fill_to: f.text("fillTo")?,
             center: f.text("center")?.ok_or_else(|| f.wrong("center"))?,
             points: f.id_array("points")?,
             clockwise: f.flag("clockwise")?,
@@ -365,10 +390,22 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
         },
         _ => return Err(f.wrong("type")),
     };
+    let label_offset = f.optional_pair("labelOffset")?.unwrap_or([0.0; 2]);
+    if label_offset.iter().any(|d| d.abs() > 512.0) {
+        return Err(f.wrong("labelOffset"));
+    }
     Ok(Element {
         id,
         hidden: f.flag("hidden")?,
-        dash: f.flag("dash")?,
+        dash: match f.get("dash") {
+            None | Some(Any::Bool(false)) => &[],
+            Some(Any::Bool(true)) => &[7.0, 5.0],
+            Some(Any::String(kind)) if kind.as_ref() == "dotted" => &[1.0, 5.0],
+            _ => return Err(f.wrong("dash")),
+        },
+        weight: f64::from(f.one_to_three("weight")?.unwrap_or(2)),
+        label_offset,
+        hatch: f.flag("hatch")?,
         kind,
     })
 }

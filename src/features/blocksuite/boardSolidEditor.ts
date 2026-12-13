@@ -31,6 +31,7 @@ import {
   type HiddenEdges,
   lineOnFace,
   type Projection,
+  parallelMarks,
   project,
   settledTurn,
   sideOutlines,
@@ -54,6 +55,8 @@ import {
   partSizes,
   placedMarks,
   restack,
+  SEGMENT_STYLES,
+  type SegmentPen,
   SIZE_STEP,
   type SizeKey,
   SOLID_KINDS,
@@ -76,7 +79,7 @@ import {
   topsFor,
 } from '@/features/solid/form';
 import { flatOf, length3, pointOf, sub } from '@/features/solid/mesh';
-import { FONT, paintFigure } from '@/features/solid/paint';
+import { dashOf, FONT, paintFigure, widthOf } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { PAPER } from './boardData';
 import { holdBoardViewer, openBoardEditor, toolTip } from './boardEditorShell';
@@ -356,6 +359,7 @@ type Picked =
 function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let frame = 0;
   let tool: Tool = 'select';
+  let pen: SegmentPen = {};
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
   /** Whether it was turned here: only then does leaving write the turn. */
   let turned = false;
@@ -401,6 +405,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (!chosen) return false;
       writeMarks(withoutMark(model.markList, chosen));
       chosen = null;
+      drawControls();
       return true;
     },
     onEscape: () => {
@@ -408,8 +413,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         typing = null;
         drawControls();
       } else if (picked) picked = null;
-      else if (chosen) chosen = null;
-      else return false;
+      else if (chosen) {
+        chosen = null;
+        drawControls();
+      } else return false;
       redraw();
       return true;
     },
@@ -650,6 +657,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return;
     }
     chosen = mark?.id ?? (name?.corner ? null : name?.mark) ?? null;
+    drawControls();
     const label = mark?.label;
     const p = projection();
     if (name?.corner) {
@@ -753,7 +761,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ((samePoint(p, one.from, from) && samePoint(p, one.to, to)) ||
           (samePoint(p, one.from, to) && samePoint(p, one.to, from)))
     );
-    if (!twin) addMark({ from, id: crypto.randomUUID(), to, type: 'segment' });
+    if (!twin)
+      addMark({ ...pen, from, id: crypto.randomUUID(), to, type: 'segment' });
   };
 
   const clickAngle = (p: Projection, figure: Figure, at: Vec) => {
@@ -879,7 +888,17 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.lineWidth = 1.5;
     if (chain.length && (tool === 'segment' || tool === 'angle')) {
       const end = caught?.at ?? pointer;
-      strokeLine([...chain, ...(end ? [end] : [])]);
+      if (tool === 'segment' && end) {
+        const style = pen.style && pen.style !== 'auto' ? pen.style : 'solid';
+        ctx.lineWidth = widthOf({ style, weight: pen.weight ?? 2 });
+        ctx.setLineDash(dashOf(style));
+        strokeLine([chain[0], end]);
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.5;
+        if (pen.parallel)
+          for (const arrow of parallelMarks([chain[0], end], pen.parallel))
+            strokeLine(arrow);
+      } else strokeLine([...chain, ...(end ? [end] : [])]);
     }
     for (const point of chain) dotAt(point);
     if (caught) {
@@ -992,10 +1011,17 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.lineWidth = 3;
     for (const mark of figure.marks) {
       if (!lit.has(mark.id)) continue;
-      for (const { line } of mark.lines ?? []) strokeLine(line);
+      for (const line of mark.lines ?? []) {
+        ctx.lineWidth = widthOf(line) + 1;
+        ctx.setLineDash(dashOf(line.style));
+        strokeLine(line.line);
+      }
+      ctx.setLineDash([]);
+      ctx.lineWidth = 3;
       for (const line of [
         ...(mark.arc ? [mark.arc] : []),
         ...(mark.squares ?? []),
+        ...(mark.chevrons ?? []),
       ])
         strokeLine(line);
       if (mark.dot) {
@@ -1145,34 +1171,124 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       ${sizeRows(form, index)}`;
   };
 
+  const segmentRows = (current: SegmentPen) => {
+    const set = <K extends keyof SegmentPen>(key: K, value: SegmentPen[K]) => {
+      const edit = <M extends SegmentPen>(mark: M) => {
+        const next = { ...mark, [key]: value };
+        if (value === undefined) delete next[key];
+        return next;
+      };
+      if (tool === 'segment') {
+        pen = edit(pen);
+        drawControls();
+        redraw();
+      } else {
+        // Read again in case of a co-editor's edit or removal.
+        const held = model.markList.find((mark) => mark.id === chosen);
+        if (held?.type === 'segment') addMark(edit(held));
+      }
+    };
+    const row = <T extends string | number>(
+      label: string,
+      values: readonly T[],
+      names: Record<T, () => string>,
+      selected: T,
+      pickValue: (value: T) => void
+    ) =>
+      html`<label>
+        <span>${label}</span>
+        <select
+          .value=${live(String(selected))}
+          @change=${(event: Event) =>
+            pickValue(
+              values[(event.target as HTMLSelectElement).selectedIndex]
+            )}
+        >
+          ${values.map(
+            (value) =>
+              html`<option value=${value} ?selected=${value === selected}>
+                ${names[value]()}
+              </option>`
+          )}
+        </select>
+      </label>`;
+    return [
+      row(
+        m.drawing_board_solid_style(),
+        SEGMENT_STYLES,
+        {
+          auto: m.drawing_board_solid_auto,
+          dashed: m.drawing_board_solid_dashed,
+          dotted: m.drawing_board_solid_dotted,
+          solid: m.drawing_board_solid_solid,
+        },
+        current.style ?? 'auto',
+        (value) => set('style', value)
+      ),
+      row(
+        m.drawing_board_solid_weight(),
+        [1, 2, 3] as const,
+        {
+          1: m.drawing_board_solid_thin,
+          2: m.drawing_board_solid_normal,
+          3: m.drawing_board_solid_bold,
+        },
+        current.weight ?? 2,
+        (value) => set('weight', value)
+      ),
+      row(
+        m.drawing_board_solid_parallel(),
+        [0, 1, 2, 3] as const,
+        {
+          0: m.drawing_board_solid_none,
+          1: () => '1',
+          2: () => '2',
+          3: () => '3',
+        },
+        current.parallel ?? 0,
+        (value) => set('parallel', value || undefined)
+      ),
+    ];
+  };
+
+  const formRows = (form: SolidForm) => html`
+    <label>
+      <span>${m.drawing_board_solid_kind()}</span>
+      <select .value=${live(form[0].kind)} @change=${setKind}>
+        ${SOLID_KINDS.map(
+          (kind) =>
+            html`<option value=${kind} ?selected=${kind === form[0].kind}>
+              ${SOLID_KIND_NAMES[kind]()}
+            </option>`
+        )}
+      </select>
+    </label>
+    ${sizeRows(form, 0)}
+    ${form.slice(1).map((_, i) => topRow(form, i + 1))}
+    <div class="capy-solid-add">
+      <button
+        class="capy-solid-add-button"
+        type="button"
+        ?disabled=${!topsFor(form).length}
+        @click=${addTop}
+      >
+        ${m.drawing_board_solid_add()}
+      </button>
+    </div>
+  `;
+
   const drawControls = () => {
     root.dataset.tool = tool;
-    const { form } = model;
+    const segment = chosen && model.markList.find((mark) => mark.id === chosen);
+    const current =
+      tool === 'segment'
+        ? pen
+        : segment && segment.type === 'segment'
+          ? segment
+          : null;
     render(
       html`<div class="capy-solid-panel">
-          <label>
-            <span>${m.drawing_board_solid_kind()}</span>
-            <select .value=${live(form[0].kind)} @change=${setKind}>
-              ${SOLID_KINDS.map(
-                (kind) =>
-                  html`<option value=${kind} ?selected=${kind === form[0].kind}>
-                    ${SOLID_KIND_NAMES[kind]()}
-                  </option>`
-              )}
-            </select>
-          </label>
-          ${sizeRows(form, 0)}
-          ${form.slice(1).map((_, i) => topRow(form, i + 1))}
-          <div class="capy-solid-add">
-            <button
-              class="capy-solid-add-button"
-              type="button"
-              ?disabled=${!topsFor(form).length}
-              @click=${addTop}
-            >
-              ${m.drawing_board_solid_add()}
-            </button>
-          </div>
+          ${current ? segmentRows(current) : formRows(model.form)}
           <label>
             <span>${m.drawing_board_solid_hidden_edges()}</span>
             <select .value=${live(model.hiddenEdges)} @change=${setLook}>

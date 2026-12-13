@@ -69,7 +69,13 @@ it("draws a plane's elements as the graph engine does, in the card's place", () 
             id: 'l',
             type: 'polyline',
           },
-          { coords: [1, 0], id: 'p', type: 'point' },
+          {
+            coords: [1, 0],
+            id: 'p',
+            labelOffset: [20, -20],
+            name: 'A',
+            type: 'point',
+          },
         ]),
         ppu: 30,
         type: 'plane',
@@ -82,6 +88,8 @@ it("draws a plane's elements as the graph engine does, in the card's place", () 
     'question'
   );
   expect(svg).toMatch(PLANE_CARD);
+  // Half scale inside the SVG. The name starts at (90 + 6, 75 - 4).
+  expect(svg).toContain('x="106" y="61"');
   expect(svg).toMatch(INK_STROKE);
 });
 

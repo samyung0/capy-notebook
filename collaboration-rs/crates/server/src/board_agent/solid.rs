@@ -276,9 +276,25 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         }
         "point" => keys(&["at", "text", "type"]) && refs.point(at),
         "segment" => {
-            keys(&["from", "to", "type"])
-                && refs.point(mark.get("from"))
-                && refs.point(mark.get("to"))
+            let mut required = vec!["from", "to", "type"];
+            if mark.contains_key("style") {
+                if !matches!(
+                    text(mark.get("style")),
+                    Some("auto" | "solid" | "dashed" | "dotted")
+                ) {
+                    return Err("segment style must be auto, solid, dashed or dotted".into());
+                }
+                required.push("style");
+            }
+            for key in ["weight", "parallel"] {
+                if mark.contains_key(key) {
+                    if index(mark.get(key), 4.0).is_none_or(|n| n < 1.0) {
+                        return Err(format!("segment {key} must be 1, 2 or 3"));
+                    }
+                    required.push(key);
+                }
+            }
+            keys(&required) && refs.point(mark.get("from")) && refs.point(mark.get("to"))
         }
         "angle" => keys(&["at", "text", "type"]) && Refs::list(at, 3, |p| refs.point(p)),
         "lineFace" => {
@@ -384,6 +400,26 @@ mod tests {
             .chain((1..5).map(|i| json!({ "id": format!("p{i}"), "kind": "cuboid", "h": 1 })))
             .collect();
         assert!(!form(json!(tall)));
+    }
+
+    #[test]
+    fn segment_styles_and_parallel_marks() {
+        let mut segment = json!({"id":"AB","on":[{"id":"p","kind":"cube"}],"type":"segment","from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"parallel":3,"weight":1});
+        for style in ["auto", "solid", "dashed", "dotted"] {
+            segment["style"] = json!(style);
+            check_solid_mark(&any(segment.clone())).unwrap();
+        }
+        for (key, bad) in [
+            ("style", json!("dash")),
+            ("parallel", json!(0)),
+            ("parallel", json!(4)),
+            ("weight", json!(1.5)),
+            ("weight", json!("2")),
+        ] {
+            let mut invalid = segment.clone();
+            invalid[key] = bad;
+            assert!(check_solid_mark(&any(invalid)).is_err());
+        }
     }
 
     #[test]

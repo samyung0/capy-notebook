@@ -471,9 +471,9 @@ function shapeMarksOf(
     outline
   ).filter(({ type }) => labels || type !== 'text');
   if (!elements.length) return null;
-  const reach = marksBox(elements);
   const [[sizeX, sizeY], [spanX, spanY]] = [outline.size, outline.span];
   const [kx, ky] = [sizeX / spanX, sizeY / spanY];
+  const reach = marksBox(elements, [kx, ky]);
   const figure = reach
     ? unite([
         box,
@@ -486,6 +486,21 @@ function shapeMarksOf(
       ])
     : box;
   return { elements, figure, outline };
+}
+
+/** SVG previews draw in scaled coordinates. Keep a manual displacement
+ * in the same frame as its anchor and the figure's extent. */
+function previewLabels(
+  elements: GraphElement[],
+  scale: number
+): GraphElement[] {
+  if (scale === 1 || !elements.some((e) => 'labelOffset' in e && e.labelOffset))
+    return elements;
+  return elements.map((e) => {
+    if (!('labelOffset' in e && e.labelOffset)) return e;
+    const [x, y] = e.labelOffset;
+    return { ...e, labelOffset: [x * scale, y * scale] };
+  });
 }
 
 /** A shape's marks over its figure, with room for their names. */
@@ -508,7 +523,7 @@ function drawShapeMarks(
     recorder,
     { h: h * k, w: w * k, x: 0, y: 0 },
     { left: -(mx * k) / ppuX, ppuX, ppuY, top: (my * k) / ppuY },
-    elements,
+    previewLabels(elements, k),
     EXPORT_PAPER,
     undefined,
     // Added shapes in the shape's own line (F1).
@@ -597,7 +612,7 @@ function drawPlane(
     view,
     {
       board: planeBoard(plane, view, w * k, h * k),
-      elements,
+      elements: previewLabels(elements, k),
     },
     EXPORT_PAPER,
     detail?.refresh
