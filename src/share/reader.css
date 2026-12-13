@@ -9,6 +9,15 @@
 .dark .reader {
   --reader-paper: var(--color-surface);
 }
+/* Sticky cells need an opaque copy of the paper while rows scroll behind them. */
+.reader :is(table, [data-matching-grid]) {
+  --surface-card-bg: var(--reader-paper);
+  --surface-page: color-mix(
+    in srgb,
+    var(--text-primary) 4%,
+    var(--reader-paper)
+  );
+}
 html[data-page-frame] .reader {
   padding: 0.5rem;
 }

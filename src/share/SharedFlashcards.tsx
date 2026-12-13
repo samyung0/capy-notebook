@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { anonymousFlashcardAssetUrl } from '@/api/anonymous';
 import type { AnonymousFlashcards } from '@/api/types';
-import { PublicActionMenu } from '@/components/app/PublicActionMenu';
 import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
 import { useKeptFlashcardRun } from '@/features/flashcards/flashcardRun';
@@ -73,7 +72,6 @@ export function SharedFlashcards({
       value={(assetId) => anonymousFlashcardAssetUrl(token, assetId)}
     >
       <StudyBody
-        actions={<PublicActionMenu kind="flashcards" token={token} />}
         byline={<PublicByline author={set.author} updatedAt={set.updatedAt} />}
         cards={set.cards}
         footer={

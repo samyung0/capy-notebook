@@ -249,7 +249,7 @@ function useHeader(
   file?: SourceFile;
   icon: FileIconName;
   title?: string;
-  /** Members and editors copy a workspace's items; any reader a standalone
+  /** Members and editors copy a workspace's items; owners a standalone
    * one. An embedded row or an unprocessed file is never offered. */
   canClone: boolean;
   /** Move to… (fileCanMoveTo); the standalone page reads no workspace, so
@@ -349,7 +349,7 @@ function useHeader(
       !embedded &&
       !materialData?.trash &&
       (standalone
-        ? !('workspaceId' in mt && mt.workspaceId)
+        ? !!materialData?.isOwner && !materialData.workspaceId
         : !!workspace?.canClone),
     deleted,
     icon: materialIconName(mt.kind),

@@ -62,11 +62,10 @@ describe('public workspace SSR', () => {
     // One header for every visitor, rendered here: no session is read, so
     // nothing shifts and the edge copy stays shared.
     expect(html).toContain('href="/sign-in"');
-    expect(html).toContain('href="/sign-up"');
+    expect(html).not.toContain('href="/sign-up"');
+    expect(html).not.toContain('?clone=');
     expect(html).not.toContain('redirect_url');
-    expect(html).toContain(
-      'id="summary-actions" data-workspace-id="ws_0123456789"'
-    );
+    expect(html).toContain('data-workspace-id="ws_0123456789"');
     expect(html).not.toContain('href="/explore"');
     expect(html).toContain('Cells.pdf');
     expect(html).toContain('Reading.pdf');

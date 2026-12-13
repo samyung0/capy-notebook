@@ -386,7 +386,7 @@ const appRoutes = [
       qc.prefetchQuery(workspacesQuery(workspaceListParams(deps)));
     },
     path: '/',
-    // `clone` is the public pages' Clone link, which CloneLinkDialog reads.
+    // `clone` keeps existing dashboard links working via CloneLinkDialog.
     validateSearch: (
       search: Record<string, unknown>
     ): WorkspacesSearch & { clone?: unknown } => ({

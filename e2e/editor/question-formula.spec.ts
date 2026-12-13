@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import type { MathfieldElement } from 'mathlive';
 import { openQuestionCard } from '../helpers/quizEditor';
 import { m } from '../i18n';
@@ -284,9 +284,7 @@ test('the quiz edits formulas with the on-screen keyboard and keeps bold at the 
   await expect(field).toHaveCount(0);
 });
 
-test('a long answer takes vector text under the arrow, then ordinary text after the formula', async ({
-  page,
-}) => {
+async function insertAnswerFormula(page: Page, name: string) {
   await page.goto('/quizzes/qz_1/attempt');
   await page.locator('[data-question-row]').nth(9).click({ timeout: 30_000 });
   const editor = page.locator('.ruled-lines[contenteditable=true]').first();
@@ -296,12 +294,37 @@ test('a long answer takes vector text under the arrow, then ordinary text after 
     .first()
     .click();
   const menu = page.locator('[data-slot=popover-content]');
-  await expect(
-    menu.getByRole('button', { name: m.editor_math_new() })
-  ).toBeVisible();
-  await menu.getByRole('button', { name: m.editor_math_vector() }).click();
+  await menu.getByRole('button', { name }).click();
   const field = editor.locator('math-field:not([read-only])');
   await expect(field).toBeFocused();
+  return { editor, field };
+}
+
+test('completing a fraction leaves its numerator ready for typing', async ({
+  page,
+}) => {
+  const { editor, field } = await insertAnswerFormula(
+    page,
+    m.editor_math_new()
+  );
+  await page.keyboard.type('\\frac');
+  await page.keyboard.press('Enter');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('12');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('34');
+  await expect(field).toHaveJSProperty('value', '\\frac{12}{34}');
+  await field.press('Enter');
+  await expect(editor).toBeFocused();
+});
+
+test('a long answer takes vector text under the arrow, then ordinary text after the formula', async ({
+  page,
+}) => {
+  const { editor, field } = await insertAnswerFormula(
+    page,
+    m.editor_math_vector()
+  );
   await page.keyboard.type('AB');
   await expect(field).toHaveJSProperty('value', '\\vec{AB}');
   await editor.click({ position: { x: 120, y: 12 } });

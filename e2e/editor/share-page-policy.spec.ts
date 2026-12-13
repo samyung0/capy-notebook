@@ -96,6 +96,12 @@ test('a narrow shared note can navigate its outline and flip embedded cards', as
 }) => {
   await page.setViewportSize({ height: 780, width: 360 });
   await page.goto(NOTE);
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeInViewport();
+  const theme = page.locator('[data-public-theme-toggle]');
+  await theme.hover();
+  await expect(theme).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await theme.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'mocha');
   const outline = page.getByRole('navigation', { name: 'On this page' });
   const toggle = outline.getByRole('button');
   await toggle.click();
@@ -132,7 +138,14 @@ for (const { kind, math, path } of [
     if (math) {
       const nav = page.getByRole('navigation', { name: 'On this page' });
       await nav.locator('a[href="#question-6"]').click();
-      await expect(page.locator('#question-6')).toBeInViewport();
+      const question = page.locator('#question-6');
+      await expect(question).toBeInViewport();
+      const paper = await page
+        .locator('.reader')
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      await expect(
+        question.locator('[data-matching-grid] .sticky').first()
+      ).toHaveCSS('background-color', paper);
       await expect(nav.locator('[aria-current]')).toHaveAttribute(
         'href',
         '#question-6'

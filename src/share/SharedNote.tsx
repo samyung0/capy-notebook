@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { anonymousNoteAssetUrl } from '@/api/anonymous';
 import type { AnonymousNote } from '@/api/types';
-import { PublicActionMenu } from '@/components/app/PublicActionMenu';
 import { PublicByline } from '@/components/app/PublicHeader';
 import { IconButton } from '@/components/ui/IconButton';
 import {
@@ -165,17 +164,12 @@ export function SharedNote({
   document,
   ...props
 }: NoteProps & { document: MaterialDocument }) {
-  const { note, token } = props;
+  const { note } = props;
   return (
     <Reader
       header={
         <QuizPageHeader
-          actions={
-            <>
-              <NoteFontButton />
-              <PublicActionMenu kind="note" token={token} />
-            </>
-          }
+          actions={<NoteFontButton />}
           byline={
             <PublicByline author={note.author} updatedAt={note.updatedAt} />
           }

@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { anonymousAssetUrl, gradeAnonymousQuiz } from '@/api/anonymous';
 import type { AnonymousQuiz } from '@/api/types';
-import { PublicActionMenu } from '@/components/app/PublicActionMenu';
 import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
 import { AssetUrlContext } from '@/features/materials/MediaAssetView';
@@ -84,7 +83,6 @@ export function SharedQuiz({
     >
       <QuizSections.Provider value={sections}>
         <AttemptBody
-          actions={<PublicActionMenu kind="quiz" token={token} />}
           byline={
             <PublicByline author={quiz.author} updatedAt={quiz.updatedAt} />
           }

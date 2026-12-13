@@ -64,12 +64,6 @@
   letter-spacing: -0.8px;
   overflow-wrap: anywhere;
 }
-.summary-title {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-}
 .summary-byline {
   display: flex;
   gap: 8px;

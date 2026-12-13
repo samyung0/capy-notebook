@@ -2051,7 +2051,8 @@ the formula's hidden spacer, where typing wrote nothing); the editor loads lazil
 `TextView` on the same lines. Results, Approve and the report draw the answer
 with its formulas (`TextView marks`). Inline formulas have 3 px on each side in both views.
 In the question editor and long answers, a single click opens MathLive. Enter
-returns to text after an inline formula. Escape selects an existing formula
+completes a LaTeX command such as \frac and leaves its first placeholder selected.
+Enter in a completed formula returns to the surrounding text. Escape selects an existing formula
 for deletion. A new vector opens with its argument selected for typing.
 A marking point is edited in place as
 the Solution's text is (`BlocksColumn` with `inline`: bold, italic,

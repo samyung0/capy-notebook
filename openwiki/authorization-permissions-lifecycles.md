@@ -174,22 +174,18 @@ larger than 256 KiB returns `422` rather than a truncated outline.
 
 The summary uses one full-width panel with a centered reading column, including
 its 404 and loading-error states. The header sits inside the panel with text-only branding on the left and a sun/moon theme
-toggle, large ghost-hover sign-in button and equally large sign-up button on the right. The toggle switches
-between Light (Latte) and Dark (Mocha), and is also used on authentication pages. Every visitor gets this
-header, signed in or not: it never reads the session, so nothing shifts or flashes and the edge copy stays
-shared. Its Sign in and Sign up carry no `redirect_url`; a signed-in visitor who presses them lands on the
-dashboard. The Worker renders the whole page, header and ⋮ included, and neither needs React: the theme
-button shows the moon or sun by CSS and `publicChrome.ts` switches the stored theme (a head script applies it
-before first paint), and the ⋮ is a native popover anchored to its button with Clone as a plain link
-(`PublicActionMenu.tsx`). The page's script (`src/summary/main.ts`) only wires those, points the file icons at
+toggle and Sign in on the right at every width. The same header serves everyone without a session lookup,
+so the edge copy stays shared. Sign in opens /sign-in without a return path. Signed-in visitors land on the
+dashboard and new visitors can register from the sign-in page. The Worker renders the header. CSS picks
+the theme icon and publicChrome.ts switches between Light (Latte) and Dark (Mocha) after the head script
+applies the stored theme before first paint. The summary script wires the switch, points the file icons at
 the sprite and loads analytics after the page (public pages carry no Sentry). Every public page's head comes
 from `src/lib/seoHead.ts`: title, description (the workspace description, or for an item a generated line such as
 "A quiz by {author}: N questions · M marks", or the first 160 characters of a note's paragraphs), canonical, robots (`index` only for
 public items), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
 card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes); no
 `og:image` until file thumbnails exist. The workspace uses its stored icon and
-shows the owner's avatar (`authorAvatarUrl`, 1px high) beside their name in its byline, and a ⋮ beside the
-name offers Clone workspace (see Clone from a public page below). Topic and file rows use the file panel's
+shows the owner's avatar (`authorAvatarUrl`, 1px high) beside their name in its byline. Topic and file rows use the file panel's
 Catppuccin sprite and filename icon mapping, with file icons shifted up 1px;
 the client supplies the hashed sprite URL. Files outside topics remain visible
 without an “Unfiled files” heading. Workspace Share and Settings → Sharing put
@@ -268,7 +264,7 @@ server signs the mocks' placeholder links and answers the Worker's API reads fro
 above the title; the owner (`author`: name and avatar, on the public reads and on the single quiz and
 flashcard reads) sits under the title with the item's `updatedAt` after a centre dot ("Name · Updated
 {date}", in UTC so server and browser agree), then, further down and closer to the content, the question
-count, or for flashcards Card N of M just above the card. A ⋮ beside the title offers Clone.
+count, or for flashcards Card N of M just above the card.
 
 Shared notes and quizzes have a sticky **On this page** outline beside the
 reading column. Below 1024 px it folds under the title. Notes link to the
@@ -308,17 +304,17 @@ expires. Only notes allow the same-origin film engine frame.
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.
 
-#### Clone from a public page
+#### Existing dashboard clone links
 
-Clone opens the dashboard with `?clone=<kind>:<id>` (`src/lib/cloneLink.ts`); the app's sign-in check sends a
+Shared pages and Explore omit Clone. Question banks still offer copying. The frontend still accepts
+`?clone=<kind>:<id>.<signature>` (`src/lib/cloneLink.ts`). The app's sign-in check sends a
 signed-out visitor through sign-in and back with the query. The dashboard loads the item into its clone form
 (`CloneLinkDialog`: a workspace through the clone form below, a quiz, flashcards or note through `CloneItemDialog`,
 whose standalone source defaults to No workspace), shows a refused clone's reason in the dialog (a link viewer
 cloning a workspace sees that only members and editors may clone it, a full plan the storage message), and opens
 the copy. An item is checked before its form opens: an embedded quiz or flashcards, or an item in a workspace whose
 `canClone` is false (a link or public viewer), shows why it cannot be copied instead of a form ending in "not
-found". The ⋮ is the same for every visitor and could read auth client
-side for future items, since a dropdown cannot shift the layout.
+found".
 
 Visitors' attempts and flashcard reviews live only in that browser's IndexedDB
 (`src/lib/localDb.ts`) and are never imported into an account on sign-in. Every
@@ -1366,8 +1362,8 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   the cloner). Scope topics and file names are kept only in the source's own
   workspace. References to embedded rows point at their fresh copies; one whose
   row was not copied is dropped.
-- Every workspace Clone (card menu, settings, the workspace picker, the
-  public page link) opens `CloneWorkspaceDialog`: the create form prefilled with
+- Every workspace Clone (card menu, settings, the workspace picker, an
+  existing dashboard link) opens `CloneWorkspaceDialog`: the create form prefilled with
   the source's icon, cover, description, tags and name (an owner's copy suffixed
   "(copy)"). `POST /api/workspaces/{id}/clone` takes the create body and the copy
   uses those values; tags travel by value, since their ids are the source

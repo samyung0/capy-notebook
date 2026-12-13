@@ -3411,7 +3411,7 @@ export const publicWorkspaces: Workspace[] = [
     fileCount: 12,
     iconId: 'waves-03',
     id: 'pub_ws_2',
-    // Someone else's personal workspace: a public page's Clone link tells a
+    // Someone else's personal workspace: a dashboard clone link tells a
     // non-member they cannot copy it (e2e scenario-journeys).
     kind: 'personal',
     name: 'Modern World History',

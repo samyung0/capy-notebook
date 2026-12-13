@@ -39,12 +39,15 @@ const kinds = [
   },
 ] as const;
 
-/** ⋮ → Clone opens the dashboard's clone dialog; a standalone item clones
- * to No workspace under its own name. */
-async function cloneThroughDashboard(page: Page, label: string) {
-  await page.getByRole('button', { name: m.a11y_open_menu() }).click();
-  await page.getByRole('menuitem', { name: label }).click();
-  await page.waitForURL((url) => url.searchParams.has('clone'));
+/** Old dashboard links still work even though the shared page no longer offers Clone. */
+async function cloneThroughDashboard(
+  page: Page,
+  path: string,
+  kind: string,
+  label: string
+) {
+  const token = path.split('/').at(-1);
+  await page.goto('/?' + new URLSearchParams({ clone: kind + ':' + token }));
   await page
     .getByRole('dialog', { name: label })
     .getByRole('button', { exact: true, name: m.action_clone() })
@@ -105,14 +108,15 @@ for (const kind of kinds) {
     }) => {
       for (const item of [kind.link, kind.public]) {
         await anonymousPage.goto(await sharePath(ownerApi, kind.api, item));
-        await expect(anonymousPage.getByText(item.text)).toBeVisible();
-        // The same ⋮ and header for every visitor; neither reads the session.
         await expect(
-          anonymousPage.getByRole('button', { name: m.a11y_open_menu() })
+          anonymousPage.locator('.reader-content').getByText(item.text)
         ).toBeVisible();
+        await expect(anonymousPage.locator('a[href*="?clone="]')).toHaveCount(
+          0
+        );
         await expect(
-          anonymousPage.getByRole('link', { name: m.summary_sign_up() })
-        ).toHaveAttribute('href', '/sign-up');
+          anonymousPage.getByRole('link', { name: m.action_sign_in() })
+        ).toHaveAttribute('href', '/sign-in');
         await expect(anonymousPage.locator('[data-unread-count]')).toHaveCount(
           0
         );
@@ -175,11 +179,13 @@ for (const kind of kinds) {
             /"(correct|accepted|pairs|solution|markscheme)"/
           );
         }
-        await expect(otherPage.getByText(item.text)).toBeVisible();
+        await expect(
+          otherPage.locator('.reader-content').getByText(item.text)
+        ).toBeVisible();
         if (kind.kind === 'flashcards')
           await expect(otherPage.getByText(item.name)).toBeVisible();
         await expect(
-          otherPage.getByRole('link', { name: m.summary_sign_up() })
+          otherPage.getByRole('link', { name: m.action_sign_in() })
         ).toBeVisible();
       }
       // Nothing here counts, signed in or out (Epo 2026-11-06, Q663 A): a quiz's
@@ -225,7 +231,7 @@ for (const kind of kinds) {
       await expect(otherPage.getByText(kind.private.name)).toHaveCount(0);
     });
 
-    test('signed-in visitors clone link and public ones to private copies', async ({
+    test('existing dashboard links clone shared items to private copies', async ({
       otherApi,
       otherPage,
       ownerApi,
@@ -235,8 +241,12 @@ for (const kind of kinds) {
           otherPage,
           apiEndsWith(`/api/materials/${item.id}/clone`, 'POST')
         );
-        await otherPage.goto(await sharePath(ownerApi, kind.api, item));
-        await cloneThroughDashboard(otherPage, kind.clone);
+        await cloneThroughDashboard(
+          otherPage,
+          await sharePath(ownerApi, kind.api, item),
+          kind.kind,
+          kind.clone
+        );
         const response = await cloned;
         expect(response.status()).toBe(201);
         const body = await response.json();
@@ -290,8 +300,12 @@ test('a link note opens for signed-out visitors and clones for signed-in ones', 
       otherPage,
       apiEndsWith(`/api/materials/${note.id}/clone`, 'POST')
     );
-    await otherPage.goto(path as string);
-    await cloneThroughDashboard(otherPage, m.action_clone_note());
+    await cloneThroughDashboard(
+      otherPage,
+      path as string,
+      'note',
+      m.action_clone_note()
+    );
     const response = await cloned;
     expect(response.status()).toBe(201);
     const copy = (await response.json()) as { id: string };

@@ -200,8 +200,20 @@ export function MathField({
           element.menuItems = [];
           callbacks.current.onCancel?.();
         }
-        if (event.key === 'Enter' && !event.shiftKey) {
+        // MathLive consumes Enter to complete LaTeX and select the first placeholder.
+        if (
+          event.key === 'Enter' &&
+          !event.shiftKey &&
+          !event.defaultPrevented
+        ) {
           event.preventDefault();
+          // A shortcut can also expand just before Enter arrives.
+          if (
+            !element.selectionIsCollapsed &&
+            element.getValue(element.selection, 'latex-unstyled') ===
+              '\\placeholder{}'
+          )
+            return;
           commit('enter');
         }
       };
