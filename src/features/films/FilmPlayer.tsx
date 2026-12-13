@@ -104,6 +104,7 @@ export function FilmPlayer({
   drawn,
   fit,
   hideControls = false,
+  singleFrame = false,
   transparent = false,
   onSettings,
   onTheme,
@@ -120,6 +121,7 @@ export function FilmPlayer({
   drawn?: DrawnPlayer | null;
   fit: FilmFit;
   hideControls?: boolean;
+  singleFrame?: boolean;
   transparent?: boolean;
   onSettings?: () => void;
   onTheme?: (paper: boolean) => void;
@@ -241,7 +243,10 @@ export function FilmPlayer({
     control.time = Math.max(c.start, c.end - 0.001);
     refresh();
   };
+  // Replaying or seeking a single still would only clear the viewer's work.
+  const staticEmbed = hideControls && singleFrame && !steps;
   const toggle = () => {
+    if (staticEmbed) return;
     if (control.playing) {
       control.pause();
       refresh();
@@ -714,7 +719,7 @@ export function FilmPlayer({
                 refresh();
                 return;
               }
-              if (key === 'Tab') return;
+              if (key === 'Tab' || staticEmbed) return;
               if (key === ' ' || key === 'k') toggle();
               else if (key === 'ArrowRight' && steps) go(Math.min(last, i + 1));
               else if (key === 'ArrowRight')
@@ -865,7 +870,8 @@ export function FilmPlayer({
                 onClose && 'top-1.5 right-1.5'
               )}
             >
-              {turner &&
+              {!hideControls &&
+                turner &&
                 (['X', 'Y', 'Z'] as const).map((axis, k) => (
                   <Button
                     aria-label={m.film_turn_axis({ axis })}
@@ -886,7 +892,7 @@ export function FilmPlayer({
                     {axis}
                   </Button>
                 ))}
-              {drawn?.moved && (
+              {!hideControls && drawn?.moved && (
                 <Button
                   className="h-7.5 px-2.5 text-[0.8rem]"
                   iconLeft="refresh"

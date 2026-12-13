@@ -360,6 +360,8 @@ test('film embed settings preview and save a bar-free video without removing the
   await expect
     .poll(() => video.evaluate((v) => v.currentTime))
     .toBeGreaterThan(0);
+  await video.click();
+  await expect(video).toHaveJSProperty('paused', true);
   await button(m.action_save()).click();
   await expect(button(m.film_full_screen())).toBeInViewport();
   await open();

@@ -416,6 +416,7 @@ export default function FilmView({
       onTheme={(value) => {
         paper.current = value;
       }}
+      singleFrame={state.meta.frames === 1}
       toggleRef={toggle}
       transparent={transparent}
     >

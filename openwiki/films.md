@@ -56,9 +56,11 @@ the exporter stay independent of presentation.
   Images, camera textures and drawn backdrops keep their pixels. The engine
   build uses `scripts/manimgx-transparent.patch` on the revision in
   `THIRD-PARTY-NOTICES.md`. Video backgrounds are part of the encoded frames.
-- Hiding controls removes the timeline, playback bar and slide list. Click,
-  keyboard navigation, live sliders, object dragging, Reset and task checks
-  remain available. PowerPoint playback keeps its own overlay over the picture.
+- Any film can hide the timeline, playback bar, slide list, Reset and axis
+  buttons. Click empty space to play or pause, or advance at a slide boundary.
+  A single still keeps its pose and slider values when clicked. Sliders,
+  dragging, keyboard interaction and authored task checks stay available.
+  PowerPoint playback keeps its own overlay over the picture.
 
 ## On slides
 
