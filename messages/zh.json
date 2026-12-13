@@ -3794,6 +3794,7 @@
   "editor_manim_film": "Manim 影片",
   "editor_sample_card_front": "光合作用",
   "editor_sample_card_back": "植物利用光、水和二氧化碳制造糖和氧气的过程",
+  "film_note_embed_hint": "更改仅适用于此处嵌入的影片。",
   "film_embed_settings": "嵌入设置",
   "film_transparent": "透明背景",
   "film_hide_controls": "隐藏播放控件",

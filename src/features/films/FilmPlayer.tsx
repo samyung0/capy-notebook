@@ -312,6 +312,7 @@ export function FilmPlayer({
     filmW = Math.min(filmW, (availH - (hideControls ? 0 : BAR)) * aspect);
   filmW = Math.max(0, Math.floor(filmW));
   const narrow = overlay || filmW <= NARROW;
+  const compact = fit === 'width' && !full && filmW < 270;
   // A slide's clock and seek bar both start at its first frame.
   const elapsed = steps && slide ? time - slide.start : time;
   const length = steps && slide ? slide.end - slide.start : duration;
@@ -473,6 +474,8 @@ export function FilmPlayer({
         className={cn(
           'flex h-10.5 min-w-0 shrink-0 items-center gap-1 px-2',
           narrow && 'gap-0.5 px-1.5',
+          compact &&
+            'h-auto flex-wrap justify-center gap-0 px-0 py-1 [&_button]:shrink-0',
           overlay &&
             'h-7 px-0 [&_button:hover]:bg-white/16 [&_button]:text-white',
           full && 'px-4'
@@ -552,7 +555,12 @@ export function FilmPlayer({
             }
           />
         )}
-        <span className="min-w-0 flex-1 truncate text-center font-medium text-sm">
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-center font-medium text-sm',
+            compact && steps && filmW < 230 && 'basis-full'
+          )}
+        >
           {steps && !wide && !narrow && slide?.title}
         </span>
         {steps && (
@@ -577,7 +585,7 @@ export function FilmPlayer({
                       'h-8 gap-1 px-2 text-[0.8125rem]',
                       overlay && 'h-7 px-1.5 text-xs'
                     )}
-                    iconRight="chevronDown"
+                    iconRight={compact ? undefined : 'chevronDown'}
                     iconRightClassName="size-3.5"
                     variant="ghost-hover"
                   >
@@ -615,8 +623,7 @@ export function FilmPlayer({
               className={cn(
                 'size-9 p-0 [&>svg]:size-5',
                 narrow && 'size-8.5',
-                overlay && 'size-7 [&>svg]:size-4.25',
-                waiting && 'ring-2 ring-action-accent/50'
+                overlay && 'size-7 [&>svg]:size-4.25'
               )}
               disabled={i >= last}
               icon="navigationForward"
@@ -626,7 +633,6 @@ export function FilmPlayer({
             />
           </>
         )}
-        {!overlay && <span aria-hidden className="mx-1 h-4 w-px bg-divider" />}
         {/* far right (Epo 2026-12-01) */}
         <IconButton
           className={cn(

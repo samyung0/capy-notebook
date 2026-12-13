@@ -52,7 +52,7 @@ var (
 var (
 	youtubeVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 	// mediaWidth is the one width a resizable block (image, YouTube video,
-	// Mermaid, chart, graph) stores: what MediaFrame's resize handles write, a
+	// film, Mermaid, chart, graph) stores: what MediaFrame's resize handles write, a
 	// whole percentage from 20 to 100. Mirrors MEDIA_WIDTH in the Node validator.
 	mediaWidth = regexp.MustCompile(`^(?:[2-9][0-9]|100)%$`)
 	// columnWidth is a column's width as the editor writes it: the layout
@@ -858,6 +858,14 @@ func validateElement(node map[string]any, typ string, depth int, children []any,
 		if fileID, _ := node["fileId"].(string); strings.TrimSpace(fileID) == "" {
 			return errors.New("fileId is required")
 		}
+		for _, key := range []string{"transparent", "hideControls"} {
+			if value, ok := node[key]; ok {
+				if _, ok := value.(bool); !ok {
+					return fmt.Errorf("%s must be a boolean", key)
+				}
+			}
+		}
+		return validateMediaWidth(node)
 	}
 	return nil
 }

@@ -532,7 +532,10 @@ export const EMBED_CATALOG = {
         "type",
         "id",
         "fileId",
-        "children"
+        "children",
+        "width",
+        "transparent",
+        "hideControls"
       ],
       "forbidden": [
         "assetId",
@@ -543,6 +546,7 @@ export const EMBED_CATALOG = {
         "fontSize",
         "fontFamily"
       ],
+      "resizable": true,
       "materials": [
         "note"
       ]

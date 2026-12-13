@@ -70,6 +70,7 @@ export default function FilmView({
   id,
   name,
   onClose,
+  onForm,
   onPlayer,
   onRetry,
   onSettings,
@@ -86,6 +87,7 @@ export default function FilmView({
   id: string;
   name: string;
   onClose?: () => void;
+  onForm?: (form: FilmMeta['form']) => void;
   /** Given a drawn film's player once it is up, and null as it goes: the
    * films preview's inspect hook (bench/manim/scripts/preview). */
   onPlayer?: (player: DrawnPlayer | null) => void;
@@ -121,6 +123,7 @@ export default function FilmView({
   // the drawn player's poses and hover changed: FilmPlayer draws again
   const [, changed] = useReducer((n: number) => n + 1, 0);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const formReady = useEffectEvent((form: FilmMeta['form']) => onForm?.(form));
   const playerChanged = useEffectEvent((up: DrawnPlayer | null) =>
     onPlayer?.(up)
   );
@@ -151,6 +154,7 @@ export default function FilmView({
       if (reply.type === 'meta') {
         const film = reply.meta;
         meta = film;
+        formReady(film.form);
         if (film.form !== 'drawn') return;
         webGpuReady().then((ready) => {
           if (over) return;

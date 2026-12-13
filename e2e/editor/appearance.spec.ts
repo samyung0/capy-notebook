@@ -367,3 +367,52 @@ test('film embed settings preview and save a bar-free video without removing the
   await open();
   await expect(hide).toBeChecked();
 });
+
+test('note film keeps its own size and display settings in Preview', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 850, width: 1280 });
+  await page.goto('/workspaces/ws_bio?material=mat_note_1');
+  const editor = page
+    .locator('[data-slate-editor="true"][contenteditable="true"]')
+    .first();
+  const videoFrame =
+    '[class~="group/media"]:has([data-film-id="f_bio_film_shapes_video"])';
+  await expect(editor.locator('[data-film-id]')).toHaveCount(2, {
+    timeout: 30_000,
+  });
+  const film = editor.locator(videoFrame);
+  await film.scrollIntoViewIfNeeded();
+  await expect(film.locator('video')).toBeVisible({ timeout: 30_000 });
+  const handle = film.locator('[data-media-resize-handle="right"]');
+  const initial = await film.evaluate((e) => e.clientWidth);
+  await handle.hover();
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('Missing resize handle');
+  await page.mouse.down();
+  await page.mouse.move(box.x - 50, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const width = await film.evaluate((e) => e.style.width);
+  expect(await film.evaluate((e) => e.clientWidth)).toBeLessThan(initial - 80);
+  await film.hover();
+  await film.getByRole('button', { name: m.film_embed_settings() }).click();
+  const hide = page.getByRole('switch', { name: m.film_hide_controls() });
+  await hide.click();
+  await expect(hide).toBeChecked();
+  await page
+    .getByRole('button', { exact: true, name: m.action_reset() })
+    .click();
+  await expect(hide).not.toBeChecked();
+  await hide.click();
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('button', { exact: true, name: m.editor_embed_preview() })
+    .click();
+  const resized = page.getByTestId('material-preview').locator(videoFrame);
+  await resized.scrollIntoViewIfNeeded();
+  await expect(resized.locator('video')).toBeVisible({ timeout: 30_000 });
+  expect(await resized.evaluate((e) => e.style.width)).toBe(width);
+  await expect(
+    resized.getByRole('button', { name: m.film_full_screen() })
+  ).toHaveCount(0);
+});

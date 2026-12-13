@@ -1,5 +1,9 @@
 import { EMBED_CATALOG } from '@/api/embeds.generated';
-import { htmlEmbedNode, mermaidNode } from '@/features/materials/document';
+import {
+  filmNode,
+  htmlEmbedNode,
+  mermaidNode,
+} from '@/features/materials/document';
 import type { TableViewElement } from '@/features/notes/tableView/model';
 import type { Question, QuestionAnswer } from '@/features/questions/types';
 import { biologyQuizQuestions, surfaceAreaGraph } from '../biologyQuiz';
@@ -254,6 +258,14 @@ export const bioNotes: SeedNote[] = [
         'Central dogma at a glance',
         'mermaid_bio_central'
       ),
+      heading(3, 'Interactive films'),
+      {
+        ...filmNode('f_bio_film_live_fractals'),
+        hideControls: true,
+        transparent: true,
+        width: '85%',
+      },
+      { ...filmNode('f_bio_film_shapes_video'), width: '75%' },
       heading(2, 'Self-check'),
       embeddedQuiz('mat_note_1', 'mat_embed_bio_note_quiz', {
         questions: structuredClone(biologyQuizQuestions),

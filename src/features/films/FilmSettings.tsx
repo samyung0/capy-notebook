@@ -15,9 +15,10 @@ interface Props {
 
 export function FilmSettings({
   drawn,
+  inline = false,
   value = originalDisplay,
   onChange,
-}: Props & { drawn: boolean }) {
+}: Props & { drawn: boolean; inline?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap gap-x-6 text-sm">
@@ -44,9 +45,11 @@ export function FilmSettings({
           {m.film_hide_controls()}
         </label>
       </div>
-      <p className="t-meta text-fg-muted">
-        {drawn ? m.film_embed_hint() : m.film_video_embed_hint()}
-      </p>
+      {!inline && (
+        <p className="t-meta text-fg-muted">
+          {drawn ? m.film_embed_hint() : m.film_video_embed_hint()}
+        </p>
+      )}
     </div>
   );
 }

@@ -34,6 +34,7 @@ export function MediaFrame({
   onWidthChange,
   shield = false,
   toolbar,
+  interactive = false,
   width,
 }: {
   /** Width over height. Narrows the frame so tall media stops at `MAX_HEIGHT`. */
@@ -47,6 +48,8 @@ export function MediaFrame({
   /** Its content takes every tap (an iframe): see `MediaShield`. */
   shield?: boolean;
   toolbar?: ReactNode;
+  /** Keep a film's interactive scene and its own controls clear. */
+  interactive?: boolean;
   width?: string | number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -70,6 +73,7 @@ export function MediaFrame({
         // The bar stays thin; this widens what the pointer can grab.
         "before:absolute before:-inset-x-3 before:-inset-y-4 before:content-['']",
         side === 'left' ? 'left-2' : 'right-2',
+        interactive && (side === 'left' ? '-left-1.5' : '-right-1.5'),
         dragWidth &&
           'border-solid-accent-1 opacity-100 ring-3 ring-solid-accent-1/35'
       )}
@@ -115,6 +119,8 @@ export function MediaFrame({
       className={cn(
         'group/media relative mx-auto max-w-[min(100%,var(--container-3xl))]',
         current === undefined && (fill ? 'w-full' : 'w-fit'),
+        // Leave enough space for the slider labels and controls on phones.
+        interactive && 'min-w-[min(100%,11rem)]',
         dragWidth &&
           'rounded-card outline-2 outline-solid-accent-1 outline-offset-2'
       )}
@@ -135,7 +141,12 @@ export function MediaFrame({
       )}
       {shield && <MediaShield />}
       {toolbar && (
-        <MediaHoverToolbar className="absolute top-2 right-2 z-10">
+        <MediaHoverToolbar
+          className={cn(
+            'absolute z-10',
+            interactive ? 'right-0 bottom-full' : 'top-2 right-2'
+          )}
+        >
           {toolbar}
         </MediaHoverToolbar>
       )}

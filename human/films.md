@@ -19,3 +19,4 @@
 - Epo requested a visual refresh of the shared film player controls (2026-12-13). src/features/films/FilmPlayer.tsx
 - Epo 2026-12-13 wants optional transparent film backgrounds and hidden playback controls for embeds, preserving sliders and direct interaction. Allow all durations and slide counts, with click to play or pause when controls are hidden. Choose per film in Capy at upload or in settings, keeping the exporter independent. src/features/films/FilmSettings.tsx src/features/films/FilmPlayer.tsx server/migrations/0216_film_display.sql
 - Epo 2026-12-13 wants film sliders and the folded button to follow the app theme so they blend into transparent scenes. src/features/films/FilmPlayer.tsx src/styles/tailwind.css
+- Epo 2026-12-13 wants Next styled like Previous at slide boundaries, with Full screen alongside and no divider. src/features/films/FilmPlayer.tsx

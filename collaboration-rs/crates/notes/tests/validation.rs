@@ -333,6 +333,18 @@ fn resizable_blocks_take_only_the_widths_the_handles_write() {
     }
 }
 
+#[test]
+fn film_embed_width_and_display_options() {
+    let mut film = json!({
+        "type": "film", "fileId": "f_a", "id": "b", "children": [{"text": ""}],
+        "width": "55%", "transparent": true, "hideControls": false,
+    });
+    let check = |node| material::assert_canonical_with(&[node], "note", &Policy::default());
+    check(film.clone()).unwrap();
+    film["width"] = json!("10%");
+    assert!(check(film).is_err());
+}
+
 /// A column takes one optional `width`, the widths the editor writes: its
 /// layout presets and Plate's normalizer's floats, a plain decimal
 /// percentage above 0 and at most 100 (Go's `TestColumnsTakeOnlyTheEditorWidth`).

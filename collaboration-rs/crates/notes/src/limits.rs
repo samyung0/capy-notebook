@@ -400,7 +400,9 @@ fn shared_keys(keys: fn(&catalog::Element) -> &'static [&'static str]) -> Vec<&'
 }
 
 /// The keys whose value the store checks beyond its presence ([value_ok]).
-const VALUE_KEYS: [&str; 15] = [
+const VALUE_KEYS: [&str; 17] = [
+    "transparent",
+    "hideControls",
     "version",
     "fileId",
     "images",
@@ -444,6 +446,9 @@ fn value_ok(kind: &str, key: &str, value: &Any) -> bool {
         }
         ("video", "provider", Any::String(provider)) => &**provider == "youtube",
         ("video", "videoId", Any::String(id)) => crate::material::youtube_id(id),
+        (crate::material::FILM_TYPE, "transparent" | "hideControls", value) => {
+            matches!(value, Any::Bool(_))
+        }
         (crate::material::FILM_TYPE, "fileId", Any::String(id)) => {
             !crate::questions::js_trim(id).is_empty()
         }

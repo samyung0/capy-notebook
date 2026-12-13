@@ -709,10 +709,10 @@ payer's storage is dropped and only the writer who pasted gets
 `children-refused`, shown as a toast. Nothing is kept in IndexedDB and the
 browser never calls an adopt route.
 
-Image, YouTube, mermaid, chart and graph blocks share `MediaFrame`: a toolbar docked top-right
+Image, YouTube, film, mermaid, chart and graph blocks share `MediaFrame`: a toolbar docked top-right
 that shows on hover, and in edit mode two side handles that resize the block
 symmetrically and store `width` as a percentage string (`"62%"`), a whole number
-from 20 to 100. Go and the collaboration server accept exactly that on these five
+from 20 to 100. Go and the collaboration server accept exactly that on these
 blocks (`mediaWidth` and `validate_width`, `^(?:[2-9][0-9]|100)%$`) and refuse any
 other width, so a resized block never gets its room refused. Charts, graphs and
 interactive blocks are top-level blocks and store only their own fields
@@ -737,7 +737,7 @@ caption. An audio clip has the same caption and toolbar without replace (Epo
 over the player it would hide the player's own volume and menu buttons, and
 beside it it would narrow it. Exports write an audio clip's caption after its
 link, as an image's after the picture. A media frame's toolbar (images,
-audio, YouTube, Mermaid, interactive blocks) shows on hover, or from a press
+audio, YouTube, film, Mermaid, interactive blocks) shows on hover, or from a press
 on the block until a press outside it (`useActiveOnPress`, `data-active`), so
 on a touch screen it shows once the block is tapped, as Notion's and
 AFFiNE's do, never all the time (Epo 2026-12-06); hidden, it takes no taps.
@@ -748,7 +748,7 @@ block is pressed: the first tap shows the toolbar, then the content takes
 taps, as AFFiNE covers an iframe until its block is selected (Epo
 2026-12-06, "follow what other apps do"). A mouse shows the toolbar on hover,
 so nothing is covered there, nor on read-only and shared pages.
-Films and embedded quizzes and sets show theirs while selected. The YouTube toolbar has open on YouTube and a link editor that accepts
+Embedded quizzes and sets show theirs while selected. The YouTube toolbar has open on YouTube and a link editor that accepts
 any link `youtubeVideoId` parses. View mode and read-only editors show only the
 open button. A YouTube block shows the video's poster with a play
 button everywhere; YouTube's player (about 1 MB) loads only once it is clicked
@@ -1366,10 +1366,10 @@ the same dialog over the workspace's films (`kind` `film` files), with no
 Create new and, with none, "No ManimGX films uploaded yet" (room for a link to
 the exporter later). It inserts a top-level void `film` block `{id, fileId}`
 (`filmNode`), a live link to the file, not a copy (films.md). The block
-(`blocks/FilmElement.tsx`) plays the film in place at the column's width with
-no frame (`FilmEmbed`, mounted only while on screen and let go 3 s after,
-resuming where it was; films.md); selected in Edit it
-shows Open (the file viewer), Replace (the dialog again, `pickFilm(editor,
+(`blocks/FilmElement.tsx`) plays the film in a resizable `MediaFrame`.
+`FilmEmbed` loads it on screen, lets it go 3 s after leaving and resumes
+where it was. The Edit toolbar shows Open (the file viewer), Embed settings
+([per-block overrides](../films.md#embed-settings)), Replace (the dialog again, `pickFilm(editor,
 {id})`) and Delete above its top right. View draws the same through the
 static kit's `film`. A film the reader can't read, or one in the Trash, says
 "This film can't be shown" and comes back when restored; share pages always

@@ -24,7 +24,7 @@ Epo 2026-11-27. A note holds a film as a void `film` block `{id, fileId}`
 (Upload media's and the slash menu's Manim film, picked from the workspace's
 films); a workspace canvas as a film card (Misc › From the workspace › Film).
 Both are live links to the file, not copies, and play it in place
-(`FilmEmbed`: `FilmView` `embedded` at the column's width, `contain` inside a
+(`FilmEmbed`: `FilmView` `embedded` inside a note’s `MediaFrame`, `contain` inside a
 card; the file viewer gives it as much of the pane as its proportions allow,
 Epo 2026-11-29), loaded only while on screen and let
 go 3 s after leaving it (a drawn film's player holds hundreds of MB); scrolled
@@ -45,6 +45,15 @@ The running player previews both changes. Save updates the file metadata
 under the same permissions as Rename. The controls remain available in the
 file viewer. Notes and canvas cards read the saved choices from the file,
 including after a clone. Both switches start off for existing files.
+
+In a note, hover or tap a film in Edit to resize it or open its gear menu.
+The block stores an optional `width` (20–100%, whole percentages). A narrow
+frame keeps room for the player controls. Each switch inherits its file's
+value until changed. Only that switch is written to the block (`transparent`
+or `hideControls`). Reset removes both overrides and keeps the width. The
+file and other embeds are unaffected. The MSW Biology lecture note's
+Interactive films section demonstrates a Julia set with sliders and a video
+with playback controls.
 
 The upload metadata and `PATCH /api/files/{id}` accept `filmDisplay`
 (`transparent` and `hideControls`, both booleans). Migration 0216 carries the
@@ -180,8 +189,8 @@ under a drawn film and a video film (`control.ts` makes both a
 speed and ⋮, with full screen at the far right. The film, bar and slides
 list meet edge to edge. The controls and list take the panel's frost fill
 (Epo 2026-12-13). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
-the line covers the current slide, the film stops at each slide's end with
-Next ringed (a drawn film on the slide's own last frame, the engine's
+the line covers the current slide, the film stops at each slide's end
+(a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
 end starts again from the first, the right side has the slide count, back and Next before full screen (back stops on the previous slide's first frame, or a still slide's one frame with its sliders; off on the first slide), and the
 slides are listed beside the film when the player is 860 px or wider

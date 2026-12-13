@@ -661,7 +661,12 @@ fn validate_element(node: &Node, kind: &str, depth: usize, policy: &Policy) -> C
             {
                 return fail("fileId is required");
             }
-            Ok(())
+            for key in ["transparent", "hideControls"] {
+                if node.get(key).is_some_and(|value| !value.is_boolean()) {
+                    return fail(format!("{key} must be a boolean"));
+                }
+            }
+            validate_width(node)
         }
         "video" => {
             if node.get("provider").and_then(Value::as_str) != Some("youtube") {

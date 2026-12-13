@@ -154,8 +154,11 @@ export interface MaterialRefElement extends MaterialElement {
 export interface FilmElement extends MaterialElement {
   children: [MaterialText];
   fileId: string;
+  hideControls?: boolean;
   id: string;
+  transparent?: boolean;
   type: 'film';
+  width?: string;
 }
 
 export const FILM_TYPE = 'film';
@@ -471,8 +474,13 @@ function validateCustomElement(
         element.children[0].text === ''
       );
     case FILM_TYPE: {
-      const { fileId } = element as FilmElement;
-      return typeof fileId === 'string' && fileId.trim() !== '';
+      const { fileId, transparent, hideControls } = element as FilmElement;
+      return (
+        typeof fileId === 'string' &&
+        fileId.trim() !== '' &&
+        (transparent === undefined || typeof transparent === 'boolean') &&
+        (hideControls === undefined || typeof hideControls === 'boolean')
+      );
     }
     case MATERIAL_REF_TYPE: {
       const ref = element as MaterialRefElement;

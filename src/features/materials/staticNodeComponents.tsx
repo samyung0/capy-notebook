@@ -443,7 +443,8 @@ const FilmEmbed = lazy(() =>
  * page serves only standalone notes and a standalone file has no share link,
  * so there it can't be shown. */
 function FilmElement(props: SlateElementProps) {
-  const { fileId } = props.element as unknown as FilmNode;
+  const { fileId, width, hideControls, transparent } =
+    props.element as unknown as FilmNode;
   const shared = useContext(PublicPageContext);
   return (
     <SlateElement {...props} className="my-4">
@@ -454,7 +455,13 @@ function FilmElement(props: SlateElementProps) {
           <Suspense
             fallback={<Skeleton className="aspect-video w-full rounded-none" />}
           >
-            <FilmEmbed fileId={fileId} />
+            <FilmEmbed
+              fileId={fileId}
+              hideControls={hideControls}
+              key={fileId}
+              transparent={transparent}
+              width={width}
+            />
           </Suspense>
         )}
       </div>
