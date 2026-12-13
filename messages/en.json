@@ -3654,6 +3654,7 @@
   "drawing_board_solid_surface_coordinates": "Coordinates",
   "drawing_board_solid_surface_data": "Edit as text",
   "drawing_board_solid_surface_shift": "Move {name} by {amount} along {axis}",
+  "drawing_board_solid_surface_fixed": "Moving this corner alone would bend a face. Select a face to move it instead.",
   "drawing_board_solid_surface_help": "Drag a vertex. Tap an edge or face to inspect it. Drag elsewhere to rotate.",
   "drawing_board_solid_surface_face_help_move": "Drag the centre dot to move the face. Drag elsewhere to rotate.",
   "drawing_board_solid_surface_blocked": "Keep faces flat and convex, with coordinates from −20 to 20.",

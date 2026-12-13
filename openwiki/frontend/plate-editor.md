@@ -6399,9 +6399,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     (including a hidden one). Drag its dot or the face centre. A corner on
     a flat polygon slides in its plane, or along the intersection of two planes.
     A moving face carries all its vertices. The panel buttons adjust X, Y or Z
-    in half units. Optional coordinate labels are local to the editor.
-    Drag elsewhere to rotate. Back
-    returns to marking. A drag previews locally at the original scale, commits
+    in half units. If three independent flat faces constrain a corner, the
+    panel explains why that corner cannot move alone. The bar offers Point,
+    Segment and Angle directly. Back returns to all marking tools.
+    **Coordinates** overlays a numbered 3D grid. A flat sheet initially
+    faces the viewer with its two world axes, or local U and V from A for
+    a sloped section. The temporary face-on view does not change the card's
+    rotation. Drag elsewhere to rotate. A drag previews locally at the original scale, commits
     one valid form on release and cancels on Escape or a concurrent form edit.
     **Edit as text** accepts one coordinate triple per labelled line and one
     face per line. A local preview in the standard turn
@@ -6530,7 +6534,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     edges), ☰ and Done top right, and Select, Point, Segment, Angle, Label, Erase, then
     Reset, Front, Side and Top along the foot (the views on a second row under 420 px,
     the panel below the top row under 380 px). A drag on empty paper turns the solid
-    half a degree a pixel; the turn is written on leaving, outside the undo history,
+    half a degree a pixel. Labels hide while rotating and return on release.
+    Wheel or pinch zooms around the pointer or fingers. Two fingers, Shift-drag
+    or a middle-button drag pan. The menu has zoom and Fit to screen. Zoom
+    and pan are local and Reset also clears them. The turn is written on leaving, outside the undo history,
     and only when it was turned there, so a peer's turn stays; each mark or panel
     change is one undo step. While placing (Point, Segment, Angle), the pointer catches
     as board 11's does (`catchAt`): a point first within 16 px (a named corner, a placed

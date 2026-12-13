@@ -3518,6 +3518,7 @@
   "drawing_board_solid_surface_coordinates": "坐标",
   "drawing_board_solid_surface_data": "编辑文本",
   "drawing_board_solid_surface_shift": "将 {name} 沿 {axis} 轴移动 {amount}",
+  "drawing_board_solid_surface_fixed": "单独移动此顶点会使平面弯曲。请选择并移动整个面。",
   "drawing_board_solid_surface_help": "拖动顶点，点按边或面查看详情，在其他位置拖动旋转。",
   "drawing_board_solid_surface_face_help_move": "拖动中心点移动整个面，在其他位置拖动旋转。",
   "drawing_board_solid_surface_blocked": "每个面须保持平坦且为凸多边形，坐标范围为 −20 到 20。",

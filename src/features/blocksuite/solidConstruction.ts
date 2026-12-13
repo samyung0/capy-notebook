@@ -95,7 +95,7 @@ export const keepMarks = (op: Operation) => op.mode === 'fold' && !op.crease;
 const grid = (box: Box, spacing: number) => {
   const x = box.x + box.w / 2,
     y = box.y + box.h / 2;
-  const scale = Math.max(1, Math.min(box.w, box.h) - 24) / (spacing * 2);
+  const scale = Math.max(1, Math.min(box.w, box.h)) / (spacing * 2);
   const toScreen = ([u, v]: Vec): Vec => [x + scale * u, y - scale * v];
   const fromScreen = ([u, v]: Vec): Vec => [
     Math.round(((u - x) * 2) / scale) / 2,

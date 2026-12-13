@@ -98,6 +98,7 @@ import {
   axes,
   dragDelta,
   firstVertex,
+  fixedCorner,
   type Selection,
   selectedIndices,
   selectedPosition,
@@ -105,6 +106,7 @@ import {
 } from '@/features/solid/moveSurface';
 import { dashOf, FONT, paintFigure, widthOf } from '@/features/solid/paint';
 import { type Snap, snapVertex } from '@/features/solid/snapSurface';
+import { SolidView, sheetPlane } from '@/features/solid/solidView';
 import type { Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { PAPER } from './boardData';
@@ -130,6 +132,7 @@ import {
   modelPoint,
   type Operation,
 } from './solidConstruction';
+import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
 
 type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
@@ -314,6 +317,7 @@ type Custom = Surface & { id: string };
 type Reshape = {
   selection: Selection;
   coordinates: boolean;
+  faceOn: boolean;
   snap: boolean;
   draft?: Draft;
   blocked: boolean;
@@ -336,9 +340,11 @@ function turnByDrag(
     hover?: (at: Vec | null) => void;
     turn: () => Turn;
     turned: (turn: Turn) => void;
+    redraw: () => void;
+    zoom: (factor: number, from: Vec, to: Vec) => void;
   }
 ) {
-  const local = (event: PointerEvent): Vec => {
+  const local = (event: MouseEvent): Vec => {
     const rect = root.getBoundingClientRect();
     return [event.clientX - rect.left, event.clientY - rect.top];
   };
@@ -349,13 +355,62 @@ function turnByDrag(
     turn: Turn;
     grab?: Grab;
   } | null = null;
+  const touches = new Map<number, Vec>();
+  const pinch = () => {
+    const [a, b] = [...touches.values()];
+    const centre: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    return {
+      centre,
+      distance: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
+    };
+  };
+  canvas.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (press || touches.size) return;
+      const at = local(event);
+      const delta =
+        event.deltaY *
+        (event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? root.clientHeight
+            : 1);
+      hooks.zoom(Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.002)), at, at);
+    },
+    { passive: false }
+  );
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button || press) return;
-    canvas.setPointerCapture(event.pointerId);
+    if (event.button > 1) return;
     const at = local(event);
+    if (event.pointerType === 'touch') {
+      if (touches.size >= 2) return;
+      touches.set(event.pointerId, at);
+      canvas.setPointerCapture(event.pointerId);
+      if (touches.size === 2) {
+        press?.grab?.end(false);
+        press = null;
+        root.toggleAttribute('data-turning', true);
+        hooks.redraw();
+        return;
+      }
+    }
+    if (press) return;
+    canvas.setPointerCapture(event.pointerId);
+    let previous = at;
+    const pan: Grab = {
+      end: () => {},
+      move: (to) => {
+        hooks.zoom(1, previous, to);
+        previous = to;
+      },
+    };
+
     press = {
       at,
-      grab: hooks.grab?.(at),
+      grab: event.button === 1 || event.shiftKey ? pan : hooks.grab?.(at),
       id: event.pointerId,
       moved: false,
       turn: hooks.turn(),
@@ -363,6 +418,14 @@ function turnByDrag(
   });
   canvas.addEventListener('pointermove', (event) => {
     const at = local(event);
+    if (touches.size === 2 && touches.has(event.pointerId)) {
+      const before = pinch();
+      touches.set(event.pointerId, at);
+      const next = pinch();
+      hooks.zoom(next.distance / before.distance, before.centre, next.centre);
+      return;
+    }
+    if (touches.has(event.pointerId)) touches.set(event.pointerId, at);
     if (press?.id !== event.pointerId) {
       if (event.pointerType !== 'touch') hooks.hover?.(at);
       return;
@@ -383,10 +446,14 @@ function turnByDrag(
     );
   });
   const end = (event: PointerEvent, click: boolean) => {
+    touches.delete(event.pointerId);
+    if (root.hasAttribute('data-turning') && touches.size < 2) {
+      root.removeAttribute('data-turning');
+      hooks.redraw();
+    }
     if (press?.id !== event.pointerId) return;
     const { at, moved, grab } = press;
     press = null;
-    root.removeAttribute('data-turning');
     if (grab) {
       if (click && moved) grab.move(local(event));
       grab.end(click && moved);
@@ -397,6 +464,17 @@ function turnByDrag(
   canvas.addEventListener('lostpointercapture', (event) => end(event, false));
   canvas.addEventListener('pointerleave', () => hooks.hover?.(null));
 }
+
+// Moving text can swap sides every frame as the label solver avoids edges.
+// Suppress only the transient editor labels. Restore them on pointer release.
+const whileTurning = (root: HTMLElement, figure: Figure): Figure =>
+  root.hasAttribute('data-turning')
+    ? {
+        ...figure,
+        marks: figure.marks.map((mark) => ({ ...mark, label: undefined })),
+        names: [],
+      }
+    : figure;
 
 /** The Reset, Front, Side and Top buttons. */
 const viewButtons = (reset: () => Turn, set: (turn: Turn) => void) =>
@@ -470,6 +548,23 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     return base.kind === 'surface' ? base : undefined;
   };
   let reshape: Reshape | undefined;
+  const view = new SolidView();
+  const shownTurn = () => {
+    const part = surface();
+    return reshape?.faceOn && !reshape.draft && part
+      ? (sheetPlane(part)?.turn ?? turn)
+      : turn;
+  };
+  const resetZoom = () => {
+    view.reset();
+    redraw();
+  };
+  const zoom = (factor: number, from?: Vec, to?: Vec) => {
+    if (reshape?.drag || typing) return;
+    view.change(room(), factor, from, to);
+    pointer = null;
+    redraw();
+  };
   const exitShape = () => {
     reshape = undefined;
     drawControls();
@@ -489,6 +584,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         drawControls();
       },
     },
+    fit: resetZoom,
     onDelete: () => {
       if (!chosen) return false;
       writeMarks(withoutMark(model.markList, chosen));
@@ -539,7 +635,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         });
     },
     onShortcut: (key) => {
-      if (reshape) return false;
+      if (reshape?.drag || reshape?.draft) return false;
       const found = TOOLS.find((each) => each.key === key);
       if (found) pick(found.id);
       return !!found;
@@ -575,6 +671,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       drawControls();
       redraw();
     },
+    zoom: {
+      in: () => zoom(1.25),
+      out: () => zoom(0.8),
+      percent: { reset: resetZoom, value: () => view.scale },
+    },
   });
   if (!shell) return;
   const { canvas, controls, ctx, root } = shell;
@@ -607,10 +708,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         : reshape?.drag?.preview
           ? [reshape.drag.preview]
           : model.form,
-      turn,
-      room(),
+      shownTurn(),
+      view.frame(
+        room(),
+        reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD
+      ),
       'ball',
-      reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD,
+      0,
       reshape?.drag?.hold
     );
   const figureNow = (p: Projection) =>
@@ -1009,7 +1113,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (reshape) {
       const p = projection();
       if (reshape.draft) {
-        draftClick(reshape.draft, p, room(), at);
+        draftClick(reshape.draft, p, view.frame(room(), 12), at);
         drawControls();
         redraw();
         return;
@@ -1048,6 +1152,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
 
   const pick = (id: Tool) => {
+    if (reshape?.draft || reshape?.drag) return;
+    reshape = undefined;
     tool = id;
     picked = null;
     chosen = null;
@@ -1057,6 +1163,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   const setTurn = (next: Turn) => {
     if (reshape?.drag || reshape?.draft?.op.mode === 'base') return;
+    if (reshape) reshape.faceOn = false;
     turn = settledTurn(next);
     turned = true;
     redraw();
@@ -1070,8 +1177,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       pointer = at;
       redraw();
     },
-    turn: () => turn,
+    redraw: () => redraw(),
+    turn: shownTurn,
     turned: setTurn,
+    zoom,
   });
 
   // ------------------------------------------------------------ drawing
@@ -1236,10 +1345,25 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const p = projection();
     const part = p.form[0];
     if (reshape && part.kind === 'surface') {
+      const moving = root.hasAttribute('data-turning');
+      const plane = reshape.coordinates ? sheetPlane(part) : null;
+      if (reshape.coordinates && reshape.draft?.op.mode !== 'base')
+        drawGrid(ctx, p, part, plane, paper.ink, paper.paper, moving, room());
       if (reshape.draft) {
         if (reshape.draft.op.mode !== 'base')
-          paintFigure(ctx, figureOf(p, model.hiddenEdges, []), solidInk(paper));
-        drawDraft(ctx, reshape.draft, p, room(), paper.ink, paper.paper);
+          paintFigure(
+            ctx,
+            whileTurning(root, figureOf(p, model.hiddenEdges, [])),
+            solidInk(paper)
+          );
+        drawDraft(
+          ctx,
+          reshape.draft,
+          p,
+          view.frame(room(), 12),
+          paper.ink,
+          paper.paper
+        );
         return;
       }
       const slots = figureOf(
@@ -1249,7 +1373,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       );
       paintFigure(
         ctx,
-        { ...slots, names: slots.names.filter((n) => !n.corner) },
+        whileTurning(root, {
+          ...slots,
+          names: slots.names.filter((n) => !n.corner),
+        }),
         solidInk(paper)
       );
       drawHandles(
@@ -1257,8 +1384,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         part,
         reshape.selection,
         p,
-        slots,
+        moving ? { ...slots, names: [] } : slots,
         reshape.coordinates,
+        plane,
         paper.paper,
         paper.ink
       );
@@ -1285,7 +1413,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return;
     }
     const figure = figureNow(p);
-    paintFigure(ctx, figure, solidInk(paper));
+    paintFigure(ctx, whileTurning(root, figure), solidInk(paper));
+    if (root.hasAttribute('data-turning')) return;
     ctx.save();
     ctx.strokeStyle = BLUE;
     ctx.fillStyle = BLUE;
@@ -1569,6 +1698,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     reshape = {
       blocked: false,
       coordinates: false,
+      faceOn: false,
       selection: firstVertex,
       snap: true,
     };
@@ -1594,7 +1724,18 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
               refresh();
             } else exitShape();
           }}>${m.action_back()}</button>
-          ${state.draft?.op.mode === 'base' ? nothing : html`<span class="capy-solid-divider"></span>${viewButtons(() => DEFAULT_TURN, setTurn)}`}
+          ${state.draft ? nothing : TOOLS.filter(({ id }) => id === 'point' || id === 'segment' || id === 'angle').map(({ icon, id, label, key }) => html`<button type="button" aria-label=${label()} @click=${() => pick(id)}>${unsafeSVG(mathsIcon(icon))} ${toolTip(label(), key)}</button>`)}
+          ${
+            state.draft?.op.mode === 'base'
+              ? nothing
+              : html`<span class="capy-solid-views"><span class="capy-solid-divider"></span>${viewButtons(
+                  () => {
+                    view.reset();
+                    return DEFAULT_TURN;
+                  },
+                  setTurn
+                )}</span>`
+          }
         </div>
       </div>`;
     const draft = state.draft;
@@ -1641,6 +1782,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         begin(beginFold(part, Math.max(0, i)));
       }
     };
+    const fixed =
+      selected.kind === 'vertex' && fixedCorner(part, selected.index);
     const shownPart = state.drag?.preview ?? part;
     const xyz = selectedPosition(shownPart, selected);
     const title = (sel: Selection) =>
@@ -1672,6 +1815,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     };
     const toggleCoordinates = () => {
       state.coordinates = !state.coordinates;
+      state.faceOn = state.coordinates && !!sheetPlane(part);
       drawControls();
       redraw();
     };
@@ -1711,7 +1855,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         }}>${m.drawing_board_build_snap()}</button>
         </div>
         <div class="capy-reshape-hint" role="status" ?data-blocked=${state.blocked}>
-          ${state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'edge' ? m.drawing_board_build_edge_help() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
+          ${fixed ? m.drawing_board_solid_surface_fixed() : state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'edge' ? m.drawing_board_build_edge_help() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
         </div>
       </div>
       ${tools}
@@ -1829,7 +1973,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             )}
             <span class="capy-solid-views">
               <span class="capy-solid-divider"></span>
-              ${viewButtons(() => DEFAULT_TURN, setTurn)}
+              ${viewButtons(() => {
+                view.reset();
+                return DEFAULT_TURN;
+              }, setTurn)}
             </span>
           </div>
         </div>`,
@@ -1867,6 +2014,7 @@ function openLookAround(gfx: GfxController, model: SolidElementModel) {
   board.append(root);
   const theme = gfx.std.get(ThemeProvider);
   const stored = () => settledTurn({ pitch: model.pitch, yaw: model.yaw });
+  const view = new SolidView();
   let turn = stored();
   let frame = 0;
 
@@ -1883,10 +2031,13 @@ function openLookAround(gfx: GfxController, model: SolidElementModel) {
     );
     paintFigure(
       ctx,
-      figureOf(
-        project(model.form, turn, room, 'ball', PAD),
-        model.hiddenEdges,
-        model.markList
+      whileTurning(
+        root,
+        figureOf(
+          project(model.form, turn, view.frame(room, PAD), 'ball', 0),
+          model.hiddenEdges,
+          model.markList
+        )
       ),
       solidInk(paper)
     );
@@ -1898,7 +2049,20 @@ function openLookAround(gfx: GfxController, model: SolidElementModel) {
     turn = settledTurn(next);
     redraw();
   };
-  turnByDrag(canvas, root, { turn: () => turn, turned: setTurn });
+  turnByDrag(canvas, root, {
+    redraw,
+    turn: () => turn,
+    turned: setTurn,
+    zoom: (factor, from, to) => {
+      view.change(
+        roomOf(root, null, controls.querySelector('.capy-plane-tools')),
+        factor,
+        from,
+        to
+      );
+      redraw();
+    },
+  });
 
   // The board's shortcuts stop here; Escape leaves.
   const onKey = (event: KeyboardEvent) => {
@@ -1953,7 +2117,10 @@ function openLookAround(gfx: GfxController, model: SolidElementModel) {
       </div>
       <div class="capy-plane-tools">
         <div class="capy-plane-row capy-solid-row">
-          ${viewButtons(stored, setTurn)}
+          ${viewButtons(() => {
+            view.reset();
+            return stored();
+          }, setTurn)}
         </div>
       </div>`,
     controls

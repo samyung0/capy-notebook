@@ -4405,6 +4405,17 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   await click('Prism');
   await panel.getByRole('spinbutton').fill('4');
   await click('Apply');
+  await expect(
+    panel.getByRole('status').filter({ hasText: /Moving this corner/ })
+  ).toBeVisible();
+  const editor = page.locator('.capy-solid-editor');
+  await editor.locator('.capy-menu > button').click();
+  await editor.getByRole('button', { name: 'Zoom in' }).click();
+  const percent = editor.getByRole('button', { name: 'Zoom to 100%' });
+  await expect(percent).toHaveText('125%');
+  await percent.click();
+  await expect(percent).toHaveText('100%');
+  await page.keyboard.press('Escape');
   await select.selectOption({ label: 'Edge BF' });
   await expect(panel.getByText('Length 4 units')).toBeVisible();
   await select.selectOption({ label: 'Face EFGH' });
@@ -4432,4 +4443,10 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   await click('Apply');
   await click('Fold');
   await expect(panel.getByRole('spinbutton')).toHaveValue('-75');
+  await click('Cancel');
+  const segment = editor.getByRole('button', {
+    name: 'Segment between two points',
+  });
+  await segment.click();
+  await expect(segment).toHaveAttribute('aria-pressed', 'true');
 });

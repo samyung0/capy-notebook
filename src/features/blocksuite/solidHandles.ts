@@ -6,6 +6,7 @@ import {
 } from '@/features/solid/figure';
 import { LETTERS } from '@/features/solid/mesh';
 import { type Selection, selectedIndices } from '@/features/solid/moveSurface';
+import { type SheetPlane, sheetValues } from '@/features/solid/solidView';
 import type { Surface } from '@/features/solid/surface';
 
 const accent = '#7557df';
@@ -45,6 +46,7 @@ export function drawHandles(
   p: Projection,
   figure: Figure,
   coordinates: boolean,
+  plane: SheetPlane | null,
   paper: string,
   ink: string
 ) {
@@ -97,7 +99,12 @@ export function drawHandles(
     if (i === undefined) continue;
     const [x, y] = p.points[i];
     const text = coordinates
-      ? LETTERS[i] + ' (' + s.vertices[i].map(rounded).join(', ') + ')'
+      ? LETTERS[i] +
+        ' (' +
+        (plane ? sheetValues(plane, s.vertices[i]) : s.vertices[i])
+          .map(rounded)
+          .join(', ') +
+        ')'
       : LETTERS[i];
     const w = ctx.measureText(text).width / 2 + 4;
     const signs = [name.at[0] < x ? -1 : 1, name.at[1] < y ? -1 : 1];

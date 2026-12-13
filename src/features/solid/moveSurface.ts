@@ -73,6 +73,13 @@ export function constraints(s: Surface, selected: number[]) {
   return normals;
 }
 
+export function fixedCorner(s: Surface, i: number) {
+  const normals = constraints(s, [i]);
+  if (normals.length < 3) return false;
+  const line = unit(cross(normals[0], normals[1]));
+  return normals.some((n) => Math.abs(dot(line, n)) > EPS);
+}
+
 function alongLine(direction: Vec3, turn: Turn, [x, y]: Vec): Vec3 | null {
   const [dx, dy] = turned(direction, turn);
   const span = dx * dx + dy * dy;
