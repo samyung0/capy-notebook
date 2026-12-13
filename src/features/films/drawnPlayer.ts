@@ -724,6 +724,8 @@ export class DrawnPlayer implements FilmControl {
       );
       this.stops.set(id, next);
       this.player.stop(id, next);
+    } else if (it.scale && (key === '+' || key === '=' || key === '-')) {
+      this.scaleObject(id, key === '-' ? 1 / 1.1 : 1.1);
     } else if (this.is3d && it.rotate) {
       const axis = 'xyz'.indexOf(key.toLowerCase());
       if (axis !== -1) {
@@ -735,13 +737,7 @@ export class DrawnPlayer implements FilmControl {
       this.spun = true;
     } else {
       const from = this.poses.get(id) ?? STILL;
-      if ((key === '+' || key === '=' || key === '-') && it.scale) {
-        const factor = key === '-' ? 1 / 1.1 : 1.1;
-        this.setPose(id, {
-          ...from,
-          scale: Math.min(4, Math.max(0.25, from.scale * factor)),
-        });
-      } else if (arrow && it.rotate && (shift || !it.move)) {
+      if (arrow && it.rotate && (shift || !it.move)) {
         const step = ((it.step ?? 15) * Math.PI) / 180;
         const turn = arrow[0] + arrow[1]; // right and down turn clockwise
         const angle = Math.round((from.angle + turn * step) / step) * step;
@@ -795,6 +791,16 @@ export class DrawnPlayer implements FilmControl {
     return id === undefined
       ? undefined
       : this.player.objects().find((o) => o.id === id);
+  }
+
+  private scaleObject(id: number, factor: number) {
+    const from = this.poses.get(id) ?? STILL;
+    const scale = Math.min(4, Math.max(0.25, from.scale * factor));
+    if (scale === from.scale) return;
+    // Only the engine knows the object's trackball and axis rotations.
+    if (this.player.scaleBy(id, scale / from.scale)) {
+      this.poses.set(id, { ...from, scale });
+    }
   }
 
   private setPose(id: number, next: Pose) {
@@ -1175,11 +1181,7 @@ export class DrawnPlayer implements FilmControl {
         if (id !== undefined && it?.scale) {
           e.preventDefault();
           this.hold();
-          const from = this.poses.get(id) ?? STILL;
-          this.setPose(id, {
-            ...from,
-            scale: Math.min(4, Math.max(0.25, from.scale * factor)),
-          });
+          this.scaleObject(id, factor);
         } else if (!it && this.is3d) {
           e.preventDefault();
           this.hold();

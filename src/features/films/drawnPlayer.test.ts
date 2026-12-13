@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from './engine';
 import type { LiveObject, Slider } from './live';
 
-const { document } = parseHTML('<!doctype html><html><body></body></html>');
+const { document, Event } = parseHTML(
+  '<!doctype html><html><body></body></html>'
+);
 class Observer {
   observe() {}
   disconnect() {}
@@ -89,9 +91,11 @@ const flush = () => {
   for (const frame of run) frame(0);
 };
 
-function drawnPlayer(engine: Engine) {
+function drawnPlayer(
+  engine: Engine,
+  canvas = document.createElement('canvas') as HTMLCanvasElement
+) {
   const box = document.createElement('div');
-  const canvas = document.createElement('canvas') as HTMLCanvasElement;
   canvas.getBoundingClientRect = () =>
     ({ height: 360, left: 0, top: 0, width: 640 }) as DOMRect;
   box.append(canvas);
@@ -105,6 +109,38 @@ function drawnPlayer(engine: Engine) {
     onToggle: () => undefined,
   });
 }
+
+it('scales a spun object from its current pose with the wheel and keyboard', () => {
+  const fake = fakeEngine();
+  Object.assign(fake.answers, {
+    bounds: () => [0, 0, 100, 100],
+    is3d: () => true,
+    objects: () => [{ id: 7, rotate: true, scale: true }],
+    pickAll: () => new Uint32Array([7]),
+    scaleBy: () => true,
+    toCanvas: (x: number, y: number, z: number) => [x, y + z],
+    wake: () => -1,
+  });
+  const canvas = document.createElement('canvas') as HTMLCanvasElement;
+  const player = drawnPlayer(fake.engine, canvas);
+  player.select(1);
+  player.key('ArrowRight', false);
+  expect(fake.named('spin')).toHaveLength(1);
+  const wheel = new Event('wheel');
+  canvas.dispatchEvent(
+    Object.assign(wheel, {
+      clientX: 50,
+      clientY: 50,
+      deltaMode: 0,
+      deltaY: -1000,
+    })
+  );
+  player.key('-', false);
+  expect(fake.named('scaleBy').map(([, args]) => args)).toEqual([
+    [7, 4],
+    [7, 1 / 1.1],
+  ]);
+});
 
 describe('DrawnPlayer live objects', () => {
   beforeEach(() => {

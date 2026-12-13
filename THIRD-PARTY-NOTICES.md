@@ -140,11 +140,11 @@ License: MIT, Copyright (c) 2020-2024 Paweł Kuna.
 
 ## ManimGX web player (vendored build)
 
-`public/vendor/manimgx/0.1.1-capy.9/` holds ManimGX's player for the page,
+`public/vendor/manimgx/0.1.1-capy.10/` holds ManimGX's player for the page,
 built from Capy's fork https://github.com/samyung0/manimgx, branch
 `capy/players` (on `capy/interactive`; ManimGX 0.1.1, https://github.com/academa-labs/manimgx,
 with fixes to its GPU memory and the calls Capy's film controls need), at `387cca14dc746c452485103d954806327d0c7076` with
-`scripts/manimgx-transparent.patch` applied, the way its 0.1.1 Pyodide wheel builds it:
+`scripts/manimgx-transparent.patch` then `scripts/manimgx-scale.patch` applied, the way its 0.1.1 Pyodide wheel builds it:
 `_engine.web()` (`engine.js`, `engine.wasm`), without the fonts its own
 controls are set in (Capy hides them). License: MIT, `LICENSE` there; the
 crates compiled into it are listed with their licenses in `LICENSE-THIRD-PARTY`

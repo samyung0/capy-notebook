@@ -163,6 +163,8 @@ export interface EnginePlayer {
   /** Lets the viewer's turn and zoom of a 3D view go. */
   resetView(): void;
   resize(width: number, height: number, scale: number): void;
+  /** Scales the current pose about its pivot, keeping any 3D turns. */
+  scaleBy(id: number, factor: number): boolean;
   /** Turns a tagged 3D object as a trackball does, by a drag of (dx, dy)
    * canvas pixels since the last call. */
   spin(id: number, dx: number, dy: number): boolean;
@@ -185,7 +187,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.9';
+export const MANIMGX_VERSION = '0.1.1-capy.10';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {
