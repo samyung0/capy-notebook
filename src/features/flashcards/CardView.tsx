@@ -258,7 +258,7 @@ export function CardGrid({ children }: { children: ReactNode }) {
 }
 
 /** A small card showing only its front, drawn as Quick review's cards are;
- * a note's flashcards block lists its cards this way and a click opens the
+ * the account canvas dialog lists its cards this way and a click opens the
  * card's dialog (Epo 2026-10-25). A long front is cut at the padding; an
  * image-only front shows an image mark. */
 export function CompactCardTile({

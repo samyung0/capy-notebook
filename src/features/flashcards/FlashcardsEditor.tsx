@@ -33,6 +33,7 @@ import {
   removeCard,
   useCards,
 } from './liveSet';
+import { NoteCardDeck } from './NoteCardDeck';
 
 /** Edits a live flashcard set as a grid of turned cards (Epo 2026-10-10): adding, editing
  * and removing a card change the set at once for everyone in it; there is
@@ -108,7 +109,7 @@ export function FlashcardsEditor({
   showTitle?: boolean;
   /** Off inside a note (the card dialog carries them). */
   showUndo?: boolean;
-  /** Small front-only cards, as a note's block shows them. */
+  /** An embedded editor inside a note or a canvas dialog. */
   compact?: boolean;
 }) {
   const { doc, history: undo } = room;
@@ -120,6 +121,7 @@ export function FlashcardsEditor({
   const [editing, setEditing] = useState<{ id: string; added: boolean } | null>(
     null
   );
+  const [shown, setShown] = useState(onEmpty ? cards[0]?.id : undefined);
   // The card waiting on the remove confirmation (main 621c3dd0).
   const [removing, setRemoving] = useState<string | null>(null);
 
@@ -128,6 +130,10 @@ export function FlashcardsEditor({
       onEmpty?.();
       return;
     }
+    if (id === shown) {
+      const index = cards.findIndex((card) => card.id === id);
+      setShown((cards[index + 1] ?? cards[index - 1])?.id);
+    }
     removeCard(doc, id);
   }
 
@@ -135,6 +141,7 @@ export function FlashcardsEditor({
     if (editing?.added) {
       const card = readCards(doc).find((c) => c.id === editing.id);
       if (card && isBlank(card)) removeCard(doc, editing.id);
+      else if (card && onEmpty) setShown(card.id);
     }
     setEditing(null);
   }
@@ -222,7 +229,16 @@ export function FlashcardsEditor({
           {showTitle && meta}
         </div>
       )}
-      {compact ? (
+      {/* Only the note owns its block (onEmpty). Canvas dialogs keep the small tiles. */}
+      {compact && onEmpty ? (
+        <NoteCardDeck
+          cards={cards}
+          onAdd={add}
+          onEdit={(id) => setEditing({ added: false, id })}
+          onSelect={setShown}
+          selectedId={shown}
+        />
+      ) : compact ? (
         <CompactCardGrid>
           {cards.map((card) => (
             <CompactCardTile

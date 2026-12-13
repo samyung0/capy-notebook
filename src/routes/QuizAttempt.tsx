@@ -8,7 +8,7 @@ import {
 import { useRef } from 'react';
 import { useQuiz } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
-import { PagePanel } from '@/components/app/layout';
+import { PagePanel, StudyPanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { WorkspaceError } from '@/components/app/WorkspaceError';
 import { Button } from '@/components/ui/Button';
@@ -33,7 +33,7 @@ const NO_QUESTIONS: LearnerQuestion[] = [];
 
 import type { Frame } from '@/features/quizzes/QuizPageHeader';
 
-const StudyPanel: Frame = (props) => <PagePanel fill {...props} />;
+const QuizPanel: Frame = (props) => <StudyPanel fill {...props} />;
 
 /** `/quizzes/$quizId/attempt`, inside the app. Shared links open the public
  * page instead (src/share/SharedQuiz.tsx). */
@@ -81,11 +81,11 @@ function Attempt({ quizId }: { quizId: string }) {
   }
   if (isLoading || (!isFetchedAfterMount && !isError))
     return (
-      <PagePanel>
+      <StudyPanel>
         <div className="h-full p-6">
           <Skeleton className="h-full w-full" />
         </div>
-      </PagePanel>
+      </StudyPanel>
     );
   // Other failures without data go to the error boundary.
   if ((isMissing(error) && !opened.current) || !quiz)
@@ -106,7 +106,7 @@ function Attempt({ quizId }: { quizId: string }) {
               </Button>
             </Link>
           }
-          frame={StudyPanel}
+          frame={QuizPanel}
           inApp
           name={quiz.name}
           onBack={() =>

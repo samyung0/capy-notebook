@@ -32,7 +32,7 @@ export function PagePanel({
   /** The page scrolls inside itself: the panel holds it at its height. */
   fill?: boolean;
   header?: ReactNode;
-  /** The phone's nav and profile row on top; the Canvas page has none. */
+  /** The phone navigation and profile row. Omit it on pages with their own navigation. */
   phoneRow?: boolean;
   sectionClassName?: string;
   /** Placement in the parent layout, e.g. flex-1 in a row. */
@@ -78,6 +78,14 @@ export function PagePanel({
     </div>
   );
 }
+
+/** Study screens already have a Back button. Keep the same top edge as they load. */
+export function StudyPanel(
+  props: Pick<ComponentProps<typeof PagePanel>, 'children' | 'header' | 'fill'>
+) {
+  return <PagePanel {...props} phoneRow={false} />;
+}
+
 /**
  * Body of a list or overview page (Dashboard, Workspaces, Question bank):
  * the normal gutter (`page-px`), 20/24px under the header. A list page's

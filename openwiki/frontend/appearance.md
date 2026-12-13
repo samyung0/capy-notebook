@@ -27,6 +27,10 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   danger-light Log out button on its right (`ProfileRow`), no menu. An open
   file or material (`MaterialOpen`) has no top row at any width: the
   document's header and its back button take the top (Epo 2026-12-08).
+  Quiz attempts, flashcard study, review sessions and their results use
+  `StudyPanel` (2026-12-13). They start with their own Back button and omit
+  the phone row even during loading. A paused page without Back keeps the
+  navigation row.
 - Over a page frame the sidebar's rows hover with a translucent tint
   (`--surface-page-hover` and `--surface-card-hover-bg` are redefined under
   `[data-frosted]`), so the frost shows through. A row's hover ⋮

@@ -774,10 +774,9 @@ result pages' (front header over the back, the image small in the header,
 Edit/Remove beside the number) (`src/features/materials/CenterContent.tsx`).
 Every flashcard grid (View, edit, flashcard and review results) is
 `CardGrid` and `CardTile` in `src/features/flashcards/CardView.tsx`, except a
-note's flashcards block in Edit, which lists Quick review's small front-only
-cards (`CompactCardGrid`, `CompactCardTile`: as many 144px, 160px past phones,
-columns as fit, the front cut at the padding, no toolbar: a click opens the
-card dialog; a dashed Add card tile of the same size; Epo 2026-10-25).
+canvas dialog on the account page, which uses small front-only tiles
+(`CompactCardGrid`, `CompactCardTile`). A note's editor shows a single card
+from the set at a time (see below).
 
 Standalone quiz, flashcard, mindmap, and diagram titles live only in relational
 material metadata. Their stored Plate documents contain the custom block but no
@@ -799,8 +798,12 @@ any materials list), and the note stores a void `material_ref` block
 shows the study component in the note's flow (`AttemptBody` / `StudyBody` in
 embedded mode: Submit grades in place, a flashcard flips when clicked), Edit shows the live editors in place (`QuizForm`'s Edit and
 Remove per question and Add question, editing the quiz's content and keys
-rooms; the `FlashcardsEditor` grid with its hover toolbar and Add card, editing
-the set's room). An embed joins its rooms only while within about a viewport
+rooms). For flashcards, `FlashcardsEditor` shows `NoteCardDeck` (2026-12-13).
+Its arrows step through the set and its position menu jumps to a card by
+number or text. The front, optional image and back share one edit button.
+The dialog edits the set's live room. Add card opens the same dialog. Closing
+it shows the new card, or keeps the previous selection if the new card was
+left blank. An embed joins its rooms only while within about a viewport
 of the screen, stays joined 30 s after it leaves (`useNearScreen.ts`) and while
 it holds unacknowledged edits. Its rooms join inside the note's channel (Epo
 2026-10-20; see [Socket and channel caps](#connection-lifetime-and-refusals)):

@@ -568,3 +568,47 @@ test("Preview draws an embedded quiz's long answer offline: its code came with t
   await page.keyboard.type('Water moves by osmosis.');
   await expect(answer).toContainText('Water moves by osmosis.');
 });
+
+test('a note browses and edits one embedded card at a time on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 760, width: 360 });
+  await page.goto('/workspaces/ws_bio?material=mat_note_1');
+  // The organelles deck follows the first quiz. Embeds join when in view.
+  const block = editable(page).locator('.slate-material_ref').nth(1);
+  await block.scrollIntoViewIfNeeded({ timeout: 30_000 });
+  const deck = block.getByRole('group', { name: m.generate_flashcards() });
+  const action = (name: string) =>
+    deck.getByRole('button', { exact: true, name });
+  await expect(deck).toContainText('Stores DNA and controls the cell');
+  await expect(action(m.flashcards_edit_card())).toHaveCount(1);
+  await action(m.action_next()).click();
+  await expect(deck).toContainText('Mitochondria');
+  await action(m.action_previous()).click();
+  const position = m.flashcards_card_of_total({ position: 1, total: 4 });
+  await expect(
+    deck.getByText(position).evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).resolves.toBe(true);
+  await action(position).click();
+  await page.getByRole('menuitem', { name: /Golgi apparatus/ }).click();
+  await action(m.flashcards_edit_card()).click();
+  const dialog = page.getByRole('dialog', {
+    name: new RegExp(m.flashcards_edit_card()),
+  });
+  const front = dialog.locator('#card-front');
+  await expect(front).toHaveValue('Golgi apparatus');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await action(m.flashcards_add_card()).click();
+  await front.fill('Lysosome');
+  await dialog.locator('#card-back').fill('Digests cell waste');
+  await page.keyboard.press('Escape');
+  await expect(deck).toContainText('Lysosome');
+  await expect(deck).toContainText('Digests cell waste');
+  await action(m.flashcards_add_card()).click();
+  await expect(front).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(
+    action(m.flashcards_card_of_total({ position: 5, total: 5 }))
+  ).toBeVisible();
+});
