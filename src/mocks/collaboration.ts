@@ -1147,7 +1147,7 @@ class MockCollaborationProvider implements UnifiedProvider {
       this.options.onAuthenticationFailed?.(outdated);
       return;
     }
-    if (busyMaterials().includes(this.options.materialId)) {
+    if (browser && busyMaterials().includes(this.options.materialId)) {
       this.options.onAuthenticationFailed?.(busy);
       return;
     }

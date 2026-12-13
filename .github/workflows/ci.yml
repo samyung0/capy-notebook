@@ -228,8 +228,14 @@ jobs:
           path: collaboration-rs/crates/picture/fonts/server
           key: picture-fonts-${{ hashFiles('collaboration-rs/crates/picture/scripts/fonts.py') }}
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          # Only fonts:picture uses uv here. The font output is cached above.
+          enable-cache: false
       - run: pnpm run fonts:picture
-      - run: cargo test --manifest-path collaboration-rs/Cargo.toml --workspace -- --include-ignored --test-threads=1
+      - run: cargo test --manifest-path collaboration-rs/Cargo.toml --workspace -- --test-threads=1
+      # Only sources marks its database tests ignored. The other crates'
+      # ignored tests are manual measurements requiring local inputs.
+      - run: cargo test --manifest-path collaboration-rs/Cargo.toml -p sources --tests -- --ignored --test-threads=1
       # The vendored markdown parser is outside the workspace: its own tests
       # (the edit map built in place, vendor/markdown-rs/README.md), in
       # release, as collab runs it, so no check rests on debug assertions.
