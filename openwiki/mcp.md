@@ -1213,7 +1213,7 @@ Exam diagrams use the same fields in the editor, viewer and Rust picture.
 and fill between arcs or functions. `canvas-geometry` explains how an added
 solid segment can override Auto while the underlying mesh keeps its hidden edges.
 The standalone `triangularPyramid` and `rectangularPyramid` forms take width,
-depth and height. The `statistics` card in `canvas-math` accepts an `examGrid` with just the two
+depth and height. An arc's `fillTo` also takes an ordered return path along connected segments and arcs. The `statistics` card supports `examBars` and box plots with a separate axis or schematic positions for symbolic labels. Use schematic data for unknowns since readers receive the entire drawing. The `statistics` card in `canvas-math` accepts an `examGrid` with just the two
 axis definitions for a blank student exercise. It also accepts a five-number
 summary, grouped observations or keyed stem-and-leaf rows. Replace its whole
 `data` field to edit. Send raw class counts with the boundaries for `histogram`,

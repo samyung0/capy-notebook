@@ -3790,7 +3790,7 @@ test('the teacher authors an unequal-bin histogram while the student keeps the m
   await expect(panel.locator('.tile[data-kind="bar"]')).toBeVisible();
   await expect(
     panel.locator(
-      '[data-kind="examGrid"],[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"],[data-kind="frequencyPolygon"],[data-kind="cumulativeFrequency"]'
+      '[data-kind="examGrid"],[data-kind="examBars"],[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"],[data-kind="frequencyPolygon"],[data-kind="cumulativeFrequency"]'
     )
   ).toHaveCount(0);
 });
@@ -4085,4 +4085,157 @@ test('students can draw on a locked blank exam grid without receiving a data ser
     true,
     data,
   ]);
+});
+
+test('a gridded box can become a symbolic question and then a shape alone', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate('window.__mount({serverDrawn:true})');
+  await placePiece(page, 'capy-misc-panel', 'box');
+  const dialog = page.getByRole('dialog', { name: 'Box plot' });
+  const display = async (name: string) => {
+    await dialog.getByRole('combobox', { name: 'Display' }).click();
+    await page.getByRole('option', { name }).click();
+  };
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const commit = dialog.getByRole('button', { name: 'Save' });
+  const reopen = () =>
+    page
+      .locator('affine-toolbar-widget')
+      .getByLabel('Edit the chart')
+      .click({ timeout: 6000 });
+  const data = () =>
+    page.evaluate(
+      "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')?.data"
+    );
+  const names = [
+    'Minimum',
+    'Lower quartile',
+    'Median',
+    'Upper quartile',
+    'Maximum',
+  ];
+  const values = [7, 15, 23, 37, 49];
+  await display('Numbered grid');
+  for (const [i, label] of names.entries())
+    await field(label).fill(String(values[i]));
+  for (const [label, value] of [
+    ['Minimum', '0'],
+    ['Maximum', '60'],
+    ['Tick spacing', '10'],
+    ['Subdivisions', '2'],
+    ['Label', 'Time'],
+  ])
+    await field('X axis ' + label).fill(value);
+  await commit.click();
+  await expect.poll(data).toEqual({
+    axis: { divisions: 2, label: 'Time', max: 60, min: 0, step: 10 },
+    kind: 'box',
+    values,
+  });
+  await reopen();
+  await field('X axis Maximum').fill('40');
+  await expect(commit).toBeDisabled();
+  await display('Custom labels');
+  const positions = [0, 16, 44, 80, 100];
+  const labels = ['a', '4', '', 'b', '20'];
+  for (const [i, label] of names.entries()) {
+    await field(label + ' Position').fill(String(positions[i]));
+    await field(label + ' Label').fill(labels[i]);
+  }
+  await field('X axis').fill('Hours');
+  await commit.click();
+  await expect
+    .poll(data)
+    .toEqual({ axisLabel: 'Hours', kind: 'box', labels, positions });
+  await reopen();
+  await display('Shape only');
+  await commit.click();
+  await expect.poll(data).toEqual({ kind: 'box', positions });
+});
+
+test('an exam bar height stays separate from its symbolic label on a small screen', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate('window.__mount({serverDrawn:true})');
+  await placePiece(page, 'capy-misc-panel', 'examBars');
+  const dialog = page.getByRole('dialog', { name: 'Exam bar chart' });
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ height: 780, width: 360 });
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] { display:none; }',
+  });
+  await dialog.getByRole('button', { name: 'Add bar' }).click();
+  for (const [index, v] of [
+    ['1', ['A', '40', '8']],
+    ['2', ['B', '75', 'k']],
+  ] as const) {
+    for (const [i, name] of ['Category', 'Height', 'Label'].entries()) {
+      await dialog.getByLabel(name + ' ' + index, { exact: true }).fill(v[i]);
+    }
+  }
+  await expect(dialog.getByLabel('Label 2', { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => canvas(page)).toEqual(['statistics']);
+  const saved = await save(page);
+  await page.evaluate(
+    `window.__mount({answering:true,question:{board:${JSON.stringify(saved)},tip:'Question'}})`
+  );
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await expect
+    .poll(() => page.evaluate(`[${card}?.isLocked(),${card}?.data.bars]`))
+    .toEqual([
+      true,
+      [
+        { category: 'A', height: 40, label: '8' },
+        { category: 'B', height: 75, label: 'k' },
+      ],
+    ]);
+});
+
+test('a teacher closes an arc with two connected sides and hatches it', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  const plane =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='plane')";
+  await page.evaluate(`${plane}.writeList([
+  {id:'o',type:'point',name:'O',coords:[0,0]},
+  {id:'a',type:'point',name:'A',coords:[2,0]},
+  {id:'b',type:'point',name:'B',coords:[0,2]},
+  {id:'c',type:'point',name:'C',coords:[0.5,0.5]},
+  {id:'bc',type:'segment',points:['b','c']},
+  {id:'ca',type:'segment',points:['a','c']},
+  {id:'arc',type:'arc',points:['a','b'],center:'o'}
+ ])`);
+  await page.mouse.dblclick(...(await onCard(page))(0.5, 0.5));
+  await expect(planeEditor(page)).toBeVisible();
+  await page.getByRole('button', { exact: true, name: 'Select' }).click();
+  const { points, ppu } = await planePoints(page);
+  const [x, y] = points[0].px;
+  await page.mouse.click(x + Math.SQRT2 * ppu, y - Math.SQRT2 * ppu);
+  await page
+    .getByRole('button', { exact: true, name: 'Line style' })
+    .click({ timeout: 6000 });
+  for (const [name, option] of [
+    ['Fill to', 'Segment 5'],
+    ['Next edge 2', 'Segment 6'],
+    ['Shading', 'Hatched'],
+  ]) {
+    await page
+      .getByRole('combobox', { exact: true, name })
+      .click({ timeout: 7000 });
+    await page.getByRole('option', { name: option }).click({ timeout: 5000 });
+  }
+  await expect
+    .poll(() => page.evaluate(`${plane}.elementList.find(e=>e.id==='arc')`))
+    .toMatchObject({ fillTo: ['bc', 'ca'], hatch: true });
 });

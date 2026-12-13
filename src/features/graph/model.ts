@@ -16,9 +16,9 @@ export type LineStyle = {
 
 export const LABEL_OFFSET_MAX = 512;
 
-type Fill = {
+type Fill<T = string> = {
   /** The other curve by id. A missing boundary leaves the fill out. */
-  fillTo?: string;
+  fillTo?: T;
   hatch?: boolean;
 };
 
@@ -123,7 +123,7 @@ type Construction =
       points: [string, string];
       clockwise?: boolean;
     } & LineStyle &
-      Fill)
+      Fill<string | string[]>)
   | ({
       type: 'sector';
       id: string;

@@ -2703,6 +2703,13 @@ fn exam_notation_survives_an_agent_edit_and_renders() {
             .iter()
             .any(|e| e["fillTo"] == "inner" && e["hatch"] == true)
     );
+    assert!(
+        plane["elements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["fillTo"] == json!(["BO", "OA"]))
+    );
     let state = doc
         .transact()
         .encode_state_as_update_v1(&StateVector::default());
@@ -2742,11 +2749,20 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
             "form":[{"id":"base","kind":"rectangularPyramid","w":6,"d":4,"h":6}]})
         )
     ]);
+    let mut diagrams = diagrams;
+    for (i, data) in [
+        json!({"kind":"box","values":[7,15,23,37,49],"axis":{"min":0,"max":60,"step":10,"divisions":2,"label":"Time"}}),
+        json!({"kind":"box","positions":[0,12,32,65,100],"labels":["a","4","9","b","23"]}),
+        json!({"kind":"box","positions":[0,40,61,78,100]}),
+        json!({"kind":"examBars","bars":[{"category":"B","height":86,"label":"k"}],"xLabel":"Group","yLabel":"Count"})
+    ].into_iter().enumerate(){
+      diagrams.as_array_mut().unwrap().push(add(json!({"type":"statistics","id":format!("chart{i}"),"x":20+i*465,"y":900,"w":400,"h":240,"data":data})));
+    }
     let ops = write::parse_ops(diagrams.as_array().unwrap()).unwrap();
     let picture = drawn_board(BOARD_FIRST_STATE.to_vec(), Some(&ops), &Default::default()).unwrap();
     webp_of(&picture);
     let saved = super::board_json::update_of(&picture["board"]).unwrap();
     let reopened = question_board(saved, None, false).unwrap().0;
-    assert_eq!(reopened["count"], 6);
+    assert_eq!(reopened["count"], 10);
     assert_eq!(reopened["records"], picture["records"]);
 }

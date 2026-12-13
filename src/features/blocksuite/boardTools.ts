@@ -2026,6 +2026,7 @@ const PIECE_TIPS: Record<PieceKind, { key?: string; tip: () => string }> = {
   cart: { key: 'G', tip: m.drawing_board_coordinate_plane },
   cumulativeFrequency: { tip: () => statisticsName('cumulativeFrequency') },
   deriv: { tip: m.drawing_board_derivative },
+  examBars: { tip: () => statisticsName('examBars') },
   examGrid: { tip: () => statisticsName('examGrid') },
   frequencyPolygon: { tip: () => statisticsName('frequencyPolygon') },
   histogram: { tip: () => statisticsName('histogram') },
@@ -2134,6 +2135,10 @@ const STATISTICS_PIECES = [
   statPiece(
     'stemLeaf',
     '<path d="M11 1v32" stroke="#173654" stroke-width="2"/><path d="M2 6h5M2 17h5M2 28h5" stroke="#173654" stroke-width="4"/><path d="M15 6h6m3 0h6M15 17h6m3 0h6m3 0h6M15 28h6" stroke="#1e96eb" stroke-width="4"/>'
+  ),
+  statPiece(
+    'examBars',
+    '<path d="M4 30V16h8v14m16 0V10h8v20" fill="#1e96eb"/><path d="M16 30V6h8v24" fill="#173654"/><path d="M1 30h38M5 12h6m6-10h6m6 4h6" stroke="#173654" stroke-width="2"/>'
   ),
 ];
 
@@ -2245,6 +2250,7 @@ export function placePiece(gfx: GfxController, kind: PieceKind, [cx, cy]: Vec) {
     const { h, w } = NEW_CHART[kind];
     finishPlacing(gfx, addChart(gfx, centred(w, h), kind));
   } else if (
+    kind === 'examBars' ||
     kind === 'examGrid' ||
     kind === 'box' ||
     kind === 'frequencyPolygon' ||
@@ -2665,7 +2671,7 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
         width: 40px;
         height: 30px;
       }
-      .tile[data-kind="examGrid"], .tile[data-kind="frequencyPolygon"], .tile[data-kind="cumulativeFrequency"], .tile[data-kind="stemLeaf"] {
+      .tile[data-kind="examBars"], .tile[data-kind="examGrid"], .tile[data-kind="frequencyPolygon"], .tile[data-kind="cumulativeFrequency"], .tile[data-kind="stemLeaf"] {
         min-width:0;
         overflow-wrap:anywhere;
         height:auto;

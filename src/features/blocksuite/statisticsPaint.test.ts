@@ -178,3 +178,67 @@ it('draws an empty scale at the same extents as a grouped plot with no invented 
   expect(labels).toHaveBeenCalledWith('Frequency', 300, 24);
   expect(labels).toHaveBeenCalledWith('Time', 300, 337);
 });
+
+function printed(svg: string) {
+  return Array.from(svg.matchAll(/<text [^>]+>([^<]*)<\/text>/g), (m) => m[1]);
+}
+
+it('lets a student read the quartile from the grid (2017 Core P2 Q29)', () => {
+  const svg = draw({
+    axis: { divisions: 2, label: 'Hours', max: 60, min: 0, step: 10 },
+    kind: 'box',
+    values: [5, 15, 20, 40, 55],
+  });
+  expect(printed(svg)).toEqual([
+    '0',
+    '10',
+    '20',
+    '30',
+    '40',
+    '50',
+    '60',
+    'Hours',
+  ]);
+  expect(svg).toContain('<rect x="217" y="84"');
+  expect(svg).toContain('stroke-dasharray=');
+});
+
+it('uses visual positions for both labelled and bare boxes', () => {
+  const box: Statistics = { kind: 'box', positions: [5, 10, 20, 60, 85] };
+  const svg = draw(box);
+  expect(printed(svg)).toEqual([]);
+  expect(svg).toContain('<rect x="104.8" y="84" width="244"');
+  expect(
+    printed(
+      draw({
+        ...box,
+        axisLabel: 'Time (s)',
+        labels: ['a', '12.1', '13.2', 'b', '18.1'],
+      })
+    )
+  ).toEqual(['a', '12.1', '13.2', 'b', '18.1', 'Time (s)']);
+});
+
+it('hatches all exam bars together and prints only the supplied labels', () => {
+  const svg = draw({
+    bars: [
+      { category: '23', height: 50, label: '12' },
+      { category: '24', height: 100, label: 'k' },
+      { category: '25', height: 0, label: '' },
+    ],
+    kind: 'examBars',
+    xLabel: 'Books',
+    yLabel: 'Students',
+  });
+  expect(printed(svg)).toEqual([
+    '23',
+    '12',
+    '24',
+    'k',
+    '25',
+    'Students',
+    'Books',
+  ]);
+  expect(svg.match(/<clipPath /g)).toHaveLength(2);
+  expect(svg).toContain('<text x="300" y="59"');
+});

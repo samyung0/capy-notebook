@@ -1318,7 +1318,9 @@ recipe and a static rendering. Recipe elements are function graphs,
 points, lines, segments, circles, labels, angles (three points with the vertex
 in the middle, drawn under 180° with a square mark at 90°), arcs and sectors
 (counterclockwise from the first point around a centre) and polygons (3–12
-points); sectors and polygons can be shaded. A segment's `ticks` (1–3) draws
+points); sectors and polygons can be shaded. An arc can close a shaded or
+hatched loop via connected segments and arcs. Its `fillTo` takes one id or
+a list of up to 11 ids in order from the second endpoint back to the first. A segment's `ticks` (1–3) draws
 hatch marks, so equal sides carry the same count. Every graph surface draws
 with one engine, `src/features/graph/` (no React, no BlockSuite, plan step 1,
 Epo 2026-11-16): `model.ts` holds the one element model every surface stores

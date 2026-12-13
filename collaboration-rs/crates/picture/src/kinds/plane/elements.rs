@@ -350,15 +350,10 @@ impl<'a> Arc<'a> {
         })
     }
 
-    fn joins(&self, other: &Self, at: &Screen) -> bool {
-        let scale = at.view.ppu_x.max(at.view.ppu_y);
+    fn connects(&self, at: &Screen) -> bool {
         self.start != self.end
             && self.sweep.2 > 0.0
-            && other.sweep.2 > 0.0
-            && self.radial_error * scale <= 0.5
-            && other.radial_error * scale <= 0.5
-            && ((self.start == other.start && self.end == other.end)
-                || (self.start == other.end && self.end == other.start))
+            && self.radial_error * at.view.ppu_x.max(at.view.ppu_y) <= 0.5
     }
 
     fn append(&self, canvas: &mut Canvas, at: &Screen, reverse: bool) -> Result<(), Refusal> {
@@ -375,6 +370,75 @@ impl<'a> Arc<'a> {
             !reverse,
         )
     }
+}
+
+/// Trace the other sides from the second named endpoint back to the first.
+/// As in regions.ts, a clockwise primary arc reverses the walk. Each edge is
+/// geometry only, so another fill cannot recurse. Discard an incomplete path.
+fn arc_region(
+    canvas: &mut Canvas,
+    at: &Screen,
+    element: &Element,
+    first: &Arc<'_>,
+    elements: &[Element],
+    points: &HashMap<&str, Vec2>,
+) -> Result<(), Refusal> {
+    let Kind::Arc {
+        fill_to, clockwise, ..
+    } = &element.kind
+    else {
+        return Ok(());
+    };
+    if fill_to.is_empty() || !first.connects(at) {
+        return Ok(());
+    }
+    canvas.begin_path();
+    first.append(canvas, at, false)?;
+    let mut current = first.end;
+    let mut seen = Vec::with_capacity(fill_to.len());
+    for i in 0..fill_to.len() {
+        let id = &fill_to[if *clockwise { fill_to.len() - 1 - i } else { i }];
+        if id == &element.id || current == first.start || seen.contains(&current) {
+            return Ok(());
+        }
+        seen.push(current);
+        let Some(edge) = elements.iter().find(|e| e.id == *id && !e.hidden) else {
+            return Ok(());
+        };
+        match &edge.kind {
+            Kind::Segment { points: [a, b], .. } => {
+                current = if current == a {
+                    b
+                } else if current == b {
+                    a
+                } else {
+                    return Ok(());
+                };
+                let Some(p) = points.get(current) else {
+                    return Ok(());
+                };
+                let [x, y] = at.s(*p);
+                canvas.line_to(x, y);
+            }
+            Kind::Arc { .. } => {
+                let Some(arc) = Arc::of(&edge.kind, points) else {
+                    return Ok(());
+                };
+                if !arc.connects(at) || (current != arc.start && current != arc.end) {
+                    return Ok(());
+                }
+                let reverse = current == arc.end;
+                arc.append(canvas, at, reverse)?;
+                current = if reverse { arc.start } else { arc.end };
+            }
+            _ => return Ok(()),
+        }
+    }
+    if current == first.start {
+        canvas.close_path();
+        fill_region(canvas, at, element.hatch);
+    }
+    Ok(())
 }
 
 /// `angleSweep`: from the first arm's screen direction, the turn to the
@@ -659,23 +723,11 @@ fn draw_element(
             )?;
             canvas.stroke();
         }
-        Kind::Arc { fill_to, .. } => {
+        Kind::Arc { .. } => {
             let Some(arc) = Arc::of(&element.kind, points) else {
                 return Ok(());
             };
-            if let Some(id) = fill_to
-                && id != &element.id
-                && let Some(other) = elements.iter().find(|e| e.id == *id && !e.hidden)
-                && matches!(other.kind, Kind::Arc { .. })
-                && let Some(other) = Arc::of(&other.kind, points)
-                && arc.joins(&other, at)
-            {
-                canvas.begin_path();
-                arc.append(canvas, at, false)?;
-                other.append(canvas, at, arc.start == other.start)?;
-                canvas.close_path();
-                fill_region(canvas, at, element.hatch);
-            }
+            arc_region(canvas, at, element, &arc, elements, points)?;
             canvas.begin_path();
             arc.append(canvas, at, false)?;
             canvas.stroke();
@@ -1067,6 +1119,28 @@ mod tests {
         assert_eq!(stroke.width, 1.);
         assert_eq!(color.alpha(), 0.65);
         assert_eq!(lines.points().len(), 29 * 2);
+    }
+
+    #[test]
+    fn annular_sector_closes_through_reversed_edges_only_while_connected() {
+        let mut rows = json!([
+            {"id":"a","type":"point","coords":[1,0],"hidden":true},
+            {"id":"b","type":"point","coords":[0,1],"hidden":true},
+            {"id":"c","type":"point","coords":[0,0.5],"hidden":true},
+            {"id":"d","type":"point","coords":[0.5,0],"hidden":true},
+            {"id":"o","type":"point","coords":[0,0],"hidden":true},
+            {"id":"outer","type":"arc","center":"o","points":["b","a"],"clockwise":true,"fillTo":["da","inner","cb"]},
+            {"id":"inner","type":"arc","center":"o","points":["d","c"]},
+            {"id":"da","type":"segment","points":["d","a"]},
+            {"id":"cb","type":"segment","points":["c","b"]}
+        ]);
+        assert!(matches!(paint(&rows).first(), Some(Item::Fill { .. })));
+        rows[7]["hidden"] = json!(true);
+        assert!(
+            !paint(&rows)
+                .iter()
+                .any(|item| matches!(item, Item::Fill { .. }))
+        );
     }
 
     #[test]

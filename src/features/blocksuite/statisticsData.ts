@@ -56,9 +56,17 @@ function line(max: number, required = true) {
     );
 }
 
-const values = z
-  .tuple([quantity, quantity, quantity, quantity, quantity])
-  .superRefine((items, ctx) => {
+const positionError = () => m.drawing_board_exam_position_invalid();
+const position = z
+  .number({ error: positionError })
+  .refine(
+    (value) =>
+      value >= 0 && value <= 100 && Math.round(value * 1000) / 1000 === value,
+    { error: positionError }
+  );
+
+const five = (n: z.ZodNumber) =>
+  z.tuple([n, n, n, n, n]).superRefine((items, ctx) => {
     const index = items.findIndex((value, i) => i > 0 && value < items[i - 1]);
     if (index >= 0)
       ctx.addIssue({
@@ -76,8 +84,8 @@ const values = z
 
 const binsError = () =>
   m.drawing_board_stats_bins_invalid({ max: STATS_BINS_MAX });
-const rowsError = () =>
-  m.drawing_board_stats_rows_invalid({ max: STATS_ROWS_MAX });
+const rowsError = (max: number) => () =>
+  m.drawing_board_stats_rows_invalid({ max });
 const grouped = z
   .strictObject({
     edges: z
@@ -157,9 +165,67 @@ const examAxis = z
   });
 export type ExamAxis = z.infer<typeof examAxis>;
 
-export const statisticsSchema = z.discriminatedUnion('kind', [
+const shortLabel = line(STATS_STEM_MAX, false);
+
+// A schematic stores drawing positions independently of the text printed on
+// the axis. It must never inherit a numerical answer from another mode.
+export const schematicBox = z
+  .strictObject({
+    axisLabel: line(STATS_LABEL_MAX, false).optional(),
+    kind: z.literal('box'),
+    labels: z
+      .tuple([shortLabel, shortLabel, shortLabel, shortLabel, shortLabel])
+      .optional(),
+    positions: five(position),
+  })
+  .refine((data) => data.labels !== undefined || data.axisLabel === undefined, {
+    error: () => m.drawing_board_stats_required(),
+    path: ['axisLabel'],
+  });
+
+const numericBox = z
+  .strictObject({
+    axis: examAxis.optional(),
+    kind: z.literal('box'),
+    values: five(quantity),
+  })
+  .superRefine(({ axis, values }, ctx) => {
+    if (!axis) return;
+    for (const key of ['min', 'max'] as const) {
+      if (key === 'min' ? axis.min > values[0] : axis.max < values[4])
+        ctx.addIssue({
+          code: 'custom',
+          message: m.drawing_board_exam_enclose(),
+          path: ['axis', key],
+        });
+    }
+  });
+
+const examBars = z.strictObject({
+  bars: z
+    .array(
+      z.strictObject({
+        category: line(STATS_STEM_MAX),
+        height: position,
+        label: shortLabel,
+      })
+    )
+    .min(1, { error: rowsError(STATS_BINS_MAX) })
+    .max(STATS_BINS_MAX, { error: rowsError(STATS_BINS_MAX) })
+    .refine((bars) => bars.some((bar) => bar.height > 0), {
+      error: () => m.drawing_board_exam_height_required(),
+    }),
+  kind: z.literal('examBars'),
+  xLabel: line(STATS_LABEL_MAX, false),
+  yLabel: line(STATS_LABEL_MAX, false),
+});
+
+// Check the selected branch directly in the editor to retain cell errors
+// while a numerical field is still empty.
+export const standardStatistics = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('examGrid'), x: examAxis, y: examAxis }),
-  z.strictObject({ kind: z.literal('box'), values }),
+  examBars,
+  numericBox,
   grouped,
   z.strictObject({
     key: line(STATS_KEY_MAX),
@@ -171,15 +237,18 @@ export const statisticsSchema = z.discriminatedUnion('kind', [
           stem: line(STATS_STEM_MAX),
         })
       )
-      .min(1, { error: rowsError })
-      .max(STATS_ROWS_MAX, { error: rowsError }),
+      .min(1, { error: rowsError(STATS_ROWS_MAX) })
+      .max(STATS_ROWS_MAX, { error: rowsError(STATS_ROWS_MAX) }),
   }),
 ]);
+export const statisticsSchema = z.union([standardStatistics, schematicBox]);
 export type Statistics = z.infer<typeof statisticsSchema>;
 export type StatisticsKind = Statistics['kind'];
 
 export function statisticsName(kind: StatisticsKind) {
   switch (kind) {
+    case 'examBars':
+      return m.drawing_board_exam_bars();
     case 'examGrid':
       return m.drawing_board_exam_grid();
     case 'box':

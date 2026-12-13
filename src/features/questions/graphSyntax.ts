@@ -770,7 +770,7 @@ export const COMMAND_SHORTCUTS = Object.fromEntries(
 export type RowStyle = LineStyle & {
   parallel?: Count;
   hatch?: boolean;
-  fillTo?: string;
+  fillTo?: string | string[];
   fillRange?: Vec;
   labelOffset?: Vec;
   ticks?: number;
@@ -843,7 +843,11 @@ function styled<T extends RowElement>(element: T, style: RowStyle): T {
     // A command can replace a formula in the same row. An arc's boundary
     // alone cannot turn into a filled function, or vice versa.
     if (key === 'fillTo' || key === 'hatch') {
-      if (element.type === 'expression' && !style.fillRange) continue;
+      if (
+        element.type === 'expression' &&
+        (!style.fillRange || Array.isArray(style.fillTo))
+      )
+        continue;
       if (element.type === 'arc' && (!style.fillTo || style.fillRange))
         continue;
     }

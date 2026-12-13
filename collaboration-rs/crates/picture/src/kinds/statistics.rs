@@ -26,12 +26,33 @@ struct ExamAxis<'a> {
     divisions: usize,
 }
 
+enum BoxAxis<'a> {
+    Values,
+    Grid(ExamAxis<'a>),
+    Labels {
+        labels: [&'a str; 5],
+        title: &'a str,
+    },
+    None,
+}
+
+struct ExamBar<'a> {
+    category: &'a str,
+    height: f64,
+    label: &'a str,
+}
+
 enum Statistics<'a> {
     ExamGrid {
         x: ExamAxis<'a>,
         y: ExamAxis<'a>,
     },
-    Box([f64; 5]),
+    Box([f64; 5], BoxAxis<'a>),
+    ExamBars {
+        bars: Vec<ExamBar<'a>>,
+        x_label: &'a str,
+        y_label: &'a str,
+    },
     Grouped {
         plot: Plot,
         edges: Vec<f64>,
@@ -111,9 +132,85 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
             x: exam_axis(map.get("x")?)?,
             y: exam_axis(map.get("y")?)?,
         }),
-        "box" if map.len() == 2 => {
-            let values: [f64; 5] = numbers(map.get("values")?, 5)?.try_into().ok()?;
-            (values.is_sorted() && values[0] < values[4]).then_some(Statistics::Box(values))
+        "box" => {
+            let schematic = map.contains_key("positions");
+            let field = if schematic { "positions" } else { "values" };
+            let points: [f64; 5] = numbers(map.get(field)?, 5)?.try_into().ok()?;
+            if !points.is_sorted() || points[0] == points[4] {
+                return None;
+            }
+            let axis = if schematic {
+                if points[0] < 0.0 || points[4] > 100.0 {
+                    return None;
+                }
+                match map.len() {
+                    2 => BoxAxis::None,
+                    3 | 4 => {
+                        let Any::Array(labels) = map.get("labels")? else {
+                            return None;
+                        };
+                        if labels.len() != 5 {
+                            return None;
+                        }
+                        let mut printed = [""; 5];
+                        for (slot, value) in printed.iter_mut().zip(labels.iter()) {
+                            *slot = text(value, limits::STATS_STEM_MAX, false)?;
+                        }
+                        let title = if map.len() == 4 {
+                            text(map.get("axisLabel")?, limits::STATS_LABEL_MAX, false)?
+                        } else {
+                            ""
+                        };
+                        BoxAxis::Labels {
+                            labels: printed,
+                            title,
+                        }
+                    }
+                    _ => return None,
+                }
+            } else {
+                match map.len() {
+                    2 => BoxAxis::Values,
+                    3 => {
+                        let grid = exam_axis(map.get("axis")?)?;
+                        if points[0] < grid.min || points[4] > grid.max {
+                            return None;
+                        }
+                        BoxAxis::Grid(grid)
+                    }
+                    _ => return None,
+                }
+            };
+            Some(Statistics::Box(points, axis))
+        }
+        "examBars" if map.len() == 4 => {
+            let Any::Array(rows) = map.get("bars")? else {
+                return None;
+            };
+            if !(1..=limits::STATS_BINS_MAX as usize).contains(&rows.len()) {
+                return None;
+            }
+            let mut bars = Vec::with_capacity(rows.len());
+            for row in rows.iter() {
+                let Any::Map(fields) = row else { return None };
+                let height = quantity(fields.get("height")?)?;
+                if fields.len() != 3 || !(0.0..=100.0).contains(&height) {
+                    return None;
+                }
+                bars.push(ExamBar {
+                    category: text(fields.get("category")?, limits::STATS_STEM_MAX, true)?,
+                    height,
+                    label: text(fields.get("label")?, limits::STATS_STEM_MAX, false)?,
+                });
+            }
+            if !bars.iter().any(|bar| bar.height > 0.0) {
+                return None;
+            }
+            Some(Statistics::ExamBars {
+                bars,
+                x_label: text(map.get("xLabel")?, limits::STATS_LABEL_MAX, false)?,
+                y_label: text(map.get("yLabel")?, limits::STATS_LABEL_MAX, false)?,
+            })
         }
         _ if map.len() == 5 => {
             let plot = match kind.as_ref() {
@@ -227,7 +324,14 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                 c.pen.fill = Some(paper.text);
                 axis_labels(&mut c, x.label, y.label)?;
             }
-            Statistics::Box(values) => box_plot(&mut c, &paper, values)?,
+            Statistics::Box(points, axis) => box_plot(&mut c, &paper, points, axis)?,
+            Statistics::ExamBars {
+                bars,
+                x_label,
+                y_label,
+            } => {
+                exam_bars(&mut c, &paper, &bars, x_label, y_label)?;
+            }
             Statistics::Grouped {
                 plot,
                 edges,
@@ -258,9 +362,35 @@ fn half(label: &str) -> f64 {
     label.len() as f64 * 4.25
 }
 
-fn box_plot(c: &mut Canvas, paper: &Paper, values: [f64; 5]) -> Result<(), Refusal> {
-    let x = |v: f64| 56.0 + 488.0 * (v - values[0]) / (values[4] - values[0]);
-    let [low, q1, median, q3, high] = values.map(x);
+fn box_plot(
+    c: &mut Canvas,
+    paper: &Paper,
+    points: [f64; 5],
+    axis: BoxAxis<'_>,
+) -> Result<(), Refusal> {
+    let x = |v: f64| match &axis {
+        BoxAxis::Grid(grid) => 108.0 + 436.0 * (v - grid.min) / (grid.max - grid.min),
+        BoxAxis::Values => 56.0 + 488.0 * (v - points[0]) / (points[4] - points[0]),
+        _ => 56.0 + 488.0 * v / 100.0,
+    };
+    if let BoxAxis::Grid(grid) = &axis {
+        c.pen.fill = Some(paper.number);
+        c.pen.stroke = Some(paper.axis);
+        c.set_line_width(1.0);
+        c.set_line_dash(&[1.0, 4.0]);
+        c.begin_path();
+        c.move_to(108.0, 54.0);
+        c.line_to(108.0, 275.0);
+        grid_axis(c, grid, true, false)?;
+        grid_axis(c, grid, true, true)?;
+        c.stroke();
+        c.set_line_dash(&[]);
+        c.set_line_width(1.5);
+        line(c, 103.0, 270.0, 549.0, 270.0);
+        c.pen.fill = Some(paper.text);
+        axis_labels(c, grid.label, "")?;
+    }
+    let [low, q1, median, q3, high] = points.map(x);
     c.set_line_width(2.0);
     c.pen.stroke = paper.ink;
     line(c, low, 150.0, q1, 150.0);
@@ -276,29 +406,42 @@ fn box_plot(c: &mut Canvas, paper: &Paper, values: [f64; 5]) -> Result<(), Refus
     c.set_line_width(3.0);
     line(c, median, 84.0, median, 216.0);
 
+    if matches!(axis, BoxAxis::Grid(_) | BoxAxis::None) {
+        return Ok(());
+    }
     // Spread adjacent labels from either end while retaining exact tick positions.
     let mut ticks = Vec::new();
     let mut edge = 8.0;
-    for (i, v) in values.into_iter().enumerate() {
-        if i > 0 && v == values[i - 1] {
-            continue;
-        }
-        let label = js_string(v);
-        let center = x(v).max(edge + half(&label));
-        edge = center + half(&label) + 8.0;
-        ticks.push((x(v), center, label));
+    for (i, v) in points.into_iter().enumerate() {
+        let (label, radius) = if let BoxAxis::Labels { labels, .. } = &axis {
+            let label = labels[i];
+            if label.is_empty() {
+                continue;
+            }
+            (label.to_owned(), label.chars().count() as f64 * 8.0)
+        } else {
+            if i > 0 && v == points[i - 1] {
+                continue;
+            }
+            let label = js_string(v);
+            let width = half(&label);
+            (label, width)
+        };
+        let center = x(v).max(edge + radius);
+        edge = center + radius + 8.0;
+        ticks.push((x(v), center, radius, label));
     }
     edge = 592.0;
-    for (_, center, label) in ticks.iter_mut().rev() {
-        *center = center.min(edge - half(label));
-        edge = *center - half(label) - 8.0;
+    for (_, center, radius, _) in ticks.iter_mut().rev() {
+        *center = center.min(edge - *radius);
+        edge = *center - *radius - 8.0;
     }
     c.pen.stroke = Some(paper.axis);
     c.set_line_width(1.5);
     line(c, low, 252.0, high, 252.0);
     let font = arial(c, 15.0)?;
     c.pen.fill = Some(paper.text);
-    for (at, center, label) in ticks {
+    for (at, center, _, label) in ticks {
         line(c, at, 247.0, at, 258.0);
         if at != center {
             line(c, at, 258.0, center, 277.0);
@@ -312,7 +455,51 @@ fn box_plot(c: &mut Canvas, paper: &Paper, values: [f64; 5]) -> Result<(), Refus
             Baseline::Middle,
         )?;
     }
+    if let BoxAxis::Labels { title, .. } = axis {
+        axis_labels(c, title, "")?;
+    }
     Ok(())
+}
+
+fn exam_bars(
+    c: &mut Canvas,
+    paper: &Paper,
+    bars: &[ExamBar<'_>],
+    x_label: &str,
+    y_label: &str,
+) -> Result<(), Refusal> {
+    let pitch = 512.0 / bars.len() as f64;
+    let width = (pitch * 0.6).min(88.0);
+    let font = arial(c, 15.0)?;
+    c.pen.fill = Some(paper.text);
+    c.pen.stroke = paper.ink;
+    c.set_line_width(1.5);
+    c.begin_path();
+    for (i, bar) in bars.iter().enumerate() {
+        let x = 44.0 + (i as f64 + 0.5) * pitch;
+        let h = 196.0 * bar.height / 100.0;
+        if h > 0.0 {
+            c.rect(x - width / 2.0, 270.0 - h, width, h);
+        }
+        for (label, y) in [(bar.category, 291.0), (bar.label, 255.0 - h)] {
+            if label.is_empty() {
+                continue;
+            }
+            let measured = font.width(label)?;
+            let small;
+            let face = if measured > pitch - 3.0 {
+                small = arial(c, (15.0 * (pitch - 3.0) / measured).floor())?;
+                &small
+            } else {
+                &font
+            };
+            c.fill_text(face, label, x, y, Align::Center, Baseline::Middle)?;
+        }
+    }
+    c.stroke();
+    c.hatch([44.0, 74.0, 512.0, 196.0]);
+    c.stroke_rect(44.0, 42.0, 512.0, 228.0);
+    axis_labels(c, x_label, y_label)
 }
 
 fn frequency_line(
@@ -642,6 +829,38 @@ mod tests {
         assert!(!valid(summary([1.0; 5])));
         assert!(!valid(summary([1.0, 1.0001, 2.0, 3.0, 4.0])));
         assert!(!valid(summary([1.0, 3.0, 2.0, 3.0, 4.0])));
+    }
+
+    #[test]
+    fn numeric_box_axis_contains_every_observation() {
+        let mut record = json!({"kind":"box","values":[5,15,20,40,55],
+            "axis":{"min":0,"max":60,"step":10,"divisions":2,"label":"Hours"}});
+        assert!(valid(record.clone()));
+        record["axis"]["max"] = json!(54);
+        assert!(!valid(record));
+    }
+
+    #[test]
+    fn schematic_boxes_take_visual_positions_and_optional_text_only() {
+        let mut record = json!({"kind":"box","positions":[0,20,35.125,60,100]});
+        assert!(valid(record.clone()));
+        record["axisLabel"] = json!("Time (s)");
+        assert!(!valid(record.clone()));
+        record["labels"] = json!(["a", "12.1", "13.2", "b", "18.1"]);
+        assert!(valid(record.clone()));
+        record["values"] = json!([1, 2, 3, 4, 5]);
+        assert!(!valid(record));
+    }
+
+    #[test]
+    fn exam_bars_keep_symbolic_labels_and_bound_their_heights() {
+        let mut record = json!({"kind":"examBars","xLabel":"","yLabel":"Students","bars":[
+            {"category":"23","height":0,"label":""},{"category":"24","height":100,"label":"k"}]});
+        assert!(valid(record.clone()));
+        for height in [0.0, 100.001, 91.2345] {
+            record["bars"][1]["height"] = json!(height);
+            assert!(!valid(record.clone()));
+        }
     }
 
     #[test]

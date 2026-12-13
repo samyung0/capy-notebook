@@ -302,7 +302,15 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     center: identifier,
     clockwise: z.boolean().optional(),
-    fillTo,
+    fillTo: z
+      .union([
+        identifier,
+        z
+          .array(identifier)
+          .min(1)
+          .max(limits.QUESTION_GRAPH_POLYGON_MAX - 1),
+      ])
+      .optional(),
     hatch,
     id: identifier,
     points: z.tuple([identifier, identifier]),

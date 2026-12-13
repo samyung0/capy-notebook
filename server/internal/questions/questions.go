@@ -1180,7 +1180,15 @@ func graph(b map[string]any, policy Policy) error {
 			}
 		}
 		if value, ok := e["fillTo"]; ok && !str(value, fieldlimits.QuestionID, true) {
-			return fail("invalid graph fill reference")
+			ids, list := value.([]any)
+			if e["type"] != "arc" || !list || len(ids) == 0 || len(ids) >= fieldlimits.QuestionGraphPolygon {
+				return fail("invalid graph fill reference")
+			}
+			for _, id := range ids {
+				if !str(id, fieldlimits.QuestionID, true) {
+					return fail("invalid graph fill reference")
+				}
+			}
 		}
 		if size, exists := e["size"]; exists {
 			if n, ok := num(size); !ok || n != math.Trunc(n) || n < fieldlimits.QuestionGraphTextSizeMin || n > fieldlimits.QuestionGraphTextSizeMax {

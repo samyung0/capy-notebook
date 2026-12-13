@@ -29,8 +29,25 @@ A coordinate plane card with axes and a grid, drawing a graph:
   - The same strokes take `"dash": "dotted"` for dots and `weight` 1 (thin), 2 (normal) or 3 (bold). A segment's `parallel` 1 to 3 adds chevrons. Match counts on parallel sides. Ticks still mark equal lengths.
   - Move a point name, segment label or angle label with `"labelOffset": [12, -8]` for 12 drawing pixels right and 8 up from automatic placement. Each coordinate runs from −512 to 512.
   - Use `"hatch": true` on a polygon or sector for diagonal lines in place of a tint. To fill a crescent or lens, give one arc `"fillTo": "otherArcId"`. Both arcs must pass through the same two point ids. Choose each direction independently. No chord is drawn.
+  - For a mixed boundary, start on an arc. Its `fillTo` takes one id or an ordered list of edge ids (up to {{.GraphPolygon}} edges including the starting arc). Walk from the arc's **second named point back to its first** along existing segments and arcs. Either orientation of each edge works. Set `clockwise` on each arc for the sweep it should draw. Share point ids at each join, visit each vertex once and put both endpoints on each arc's circle. A hidden, disconnected or missing edge suppresses the fill. A single segment can close an arc along its chord.
   - To shade under a function use `{"id":"f","type":"expression","latex":"y=x^2","fillRange":[0,1]}`. Give it `"fillTo":"g"` to shade to a second function with id g instead of the X axis. Give an increasing interval within ±10¹². Both functions must give y from x. The fill respects their domains. Either curved fill takes `"hatch":true`. A missing or hidden boundary leaves a region empty.
 - Elements name points by id, each once in a list, and only points of the same plane.
+
+For a hatched quarter of a ring, use these elements on a plane with equal units:
+
+```json
+[
+  {"type":"point","id":"O","coords":[0,0],"dotless":true},
+  {"type":"point","id":"A","coords":[3,0],"dotless":true},
+  {"type":"point","id":"B","coords":[0,3],"dotless":true},
+  {"type":"point","id":"C","coords":[0,1],"dotless":true},
+  {"type":"point","id":"D","coords":[1,0],"dotless":true},
+  {"type":"arc","id":"outer","center":"O","points":["A","B"],"fillTo":["BC","inner","DA"],"hatch":true},
+  {"type":"segment","id":"BC","points":["B","C"]},
+  {"type":"arc","id":"inner","center":"O","points":["D","C"]},
+  {"type":"segment","id":"DA","points":["D","A"]}
+]
+```
 
 An edit's elements replace the list whole: send every element, changed or not.
 
@@ -88,6 +105,24 @@ A box plot takes the minimum, lower quartile, median, upper quartile and maximum
 
 ```json
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","values":[2,5,8,9,16]}}
+```
+
+Choose the box's presentation to keep the question intact. With `values` alone the chart prints the values. For reading quartiles, supply `axis` in the exam grid format, enclosing all five values. Only scale numbers are printed. Readers can inspect the board data, including any `values`.
+
+```json
+{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","values":[7,15,23,37,49],"axis":{"min":0,"max":60,"step":10,"divisions":2,"label":"Time (min)"}}}
+```
+
+For unknowns use five schematic `positions` from 0 to 100 in increasing order (ties allowed with a positive span). Supply five `labels`, each blank or up to {{.Limit.STATS_STEM_MAX}} characters, with an optional `axisLabel`. Omit both label fields for the shape alone. Never put a solved value in a schematic. Positions and heights are visual percentages, visible to readers.
+
+```json
+{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","positions":[0,12,32,65,100],"labels":["a","4","9","b","23"],"axisLabel":"Length"}}
+```
+
+For hatched bars with unknowns use `examBars`. Give 1 to {{.Limit.STATS_BINS_MAX}} bars. Each needs a category, height from 0 to 100 and a printed label (may be empty). Category and label each take up to {{.Limit.STATS_STEM_MAX}} characters. At least one bar must have positive height. Positions and heights take up to three decimal places. Axis titles take up to {{.Limit.STATS_LABEL_MAX}} characters or an empty string.
+
+```json
+{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"examBars","bars":[{"category":"A","height":40,"label":"8"},{"category":"B","height":86,"label":"k"}],"xLabel":"Group","yLabel":"Count"}}
 ```
 
 A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strictly increasing class boundary than frequencies. Use the actual boundaries, including any continuity correction the question calls for. Frequencies are whole counts from 0 to {{.Limit.STATS_VALUE_MAX}}, with at least one positive. Include empty classes as zero. Capy divides each count by its class width. Here the first two bars have heights 3 and 2. Both axis labels are required, each up to {{.Limit.STATS_LABEL_MAX}} characters.

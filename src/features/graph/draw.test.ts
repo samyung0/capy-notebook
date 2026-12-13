@@ -436,6 +436,32 @@ describe('exam notation', () => {
     ]);
     expect(crescent(0.5)).not.toContain('stroke-opacity="0.65"');
   });
+  it('hatches the annular sector in one connected path without false chords', () => {
+    const region = (hidden = false) =>
+      drawn(
+        point('o', [0, 0]),
+        point('a', [2, 0]),
+        point('b', [0, 2]),
+        point('c', [0, 1]),
+        point('d', [1, 0]),
+        {
+          center: 'o',
+          clockwise: true,
+          fillTo: ['da', 'inner', 'cb'],
+          hatch: true,
+          id: 'outer',
+          points: ['b', 'a'],
+          type: 'arc',
+        },
+        { center: 'o', id: 'inner', points: ['d', 'c'], type: 'arc' },
+        { hidden, id: 'da', points: ['d', 'a'], type: 'segment' },
+        { id: 'cb', points: ['c', 'b'], type: 'segment' }
+      );
+    expect(region()).toContain(
+      'M180 100A80 80 0 0 0 100 20L100 60A40 40 0 0 1 140 100L180 100Z'
+    );
+    expect(region(true)).not.toContain('stroke-opacity="0.65"');
+  });
   const frame = { h: 200, w: 200, x: 0, y: 0 };
   const view = { left: -2.5, ppuX: 40, ppuY: 40, top: 2.5 };
   it('intersects function domains and splits at a gap in either boundary', () => {

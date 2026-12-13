@@ -6952,7 +6952,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Polygons and sectors use their outlines. Two arcs enclosing a region name the
   same endpoint ids, in either order. Both endpoints must lie on both circles
   within half a drawing pixel at the larger scale. One arc names the other in
-  `fillTo`. A function's `fillRange` limits the fill to an increasing X interval
+  `fillTo`. A segment can also close the arc. For a mixed region choose each
+  next edge from the second named point back to the first. The arc stores
+  the remaining ids in order in `fillTo`, up to 12 edges in total. Every
+  join uses the same point id. Closing the loop commits the new boundary in
+  one edit. A function's `fillRange` limits the fill to an increasing X interval
   and `fillTo` optionally names another function in place of the X axis. Both
   rows are sampled at common X positions in view within their domains, splitting
   at gaps in either. Hidden, missing or unsuitable boundaries suppress the fill.
@@ -7030,6 +7034,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Student answer boards keep the manual bar and pie tools. They show supplied
   diagrams locked and exclude them from the student's answer count. The
   typed data is part of the drawing and is visible to readers of the board.
+  **Exam presentations** let the author change a box plot from five printed
+  numbers to a numbered grid with an independent scale enclosing the values.
+  The values are still in the board. For unknowns choose Custom labels or
+  Shape only. These save schematic positions and only the requested text.
+  Exam bar charts likewise use heights in percent and separate printed
+  labels, leaving unknown quantities out of the data.
   **Blank exam grid** creates a fresh `examGrid` with only X and Y axis
   definitions. The teacher sets each range, tick spacing, subdivisions and
   optional title. A partial last interval ends at the requested maximum.

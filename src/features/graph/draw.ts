@@ -9,6 +9,7 @@ import {
   markEquation,
 } from './curves';
 import { formulaAt, formulaBox, type ReplayContext, replay } from './formula';
+import { hatchRegion } from './hatch';
 import {
   angleLabel,
   angleSweep,
@@ -439,8 +440,6 @@ function strokeLine(ctx: DrawContext, points: Vec[], arrow: boolean) {
   ctx.fill();
 }
 
-/** Clip one batch of hatch lines to the actual contours, even on SVG export.
- * Save and restore paint only. The current path needs rebuilding for a border. */
 function fillRegion({ ctx, frame }: Screen, hatched: boolean | undefined) {
   if (!hatched) {
     ctx.globalAlpha = SHADE;
@@ -448,22 +447,7 @@ function fillRegion({ ctx, frame }: Screen, hatched: boolean | undefined) {
     ctx.globalAlpha = 1;
     return;
   }
-  const { x, y, w, h } = frame;
-  ctx.save();
-  ctx.clip();
-  ctx.globalAlpha = 0.65;
-  ctx.setLineDash([]);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  const span = w + h;
-  const step = Math.max(10, span / 1024);
-  for (let i = 0; i <= 1024 && i * step <= span; i++) {
-    const start = x + i * step;
-    ctx.moveTo(start, y);
-    ctx.lineTo(start - h, y + h);
-  }
-  ctx.stroke();
-  ctx.restore();
+  hatchRegion(ctx, frame);
 }
 
 function closedShape(
@@ -569,7 +553,7 @@ function drawElements(
       refresh,
       own ? shapes.ink : paper.ink,
       own ? shapes.width : 2,
-      fillTo ? byId?.get(fillTo) : undefined
+      byId
     );
   }
   drawPoints(at, elements, labels);
@@ -658,8 +642,8 @@ export function strokeElement(
     () => undefined,
     ink,
     width,
-    'fillTo' in element
-      ? elements.find((e) => e.id === element.fillTo)
+    'fillTo' in element && element.fillTo
+      ? new Map(elements.map((e) => [e.id, e]))
       : undefined
   );
   ctx.setLineDash([]);
@@ -701,7 +685,7 @@ function drawElement(
   refresh: () => void,
   ink: string,
   width: number,
-  other?: GraphElement
+  byId?: Map<string, GraphElement>
 ) {
   const { ctx, frame, paper, view, X, Y } = at;
   const S = ([x, y]: Vec): Vec => [X(x), Y(y)];
@@ -718,7 +702,12 @@ function drawElement(
   switch (element.type) {
     case 'expression': {
       if (element.fillRange) {
-        const contours = curveRegions(element, other, frame, view);
+        const contours = curveRegions(
+          element,
+          element.fillTo ? byId?.get(element.fillTo) : undefined,
+          frame,
+          view
+        );
         if (contours.length) {
           ctx.beginPath();
           for (const contour of contours) {
@@ -856,20 +845,23 @@ function drawElement(
       };
       if (element.type === 'sector') closedShape(at, element, trace);
       else {
-        const pair = element.fillTo && arcRegion(element, other, points, view);
-        if (pair) {
-          const [one, two] = pair;
-          const reverse = one.first === two.first;
+        const boundary =
+          element.fillTo && byId && arcRegion(element, byId, points, view);
+        if (boundary) {
           trace();
-          ctx.ellipse(
-            ...S(two.c),
-            two.r * view.ppuX,
-            two.r * view.ppuY,
-            0,
-            reverse ? -two.end : -two.start,
-            reverse ? -two.start : -two.end,
-            !reverse
-          );
+          for (const edge of boundary) {
+            if ('to' in edge) ctx.lineTo(...S(edge.to));
+            else
+              ctx.ellipse(
+                ...S(edge.c),
+                edge.r * view.ppuX,
+                edge.r * view.ppuY,
+                0,
+                edge.reverse ? -edge.end : -edge.start,
+                edge.reverse ? -edge.start : -edge.end,
+                !edge.reverse
+              );
+          }
           ctx.closePath();
           fillRegion(at, element.hatch);
         }

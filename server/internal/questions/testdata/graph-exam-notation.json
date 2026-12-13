@@ -70,7 +70,18 @@
             "id": "inner",
             "points": ["A", "B"],
             "center": "P",
-            "clockwise": true
+            "clockwise": true,
+            "fillTo": ["BO", "OA"]
+          },
+          {
+            "type": "segment",
+            "id": "BO",
+            "points": ["O", "B"]
+          },
+          {
+            "type": "segment",
+            "id": "OA",
+            "points": ["O", "A"]
           },
           {
             "type": "expression",

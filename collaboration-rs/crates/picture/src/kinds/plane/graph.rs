@@ -146,7 +146,7 @@ pub enum Kind {
         reflex: bool,
     },
     Arc {
-        fill_to: Option<String>,
+        fill_to: Vec<String>,
         center: String,
         points: [String; 2],
         clockwise: bool,
@@ -340,7 +340,12 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
             reflex: f.flag("reflex")?,
         },
         Some("arc") => Kind::Arc {
-            fill_to: f.text("fillTo")?,
+            fill_to: match f.get("fillTo") {
+                None => Vec::new(),
+                Some(Any::Array(ids)) if (1..12).contains(&ids.len()) => f.ids("fillTo")?,
+                Some(Any::String(id)) => vec![id.to_string()],
+                _ => return Err(f.wrong("fillTo")),
+            },
             center: f.text("center")?.ok_or_else(|| f.wrong("center"))?,
             points: f.id_array("points")?,
             clockwise: f.flag("clockwise")?,

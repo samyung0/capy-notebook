@@ -133,3 +133,59 @@ it('bounds exam grids in small intervals and stores only the axes', () => {
     expect(accepts({ ...grid, x: { ...x, ...patch } })).toBe(false);
   }
 });
+
+it('accepts independent box scales that cover the full summary', () => {
+  const axis = { divisions: 2, label: 'Age', max: 44, min: 20, step: 4 };
+  const scaled = { axis, kind: 'box', values: [22, 26, 34, 36, 42] };
+  expect(statisticsSchema.parse(scaled)).toEqual(scaled);
+  expect(accepts({ ...scaled, axis: { ...axis, max: 42, min: 22 } })).toBe(
+    true
+  );
+  for (const patch of [{ min: 23 }, { max: 41 }, { step: 0 }, { divisions: 0 }])
+    expect(accepts({ ...scaled, axis: { ...axis, ...patch } })).toBe(false);
+});
+
+it('stores custom labels and axis-free box shapes without a second set of values', () => {
+  const shape = { kind: 'box', positions: [0, 15.625, 30, 30, 100] };
+  const custom = {
+    ...shape,
+    axisLabel: 'Time (s)',
+    labels: ['a', '12.1', '', 'b', '18.1'],
+  };
+  for (const box of [shape, custom]) {
+    expect(statisticsSchema.parse(box)).toEqual(box);
+    expect(accepts({ ...box, values: summary.values })).toBe(false);
+  }
+  expect(accepts({ ...shape, axisLabel: 'Time (s)' })).toBe(false);
+  expect(accepts({ ...shape, labels: ['a', 'b'] })).toBe(false);
+  for (const positions of [
+    [-1, 2, 3, 4, 5],
+    [0, 0, 0, 0, 0],
+    [1, 2, 4, 3, 5],
+    [0, 0.0011, 2, 3, 4],
+    [0, 16, 52, 75, 101],
+  ])
+    expect(accepts({ ...shape, positions })).toBe(false);
+});
+
+it('keeps exam bar labels separate from visual heights', () => {
+  const bar = { category: '24', height: 90.125, label: 'k' };
+  const chart = {
+    bars: [{ category: '23', height: 0, label: '' }, bar],
+    kind: 'examBars',
+    xLabel: 'Books read',
+    yLabel: '',
+  };
+  expect(statisticsSchema.parse(chart)).toEqual(chart);
+  expect(accepts({ ...chart, bars: new Array(24).fill(bar) })).toBe(true);
+  expect(accepts({ ...chart, bars: new Array(25).fill(bar) })).toBe(false);
+  for (const patch of [
+    { category: ' ' },
+    { label: '1234567' },
+    { height: 101 },
+    { height: 0 },
+    { height: 1.0001 },
+    { value: 20 },
+  ])
+    expect(accepts({ ...chart, bars: [{ ...bar, ...patch }] })).toBe(false);
+});

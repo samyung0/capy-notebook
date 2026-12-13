@@ -1,20 +1,34 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { type FieldPathByValue, useFieldArray, useForm } from 'react-hook-form';
+import {
+  Controller,
+  type FieldPathByValue,
+  useFieldArray,
+  useForm,
+} from 'react-hook-form';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input, InputError } from '@/components/ui/Input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/Select';
 import { m } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
 import { PAPER } from './boardData';
 import {
   type ExamAxis,
   type Statistics,
   type StatisticsKind,
+  schematicBox,
+  standardStatistics,
   statisticsName,
-  statisticsSchema,
 } from './statisticsData';
 import { drawStatistics } from './statisticsPaint';
 
@@ -26,7 +40,13 @@ type AxisDraft = Record<keyof ExamAxis, string>;
 type Draft = {
   x: AxisDraft;
   y: AxisDraft;
+  display: 'values' | 'grid' | 'labels' | 'shape';
   values: string[];
+  axis: AxisDraft;
+  positions: string[];
+  labels: string[];
+  axisLabel: string;
+  bars: { category: string; height: string; label: string }[];
   first: string;
   bins: { edge: string; frequency: string }[];
   xLabel: string;
@@ -34,6 +54,8 @@ type Draft = {
   rows: { stem: string; leaves: string }[];
   key: string;
 };
+const emptyBar = () => ({ category: '', height: '', label: '' });
+const emptyFive = () => ['', '', '', '', ''];
 const emptyBin = () => ({ edge: '', frequency: '' });
 const emptyRow = () => ({ leaves: '', stem: '' });
 
@@ -50,9 +72,33 @@ function axisDraft(axis?: ExamAxis): AxisDraft {
 }
 
 function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
+  if (
+    initial === 'box' ||
+    (typeof initial !== 'string' && initial.kind === 'box')
+  ) {
+    const summary =
+      initial !== 'box' && 'values' in initial ? initial : undefined;
+    const schematic =
+      initial !== 'box' && 'positions' in initial ? initial : undefined;
+    return {
+      axis: axisDraft(summary?.axis),
+      axisLabel: schematic?.axisLabel ?? '',
+      display: schematic
+        ? schematic.labels
+          ? 'labels'
+          : 'shape'
+        : summary?.axis
+          ? 'grid'
+          : 'values',
+      labels: schematic?.labels ?? emptyFive(),
+      positions: schematic?.positions.map(String) ?? emptyFive(),
+      values: summary?.values.map(String) ?? emptyFive(),
+    };
+  }
   if (typeof initial === 'string') {
     if (initial === 'examGrid') return { x: axisDraft(), y: axisDraft() };
-    if (initial === 'box') return { values: ['', '', '', '', ''] };
+    if (initial === 'examBars')
+      return { bars: [emptyBar()], xLabel: '', yLabel: '' };
     if (initial !== 'stemLeaf')
       return {
         bins:
@@ -68,8 +114,15 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
   switch (initial.kind) {
     case 'examGrid':
       return { x: axisDraft(initial.x), y: axisDraft(initial.y) };
-    case 'box':
-      return { values: initial.values.map(String) };
+    case 'examBars':
+      return {
+        bars: initial.bars.map((bar) => ({
+          ...bar,
+          height: String(bar.height),
+        })),
+        xLabel: initial.xLabel,
+        yLabel: initial.yLabel,
+      };
     case 'frequencyPolygon':
     case 'cumulativeFrequency':
     case 'histogram':
@@ -103,20 +156,41 @@ function axisOf({ min, max, step, divisions, label }: AxisDraft) {
 function checked(kind: StatisticsKind, draft: Draft) {
   switch (kind) {
     case 'examGrid':
-      return statisticsSchema.safeParse({
+      return standardStatistics.safeParse({
         kind,
         x: axisOf(draft.x),
         y: axisOf(draft.y),
       });
     case 'box':
-      return statisticsSchema.safeParse({
+      if (draft.display === 'shape' || draft.display === 'labels') {
+        return schematicBox.safeParse({
+          kind,
+          positions: draft.positions.map(numeric),
+          ...(draft.display === 'labels' && {
+            labels: draft.labels,
+            ...(draft.axisLabel && { axisLabel: draft.axisLabel }),
+          }),
+        });
+      }
+      return standardStatistics.safeParse({
         kind,
         values: draft.values.map(numeric),
+        ...(draft.display === 'grid' && { axis: axisOf(draft.axis) }),
+      });
+    case 'examBars':
+      return standardStatistics.safeParse({
+        bars: draft.bars.map((bar) => ({
+          ...bar,
+          height: numeric(bar.height),
+        })),
+        kind,
+        xLabel: draft.xLabel,
+        yLabel: draft.yLabel,
       });
     case 'frequencyPolygon':
     case 'cumulativeFrequency':
     case 'histogram':
-      return statisticsSchema.safeParse({
+      return standardStatistics.safeParse({
         edges: [
           numeric(draft.first),
           ...draft.bins.map((bin) => numeric(bin.edge)),
@@ -127,7 +201,7 @@ function checked(kind: StatisticsKind, draft: Draft) {
         yLabel: draft.yLabel,
       });
     case 'stemLeaf':
-      return statisticsSchema.safeParse({
+      return standardStatistics.safeParse({
         key: draft.key,
         kind,
         rows: draft.rows,
@@ -182,7 +256,12 @@ function fieldOf(path: PropertyKey[]): Field | undefined {
   if (
     key === 'x' ||
     key === 'y' ||
+    key === 'axis' ||
+    key === 'axisLabel' ||
     key === 'values' ||
+    key === 'positions' ||
+    key === 'labels' ||
+    key === 'bars' ||
     key === 'rows' ||
     key === 'key' ||
     key === 'xLabel' ||
@@ -211,12 +290,16 @@ export function StatisticsEditor({
     getValues,
   } = useForm<Draft>({ defaultValues: draftOf(initial) });
   const { isSubmitting } = formState;
+  const bars = useFieldArray({ control, name: 'bars' });
   const bins = useFieldArray({ control, name: 'bins' });
   const rows = useFieldArray({ control, name: 'rows' });
   const [stale, setStale] = useState(false);
   const errorsId = useId();
   const fieldId = (name: Field) => errorsId + '-' + name;
-  const result = checked(kind, watch());
+  const draft = watch();
+  const result = checked(kind, draft);
+  const { display } = draft;
+  const schematic = display === 'labels' || display === 'shape';
   const invalid = new Set<Field>();
   const messages = new Set<string>();
   for (const issue of result.error?.issues ?? []) {
@@ -234,8 +317,11 @@ export function StatisticsEditor({
   });
   const input = (name: Field, label: string, placeholder?: string) => {
     const number =
-      (kind === 'examGrid' && !name.endsWith('.label')) ||
-      kind === 'box' ||
+      ((kind === 'examGrid' || name.startsWith('axis.')) &&
+        !name.endsWith('.label')) ||
+      name.startsWith('values.') ||
+      name.startsWith('positions.') ||
+      name.endsWith('.height') ||
       name === 'first' ||
       name.startsWith('bins.');
     return (
@@ -245,6 +331,7 @@ export function StatisticsEditor({
         aria-invalid={invalid.has(name)}
         aria-label={label}
         id={fieldId(name)}
+        key={name}
         placeholder={placeholder}
         size="sm"
         step={number ? 'any' : undefined}
@@ -255,32 +342,65 @@ export function StatisticsEditor({
   };
   const entry = (field: string, i: number) =>
     m.drawing_board_stats_entry({ field, number: i + 1 });
+  const named = (axis: string, field: string) =>
+    m.drawing_board_exam_field({ axis, field });
+  const axes = [
+    ['label', m.drawing_board_exam_label()],
+    ['min', m.drawing_board_stats_minimum()],
+    ['max', m.drawing_board_stats_maximum()],
+    ['step', m.drawing_board_exam_step()],
+    ['divisions', m.drawing_board_exam_divisions()],
+  ] as const;
   const grouped =
     kind === 'histogram' ||
     kind === 'frequencyPolygon' ||
     kind === 'cumulativeFrequency';
+  const examBars = kind === 'examBars';
   const axisHint =
     kind === 'frequencyPolygon'
       ? m.drawing_board_stats_frequency()
       : kind === 'cumulativeFrequency'
         ? m.drawing_board_stats_cumulative()
         : m.drawing_board_stats_density();
-  const hint =
-    kind === 'frequencyPolygon'
-      ? m.drawing_board_stats_polygon_hint()
-      : kind === 'cumulativeFrequency'
-        ? m.drawing_board_stats_curve_hint()
-        : kind === 'histogram'
-          ? m.drawing_board_stats_histogram_hint()
-          : m.drawing_board_stats_stem_hint();
-  const list = grouped ? bins : rows;
-  const cap = grouped ? STATS_BINS_MAX : STATS_ROWS_MAX;
-  const left = grouped
-    ? m.drawing_board_stats_edge()
-    : m.drawing_board_stats_stem();
-  const right = grouped
-    ? m.drawing_board_stats_frequency()
-    : m.drawing_board_stats_leaves();
+  const hints = {
+    cumulativeFrequency: m.drawing_board_stats_curve_hint,
+    examBars: m.drawing_board_exam_bars_hint,
+    frequencyPolygon: m.drawing_board_stats_polygon_hint,
+    histogram: m.drawing_board_stats_histogram_hint,
+    stemLeaf: m.drawing_board_stats_stem_hint,
+  };
+  const list = grouped ? bins : examBars ? bars : rows;
+  const cap = grouped || examBars ? STATS_BINS_MAX : STATS_ROWS_MAX;
+  const columns: [string, (index: number) => Field][] = examBars
+    ? [
+        [m.drawing_board_exam_category(), (i) => `bars.${i}.category`],
+        [m.drawing_board_exam_height(), (i) => `bars.${i}.height`],
+        [m.drawing_board_exam_label(), (i) => `bars.${i}.label`],
+      ]
+    : grouped
+      ? [
+          [m.drawing_board_stats_edge(), (i) => `bins.${i}.edge`],
+          [m.drawing_board_stats_frequency(), (i) => `bins.${i}.frequency`],
+        ]
+      : [
+          [m.drawing_board_stats_stem(), (i) => `rows.${i}.stem`],
+          [m.drawing_board_stats_leaves(), (i) => `rows.${i}.leaves`],
+        ];
+  const add = examBars
+    ? m.drawing_board_exam_add_bar
+    : grouped
+      ? m.drawing_board_stats_add_bin
+      : m.drawing_board_stats_add_row;
+  const remove = examBars
+    ? m.drawing_board_exam_remove_bar
+    : grouped
+      ? m.drawing_board_stats_remove_bin
+      : m.drawing_board_stats_remove_row;
+  const append = () => {
+    if (examBars) bars.append(emptyBar());
+    else if (grouped) bins.append(emptyBin());
+    else rows.append(emptyRow());
+  };
   return (
     <SimpleDialog
       action={
@@ -312,31 +432,11 @@ export function StatisticsEditor({
                 <span />
                 <span className="t-label">{m.question_ui_x_axis()}</span>
                 <span className="t-label">{m.question_ui_y_axis()}</span>
-                {(
-                  [
-                    ['label', m.drawing_board_exam_label()],
-                    ['min', m.drawing_board_stats_minimum()],
-                    ['max', m.drawing_board_stats_maximum()],
-                    ['step', m.drawing_board_exam_step()],
-                    ['divisions', m.drawing_board_exam_divisions()],
-                  ] as const
-                ).map(([key, field]) => (
+                {axes.map(([key, field]) => (
                   <div className="contents" key={key}>
                     <span className="t-label">{field}</span>
-                    {input(
-                      `x.${key}`,
-                      m.drawing_board_exam_field({
-                        axis: m.question_ui_x_axis(),
-                        field,
-                      })
-                    )}
-                    {input(
-                      `y.${key}`,
-                      m.drawing_board_exam_field({
-                        axis: m.question_ui_y_axis(),
-                        field,
-                      })
-                    )}
+                    {input(`x.${key}`, named(m.question_ui_x_axis(), field))}
+                    {input(`y.${key}`, named(m.question_ui_y_axis(), field))}
                   </div>
                 ))}
               </div>
@@ -345,25 +445,130 @@ export function StatisticsEditor({
               </p>
             </>
           ) : kind === 'box' ? (
-            [
-              m.drawing_board_stats_minimum(),
-              m.drawing_board_stats_lower_quartile(),
-              m.drawing_board_stats_median(),
-              m.drawing_board_stats_upper_quartile(),
-              m.drawing_board_stats_maximum(),
-            ].map((label, i) => (
-              <label
-                className="grid grid-cols-2 items-center gap-2"
-                htmlFor={fieldId(`values.${i}`)}
-                key={label}
+            <>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+                <span className="t-label">
+                  {m.drawing_board_exam_display()}
+                </span>
+                <Controller
+                  control={control}
+                  name="display"
+                  render={({ field }) => (
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <SelectTrigger
+                        aria-label={m.drawing_board_exam_display()}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="values">
+                          {m.drawing_board_exam_values()}
+                        </SelectItem>
+                        <SelectItem value="grid">
+                          {m.drawing_board_exam_scale()}
+                        </SelectItem>
+                        <SelectItem value="labels">
+                          {m.drawing_board_exam_custom()}
+                        </SelectItem>
+                        <SelectItem value="shape">
+                          {m.drawing_board_exam_shape()}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </div>
+              {schematic && (
+                <p className="text-fg-muted text-sm">
+                  {m.drawing_board_exam_positions_hint()}
+                </p>
+              )}
+              <div
+                className={cn(
+                  'grid grid-cols-2 items-center gap-2',
+                  display === 'labels' &&
+                    'grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]'
+                )}
               >
-                <span className="t-label">{label}</span>
-                {input(`values.${i}`, label)}
-              </label>
-            ))
+                {schematic && (
+                  <>
+                    <span />
+                    <span className="t-label">
+                      {m.drawing_board_exam_position()}
+                    </span>
+                    {display === 'labels' && (
+                      <span className="t-label">
+                        {m.drawing_board_exam_label()}
+                      </span>
+                    )}
+                  </>
+                )}
+                {[
+                  m.drawing_board_stats_minimum(),
+                  m.drawing_board_stats_lower_quartile(),
+                  m.drawing_board_stats_median(),
+                  m.drawing_board_stats_upper_quartile(),
+                  m.drawing_board_stats_maximum(),
+                ].map((label, i) => (
+                  <div className="contents" key={label}>
+                    <label
+                      className="t-label"
+                      htmlFor={fieldId(
+                        schematic ? `positions.${i}` : `values.${i}`
+                      )}
+                    >
+                      {label}
+                    </label>
+                    {schematic
+                      ? input(
+                          `positions.${i}`,
+                          named(label, m.drawing_board_exam_position())
+                        )
+                      : input(`values.${i}`, label)}
+                    {display === 'labels' &&
+                      input(
+                        `labels.${i}`,
+                        named(label, m.drawing_board_exam_label())
+                      )}
+                  </div>
+                ))}
+              </div>
+              {display === 'labels' && (
+                <label
+                  className="grid grid-cols-2 items-center gap-2"
+                  htmlFor={fieldId('axisLabel')}
+                >
+                  <span className="t-label">{m.question_ui_x_axis()}</span>
+                  {input('axisLabel', m.question_ui_x_axis())}
+                </label>
+              )}
+              {display === 'grid' && (
+                <>
+                  <p className="text-fg-muted text-sm">
+                    {m.drawing_board_exam_scale_hint()}
+                  </p>
+                  <div className="grid grid-cols-2 items-center gap-2">
+                    {axes.map(([key, field]) => {
+                      const title = named(m.question_ui_x_axis(), field);
+                      return (
+                        <div className="contents" key={key}>
+                          <label
+                            className="t-label"
+                            htmlFor={fieldId(`axis.${key}`)}
+                          >
+                            {title}
+                          </label>
+                          {input(`axis.${key}`, title)}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </>
           ) : (
             <>
-              {grouped ? (
+              {grouped || examBars ? (
                 <div className="grid grid-cols-2 gap-2">
                   <label
                     className="flex min-w-0 flex-col gap-1"
@@ -373,7 +578,7 @@ export function StatisticsEditor({
                     {input(
                       'xLabel',
                       m.question_ui_x_axis(),
-                      m.drawing_board_stats_variable()
+                      grouped ? m.drawing_board_stats_variable() : undefined
                     )}
                   </label>
                   <label
@@ -381,17 +586,23 @@ export function StatisticsEditor({
                     htmlFor={fieldId('yLabel')}
                   >
                     <span className="t-label">{m.question_ui_y_axis()}</span>
-                    {input('yLabel', m.question_ui_y_axis(), axisHint)}
+                    {input(
+                      'yLabel',
+                      m.question_ui_y_axis(),
+                      grouped ? axisHint : undefined
+                    )}
                   </label>
-                  <label
-                    className="col-span-2 grid grid-cols-2 items-center gap-2"
-                    htmlFor={fieldId('first')}
-                  >
-                    <span className="t-label">
-                      {m.drawing_board_stats_interval()}
-                    </span>
-                    {input('first', m.drawing_board_stats_interval())}
-                  </label>
+                  {grouped && (
+                    <label
+                      className="col-span-2 grid grid-cols-2 items-center gap-2"
+                      htmlFor={fieldId('first')}
+                    >
+                      <span className="t-label">
+                        {m.drawing_board_stats_interval()}
+                      </span>
+                      {input('first', m.drawing_board_stats_interval())}
+                    </label>
+                  )}
                 </div>
               ) : (
                 <label
@@ -406,21 +617,24 @@ export function StatisticsEditor({
                   )}
                 </label>
               )}
-              <p className="text-fg-muted text-sm">{hint}</p>
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-2">
-                <div className="t-label">{left}</div>
-                <div className="t-label">{right}</div>
+              <p className="text-fg-muted text-sm">{hints[kind]()}</p>
+              <div
+                className={cn(
+                  'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-2',
+                  examBars && 'grid-cols-[repeat(3,minmax(0,1fr))_36px]'
+                )}
+              >
+                {columns.map(([label]) => (
+                  <div className="t-label" key={label}>
+                    {label}
+                  </div>
+                ))}
                 <span />
                 <div className="col-span-full grid grid-cols-subgrid gap-2 md:max-h-[clamp(10rem,100dvh-31rem,24rem)] md:overflow-y-auto">
                   {list.fields.map((row, i) => (
                     <div className="contents" key={row.id}>
-                      {input(
-                        grouped ? `bins.${i}.edge` : `rows.${i}.stem`,
-                        entry(left, i)
-                      )}
-                      {input(
-                        grouped ? `bins.${i}.frequency` : `rows.${i}.leaves`,
-                        entry(right, i)
+                      {columns.map(([label, field]) =>
+                        input(field(i), entry(label, i))
                       )}
                       <IconButton
                         className="size-9"
@@ -429,15 +643,7 @@ export function StatisticsEditor({
                           (kind === 'frequencyPolygon' ? 2 : 1)
                         }
                         icon="trash"
-                        label={
-                          grouped
-                            ? m.drawing_board_stats_remove_bin({
-                                number: i + 1,
-                              })
-                            : m.drawing_board_stats_remove_row({
-                                number: i + 1,
-                              })
-                        }
+                        label={remove({ number: i + 1 })}
                         onClick={() => list.remove(i)}
                         size="sm"
                         type="button"
@@ -450,16 +656,12 @@ export function StatisticsEditor({
               <Button
                 disabled={list.fields.length >= cap}
                 iconLeft="plus"
-                onClick={() =>
-                  grouped ? bins.append(emptyBin()) : rows.append(emptyRow())
-                }
+                onClick={append}
                 size="sm"
                 type="button"
                 variant="outline"
               >
-                {grouped
-                  ? m.drawing_board_stats_add_bin()
-                  : m.drawing_board_stats_add_row()}
+                {add()}
                 <span aria-hidden className="text-fg-muted">
                   {list.fields.length}/{cap}
                 </span>

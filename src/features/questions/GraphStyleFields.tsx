@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { BOARD_CATALOG } from '@/api/board.generated';
+import { QUESTION_GRAPH_POLYGON_MAX } from '@/api/limits.generated';
 import { Icon } from '@/components/ui/Icon';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { markFunction } from '@/features/graph/curves';
 import { nudgedLabel } from '@/features/graph/measure';
 import type { Count, GraphElement, Vec } from '@/features/graph/model';
+import { nextVertex } from '@/features/graph/regions';
 import { m } from '@/i18n';
 import { CommitField, SelectField } from './editorFields';
 import type { RowStyle } from './graphSyntax';
@@ -100,71 +102,146 @@ function Shading({
   );
 }
 
-/** The two ends must refer to the same points. The renderer checks the
- * radii at drawing scale, which may change while the pair stays linked. */
-function Boundaries({
+function FunctionBoundary({
   mark,
   elements,
   target,
   onChange,
 }: {
-  mark: Boundary;
+  mark: Extract<Boundary, { type: 'expression' }>;
   elements: GraphElement[];
   target?: string;
   onChange: (id?: string) => void;
 }) {
-  const choices = elements.flatMap((other, i) => {
-    if (other.id === mark.id || other.hidden) return [];
-    if (
-      mark.type === 'expression' &&
-      other.type === 'expression' &&
-      markFunction(other.latex)
-    )
-      return [{ label: i + 1 + ' · ' + other.latex, value: 'id:' + other.id }];
-    if (
-      mark.type === 'arc' &&
-      other.type === 'arc' &&
-      mark.points.every((id) => other.points.includes(id))
-    ) {
-      const center = elements.find((item) => item.id === other.center);
-      return [
-        {
-          label: m.graph_mark_arc_choice({
-            center:
-              center?.type === 'point' && center.name
-                ? ' · ' + center.name
-                : '',
-            number: i + 1,
-          }),
-          value: 'id:' + other.id,
-        },
-      ];
-    }
-    return [];
-  });
+  const choices = elements.flatMap((other, i) =>
+    other.id !== mark.id &&
+    !other.hidden &&
+    other.type === 'expression' &&
+    markFunction(other.latex)
+      ? [{ label: i + 1 + ' · ' + other.latex, value: 'id:' + other.id }]
+      : []
+  );
   if (target && !choices.some((choice) => choice.value === 'id:' + target))
     choices.push({ label: m.graph_mark_missing(), value: 'id:' + target });
   return (
-    <>
+    <SelectField
+      label={m.graph_mark_fill_to()}
+      onChange={(value) =>
+        onChange(value === 'base' ? undefined : value.slice(3))
+      }
+      options={[{ label: m.question_ui_x_axis(), value: 'base' }, ...choices]}
+      value={target ? 'id:' + target : 'base'}
+    />
+  );
+}
+
+/** Commit a whole contour together. Each selector starts at the previous
+ * endpoint and offers only connected rows, with the last edge closing it. */
+function ArcBoundary({
+  mark,
+  elements,
+  change,
+}: {
+  mark: Extract<Boundary, { type: 'arc' }>;
+  elements: GraphElement[];
+  change: Change;
+}) {
+  const [draft, setDraft] = useState<string[]>();
+  const ids =
+    draft ??
+    (typeof mark.fillTo === 'string' ? [mark.fillTo] : (mark.fillTo ?? []));
+  const [start, end] = mark.points;
+  const visited = new Set<string>();
+  const fields: ReactNode[] = [];
+  let vertex = end;
+  const names = new Map(
+    elements.flatMap((e) =>
+      e.type === 'point' && e.name ? [[e.id, e.name] as const] : []
+    )
+  );
+  for (let i = 0; i < QUESTION_GRAPH_POLYGON_MAX - 1; i++) {
+    const id = ids[i];
+    const from = vertex;
+    visited.add(from);
+    const choices = elements.flatMap((edge, index) => {
+      if (
+        edge.id === mark.id ||
+        edge.hidden ||
+        (edge.type !== 'arc' && edge.type !== 'segment')
+      )
+        return [];
+      const to = nextVertex(edge, from);
+      if (
+        !to ||
+        visited.has(to) ||
+        (i === QUESTION_GRAPH_POLYGON_MAX - 2 && to !== start)
+      )
+        return [];
+      const number = index + 1;
+      const label =
+        edge.type === 'arc'
+          ? m.graph_mark_arc_choice({ number })
+          : m.graph_mark_segment_choice({ number });
+      const ends = [names.get(from), names.get(to)];
+      return [
+        {
+          label: ends.every(Boolean) ? label + ' · ' + ends.join(' → ') : label,
+          to,
+          value: 'id:' + edge.id,
+        },
+      ];
+    });
+    const selected = choices.find((c) => c.value === 'id:' + id);
+    const position = i;
+    fields.push(
       <SelectField
-        label={m.graph_mark_fill_to()}
-        onChange={(value) =>
-          onChange(value === 'base' ? undefined : value.slice(3))
+        key={position}
+        label={
+          i === 0
+            ? m.graph_mark_fill_to()
+            : m.graph_mark_next_edge({ number: i + 1 })
         }
+        onChange={(value) => {
+          const choice = choices.find((c) => c.value === value);
+          if (!choice) {
+            setDraft(undefined);
+            change({ fillTo: undefined, hatch: undefined });
+            return;
+          }
+          const path = [...ids.slice(0, position), value.slice(3)];
+          if (choice.to !== start) {
+            setDraft(path);
+            return;
+          }
+          setDraft(undefined);
+          change({ fillTo: path.length === 1 ? path[0] : path });
+        }}
         options={[
-          {
-            label:
-              mark.type === 'arc'
-                ? m.question_ui_graph_none()
-                : m.question_ui_x_axis(),
-            value: 'base',
-          },
+          { label: m.question_ui_graph_none(), value: 'none' },
           ...choices,
+          ...(id && !selected
+            ? [{ label: m.graph_mark_missing(), value: 'id:' + id }]
+            : []),
         ]}
-        value={target ? 'id:' + target : 'base'}
+        value={id ? 'id:' + id : 'none'}
       />
-      {mark.type === 'arc' && (
-        <p className="text-fg-muted text-xs">{m.graph_mark_arc_hint()}</p>
+    );
+    if (!selected) break;
+    vertex = selected.to;
+    if (vertex === start) break;
+  }
+  return (
+    <>
+      {fields}
+      <p className="text-fg-muted text-xs">{m.graph_mark_arc_hint()}</p>
+      {mark.fillTo && !draft && (
+        <Shading
+          onChange={(mode) =>
+            change({ hatch: mode === 'hatched' || undefined })
+          }
+          optional={false}
+          value={mark.hatch ? 'hatched' : 'shaded'}
+        />
       )}
     </>
   );
@@ -219,7 +296,7 @@ function FunctionFill({
       />
       {filled && (
         <>
-          <Boundaries
+          <FunctionBoundary
             elements={elements}
             mark={mark}
             onChange={(fillTo) => update({ fillTo })}
@@ -323,25 +400,12 @@ export function GraphStyleFields({
         />
       )}
       {mark.type === 'arc' && (
-        <>
-          <Boundaries
-            elements={elements}
-            mark={mark}
-            onChange={(fillTo) =>
-              change({ fillTo, hatch: fillTo ? mark.hatch : undefined })
-            }
-            target={mark.fillTo}
-          />
-          {mark.fillTo && (
-            <Shading
-              onChange={(mode) =>
-                change({ hatch: mode === 'hatched' || undefined })
-              }
-              optional={false}
-              value={mark.hatch ? 'hatched' : 'shaded'}
-            />
-          )}
-        </>
+        <ArcBoundary
+          change={change}
+          elements={elements}
+          key={mark.id}
+          mark={mark}
+        />
       )}
       {mark.type === 'expression' &&
         (markFunction(mark.latex) || mark.fillRange) && (

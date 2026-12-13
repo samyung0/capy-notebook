@@ -1,0 +1,187 @@
+{
+  "budget": 235,
+  "elements": [
+    {
+      "id": "stat0",
+      "type": "statistics",
+      "index": "a0",
+      "xywh": "[40,60,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "box",
+        "values": [7, 15, 23, 37, 49],
+        "axis": {
+          "min": 0,
+          "max": 60,
+          "step": 10,
+          "divisions": 2,
+          "label": "Time (min)"
+        }
+      }
+    },
+    {
+      "id": "stat1",
+      "type": "statistics",
+      "index": "a1",
+      "xywh": "[660,60,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "box",
+        "positions": [0, 12, 32, 65, 100],
+        "labels": ["a", "4", "9", "b", "23"],
+        "axisLabel": "Length"
+      }
+    },
+    {
+      "id": "stat2",
+      "type": "statistics",
+      "index": "a2",
+      "xywh": "[40,530,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "box",
+        "positions": [0, 40, 61, 78, 100]
+      }
+    },
+    {
+      "id": "stat3",
+      "type": "statistics",
+      "index": "a3",
+      "xywh": "[660,530,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examBars",
+        "bars": [
+          {
+            "category": "A",
+            "height": 40,
+            "label": "8"
+          },
+          {
+            "category": "B",
+            "height": 86,
+            "label": "k"
+          },
+          {
+            "category": "C",
+            "height": 65,
+            "label": "13"
+          },
+          {
+            "category": "D",
+            "height": 0,
+            "label": "0"
+          }
+        ],
+        "xLabel": "Group",
+        "yLabel": "Count"
+      }
+    },
+    {
+      "id": "ring",
+      "type": "plane",
+      "index": "a4",
+      "xywh": "[1280,80,580,580]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "a": {
+            "element": {
+              "id": "a",
+              "type": "point",
+              "coords": [3, 0],
+              "hidden": true
+            },
+            "order": "a0"
+          },
+          "b": {
+            "element": {
+              "id": "b",
+              "type": "point",
+              "coords": [0, 3],
+              "hidden": true
+            },
+            "order": "a1"
+          },
+          "c": {
+            "element": {
+              "id": "c",
+              "type": "point",
+              "coords": [0, 1],
+              "hidden": true
+            },
+            "order": "a2"
+          },
+          "d": {
+            "element": {
+              "id": "d",
+              "type": "point",
+              "coords": [1, 0],
+              "hidden": true
+            },
+            "order": "a3"
+          },
+          "o": {
+            "element": {
+              "id": "o",
+              "type": "point",
+              "coords": [0, 0],
+              "hidden": true
+            },
+            "order": "a4"
+          },
+          "outer": {
+            "element": {
+              "id": "outer",
+              "type": "arc",
+              "points": ["b", "a"],
+              "center": "o",
+              "clockwise": true,
+              "fillTo": ["da", "inside", "cb"],
+              "hatch": true
+            },
+            "order": "a5"
+          },
+          "inside": {
+            "element": {
+              "id": "inside",
+              "type": "arc",
+              "center": "o",
+              "points": ["d", "c"]
+            },
+            "order": "a6"
+          },
+          "da": {
+            "element": {
+              "id": "da",
+              "type": "segment",
+              "points": ["d", "a"]
+            },
+            "order": "a7"
+          },
+          "cb": {
+            "element": {
+              "id": "cb",
+              "type": "segment",
+              "points": ["c", "b"]
+            },
+            "order": "a8"
+          }
+        }
+      },
+      "ppu": 140,
+      "x0": -0.55,
+      "y0": 3.5,
+      "hideGrid": true,
+      "hideXAxis": true,
+      "hideYAxis": true
+    }
+  ]
+}

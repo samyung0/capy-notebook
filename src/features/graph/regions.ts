@@ -6,37 +6,79 @@ import type { View } from './view';
 type Arc = Extract<GraphElement, { type: 'arc' }>;
 type Row = Extract<GraphElement, { type: 'expression' }>;
 
-/** Two paths meet only if both of their named endpoints really are on
- * each circle. The editor also allows an arc whose second point merely
- * fixes its direction. Joining two such arcs could create a false chord. */
+type Edge = Extract<GraphElement, { type: 'arc' | 'segment' }>;
+type Step =
+  | { to: Vec }
+  | { c: Vec; start: number; end: number; r: number; reverse: boolean };
+
+export function nextVertex(edge: Edge, from: string) {
+  const [a, b] = edge.points;
+  if (a === b) return;
+  if (a === from) return b;
+  if (b === from) return a;
+}
+
+/** A direction point need not be on the circle. Only join real endpoints,
+ * to avoid silently introducing a chord when an edit breaks a boundary. */
+function arcEdge(arc: Arc, points: Map<string, Vec>, view: View) {
+  const c = points.get(arc.center);
+  const [p, q] = arc.points.map((id) => points.get(id));
+  if (!(c && p && q)) return;
+  const { start, end, r } = arcSweep(c, p, q, arc.clockwise);
+  if (
+    !r ||
+    Math.abs(Math.hypot(q[0] - c[0], q[1] - c[1]) - r) *
+      Math.max(view.ppuX, view.ppuY) >
+      0.5
+  )
+    return;
+  return { c, end, r, start };
+}
+
+/** Walk from the second named point back to the first. The painter traces
+ * the starting arc counterclockwise, so reverse the walk for clockwise arcs.
+ * Never follow another edge's own fill references. */
 export function arcRegion(
   first: Arc,
-  second: GraphElement | undefined,
+  elements: Map<string, GraphElement>,
   points: Map<string, Vec>,
   view: View
-) {
-  if (second?.type !== 'arc' || second.hidden || first.id === second.id) return;
-  const [a, b] = first.points;
-  if (a === b || !second.points.includes(a) || !second.points.includes(b))
-    return;
-  const boundary = (arc: Arc) => {
-    const c = points.get(arc.center);
-    const [p, q] = arc.points.map((id) => points.get(id));
-    if (!(c && p && q)) return;
-    const { start, end, r } = arcSweep(c, p, q, arc.clockwise);
+): Step[] | undefined {
+  if (!first.fillTo || !arcEdge(first, points, view)) return;
+  const ids = typeof first.fillTo === 'string' ? [first.fillTo] : first.fillTo;
+  const start = first.points[first.clockwise ? 1 : 0];
+  let current = first.points[first.clockwise ? 0 : 1];
+  const seen = new Set<string>();
+  const steps: Step[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const edge = elements.get(ids[first.clockwise ? ids.length - 1 - i : i]);
     if (
-      !r ||
-      Math.abs(Math.hypot(q[0] - c[0], q[1] - c[1]) - r) *
-        Math.max(view.ppuX, view.ppuY) >
-        0.5
+      !edge ||
+      edge.hidden ||
+      edge.id === first.id ||
+      (edge.type !== 'segment' && edge.type !== 'arc') ||
+      current === start ||
+      seen.has(current)
     )
       return;
-    return { c, end, first: arc.points[arc.clockwise ? 1 : 0], r, start };
-  };
-  const left = boundary(first);
-  const right = boundary(second);
-  if (!(left && right)) return;
-  return [left, right] as const;
+    seen.add(current);
+    const next = nextVertex(edge, current);
+    if (!next) return;
+    if (edge.type === 'segment') {
+      const to = points.get(next);
+      if (!to) return;
+      steps.push({ to });
+    } else {
+      const arc = arcEdge(edge, points, view);
+      if (!arc) return;
+      steps.push({
+        ...arc,
+        reverse: edge.points[edge.clockwise ? 1 : 0] !== current,
+      });
+    }
+    current = next;
+  }
+  return current === start && steps.length ? steps : undefined;
 }
 
 /** Both rows use the very same sample positions. Walk their continuous

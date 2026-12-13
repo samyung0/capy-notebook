@@ -467,7 +467,16 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         Ok(())
     })?;
     optional(map, "hatch", |v| boolean(v, what))?;
-    optional(map, "fillTo", |v| identifier(v, what).map(|_| ()))?;
+    optional(map, "fillTo", |v| {
+        if kind == "arc" && v.is_array() {
+            for id in array(v, what, 1, QUESTION_GRAPH_POLYGON_MAX - 1)? {
+                identifier(id, what)?;
+            }
+        } else {
+            identifier(v, what)?;
+        }
+        Ok(())
+    })?;
     optional(map, "fillRange", |v| {
         let pair = array(v, what, 2, 2)?;
         let (a, b) = (number(&pair[0], what)?, number(&pair[1], what)?);
@@ -1235,6 +1244,7 @@ pub fn figure_caps(kind: &str, value: &Value) -> Check {
                 // it; an expression row's own cap is far below.
                 cap_units(element, "latex", QUESTION_GRAPH_LATEX_MAX, what)?;
                 cap_list(element.get("points"), QUESTION_GRAPH_POLYGON_MAX, what)?;
+                cap_list(element.get("fillTo"), QUESTION_GRAPH_POLYGON_MAX - 1, what)?;
                 cap_list(element.get("coords"), QUESTION_GRAPH_PATH_MAX, what)?;
                 cap_list(element.get("handles"), QUESTION_GRAPH_PATH_MAX, what)?;
             }

@@ -1,5 +1,6 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
 import type { DrawContext } from '@/features/graph/draw';
+import { hatchRegion } from '@/features/graph/hatch';
 import type { Frame } from '@/features/graph/model';
 import type { Paper } from './boardData';
 import type { ExamAxis, Statistics } from './statisticsData';
@@ -27,10 +28,37 @@ function line(
 /** Reserve the width of a digit per character at 15px, without measuring on each pan. */
 const half = (value: number) => String(value).length * 4.25;
 
-function box(ctx: DrawContext, paper: Paper, values: readonly number[]) {
-  const x = (v: number) =>
-    56 + (488 * (v - values[0])) / (values[4] - values[0]);
-  const [low, q1, median, q3, high] = values.map(x);
+function box(
+  ctx: DrawContext,
+  paper: Paper,
+  data: Extract<Statistics, { kind: 'box' }>
+) {
+  const schematic = 'positions' in data;
+  const points = schematic ? data.positions : data.values;
+  const axis = schematic ? undefined : data.axis;
+  const x = (v: number) => {
+    if (schematic) return 56 + (488 * v) / 100;
+    if (axis) return 108 + (436 * (v - axis.min)) / (axis.max - axis.min);
+    return 56 + (488 * (v - points[0])) / (points[4] - points[0]);
+  };
+  if (axis) {
+    // The scale is independent of the observations to be read from the box.
+    ctx.fillStyle = paper.number;
+    ctx.strokeStyle = paper.axis;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([1, 4]);
+    ctx.beginPath();
+    ctx.moveTo(108, 54);
+    ctx.lineTo(108, 275);
+    gridAxis(ctx, axis, true, false);
+    gridAxis(ctx, axis, true, true);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1.5;
+    line(ctx, 103, 270, 549, 270);
+    axisLabels(ctx, paper, axis.label, '');
+  }
+  const [low, q1, median, q3, high] = points.map(x);
   ctx.lineWidth = 2;
   ctx.strokeStyle = paper.ink;
   line(ctx, low, 150, q1, 150);
@@ -44,20 +72,26 @@ function box(ctx: DrawContext, paper: Paper, values: readonly number[]) {
   ctx.lineWidth = 3;
   line(ctx, median, 84, median, 216);
 
-  // One tick per distinct value. Fan out crowded labels, first from the
-  // left, then back from the right so even five long numbers stay inside.
-  const ticks = [...new Set(values)];
-  const labels: number[] = [];
+  if (axis || (schematic && !data.labels)) return;
+  // Spread crowded labels while keeping their ticks in the original positions.
+  const ticks: { at: number; center: number; radius: number; text: string }[] =
+    [];
   let edge = 8;
-  for (const v of ticks) {
-    const center = Math.max(x(v), edge + half(v));
-    labels.push(center);
-    edge = center + half(v) + 8;
+  for (const [i, v] of points.entries()) {
+    if (!schematic && i > 0 && v === points[i - 1]) continue;
+    const text = schematic ? data.labels?.[i] : String(v);
+    if (!text) continue;
+    const radius = schematic ? Array.from(text).length * 8 : half(v);
+    const at = x(v);
+    const center = Math.max(at, edge + radius);
+    ticks.push({ at, center, radius, text });
+    edge = center + radius + 8;
   }
   edge = 592;
   for (let i = ticks.length - 1; i >= 0; i--) {
-    labels[i] = Math.min(labels[i], edge - half(ticks[i]));
-    edge = labels[i] - half(ticks[i]) - 8;
+    const tick = ticks[i];
+    tick.center = Math.min(tick.center, edge - tick.radius);
+    edge = tick.center - tick.radius - 8;
   }
   ctx.strokeStyle = paper.axis;
   ctx.lineWidth = 1.5;
@@ -65,12 +99,46 @@ function box(ctx: DrawContext, paper: Paper, values: readonly number[]) {
   ctx.font = font(15);
   ctx.textAlign = 'center';
   ctx.fillStyle = paper.text;
-  for (const [i, value] of ticks.entries()) {
-    const at = x(value);
+  for (const { at, center, text } of ticks) {
     line(ctx, at, 247, at, 258);
-    if (at !== labels[i]) line(ctx, at, 258, labels[i], 277);
-    ctx.fillText(String(value), labels[i], 292);
+    if (at !== center) line(ctx, at, 258, center, 277);
+    ctx.fillText(literal(text), center, 292);
   }
+  if (schematic && data.axisLabel) axisLabels(ctx, paper, data.axisLabel, '');
+}
+
+function examBars(
+  ctx: DrawContext,
+  paper: Paper,
+  { bars, xLabel, yLabel }: Extract<Statistics, { kind: 'examBars' }>
+) {
+  const pitch = 512 / bars.length;
+  const width = Math.min(88, pitch * 0.6);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = paper.text;
+  ctx.strokeStyle = paper.ink;
+  ctx.lineWidth = 1.5;
+  const label = (text: string, x: number, y: number) => {
+    if (!text) return;
+    ctx.font = font(15);
+    const measured = ctx.measureText(text).width;
+    if (measured > pitch - 3)
+      ctx.font = font(Math.floor((15 * (pitch - 3)) / measured));
+    ctx.fillText(literal(text), x, y);
+  };
+  // Use one compound clip for all the bars, even at the row limit.
+  ctx.beginPath();
+  for (const [i, bar] of bars.entries()) {
+    const x = 44 + (i + 0.5) * pitch;
+    const h = (196 * bar.height) / 100;
+    if (h > 0) ctx.rect(x - width / 2, 270 - h, width, h);
+    label(bar.category, x, 291);
+    label(bar.label, x, 255 - h);
+  }
+  ctx.stroke();
+  hatchRegion(ctx, { h: 196, w: 512, x: 44, y: 74 });
+  ctx.strokeRect(44, 42, 512, 228);
+  axisLabels(ctx, paper, xLabel, yLabel);
 }
 
 // A polygon joins class midpoints. The cumulative curve instead passes
@@ -365,7 +433,10 @@ export function drawStatistics(
       axisLabels(ctx, paper, data.x.label, data.y.label);
       break;
     case 'box':
-      box(ctx, paper, data.values);
+      box(ctx, paper, data);
+      break;
+    case 'examBars':
+      examBars(ctx, paper, data);
       break;
     case 'frequencyPolygon':
     case 'cumulativeFrequency':
