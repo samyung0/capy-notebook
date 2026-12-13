@@ -150,6 +150,16 @@ impl PressureRoom {
     }
 
     async fn open(&self, host: &str, port: u16, waves: usize) -> Option<Client> {
+        self.open_matching(host, port, |c| self.complete(c, waves))
+            .await
+    }
+
+    async fn open_matching(
+        &self,
+        host: &str,
+        port: u16,
+        check: impl Fn(&Client) -> bool,
+    ) -> Option<Client> {
         let mut client = Client::open_at(host, port).await;
         client
             .join(
@@ -166,11 +176,7 @@ impl PressureRoom {
         }
         let sv = client.doc.transact().state_vector().encode_v1();
         client.send(5, &sync(0, &sv)).await;
-        assert!(
-            client.settle(|c| self.complete(c, waves)).await,
-            "sync {}",
-            self.name
-        );
+        assert!(client.settle(check).await, "sync {}", self.name);
         assert_eq!(client.acked_count().await, 1);
         Some(client)
     }
@@ -372,7 +378,39 @@ async fn pressure_wave(writers: &mut [Client], rooms: &[PressureRoom], wave: usi
 // the load generator once initial sync has been verified.
 #[tokio::test]
 async fn pressure_traffic() {
-    pressure_ramp(None).await;
+    pressure_ramp(None, false).await;
+}
+
+// On the last full step, hold updates on the original sockets across
+// the idle interval. Compare the same burst with and without park-notes.patch.
+#[tokio::test]
+async fn pressure_resume() {
+    pressure_ramp(None, true).await;
+}
+
+const RESUME_NOTES: usize = 16;
+
+#[tokio::test]
+async fn pressure_resume_check() {
+    pressure_reopen(true).await;
+    let env = env().expect("integration environment");
+    let db = db(&env).await;
+    let rooms = pressure_roster();
+    let server = start(&env).await;
+    let expected = format!("{}.resume", pressure_text());
+    for room in rooms.iter().rev().filter(|r| !r.board).take(RESUME_NOTES) {
+        room.check_storage(&db).await;
+        let fresh = room
+            .open_matching("127.0.0.1", server.port, |c| c.block_text() == expected)
+            .await
+            .unwrap();
+        assert_eq!(
+            notes::plate::value(&fresh.doc.transact()).unwrap().len(),
+            PRESSURE_SIZE
+        );
+    }
+    unloaded(server.port).await;
+    println!("verified {RESUME_NOTES} resumed notes");
 }
 
 #[tokio::test]
@@ -381,7 +419,7 @@ async fn pressure_reconnect() {
         .unwrap()
         .parse()
         .unwrap();
-    pressure_ramp(Some(Duration::from_millis(delay))).await;
+    pressure_ramp(Some(Duration::from_millis(delay)), false).await;
 }
 
 fn pressure_idle(
@@ -397,7 +435,7 @@ fn pressure_idle(
     })
 }
 
-async fn pressure_ramp(reconnect: Option<Duration>) {
+async fn pressure_ramp(reconnect: Option<Duration>, resume: bool) {
     use futures::stream;
     use std::time::Instant;
     let rooms = pressure_roster();
@@ -405,6 +443,11 @@ async fn pressure_ramp(reconnect: Option<Duration>) {
     let port = std::env::var("CAPY_BENCH_PORT").unwrap().parse().unwrap();
     let step: usize = std::env::var("CAPY_BENCH_STEP").unwrap().parse().unwrap();
     assert!(step > 0 && step.is_multiple_of(2));
+    let mut held = Vec::new();
+    if resume {
+        assert_eq!(step, RESUME_NOTES * 2);
+        assert!((rooms.len() - PRESSURE_ACTIVE).is_multiple_of(step));
+    }
     let mut writers = Vec::new();
     for room in &rooms[..PRESSURE_ACTIVE] {
         for _ in 0..2 {
@@ -417,7 +460,7 @@ async fn pressure_ramp(reconnect: Option<Duration>) {
     let mut probes = rooms[PRESSURE_ACTIVE..].chunks_exact(2);
     let mut wave = 0;
     loop {
-        let count = PRESSURE_ACTIVE + idle.len();
+        let count = PRESSURE_ACTIVE + idle.len() + held.len();
         pressure_wave(&mut writers, &rooms, wave).await;
         wave += 1;
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -465,15 +508,48 @@ async fn pressure_ramp(reconnect: Option<Duration>) {
                 continue;
             };
             latencies.push(latency);
-            if reconnect.is_some() {
-                peers.push((room, client.doc));
+            if resume && !room.board && count + step == rooms.len() {
+                let mut client = client;
+                let update = client.typed("resume");
+                held.push((client, update));
+            } else {
+                if reconnect.is_some() {
+                    peers.push((room, client.doc));
+                }
+                idle.push(pressure_idle(client.ws));
             }
-            idle.push(pressure_idle(client.ws));
         }
         assert!(idle.iter().all(|task| !task.is_finished()));
         if !latencies.is_empty() {
             pressure_latency("open", latencies);
         }
+    }
+    if resume {
+        assert_eq!(held.len(), RESUME_NOTES);
+        assert_eq!(refused, [0, 0]);
+        // A live provider renews its awareness even without edits.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        for (client, _) in &mut held {
+            let state = awareness_update(client.id(), 1, r#"{"s":"AQ=="}"#);
+            client.send(7, &state).await;
+        }
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        pressure_metrics(&host, port, rooms.len()).await;
+        let results =
+            futures::future::join_all(held.iter_mut().map(|(client, update)| async move {
+                let start = Instant::now();
+                client.send(5, &sync(2, update)).await;
+                assert_eq!(client.acked_count().await, 1);
+                let ack = start.elapsed().as_micros();
+                persisted(client, "resume").await;
+                (ack, start.elapsed().as_micros())
+            }))
+            .await;
+        let (acks, saves) = results.into_iter().unzip();
+        pressure_latency("resume_ack", acks);
+        pressure_latency("resume_durable", saves);
+        pressure_metrics(&host, port, rooms.len()).await;
+        assert!(idle.iter().all(|task| !task.is_finished()));
     }
     for task in idle {
         task.abort();

@@ -260,6 +260,11 @@ adds nested notes, marked text, pending edits and counts of encoded Yrs
 structs and delete ranges. The [combined UAT run](collaboration/reports/2026-12-13-combined-loads.md)
 measures reconnects and the first refused batch on the server with both
 changes. Its fixture-only patch belongs in a disposable benchmark checkout.
+The [idle note experiment](collaboration/reports/2026-12-13-idle-notes.md)
+uses `pressure_resume` and `pressure_resume_check` to time the first edits
+from 16 existing sockets after an idle period and verify them after restart.
+Apply `park-notes.patch` only to a disposable server build. The same driver
+runs against the ordinary build.
 
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)

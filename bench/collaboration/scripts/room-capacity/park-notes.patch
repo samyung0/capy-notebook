@@ -1,0 +1,140 @@
+--- a/collaboration-rs/crates/server/src/room.rs
++++ b/collaboration-rs/crates/server/src/room.rs
+@@ -1807,18 +1807,136 @@
+         room.schedule_flush();
+     }
+     room.serve(&mut rx).await;
++}
++
++static BENCH_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
++
++struct BenchSnapshot {
++    bytes: Box<[u8]>,
++    cover: ydoc::Durable,
++    id: u64,
+ }
+
+ impl Room {
++    // Benchmark only, on the synthetic pressure roster. The room task is
++    // the only consumer of its inbox. Only awareness, its flush and a
++    // final leave run without the tree for these single-peer notes.
++    async fn bench_receive(
++        &mut self,
++        rx: &mut mpsc::Receiver<RoomCmd>,
++        deferred: &mut Option<BenchSnapshot>,
++    ) -> Option<RoomCmd> {
++        if deferred.is_some()
++            || self.next_deadline().is_some()
++            || self.members.len() != 1
++            || !matches!(&self.kind, Kindly::Note(note)
++                if note.kind == "note" && !note.projecting
++                    && note.stored_version == note.projected_version)
++            || self.store.dirty
++            || self.store.running
++            || self.rows_running
++            || self.child_running
++            || self.reloading
++            || self.discard_pending.is_some()
++            || markers::pending(self.state.markers())
++        {
++            return rx.recv().await;
++        }
++        if let Ok(command) = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
++            return command;
++        }
++        // Give commands priority over parking. Restores never go
++        // through cold admission, even when the share is exhausted.
++        let slot = tokio::select! {
++            biased;
++            cmd = rx.recv() => return cmd,
++            slot = BENCH_WORK.acquire() => slot.unwrap(),
++        };
++        let State::Doc(doc) = &mut self.state else {
++            unreachable!();
++        };
++        let id = doc.client_id().get();
++        let old = std::mem::replace(doc, Doc::with_options(ydoc::doc_options(id)));
++        let start = Instant::now();
++        let (bytes, cover) = tokio::task::spawn_blocking(move || {
++            let txn = old.transact();
++            let cover = ydoc::Durable::of(&txn);
++            let bytes = txn.encode_state_as_update_v1(&StateVector::default());
++            (bytes.into_boxed_slice(), cover)
++        })
++        .await
++        .unwrap();
++        drop(slot);
++        eprintln!(
++            "park bytes={} us={}",
++            bytes.len(),
++            start.elapsed().as_micros()
++        );
++        crate::trim::give_back();
++
++        *deferred = Some(BenchSnapshot { bytes, cover, id });
++        rx.recv().await
++    }
++
++    async fn bench_wake(&mut self, saved: &mut Option<BenchSnapshot>, command: &RoomCmd) {
++        if saved.is_none() {
++            return;
++        }
++        let reason = match command {
++            RoomCmd::Awareness(..) => {
++                eprintln!("asleep awareness");
++                return;
++            }
++            RoomCmd::Leave(..) if std::env::var_os("CAPY_BENCH_SKIP_LEAVE").is_some() => {
++                // Membership and sessions only. If unload loses the race
++                // the next join will still restore the snapshot.
++                eprintln!("asleep leave");
++                return;
++            }
++            RoomCmd::Leave(..) => "leave",
++            RoomCmd::Sync(..) => "sync",
++            RoomCmd::Join { .. } => "join",
++            _ => "other",
++        };
++        self.bench_restore(saved.take().unwrap(), reason).await;
++    }
++
++    async fn bench_restore(&mut self, saved: BenchSnapshot, reason: &str) {
++        let BenchSnapshot { bytes, cover, id } = saved;
++        let start = Instant::now();
++        let _slot = BENCH_WORK.acquire().await.unwrap();
++        let work = Instant::now();
++        let State::Doc(doc) = &mut self.state else {
++            unreachable!()
++        };
++        *doc = tokio::task::spawn_blocking(move || {
++            let restored = Doc::with_options(ydoc::doc_options(id));
++            ydoc::replay(&restored, &bytes, &[] as &[Vec<u8>]).unwrap();
++            let actual = ydoc::Durable::of(&restored.transact());
++            assert_eq!(actual.state_vector, cover.state_vector);
++            assert_eq!(actual.delete_set, cover.delete_set);
++            restored
++        })
++        .await
++        .unwrap();
++        eprintln!(
++            "wake reason={reason} us={} work_us={}",
++            start.elapsed().as_micros(),
++            work.elapsed().as_micros()
++        );
++    }
++
+     async fn serve(mut self, rx: &mut mpsc::Receiver<RoomCmd>) {
++        let mut deferred = None;
+         loop {
+             let deadline = self.next_deadline();
+             use futures::FutureExt;
+             // A panic in any step leaves the task alive to discard the room
+             // (no dead handle in the registry); the Sentry hook reported it.
+             let step = tokio::select! {
+-                command = rx.recv() => match command {
++                command = self.bench_receive(rx, &mut deferred) => match command {
+                     Some(command) => {
++                        self.bench_wake(&mut deferred, &command).await;
+                         std::panic::AssertUnwindSafe(self.handle(command))
+                             .catch_unwind()
+                             .await

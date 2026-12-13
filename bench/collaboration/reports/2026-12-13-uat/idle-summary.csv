@@ -1,0 +1,7 @@
+run,variant,test,rooms,waves,held_rss_kib,held_swap_kib,held_mib,after_burst_mib,peak_process_mib,peak_swap_mib,ramp_cpu_s,ramp_s,drop_cpu_s,to_zero_rooms_s,major_faults,park_count,load_active,load_waiting,load_abandoned_total,load_timeout_total,load_full_total,memory_refusals_total,skipped_leaves,presence_while_asleep,metrics_unavailable_before_stop,shutdown_cpu_s,shutdown_s,max_connections,max_rooms_sampled,outcome,store_failures
+1,normal,resume,264,9,532468,802120,1303.3,1353.5,1391.9,841.7,49.31,86.691,3.62,4.38,12848,0,2,1,0,0,0,0,0,0,1,2.94,26.137,272,264,passed,0
+2,park,resume,264,9,480216,143800,609.4,724.1,750.5,182.5,58.05,80.155,7.13,16.902,3540,135,2,2,0,0,0,0,0,16,2,0.01,0.254,272,264,passed,0
+3,skip_leave,resume,264,9,486188,135316,606.9,726.7,745.1,167.9,57.64,80.191,3.44,1.718,1761,135,2,2,0,0,0,0,112,16,0,0.0,0.0,272,264,passed,0
+4,normal,traffic,294,10,510868,964992,1441.3,,1552.8,986.9,58.03,82.594,3.97,3.176,23747,0,2,1,0,0,0,2,0,0,0,3.29,8.297,302,294,passed,0
+5,skip_leave,traffic,488,16,605760,680860,1256.5,,1271.6,683.8,111.68,133.323,2.14,1.226,8925,254,2,2,0,0,0,0,239,0,0,0.0,0.0,500,492,aborted_429,0
+6,skip_leave,traffic,492,17,471552,667412,1112.3,,1263.0,674.9,109.56,134.31,2.31,2.288,5543,257,2,2,0,0,0,0,242,0,0,0.02,0.253,500,492,passed,0
