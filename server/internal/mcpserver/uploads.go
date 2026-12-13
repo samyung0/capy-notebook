@@ -516,11 +516,18 @@ func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batc
 // src/api/covers.ts).
 const iconSide = 256
 
+// iconExt is a shrunk icon's extension by its content type.
+var iconExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png"}
+
 // readArtwork reads artwork's bytes whole, at most the 1 MiB cover cap the
-// create checked, and checks them before anything is stored, with the app's
-// image refusals. As the app's picker does (Epo 2026-12-14), a banner takes
-// the image's average colour, and an icon past iconSide on a side is shrunk
-// to fit it: d then names the PNG stored, which is what its create charges.
+// create checked, and refuses past the app's limits from the header alone,
+// before anything is decoded or stored, with the app's image refusals (Epo
+// 2026-12-14). As the app's picker does, a banner takes the image's average
+// colour, and an icon past iconSide on a side is shrunk to fit it: d then
+// names the JPEG (opaque) or PNG stored, which is what its create charges.
+// Pixels Go cannot decode (an animated WebP, an arithmetic-coded JPEG) get
+// the app's unreadable image refusal; an icon within iconSide is stored as
+// sent, undecoded.
 func (d *uploadDest) readArtwork(body io.Reader) (data []byte, color string, err error) {
 	data, err = io.ReadAll(io.LimitReader(body, d.size))
 	if err != nil || int64(len(data)) < d.size {
@@ -534,11 +541,11 @@ func (d *uploadDest) readArtwork(body io.Reader) (data []byte, color string, err
 		if width <= iconSide && height <= iconSide {
 			return data, "", nil
 		}
-		if data, err = assetthumb.FitPNG(data, iconSide); err != nil {
+		if data, d.contentType, err = assetthumb.FitIcon(data, iconSide); err != nil {
 			return nil, "", refusal(imagecheck.Unreadable().Error())
 		}
-		d.name = strings.TrimSuffix(d.name, path.Ext(d.name)) + ".png"
-		d.contentType, d.size = "image/png", int64(len(data))
+		d.name = strings.TrimSuffix(d.name, path.Ext(d.name)) + iconExt[d.contentType]
+		d.size = int64(len(data))
 		return data, "", nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))

@@ -45,8 +45,8 @@ type CanvasListItem struct {
 	WorkspaceID     string `json:"workspaceId,omitempty" doc:"The workspace whose Canvas tab this is; none for a canvas of the caller's own"`
 	WorkspaceName   string `json:"workspaceName,omitempty"`
 	WorkspaceIconID string `json:"workspaceIconId,omitempty"`
-	// WorkspaceIconAsset is the workspace's custom icon, signed into
-	// WorkspaceIconImageURL.
+	// WorkspaceIconAsset is the workspace's custom icon while the caller
+	// reaches the workspace, signed into WorkspaceIconImageURL.
 	WorkspaceIconAsset    string    `json:"-"`
 	WorkspaceIconImageURL string    `json:"workspaceIconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
 	Shared                bool      `json:"shared" doc:"Shared with its workspace: the members hold it by their workspace role"`
@@ -107,7 +107,9 @@ func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, li
 	args = append(args, cursorArgs...)
 	args = append(args, limit+1)
 	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, COALESCE(m.canvas_workspace_id, ''),
-			COALESCE(w.name, ''), COALESCE(w.icon_id, ''), COALESCE(w.icon_asset_id, ''), m.canvas_shared, m.owner_user_id=$1,
+			COALESCE(w.name, ''), COALESCE(w.icon_id, ''),
+			CASE WHEN `+lostAccessSQL("m.canvas_workspace_id", "$1")+` THEN '' ELSE COALESCE(w.icon_asset_id, '') END,
+			m.canvas_shared, m.owner_user_id=$1,
 			CASE WHEN m.owner_user_id=$1 THEN '' ELSE COALESCE(NULLIF(creator.name,''), creator.id) END,
 			m.updated_at, COALESCE(m.thumbnail_key, ''), `+canvasSort.column+`
 		FROM materials m JOIN users creator ON creator.id = m.owner_user_id

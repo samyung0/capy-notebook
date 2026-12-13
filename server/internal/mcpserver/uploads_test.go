@@ -473,7 +473,8 @@ func pngSquare(t *testing.T, side int, fill color.Color) []byte {
 
 // Epo 2026-12-14: a banner takes the image's average colour, centred, as the
 // app's picker sets it; an icon past the app's 256 px icon size is shrunk to
-// fit it ("shrink ourselves, do not reject"), transparency kept.
+// fit it ("shrink ourselves, do not reject"); artwork past the app's limits or
+// that Go cannot decode is refused with the app's refusals.
 func TestArtworkUpload(t *testing.T) {
 	art := pngSquare(t, 8, color.RGBA{0x2a, 0x78, 0xd6, 0xff})
 	for _, tc := range []struct{ art, field, id, path string }{
@@ -507,38 +508,76 @@ func TestArtworkUpload(t *testing.T) {
 			}
 		})
 	}
-	t.Run("icon past 256 px", func(t *testing.T) {
-		// 512x256, its left half transparent.
-		wide := image.NewNRGBA(image.Rect(0, 0, 512, 256))
-		for i := range 512 * 256 {
-			if i%512 >= 256 {
-				wide.Set(i%512, i/512, color.NRGBA{0x2a, 0x78, 0xd6, 0xff})
+	// An icon past 256 px is stored shrunk to fit it, as a JPEG when opaque
+	// and a PNG keeping its transparency, named, typed and charged as stored.
+	for _, tc := range []struct {
+		clear       bool
+		name, ctype string
+	}{{false, "logo.jpg", "image/jpeg"}, {true, "logo.png", "image/png"}} {
+		t.Run("icon past 256 px as "+tc.ctype, func(t *testing.T) {
+			// 512x256, its left half transparent when clear.
+			wide := image.NewNRGBA(image.Rect(0, 0, 512, 256))
+			for i := range 512 * 256 {
+				if !tc.clear || i%512 >= 256 {
+					wide.Set(i%512, i/512, color.NRGBA{0x2a, 0x78, 0xd6, 0xff})
+				}
 			}
-		}
-		var big bytes.Buffer
-		if err := png.Encode(&big, wide); err != nil {
+			var big bytes.Buffer
+			if err := png.Encode(&big, wide); err != nil {
+				t.Fatal(err)
+			}
+			app, code, body := putArtwork(t, "icon", "logo.png", "image/png", big.Bytes())
+			app.mu.Lock()
+			defer app.mu.Unlock()
+			stored, format, err := image.Decode(strings.NewReader(app.file))
+			if code != http.StatusCreated || err != nil || "image/"+format != tc.ctype || stored.Bounds().Dx() != 256 || stored.Bounds().Dy() != 128 ||
+				app.fileType != tc.ctype || app.metadata["name"] != tc.name || app.metadata["contentType"] != tc.ctype ||
+				app.metadata["sizeBytes"] != float64(len(app.file)) || app.fileLength != int64(len(app.file)) || app.patch["iconAsset"] != "asset_1" {
+				t.Fatalf("PUT %d %s; stored %v %s, type %s, metadata %+v, patch %+v", code, body, err, format, app.fileType, app.metadata, app.patch)
+			}
+			if _, _, _, a := stored.At(10, 64).RGBA(); tc.clear && a != 0 {
+				t.Fatalf("the transparent half has alpha %d", a)
+			}
+		})
+	}
+	// Past the app's limits, the header refuses before any decode; pixels Go
+	// cannot decode (an animated WebP) get the app's unreadable refusal.
+	t.Run("refusals", func(t *testing.T) {
+		var tall bytes.Buffer
+		if err := png.Encode(&tall, image.NewNRGBA(image.Rect(0, 0, 1, 2401))); err != nil {
 			t.Fatal(err)
 		}
-		app := newUploadApp(t)
-		server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
-		res := callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "artwork": "icon", "name": "logo.png", "size_bytes": big.Len(), "content_type": "image/png"})
-		var out uploadOut
-		if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil {
-			t.Fatalf("link = %s", resultText(res))
-		}
-		link, _ := url.Parse(out.URL)
-		if code, _, body := putLink(t, server, link.Path, bytes.NewReader(big.Bytes())); code != http.StatusCreated {
-			t.Fatalf("PUT %d %s", code, body)
-		}
-		app.mu.Lock()
-		defer app.mu.Unlock()
-		stored, err := png.Decode(strings.NewReader(app.file))
-		if err != nil || stored.Bounds().Dx() != 256 || stored.Bounds().Dy() != 128 || app.fileType != "image/png" ||
-			app.metadata["sizeBytes"] != float64(len(app.file)) || app.fileLength != int64(len(app.file)) || app.patch["iconAsset"] != "asset_1" {
-			t.Fatalf("stored %v %v, type %s, metadata %+v, patch %+v", err, stored, app.fileType, app.metadata, app.patch)
-		}
-		if _, _, _, a := stored.At(10, 64).RGBA(); a != 0 {
-			t.Fatalf("the transparent half has alpha %d", a)
+		// RIFF WEBP holding only a VP8X header, animation flagged, 4x4.
+		animated := []byte("RIFF\x24\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x03\x00\x00" +
+			"ANIM\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00")
+		for _, tc := range []struct {
+			art, ctype, want string
+			data             []byte
+		}{
+			{"icon", "image/png", "the image is 1x2401; each side may be at most 2400 px", tall.Bytes()},
+			{"cover", "image/webp", "the image is not a PNG, JPEG, GIF or WebP whose size can be read", animated},
+		} {
+			app, code, body := putArtwork(t, tc.art, "art", tc.ctype, tc.data)
+			app.mu.Lock()
+			if code != http.StatusUnprocessableEntity || !strings.Contains(body, tc.want) || app.metadata != nil {
+				t.Errorf("%s %s: PUT %d %s, create %+v", tc.art, tc.ctype, code, body, app.metadata)
+			}
+			app.mu.Unlock()
 		}
 	})
+}
+
+// putArtwork makes a workspace artwork link for data and PUTs it.
+func putArtwork(t *testing.T, art, name, contentType string, data []byte) (*uploadApp, int, string) {
+	t.Helper()
+	app := newUploadApp(t)
+	server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
+	res := callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "artwork": art, "name": name, "size_bytes": len(data), "content_type": contentType})
+	var out uploadOut
+	if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil {
+		t.Fatalf("link = %s", resultText(res))
+	}
+	link, _ := url.Parse(out.URL)
+	code, _, body := putLink(t, server, link.Path, bytes.NewReader(data))
+	return app, code, body
 }

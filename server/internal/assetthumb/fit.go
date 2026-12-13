@@ -28,21 +28,31 @@ func Fit(data []byte, edge, quality int) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// FitPNG returns a PNG, JPEG, GIF (its first frame) or WebP image whole as a
-// PNG within edge pixels on its long side (a smaller one keeps its size),
-// keeping its transparency and turned the way a JPEG's EXIF orientation
-// says: an MCP workspace icon shrunk to the app's icon size (Epo 2026-12-14).
-func FitPNG(data []byte, edge int) ([]byte, error) {
+// iconQuality is the browser's first JPEG encode (QUALITY in fitImage.ts).
+const iconQuality = 85
+
+// FitIcon returns a PNG, JPEG, GIF (its first frame) or WebP image whole
+// within edge pixels on its long side (a smaller one keeps its size), turned
+// the way a JPEG's EXIF orientation says, and its content type: a JPEG when
+// it is opaque, else a PNG keeping its transparency. An MCP workspace icon
+// shrunk to the app's icon size (Epo 2026-12-14).
+func FitIcon(data []byte, edge int) ([]byte, string, error) {
 	transparent := func(w, h int) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, w, h)) }
 	dst, err := fit(data, edge, transparent, draw.Src)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var out bytes.Buffer
-	if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&out, dst); err != nil {
-		return nil, err
+	if dst.Opaque() {
+		if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: iconQuality}); err != nil {
+			return nil, "", err
+		}
+		return out.Bytes(), "image/jpeg", nil
 	}
-	return out.Bytes(), nil
+	if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&out, dst); err != nil {
+		return nil, "", err
+	}
+	return out.Bytes(), "image/png", nil
 }
 
 // fit scales an image within the editors' limit to edge pixels on its long

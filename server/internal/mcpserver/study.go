@@ -77,6 +77,14 @@ func (t *tools) getStudy(ctx context.Context, c *call, in getStudyIn) (map[strin
 		}
 		overview["continue"] = more["items"]
 		lists := []string{"next", "workspaces", "teaches", "continue"}
+		for _, list := range lists {
+			rows, _ := overview[list].([]any)
+			for _, row := range rows {
+				if row, ok := row.(map[string]any); ok {
+					withoutIconLink(row)
+				}
+			}
+		}
 		next, err := pageLists(overview, lists, in.Cursor, room)
 		touchRows(c, overview, lists...)
 		return paged(overview, "overview", next), err
@@ -262,6 +270,9 @@ func (t *tools) listAttempts(ctx context.Context, c *call, in listAttemptsIn) (m
 	}
 	if err := t.get(ctx, c, "/api/learning/history", query, &history); err != nil {
 		return nil, err
+	}
+	for _, row := range history.Items {
+		withoutIconLink(row)
 	}
 	routeNext := ""
 	if history.More {

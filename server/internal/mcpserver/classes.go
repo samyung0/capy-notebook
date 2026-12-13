@@ -199,6 +199,10 @@ func (t *tools) memberViews(ctx context.Context, rows []map[string]any) error {
 	return nil
 }
 
+// withoutIconLink drops a study row's signed custom workspace icon: MCP
+// results carry no presigned links, as withoutLinks.
+func withoutIconLink(row map[string]any) { delete(row, "iconImageUrl") }
+
 // withoutLinks drops an assignment's file cards' presigned thumbnails.
 func withoutLinks(assignment map[string]any) map[string]any {
 	files, _ := assignment["files"].([]any)

@@ -81,12 +81,6 @@ export const tableWidth = (columns: TableViewColumn[]) =>
     )
   ) as unknown as readonly [number, number];
 
-/** As wide as the note, its columns at their fixed widths and the end column
- * (a `<col>` with no width) taking the rest, so each row's line runs the
- * block's width (AFFiNE's look, Epo 2026-11-12); past the note's width the
- * columns after the title scroll sideways. */
-export const FRAME_CLASS =
-  'relative w-[max(100%,var(--w-phone))] sm:w-[max(100%,var(--w-wide))]';
 /** The table in its frame (`TableFrame`), as wide as it. */
 export const TABLE_CLASS =
   'w-full table-fixed border-separate border-spacing-0 text-sm';

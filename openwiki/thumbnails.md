@@ -339,19 +339,24 @@ design. Covers also appear as the banner on a note, quiz or set page.
 
 **Workspace icons** (Epo 2026-12-14, "Show it everywhere"). A workspace's
 custom icon is one of its cover uploads (`icon_asset_id`, fitted to 256 px in
-the browser by `fitWorkspaceIcon`, and an MCP icon past it shrunk to a 256 px
-PNG by the MCP host, mcp.md Upload links). Every read that carries the workspace's
-`icon_id` carries `icon_asset_id` beside it, unexposed, and the handler signs
-it into `iconImageUrl` (`workspaceIconImageUrl` where the icon is
+the browser by `fitWorkspaceIcon`, and an MCP icon past it shrunk to 256 px by
+the MCP host, mcp.md Upload links). The reads a screen draws the workspace
+icon from carry `icon_asset_id` beside `icon_id`, unexposed, and the handler
+signs it into `iconImageUrl` (`workspaceIconImageUrl` where the icon is
 `workspaceIconId`) with the page's covers in one read (`signIcons`): workspace
 reads and lists, the public summary (`/api/public/workspaces/{token}/summary`,
 drawn by `src/summary/render.ts`), Learning's Overview, To do and its Done tab,
 History and Continue, a bank's shares, notifications, search and the canvas
-list. A row that blanks `icon_id` once the caller lost the workspace blanks the
-asset too. Screens draw `workspaceIconUrl` (`src/lib/icon-catalog.ts`): the
-signed link, else the catalog icon, cropped with `object-fit: cover`; the
-workspace list's icon also titles the one-column workspace page
-(`EmptyCenter`).
+list. These carry `icon_id` alone, as no screen draws their icon: Explore
+cards (`store/explore.go`), the attempts list and an attempt's result
+(`attemptCols`), review suggestions, an unfinished session and a past review
+(`store/review_sessions.go`, `store/study.go`). A row whose workspace the
+caller can no longer reach (History, the account's canvas list) blanks the
+asset, so it shows the catalog icon. MCP's `get_study` and `list_attempts`
+drop `iconImageUrl`, as MCP results carry no presigned links. Screens draw
+`workspaceIconUrl` (`src/lib/icon-catalog.ts`): the signed link, else the
+catalog icon, cropped with `object-fit: cover`; the workspace list's icon
+also titles the one-column workspace page (`EmptyCenter`).
 
 Lifecycle and charging are in `backend-storage-quota.md` (Cover images).
 

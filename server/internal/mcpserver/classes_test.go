@@ -226,3 +226,21 @@ func TestAProcessingPublishSaysItsCounts(t *testing.T) {
 		t.Fatalf("published: %q", got)
 	}
 }
+
+// Epo 2026-12-14: MCP results carry no presigned links, so get_study and
+// list_attempts drop their rows' signed workspace icons.
+func TestStudyResultsCarryNoIconLinks(t *testing.T) {
+	row := map[string]any{"workspaceId": "ws_1", "iconId": "waves-01", "iconImageUrl": "https://bucket.example.test/icon.png"}
+	app := jsonApp(map[string]any{
+		"/api/learning/overview": map[string]any{"next": []any{row}, "workspaces": []any{row}, "teaches": []any{row}},
+		"/api/learning/continue": map[string]any{"items": []any{row}},
+		"/api/learning/history":  map[string]any{"items": []any{row}, "more": false},
+	})
+	session := appSession(t, &fakeStore{accounts: map[string]string{"user_mcp": ""}}, app, nil, nil)
+	for _, tool := range []string{"get_study", "list_attempts"} {
+		res := callTool(t, session, tool, map[string]any{})
+		if text := resultText(res); res.IsError || !strings.Contains(text, "waves-01") || strings.Contains(text, "iconImageUrl") {
+			t.Fatalf("%s = %s", tool, text)
+		}
+	}
+}

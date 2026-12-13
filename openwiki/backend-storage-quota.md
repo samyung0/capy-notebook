@@ -190,8 +190,9 @@ clearing one slot keeps the other. Choosing a catalog icon sends an empty
 `iconAsset`. If its uploader deletes an icon, the reference clears and
 `icon_id` still names the catalog choice. Cloning a selected custom icon
 copies its asset and charges the cloner under the same rules as a banner.
-Every read that carries `icon_id` carries the custom icon's signed link
-beside it (thumbnails.md, Workspace icons).
+The reads a screen draws the workspace icon from carry the custom icon's
+signed link beside `icon_id`; thumbnails.md (Workspace icons) lists them and
+the reads that carry `icon_id` alone.
 
 **Cover images** (Epo 2026-12-05, thumbnails.md Cover images). An image cover
 of a workspace, item bank, quiz or flashcard set is an `editor_assets` row of

@@ -5,7 +5,6 @@ import { cn } from '@/lib/cn';
 import {
   COLUMN_ICON,
   COLUMN_WIDTH,
-  FRAME_CLASS,
   OPTION_CHIP_CLASS,
   OPTION_CHIP_SHAPE,
   tableViewDate,
@@ -39,7 +38,14 @@ export function TableFrame({
 }) {
   const first = columns[0];
   return (
-    <div className={FRAME_CLASS} style={widthVars(tableWidth(columns))}>
+    // As wide as the note, its columns at their fixed widths and the end
+    // column (a `<col>` with no width) taking the rest, so each row's line
+    // runs the block's width (AFFiNE's look, Epo 2026-11-12); past the note's
+    // width the columns after the title scroll sideways.
+    <div
+      className="relative w-[max(100%,var(--w-phone))] sm:w-[max(100%,var(--w-wide))]"
+      style={widthVars(tableWidth(columns))}
+    >
       {children}
       {first && (
         // Positioned without a z-index, after the table: it paints over the
