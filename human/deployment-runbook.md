@@ -166,3 +166,4 @@
 - Developer Epo approved (2026-12-13) skipping the whole-board memory permit when a closing canvas has no pending updates. Preserve session writes, schema checks, folding of pending updates and durable projections. collaboration-rs/crates/server/src/note_store.rs collaboration-rs/crates/server/src/room.rs
 - Developer Epo approved (2026-12-13) testing bounded background release of Yrs documents on material room unload to keep collaboration responsive under swap pressure. Preserve final saves, projections and memory trimming. collaboration-rs/crates/server/src/room.rs
 - Developer Epo approved (2026-12-13) bounding material room loads, starting with two slots on UAT, canceling abandoned loads and retaining existing memory admission estimates. collaboration-rs/crates/server/src/{app,loads,room,socket}.rs
+- Developer Epo requested (2026-12-14) adding a film-heavy shared note to the Performance workflow before branch handover. bench/share-pages/scripts/share-pages.ts
