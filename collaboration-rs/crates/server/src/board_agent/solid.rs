@@ -282,6 +282,12 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
             keys(&["at", "text", "type"])
         }
         "point" => keys(&["at", "text", "type"]) && refs.point(at),
+        "shade" => {
+            keys(&["at", "type"])
+                && matches!(at,Some(Any::Array(points))
+           if (3..=board_catalog::limits::SOLID_FACE_CORNERS_MAX as usize).contains(&points.len())
+             && points.iter().all(|p| refs.point(Some(p))))
+        }
         "segment" => {
             let mut required = vec!["from", "to", "type"];
             if mark.contains_key("style") {
@@ -315,7 +321,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         "length" => keys(&["at", "text", "type"]) && refs.length_at(at),
         _ => return Err("unknown solid mark type".into()),
     };
-    if kind != "segment" && !is_text(mark.get("text")) {
+    if !matches!(kind, "segment" | "shade") && !is_text(mark.get("text")) {
         return Err(format!(
             "this solid mark needs text of at most {SOLID_TEXT_MAX} characters"
         ));
@@ -429,6 +435,18 @@ mod tests {
             .chain((1..5).map(|i| json!({ "id": format!("p{i}"), "kind": "cuboid", "h": 1 })))
             .collect();
         assert!(!form(json!(tall)));
+    }
+
+    #[test]
+    fn shade_bounds() {
+        for n in [2, 3, 8, 9] {
+            let points = (0..n)
+                .map(|i| json!({"part":0,"corner":i%8}))
+                .collect::<Vec<_>>();
+            let mark =
+                any(json!({"id":"s","on":[{"id":"p","kind":"cube"}],"type":"shade","at":points}));
+            assert_eq!(check_solid_mark(&mark).is_ok(), (3..=8).contains(&n));
+        }
     }
 
     #[test]

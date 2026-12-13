@@ -1,5 +1,6 @@
 import { html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
+import { BOARD_CATALOG } from '@/api/board.generated';
 import { faceRef, frontFace, offLine } from '@/features/solid/catch';
 import {
   type CutSite,
@@ -10,6 +11,7 @@ import {
   fold,
   type Hinge,
   hinges,
+  locationOf,
   raiseAxes,
   type Site,
   sheetOf,
@@ -28,7 +30,7 @@ import {
   type Vec3,
 } from '@/features/solid/mesh';
 import { planeDelta } from '@/features/solid/moveSurface';
-import type { Surface } from '@/features/solid/surface';
+import { planarConvex, type Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { rounded } from './solidHandles';
 
@@ -37,6 +39,7 @@ type Pick =
   | { mode: 'crease'; sites: Site[]; result?: never }
   | {
       mode: 'cut';
+      shaded?: boolean;
       labels?: string[];
       sites: CutSite[];
       result?: 'positive' | 'negative' | 'section' | 'outline';
@@ -61,7 +64,21 @@ type Raise = {
   value: string;
   base?: Base;
 };
-export type Operation = Base | Pick | Bend | Raise;
+type Shade = { mode: 'shade'; labels: string[]; face: number; region?: Site[] };
+const maxRegion = BOARD_CATALOG.limits.SOLID_FACE_CORNERS_MAX;
+export type Operation = Base | Pick | Bend | Raise | Shade;
+function shadeSites(s: Surface, op: Shade): Site[] {
+  return op.region ?? s.faces[op.face].map((a) => ({ a, b: a, t: 0 }));
+}
+function validRegion(s: Surface, sites: Site[]) {
+  return (
+    sites.length >= 3 &&
+    sites.length <= maxRegion &&
+    planarConvex(sites.map((p) => locationOf(s, p)))
+  );
+}
+const siteRef = ({ a, b, t }: Site): PointRef =>
+  a === b ? { corner: a, part: 0 } : { edge: [a, b], part: 0, t };
 type RaiseDrag = {
   hold: { at: Vec; scale: number; vertex: number };
   move: (to: Vec) => void;
@@ -99,6 +116,8 @@ export const beginRaise = (
 });
 export function outcome({ source, op }: Draft): Surface | null {
   switch (op.mode) {
+    case 'shade':
+      return source;
     case 'base':
       return sheetOf(op.points);
     case 'raise': {
@@ -212,7 +231,8 @@ export function grabRaise(
 }
 
 export const onOriginal = (op: Operation) =>
-  op.mode === 'cut' && (!op.result || op.result === 'outline');
+  op.mode === 'shade' ||
+  (op.mode === 'cut' && (!op.result || op.result === 'outline'));
 export const keepMarks = (op: Operation) =>
   (op.mode === 'fold' && !op.crease) || onOriginal(op);
 const grid = (box: Box, spacing: number) => {
@@ -249,12 +269,12 @@ function siteAt(source: Surface, p: Projection, at: Vec) {
   }
   return result;
 }
-function pickSite(op: Pick, site: Site) {
-  const found = op.sites.findIndex(
+function pickSite(sites: CutSite[], site: Site, limit: number) {
+  const found = sites.findIndex(
     (p) => 'a' in p && p.a === site.a && p.b === site.b && p.t === site.t
   );
-  if (found >= 0) op.sites.splice(found, 1);
-  else if (op.sites.length < pickCount(op)) op.sites.push({ ...site });
+  if (found >= 0) sites.splice(found, 1);
+  else if (sites.length < limit) sites.push({ ...site });
 }
 export function draftClick(
   { op, source }: Draft,
@@ -270,12 +290,20 @@ export function draftClick(
       !op.points.some(([x, y]) => x === q[0] && y === q[1])
     )
       op.points.push(q);
+  } else if (op.mode === 'shade') {
+    if (op.region) {
+      const hit = siteAt(source, p, at);
+      if (hit) pickSite(op.region, hit, maxRegion);
+    } else {
+      const hit = frontFace(p, at);
+      if (hit) op.face = faceRef(p, hit.flat).face;
+    }
   } else if (op.mode === 'raise' && !op.base && !op.value) {
     const flat = frontFace(p, at)?.flat;
     if (flat) op.face = faceRef(p, flat).face;
   } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
     const site = siteAt(source, p, at);
-    if (site) pickSite(op, site);
+    if (site) pickSite(op.sites, site, pickCount(op));
     else if (op.mode === 'cut') {
       const hit = frontFace(p, at);
       if (!hit) return;
@@ -312,7 +340,10 @@ export function drawDraft(
     for (const q of ps.slice(1)) ctx.lineTo(...q);
     if (closed) {
       ctx.closePath();
-      ctx.fillStyle = 'rgba(117,87,223,0.18)';
+      ctx.fillStyle =
+        op.mode === 'cut' && op.result === 'outline' && op.shaded
+          ? 'rgba(117,87,223,0.36)'
+          : 'rgba(117,87,223,0.18)';
       ctx.fill();
     }
     ctx.stroke();
@@ -354,6 +385,17 @@ export function drawDraft(
       dot(q, 5, paper);
       ctx.fillStyle = ink;
       ctx.fillText(LETTERS[i], q[0], q[1] - 9);
+    }
+  } else if (op.mode === 'shade') {
+    const sites = shadeSites(source, op);
+    const ps = sites.map((site) =>
+      modelPoint(source, p, locationOf(source, site))
+    );
+    path(ps, validRegion(source, sites));
+    if (op.region) {
+      for (const [a, b] of edgesOf(source))
+        dot(mid(p.points[a], p.points[b]), 4, paper);
+      for (const q of ps) dot(q, 5, accent);
     }
   } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
     const pos = (q: Vec3) => modelPoint(source, p, q);
@@ -420,7 +462,7 @@ type Commands = {
   refresh: () => void;
   cancel: () => void;
   apply: (shape: Surface, keep: boolean) => void;
-  outline: (points: PointRef[]) => void;
+  markRegion: (points: PointRef[], style: 'fill' | 'outline' | 'both') => void;
   marked: boolean;
 };
 export function constructionPanel(draft: Draft, cmd: Commands) {
@@ -474,6 +516,75 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
   const invalid = note(m.drawing_board_build_invalid());
   const body = () => {
     switch (op.mode) {
+      case 'shade': {
+        const sites = shadeSites(source, op);
+        const valid = validRegion(source, sites);
+        const names = (ids: number[]) => ids.map((i) => op.labels[i]).join('');
+        const options = sitesOf(source);
+        return html`
+        ${actions(
+          action(
+            m.drawing_board_shade_face(),
+            edit(() => {
+              op.region = undefined;
+            }),
+            false,
+            !op.region
+          ),
+          action(
+            m.drawing_board_shade_region(),
+            edit(() => {
+              op.region ??= [];
+            }),
+            false,
+            !!op.region
+          )
+        )}
+        ${
+          op.region
+            ? html`
+          ${note(sites.length >= 3 && !valid ? m.drawing_board_shade_invalid() : m.drawing_board_shade_pick())}
+          <div class="capy-build-actions">${sites.map(({ a, b, t }, i) =>
+            action(
+              (a === b
+                ? op.labels[a]
+                : names([a, b]) + ' · ' + rounded(t * 100) + '%') + ' ×',
+              edit(() => sites.splice(i, 1))
+            )
+          )}</div>
+          ${
+            sites.length < maxRegion
+              ? html`<select aria-label=${m.drawing_board_build_choose()} @change=${(
+                  e: Event
+                ) => {
+                  const el = e.target as HTMLSelectElement;
+                  if (el.selectedIndex > 0)
+                    pickSite(sites, options[el.selectedIndex - 1], maxRegion);
+                  el.selectedIndex = 0;
+                  cmd.refresh();
+                }}><option disabled selected>${m.drawing_board_build_choose()}</option>${options.map(({ a, b }) => html`<option>${a === b ? op.labels[a] : names([a, b]) + ' · 50%'}</option>`)}</select>`
+              : nothing
+          }
+        `
+            : html`
+        ${note(m.drawing_board_shade_face_help())}
+        <select aria-label=${m.drawing_board_shade_face()} @change=${(
+          e: Event
+        ) => {
+          op.face = (e.target as HTMLSelectElement).selectedIndex;
+          cmd.refresh();
+        }}>${source.faces.map((face, i) => html`<option .selected=${live(i === op.face)}>${names(face)}</option>`)}</select>`
+        }
+        ${actions(
+          cancel,
+          action(
+            m.action_apply(),
+            () => cmd.markRegion(sites.map(siteRef), 'fill'),
+            !valid,
+            true
+          )
+        )}`;
+      }
       case 'base':
         return html`
     <label><span>${m.drawing_board_build_grid()}</span><select @change=${(
@@ -673,52 +784,66 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
           return html`
       ${actions(choice('outline', m.drawing_board_build_outline()), choice('section', m.drawing_board_build_section()))}
       ${actions(choice('positive', m.drawing_board_build_side_a()), choice('negative', m.drawing_board_build_side_b()))}
-      ${note(op.result === 'outline' ? m.drawing_board_build_outline_help({ count: sliced.outline.length }) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
+      ${
+        op.result === 'outline'
+          ? html`<label><span>${m.drawing_board_shade_section()}</span><input type="checkbox" .checked=${!!op.shaded} @change=${edit(
+              () => {
+                op.shaded = !op.shaded;
+              }
+            )}/></label>`
+          : nothing
+      }
+      ${note(op.result === 'outline' ? (op.shaded ? m.drawing_board_shade_saved() : m.drawing_board_build_outline_help({ count: sliced.outline.length })) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
       ${action(
         m.drawing_board_build_points(),
         edit(() => {
           op.result = undefined;
         })
       )}
-      ${actions(cancel, op.result === 'outline' ? action(m.action_apply(), () => cmd.outline(sliced.outline), false, true) : apply())}`;
+      ${actions(cancel, op.result === 'outline' ? action(m.action_apply(), () => cmd.markRegion(sliced.outline, op.shaded ? 'both' : 'outline'), false, true) : apply())}`;
         }
         return html`
       ${note(cutting ? m.drawing_board_build_pick_cut() : m.drawing_board_build_pick_crease())}
-      <div class="capy-build-actions">${op.sites.map((p, i) =>
-        action(
-          name(p) + ' ×',
-          edit(() => op.sites.splice(i, 1))
-        )
-      )}
-      ${
-        full
-          ? nothing
-          : html`<select aria-label=${m.drawing_board_build_choose()} @change=${(
-              e: Event
-            ) => {
-              const el = e.target as HTMLSelectElement;
-              if (el.selectedIndex <= 0) return;
-              pickSite(op, sites[el.selectedIndex - 1]);
-              el.selectedIndex = 0;
-              cmd.refresh();
-            }}><option disabled selected>${m.drawing_board_build_choose()}</option>${sites.map((site) => html`<option>${name(site)}</option>`)}</select>`
-      }</div>
-      ${op.sites.map((site) =>
-        'face' in site || site.a === site.b
-          ? nothing
-          : input(
-              m.drawing_board_build_percent({
-                edge: edgeName(site),
-              }),
-              site.t ? rounded(site.t * 100) : '',
-              (v) => {
-                site.t = Number(v) / 100;
-              },
-              1,
-              99,
-              1
-            )
-      )}
+      ${Array.from({ length: pickCount(op) }, (_, i) => {
+        const site = op.sites[i];
+        const edge = site && 'a' in site && site.a !== site.b ? site : null;
+        return html`<div class="capy-build-actions capy-slice-row">
+         <span data-picked=${!!site}>${i + 1}</span>
+         ${
+           site
+             ? html`<button type="button" @click=${edit(() => op.sites.splice(i, 1))}>${edge ? edgeName(edge) : name(site)} ×</button>`
+             : i === op.sites.length
+               ? html`<select aria-label=${m.drawing_board_build_choose()} @change=${(
+                   e: Event
+                 ) => {
+                   const el = e.target as HTMLSelectElement;
+                   if (el.selectedIndex <= 0) return;
+                   pickSite(
+                     op.sites,
+                     sites[el.selectedIndex - 1],
+                     pickCount(op)
+                   );
+                   el.selectedIndex = 0;
+                   cmd.refresh();
+                 }}><option disabled selected>${m.drawing_board_build_choose()}</option>${sites.map((site) => html`<option>${name(site)}</option>`)}</select>`
+               : html`<span class="capy-slice-wait">${m.drawing_board_build_choose()}</span>`
+}
+         ${
+           edge
+             ? html`<label>${numberField(
+                 m.drawing_board_build_percent({ edge: edgeName(edge) }),
+                 edge.t ? rounded(edge.t * 100) : '',
+                 (v) => {
+                   edge.t = Number(v) / 100;
+                 },
+                 1,
+                 99,
+                 1
+               )}%</label>`
+             : nothing
+}
+         </div>`;
+      })}
       ${full && !(cutting ? sliced : next) ? note(cutting ? m.drawing_board_build_cut_error() : m.drawing_board_build_crease_error()) : nothing}
       ${actions(
         cancel,
@@ -748,6 +873,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     cut: m.drawing_board_build_cross_section,
     fold: m.drawing_board_build_fold,
     raise: m.drawing_board_build_raise,
+    shade: m.drawing_board_shade,
   }[op.mode];
-  return html`<div class="capy-solid-panel capy-reshape capy-build">${op.mode === 'raise' && !op.base ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
+  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'raise' && !op.base ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
 }

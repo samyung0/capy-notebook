@@ -233,6 +233,7 @@ export type SegmentPen = {
 type MarkBody =
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
+  | { at: PointRef[]; type: 'shade' }
   | ({ from: PointRef; to: PointRef; type: 'segment' } & SegmentPen)
   | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
   | {
@@ -279,6 +280,7 @@ function refsOf(mark: PlacedMark): PartRef[] {
       return [mark.at];
     case 'segment':
       return [mark.from, mark.to];
+    case 'shade':
     case 'angle':
       return mark.at;
     case 'lineFace':
@@ -303,6 +305,8 @@ function withRefs<M extends PlacedMark>(
         return { ...mark, at: to(mark.at) };
       case 'segment':
         return { ...mark, from: to(mark.from), to: to(mark.to) };
+      case 'shade':
+        return { ...mark, at: mark.at.map((r) => to(r)) };
       case 'angle':
         return {
           ...mark,
@@ -634,6 +638,14 @@ export function isSolidMark(
     case 'point':
       return (
         keys('at', 'text', 'type') && isPoint(mark.at) && isText(mark.text)
+      );
+    case 'shade':
+      return (
+        keys('at', 'type') &&
+        Array.isArray(mark.at) &&
+        mark.at.length >= 3 &&
+        mark.at.length <= BOARD_CATALOG.limits.SOLID_FACE_CORNERS_MAX &&
+        mark.at.every(isPoint)
       );
     case 'segment':
       return (

@@ -44,6 +44,7 @@ import {
   solidOf,
   sub,
 } from './mesh';
+import { figureSvg } from './paint';
 
 /* A solid's drawing (Epo 2026-12-05, B1/P1; 2026-12-06, S1/C1/H1): parallel
  * projection, hidden edges from face normals for the whole stack, edges chained
@@ -1216,4 +1217,25 @@ it('keeps a folded sheet’s face marks attached and D clear of AD at two scales
     const distance = Math.hypot(a - x - t * (u - x), b - y - t * (v - y));
     expect(distance).toBeGreaterThan(8);
   }
+});
+
+it('fills the projected section behind the mesh and bounds its polygon', () => {
+  const p = project(cuboid, DEFAULT_TURN, FRAME, 'ball', 0);
+  const ids = [0, 2, 6, 4];
+  const mark: SolidMark = {
+    at: ids.map((corner) => ({ corner, part: 0 })),
+    id: 'shade',
+    on: made('cuboid'),
+    type: 'shade',
+  };
+  expect(isSolidMark(mark, isId)).toBe(true);
+  expect(isSolidMark({ ...mark, at: mark.at.slice(0, 2) }, isId)).toBe(false);
+  expect(
+    isSolidMark({ ...mark, at: [...mark.at, ...mark.at, mark.at[0]] }, isId)
+  ).toBe(false);
+  const fig = figureOf(p, 'dashed', [mark]);
+  expect(fig.marks[0].shade).toEqual(ids.map((i) => p.points[i]));
+  const svg = figureSvg(fig, { ink: '#111', quiet: '#555' });
+  expect(svg).toContain('fill-opacity="0.22"');
+  expect(svg.indexOf('fill-opacity')).toBeLessThan(svg.indexOf('stroke-width'));
 });

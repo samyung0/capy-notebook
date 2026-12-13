@@ -14,6 +14,7 @@ import {
   faceAt,
   faceRef,
   frontFace,
+  insidePolygon,
   lineAt,
   NEAR,
   offLine,
@@ -765,6 +766,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const labelFont = ({ type }: FigureMark) =>
     type === 'length' ? FONT.length : FONT.angle;
   /** The added mark under a pixel: its lines, arc, square, dot or label. */
+  const shadeAt = (figure: Figure, at: Vec) => {
+    for (let i = figure.marks.length - 1; i >= 0; i--) {
+      const mark = figure.marks[i];
+      if (mark.shade && insidePolygon(at, mark.shade)) return mark;
+    }
+    return null;
+  };
   const markAt = (figure: Figure, at: Vec) =>
     figure.marks.find(
       (mark) =>
@@ -775,7 +783,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR) ||
         (mark.label &&
           inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark))))
-    ) ?? null;
+    ) ??
+    (nameAt(figure, at) ? null : shadeAt(figure, at)) ??
+    null;
   const nameAt = (figure: Figure, at: Vec) =>
     figure.names.find(({ at: place, text }) =>
       inBox(at, labelBox(place, text, FONT.name))
@@ -1550,6 +1560,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.lineWidth = 3;
     for (const mark of figure.marks) {
       if (!lit.has(mark.id)) continue;
+      if (mark.shade) strokeLine([...mark.shade, mark.shade[0]]);
       for (const line of mark.lines ?? []) {
         ctx.lineWidth = widthOf(line) + 1;
         ctx.setLineDash(dashOf(line.style));
@@ -1829,7 +1840,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
     );
   };
-  const startReshape = (operation?: 'raise' | 'cut') => {
+  const startReshape = (operation?: 'raise' | 'cut' | 'shade') => {
     const preset = operation && fromPreset(model.form);
     const part = preset ? { ...preset, id: model.form[0].id } : surface();
     if (!part) return;
@@ -1842,13 +1853,19 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       draft: operation
         ? {
             op:
-              operation === 'cut'
+              operation === 'shade'
                 ? {
+                    face: 0,
                     labels: solidOf(model.form).corners.map((c) => c.letter),
-                    mode: 'cut',
-                    sites: [],
+                    mode: 'shade',
                   }
-                : beginRaise(part, 0, 'pyramid'),
+                : operation === 'cut'
+                  ? {
+                      labels: solidOf(model.form).corners.map((c) => c.letter),
+                      mode: 'cut',
+                      sites: [],
+                    }
+                  : beginRaise(part, 0, 'pyramid'),
             source: part,
           }
         : undefined,
@@ -1912,24 +1929,38 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           },
           cancel: cancelDraft,
           marked: shown().length > 0,
-          outline: (outline) => {
+          markRegion: (outline, style) => {
             if (!current()) return;
             // Validate the whole loop before one undoable write, including
             // any annotations added by a collaborator during the preview.
             let marks = model.markList;
-            for (const [i, from] of outline.entries()) {
-              const mark = storedMark(model.form, {
-                from,
-                id: crypto.randomUUID(),
-                style: 'solid',
-                to: outline[(i + 1) % outline.length],
-                type: 'segment',
-                weight: 3,
-              });
-              const next = withMark(marks, mark, model.form);
+            if (style !== 'outline') {
+              const next = withMark(
+                marks,
+                storedMark(model.form, {
+                  at: outline,
+                  id: crypto.randomUUID(),
+                  type: 'shade',
+                }),
+                model.form
+              );
               if (!next) return;
               marks = next;
             }
+            if (style !== 'fill')
+              for (const [i, from] of outline.entries()) {
+                const mark = storedMark(model.form, {
+                  from,
+                  id: crypto.randomUUID(),
+                  style: 'solid',
+                  to: outline[(i + 1) % outline.length],
+                  type: 'segment',
+                  weight: 3,
+                });
+                const next = withMark(marks, mark, model.form);
+                if (!next) return;
+                marks = next;
+              }
             writeMarks(marks);
             cancelDraft();
           },
@@ -2135,7 +2166,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         </div>`
         : nothing
     }
+    ${
+      attach
+        ? html`<div class="capy-solid-actions">
+      <button type="button" class="capy-solid-add-button" @click=${() => startReshape('shade')}>${m.drawing_board_shade()}</button>
     ${preset || (form[0].kind === 'surface' && canSection(form[0])) ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape('cut')}>${m.drawing_board_build_cross_section()}</button>` : nothing}
+    </div>`
+        : nothing
+    }
     ${turnRows()}
   `;
   };

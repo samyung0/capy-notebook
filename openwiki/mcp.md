@@ -1212,6 +1212,8 @@ Exam diagrams use the same fields in the editor, viewer and Rust picture.
 `canvas-math` shows how to offset labels, mark parallel sides, vary line weight
 and fill between arcs or functions. `canvas-geometry` explains how an added
 solid segment can override Auto while the underlying mesh keeps its hidden edges.
+A solid `shade` mark holds 3–8 point references in `at`. The browser and Rust
+fill the polygon beneath the lines when these points form a flat convex loop.
 A standalone `surface` holds indexed faces and 3D vertices for a custom solid or
 open folded sheet. The geometry guide covers its bounds, face coordinates and
 the five linked point constructions. The math guide covers dimension arrows,

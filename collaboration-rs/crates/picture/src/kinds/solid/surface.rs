@@ -22,7 +22,10 @@ fn array(value: &Any) -> Option<&[Any]> {
         None
     }
 }
-fn convex(ps: &[V3]) -> bool {
+pub(super) fn convex(ps: &[V3]) -> bool {
+    if ps.len() < 3 {
+        return false;
+    }
     let n = cross(sub(ps[1], ps[0]), sub(ps[2], ps[0]));
     if length3(n) < EPS {
         return false;

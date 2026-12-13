@@ -113,6 +113,21 @@ fn paint(c: &mut Canvas, figure: &Figure, ink: Option<Color>, quiet: Color) -> R
     c.pen.stroke = ink;
     c.pen.cap = LineCap::Round;
     c.pen.join = LineJoin::Round;
+    // Translucent washes sit under all linework and names.
+    for mark in &figure.marks {
+        if let Some((first, rest)) = mark.shade.split_first() {
+            c.pen.fill = ink;
+            c.pen.alpha = 0.22;
+            c.begin_path();
+            c.move_to(first[0], first[1]);
+            for q in rest {
+                c.line_to(q[0], q[1]);
+            }
+            c.close_path();
+            c.fill();
+            c.pen.alpha = 1.0;
+        }
+    }
     // Batch equal strokes, as in markStrokes.
     let mark_strokes = |c: &mut Canvas, style: Style, base: f64, dash: &[f64]| {
         for weight in 1..=3 {
@@ -212,6 +227,19 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_shaded_section_is_painted_before_the_wireframe() {
+        let marks = r#","marks":{"$map":{"s":{"order":"a0","element":{"id":"s","type":"shade","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"corner":0},{"part":0,"corner":2},{"part":0,"corner":6},{"part":0,"corner":4}]}}}}"#;
+        let items = drawn(&card(CUBOID, marks)).unwrap();
+        assert!(
+            matches!(items.first(), Some(display::Item::Fill{color,..}) if (color.alpha()-0.22).abs()<1e-6)
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| matches!(item,display::Item::Stroke{color,..} if color.alpha()==1.0))
+        );
+    }
     #[test]
     fn a_card_paints_hidden_edges_then_edges_then_names() {
         let items = drawn(&card(CUBOID, "")).unwrap();

@@ -253,6 +253,9 @@ pub enum Body<R> {
         at: R,
         text: Option<String>,
     },
+    Shade {
+        at: Vec<R>,
+    },
     Segment {
         pen: SegmentPen,
         from: R,
@@ -283,6 +286,9 @@ impl<R> Body<R> {
         match self {
             Body::Name { at, text } => Body::Name { at: to(at), text },
             Body::Point { at, text } => Body::Point { at: to(at), text },
+            Body::Shade { at } => Body::Shade {
+                at: at.into_iter().map(to).collect(),
+            },
             Body::Segment { pen, from, to: end } => Body::Segment {
                 pen,
                 from: to(from),
@@ -503,6 +509,20 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             at: f.inner(f.get("at"))?.point()?,
             text: text()?,
         },
+        "shade" => {
+            let Some(Any::Array(at)) = f.get("at") else {
+                return Err(f.wrong());
+            };
+            if !(3..=board_catalog::limits::SOLID_FACE_CORNERS_MAX as usize).contains(&at.len()) {
+                return Err(f.wrong());
+            }
+            Body::Shade {
+                at: at
+                    .iter()
+                    .map(|item| f.inner(Some(item))?.point())
+                    .collect::<Result<_, _>>()?,
+            }
+        }
         "segment" => Body::Segment {
             pen: f.pen()?,
             from: f.inner(f.get("from"))?.point()?,

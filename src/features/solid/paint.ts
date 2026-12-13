@@ -13,6 +13,7 @@ export type SolidInk = {
   quiet: string;
 };
 
+const SHADE = 0.22;
 const EDGE = 2;
 const HIDDEN = 1.4;
 const SEGMENT = 1.6;
@@ -82,6 +83,17 @@ export function paintFigure(
   { ink, quiet }: SolidInk
 ) {
   ctx.save();
+  ctx.save();
+  ctx.globalAlpha *= SHADE;
+  ctx.fillStyle = ink;
+  for (const { shade } of figure.marks)
+    if (shade) {
+      ctx.beginPath();
+      trace(ctx, shade);
+      ctx.closePath();
+      ctx.fill();
+    }
+  ctx.restore();
   ctx.strokeStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -168,6 +180,13 @@ export function figureSvg(
     `<text x="${num(x)}" y="${num(y)}" font-size="${size}" font-family="${serif ? 'Times New Roman, serif' : 'Arial, sans-serif'}"${serif ? ' font-style="italic"' : ''} text-anchor="middle" dominant-baseline="central" fill="${fill}" stroke="none">${escapeText(value)}</text>`;
   const strokes = markStrokes(figure);
   const parts = [
+    ...figure.marks.flatMap(({ shade }) =>
+      shade
+        ? [
+            `<path d="${pathOf([shade])}Z" fill="${ink}" fill-opacity="${SHADE}" stroke="none"/>`,
+          ]
+        : []
+    ),
     path(figure.hidden, HIDDEN, DASH),
     ...strokes.map(({ lines, width, dash }) =>
       dash.length ? path(lines, width, dash) : ''

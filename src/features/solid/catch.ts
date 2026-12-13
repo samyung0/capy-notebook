@@ -89,7 +89,7 @@ export function offLine(at: Vec, [a, b]: [Vec, Vec]) {
   return { off: Math.hypot(at[0] - a[0] - t * dx, at[1] - a[1] - t * dy), t };
 }
 /** Whether a pixel is inside a polygon on the screen. */
-function insidePolygon([x, y]: Vec, polygon: Vec[]) {
+export function insidePolygon([x, y]: Vec, polygon: Vec[]) {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i];

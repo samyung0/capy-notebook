@@ -33,7 +33,7 @@ import {
   type Vec,
   type Vec3,
 } from './mesh';
-import { occluders, splitVisibility } from './surface';
+import { occluders, planarConvex, splitVisibility } from './surface';
 
 /* A solid card's drawing (Epo 2026-12-05, B1/R1/P1; 2026-12-06, S1/C1/H1): its
  * parts at the stored turn, in parallel projection. Faces face the viewer by
@@ -550,6 +550,7 @@ function trimEdges(runs: Vec[][], cuts: [Vec, Vec][]) {
 }
 
 export type FigureMark = {
+  shade?: Vec[];
   /** An angle's arc. */
   arc?: Vec[];
   chevrons?: Vec[][];
@@ -861,6 +862,22 @@ export function figureOf(
 
   const drawn = marks.flatMap((mark): FigureMark[] => {
     switch (mark.type) {
+      case 'shade': {
+        const points = mark.at.map((ref) => pointOf(solid, ref));
+        if (
+          points.length < 3 ||
+          !points.every((p) => p !== null) ||
+          !planarConvex(points)
+        )
+          return [];
+        return [
+          {
+            id: mark.id,
+            shade: points.map((q) => p.onScreen(q)),
+            type: 'shade',
+          },
+        ];
+      }
       case 'point': {
         const at = pointOf(solid, mark.at);
         if (!at) return [];

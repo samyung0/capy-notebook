@@ -576,6 +576,7 @@ pub struct Label {
 /// A drawn mark's kind, for its label's font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
+    Shade,
     Point,
     Segment,
     Angle,
@@ -587,6 +588,7 @@ pub enum MarkKind {
 /// `FigureMark`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FigureMark {
+    pub shade: Vec<V2>,
     pub arc: Option<Vec<V2>>,
     pub dot: Option<V2>,
     pub id: String,
@@ -600,6 +602,7 @@ pub struct FigureMark {
 impl FigureMark {
     fn new(id: &str, kind: MarkKind) -> FigureMark {
         FigureMark {
+            shade: Vec::new(),
             arc: None,
             dot: None,
             id: id.to_owned(),
@@ -977,6 +980,18 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     let mut drawn: Vec<FigureMark> = Vec::new();
     for Placed { id, body } in &marks {
         match body {
+            Body::Shade { at } => {
+                if let Some(points) = at
+                    .iter()
+                    .map(|r| point_of(solid, r))
+                    .collect::<Option<Vec<_>>>()
+                    && super::surface::convex(&points)
+                {
+                    let mut mark = FigureMark::new(id, MarkKind::Shade);
+                    mark.shade = points.into_iter().map(|q| p.on_screen(q)).collect();
+                    drawn.push(mark);
+                }
+            }
             Body::Point { at, text } => {
                 let Some(at) = point_of(solid, at) else {
                     continue;

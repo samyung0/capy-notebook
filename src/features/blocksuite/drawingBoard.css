@@ -3190,6 +3190,55 @@ html.dark:not([data-board-light]) .capy-board {
 .capy-solid-panel.capy-reshape {
   gap: 9px;
 }
+/* Keep the projection fixed as picks add percentage fields. */
+.capy-solid-panel[data-slice] {
+  height: 284px;
+}
+.capy-build-actions.capy-slice-row {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.capy-slice-row > span:first-child {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 50%;
+}
+.capy-slice-row > span[data-picked="true"] {
+  color: white;
+  background: #7557df;
+}
+.capy-slice-wait {
+  flex: 1;
+  padding: 0 8px;
+  line-height: 28px;
+  color: var(--affine-text-secondary-color);
+  border: 1px dashed var(--affine-border-color);
+  border-radius: 6px;
+}
+.capy-slice-row label input {
+  width: 72px;
+}
+.capy-slice-row > select {
+  flex: 1;
+  min-width: 0;
+}
+
+.capy-solid-panel[data-slice] input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--affine-primary-color);
+}
+.capy-solid-panel[data-slice] > .capy-build-actions:last-child {
+  margin-top: auto;
+}
+@container viewport (width < 420px) {
+  .capy-solid-panel[data-slice] {
+    height: 270px;
+  }
+}
 .capy-solid-editor .capy-solid-panel > * {
   flex-shrink: 0;
 }

@@ -4418,9 +4418,13 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
     });
   const preview = async () => {
     await click('Cross-section');
-    for (const label of ['BV · 50%', 'VA · 50%', 'CV · 50%'])
+    const bounds = await panel.boundingBox();
+    for (const label of ['BV · 50%', 'VA · 50%', 'CV · 50%']) {
       await panel.getByRole('combobox').selectOption({ label });
+      expect(await panel.boundingBox()).toEqual(bounds);
+    }
     await click('Preview');
+    expect(await panel.boundingBox()).toEqual(bounds);
   };
   await preview();
   await click('Side 2');
@@ -4435,6 +4439,37 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(read).toEqual([]);
   await page.setViewportSize({ height: 780, width: 360 });
+  await click('Shade');
+  await panel.getByRole('combobox').selectOption({ label: 'ABV' });
+  await click('Apply');
+  await expect
+    .poll(read)
+    .toMatchObject([
+      { at: [{ corner: 0 }, { corner: 1 }, { corner: 4 }], type: 'shade' },
+    ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await click('Shade');
+  await click('Region');
+  for (const label of ['A', 'B', 'VA · 50%'])
+    await panel.getByRole('combobox').selectOption({ label });
+  await click('Apply');
+  await expect.poll(read).toMatchObject([
+    {
+      at: [{ corner: 0 }, { corner: 1 }, { edge: [4, 0], t: 0.5 }],
+      type: 'shade',
+    },
+  ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await preview();
+  await panel.getByRole('checkbox', { name: 'Save shading' }).check();
+  await click('Apply');
+  await expect
+    .poll(async () => (await read())?.map((m) => m.type))
+    .toEqual(['shade', 'segment', 'segment', 'segment', 'segment']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
   await preview();
   await click('Side 1');
   await click('Apply');

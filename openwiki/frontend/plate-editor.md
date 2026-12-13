@@ -6468,8 +6468,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     three corners, points along edges or places inside visible faces. Hollow
     dots show midpoints. Percentages run from the first named endpoint.
     Preview the plane where it intersects the solid. **Highlight on solid**
-    keeps the original form and marks. Shading is temporary. Apply adds the
-    full perimeter as bold solid segments in one Undo step. Each segment
+    keeps the original form and marks. The drawing area stays fixed while
+    points and edge percentages change. Apply adds the full perimeter as
+    bold solid segments. **Save shading** includes a fill in that Undo step.
+    Each segment
     attaches to corners or edge fractions and remains individually editable.
     The whole loop must fit both mark limits. **Side 1** and **Side 2** keep
     the displayed half with the cut closed by a new face. **Section** keeps
@@ -6513,6 +6515,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     Corners are named bottom up across the parts (ABCD below and EFGH above, a prism ABCDEF, a pyramid's apex V, a sphere
     O; a stacked cuboid IJKL); a cylinder, cone, frustum or hemisphere has no named
     corners.
+  - **Shade** on a single flat-sided preset or custom surface selects a face
+    by tap or list. Region uses 3–8 ordered corners or edge points. Each
+    `shade` mark stores point references in `at`. A flat convex region draws
+    in 22% ink behind the wireframe in the editor, SVG and Rust. If an edit
+    temporarily breaks planarity or convexity the fill stays stored. Select
+    and Erase prefer the linework and names over fills beneath them.
   - **Marks** (S1): a keyed list of corner names, placed points, segments, angles at
     three points, the angle between a line and a face (`lineFace`), the angle between
     two faces (`faceAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
