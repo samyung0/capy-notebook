@@ -259,6 +259,7 @@ export const bioNotes: SeedNote[] = [
         'mermaid_bio_central'
       ),
       heading(3, 'Interactive films'),
+      { ...filmNode('f_bio_film_trefoil'), width: '85%' },
       {
         ...filmNode('f_bio_film_live_fractals'),
         hideControls: true,

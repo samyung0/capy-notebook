@@ -1362,9 +1362,9 @@ workspace read is invalidated with the owned lists (`invalidateOwnedMaterials`).
 
 Upload media and the slash menu (`/manim`, `/film`) have **Manim film**
 (Epo 2026-11-27, named so it isn't read as an ordinary video), always shown:
-the same dialog over the workspace's films (`kind` `film` files), with no
-Create new and, with none, "No ManimGX films uploaded yet" (room for a link to
-the exporter later). It inserts a top-level void `film` block `{id, fileId}`
+a searchable [thumbnail grid or list](../films.md#embed-settings) of the
+workspace's films (`kind` `film` files), with no Create new and, with none,
+"No ManimGX films uploaded yet". It inserts a top-level void `film` block `{id, fileId}`
 (`filmNode`), a live link to the file, not a copy (films.md). The block
 (`blocks/FilmElement.tsx`) plays the film in a resizable `MediaFrame`.
 `FilmEmbed` loads it on screen, lets it go 3 s after leaving and resumes

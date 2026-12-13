@@ -7,6 +7,8 @@ import {
 } from '@/api/hooks';
 import type { SourceFile } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
+import type { ListView } from '@/components/app/ListToolbar';
+import { ThumbnailPanel } from '@/components/app/ThumbnailPanel';
 import { FileIcon, type FileIconName } from '@/components/ui/FileIcon';
 import { SkeletonList } from '@/components/ui/feedback';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -25,6 +27,7 @@ export type PickRow = {
   icon: FileIconName;
   meta: string;
   name: string;
+  thumbnailUrl?: string;
 };
 type Row = PickRow & { kind: 'quiz' | 'file' };
 
@@ -46,6 +49,7 @@ export function paperFileRows(
           ? m.assignment_paper_hidden()
           : formatFileSize(file.sizeBytes)),
       name: file.name,
+      thumbnailUrl: file.thumbnailUrl,
     }));
 }
 
@@ -59,6 +63,7 @@ export function PickList({
   picked,
   query,
   rows,
+  view,
 }: {
   /** What an empty list says (not a search that matches nothing). */
   empty?: string;
@@ -69,6 +74,8 @@ export function PickList({
   query: string;
   /** Undefined while loading. */
   rows: PickRow[] | undefined;
+  /** Thumbnail choices, or plain file rows when omitted. */
+  view?: ListView;
 }) {
   if (failed)
     return (
@@ -88,28 +95,74 @@ export function PickList({
         {query ? m.common_no_matches() : empty}
       </p>
     );
+  const grid = view === 'grid';
   return (
-    <div aria-label={label} role="radiogroup">
+    <div
+      aria-label={label}
+      className={cn(grid && 'grid grid-cols-2 gap-2 sm:grid-cols-3')}
+      role="radiogroup"
+    >
       {shown.map((row) => {
         const on = row.id === picked;
         return (
           <FileMenuRow
             aria-checked={on}
-            className={cn('font-normal', on && 'bg-surface-hover-bg')}
+            className={cn(
+              'font-normal',
+              view &&
+                'min-w-0 rounded-card p-1.5 focus-visible:ring-2 focus-visible:ring-action-accent focus-visible:ring-inset',
+              grid &&
+                'relative flex-col items-stretch gap-1.5 hover:bg-item-hover',
+              on &&
+                (view
+                  ? 'bg-tint-accent-1 hover:bg-tint-accent-1'
+                  : 'bg-surface-hover-bg')
+            )}
             key={row.id}
             onClick={() => onPick(row.id)}
             role="radio"
+            title={view ? row.name : undefined}
           >
             <span
               aria-hidden
               className={cn(
                 'size-4 shrink-0 rounded-full border-[1.5px] border-fg-muted',
-                on && 'border-[5px] border-action'
+                grid &&
+                  'absolute top-3 right-3 z-1 border-white/90 bg-black/20 shadow-chip',
+                on && 'border-[5px] border-action',
+                view && on && 'border-solid-accent-1 bg-white',
+                grid && on && 'ring-2 ring-white'
               )}
             />
-            <FileIcon className="size-4 shrink-0" name={row.icon} />
-            <span className="min-w-0 flex-1 truncate">{row.name}</span>
-            <span className="t-meta shrink-0 text-fg-muted">{row.meta}</span>
+            {view ? (
+              <ThumbnailPanel
+                className={cn(
+                  'aspect-video rounded-button',
+                  !grid && 'h-9 w-16'
+                )}
+                icon={row.icon}
+                thumbnailUrl={row.thumbnailUrl}
+              />
+            ) : (
+              <FileIcon className="size-4 shrink-0" name={row.icon} />
+            )}
+            <span
+              className={cn(
+                grid
+                  ? 'line-clamp-2 break-words px-1 font-semibold leading-tight'
+                  : 'min-w-0 flex-1 truncate'
+              )}
+            >
+              {row.name}
+            </span>
+            <span
+              className={cn(
+                't-meta shrink-0 text-fg-muted',
+                grid && 'mt-auto px-1 leading-tight'
+              )}
+            >
+              {row.meta}
+            </span>
           </FileMenuRow>
         );
       })}

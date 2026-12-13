@@ -110,6 +110,7 @@ import liveSurfacesFilmUrl from './fixtures/films/live_surfaces.cmv?url';
 import mengerFilmUrl from './fixtures/films/menger.cmv?url';
 import shapesFilmUrl from './fixtures/films/shapes_to_play_with.cmv?url';
 import shapesVideoFilmUrl from './fixtures/films/shapes_video.cmv?url';
+import trefoilFilmUrl from './fixtures/films/trefoil.cmv?url';
 import { markdownSamples } from './markdownSamples';
 import {
   nearLimitCards,
@@ -1144,6 +1145,14 @@ standaloneSeeds.forEach((seed, index) => {
 // from the film's own complex formula (addendum 5).
 (
   [
+    // One static frame with a grabbable mesh. Inserts inherit its display.
+    [
+      'f_bio_film_trefoil',
+      'Trefoil knot.cmv',
+      trefoilFilmUrl,
+      20_516,
+      { hideControls: true, transparent: true },
+    ],
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
     ['f_bio_film_euler', "Euler's identity.cmv", eulerFilmUrl, 265_596],
     ['f_bio_film_circle', 'Area of a circle.cmv', circleAreaFilmUrl, 1_042_168],
@@ -1207,10 +1216,11 @@ standaloneSeeds.forEach((seed, index) => {
       551_491,
     ],
   ] as const
-).forEach(([id, name, url, sizeBytes], index) => {
+).forEach(([id, name, url, sizeBytes, filmDisplay], index) => {
   fileLinks[id] = { url };
   files.push({
     addedAt: hours(3 + index),
+    filmDisplay,
     hasBytes: true,
     id,
     indexed: false,

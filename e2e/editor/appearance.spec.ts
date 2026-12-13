@@ -378,7 +378,7 @@ test('note film keeps its own size and display settings in Preview', async ({
     .first();
   const videoFrame =
     '[class~="group/media"]:has([data-film-id="f_bio_film_shapes_video"])';
-  await expect(editor.locator('[data-film-id]')).toHaveCount(2, {
+  await expect(editor.locator('[data-film-id]')).toHaveCount(3, {
     timeout: 30_000,
   });
   const film = editor.locator(videoFrame);
@@ -415,4 +415,38 @@ test('note film keeps its own size and display settings in Preview', async ({
   await expect(
     resized.getByRole('button', { name: m.film_full_screen() })
   ).toHaveCount(0);
+});
+
+test('film picker keeps the search and selection between thumbnails and list', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/ws_bio?material=mat_note_1');
+  const editor = page
+    .locator('[data-slate-editor="true"][contenteditable="true"]')
+    .first();
+  const film = editor.locator(
+    '[class~="group/media"]:has([data-film-id="f_bio_film_trefoil"])'
+  );
+  await film.hover({ timeout: 30_000 });
+  await film.getByRole('button', { name: m.editor_film_replace() }).click();
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('textbox', {
+    name: m.embed_pick_search_films(),
+  });
+  const grid = dialog.getByRole('button', { name: m.list_view_grid() });
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
+  await search.fill('Menger');
+  const result = dialog.getByRole('radio', { name: /Menger slice/ });
+  await expect(result.locator('img')).toHaveJSProperty('naturalWidth', 480);
+  await result.click();
+  await dialog.getByRole('button', { name: m.list_view_list() }).click();
+  await expect(search).toHaveValue('Menger');
+  await expect(result).toBeChecked();
+  await page.setViewportSize({ height: 760, width: 360 });
+  await grid.click();
+  await expect(result).toBeInViewport();
+  await dialog.getByRole('button', { name: m.action_insert() }).click();
+  await expect(
+    editor.locator('[data-film-id="f_bio_film_menger"]')
+  ).toBeVisible();
 });

@@ -56,6 +56,17 @@ export const FILE_THUMBNAILS: Record<string, string> = {
   'mock-preview-image': '/mock-thumbnails/missing.webp',
 };
 
+// Representative stills for the film picker. Many demo scenes open on
+// black, so these MSW cards use a later frame from the same scene.
+for (const [path, url] of Object.entries(
+  import.meta.glob<string>('./fixtures/thumbs/films/*.webp', {
+    eager: true,
+    import: 'default',
+  })
+)) {
+  FILE_THUMBNAILS[path.slice(path.lastIndexOf('/') + 1, -5)] = url;
+}
+
 /** Opening characters of text-kind files. */
 export const FILE_TEXT: Record<string, string> = {
   'bio-state-ready': '# Biology notes\n\nStored without indexing.\n',

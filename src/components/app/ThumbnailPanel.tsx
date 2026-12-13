@@ -42,6 +42,7 @@ const PAGE_KINDS: FileKind[] = ['pdf', 'doc', 'slides', 'sheet'];
  * row then shows the bare icon); a failed image is not retried. */
 export const ThumbnailPanel = memo(function ThumbnailPanel({
   icon,
+  className,
   cover,
   fileKind,
   inset = false,
@@ -50,7 +51,12 @@ export const ThumbnailPanel = memo(function ThumbnailPanel({
   pill,
   small = false,
   dense = false,
-}: Thumbnail & { icon: FileIconName; small?: boolean; dense?: boolean }) {
+}: Thumbnail & {
+  className?: string;
+  icon: FileIconName;
+  small?: boolean;
+  dense?: boolean;
+}) {
   const [failedUrl, setFailedUrl] = useState<string>();
   // Previews arrive as open JSON. A diagram draws only when its source
   // parses; one that does not is a failed preview, like a broken image.
@@ -135,7 +141,8 @@ export const ThumbnailPanel = memo(function ThumbnailPanel({
               dense ? 'aspect-[16/10]' : 'aspect-[16/11]'
             ),
         // A recents row's bare kind icon sits without the tile.
-        small && body && 'border border-divider bg-(--surface-canvas)'
+        small && body && 'border border-divider bg-(--surface-canvas)',
+        className
       )}
     >
       {body ?? fallback}

@@ -52,8 +52,18 @@ frame keeps room for the player controls. Each switch inherits its file's
 value until changed. Only that switch is written to the block (`transparent`
 or `hideControls`). Reset removes both overrides and keeps the width. The
 file and other embeds are unaffected. The MSW Biology lecture note's
-Interactive films section demonstrates a Julia set with sliders and a video
-with playback controls.
+Interactive films section demonstrates a trefoil knot, a Julia set with
+sliders and a video with playback controls. The trefoil is a single drawn
+frame, the smallest valid CMV. Its tagged tube mesh rotates and scales
+without a timeline or sliders. Its file settings keep the background
+transparent and playback controls hidden.
+
+Notes and slides share the film picker. It opens in a grid and remembers the
+last view on the device (`capy.filmPicker.view`). Both views use the file
+list's thumbnail URLs and show a film icon when an image is missing. Browsing
+doesn't open any players. The MSW gallery uses stills from the example scenes,
+including later frames for scenes that open on black. The live viewer
+continues to capture the first frame.
 
 The upload metadata and `PATCH /api/files/{id}` accept `filmDisplay`
 (`transparent` and `hideControls`, both booleans). Migration 0216 carries the
