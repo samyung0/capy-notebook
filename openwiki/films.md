@@ -66,7 +66,7 @@ including later frames for scenes that open on black. The live viewer
 continues to capture the first frame.
 
 The upload metadata and `PATCH /api/files/{id}` accept `filmDisplay`
-(`transparent` and `hideControls`, both booleans). Migration 0216 carries the
+(`transparent` and `hideControls`, both booleans). Migration 0219 carries the
 settings from the upload session to the file. CMV bytes, thumbnails and
 the exporter stay independent of presentation.
 

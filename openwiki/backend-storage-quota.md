@@ -185,7 +185,7 @@ the quiz bounds; one copy moves at most 64 MiB of question JSON
 (`BankCopyMaxBytes`).
 
 **Workspace icons** (2026-12-13). A saved workspace can reference another
-of its own cover uploads via `workspaces.icon_asset_id` (0215). Setting or
+of its own cover uploads via `workspaces.icon_asset_id` (0218). Setting or
 clearing one slot keeps the other. Choosing a catalog icon sends an empty
 `iconAsset`. If its uploader deletes an icon, the reference clears and
 `icon_id` still names the catalog choice. Cloning a selected custom icon
