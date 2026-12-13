@@ -153,3 +153,28 @@ it('keeps a zero class flat and each cubic monotone even for very uneven interva
   expect(polygon.points[1][0]).toBeCloseTo(108 + (436 * 5.0005) / 40);
   expect(polygon.points[1][1]).toBeCloseTo(162);
 });
+
+it('draws an empty scale at the same extents as a grouped plot with no invented points', () => {
+  const c = new SvgRecorder(600, 360, () => 0);
+  const strokes = vi.spyOn(c, 'moveTo');
+  const points = vi.spyOn(c, 'arc');
+  const labels = vi.spyOn(c, 'fillText');
+  drawStatistics(
+    c,
+    { h: 360, w: 600, x: 0, y: 0 },
+    {
+      kind: 'examGrid',
+      x: { divisions: 10, label: 'Time', max: 220, min: 120, step: 20 },
+      y: { divisions: 5, label: 'Frequency', max: 35, min: 0, step: 10 },
+    },
+    EXPORT_PAPER
+  );
+  expect(points).not.toHaveBeenCalled();
+  expect(strokes).toHaveBeenCalledTimes(51 + 19);
+  expect(strokes).toHaveBeenCalledWith(151.6, 54);
+  expect(labels).toHaveBeenCalledWith('120', 108, 291);
+  expect(labels).toHaveBeenCalledWith('220', 544, 291);
+  expect(labels).toHaveBeenCalledWith('35', 98, 54);
+  expect(labels).toHaveBeenCalledWith('Frequency', 300, 24);
+  expect(labels).toHaveBeenCalledWith('Time', 300, 337);
+});

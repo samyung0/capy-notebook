@@ -7030,6 +7030,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Student answer boards keep the manual bar and pie tools. They show supplied
   diagrams locked and exclude them from the student's answer count. The
   typed data is part of the drawing and is visible to readers of the board.
+  **Blank exam grid** creates a fresh `examGrid` with only X and Y axis
+  definitions. The teacher sets each range, tick spacing, subdivisions and
+  optional title. A partial last interval ends at the requested maximum.
+  Every tick stays on its scale even if nearby numbers would overlap. The
+  axes frame the bottom and left edges, including for negative minima.
+  There are at most 100 small intervals per axis and 10 per major interval.
+  The editor and server batch lines by weight, then draw the axes over them.
   A box plot takes the five-number summary. A histogram takes up to 24 bins
   with shared edges and integer counts. Bar height is frequency divided by
   class width, so area represents frequency. Frequency polygons and cumulative

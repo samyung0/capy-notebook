@@ -604,16 +604,18 @@ func Get() Catalog {
 			"BARS_MAX": 24,
 			// One typed statistics data set. Coordinates use up to three
 			// decimal places, frequencies are whole counts.
-			"STATS_BINS_MAX":   24,
-			"STATS_VALUE_MAX":  1_000_000,
-			"STATS_ROWS_MAX":   16,
-			"STATS_STEM_MAX":   6,
-			"STATS_LEAVES_MAX": 32,
-			"STATS_KEY_MAX":    48,
-			"STATS_LABEL_MAX":  32,
-			"AXIS_MAX":         1_000_000_000,
-			"SPOKES_MAX":       60,
-			"LABELS_MAX":       60,
+			"EXAM_GRID_INTERVALS_MAX": 100,
+			"EXAM_GRID_DIVISIONS_MAX": 10,
+			"STATS_BINS_MAX":          24,
+			"STATS_VALUE_MAX":         1_000_000,
+			"STATS_ROWS_MAX":          16,
+			"STATS_STEM_MAX":          6,
+			"STATS_LEAVES_MAX":        32,
+			"STATS_KEY_MAX":           48,
+			"STATS_LABEL_MAX":         32,
+			"AXIS_MAX":                1_000_000_000,
+			"SPOKES_MAX":              60,
+			"LABELS_MAX":              60,
 			// A pie label's text size in pixels, as its frame's corners set it, as a
 			// graph label's.
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,

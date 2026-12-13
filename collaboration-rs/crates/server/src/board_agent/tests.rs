@@ -2714,6 +2714,11 @@ fn exam_notation_survives_an_agent_edit_and_renders() {
 fn exam_diagrams_survive_a_question_board_round_trip() {
     let diagrams = json!([
         add(
+            json!({"type":"statistics","id":"grid","x":1250,"y":480,"w":600,"h":360,"data":{
+            "kind":"examGrid","x":{"min":120,"max":220,"step":20,"divisions":10,"label":"Time"},
+            "y":{"min":0,"max":35,"step":10,"divisions":5,"label":"Frequency"}}})
+        ),
+        add(
             json!({"type":"statistics","id":"stems","x":50,"y":40,"w":600,"h":360,
             "data":{"kind":"stemLeaf","rows":[{"stem":"3","leaves":"2 3 3 6"},
                 {"stem":"4","leaves":""},{"stem":"5","leaves":"1 p"}],"key":"3 | 2 means 32"}})
@@ -2742,6 +2747,6 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
     webp_of(&picture);
     let saved = super::board_json::update_of(&picture["board"]).unwrap();
     let reopened = question_board(saved, None, false).unwrap().0;
-    assert_eq!(reopened["count"], 5);
+    assert_eq!(reopened["count"], 6);
     assert_eq!(reopened["records"], picture["records"]);
 }

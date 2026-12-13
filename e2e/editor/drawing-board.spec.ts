@@ -26,7 +26,12 @@ async function openBoard(page: Page, url = '/dev/drawing') {
 
 /** Picks a piece out of a toolbar slot (a click lifts it) and drops it in the middle
  * of the board. */
-async function placePiece(page: Page, slot: string, kind: string) {
+async function placePiece(
+  page: Page,
+  slot: string,
+  kind: string,
+  dropX = slot === 'capy-misc-panel' ? 0.25 : 0.5
+) {
   // The dev scenario panel sits over the toolbar's right end.
   await page.addStyleTag({
     content: '[data-testid="mock-scenario-panel"] { display: none; }',
@@ -44,7 +49,7 @@ async function placePiece(page: Page, slot: string, kind: string) {
   if (!board) throw new Error('no board');
   // Misc's panel covers the board's middle, and a drop on it puts nothing down.
   const middle = [
-    board.x + board.width * (slot === 'capy-misc-panel' ? 0.25 : 0.5),
+    board.x + board.width * dropX,
     board.y + board.height * 0.4,
   ] as const;
   await page.mouse.move(...middle, { steps: 6 });
@@ -52,8 +57,8 @@ async function placePiece(page: Page, slot: string, kind: string) {
 }
 
 /** A point on the first card, from 0 to 1 across it, on the page. */
-async function onCard(page: Page) {
-  const box = (await page.evaluate(() => {
+async function onCard(page: Page, cardType = 'plane') {
+  const box = (await page.evaluate((wanted) => {
     const root = document.querySelector('affine-edgeless-root') as unknown as {
       getBoundingClientRect(): DOMRect;
       gfx: {
@@ -70,7 +75,7 @@ async function onCard(page: Page) {
       };
     };
     const card = root.gfx.layer.canvasElements.find(
-      ({ type }) => type === 'plane'
+      ({ type }) => type === wanted
     );
     if (!card) throw new Error('no card');
     const rect = root.getBoundingClientRect();
@@ -85,7 +90,7 @@ async function onCard(page: Page) {
       x: rect.x + left,
       y: rect.y + top,
     };
-  })) as { h: number; w: number; x: number; y: number };
+  }, cardType)) as { h: number; w: number; x: number; y: number };
   return (x: number, y: number) =>
     [box.x + x * box.w, box.y + y * box.h] as const;
 }
@@ -3785,7 +3790,7 @@ test('the teacher authors an unequal-bin histogram while the student keeps the m
   await expect(panel.locator('.tile[data-kind="bar"]')).toBeVisible();
   await expect(
     panel.locator(
-      '[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"],[data-kind="frequencyPolygon"],[data-kind="cumulativeFrequency"]'
+      '[data-kind="examGrid"],[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"],[data-kind="frequencyPolygon"],[data-kind="cumulativeFrequency"]'
     )
   ).toHaveCount(0);
 });
@@ -3830,6 +3835,55 @@ test.describe('phone statistics', () => {
     hasTouch: true,
     isMobile: true,
     viewport: { height: 760, width: 360 },
+  });
+  test('a blank exam grid opens for editing on a phone', async ({ page }) => {
+    test.slow();
+    await openBoard(page);
+    await page.evaluate('window.__mount({serverDrawn:true})');
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    const next = page.locator('.senior-nav-button-wrapper.next icon-button');
+    await next.tap();
+    await next.tap();
+    await page.locator('capy-misc-button').tap();
+    const tile = page.locator('capy-misc-panel [data-kind="examGrid"]');
+    await expect(tile).toBeInViewport();
+    await tile.tap();
+    const dialog = page.getByRole('dialog', { name: 'Blank exam grid' });
+    await expect(dialog).toBeVisible({ timeout: 8000 });
+    for (const axis of ['X axis', 'Y axis']) {
+      for (const [label, value] of [
+        ['Minimum', '0'],
+        ['Maximum', '60'],
+        ['Tick spacing', '10'],
+        ['Subdivisions', '10'],
+      ]) {
+        await dialog
+          .getByLabel(axis + ' ' + label, { exact: true })
+          .fill(value);
+      }
+    }
+    await expect(
+      dialog.getByLabel('Y axis Subdivisions', { exact: true })
+    ).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole('button', { name: 'Save' }).tap();
+    await expect.poll(() => canvas(page)).toEqual(['statistics']);
+    await page
+      .locator('affine-toolbar-widget')
+      .getByLabel('Edit the chart')
+      .tap({ timeout: 6000 });
+    const maximum = dialog.getByLabel('Y axis Maximum', { exact: true });
+    await expect(maximum).toHaveValue('60');
+    await maximum.fill('50');
+    await dialog.getByRole('button', { name: 'Save' }).tap();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')?.data.y.max"
+        )
+      )
+      .toBe(50);
   });
   test('a keyed stem-and-leaf diagram keeps the gap between stems', async ({
     page,
@@ -3964,3 +4018,71 @@ for (const data of [
     }
   );
 }
+
+test('students can draw on a locked blank exam grid without receiving a data series', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate(
+    "window.__mount({serverDrawn:true,answerArea:{label:'Answer area'}})"
+  );
+  await placePiece(page, 'capy-misc-panel', 'examGrid', 0.33);
+  const dialog = page.getByRole('dialog', { name: 'Blank exam grid' });
+  await expect(dialog).toBeVisible({ timeout: 8000 });
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const saveButton = dialog.getByRole('button', { name: 'Save' });
+  const data = {
+    kind: 'examGrid',
+    x: { divisions: 10, label: 'Time (min)', max: 220, min: 120, step: 20 },
+    y: { divisions: 5, label: 'Frequency', max: 35, min: 0, step: 10 },
+  };
+  for (const [name, axis] of [
+    ['X axis', data.x],
+    ['Y axis', data.y],
+  ] as const) {
+    for (const [label, value] of [
+      ['Label', axis.label],
+      ['Minimum', axis.min],
+      ['Maximum', axis.max],
+      ['Tick spacing', axis.step],
+      ['Subdivisions', axis.divisions],
+    ]) {
+      await field(name + ' ' + label).fill(String(value));
+    }
+  }
+  await field('X axis Tick spacing').fill('1');
+  await expect(saveButton).toBeDisabled();
+  await field('X axis Tick spacing').fill('20');
+  await expect(saveButton).toBeEnabled();
+
+  await saveButton.click();
+  await expect.poll(() => canvas(page)).toEqual(['statistics']);
+  const question = await save(page);
+  const mount = (saved?: string) =>
+    page.evaluate(
+      `window.__mount({answering:true,answerArea:{label:'Answer area'},saved:${JSON.stringify(saved)},question:{board:${JSON.stringify(question)},tip:'Question'}})`
+    );
+  await mount();
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await expect
+    .poll(() => page.evaluate(`[${card}?.isLocked(),${card}?.data]`))
+    .toEqual([true, data]);
+  expect(await canvas(page)).toEqual([]);
+  const at = await onCard(page, 'statistics');
+  await page.locator('edgeless-pen-tool-button').first().click();
+  await page.mouse.move(...at(0.28, 0.6));
+  await page.mouse.down();
+  for (let i = 1; i <= 15; i++)
+    await page.mouse.move(...at(0.28 + i * 0.025, 0.6 - i * 0.02));
+  await page.mouse.up();
+  await expect.poll(() => canvas(page)).toEqual(['brush']);
+  const answer = await save(page);
+  await mount(answer);
+  await expect.poll(() => canvas(page)).toEqual(['brush']);
+  expect(await page.evaluate(`[${card}.isLocked(),${card}.data]`)).toEqual([
+    true,
+    data,
+  ]);
+});

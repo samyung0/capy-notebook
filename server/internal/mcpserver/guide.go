@@ -304,7 +304,7 @@ func valueWords(c boardcatalog.Catalog, value string) string {
 	case "marksFrame":
 		return "[middle x, middle y, width, height], shares of the box"
 	case "statisticsData":
-		return "a box plot, histogram, frequency polygon, cumulative frequency curve or stem-and-leaf data set"
+		return "a blank exam grid, box plot, histogram, frequency polygon, cumulative frequency curve or stem-and-leaf diagram"
 	case "solidForm":
 		return "list of parts"
 	case "pitch":

@@ -1,0 +1,105 @@
+{
+  "budget": 1829,
+  "elements": [
+    {
+      "id": "grid0",
+      "type": "statistics",
+      "index": "a0",
+      "xywh": "[45,36,880,528]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examGrid",
+        "x": {
+          "label": "Time (minutes)",
+          "min": 120,
+          "max": 220,
+          "step": 20,
+          "divisions": 10
+        },
+        "y": {
+          "label": "Frequency",
+          "min": 0,
+          "max": 35,
+          "step": 10,
+          "divisions": 5
+        }
+      }
+    },
+    {
+      "id": "grid1",
+      "type": "statistics",
+      "index": "a1",
+      "xywh": "[995,36,880,528]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examGrid",
+        "x": {
+          "label": "Time (minutes)",
+          "min": 0,
+          "max": 60,
+          "step": 10,
+          "divisions": 10
+        },
+        "y": {
+          "label": "Cumulative frequency",
+          "min": 0,
+          "max": 60,
+          "step": 10,
+          "divisions": 10
+        }
+      }
+    },
+    {
+      "id": "grid2",
+      "type": "statistics",
+      "index": "a2",
+      "xywh": "[45,636,880,528]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examGrid",
+        "x": {
+          "label": "Temperature (°C)",
+          "min": -5,
+          "max": 35,
+          "step": 5,
+          "divisions": 5
+        },
+        "y": {
+          "label": "Change (mm)",
+          "min": -0.1,
+          "max": 0.2,
+          "step": 0.03,
+          "divisions": 10
+        }
+      }
+    },
+    {
+      "id": "grid3",
+      "type": "statistics",
+      "index": "a3",
+      "xywh": "[995,636,880,528]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examGrid",
+        "x": {
+          "label": "",
+          "min": -20,
+          "max": 20,
+          "step": 5,
+          "divisions": 1
+        },
+        "y": {
+          "label": "",
+          "min": 0,
+          "max": 100,
+          "step": 20,
+          "divisions": 2
+        }
+      }
+    }
+  ]
+}

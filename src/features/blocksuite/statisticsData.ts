@@ -4,6 +4,8 @@ import { m } from '@/i18n';
 import { textLength } from '@/lib/textLength';
 
 const {
+  EXAM_GRID_DIVISIONS_MAX,
+  EXAM_GRID_INTERVALS_MAX,
   STATS_BINS_MAX,
   STATS_VALUE_MAX,
   STATS_ROWS_MAX,
@@ -113,7 +115,50 @@ const grouped = z
     path: ['edges'],
   });
 
+const divisionsError = () =>
+  m.drawing_board_exam_divisions_invalid({ max: EXAM_GRID_DIVISIONS_MAX });
+const examAxis = z
+  .strictObject({
+    divisions: z
+      .number({ error: divisionsError })
+      .refine(
+        (n) => Number.isInteger(n) && n >= 1 && n <= EXAM_GRID_DIVISIONS_MAX,
+        { error: divisionsError }
+      ),
+    label: line(STATS_LABEL_MAX, false),
+    max: quantity,
+    min: quantity,
+    step: quantity,
+  })
+  .superRefine((axis, ctx) => {
+    // Compare integer thousandths to keep exact decimal endpoints at the limit.
+    const span = Math.round(axis.max * 1000) - Math.round(axis.min * 1000);
+    const step = Math.round(axis.step * 1000);
+    if (span <= 0)
+      ctx.addIssue({
+        code: 'custom',
+        message: m.drawing_board_exam_range_invalid(),
+        path: ['max'],
+      });
+    else if (step <= 0 || step > span)
+      ctx.addIssue({
+        code: 'custom',
+        message: m.drawing_board_exam_step_invalid(),
+        path: ['step'],
+      });
+    else if (span * axis.divisions > step * EXAM_GRID_INTERVALS_MAX)
+      ctx.addIssue({
+        code: 'custom',
+        message: m.drawing_board_exam_intervals_invalid({
+          max: EXAM_GRID_INTERVALS_MAX,
+        }),
+        path: ['divisions'],
+      });
+  });
+export type ExamAxis = z.infer<typeof examAxis>;
+
 export const statisticsSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('examGrid'), x: examAxis, y: examAxis }),
   z.strictObject({ kind: z.literal('box'), values }),
   grouped,
   z.strictObject({
@@ -135,6 +180,8 @@ export type StatisticsKind = Statistics['kind'];
 
 export function statisticsName(kind: StatisticsKind) {
   switch (kind) {
+    case 'examGrid':
+      return m.drawing_board_exam_grid();
     case 'box':
       return m.drawing_board_stats_box();
     case 'frequencyPolygon':

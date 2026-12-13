@@ -2451,6 +2451,8 @@ pub mod limits {
     pub const DRAWN_PICTURE_MAX: i64 = 1048576;
     pub const ELEMENTS_MAX: i64 = 100;
     pub const ELEMENT_SIDE_MAX: i64 = 5000000;
+    pub const EXAM_GRID_DIVISIONS_MAX: i64 = 10;
+    pub const EXAM_GRID_INTERVALS_MAX: i64 = 100;
     pub const HIGHLIGHTER_WIDTH_MAX: i64 = 30;
     pub const HIGHLIGHTER_WIDTH_MIN: i64 = 10;
     pub const IMAGE_MAX_SIDE: i64 = 2400;

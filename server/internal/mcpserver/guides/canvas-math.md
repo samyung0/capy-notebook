@@ -74,6 +74,14 @@ Keys: {{.Keys.chart}}.
 
 ## statistics
 
+To give students graph paper, add an `examGrid` to the teacher's question canvas. Students can draw over it by hand. The grid stores only its axes. Keep the worked graph on a separate sample-answer board.
+
+```json
+{"type":"statistics","x":100,"y":80,"w":1200,"h":720,"data":{"kind":"examGrid","x":{"min":120,"max":220,"step":20,"divisions":10,"label":"Time (minutes)"},"y":{"min":0,"max":35,"step":10,"divisions":5,"label":"Frequency"}}}
+```
+
+Each axis needs all five fields. Use an empty string for an unlabelled axis or up to {{.Limit.STATS_LABEL_MAX}} characters for its title. The scale runs from `min` to `max` left to right or bottom to top. A positive `step` sets the major spacing from the minimum and must fit within the range. Use up to three decimal places and magnitude at most {{.Limit.STATS_VALUE_MAX}}. The integer `divisions` splits each major interval into 1 to {{.Limit.EXAM_GRID_DIVISIONS_MAX}} equal parts. Allow up to {{.Limit.EXAM_GRID_INTERVALS_MAX}} small intervals per axis including a partial final interval. Both endpoints are numbered. Closely spaced interior ticks can omit numbers.
+
 Use one `statistics` card for editable data. A 600 × 360 card keeps the full plot at its natural scale. Resizing preserves its proportions. On edit, send the complete `data` object together. Students can see a diagram supplied in a question without the author's input panel.
 
 A box plot takes the minimum, lower quartile, median, upper quartile and maximum, in that order. Ties are fine if the maximum exceeds the minimum. Use the five values specified by the paper, since different quartile conventions give different answers.

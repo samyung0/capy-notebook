@@ -10,6 +10,7 @@ import { m } from '@/i18n';
 import { useTheme } from '@/theme/theme';
 import { PAPER } from './boardData';
 import {
+  type ExamAxis,
   type Statistics,
   type StatisticsKind,
   statisticsName,
@@ -21,7 +22,10 @@ const { STATS_BINS_MAX, STATS_ROWS_MAX } = BOARD_CATALOG.limits;
 
 // Keep an upper edge and its count in one removable row. Empty numeric
 // fields stay empty until entered, including when the intended value is 0.
+type AxisDraft = Record<keyof ExamAxis, string>;
 type Draft = {
+  x: AxisDraft;
+  y: AxisDraft;
   values: string[];
   first: string;
   bins: { edge: string; frequency: string }[];
@@ -33,8 +37,21 @@ type Draft = {
 const emptyBin = () => ({ edge: '', frequency: '' });
 const emptyRow = () => ({ leaves: '', stem: '' });
 
+function axisDraft(axis?: ExamAxis): AxisDraft {
+  return axis
+    ? {
+        divisions: String(axis.divisions),
+        label: axis.label,
+        max: String(axis.max),
+        min: String(axis.min),
+        step: String(axis.step),
+      }
+    : { divisions: '', label: '', max: '', min: '', step: '' };
+}
+
 function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
   if (typeof initial === 'string') {
+    if (initial === 'examGrid') return { x: axisDraft(), y: axisDraft() };
     if (initial === 'box') return { values: ['', '', '', '', ''] };
     if (initial !== 'stemLeaf')
       return {
@@ -49,6 +66,8 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
     return { key: '', rows: [emptyRow()] };
   }
   switch (initial.kind) {
+    case 'examGrid':
+      return { x: axisDraft(initial.x), y: axisDraft(initial.y) };
     case 'box':
       return { values: initial.values.map(String) };
     case 'frequencyPolygon':
@@ -70,9 +89,25 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
 
 const numeric = (text: string) => (text ? Number(text) : Number.NaN);
 
+function axisOf({ min, max, step, divisions, label }: AxisDraft) {
+  return {
+    divisions: numeric(divisions),
+    label,
+    max: numeric(max),
+    min: numeric(min),
+    step: numeric(step),
+  };
+}
+
 /** Preview and submission use the same strict check as a saved board. */
 function checked(kind: StatisticsKind, draft: Draft) {
   switch (kind) {
+    case 'examGrid':
+      return statisticsSchema.safeParse({
+        kind,
+        x: axisOf(draft.x),
+        y: axisOf(draft.y),
+      });
     case 'box':
       return statisticsSchema.safeParse({
         kind,
@@ -145,6 +180,8 @@ function fieldOf(path: PropertyKey[]): Field | undefined {
   if (key === 'frequencies' && typeof i === 'number')
     return `bins.${i}.frequency`;
   if (
+    key === 'x' ||
+    key === 'y' ||
     key === 'values' ||
     key === 'rows' ||
     key === 'key' ||
@@ -197,7 +234,10 @@ export function StatisticsEditor({
   });
   const input = (name: Field, label: string, placeholder?: string) => {
     const number =
-      kind === 'box' || name === 'first' || name.startsWith('bins.');
+      (kind === 'examGrid' && !name.endsWith('.label')) ||
+      kind === 'box' ||
+      name === 'first' ||
+      name.startsWith('bins.');
     return (
       <Input
         {...register(name)}
@@ -215,7 +255,10 @@ export function StatisticsEditor({
   };
   const entry = (field: string, i: number) =>
     m.drawing_board_stats_entry({ field, number: i + 1 });
-  const grouped = kind !== 'box' && kind !== 'stemLeaf';
+  const grouped =
+    kind === 'histogram' ||
+    kind === 'frequencyPolygon' ||
+    kind === 'cumulativeFrequency';
   const axisHint =
     kind === 'frequencyPolygon'
       ? m.drawing_board_stats_frequency()
@@ -263,7 +306,45 @@ export function StatisticsEditor({
       <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-6">
         <Preview data={result.data} />
         <div className="flex min-w-0 flex-col gap-3">
-          {kind === 'box' ? (
+          {kind === 'examGrid' ? (
+            <>
+              <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+                <span />
+                <span className="t-label">{m.question_ui_x_axis()}</span>
+                <span className="t-label">{m.question_ui_y_axis()}</span>
+                {(
+                  [
+                    ['label', m.drawing_board_exam_label()],
+                    ['min', m.drawing_board_stats_minimum()],
+                    ['max', m.drawing_board_stats_maximum()],
+                    ['step', m.drawing_board_exam_step()],
+                    ['divisions', m.drawing_board_exam_divisions()],
+                  ] as const
+                ).map(([key, field]) => (
+                  <div className="contents" key={key}>
+                    <span className="t-label">{field}</span>
+                    {input(
+                      `x.${key}`,
+                      m.drawing_board_exam_field({
+                        axis: m.question_ui_x_axis(),
+                        field,
+                      })
+                    )}
+                    {input(
+                      `y.${key}`,
+                      m.drawing_board_exam_field({
+                        axis: m.question_ui_y_axis(),
+                        field,
+                      })
+                    )}
+                  </div>
+                ))}
+              </div>
+              <p className="text-fg-muted text-sm">
+                {m.drawing_board_exam_hint()}
+              </p>
+            </>
+          ) : kind === 'box' ? (
             [
               m.drawing_board_stats_minimum(),
               m.drawing_board_stats_lower_quartile(),

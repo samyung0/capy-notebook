@@ -113,3 +113,23 @@ it('accepts raw counts for both line diagrams and requires two midpoints for a p
     expect(accepts({ ...histogram, frequencies: [1.5, 1], kind })).toBe(false);
   }
 });
+
+it('bounds exam grids in small intervals and stores only the axes', () => {
+  const x = { divisions: 10, label: '', max: 0.2, min: -0.1, step: 0.03 };
+  const y = { divisions: 2, label: 'Frequency', max: 35, min: 0, step: 10 };
+  const grid = { kind: 'examGrid', x, y };
+  expect(statisticsSchema.parse(grid)).toEqual(grid);
+  expect(accepts({ ...grid, frequencies: [12, 28, 30, 22, 8] })).toBe(false);
+  expect(accepts({ ...grid, y: { ...y, points: [[0, 1]] } })).toBe(false);
+  for (const patch of [
+    { min: 0.2 },
+    { step: 0 },
+    { step: 0.301 },
+    { max: 0.201 },
+    { divisions: 1.5 },
+    { divisions: 0 },
+    { divisions: 11 },
+  ]) {
+    expect(accepts({ ...grid, x: { ...x, ...patch } })).toBe(false);
+  }
+});

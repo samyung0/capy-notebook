@@ -1,7 +1,8 @@
+import { BOARD_CATALOG } from '@/api/board.generated';
 import type { DrawContext } from '@/features/graph/draw';
 import type { Frame } from '@/features/graph/model';
 import type { Paper } from './boardData';
-import type { Statistics } from './statisticsData';
+import type { ExamAxis, Statistics } from './statisticsData';
 
 const font = (size: number) => `${size}px Arial, sans-serif`;
 
@@ -116,6 +117,71 @@ function frequencyLine(
   }
 }
 
+/** Match the grouped plots' drawing area. Compute each position from its
+ * index in thousandths so decimal ticks stay aligned at either extreme. */
+function gridAxis(
+  ctx: DrawContext,
+  axis: ExamAxis,
+  horizontal: boolean,
+  major: boolean
+) {
+  const lower = Math.round(axis.min * 1000);
+  const step = Math.round(axis.step * 1000);
+  const range = (Math.round(axis.max * 1000) - lower) * axis.divisions;
+  const length = horizontal ? 436 : 216;
+  const intervals = Math.ceil(range / step);
+  // Also bound the paint loop for a live card before the board checks it.
+  if (
+    !(
+      intervals >= 1 &&
+      intervals <= BOARD_CATALOG.limits.EXAM_GRID_INTERVALS_MAX
+    )
+  )
+    return;
+  const radius = (v: number) => (horizontal ? half(v) : 7.5);
+  const stop = length - radius(axis.max) - 6;
+  let next = 0;
+  ctx.font = font(15);
+  ctx.textAlign = horizontal ? 'center' : 'right';
+  for (let i = 0; i <= intervals; i++) {
+    const last = i === intervals;
+    if (major !== (last || i % axis.divisions === 0)) continue;
+    const at = last ? length : (length * i * step) / range;
+    const tick = major ? 5 : 0;
+    if (i !== 0) {
+      if (horizontal) {
+        ctx.moveTo(108 + at, 54);
+        ctx.lineTo(108 + at, 270 + tick);
+      } else {
+        ctx.moveTo(108 - tick, 270 - at);
+        ctx.lineTo(544, 270 - at);
+      }
+    }
+    if (!major) continue;
+    const value = last
+      ? axis.max
+      : (lower + (i / axis.divisions) * step) / 1000;
+    const size = radius(value);
+    if (i !== 0 && !last && (at - size < next || at + size > stop)) continue;
+    if (horizontal) ctx.fillText(String(value), 108 + at, 291);
+    else ctx.fillText(String(value), 98, 270 - at);
+    next = at + size + 6;
+  }
+}
+
+function axisLabels(
+  ctx: DrawContext,
+  paper: Paper,
+  xLabel: string,
+  yLabel: string
+) {
+  ctx.font = font(17);
+  ctx.fillStyle = paper.text;
+  ctx.textAlign = 'center';
+  if (yLabel) ctx.fillText(yLabel, 300, 24);
+  if (xLabel) ctx.fillText(xLabel, 300, 337);
+}
+
 function tickStep(peak: number) {
   let unit = 1;
   while (unit * 60 < peak) unit *= 10;
@@ -222,10 +288,7 @@ function groupedPlot(
       values.map((n) => base - (216 * n) / (step * count)),
       cumulative
     );
-  ctx.font = font(17);
-  ctx.fillStyle = paper.text;
-  ctx.fillText(yLabel, 300, 24);
-  ctx.fillText(xLabel, 300, 337);
+  axisLabels(ctx, paper, xLabel, yLabel);
 }
 
 function stemLeaf(
@@ -284,6 +347,23 @@ export function drawStatistics(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   switch (data.kind) {
+    case 'examGrid':
+      // Keep the axes solid at crossings and batch the grid by line weight.
+      ctx.fillStyle = paper.number;
+      for (const major of [false, true]) {
+        ctx.lineWidth = major ? 1 : 0.8;
+        ctx.strokeStyle = major ? paper.axis : paper.rule;
+        ctx.beginPath();
+        gridAxis(ctx, data.x, true, major);
+        gridAxis(ctx, data.y, false, major);
+        ctx.stroke();
+      }
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = paper.ink;
+      line(ctx, 108, 54, 108, 275);
+      line(ctx, 103, 270, 544, 270);
+      axisLabels(ctx, paper, data.x.label, data.y.label);
+      break;
     case 'box':
       box(ctx, paper, data.values);
       break;

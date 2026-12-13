@@ -18,7 +18,19 @@ enum Plot {
     Cumulative,
 }
 
+struct ExamAxis<'a> {
+    label: &'a str,
+    min: f64,
+    max: f64,
+    step: f64,
+    divisions: usize,
+}
+
 enum Statistics<'a> {
+    ExamGrid {
+        x: ExamAxis<'a>,
+        y: ExamAxis<'a>,
+    },
     Box([f64; 5]),
     Grouped {
         plot: Plot,
@@ -46,6 +58,11 @@ fn text(value: &Any, max: i64, required: bool) -> Option<&str> {
     .then_some(s.as_ref())
 }
 
+fn quantity(item: &Any) -> Option<f64> {
+    let Any::Number(n) = *item else { return None };
+    (n.abs() <= limits::STATS_VALUE_MAX as f64 && (n * 1000.0).round() / 1000.0 == n).then_some(n)
+}
+
 fn numbers(value: &Any, count: usize) -> Option<Vec<f64>> {
     let Any::Array(items) = value else {
         return None;
@@ -53,19 +70,35 @@ fn numbers(value: &Any, count: usize) -> Option<Vec<f64>> {
     if items.len() != count {
         return None;
     }
-    items
-        .iter()
-        .map(|item| {
-            let Any::Number(n) = *item else {
-                return None;
-            };
-            let milli = n * 1000.0;
-            (n.abs() <= limits::STATS_VALUE_MAX as f64
-                && (milli.round() - milli).abs() <= 1e-6
-                && milli.round() / 1000.0 == n)
-                .then_some(n)
-        })
-        .collect()
+    items.iter().map(quantity).collect()
+}
+
+fn exam_axis(value: &Any) -> Option<ExamAxis<'_>> {
+    let Any::Map(map) = value else { return None };
+    if map.len() != 5 {
+        return None;
+    }
+    let min = quantity(map.get("min")?)?;
+    let max = quantity(map.get("max")?)?;
+    let step = quantity(map.get("step")?)?;
+    let divisions = quantity(map.get("divisions")?)?;
+    let span = (max * 1000.0).round() - (min * 1000.0).round();
+    let stride = (step * 1000.0).round();
+    if divisions.fract() != 0.0
+        || !(1.0..=limits::EXAM_GRID_DIVISIONS_MAX as f64).contains(&divisions)
+        || stride <= 0.0
+        || stride > span
+        || span * divisions > stride * limits::EXAM_GRID_INTERVALS_MAX as f64
+    {
+        return None;
+    }
+    Some(ExamAxis {
+        min,
+        max,
+        step,
+        divisions: divisions as usize,
+        label: text(map.get("label")?, limits::STATS_LABEL_MAX, false)?,
+    })
 }
 
 fn parse(data: &Any) -> Option<Statistics<'_>> {
@@ -74,6 +107,10 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
         return None;
     };
     match kind.as_ref() {
+        "examGrid" if map.len() == 3 => Some(Statistics::ExamGrid {
+            x: exam_axis(map.get("x")?)?,
+            y: exam_axis(map.get("y")?)?,
+        }),
         "box" if map.len() == 2 => {
             let values: [f64; 5] = numbers(map.get("values")?, 5)?.try_into().ok()?;
             (values.is_sorted() && values[0] < values[4]).then_some(Statistics::Box(values))
@@ -172,6 +209,24 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         c.pen.cap = LineCap::Round;
         c.pen.join = LineJoin::Round;
         match data {
+            Statistics::ExamGrid { x, y } => {
+                // Batch by weight so lighter lines cannot break the axes at crossings.
+                c.pen.fill = Some(paper.number);
+                for major in [false, true] {
+                    c.pen.stroke = Some(if major { paper.axis } else { paper.rule });
+                    c.set_line_width(if major { 1.0 } else { 0.8 });
+                    c.begin_path();
+                    grid_axis(&mut c, &x, true, major)?;
+                    grid_axis(&mut c, &y, false, major)?;
+                    c.stroke();
+                }
+                c.pen.stroke = paper.ink;
+                c.set_line_width(1.6);
+                line(&mut c, 108.0, 54.0, 108.0, 275.0);
+                line(&mut c, 103.0, 270.0, 544.0, 270.0);
+                c.pen.fill = Some(paper.text);
+                axis_labels(&mut c, x.label, y.label)?;
+            }
             Statistics::Box(values) => box_plot(&mut c, &paper, values)?,
             Statistics::Grouped {
                 plot,
@@ -439,16 +494,83 @@ fn grouped_plot(
             .collect();
         frequency_line(c, paper, &xs, &ys, plot == Plot::Cumulative)?;
     }
+    axis_labels(c, x_label, y_label)
+}
+
+fn axis_labels(c: &mut Canvas, x_label: &str, y_label: &str) -> Result<(), Refusal> {
     let axis = arial(c, 17.0)?;
-    c.fill_text(&axis, y_label, 300.0, 24.0, Align::Center, Baseline::Middle)?;
-    c.fill_text(
-        &axis,
-        x_label,
-        300.0,
-        337.0,
-        Align::Center,
-        Baseline::Middle,
-    )
+    if !y_label.is_empty() {
+        c.fill_text(&axis, y_label, 300.0, 24.0, Align::Center, Baseline::Middle)?;
+    }
+    if !x_label.is_empty() {
+        c.fill_text(
+            &axis,
+            x_label,
+            300.0,
+            337.0,
+            Align::Center,
+            Baseline::Middle,
+        )?;
+    }
+    Ok(())
+}
+
+fn grid_axis(
+    c: &mut Canvas,
+    axis: &ExamAxis<'_>,
+    horizontal: bool,
+    major: bool,
+) -> Result<(), Refusal> {
+    let lower = (axis.min * 1000.0).round();
+    let step = (axis.step * 1000.0).round();
+    let range = ((axis.max * 1000.0).round() - lower) * axis.divisions as f64;
+    let length = if horizontal { 436.0 } else { 216.0 };
+    let intervals = (range / step).ceil() as usize;
+    let radius = |label: &str| if horizontal { half(label) } else { 7.5 };
+    let stop = length - radius(&js_string(axis.max)) - 6.0;
+    let mut next = 0.0;
+    let font = arial(c, 15.0)?;
+    for i in 0..=intervals {
+        let last = i == intervals;
+        if major != (last || i % axis.divisions == 0) {
+            continue;
+        }
+        let at = if last {
+            length
+        } else {
+            length * i as f64 * step / range
+        };
+        let tick = if major { 5.0 } else { 0.0 };
+        if i != 0 {
+            if horizontal {
+                c.move_to(108.0 + at, 54.0);
+                c.line_to(108.0 + at, 270.0 + tick);
+            } else {
+                c.move_to(108.0 - tick, 270.0 - at);
+                c.line_to(544.0, 270.0 - at);
+            }
+        }
+        if !major {
+            continue;
+        }
+        let label = js_string(if last {
+            axis.max
+        } else {
+            (lower + (i / axis.divisions) as f64 * step) / 1000.0
+        });
+        let size = radius(&label);
+        if i != 0 && !last && (at - size < next || at + size > stop) {
+            continue;
+        }
+        let (x, y, align) = if horizontal {
+            (108.0 + at, 291.0, Align::Center)
+        } else {
+            (98.0, 270.0 - at, Align::Right)
+        };
+        c.fill_text(&font, &label, x, y, align, Baseline::Middle)?;
+        next = at + size + 6.0;
+    }
+    Ok(())
 }
 
 fn stem_leaf(
@@ -499,6 +621,18 @@ mod tests {
 
     fn valid(record: serde_json::Value) -> bool {
         valid_statistics(&Any::from_json(&record.to_string()).unwrap())
+    }
+
+    #[test]
+    fn blank_grids_have_only_bounded_axes() {
+        let mut grid = json!({"kind":"examGrid","x":{"min":-0.1,"max":0.2,"step":0.03,"divisions":10,"label":""},
+            "y":{"min":0,"max":35,"step":10,"divisions":5,"label":"Frequency"}});
+        assert!(valid(grid.clone()));
+        grid["x"]["max"] = json!(0.201);
+        assert!(!valid(grid.clone()));
+        grid["x"]["max"] = json!(0.2);
+        grid["frequencies"] = json!([2, 3]);
+        assert!(!valid(grid));
     }
 
     #[test]
