@@ -105,7 +105,7 @@ export function topFaceOf(kind: SolidKind): TopFace | null {
   return kind === 'cylinder' || kind === 'frustum' ? 'round' : null;
 }
 
-/** What stacks on each top face (C1), + Solid's pick first. */
+/** What stacks on each top face (C1), the first is used by Stack on top. */
 export const TOPS = {
   round: ['cone', 'hemisphere'],
   square: ['pyramid', 'cuboid'],

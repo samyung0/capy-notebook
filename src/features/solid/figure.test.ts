@@ -557,6 +557,36 @@ it('dashes a diameter of a cylinder’s base from above, a line up its side only
   expect(look(90)).toEqual({ ab: true, ac: true, bc: true });
 });
 
+it('draws missing angle arms and leaves edges and styled segments alone', () => {
+  const on = made('cuboid');
+  const angle: SolidMark = {
+    at: [corner(0, 2), corner(0, 0), corner(0, 5)],
+    id: 'a',
+    on,
+    text: 'θ',
+    type: 'angle',
+  };
+  expect(
+    marked(draw(cuboid, DEFAULT_TURN, 'shown', [angle]), 'a')?.lines
+  ).toHaveLength(2);
+  const figure = draw(cuboid, DEFAULT_TURN, 'shown', [
+    {
+      ...angle,
+      at: [{ edge: [0, 1], part: 0, t: 0.5 }, corner(0, 0), corner(0, 5)],
+    },
+    {
+      from: corner(0, 0),
+      id: 's',
+      on,
+      style: 'dotted',
+      to: corner(0, 5),
+      type: 'segment',
+    },
+  ]);
+  expect(marked(figure, 'a')?.lines).toHaveLength(0);
+  expect(marked(figure, 's')?.lines?.[0].style).toBe('dotted');
+});
+
 it('puts a right angle where a segment stands square on a face against another in it', () => {
   // The pyramid's height VO and OM to BC's middle, as the mock's.
   const o = { face: 0, part: 0, u: 0.5, v: 0.5 };

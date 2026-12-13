@@ -805,6 +805,27 @@ export function figureOf(
         drawnSegments.set(mark.id, [from, to]);
     }
 
+  // An angle owns its missing arms. Let existing edges and styled segments
+  // keep their stroke, including when an endpoint sits partway along one.
+  const angleArm = (v: Vec3, end: Vec3): FigureLine[] => {
+    const covers = (a: Vec3, b: Vec3) => {
+      const along = sub(b, a);
+      const size = length3(along);
+      const on = (q: Vec3) =>
+        length3(cross(along, sub(q, a))) <= EPS * size &&
+        dot(sub(q, a), sub(q, b)) <= EPS;
+      return size > EPS && on(v) && on(end);
+    };
+    for (const [a, b] of drawnSegments.values()) if (covers(a, b)) return [];
+    for (const { a, b, faces } of meshEdges.values())
+      if (faces.length && covers(vertices[a], vertices[b])) return [];
+    if (masks) return split(v, end, 2);
+    const style = lineLook(p, look, v, end);
+    return style === 'none'
+      ? []
+      : [{ line: [p.onScreen(v), p.onScreen(end)], style, weight: 2 }];
+  };
+
   /** A segment's right angles: at an end where it stands square on a face it
    * does not lie in, against another segment from there lying in that face, or
    * (a height through the inside, at its last end) against the face's line best
@@ -910,6 +931,7 @@ export function figureOf(
             arc: arc.arc,
             id: mark.id,
             label: mark.text ? { at: arc.at, text: mark.text } : undefined,
+            lines: [...angleArm(v, a), ...angleArm(v, b)],
             type: 'angle',
           },
         ];

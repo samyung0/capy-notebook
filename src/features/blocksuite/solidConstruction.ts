@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
-import { offLine } from '@/features/solid/catch';
+import { faceRef, frontFace, offLine } from '@/features/solid/catch';
 import {
   crease,
   edgesOf,
@@ -147,6 +147,9 @@ export function draftClick(
       !op.points.some(([x, y]) => x === q[0] && y === q[1])
     )
       op.points.push(q);
+  } else if (op.mode === 'raise' && !op.base && !op.value) {
+    const flat = frontFace(p, at)?.flat;
+    if (flat) op.face = faceRef(p, flat).face;
   } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
     const site = siteAt(source, p, at);
     if (site) pickSite(op, site);
@@ -232,6 +235,11 @@ export function drawDraft(
       ctx.fillStyle = '#fff';
       ctx.fillText(String(i + 1), q[0], q[1] + 4);
     }
+  } else if (op.mode === 'raise' && !op.base) {
+    path(
+      op.sheet.faces[op.face].map((i) => p.points[i]),
+      true
+    );
   } else if (op.mode === 'fold') {
     const h = op.hinges[op.selected];
     path(
@@ -345,6 +353,19 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     ${note(m.drawing_board_build_base_warn())}`;
       case 'raise':
         return html`
+    ${
+      op.base
+        ? nothing
+        : html`
+      <label><span>${m.drawing_board_solid_base_face()}</span>
+      <select @change=${(e: Event) => {
+        op.face = (e.target as HTMLSelectElement).selectedIndex;
+        cmd.refresh();
+      }}>
+        ${op.sheet.faces.map((face, index) => html`<option .selected=${live(index === op.face)}>${letters(face)}</option>`)}
+      </select></label>
+      ${op.value ? nothing : note(m.drawing_board_solid_attach_help())}`
+    }
     ${actions(
       action(
         m.drawing_board_build_prism(),
@@ -512,7 +533,10 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     crease: m.drawing_board_build_fold,
     cut: m.drawing_board_build_cut,
     fold: m.drawing_board_build_fold,
-    raise: m.drawing_board_build_raise,
+    raise:
+      op.mode === 'raise' && !op.base
+        ? m.drawing_board_solid_attach
+        : m.drawing_board_build_raise,
   }[op.mode];
   return html`<div class="capy-solid-panel capy-reshape capy-build"><strong>${title()}</strong>${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
 }

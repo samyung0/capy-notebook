@@ -6408,10 +6408,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     rotation. Drag elsewhere to rotate. A drag previews locally at the original scale, commits
     one valid form on release and cancels on Escape or a concurrent form edit.
     **Edit as text** accepts one coordinate triple per labelled line and one
-    face per line. A local preview in the standard turn
-    highlights the cursor's vertex or face, reads out the X Y Z directions or
-    traces the closing edge. Invalid rows report their line on Apply. The draft
-    stays local until Apply. Letters identify vertex slots even after a
+    face per line. The dialog explains X, Y and Z from the front. Apply
+    reports invalid rows or returns to the rotated drawing with the edits.
+    The draft stays local until Apply. Letters identify vertex slots even after a
     corner is renamed. Keep the order of marked vertices and faces. Apply checks
     that the same editable part is still there and writes the complete shape in
     one undo step. Coordinates run from −20 to 20. Use up to 16 points, 24 flat
@@ -6419,8 +6418,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     may be open.
   - **Solid construction** (`solidConstruction.ts`, `solid/construction.ts`,
     `solid/snapSurface.ts`). A standalone flat-sided preset can be converted to
-    a custom solid. Tap an edge to see its length or a face to see its area
-    and extrude it. Snap guides align one coordinate with another corner or
+    a custom solid. **Attach to face** also works directly on these presets
+    and on custom solids. Tap a face before typing a height or choose its
+    letters, including for the underside. The highlighted face becomes the
+    base of an outward prism or pyramid. The outward half-space must be clear.
+    Apply removes the shared face of a closed solid and saves one custom
+    solid. Cancel keeps the original preset and annotations. In Edit shape,
+    tap an edge to see its length or a face to see its area and extrude it. Snap guides align one coordinate with another corner or
     an edge midpoint, or guide an incident edge parallel or perpendicular
     to a reference edge. They use 3D constraints and a screen-distance threshold.
     **Draw base** accepts 3–8 ordered grid points, with a half-unit pitch.
@@ -6515,6 +6519,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     segment standing square on a face at an end, not lying in a face, gets a right
     angle there against another segment from that point lying in the face, or, through
     the inside and at its last end, against the face's line best seen (a height). A
+    three-point angle draws its arms using Auto visibility, leaving a
+    covering edge or explicit segment in its own style. The arms belong to
+    the angle and cost no additional stored marks. A
     `lineFace` angle drops the line's far end onto the face's plane, draws the foot
     line on the face (dashed when it faces away), the dropped line (dashed through the
     inside), the right angle at
@@ -6528,12 +6535,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     as a plane card does, resizing scales the drawing only, and its toolbar holds Edit
     the solid and Hidden edges.
   - **Editor** (`boardSolidEditor.ts`): a double click or Edit opens it unless the card
-    is locked: a 230 px panel top left (Solid and its sizes in steps of 0.5; for each
-    stacked part On top, its kind or None, and its Height; + Solid, which stacks the
-    face's first kind and is disabled on a top that takes nothing or at the cap; Hidden
-    edges), ☰ and Done top right, and Select, Point, Segment, Angle, Label, Erase, then
+    is locked. The top-left panel holds Solid, its sizes in steps of 0.5,
+    controls for stacked parts, and Hidden edges. **Stack on top** adds
+    the first compatible kind when space remains. **Yaw** and **Pitch**
+    in degrees share the drag controls' turn, saved on Done.
+    ☰ and Done sit top right, and Select, Point, Segment, Angle, Label, Erase, then
     Reset, Front, Side and Top along the foot (the views on a second row under 420 px,
-    the panel below the top row under 380 px). A drag on empty paper turns the solid
+    the panel below the top row under 420 px). A drag on empty paper turns the solid
     half a degree a pixel. Labels hide while rotating and return on release.
     Wheel or pinch zooms around the pointer or fingers. Two fingers, Shift-drag
     or a middle-button drag pan. The menu has zoom and Fit to screen. Zoom

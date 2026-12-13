@@ -38,6 +38,7 @@ import {
   HIDDEN_EDGES,
   type HiddenEdges,
   lineOnFace,
+  PITCH_MAX,
   type Projection,
   parallelMarks,
   project,
@@ -315,6 +316,8 @@ function roomOf(
 type Grab = { move: (at: Vec) => void; end: (commit: boolean) => void };
 type Custom = Surface & { id: string };
 type Reshape = {
+  // Attaching starts from the regular panel. Keep the preset intact until Apply.
+  attaching?: boolean;
   selection: Selection;
   coordinates: boolean;
   faceOn: boolean;
@@ -502,7 +505,7 @@ type Picked =
  * A solid full screen (Epo 2026-12-05, R1; 2026-12-06, S1/C1): a drag on the
  * paper turns it, as Reset, Front, Side and Top do, none of it an undo step (as
  * a plane's view isn't); leaving writes the turn. The panel sets its parts (the
- * bottom one's kind and sizes, each stacked part's kind and height, + Solid) and
+ * base kind and sizes, stacked parts and face attachments), typed turn and
  * hidden edges. Point places a point where it catches on the solid; Segment
  * joins two points; Angle marks three points, a line and a face, or two faces;
  * Label puts a length on an edge, a segment or a round side's outline; a click
@@ -545,15 +548,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   const surface = (): Custom | undefined => {
     const base = model.form[0];
-    return base.kind === 'surface' ? base : undefined;
+    if (base.kind === 'surface') return base;
+    const preset = reshape?.attaching && fromPreset(model.form);
+    return preset ? { ...preset, id: base.id } : undefined;
   };
   let reshape: Reshape | undefined;
   const view = new SolidView();
   const shownTurn = () => {
+    if (!reshape?.faceOn || reshape.draft) return turn;
     const part = surface();
-    return reshape?.faceOn && !reshape.draft && part
-      ? (sheetPlane(part)?.turn ?? turn)
-      : turn;
+    return part ? (sheetPlane(part)?.turn ?? turn) : turn;
   };
   const resetZoom = () => {
     view.reset();
@@ -563,6 +567,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (reshape?.drag || typing) return;
     view.change(room(), factor, from, to);
     pointer = null;
+    redraw();
+  };
+  const cancelDraft = () => {
+    if (reshape?.attaching) reshape = undefined;
+    else if (reshape) reshape.draft = undefined;
+    drawControls();
     redraw();
   };
   const exitShape = () => {
@@ -599,11 +609,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           reshape.blocked = false;
           drawControls();
           redraw();
-        } else if (reshape.draft) {
-          reshape.draft = undefined;
-          drawControls();
-          redraw();
-        } else exitShape();
+        } else if (reshape.draft) cancelDraft();
+        else exitShape();
         return true;
       }
       if (typing) {
@@ -645,11 +652,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       // typed belongs to another solid.
       if (reshape) {
         const part = surface();
-        if (!part || stackKey() !== pickedOn) reshape = undefined;
+        const stale =
+          reshape.draft &&
+          JSON.stringify(part) !== JSON.stringify(reshape.draft.source);
+        if (!part || stackKey() !== pickedOn || (reshape.attaching && stale))
+          reshape = undefined;
         else {
-          const { selection, drag, draft } = reshape;
-          if (draft && JSON.stringify(part) !== JSON.stringify(draft.source))
-            reshape.draft = undefined;
+          const { selection, drag } = reshape;
+          if (stale) reshape.draft = undefined;
           if (
             selection.index >=
             (selection.kind === 'vertex'
@@ -1166,6 +1176,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (reshape) reshape.faceOn = false;
     turn = settledTurn(next);
     turned = true;
+    controls
+      .querySelectorAll<HTMLInputElement>('.capy-solid-turn input')
+      .forEach((field) => {
+        if (!field.matches(':focus'))
+          field.value = rounded(turn[field.name as keyof Turn]);
+      });
     redraw();
   };
 
@@ -1671,6 +1687,26 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ];
   };
 
+  const turnRows = () => html`<div class="capy-solid-turn">
+    ${(['yaw', 'pitch'] as const).map((axis) => {
+      const max = axis === 'pitch' ? PITCH_MAX : 180;
+      return html`<label>
+        <span>${axis === 'yaw' ? m.drawing_board_solid_yaw() : m.drawing_board_solid_pitch()}</span>
+        <input name=${axis} type="number" min=${-max} max=${max} step="any" .value=${rounded(turn[axis])}
+          @change=${(event: Event) => {
+            const field = event.target as HTMLInputElement;
+            if (Number.isFinite(field.valueAsNumber))
+              setTurn({ ...turn, [axis]: field.valueAsNumber });
+            field.value = rounded(turn[axis]);
+          }}
+          @keydown=${(event: KeyboardEvent) => {
+            if (event.key === 'Enter')
+              (event.target as HTMLInputElement).blur();
+          }}/>
+      </label>`;
+    })}
+  </div>`;
+
   const editFaces = async () => {
     const part = model.form[0];
     if (part.kind !== 'surface') return;
@@ -1690,14 +1726,20 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
     );
   };
-  const startReshape = () => {
-    if (!surface()) return;
+  const startReshape = (attach = false) => {
+    const preset = attach && fromPreset(model.form);
+    const part = preset ? { ...preset, id: model.form[0].id } : surface();
+    if (!part) return;
     letGo();
     tool = 'select';
     pointer = null;
     reshape = {
+      attaching: attach,
       blocked: false,
       coordinates: false,
+      draft: attach
+        ? { op: beginRaise(part, 0, 'pyramid'), source: part }
+        : undefined,
       faceOn: false,
       selection: firstVertex,
       snap: true,
@@ -1719,10 +1761,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const tools = html`<div class="capy-plane-tools">
         <div class="capy-plane-row capy-solid-row">
           <button type="button" class="capy-solid-view" @click=${() => {
-            if (state.draft) {
-              state.draft = undefined;
-              refresh();
-            } else exitShape();
+            if (state.draft) cancelDraft();
+            else exitShape();
           }}>${m.action_back()}</button>
           ${state.draft ? nothing : TOOLS.filter(({ id }) => id === 'point' || id === 'segment' || id === 'angle').map(({ icon, id, label, key }) => html`<button type="button" aria-label=${label()} @click=${() => pick(id)}>${unsafeSVG(mathsIcon(icon))} ${toolTip(label(), key)}</button>`)}
           ${
@@ -1753,14 +1793,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             state.draft = undefined;
             state.selection = firstVertex;
             const id = keep ? part.id : newPartId();
+            if (state.attaching) reshape = undefined;
             writeForm([{ ...shape, id }]);
-            if (!reshape) startReshape();
+            if (!state.attaching && !reshape) startReshape();
             refresh();
           },
-          cancel: () => {
-            state.draft = undefined;
-            refresh();
-          },
+          cancel: cancelDraft,
           marked: shown().length > 0,
           refresh,
         }),
@@ -1854,6 +1892,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           refresh();
         }}>${m.drawing_board_build_snap()}</button>
         </div>
+        ${turnRows()}
         <div class="capy-reshape-hint" role="status" ?data-blocked=${state.blocked}>
           ${fixed ? m.drawing_board_solid_surface_fixed() : state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'edge' ? m.drawing_board_build_edge_help() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
         </div>
@@ -1861,7 +1900,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       ${tools}
     `;
   };
-  const formRows = (form: SolidForm) => html`
+  const formRows = (form: SolidForm) => {
+    const preset = fromPreset(form);
+    const attach = preset || form[0].kind === 'surface';
+    const stack = topsFor(form).length > 0;
+    const sizes = sizeRows(form, 0);
+    return html`
     <label>
       <span>${m.drawing_board_solid_kind()}</span>
       <select .value=${live(form[0].kind)} @change=${setKind}>
@@ -1873,39 +1917,34 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         )}
       </select>
     </label>
-    ${sizeRows(form, 0)}
+    ${sizes.length > 1 ? html`<div class="capy-solid-sizes">${sizes}</div>` : sizes}
     ${
-      fromPreset(form)
+      preset
         ? html`<button class="capy-solid-add-button" type="button" @click=${() => {
-            const converted = fromPreset(form);
             if (
-              converted &&
               JSON.stringify(form) === JSON.stringify(model.form) &&
               !model.isLocked() &&
               !gfx.doc.readonly
             ) {
-              writeForm([{ ...converted, id: newPartId() }]);
+              writeForm([{ ...preset, id: newPartId() }]);
               startReshape();
             }
           }}>${m.drawing_board_build_convert()}</button>${shown().length ? html`<span class="capy-reshape-hint">${m.drawing_board_build_marks()}</span>` : nothing}`
         : nothing
     }
     ${form.slice(1).map((_, i) => topRow(form, i + 1))}
+    ${form[0].kind === 'surface' ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape()}>${m.drawing_board_solid_surface_edit()}</button>` : nothing}
     ${
-      form[0].kind === 'surface'
-        ? html`<button type="button" class="capy-solid-add-button" @click=${startReshape}>${m.drawing_board_solid_surface_edit()}</button>`
-        : html`<div class="capy-solid-add">
-      <button
-        class="capy-solid-add-button"
-        type="button"
-        ?disabled=${!topsFor(form).length}
-        @click=${addTop}
-      >
-        ${m.drawing_board_solid_add()}
-      </button>
-    </div>`
+      attach || stack
+        ? html`<div class="capy-solid-actions">
+        ${attach ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape(true)}>${m.drawing_board_solid_attach()}</button>` : nothing}
+        ${stack ? html`<button class="capy-solid-add-button" type="button" @click=${addTop}>${m.drawing_board_solid_stack()}</button>` : nothing}
+        </div>`
+        : nothing
     }
+    ${turnRows()}
   `;
+  };
 
   const drawControls = () => {
     root.dataset.tool = tool;

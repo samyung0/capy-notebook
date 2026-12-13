@@ -4296,6 +4296,54 @@ test('stretching a marked square keeps the altitude perpendicular in the saved d
   for (const coordinate of result.at) expect(coordinate).toBeCloseTo(share, 5);
 });
 
+test('attach an inverted pyramid and save the typed turn on Done', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const button = (name: string) =>
+    page.getByRole('button', { exact: true, name });
+  await page.locator('capy-shape-button').first().click();
+  await button('Square pyramid').click();
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const yaw = panel.getByRole('spinbutton', { name: /Yaw/ });
+  const pitch = panel.getByRole('spinbutton', { name: /Pitch/ });
+  await yaw.fill('40.5');
+  await pitch.fill('-20');
+  await pitch.press('Enter');
+  await button('Attach to face').click();
+  const face = panel.getByRole('combobox', { name: 'Face' });
+  await face.selectOption({ label: 'ABE' });
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
+  await button('Cancel').click();
+  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveValue(
+    'pyramid'
+  );
+  await button('Attach to face').click();
+  await face.selectOption({ label: 'ABCD' });
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('5');
+  await button('Apply').click();
+  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveValue(
+    'surface'
+  );
+  await button('Done').click();
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await expect(yaw).toHaveValue('40.5');
+  await expect(pitch).toHaveValue('-20');
+  await button('Edit vertices and faces').click();
+  await button('Edit as text').click();
+  await expect(page.getByRole('textbox', { name: /Vertices/ })).toHaveValue(
+    /E 0 3 0\nF 0 -8 0/
+  );
+});
+
 test('a custom solid saves a folded sheet as one editable part', async ({
   page,
 }) => {
@@ -4321,16 +4369,9 @@ test('a custom solid saves a folded sheet as one editable part', async ({
     'A -4 0 2\nB 0 0 2\nC 0 0 -2\nD -4 0 -2\nE -2 3 2\nF -2 3 -2'
   );
   await faces.fill('ABCD\nBCFE');
-  const preview = dialog.getByRole('img', {
-    name: 'Preview of your vertices and faces',
-  });
-  await expect(preview).toBeVisible();
-  await vertices.click({ position: { x: 18, y: 16 } });
-  await expect(dialog.getByText('4 left, 0 up, 2 towards you.')).toBeVisible();
-  await expect(preview.locator('circle')).toHaveCount(1);
-  await faces.click({ position: { x: 18, y: 16 } });
-  await expect(dialog.getByText('A → B → C → D → A')).toBeVisible();
-  await expect(preview.locator('polygon')).toHaveCount(1);
+  await expect(
+    dialog.getByText(/From the front, .*X points right/)
+  ).toBeVisible();
   await faces.fill('ABCD\nBCFEZ');
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect(dialog.getByText(/Check face 2/)).toBeVisible();

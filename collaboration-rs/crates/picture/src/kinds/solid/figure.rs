@@ -896,6 +896,36 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
             .map(|(_, line)| *line)
     };
 
+    // Keep strokes already supplied by an edge or explicit segment.
+    let angle_arm = |v: V3, end: V3| {
+        let covers = |a: V3, b: V3| {
+            let along = sub(b, a);
+            let size = length3(along);
+            let on = |q| {
+                length3(cross(along, sub(q, a))) <= EPS * size && dot(sub(q, a), sub(q, b)) <= EPS
+            };
+            size > EPS && on(v) && on(end)
+        };
+        if drawn_segments.iter().any(|(_, [a, b])| covers(*a, *b))
+            || solid.edges.iter().any(|edge| {
+                !edge.faces.is_empty() && covers(solid.vertices[edge.a], solid.vertices[edge.b])
+            })
+        {
+            return Vec::new();
+        }
+        if masks.is_some() {
+            return split(v, end, 2);
+        }
+        line_look(p, look, v, end)
+            .map(|style| FigureLine {
+                style,
+                weight: 2,
+                line: [p.on_screen(v), p.on_screen(end)],
+            })
+            .into_iter()
+            .collect()
+    };
+
     // A segment's right angles: at an end where it stands square on a face
     // it does not lie in, against another segment from there lying in that
     // face, or (a height through the inside, at its last end) against the
@@ -1026,6 +1056,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         at: label,
                         text: text.clone(),
                     }),
+                    lines: [a, b]
+                        .into_iter()
+                        .flat_map(|end| angle_arm(v, end))
+                        .collect(),
                     ..FigureMark::new(id, MarkKind::Angle)
                 });
             }
@@ -1396,6 +1430,23 @@ mod tests {
         };
         let cube = r#"[{"id":"q0","kind":"cube","a":4}]"#;
         assert_eq!(counts(Look::Dashed, cube, front), (4, 8));
+    }
+
+    #[test]
+    fn angles_supply_missing_arms_only() {
+        let angle = r#"{"id":"a","type":"angle","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"corner":2},{"part":0,"corner":0},{"part":0,"corner":5}],"text":"θ"}"#;
+        let figure = drawn(CUBOID, &format!("[{angle}]"), DEFAULT, Look::Shown, CARD);
+        assert_eq!(mark(&figure, "a").lines.len(), 2);
+        let segment = r#"{"id":"s","type":"segment","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":5},"style":"dotted"}"#;
+        let figure = drawn(
+            CUBOID,
+            &format!("[{angle},{segment}]"),
+            DEFAULT,
+            Look::Shown,
+            CARD,
+        );
+        assert_eq!(mark(&figure, "a").lines.len(), 1);
+        assert_eq!(mark(&figure, "s").lines[0].style, Style::Dotted);
     }
 
     #[test]

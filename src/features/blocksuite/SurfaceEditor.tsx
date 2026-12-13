@@ -1,5 +1,4 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { type SyntheticEvent, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -7,7 +6,6 @@ import { BOARD_CATALOG } from '@/api/board.generated';
 import { Button } from '@/components/ui/Button';
 import { InputError } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/TextArea';
-import { DEFAULT_TURN, figureOf, project } from '@/features/solid/figure';
 import { LETTERS, samePlace, type Vec3 } from '@/features/solid/mesh';
 import { type Surface, validSurface } from '@/features/solid/surface';
 import { m } from '@/i18n';
@@ -88,89 +86,6 @@ export const surfaceSchema = z
     return { faces: loops, kind: 'surface', vertices: points };
   });
 
-type Row = { field: string; index: number };
-function explainPoint([x, y, z]: Vec3) {
-  return m.drawing_board_solid_surface_example({
-    x:
-      x < 0
-        ? m.drawing_board_solid_surface_left({ n: -x })
-        : m.drawing_board_solid_surface_right({ n: x }),
-    y:
-      y < 0
-        ? m.drawing_board_solid_surface_down({ n: -y })
-        : m.drawing_board_solid_surface_up({ n: y }),
-    z:
-      z < 0
-        ? m.drawing_board_solid_surface_away({ n: -z })
-        : m.drawing_board_solid_surface_towards({ n: z }),
-  });
-}
-function SurfacePreview({ part, row }: { part: Surface; row: Row }) {
-  const view = project(
-    [{ ...part, id: 'preview' }],
-    DEFAULT_TURN,
-    { h: 156, w: 180, x: 0, y: 0 },
-    'box',
-    25
-  );
-  const { edges, hidden, names } = figureOf(view, 'dashed', []);
-  const path = (runs: typeof edges) =>
-    runs.map((run) => 'M' + run.join(' ')).join('');
-  const point = row.field === 'vertices' ? view.points[row.index] : undefined;
-  const face = row.field === 'faces' ? part.faces[row.index] : undefined;
-  return (
-    <svg
-      aria-label={m.drawing_board_solid_surface_preview()}
-      className="w-full"
-      role="img"
-      viewBox="0 0 180 156"
-    >
-      <title>{m.drawing_board_solid_surface_preview()}</title>
-      <g
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.6"
-      >
-        <path d={path(hidden)} strokeDasharray="4 4" />
-        <path d={path(edges)} />
-      </g>
-      {face && (
-        <polygon
-          className="text-action-accent"
-          fill="currentColor"
-          fillOpacity="0.2"
-          points={face.map((i) => view.points[i]).join(' ')}
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-      )}
-      {point && (
-        <circle
-          className="text-action-accent"
-          cx={point[0]}
-          cy={point[1]}
-          fill="currentColor"
-          r="5"
-        />
-      )}
-      {names.map(({ at: [x, y], text }) => (
-        <text
-          dominantBaseline="central"
-          fill="currentColor"
-          fontSize="14"
-          key={text}
-          textAnchor="middle"
-          x={x}
-          y={y}
-        >
-          {text}
-        </text>
-      ))}
-    </svg>
-  );
-}
-
 type Props = {
   part: Surface;
   save: (part: Surface) => boolean;
@@ -179,7 +94,6 @@ type Props = {
 function SurfaceFields({ part, save, close }: Props) {
   const {
     register,
-    watch,
     handleSubmit,
     setError,
     formState: { errors },
@@ -194,20 +108,6 @@ function SurfaceFields({ part, save, close }: Props) {
     },
     resolver: zodResolver(surfaceSchema),
   });
-  const [row, setRow] = useState<Row>({ field: 'vertices', index: 0 });
-  const select = ({
-    currentTarget: input,
-  }: SyntheticEvent<HTMLTextAreaElement>) => {
-    const index =
-      input.value.slice(0, input.selectionStart).trimStart().split(lines)
-        .length - 1;
-    setRow({ field: input.name, index });
-  };
-  const preview = surfaceSchema.safeParse(watch());
-  const vertex =
-    row.field === 'vertices' ? preview.data?.vertices[row.index] : undefined;
-  const face =
-    row.field === 'faces' ? preview.data?.faces[row.index] : undefined;
   return (
     <form
       className="flex flex-col gap-2"
@@ -222,31 +122,7 @@ function SurfaceFields({ part, save, close }: Props) {
       <h2 className="font-semibold text-base">
         {m.drawing_board_solid_surface_edit()}
       </h2>
-      <div className="grid min-h-40 grid-cols-2 items-center gap-2 rounded-card border border-line bg-field p-2">
-        {preview.success ? (
-          <SurfacePreview part={preview.data} row={row} />
-        ) : (
-          <p className="text-fg-muted text-sm">
-            {m.drawing_board_solid_surface_preview_wait()}
-          </p>
-        )}
-        <div className="flex flex-col gap-2 text-sm">
-          <p>{m.drawing_board_solid_surface_axes()}</p>
-          {vertex && (
-            <div className="wrap-anywhere">
-              <code className="font-semibold">
-                {[LETTERS[row.index], ...vertex].join(' ')}
-              </code>
-              <p className="text-fg-muted">{explainPoint(vertex)}</p>
-            </div>
-          )}
-          {face && (
-            <p className="font-medium">
-              {[...face, face[0]].map((i) => LETTERS[i]).join(' → ')}
-            </p>
-          )}
-        </div>
-      </div>
+      <p className="text-sm">{m.drawing_board_solid_surface_axes()}</p>
       <label className="flex flex-col gap-1">
         <span className="font-semibold">
           {m.drawing_board_solid_surface_vertices()} · X Y Z
@@ -257,10 +133,6 @@ function SurfaceFields({ part, save, close }: Props) {
         <Textarea
           className="max-h-36 font-mono text-sm"
           maxLength={limit}
-          onClick={select}
-          onFocus={select}
-          onInput={select}
-          onSelect={select}
           spellCheck={false}
           {...register('vertices')}
         />
@@ -276,10 +148,6 @@ function SurfaceFields({ part, save, close }: Props) {
         <Textarea
           className="font-mono text-sm"
           maxLength={limit}
-          onClick={select}
-          onFocus={select}
-          onInput={select}
-          onSelect={select}
           spellCheck={false}
           {...register('faces')}
         />
