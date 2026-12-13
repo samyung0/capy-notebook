@@ -109,6 +109,14 @@ export function MathField({
         }
       };
       const blur = () => commit('blur');
+      // Menu keys belong to MathLive, not to these handlers.
+      const inMenu = (event: Event) =>
+        event
+          .composedPath()
+          .some(
+            (target) =>
+              target instanceof Element && target.matches('[role="menu"]')
+          );
       const isConjugateBoundary = (position: number) => {
         if (position < 0 || position > element.lastOffset) return false;
         const info = element.getElementInfo(position);
@@ -135,12 +143,7 @@ export function MathField({
           event.metaKey ||
           event.altKey ||
           !element.selectionIsCollapsed ||
-          event
-            .composedPath()
-            .some(
-              (target) =>
-                target instanceof Element && target.matches('[role="menu"]')
-            )
+          inMenu(event)
         )
           return;
         const forward = event.key === 'ArrowRight';
@@ -184,18 +187,27 @@ export function MathField({
           element.mode = 'math';
         }
       };
+      // Whether the last key typed a character, until a press or the formula
+      // menu acts on the field: a command that typing just expanded (\frac,
+      // x/) keeps the field open on Enter, a template from the menu does not.
+      let typed = false;
+      const typedKey = (event: KeyboardEvent) => {
+        const menu = inMenu(event);
+        if (event.key === 'Enter' && !menu) return;
+        typed =
+          !menu &&
+          event.key.length === 1 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey;
+      };
+      const pressed = () => {
+        typed = false;
+      };
       const key = (event: KeyboardEvent) => {
         event.stopPropagation();
         // Menu Escape/Enter belong to MathLive, not the enclosing editor.
-        if (
-          event
-            .composedPath()
-            .some(
-              (target) =>
-                target instanceof Element && target.matches('[role="menu"]')
-            )
-        )
-          return;
+        if (inMenu(event)) return;
         if (event.key === 'Escape') {
           event.preventDefault();
           if (window.mathVirtualKeyboard.visible) {
@@ -213,8 +225,10 @@ export function MathField({
           !event.defaultPrevented
         ) {
           event.preventDefault();
-          // A shortcut can also expand just before Enter arrives.
+          // A command typing just expanded leaves its first placeholder
+          // ready (Epo 2026-12-13); one from the menu commits as it is.
           if (
+            typed &&
             !element.selectionIsCollapsed &&
             element.getValue(element.selection, 'latex-unstyled') ===
               '\\placeholder{}'
@@ -227,6 +241,8 @@ export function MathField({
       element.addEventListener('input', input);
       element.addEventListener('blur', blur);
       element.addEventListener('keydown', key);
+      element.addEventListener('keydown', typedKey, true);
+      element.addEventListener('pointerdown', pressed, true);
       element.addEventListener('keydown', textBoundaryKey, true);
       element.addEventListener('keydown', conjugateArrow, true);
       host.current.append(element);
@@ -292,6 +308,8 @@ export function MathField({
         element.removeEventListener('input', input);
         element.removeEventListener('blur', blur);
         element.removeEventListener('keydown', key);
+        element.removeEventListener('keydown', typedKey, true);
+        element.removeEventListener('pointerdown', pressed, true);
         element.removeEventListener('keydown', textBoundaryKey, true);
         element.removeEventListener('keydown', conjugateArrow, true);
         element.remove();

@@ -3559,7 +3559,12 @@ for connection" (C9).
   first sync (C5): no early bind. Once `NoteEditorCore` painted (`onShown`) the
   paint goes and the editor shows in the same commit, at the block under the top
   edge (the paint's blocks by value order, `paintedPosition`) and with a caret
-  placed in the paint moved onto it. Embeds in that paint hold their place
+  placed in the paint moved onto it. A first open's chunks have no size until a
+  frame lays them out (`content-visibility: auto`), so a place set as the editor
+  shows would clamp to the top: a reader scrolled down keeps the paint on screen
+  while the editor gets there behind it (`settleNotePlace`, as Preview's close),
+  and it shows once there, with no shift (Epo 2026-12-14). At the top, or opened
+  on a chat citation (its own scroll), it shows at once. Embeds in that paint hold their place
   (`HeldEmbed`): the editor's own join theirs, and a study view would flash.
 - **So it is no slower than before** (near-limit and small notes,
   `bench/editor/reports/2026-11-04-open-paint.md`): one frame holds the paint
@@ -3567,8 +3572,9 @@ for connection" (C9).
   (`PaintedFrame`); the token and the editor's chunk start next to the paint, not
   behind one another (`materialTokenQuery`); the frame paints the first 100 blocks
   until the reader nears their end (`PAINT_BLOCKS`, a citation paints them all);
-  the editor shows as it finishes, with no wait on a paint behind the note; and the
-  paint's DOM goes when the page is idle, hidden meanwhile.
+  the editor shows as it finishes, with no wait on a paint behind the note (a
+  reader scrolled down waits the few frames its place takes to land, at most
+  about 300 ms); and the paint's DOM goes when the page is idle, hidden meanwhile.
 - **The status** beside the title is a spinner with no words while it opens
   (`opening`) and, with the draft's words, during a draft send (`syncing-draft`,
   D10, no strip). A slowed open says so in its tooltip.

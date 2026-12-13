@@ -2094,7 +2094,9 @@ the formula's hidden spacer, where typing wrote nothing); the editor loads lazil
 `TextView` on the same lines. Results, Approve and the report draw the answer
 with its formulas (`TextView marks`). Inline formulas have 3 px on each side in both views.
 In the question editor and long answers, a single click opens MathLive. Enter
-completes a LaTeX command such as \frac and leaves its first placeholder selected.
+completes a LaTeX command such as \frac and leaves its first placeholder selected;
+only a command typing just expanded stays open this way (`MathField`'s `typed`),
+so Enter after a template from the formula menu commits it with its placeholders.
 Enter in a completed formula returns to the surrounding text. Escape selects an existing formula
 for deletion. A new vector opens with its argument selected for typing.
 A formula opens on its own only when it is blank or a template just put in with

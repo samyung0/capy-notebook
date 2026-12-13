@@ -639,17 +639,48 @@ function PaintedFrame({
   const [editor, setEditor] = useState<NoteView | null>(null);
   const value = useRef(painted);
   const handedOver = useRef(false);
+  const citing = useRef(citation);
+  citing.current = citation;
+  // The editor reported last, and the cancel of its landing behind the paint.
+  const reported = useRef<NoteView | null>(null);
+  const landing = useRef<(() => void) | null>(null);
   const onShown = useCallback((view: NoteView | null) => {
+    reported.current = view;
     // Later reports are room swaps, which keep the place themselves.
-    const box = handedOver.current ? null : paintBox.current;
-    const place = box && view && paintedPosition(box, value.current);
-    if (place && view) moved.current = { place, view };
+    if (handedOver.current) {
+      if (!landing.current) setEditor(view);
+      return;
+    }
     handedOver.current = true;
-    setEditor(view);
-    setShown(true);
+    const box = paintBox.current;
+    let landed = false;
+    const show = () => {
+      landed = true;
+      landing.current = null;
+      const shownView = reported.current;
+      const place = box && shownView && paintedPosition(box, value.current);
+      if (place && shownView) moved.current = { place, view: shownView };
+      setEditor(shownView);
+      setShown(true);
+    };
+    // A reader scrolled down: the editor gets there behind the paint first.
+    // Its blocks (`content-visibility: auto` chunks) have no size until a
+    // frame lays them out, so a place set as it shows would clamp to the top.
+    // It shows once there, with no shift (Epo 2026-12-14). A citation's own
+    // scroll takes the place instead.
+    const start =
+      box && view && box.scrollTop > 0 && !citing.current
+        ? paintedPosition(box, value.current)
+        : null;
+    if (start && view) {
+      // A hidden tab lands at once, inside the call.
+      const cancel = settleNotePlace(view, start, show);
+      if (!landed) landing.current = cancel;
+    } else show();
   }, []);
-  // The editor is laid out behind the paint, and on screen from this commit:
-  // back where the reader was before the browser paints it.
+  useEffect(() => () => landing.current?.(), []);
+  // On screen from this commit: the reader's block and caret, before the
+  // browser paints it (the place again, as the paint holds it now).
   useLayoutEffect(() => {
     if (!(shown && moved.current)) return;
     restoreNotePosition(moved.current.view, moved.current.place);
