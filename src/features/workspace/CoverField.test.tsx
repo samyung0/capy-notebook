@@ -146,7 +146,7 @@ const framed = () =>
 it('shows the picked image again when Change cover reopens', async () => {
   const root = createRoot(document.getElementById('root') as never);
   await act(async () => root.render(<Harness />));
-  await click(button(m.cover_choose()));
+  await click(button(m.cover_change()));
   await click(button(m.cover_tab_upload()));
   const input = document.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input, 'files', {
@@ -176,6 +176,8 @@ it('shows the picked image again when Change cover reopens', async () => {
 
 it.each([
   { color: '#7866cf', pattern: 'hexagons', style: 'geo' },
+  { color: '#7866cf', pattern: undefined, style: 'type' },
+  { color: '#7866cf', kind: 'math', pattern: undefined, style: 'doodles' },
   { color: '#2a78d6', pattern: 'graphPaper', style: 'hero' },
 ] as const)(
   'keeps a saved $style until an abstract replacement is chosen',
@@ -195,7 +197,7 @@ it.each([
     );
     await click(button(m.cover_change()));
     expect(document.querySelector('[data-current]')?.textContent).toBe(
-      saved.pattern
+      saved.pattern ?? ''
     );
     const pick = (label: string) =>
       click(

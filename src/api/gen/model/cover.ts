@@ -27,7 +27,7 @@ export interface Cover {
      * @maxLength 40
      */
   line?: string;
-  /** Arches, sunburst or fan (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero */
+  /** Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero */
   pattern?: string;
   /**
      * Varies the generated art (Shuffle); empty uses the owner's id

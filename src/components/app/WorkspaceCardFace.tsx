@@ -33,7 +33,6 @@ export function WorkspaceCardFace({
         author={workspace.author}
         cover={cover}
         id={ownerId}
-        kind="workspace"
         line={
           <span className="flex items-center gap-2">
             <span className="shrink-0">

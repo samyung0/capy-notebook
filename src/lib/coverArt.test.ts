@@ -4,6 +4,7 @@ import {
   ABSTRACT_PATTERNS,
   coverPaint,
   coverPatch,
+  defaultCover,
   defaultPattern,
   focalPosition,
   hexColor,
@@ -79,8 +80,8 @@ it('stores a sampled colour as #rrggbb', () => {
 it('keeps a pattern per item across renames and varies artwork with Shuffle', () => {
   expect(['bank', 'quiz_1', 'cards'].map(defaultPattern)).toEqual([
     'arches',
-    'sunburst',
-    'fan',
+    'orbit',
+    'steps',
   ]);
   const cover: CoverConfig = {
     color: '#7866cf',
@@ -92,4 +93,24 @@ it('keeps a pattern per item across renames and varies artwork with Shuffle', ()
   expect(coverPaint('ws1', 'First', { ...cover, seed: 'abc' }).image).not.toBe(
     art.image
   );
+});
+
+it('uses a stable abstract cover and varies its colour per item', () => {
+  const art = defaultCover('abc');
+  expect(art.style).toBe('abstract');
+  expect(defaultCover('abc')).toEqual(art);
+  expect(
+    new Set(['abc', 'def', 'ghi'].map((id) => defaultCover(id).color)).size
+  ).toBeGreaterThan(1);
+});
+
+it('paints flat colours without artwork or a shade', () => {
+  for (const color of ['#ffffff', '#000000']) {
+    expect(coverPaint('id', 'Title', { color, style: 'flat' })).toMatchObject({
+      color,
+      image: 'none',
+      light: color === '#ffffff',
+      shade: false,
+    });
+  }
 });

@@ -30,7 +30,7 @@ it('shows only an image cover, cropped around its focal point', () => {
   expect(html).not.toContain('data-art=');
 });
 
-it.each(['quiz', 'flashcards', 'bank'] as const)(
+it.each(['workspace', 'quiz', 'flashcards', 'bank'] as const)(
   'draws %s artwork on an unset or missing cover',
   (kind) => {
     const { imageUrl: _gone, ...lost } = image;

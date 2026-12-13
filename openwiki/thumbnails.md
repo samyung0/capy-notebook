@@ -293,7 +293,7 @@ Sources: [maker](../server/internal/assetthumb/assetthumb.go),
 A workspace, an item bank, a note, a quiz or a flashcard set may carry cover
 art (`cover`, package `cover`, Epo 2026-12-05; notes from 2026-12-08, migration
 0213, where it is the banner over the note). Explore, Files and Recent files show the
-chosen cover or the default artwork for the collection type. These cards
+chosen cover or a stable Abstract design based on the item ID. These cards
 use the counts and leave the saved first question or flashcard out of the
 design. Covers also appear as the banner on a note, quiz or set page.
 

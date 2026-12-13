@@ -22,7 +22,7 @@ test('Flat and Capy share Files text, Edit details controls and live corner chan
       { radius, style }
     );
   const dialog = page.getByRole('dialog');
-  const banner = dialog.getByRole('button', { name: m.item_banner_choose() });
+  const banner = dialog.getByRole('button', { name: m.item_banner_change() });
   const save = dialog.getByRole('button', {
     exact: true,
     name: m.action_save(),
@@ -241,4 +241,31 @@ test('Settings and the Theme drawer share style and frame picks across pages', a
     .getByRole('button', { exact: true, name: m.page_frame_pattern_arc() })
     .click();
   await expect(panels).toHaveCount(2);
+});
+
+test('quiz settings save a new name and banner together from Files', async ({
+  page,
+}) => {
+  await page.goto('/files?kind=quiz');
+  const card = page
+    .locator('[data-item]')
+    .filter({ hasText: 'Cell biology basics' });
+  await card.hover();
+  await card.getByRole('button', { name: m.a11y_open_menu() }).click();
+  await page
+    .getByRole('menuitem', { exact: true, name: m.profile_menu_settings() })
+    .click();
+  const settings = page.getByRole('dialog', { name: m.quiz_settings() });
+  await settings.getByRole('textbox').first().fill('Cell transport');
+  await settings.getByRole('button', { name: m.item_banner_change() }).click();
+  const picker = page.getByRole('dialog', { name: m.cover_choose() });
+  await picker.getByRole('button', { name: m.cover_style_abstract() }).click();
+  await picker.getByRole('button', { name: m.cover_tiles() }).click();
+  await picker.getByRole('button', { name: m.cover_use() }).click();
+  await settings.getByRole('button', { name: m.action_save() }).click();
+  await expect(
+    page
+      .locator('[data-item] [data-art="tiles"]')
+      .filter({ hasText: 'Cell transport' })
+  ).toBeVisible();
 });

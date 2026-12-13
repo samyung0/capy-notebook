@@ -74,7 +74,17 @@ export const COVER_COLORS = [
   '#c48a00',
   '#5b6472',
 ] as const;
-export const ABSTRACT_PATTERNS = ['arches', 'sunburst', 'fan'] as const;
+export const ABSTRACT_PATTERNS = [
+  'arches',
+  'sunburst',
+  'fan',
+  'orbit',
+  'waves',
+  'petals',
+  'steps',
+  'ribbons',
+  'tiles',
+] as const;
 type AbstractPattern = (typeof ABSTRACT_PATTERNS)[number];
 const HERO = {
   bankNote,
@@ -233,13 +243,29 @@ export function defaultPattern(id: string) {
   return ABSTRACT_PATTERNS[Math.floor(random(id)() * ABSTRACT_PATTERNS.length)];
 }
 
-/** Shared by the theme-coloured card masks and fixed-colour banners.
- * Keep the artwork at the right so a long title stays legible. */
-export function abstractArt(
-  pattern: AbstractPattern,
-  seed: string,
-  ink = '#000'
-) {
+/** An unset cover keeps the same art in every view, including its picker. */
+export function defaultCover(id: string): CoverConfig {
+  return {
+    color:
+      COVER_COLORS[Math.floor(random(id + '-color')() * COVER_COLORS.length)],
+    pattern: defaultPattern(id),
+    style: 'abstract',
+  };
+}
+
+/** Pick the higher-contrast label for a solid colour. */
+function lightBackground(hex: string) {
+  const channel = (start: number) => {
+    const v = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
+    return v <= 0.040_45 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    channel(1) * 0.2126 + channel(3) * 0.7152 + channel(5) * 0.0722 > 0.179
+  );
+}
+
+/** Keep the artwork at the right so a long title stays legible. */
+function abstractArt(pattern: AbstractPattern, seed: string, ink: string) {
   const r = random(seed + '-art');
   const shift = Math.round(r() * 38) - 19;
   const tilt = Math.round(r() * 26) - 13;
@@ -262,6 +288,38 @@ export function abstractArt(
     case 'fan':
       for (let i = 0; i < 5; i++) {
         shapes += `<rect x="${220 + shift}" y="22" width="109" height="224" rx="13" transform="rotate(${(i - 2) * 21 + tilt} ${274 + shift} 184)" opacity="${(0.17 + i * 0.028).toFixed(3)}"/>`;
+      }
+      break;
+    case 'orbit':
+      for (let i = 0; i < 7; i++) {
+        shapes += `<ellipse rx="118" ry="45" fill="none" stroke="${xmlText(ink)}" stroke-width="7" opacity=".46" transform="translate(${255 + shift} ${105 + tilt}) rotate(${i * 17 + tilt})"/>`;
+      }
+      break;
+    case 'waves':
+      for (let i = 0; i < 6; i++) {
+        shapes += `<path d="M50 100Q150 10 220 56T375 0V320H50Z" transform="translate(${shift} ${i * 24 + tilt})" opacity=".18"/>`;
+      }
+      break;
+    case 'petals':
+      for (let i = 0; i < 10; i++) {
+        shapes += `<ellipse cy="-53" rx="29" ry="63" transform="translate(${264 + shift} ${109 + tilt}) rotate(${i * 36 + tilt})" opacity=".36"/>`;
+      }
+      break;
+    case 'steps':
+      for (let i = 0; i < 6; i++) {
+        shapes += `<rect width="162" height="162" rx="22" transform="translate(${101 + shift + i * 30} ${116 + tilt - i * 27}) rotate(12)" opacity=".21"/>`;
+      }
+      break;
+    case 'ribbons':
+      for (let i = 0; i < 6; i++) {
+        shapes += `<path d="M74 230C220 165 113 35 255 48S350 10 370 -80" fill="none" stroke="${xmlText(ink)}" stroke-width="13" opacity=".48" transform="translate(${shift + i * 13} ${tilt + i * 17})"/>`;
+      }
+      break;
+    case 'tiles':
+      for (let i = 0; i < 20; i++) {
+        const x = 100 + (i % 5) * 54 + shift;
+        const y = Math.floor(i / 5) * 54 + tilt;
+        shapes += `<path d="M0 0H54A54 54 0 0 1 0 54Z" opacity="${(0.19 + r() * 0.48).toFixed(2)}" transform="translate(${x} ${y}) rotate(${Math.floor(r() * 4) * 90} 27 27)"/>`;
       }
       break;
     default:
@@ -447,12 +505,6 @@ export const coverPatch = (cover: CoverConfig | null) =>
 export const localImage = (cover?: CoverConfig | null) =>
   cover?.imageUrl?.startsWith('blob:') ? cover.imageUrl : undefined;
 
-/** Lets a picked image's local link go once nothing shows it. */
-export function revokeLocalImage(cover?: CoverConfig | null) {
-  const link = localImage(cover);
-  if (link) URL.revokeObjectURL(link);
-}
-
 /**
  * Draws a cover from its stored config. The art is seeded by the cover's own
  * seed (Shuffle) or else the owner's id, so it never changes between renders.
@@ -474,6 +526,13 @@ export function coverPaint(
   // The server's Cover.Check guarantees kind and pattern for the styles that use them.
   const kind = cover.kind as Kind;
   switch (cover.style) {
+    case 'flat':
+      return {
+        ...base,
+        image: 'none',
+        light: lightBackground(color),
+        shade: false,
+      };
     case 'abstract':
       return {
         ...base,

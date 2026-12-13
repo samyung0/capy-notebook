@@ -29,6 +29,7 @@ import { TagSelect } from '@/components/ui/TagSelect';
 import { Textarea } from '@/components/ui/TextArea';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
+import { defaultCover } from '@/lib/coverArt';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
 import { iconStyles, iconUrl } from '@/lib/icon-catalog';
@@ -41,7 +42,7 @@ const workspaceIcons = iconStyles.find(
   (style) => style.id === 'waves'
 )!.avatars;
 
-/** The card cover; null is None. */
+/** The card cover; null restores the automatic cover. */
 export type WorkspaceFormValues = Omit<CreateWorkspaceReq, 'cover'> & {
   cover?: CoverConfig | null;
 };
@@ -61,7 +62,12 @@ export function submittedValues(
 ): WorkspaceFormValues {
   const { cover, ...rest } = values;
   if (mode === 'edit') return coverDirty ? values : rest;
-  return cover && cover.style !== 'image' && !cover.seed
+  if (!cover)
+    return {
+      ...values,
+      cover: { ...defaultCover(draftSeed), seed: draftSeed },
+    };
+  return cover.style !== 'image' && cover.style !== 'flat' && !cover.seed
     ? { ...values, cover: { ...cover, seed: draftSeed } }
     : values;
 }

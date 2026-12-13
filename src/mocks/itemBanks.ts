@@ -208,7 +208,7 @@ const banks: MockBank[] = [
     updatedAt: at(4),
   },
   {
-    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    cover: { color: '#1b9e6f', pattern: 'waves', style: 'abstract' },
     // A chart over a multi-part open question.
     description: 'Light, carbon dioxide and temperature as limiting factors.',
     id: 'bk_pub_plants',

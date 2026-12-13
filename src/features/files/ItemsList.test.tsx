@@ -271,7 +271,7 @@ it('shares the quiz artwork and set banner in the selectable Files grid', () => 
   ];
   const html = render('grid');
   expect(html).toContain('aria-label="Select Cell biology"');
-  expect(html).toContain('data-art="sunburst"');
+  expect(html).toContain('data-art="orbit"');
   expect(html).toContain('12 questions');
   expect(html).toContain('src="https://bucket.example/cells.webp"');
   expect(html).toContain('object-position:25% 50%');

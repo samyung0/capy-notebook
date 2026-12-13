@@ -1,53 +1,15 @@
 import { type ReactNode, useMemo } from 'react';
-import type { CoverConfig, ExploreAuthor, ExploreItemKind } from '@/api/types';
+import type { CoverConfig, ExploreAuthor } from '@/api/types';
 import { Avatar } from '@/components/ui/Avatar';
 import { CoverFill } from '@/components/ui/CoverArt';
 import { Highlight } from '@/components/ui/Highlight';
 import { cn } from '@/lib/cn';
-import {
-  abstractArt,
-  coverPaint,
-  defaultPattern,
-  shownCover,
-} from '@/lib/coverArt';
+import { coverPaint, defaultCover, shownCover } from '@/lib/coverArt';
 
-function CollectionArt({
-  id,
-  kind,
-}: {
-  id: string;
-  kind: Exclude<ExploreItemKind, 'workspace'>;
-}) {
-  const pattern = defaultPattern(id);
-  const maskImage = useMemo(() => abstractArt(pattern, id), [id, pattern]);
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'absolute inset-0 [mask-position:right_center] [mask-size:cover] dark:opacity-55',
-        kind === 'bank' && 'bg-(--tint-info-fg)',
-        kind === 'quiz' && 'bg-[#ef7847] dark:bg-[#ffb586]',
-        kind === 'flashcards' && 'bg-(--tint-success-fg)'
-      )}
-      data-art={pattern}
-      style={{ maskImage }}
-    />
-  );
-}
-
-/**
- * A collection card without its link: 16:10 (3:2 on a phone's narrower card,
- * for the text), so a row of them is even. With a cover the cover fills it
- * under a fade, darker at the top and the foot, and the text is white; a
- * light style cover (paper, shelf) pales instead and keeps dark text. Covers
- * look the same in every theme. Without one the kind's tint, which follows
- * the theme, carries the default artwork, faded out under the title.
- * `match`, the search (lower-cased), is marked in a title on a tint.
- */
+/** A single landscape face shared by Files, workspaces and Explore. */
 export function CollectionCardFace({
   cover,
   id,
-  kind,
   name,
   line,
   author,
@@ -57,7 +19,6 @@ export function CollectionCardFace({
 }: {
   cover?: CoverConfig | null;
   id: string;
-  kind: ExploreItemKind;
   name: string;
   line: ReactNode;
   author?: Pick<ExploreAuthor, 'name' | 'avatarUrl'>;
@@ -65,44 +26,32 @@ export function CollectionCardFace({
   match?: string;
   actions?: boolean;
 }) {
-  const paint = useMemo(() => {
-    const shown = shownCover(cover);
-    return shown ? coverPaint(id, name, shown) : null;
-  }, [cover, id, name]);
+  const art = useMemo(() => shownCover(cover) ?? defaultCover(id), [cover, id]);
+  const paint = useMemo(() => coverPaint(id, name, art), [id, name, art]);
   return (
     <div
       className={cn(
         'relative isolate @min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 w-full overflow-hidden rounded-card',
-        !paint && 'bg-(--tint)',
-        kind === 'workspace' && '[--tint:var(--color-tint-accent-1)]',
-        kind === 'bank' && '[--tint:var(--color-tint-info)]',
-        kind === 'quiz' &&
-          '[--tint:color-mix(in_srgb,var(--ctp-peach)_14%,var(--surface-card-bg))]',
-        kind === 'flashcards' && '[--tint:var(--color-tint-success)]',
-        paint
-          ? paint.light
-            ? 'text-[#1d1d1d]'
-            : 'text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.35)]'
-          : 'text-fg'
+        paint.light
+          ? art.style === 'flat'
+            ? 'text-black'
+            : 'text-[#1d1d1d]'
+          : 'text-white',
+        !paint.light && paint.shade && '[text-shadow:0_1px_3px_rgb(0_0_0/0.35)]'
       )}
+      data-art={art.style === 'abstract' ? art.pattern : undefined}
     >
-      {paint ? (
-        <>
-          <CoverFill paint={paint} />
-          {cover?.style !== 'abstract' && (
-            <span
-              aria-hidden
-              className={cn(
-                'absolute inset-0',
-                paint.light
-                  ? 'bg-[linear-gradient(to_bottom,rgb(255_255_255/0.6)_0,transparent_30%,transparent_40%,rgb(255_255_255/0.72)_100%)]'
-                  : 'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.42)_0,transparent_30%,transparent_40%,rgb(0_0_0/0.5)_64%,rgb(0_0_0/0.8)_100%)]'
-              )}
-            />
+      <CoverFill paint={paint} />
+      {art.style !== 'abstract' && art.style !== 'flat' && (
+        <span
+          aria-hidden
+          className={cn(
+            'absolute inset-0',
+            paint.light
+              ? 'bg-[linear-gradient(to_bottom,rgb(255_255_255/0.6)_0,transparent_30%,transparent_40%,rgb(255_255_255/0.72)_100%)]'
+              : 'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.42)_0,transparent_30%,transparent_40%,rgb(0_0_0/0.5)_64%,rgb(0_0_0/0.8)_100%)]'
           )}
-        </>
-      ) : (
-        kind !== 'workspace' && <CollectionArt id={id} kind={kind} />
+        />
       )}
       {(author || header) && (
         <span
@@ -128,7 +77,7 @@ export function CollectionCardFace({
       )}
       <span className="absolute @min-[200px]:inset-x-3.25 @min-[320px]:inset-x-4 inset-x-2.25 @min-[200px]:bottom-2.75 @min-[320px]:bottom-3.5 bottom-2.25 z-2 block">
         <span className="line-clamp-2 break-words font-bold @min-[200px]:text-[15.5px] @min-[320px]:text-[17.5px] text-[13.5px] @min-[200px]:leading-[1.25] leading-[1.22]">
-          {match && !paint ? (
+          {match && paint.light ? (
             <Highlight mark needle={match} text={name} />
           ) : (
             name
@@ -137,7 +86,7 @@ export function CollectionCardFace({
         <span
           className={cn(
             '@min-[200px]:mt-0.75 @min-[320px]:mt-1 mt-0.5 block truncate @min-[200px]:text-[12.5px] @min-[320px]:text-[13.5px] text-[11.5px]',
-            !paint && 'text-fg-secondary'
+            art.style === 'abstract' && 'opacity-80'
           )}
         >
           {line}

@@ -17,7 +17,7 @@ import { m } from '@/i18n';
 /* Explore's cards (Epo 2026-12-05, "Cards and banners" direction 1 round 2):
    one landscape block per item, the author at the top left and the title
    with "Quiz · 20 questions" at the foot. A cover fills the block alone;
-   without one the kind's tint carries abstract artwork. No icons,
+   without one the item ID chooses abstract artwork. No icons,
    no clone counts, no Clone. */
 
 export const kindLabel = (kind: ExploreItemKind) =>

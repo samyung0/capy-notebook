@@ -132,10 +132,14 @@ function DetailsDialog({
 export function EditDetailsAction({ material }: { material: Material }) {
   const [open, setOpen] = useState(false);
   if (!material.capabilities.canEdit) return null;
+  const settings = material.kind === 'quiz' || material.kind === 'flashcards';
   return (
     <>
-      <ItemAction icon="pencil" onClick={() => setOpen(true)}>
-        {m.item_details_edit()}
+      <ItemAction
+        icon={settings ? 'settings' : 'pencil'}
+        onClick={() => setOpen(true)}
+      >
+        {settings ? m.profile_menu_settings() : m.item_details_edit()}
       </ItemAction>
       {open && (
         <DetailsDialog material={material} onClose={() => setOpen(false)} />

@@ -268,7 +268,7 @@ export const workspaces: Workspace[] = [
       canManageMembers: true,
       canView: true,
     },
-    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    cover: { color: '#1b9e6f', pattern: 'waves', style: 'abstract' },
     createdAt: days(40),
     description:
       'Explore how cells work, how substances move across membranes, and how traits pass from one generation to the next. Lecture readings, revision notes and practice materials for our introductory biology course.',
@@ -3358,7 +3358,7 @@ export const publicWorkspaces: Workspace[] = [
     sharePath: '/w/pub_ws_ielts.Qh7zuaYahLVdCOmG',
   }),
   visitedWorkspace({
-    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    cover: { color: '#1b9e6f', pattern: 'waves', style: 'abstract' },
     createdAt: days(4),
     description: 'Cell structure, membranes and transport.',
     fileCount: 24,
@@ -3773,10 +3773,8 @@ const demoCovers: [string, CoverConfig][] = [
   ['pub_dk_5', { color: '#7866cf', pattern: 'xEquals', style: 'hero' }],
   ['qz_shared', { color: '#eb6834', pattern: 'hexagons', style: 'geo' }],
   ['dk_shared', demoImageCover('own', '#7c1d3f', 0.5, 0.45)],
-  // A quiz and a set in Biology 101 whose pages show a banner; its other
-  // items have none (Epo 2026-12-08, "some materials have no banner some do").
-  ['qz_1', { color: '#7c6be0', kind: 'math', style: 'doodles' }],
-  ['dk_1', { color: '#1b9e6f', pattern: 'hexagons', style: 'geo' }],
+  ['qz_1', { color: '#7866cf', pattern: 'ribbons', style: 'abstract' }],
+  ['dk_1', { color: '#1b9e6f', pattern: 'petals', style: 'abstract' }],
 ];
 for (const [id, cover] of demoCovers) materialCovers.set(id, cover);
 

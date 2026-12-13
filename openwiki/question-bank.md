@@ -1894,29 +1894,23 @@ to “Bank” to leave room for the question count. With a cover (`shownCover`) 
 only the cover: style art or an image cover's image cropped around its focal
 point (`CoverFill`), white text over a dark fade, or near-black over a pale
 one on light style art (paper, shelf; `paint.light`, as covers elsewhere).
-Without one the kind's tint (workspace the accent-1 tint, bank info, flashcard
-set success, quiz Catppuccin peach over the card colour; all follow the theme)
-carries an abstract design on the right (Epo 2026-12-13). The item ID picks
-arches, a sunburst or a fan and varies the geometry. Each item keeps its
-pattern across renames, refreshes and grids. Workspaces keep
-their plain tint. These shared cards need no content preview. Individual
-questions inside a bank still show their content, and the bank cover
-picker needs no question fetch. An image cover whose image is gone (no `imageUrl`) shows
-the default look. The query is marked in a title on a tint. The face
-(`ExploreCardFace`, `exploreFace`) is also the cover picker's preview.
+An unset cover or missing image uses `defaultCover`. The ID picks a stable
+colour and pattern across renames, refreshes and grids for all four kinds.
+The same artwork appears on note, quiz and set banners. These cards need no
+content preview. Individual questions inside a bank still show their content.
 
-**Covers** (Epo 2026-12-05): a bank's owner sets its cover from the ⋮ on the
-bank's page (beside Share; Change cover, Edit details, Duplicate, Delete) and
-in the bank list (`BankMenu`); a quiz's or flashcard set's editors from its ⋮
-in Files (`useBlockActions`, owners) and in a workspace's file tree and the
-open item's header (`ContentActions`); a workspace's managers in Workspace
-settings (`CoverField`). Each opens `CoverPicker`
-(`src/features/workspace/CoverPicker.tsx`, `src/features/explore/ItemCoverDialog.tsx`),
-mounted when opened. The Covers tab starts with Abstract for a new cover.
-Its three patterns share the defaults' graphics. Colour picks the ink and
-Shuffle changes the layout within the chosen pattern. The picker keeps
-existing Geo and Hero covers visible until removed or replaced and omits
-both from the style choices. The Upload tab appears once an item exists. It takes a
+**Covers** (Epo 2026-12-13). A bank owner opens Settings from the bank
+page or list menu (`BankMenu`). `BankFormDialog` edits the name (fixed for
+My bank), description and cover together. For quizzes and flashcard sets
+Settings in Files (`useBlockActions`, owners), the workspace tree or the
+item header (`ContentActions`, editors) opens the same name, banner and
+tag form as the open item's Settings (`ItemDetailsDialog`). Workspace
+managers use Workspace settings. All use `CoverField` and `CoverPicker`.
+
+Abstract has nine patterns. Shuffle changes the geometry of the selected
+pattern. Flat colour uses a solid fill. Subject symbols, Bookshelf and
+Exercise paper remain available. Saved Geo, Hero, Icon doodles and Big
+type still display until replaced or reset. The Upload tab appears once an item exists. It takes a
 dropped or chosen image, shrinks it in a worker (`fitCoverImage`: WebP, JPEG
 when WebP encoding is unavailable, long side 1600px, 1 MiB after fitting), samples its average colour
 as the cover's `color`, and shows it whole in a frame with a window of the
@@ -1926,18 +1920,14 @@ window along the axis the image has room on, which is the focal point
 `x`/`y`; the card preview beside it follows. Replace image and Remove image
 change only the draft. Use cover uploads a new image through the item's
 cover-uploads route (`uploadCoverImage`, the editor-asset upload flow) and
-saves `cover` with its asset; Remove cover sends `clearCover` (`coverPatch`;
-writes never send `imageUrl`). The upload happens once: a save that fails
-keeps its asset for the next try. While either saves the picker cannot be
-closed, and nothing saves once it is gone. A picked image shows by a local
-`blob:` link, which the picker revokes when it closes unless Use cover handed
-it out: Workspace settings keeps showing it until the form saves
-(`CoverField` owns it and revokes it when another cover replaces it or the
-form closes), and a bank, quiz or set revokes it once the server has saved
-(`revokeLocalImage`). An image that fails to load in the picker leaves the
+hands its asset to the form. Save writes the changed fields, including
+`cover` without its read URL, or `clearCover` for Reset cover. The picker
+keeps the upload's local `blob:` link until it closes or hands the link to
+`CoverField`, which revokes it on replacement or unmount.
+An image that fails to load in the picker leaves the
 drop box. Workspace settings sends `cover` only when the field changed
-(`submittedValues`); a new workspace's or copy's art cover takes its preview's
-seed, an image cover none, and Clone starts from the source's shown cover
+(`submittedValues`); a new workspace or copy keeps the preview seed for
+generated art, while an image or flat colour takes none, and Clone starts from the source's shown cover
 (`shownCover`: none once its image is gone). Files and Recent files use the same landscape face as Explore for quizzes and sets, including the count under the title.
 The uploader's cover images are rows of the Files list (`EmbedItem`, purpose
 `cover`): "Cover of" their item (`materialTitle`, a default bank My bank)
@@ -1956,7 +1946,7 @@ each opening to its content, and the caller's own public standalone quizzes
 and sets; its search tolerates typos as the server's `search_typos` does. The
 three cover-uploads routes keep an upload's bytes as an object URL for the
 tab, and every cover write (`coverWrite`) stores the cover with its link, so
-Change cover works end to end on the caller's banks, quizzes, sets and
+Settings works end to end on the caller's banks, quizzes, sets and
 workspaces (the demo images are generated abstract art in
 `src/mocks/fixtures/covers/`; a reload resets them, as all mock data). The
 caller's own image cover on Shared cell biology cards is a Files row
@@ -2366,7 +2356,7 @@ every formula, and re-renders only named question ids after a fix. See its
 `server/cmd/bank` migrates, writes exams, publishes and reports status.
 `go run ./cmd/bank exams ../lab/questions/syllabi` upserts every catalog's exam
 (label, full label, position, cover); a catalog without a cover keeps the stored
-one, and a new exam without one gets `bank.DefaultCover`, a GeoPattern in a
+one, and a new exam without one gets `bank.DefaultCover`, an abstract pattern in a
 palette colour picked from its id. Publication files topics only under an exam
 that already exists. Bank migration `0005_exam_covers.sql` adds the two exam
 columns and fills the pilot's HKDSE and IELTS. Publication uploads

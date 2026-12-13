@@ -2,11 +2,23 @@ package cover
 
 import "testing"
 
+func TestAbstractCovers(t *testing.T) {
+	for _, pattern := range AbstractPatterns {
+		c := Cover{Style: "abstract", Color: Palette[0], Pattern: pattern}
+		if err := c.Check(); err != nil {
+			t.Fatalf("%s: %v", pattern, err)
+		}
+	}
+	if got := Default("exam"); got.Style != "abstract" || got != Default("exam") {
+		t.Fatalf("default cover: %+v", got)
+	}
+}
+
 func TestCoverCheck(t *testing.T) {
 	for _, c := range []Cover{
 		{Style: "symbols", Color: "#7866cf", Kind: "math"},
 		{Style: "paper", Color: "#fbf9f3", Kind: "kana", Line: "わたしは がくせいです。"},
-		{Style: "abstract", Color: "#1b9e6f", Pattern: "arches"},
+		{Style: "flat", Color: "#1b9e6f"},
 		{Style: "abstract", Color: "#7866cf", Pattern: "sunburst", Seed: "j92a"},
 		{Style: "abstract", Color: "#2a78d6", Pattern: "fan"},
 		{Style: "geo", Color: "#1b9e6f", Pattern: "hexagons"},
@@ -24,6 +36,7 @@ func TestCoverCheck(t *testing.T) {
 		{Style: "type", Color: "#7866cf", Kind: "math"},
 		{Style: "abstract", Color: "#7866cf", Pattern: "hexagons"},
 		{Style: "hero", Color: "#7866cf", Pattern: "topography"},
+		{Style: "flat", Color: "#7866cf", Pattern: "arches"},
 		{Style: "symbols", Color: "#7866cf", Kind: "math", Line: "x"},
 		{Style: "photo", Color: "#7866cf"},
 		{Style: "paper", Color: "#2a78d6", Kind: "latin"},

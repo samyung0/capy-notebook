@@ -114,7 +114,7 @@ export const NoteHeading = memo(function NoteHeading({
           // note's scroller stops WebKit holding a reader's place.
           'note-column',
           // Under a banner the row sits 22px below it (board NoteBanner).
-          material?.cover ? 'pt-[22px]' : 'note-column-head',
+          material ? 'pt-[22px]' : 'note-column-head',
           !fullWidth && 'max-w-[912px]'
         )}
       >

@@ -21,9 +21,9 @@ import { Menu, type MenuItem, type MenuProps } from '@/components/ui/Menu';
 import { NameFormDialog } from '@/components/ui/NameFormDialog';
 import { PropertyList, PropertyRow } from '@/components/ui/PropertyList';
 import { userToast } from '@/components/ui/userToast';
-import { MaterialCoverDialog } from '@/features/explore/ItemCoverDialog';
 import { downloadFile, downloadNote } from '@/features/files/downloadItem';
 import { fileIsTranscribing, formatFileSize } from '@/features/files/fileUtils';
+import { MaterialSettings } from '@/features/materials/MaterialSettings';
 import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
 import { m } from '@/i18n';
 import { errorCopy } from '@/lib/errors';
@@ -172,12 +172,10 @@ export function ContentActions({
   const [moveOpen, setMoveOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
   const [moveToOpen, setMoveToOpen] = useState(false);
-  const [coverOpen, setCoverOpen] = useState(false);
-  const coverKind =
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const hasSettings =
     content?.type === 'material' &&
-    (content.kind === 'quiz' || content.kind === 'flashcards')
-      ? content.kind
-      : undefined;
+    (content.kind === 'quiz' || content.kind === 'flashcards');
   const moveTo = canMoveTo && content?.type === 'file';
   const queryClient = useQueryClient();
   // Deleted, it keeps only what needs no server: Properties and the page's
@@ -191,11 +189,11 @@ export function ContentActions({
       : []);
 
   // One order on every item menu (cards, rows, the open item's header):
-  // open or view, Rename, Change cover, Share, Move, Shared with members,
+  // open or view, Settings or Rename, Share, Move, Shared with members,
   // Clone, Download, Properties, Delete.
   const items: MenuItem[] = [
     ...leadingItems,
-    ...(changes && canRename && content
+    ...(changes && canRename && content && !hasSettings
       ? [
           {
             icon: 'pencil' as const,
@@ -204,14 +202,12 @@ export function ContentActions({
           },
         ]
       : []),
-    // A quiz's or set's card cover, which Files and Explore show (Epo
-    // 2026-12-05): its editors'.
-    ...(changes && coverKind
+    ...(changes && canRename && hasSettings
       ? [
           {
-            icon: 'image' as const,
-            label: m.cover_change(),
-            onClick: () => setCoverOpen(true),
+            icon: 'settings' as const,
+            label: m.profile_menu_settings(),
+            onClick: () => setSettingsOpen(true),
           },
         ]
       : []),
@@ -393,10 +389,10 @@ export function ContentActions({
               onMoved={onMoved}
             />
           )}
-          {coverOpen && coverKind && (
-            <MaterialCoverDialog
-              item={{ id: content.id, kind: coverKind, title: content.name }}
-              onClose={() => setCoverOpen(false)}
+          {settingsOpen && hasSettings && (
+            <MaterialSettings
+              id={content.id}
+              onClose={() => setSettingsOpen(false)}
             />
           )}
           {renameOpen && (

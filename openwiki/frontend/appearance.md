@@ -232,12 +232,10 @@ offer Corners, Mode and Page frame.
   fill. The input's remove button has a 24px target. A note's, quiz's or set's cover shows as a 160px banner on its page
   (`MaterialBanner`: across the note's area and the set's pane, over the
   quiz's column; under it a note's row sits 22px down in place of the
-  column's top space). Its editors get Edit details at the end of the row
-  (Epo 2026-12-08, boards EditRow and EditDialog): a dialog with the name and
-  the banner (the workspace dialog's `CoverField`, Change banner and Remove,
-  the cover picker for a style or an upload), saved as one metadata patch
-  (`ItemDetailsDialog`). A banner's hover "Change banner" opens the same
-  dialog.
+  column's top space). Editors open Edit details on a note or Settings on
+  a quiz or set. The same dialog opens from Change banner. Name, tags and
+  banner save in one metadata patch (`ItemDetailsDialog`). The shared
+  `CoverField` opens the picker for art, uploads and Reset cover.
   Neighbours sit about 10px apart by their ink: the save status is pulled 4px
   in after the name or chip, and ⋮ sits in the toolbar's square box like Undo
   and Redo (Epo 2026-11-20: a 24px-wide box read as squished in its focus
@@ -295,10 +293,10 @@ to Epo as visual options, not a call made in code.
 - **Collection cards** (2026-12-13). Explore, the workspace grid, the cover
   picker, and quizzes and sets in Files and Recent files use one landscape
   `CollectionCardFace`. A chosen banner fills the surface. Without one the
-  workspace has a plain tint. Banks, quizzes and sets have a pattern on
-  the right that fades toward the title. The ID determines the pattern
-  and the type determines the tint. Abstract banners let the user choose
-  arches, a sunburst or a fan in any palette colour. Workspace cards in
+  item ID selects a stable Abstract pattern and colour. Notes, quizzes
+  and sets show the same automatic art on their banners. Reset cover
+  restores it. The Flat colour style has no artwork or shading.
+  Workspace cards in
   the grid and picker show the current
   owner's avatar and name at the top. A file count, tags and a sharing
   indicator sit below the title. Tags truncate first on narrow cards.

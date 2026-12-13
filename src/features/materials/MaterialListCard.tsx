@@ -160,7 +160,6 @@ export function MaterialCardFace({
         </span>
       }
       id={item.id}
-      kind={kind}
       line={materialKindLabel(kind) + ' · ' + materialDetails(item)}
       name={item.title}
     />

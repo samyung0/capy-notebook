@@ -19,6 +19,7 @@ const clone = vi.hoisted(() =>
 );
 vi.mock('@/api/hooks', () => ({
   useCloneWorkspace: () => ({ mutateAsync: clone }),
+  useMe: () => ({ data: { name: 'Kate Malone' } }),
 }));
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => () => Promise.resolve(),
@@ -140,4 +141,11 @@ it("gives a new workspace's art cover the seed its preview drew with", () => {
       'draftseed'
     ).cover
   ).toEqual({ color: '#2a78d6', seed: 'draftseed', style: 'symbols' });
+});
+
+it('keeps the automatic banner shown when creating a workspace', () => {
+  expect(
+    submittedValues({ cover: null, name: 'Cells' }, 'create', false, 'abc')
+      .cover
+  ).toMatchObject({ seed: 'abc', style: 'abstract' });
 });
