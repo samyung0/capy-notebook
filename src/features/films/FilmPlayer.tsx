@@ -19,8 +19,8 @@ import type { Slider } from './live';
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 /** The progress line and the bar under the film, px. */
 const BAR = 54;
-/** The slides list beside the film, with its gap, px. */
-const SIDE = 280;
+/** The slides list beside the film, px. */
+const SIDE = 260;
 /** From this width the slides list sits beside the film. */
 const WIDE = 860;
 /** Up to this film width the bar is narrow: tighter buttons. */
@@ -39,6 +39,18 @@ const clock = (t: number) =>
  * before the first, the first). */
 const slideAt = (chapters: Chapter[], t: number) =>
   chapters.reduce((at, c, k) => (t >= c.start ? k : at), 0);
+
+// Follow Next and keyboard navigation inside a long list without scrolling
+// the document that contains the film.
+function revealSlide(row: HTMLButtonElement | null) {
+  const list = row?.parentElement;
+  if (!row || !list) return;
+  const top = row.offsetTop;
+  const bottom = top + row.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight)
+    list.scrollTop = bottom - list.clientHeight;
+}
 
 /** A slider's value as it shows: at its `digits`, inside its range, so the
  * value read is the value drawn from. */
@@ -281,12 +293,9 @@ export function FilmPlayer({
     filmW = Math.min(filmW, (availH - BAR) * aspect);
   filmW = Math.max(0, Math.floor(filmW));
   const narrow = overlay || filmW <= NARROW;
-  // a bar over the film: white on its dark fade
-  const onFilm = overlay && 'text-white hover:bg-white/16';
-  const x =
-    steps && slide
-      ? (time - slide.start) / Math.max(1e-6, slide.end - slide.start)
-      : time / Math.max(1e-6, duration);
+  // A slide's clock and seek bar both start at its first frame.
+  const elapsed = steps && slide ? time - slide.start : time;
+  const length = steps && slide ? slide.end - slide.start : duration;
 
   // a still slide's progress line is hidden, keeping its room
   const still = steps && !!slide && isStill(slide.start, slide.end);
@@ -348,7 +357,11 @@ export function FilmPlayer({
       ? atEndOf(time, slide.start, slide.end)
       : atEndOf(time, 0, duration));
   // full at a slide's end, where a drawn film holds a frame before it
-  const progress = `${atEnd ? 100 : Math.min(1, Math.max(0, x)) * 100}%`;
+  const fraction = atEnd
+    ? 1
+    : Math.min(1, Math.max(0, elapsed / Math.max(1e-6, length)));
+  const progress = `${fraction * 100}%`;
+  const position = clock(atEnd ? length : Math.max(0, elapsed));
   const values = drawn?.sliderValues ?? [];
   const sliders = atEnd
     ? (drawn?.sliders ?? []).flatMap((s, k) =>
@@ -372,14 +385,17 @@ export function FilmPlayer({
   const controls = (
     <>
       <div
-        // 28px tall for a finger, reaching 6px over the film; the line itself
-        // shows 3px high where a 16px row would put it
+        // Inset the hit area with the track, so the knob stays inside the
+        // player at either end. The bar and track together occupy BAR px.
         aria-label={steps && slide ? slide.title : name}
         aria-valuemax={100}
         aria-valuemin={0}
-        aria-valuenow={Math.round(Math.min(1, Math.max(0, x)) * 100)}
+        aria-valuenow={Math.round(fraction * 100)}
+        aria-valuetext={position}
         className={cn(
-          'group relative z-1 -mt-1.5 -mb-3 h-7 cursor-pointer touch-none',
+          'group/seek relative z-1 mx-3 -mt-1.5 -mb-1.5 h-6 shrink-0 cursor-pointer touch-none',
+          overlay && 'mx-1.5',
+          full && 'mx-5',
           still && 'invisible'
         )}
         onPointerCancel={() => {
@@ -406,17 +422,17 @@ export function FilmPlayer({
       >
         <span
           className={cn(
-            'absolute inset-x-0 top-3 h-0.75 bg-divider group-hover:top-2.75 group-hover:h-1.25',
+            'absolute inset-x-0 top-3 h-1 rounded-full bg-fg/15 group-hover/seek:top-2.75 group-hover/seek:h-1.5',
             overlay && 'bg-white/30'
           )}
         />
         <span
-          className="absolute top-3 left-0 h-0.75 bg-action-accent group-hover:top-2.75 group-hover:h-1.25"
+          className="absolute top-3 left-0 h-1 rounded-full bg-action-accent group-hover/seek:top-2.75 group-hover/seek:h-1.5"
           style={{ width: progress }}
         />
         <span
           className={cn(
-            'pointer-events-none absolute top-3.25 -mt-1.5 -ml-1.5 size-3 rounded-full bg-action-accent shadow-[0_0_0_2px_var(--color-surface)] transition-transform group-hover:scale-125',
+            'pointer-events-none absolute top-3.5 -mt-1.5 -ml-1.5 size-3 rounded-full bg-action-accent shadow-[0_0_0_2px_var(--color-surface)] transition-transform group-hover/seek:scale-110',
             overlay && 'shadow-none'
           )}
           style={{ left: progress }}
@@ -424,24 +440,42 @@ export function FilmPlayer({
       </div>
       <div
         className={cn(
-          'flex min-w-0 items-center gap-0.5 pt-2',
-          overlay && 'pt-0',
-          // off the screen's edges
-          full && 'px-3'
+          'flex h-10.5 min-w-0 shrink-0 items-center gap-1 px-2',
+          narrow && 'gap-0.5 px-1.5',
+          overlay &&
+            'h-7 px-0 [&_button:hover]:bg-white/16 [&_button]:text-white',
+          full && 'px-4'
         )}
       >
         <IconButton
           className={cn(
-            'size-9 p-0 [&>svg]:size-5.5',
+            'size-9 p-0 text-link hover:bg-action-accent/10 [&>svg]:size-5 [&>svg]:fill-current',
             narrow && 'size-8.5',
-            overlay && 'size-7 [&>svg]:size-4.25',
-            onFilm
+            overlay && 'size-7 [&>svg]:size-4.25'
           )}
           icon={playing ? 'pause' : 'play'}
           label={playing ? m.film_pause() : m.film_play()}
           onClick={toggle}
           variant="ghost-hover"
         />
+        {(!steps || (!narrow && !still)) && (
+          <span
+            className={cn(
+              'mr-1 flex items-baseline gap-1 whitespace-nowrap font-medium text-[0.8125rem]',
+              overlay && 'text-xs'
+            )}
+          >
+            {position}
+            <span
+              className={cn(
+                'font-normal text-fg-muted',
+                overlay && 'text-white/80'
+              )}
+            >
+              / {clock(length)}
+            </span>
+          </span>
+        )}
         <Menu
           align="start"
           items={RATES.map((rate) => ({
@@ -457,14 +491,14 @@ export function FilmPlayer({
             <Button
               aria-label={m.film_speed()}
               className={cn(
-                'h-9 px-3',
-                narrow && 'px-2.25',
-                overlay && 'h-7 px-1.5 text-[0.75rem]',
-                onFilm
+                'h-8 gap-1 px-2 text-[0.8125rem]',
+                overlay && 'h-7 px-1.5 text-xs'
               )}
+              iconRight={narrow ? undefined : 'chevronDown'}
+              iconRightClassName="size-3.5 text-fg-muted"
               variant="ghost-hover"
             >
-              <span className="relative top-[1.5px]">{control.rate}×</span>
+              {control.rate}×
             </Button>
           }
         />
@@ -476,10 +510,9 @@ export function FilmPlayer({
             trigger={
               <IconButton
                 className={cn(
-                  'size-9 p-0 [&>svg]:size-5.5',
+                  'size-9 p-0 [&>svg]:size-5',
                   narrow && 'size-8.5',
-                  overlay && 'size-7 [&>svg]:size-4.25',
-                  onFilm
+                  overlay && 'size-7 [&>svg]:size-4.25'
                 )}
                 icon="moreHorizontal"
                 label={m.film_more()}
@@ -488,11 +521,13 @@ export function FilmPlayer({
             }
           />
         )}
-        <span className="flex-1" />
-        {steps ? (
+        <span className="min-w-0 flex-1 truncate text-center font-medium text-sm">
+          {steps && !wide && !narrow && slide?.title}
+        </span>
+        {steps && (
           <>
             {wide || canWide ? (
-              <span className="relative top-[1.5px] whitespace-nowrap px-1.5 text-[0.85rem] text-fg-muted">
+              <span className="whitespace-nowrap px-1.5 font-medium text-[0.8125rem] text-fg-secondary">
                 {m.film_slide_of({ count: chapters.length, n: i + 1 })}
               </span>
             ) : (
@@ -508,17 +543,14 @@ export function FilmPlayer({
                   <Button
                     aria-label={m.film_slides()}
                     className={cn(
-                      'h-9 px-3',
-                      narrow && 'px-2.25',
-                      overlay && 'h-7 px-1.5 text-[0.75rem]',
-                      onFilm
+                      'h-8 gap-1 px-2 text-[0.8125rem]',
+                      overlay && 'h-7 px-1.5 text-xs'
                     )}
                     iconRight="chevronDown"
+                    iconRightClassName="size-3.5"
                     variant="ghost-hover"
                   >
-                    <span className="relative top-[1.5px]">
-                      {i + 1}/{chapters.length}
-                    </span>
+                    {i + 1}/{chapters.length}
                   </Button>
                 }
               />
@@ -526,10 +558,9 @@ export function FilmPlayer({
             {canWide && !wide && (
               <IconButton
                 className={cn(
-                  'size-9 p-0 [&>svg]:size-5.5',
+                  'size-9 p-0 [&>svg]:size-5',
                   narrow && 'size-8.5',
-                  overlay && 'size-7 [&>svg]:size-4.25',
-                  onFilm
+                  overlay && 'size-7 [&>svg]:size-4.25'
                 )}
                 icon="list"
                 label={m.film_show_slides()}
@@ -539,10 +570,9 @@ export function FilmPlayer({
             )}
             <IconButton
               className={cn(
-                'size-9 p-0 [&>svg]:size-5.5',
+                'size-9 p-0 [&>svg]:size-5',
                 narrow && 'size-8.5',
-                overlay && 'size-7 [&>svg]:size-4.25',
-                onFilm
+                overlay && 'size-7 [&>svg]:size-4.25'
               )}
               disabled={i === 0}
               icon="navigationBack"
@@ -555,8 +585,7 @@ export function FilmPlayer({
                 'size-9 p-0 [&>svg]:size-5',
                 narrow && 'size-8.5',
                 overlay && 'size-7 [&>svg]:size-4.25',
-                onFilm,
-                waiting && 'ring-3 ring-tint-accent-1'
+                waiting && 'ring-2 ring-action-accent/50'
               )}
               disabled={i >= last}
               icon="navigationForward"
@@ -565,23 +594,14 @@ export function FilmPlayer({
               variant="ghost-hover"
             />
           </>
-        ) : (
-          <span
-            className={cn(
-              'relative top-[1.5px] whitespace-nowrap px-1 text-[0.8rem] text-fg-muted',
-              overlay && 'text-[0.72rem] text-white/85'
-            )}
-          >
-            {clock(time)} / {clock(duration)}
-          </span>
         )}
+        {!overlay && <span aria-hidden className="mx-1 h-4 w-px bg-divider" />}
         {/* far right (Epo 2026-12-01) */}
         <IconButton
           className={cn(
             'size-9 p-0 [&>svg]:size-4.75',
             narrow && 'size-8.5',
-            overlay && 'size-7 [&>svg]:size-4',
-            onFilm
+            overlay && 'size-7 [&>svg]:size-4'
           )}
           icon={full ? 'minimize' : 'maximize'}
           label={full ? m.film_exit_full_screen() : m.film_full_screen()}
@@ -626,7 +646,11 @@ export function FilmPlayer({
 
   return (
     <div
-      className={cn('flex min-w-0 text-fg', full && 'h-full w-full bg-surface')}
+      className={cn(
+        'flex min-w-0 text-fg',
+        !overlay && 'bg-surface frosted:bg-(--frost-fill)',
+        full && 'h-full w-full frosted:bg-surface'
+      )}
       ref={root}
       style={space || full ? undefined : { width: '100%' }}
     >
@@ -868,38 +892,56 @@ export function FilmPlayer({
         {!overlay && controls}
       </div>
       {wide && (
-        <aside className="ml-5 flex w-65 shrink-0 flex-col border-divider border-l">
-          <div className="flex h-10 items-center justify-between pr-2 pl-4 font-bold">
+        <aside
+          className="flex min-h-0 shrink-0 flex-col border-divider border-l"
+          style={{ width: SIDE }}
+        >
+          <div className="flex h-11 shrink-0 items-center gap-2 border-divider border-b pr-1.5 pl-4 font-semibold text-sm">
             {m.film_slides()}
+            <span className="font-medium text-fg-muted text-xs">
+              {chapters.length}
+            </span>
             <IconButton
-              className={cn(
-                'size-9 p-0 [&>svg]:size-5.5',
-                narrow && 'size-8.5'
-              )}
+              className="ml-auto size-8 p-0 text-fg-muted hover:text-fg [&>svg]:size-4.5"
               icon="panelRight"
               label={m.film_hide_slides()}
               onClick={() => showList(false)}
               variant="ghost-hover"
             />
           </div>
-          {chapters.map((c, k) => (
-            <button
-              className={cn(
-                'flex min-h-13 cursor-pointer items-baseline gap-2.5 px-4 text-left text-fg-muted hover:bg-surface-hover-bg',
-                k === i &&
-                  'bg-surface-hover-bg font-bold text-fg shadow-[inset_3px_0_0_var(--color-action-accent)]'
-              )}
-              key={`${c.start}`}
-              onClick={() => go(k)}
-              type="button"
-            >
-              <span className="w-4 shrink-0 pt-4 font-semibold">{k + 1}</span>
-              <span className="py-4">{c.title}</span>
-              <span className="ml-auto pt-4 text-[0.8rem]">
-                {clock(c.end - c.start)}
-              </span>
-            </button>
-          ))}
+          <div className="relative h-0 flex-1 overflow-y-auto p-1.5">
+            {chapters.map((c, k) => (
+              <button
+                aria-current={k === i ? 'step' : undefined}
+                className={cn(
+                  'flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-button px-2 py-1.5 text-left text-fg-secondary text-sm hover:bg-surface-hover-bg',
+                  k === i &&
+                    'bg-action-accent/12 font-semibold text-link hover:bg-action-accent/16'
+                )}
+                key={c.start}
+                onClick={() => go(k)}
+                ref={k === i ? revealSlide : undefined}
+                type="button"
+              >
+                <span
+                  className={cn(
+                    'w-5 shrink-0 text-center font-medium text-fg-muted text-xs',
+                    k === i && 'text-link'
+                  )}
+                >
+                  {k + 1}
+                </span>
+                <span className="min-w-0 flex-1 break-words leading-snug">
+                  {c.title}
+                </span>
+                {!isStill(c.start, c.end) && (
+                  <span className="font-normal text-fg-muted text-xs">
+                    {clock(c.end - c.start)}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
         </aside>
       )}
     </div>

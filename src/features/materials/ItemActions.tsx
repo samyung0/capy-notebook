@@ -16,8 +16,8 @@ import { cn } from '@/lib/cn';
 
 /**
  * The quiet row above a note's, quiz's or set's title (Epo 2026-12-08, board
- * Note B): its Preview, Practice, toolbar and width buttons, muted until
- * hovered, the first icon in line with the title.
+ * Note B): its Preview, Practice, toolbar and width buttons, the first
+ * icon in line with the title. Practice uses the stronger accent.
  */
 export function ItemActionRow({
   children,
@@ -58,7 +58,11 @@ export function ItemAction({
       variant="ghost-hover"
       {...props}
     >
-      {busy ? <Spinner className="size-3.5" /> : <Icon name={icon} size={14} />}
+      {busy ? (
+        <Spinner className="size-3.5" />
+      ) : (
+        <Icon className="-translate-y-px" name={icon} size={14} />
+      )}
       {children}
     </Button>
   );

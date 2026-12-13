@@ -151,15 +151,20 @@ against 3.0–5.7 s for the whole download; on a 200 KB/s link 2.0 s against
 Epo 2026-11-28 (option D of `artifacts/2026-11-27-film-controls-mocks.html`,
 like a course player such as iSpring's). `FilmPlayer` draws the same controls
 under a drawn film and a video film (`control.ts` makes both a
-`FilmControl`): a thin progress line with a knob, then play, speed and ⋮
-on the left, and full screen at the far right (Epo 2026-12-01). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
+`FilmControl`): an inset seek bar with a round knob above Play, the clock,
+speed and ⋮, with full screen at the far right. The film, bar and slides
+list meet edge to edge. The controls and list take the panel's frost fill
+(Epo 2026-12-13). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
 the line covers the current slide, the film stops at each slide's end with
 Next ringed (a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
 end starts again from the first, the right side has the slide count, back and Next before full screen (back stops on the previous slide's first frame, or a still slide's one frame with its sliders; off on the first slide), and the
 slides are listed beside the film when the player is 860 px or wider
-(hideable), else in a "2/4" menu. A film without sections shows its time
-instead. Space or k plays and pauses; the arrows step slides, or 5 s.
+(hideable), else in a "2/4" menu. The list scrolls independently to keep
+the active slide visible. It omits durations for stills. Above 520 px the
+clock tracks the current timed slide and the bar shows its title when the
+list is closed. A film without sections shows its elapsed and total time
+at every width. Space or k plays and pauses; the arrows step slides, or 5 s.
 Clicking the film plays or pauses (the arrow cursor over empty film, the grab hand over what can be taken or turned). Below 520 px the bar tightens. Bar buttons
 are borderless with a hover fill (Epo's sign-off against the bordered-button
 rule, for the film bar only); full screen sits at the far right, its icon a

@@ -6018,7 +6018,9 @@ that branch.
   quiet row (Preview, then Edit or Close while it is open; Toolbar in Edit;
   Full width; Edit details for its editors, a dialog with its name and banner,
   appearance.md), muted until hovered (`ItemActionRow`, shared with quizzes and
-  sets). Under it one muted line, "Last edited by {name} on {date}"
+  sets). The icons sit 1 px above centre. Practice stands out on quizzes and
+  sets with semibold accent text and a filled play icon. Under it one muted
+  line, "Last edited by {name} on {date}"
   (`MaterialMeta`, Epo 2026-12-08, board NoteTags; "Last edited on {date}"
   when no editor is known), then the same slim `# tag` badges as in Edit details
   and, for its editors, Add tag (opens Edit details). Quizzes and sets show

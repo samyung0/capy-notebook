@@ -619,3 +619,4 @@
 - Developer Epo requested (2026-12-13) the frosted frame on the sticky title column of a note’s table view. src/features/notes/tableView/display.ts
 - Developer Epo requested (2026-12-13) a visual refresh of the flashcard editor. src/features/flashcards/CardDialog.tsx
 - Developer Epo requested (2026-12-13, amending the 2026-10-22 turned edit tiles) larger chosen images and front-first cards including images in the edit preview, grid and note embed. Flip the preview to reveal the answer. src/features/flashcards/CardDialog.tsx src/features/flashcards/CardStack.tsx src/features/flashcards/CardView.tsx src/features/flashcards/FlashcardsEditor.tsx src/features/flashcards/NoteCardDeck.tsx
+- Developer Epo requested (2026-12-13) raising the shared action row’s icons by 1 px and giving Practice more emphasis than Settings. src/features/materials/ItemActions.tsx src/features/materials/MaterialBody.tsx

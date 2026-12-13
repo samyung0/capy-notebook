@@ -257,12 +257,11 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
         // The film worker's zstd finds its wasm next to its own module.
         '@bokuweb/zstd-wasm',
       ],
-      // Worker imports (the export worker's, the Mermaid worker's linkedom
-      // and mermaid) are outside the initial crawl. Discovering these on the
-      // first Word export or diagram otherwise reloads every open development
-      // page.
+      // Workers sit outside the initial crawl. Discovering their imports on
+      // the first Word export, diagram or film reloads every open dev page.
       include: [
         'buffer',
+        'fzstd',
         'katex',
         'linkedom/worker',
         'mermaid',

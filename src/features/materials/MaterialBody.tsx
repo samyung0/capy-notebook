@@ -892,6 +892,7 @@ function PracticeButton({
   const navigate = useNavigate();
   return (
     <ItemAction
+      className="font-semibold text-link hover:text-link-hover [&>svg]:fill-current"
       icon="play"
       onClick={() =>
         kind === 'quiz'

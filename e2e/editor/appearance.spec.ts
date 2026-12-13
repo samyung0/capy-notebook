@@ -288,6 +288,11 @@ test('the flashcard grid and editor preview show the illustrated front before pr
     .getByRole('button', { exact: true, name: m.flashcards_edit_card() })
     .filter({ hasText: 'Nucleus' });
   await expect(tile).toBeVisible({ timeout: 30_000 });
+  const practice = page
+    .locator('[data-item-actions]')
+    .getByRole('button', { name: m.action_practice() });
+  await expect(practice).toHaveCSS('font-weight', '600');
+  await expect(practice.locator('svg')).toHaveCSS('translate', '0px -1px');
   await expect(tile).not.toContainText('Stores DNA');
   await expect(tile.locator('img')).toBeVisible();
   await tile.click();
@@ -305,4 +310,30 @@ test('the flashcard grid and editor preview show the illustrated front before pr
     .setInputFiles('e2e/fixtures/files/images/flat.png');
   await expect(front.locator('img')).toBeVisible();
   await expect(dialog.locator('img')).toHaveCount(2);
+});
+
+test('film controls keep the selected slide and playback speed in the phone layout', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 850, width: 1440 });
+  await page.goto('/files/f_bio_film_shapes_video');
+  const button = (name: string) =>
+    page.getByRole('button', { exact: true, name });
+  const timeline = page.getByRole('slider');
+  await expect(timeline).toBeVisible({ timeout: 30_000 });
+  await button(m.film_next()).click();
+  await button(m.film_pause()).click();
+  await expect(page.locator('aside [aria-current="step"]')).toContainText(
+    'Along a curve'
+  );
+  await button(m.film_speed()).click();
+  await page.getByText('1.25×', { exact: true }).click();
+  await page.setViewportSize({ height: 760, width: 360 });
+  await expect(button(m.film_slides())).toHaveText('2/7');
+  await expect(button(m.film_speed())).toHaveText('1.25×');
+  await timeline.click();
+  await expect(timeline).toHaveAttribute('aria-valuenow', '50');
+  await button(m.film_previous_slide()).click();
+  await expect(button(m.film_slides())).toHaveText('1/7');
+  await expect(button(m.film_full_screen())).toBeInViewport();
 });
