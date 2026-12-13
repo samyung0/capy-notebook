@@ -401,9 +401,10 @@ How it is drawn:
   and turns frosted glass like the chat dock's field (`tailwind.css`).
 - Anything that paints its own fill across a panel hides the frost, so it
   drops it there: the workspace viewer's wrapper fills only in fullscreen,
-  the note toolbar and source editor go transparent, a CSV's sticky header
-  blurs instead, and the Members Topics grid's All members row turns a light
-  wash.
+  the note toolbar and source editor go transparent, and the Members Topics
+  grid's All members row turns a light wash. The sticky header in CSVs and
+  the sticky title column in a note's table view blur the content scrolling
+  beneath them. The table shares that treatment in Edit and Preview.
 - Office views: `set-appearance` carries `frosted` (Office protocol 13) when
   the centre frosts over a shown frame and no show is presenting. The
   runtime then marks its `<html>` `data-frosted` and `office-runtime.css`

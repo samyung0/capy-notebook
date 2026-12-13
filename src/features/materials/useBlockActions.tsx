@@ -16,7 +16,7 @@ import {
 import { toMaterialActionTarget } from '@/features/workspace/contentActionTarget';
 import { useAccountFrozen } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
-import { MaterialSettings } from './MaterialSettings';
+import { ItemDetailsDialog } from './ItemDetailsDialog';
 
 /** A block opens itself. */
 export function blockLink(item: MaterialListItem) {
@@ -40,7 +40,7 @@ export function useBlockActions() {
   const [deleting, setDeleting] = useState<MaterialListItem | null>(null);
   const [cloning, setCloning] = useState<MaterialListItem | null>(null);
   const [inspecting, setInspecting] = useState<MaterialListItem | null>(null);
-  const [settingsId, setSettingsId] = useState<string | null>(null);
+  const [settings, setSettings] = useState<MaterialListItem | null>(null);
   const { mutateAsync: rename } = useUpdateMaterial(
     renaming?.workspaceId ?? ''
   );
@@ -85,9 +85,10 @@ export function useBlockActions() {
       }
       if (owner && (item.kind === 'quiz' || item.kind === 'flashcards')) {
         items.push({
+          disabled: frozen || !item.settingsTags,
           icon: 'settings',
           label: m.profile_menu_settings(),
-          onClick: () => setSettingsId(item.id),
+          onClick: () => setSettings(item),
         });
       } else if (owner) {
         items.push({
@@ -160,8 +161,11 @@ export function useBlockActions() {
           onClose={() => setCloning(null)}
         />
       )}
-      {settingsId && (
-        <MaterialSettings id={settingsId} onClose={() => setSettingsId(null)} />
+      {settings && (
+        <ItemDetailsDialog
+          material={{ ...settings, tags: settings.settingsTags }}
+          onClose={() => setSettings(null)}
+        />
       )}
       {inspecting && (
         <ContentPropertiesDialog

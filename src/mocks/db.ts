@@ -4182,6 +4182,8 @@ export function materialListItem(mt: Material): MaterialListItem {
     kind: mt.kind,
     preview: materialPreview(mt),
     privacy: mt.privacy,
+    settingsTags:
+      (quiz || set) && mt.capabilities.canEdit ? (mt.tags ?? []) : undefined,
     sharePath: mockSharePath(mt),
     sizeBytes: mt.contentBytes,
     ...materialCover(mt.id),

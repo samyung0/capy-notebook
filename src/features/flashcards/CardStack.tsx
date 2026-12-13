@@ -160,7 +160,7 @@ function StudyCard({
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center text-fg-muted text-sm">
         {label && <span className="line-clamp-1">{label}</span>}
         <CardFront card={card} className="text-fg" size="compact" />
-        <span>{m.flashcards_click_to_flip()}</span>
+        {ratings && <span>{m.flashcards_click_to_flip()}</span>}
       </div>
     );
   return (

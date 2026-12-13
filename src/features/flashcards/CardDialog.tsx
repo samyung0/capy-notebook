@@ -93,6 +93,7 @@ export function CardDialog({
   if (!card) return null;
   return (
     <SimpleDialog
+      compactFooter
       footer={
         <>
           {!phone && (
@@ -123,9 +124,9 @@ export function CardDialog({
       open
       status={<LiveStatus compact status={status} />}
       title={
-        <span className="flex items-baseline gap-2.5">
+        <span className="flex items-center gap-2.5">
           {m.flashcards_edit_card()}
-          <span className="font-medium text-fg-muted">
+          <span className="t-meta rounded-full bg-surface-hover-bg px-2 py-0.5 font-medium text-fg-muted">
             {index + 1}/{cards.length}
           </span>
         </span>
@@ -134,74 +135,70 @@ export function CardDialog({
     >
       {/* Note-embedded sets pass no title: their name is never shown. */}
       {setTitle && (
-        <p className="t-meta mb-3 text-fg-muted sm:-mt-3">{setTitle}</p>
+        <p className="t-meta mb-3 truncate text-fg-muted sm:-mt-2">
+          {setTitle}
+        </p>
       )}
-      <div className="grid gap-7 md:grid-cols-2 md:gap-x-14">
-        <div className="flex flex-col gap-4" data-content-surface="flashcards">
-          <label className="flex flex-col gap-1.5" htmlFor="card-front">
-            <InputTitle
-              count={{ max: MAX_FRONT, value: textLength(front.value) }}
-              required
-            >
-              {m.editor_card_front()}
-            </InputTitle>
-            <Input
-              autoFocus
-              id="card-front"
-              maxLength={MAX_FRONT}
-              onChange={front.onChange}
-              ref={front.ref}
-              value={front.value}
-            />
-          </label>
+      <div className="grid gap-5 md:grid-cols-2 md:items-center md:gap-x-14">
+        <div className="flex min-w-0 flex-col gap-4 md:self-stretch">
           <div className="flex flex-col gap-1.5">
-            <InputTitle>{m.editor_image()}</InputTitle>
-            {card.image ? (
-              <>
-                <div className="grid h-38 place-items-center rounded-card border border-line p-3">
-                  <CardImage
-                    assetId={card.image.assetId}
-                    className="max-h-31"
-                  />
-                </div>
-                {/* Borderless: the labels line up with the box's right edge. */}
-                <div className="-mr-4 flex justify-end gap-1">
-                  <Button
-                    disabled={picking}
-                    iconLeft="upload"
-                    onClick={() => fileInput.current?.click()}
-                    rounded="large"
-                    size="sm"
-                    type="button"
-                    variant="ghost-hover"
-                  >
-                    {m.question_ui_replace()}
-                  </Button>
-                  <Button
-                    disabled={picking}
-                    iconLeft="trash"
-                    onClick={() => setCardImage(doc, cardId, undefined)}
-                    rounded="large"
-                    size="sm"
-                    type="button"
-                    variant="danger-light"
-                  >
-                    {m.action_remove()}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="grid h-28 place-items-center rounded-card border border-line">
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <label className="flex-1" htmlFor="card-front">
+                <InputTitle
+                  count={{ max: MAX_FRONT, value: textLength(front.value) }}
+                  required
+                >
+                  {m.editor_card_front()}
+                </InputTitle>
+              </label>
+              {!card.image && (
                 <Button
                   disabled={picking}
                   iconLeft="image"
                   onClick={() => fileInput.current?.click()}
-                  rounded="large"
                   size="sm"
                   type="button"
                   variant="outline"
                 >
                   {m.flashcards_add_image()}
+                </Button>
+              )}
+            </div>
+            <div data-content-surface="flashcards">
+              <Input
+                autoFocus
+                id="card-front"
+                maxLength={MAX_FRONT}
+                onChange={front.onChange}
+                ref={front.ref}
+                value={front.value}
+              />
+            </div>
+            {card.image && (
+              <div className="flex flex-wrap items-center gap-1 rounded-card border border-line p-2">
+                <CardImage
+                  assetId={card.image.assetId}
+                  className="mr-auto size-14 rounded-input"
+                />
+                <Button
+                  disabled={picking}
+                  iconLeft="upload"
+                  onClick={() => fileInput.current?.click()}
+                  size="sm"
+                  type="button"
+                  variant="ghost-hover"
+                >
+                  {m.question_ui_replace()}
+                </Button>
+                <Button
+                  disabled={picking}
+                  iconLeft="trash"
+                  onClick={() => setCardImage(doc, cardId, undefined)}
+                  size="sm"
+                  type="button"
+                  variant="danger-light"
+                >
+                  {m.action_remove()}
                 </Button>
               </div>
             )}
@@ -218,16 +215,16 @@ export function CardDialog({
             />
             <InputError>{imageError}</InputError>
           </div>
-          <label className="flex flex-col gap-1.5" htmlFor="card-back">
+          <label className="flex flex-col gap-1.5 md:grow" htmlFor="card-back">
             <InputTitle
               count={{ max: MAX_BACK, value: textLength(back.value) }}
               required
             >
               {m.editor_card_back()}
             </InputTitle>
-            {/* Ruled lines, as a quiz's written answer. */}
             <Textarea
-              className="ruled-lines max-h-[calc(var(--ruled-line)*10)] min-h-[calc(var(--ruled-line)*4)] rounded-none border-0 bg-transparent px-0.5 py-0 focus:border-0"
+              className="max-h-[10lh] min-h-32 rounded-input md:grow"
+              data-content-surface="flashcards"
               id="card-back"
               maxLength={MAX_BACK}
               onChange={back.onChange}
@@ -236,7 +233,13 @@ export function CardDialog({
             />
           </label>
         </div>
-        <div className="self-center">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <InputTitle>{m.editor_embed_preview()}</InputTitle>
+            <span className="t-meta text-fg-muted">
+              {m.flashcards_click_to_flip()}
+            </span>
+          </div>
           <CardPreview card={card} />
         </div>
       </div>

@@ -94,7 +94,7 @@ export const CELL_CLASS = 'h-9 border-line border-b p-0 align-middle';
 export const DIVIDED_CLASS = 'border-l';
 /** The title column stays while the rest scroll under it (mock Phone). */
 export const STICKY_CLASS =
-  'sticky left-0 z-[1] bg-surface shadow-[4px_0_6px_-4px_rgb(0_0_0/0.12)] sm:shadow-none';
+  'sticky left-0 z-[1] bg-surface frosted:bg-transparent frosted:backdrop-blur-xl shadow-[4px_0_6px_-4px_rgb(0_0_0/0.12)] sm:shadow-none';
 /** A header cell's own look. */
 export const HEADER_CLASS = 'text-left font-medium text-fg-muted';
 /** A cell's content: one line, cut with an ellipsis. */

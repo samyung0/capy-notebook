@@ -68,7 +68,10 @@ export function ItemDetailsDialog({
   material,
   onClose,
 }: {
-  material: Material;
+  material: Pick<
+    Material,
+    'id' | 'title' | 'kind' | 'workspaceId' | 'cover' | 'tags'
+  >;
   onClose: () => void;
 }) {
   const banner = takesBanner(material.kind);

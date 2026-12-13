@@ -6171,6 +6171,10 @@ export const ListItemsResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -6471,6 +6475,10 @@ export const ListOwnedMaterialsResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -9676,6 +9684,10 @@ export const ListRecentResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -12777,6 +12789,10 @@ export const ListWorkspaceRecentResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),

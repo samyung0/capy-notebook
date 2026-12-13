@@ -1907,6 +1907,12 @@ item header (`ContentActions`, editors) opens the same name, banner and
 tag form as the open item's Settings (`ItemDetailsDialog`). Workspace
 managers use Workspace settings. All use `CoverField` and `CoverPicker`.
 
+Files opens Settings directly from the list row. For a quiz or set the
+caller owns and has an editing role on, the row carries `settingsTags`
+(an empty array for an untagged item). A frozen account cannot open the
+form. The metadata patch checks editing rights again on save. Workspace
+tree references still need a material read to supply the form.
+
 Abstract has nine patterns. Shuffle changes the geometry of the selected
 pattern. Flat colour uses a solid fill. Subject symbols, Bookshelf and
 Exercise paper remain available. Saved Geo, Hero, Icon doodles and Big

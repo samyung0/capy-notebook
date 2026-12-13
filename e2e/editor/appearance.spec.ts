@@ -246,6 +246,14 @@ test('Settings and the Theme drawer share style and frame picks across pages', a
 test('quiz settings save a new name and banner together from Files', async ({
   page,
 }) => {
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'GET' &&
+      new URL(request.url()).pathname === '/api/materials/qz_1'
+    )
+      reads.push(request.url());
+  });
   await page.goto('/files?kind=quiz');
   const card = page
     .locator('[data-item]')
@@ -256,6 +264,8 @@ test('quiz settings save a new name and banner together from Files', async ({
     .getByRole('menuitem', { exact: true, name: m.profile_menu_settings() })
     .click();
   const settings = page.getByRole('dialog', { name: m.quiz_settings() });
+  await expect(settings).toContainText('cell biology');
+  expect(reads).toEqual([]);
   await settings.getByRole('textbox').first().fill('Cell transport');
   await settings.getByRole('button', { name: m.item_banner_change() }).click();
   const picker = page.getByRole('dialog', { name: m.cover_choose() });

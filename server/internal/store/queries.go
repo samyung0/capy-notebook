@@ -2252,6 +2252,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	return s.GetMaterial(ctx, id)
 }
 
+const materialTagsSQL = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
+				FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.material_id=m.id), '[]'::jsonb)`
+
 // MaterialMeta is what a material's page shows under its title (Epo
 // 2026-12-08): its tags, by name, and the name of whoever last edited it
 // (nil once that account is gone).
@@ -2259,8 +2262,7 @@ func (s *Store) MaterialMeta(ctx context.Context, id string) ([]Tag, *string, er
 	var tags []Tag
 	var editor *string
 	err := s.pool.QueryRow(ctx, `SELECT
-			COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
-				FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.material_id=m.id), '[]'::jsonb),
+			`+materialTagsSQL+`,
 			(SELECT u.name FROM users u WHERE u.id=m.updated_by)
 		FROM materials m WHERE m.id=$1`, id).Scan(&tags, &editor)
 	if isNoRows(err) {

@@ -342,6 +342,7 @@ export * from './materialIndexOutputBody.ts';
 export * from './materialKind.ts';
 export * from './materialListItem.ts';
 export * from './materialListItemPreview.ts';
+export * from './materialListTag.ts';
 export * from './materialPage.ts';
 export * from './materialRef.ts';
 export * from './materialUpdateResult.ts';

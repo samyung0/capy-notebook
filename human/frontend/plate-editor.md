@@ -616,3 +616,5 @@
 - Developer Epo decided (2026-12-11, "Yes, both") a markdown conversion waits up to 5 s for one of the 15 slots and is then refused as busy, and once started has its full 10 s to run, so "stopped after 10 s" always means the markdown itself (was 10 s including the wait). collaboration-rs/crates/server/src/markdown.rs
 - Developer Epo requested (2026-12-13) Preview and Edit switch with only the active view visible from the first frame. src/components/ui/Button.tsx
 - Developer Epo requested (2026-12-13, amending the 2026-10-25 note grid) a more compact alternative to showing every flashcard at once in a note's editor. src/features/flashcards/NoteCardDeck.tsx src/features/flashcards/FlashcardsEditor.tsx
+- Developer Epo requested (2026-12-13) the frosted frame on the sticky title column of a note’s table view. src/features/notes/tableView/display.ts
+- Developer Epo requested (2026-12-13) a visual refresh of the flashcard editor. src/features/flashcards/CardDialog.tsx

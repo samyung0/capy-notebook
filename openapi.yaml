@@ -6095,6 +6095,11 @@ components:
         questionCount:
           format: int64
           type: integer
+        settingsTags:
+          description: Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.
+          items:
+            $ref: "#/components/schemas/MaterialListTag"
+          type: array
         sharePath:
           type: string
         sizeBytes:
@@ -6126,6 +6131,17 @@ components:
         - createdAt
         - updatedAt
         - sizeBytes
+      type: object
+    MaterialListTag:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        value:
+          type: string
+      required:
+        - id
+        - value
       type: object
     MaterialPage:
       additionalProperties: false

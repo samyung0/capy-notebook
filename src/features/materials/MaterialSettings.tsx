@@ -10,7 +10,7 @@ const Details = lazy(() =>
   }))
 );
 
-/** List rows lack tags and can be stale. Edit the same metadata as the open item. */
+/** Workspace tree refs only carry the item identity. Files opens ItemDetailsDialog directly. */
 export function MaterialSettings({
   id,
   onClose,

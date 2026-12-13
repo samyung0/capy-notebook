@@ -5225,10 +5225,11 @@ card, blank ones included, and projects the set to its Plate envelope with blank
 cards left out (a set keeps one card). `FlashcardsEditor` edits it in the
 workspace file's editor (a standalone set at `/materials/$id`; the
 old `/flashcards/$id/edit` page is gone) and inside a note. The card dialog
-(front, back on ruled lines like a quiz's written answer, one optional image
-under the front; the study card as a preview, at the study size, beside them
-from `md` and under the back on narrower screens, turned to the answer until a
-click flips it to the front, `CardPreview` in `CardStack.tsx`) writes as you type through
+(`CardDialog.tsx`) pairs Front and Back fields with a live study card preview.
+Add image sits beside Front. A chosen image appears below the field with
+Replace and Remove. The preview (`CardPreview` in `CardStack.tsx`) sits
+beside the fields from `md` and below them on narrow screens. It opens on
+the answer and flips on click. The dialog writes as you type through
 `useBoundText` (`src/features/collaboration/yText.ts`: the fewest changes to the
 `Y.Text`, the caret carried through remote changes) and uploads a picked image
 at once. There is no Save, Reset or Done: the dialog closes with its X or Esc,

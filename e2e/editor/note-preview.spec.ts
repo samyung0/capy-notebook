@@ -569,6 +569,29 @@ test("Preview draws an embedded quiz's long answer offline: its code came with t
   await expect(answer).toContainText('Water moves by osmosis.');
 });
 
+test('the sticky table title column stays frosted in Edit and Preview', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'capy.pageFrame',
+      JSON.stringify({ frosted: ['center'], pattern: 'mesh' })
+    );
+  });
+  await page.goto(`/materials/${MATRIX}`);
+  const checkTopic = async (root: Locator) => {
+    const topic = root
+      .locator('td')
+      .filter({ hasText: 'Electron transport chain' })
+      .first();
+    await expect(topic).toHaveCSS('position', 'sticky', { timeout: 30_000 });
+    await expect(topic).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  };
+  await checkTopic(editable(page));
+  await pressPreview(page);
+  await checkTopic(preview(page));
+});
+
 test('a note browses and edits one embedded card at a time on a phone', async ({
   page,
 }) => {
@@ -602,6 +625,15 @@ test('a note browses and edits one embedded card at a time on a phone', async ({
   await action(m.flashcards_add_card()).click();
   await front.fill('Lysosome');
   await dialog.locator('#card-back').fill('Digests cell waste');
+  const answer = dialog.getByRole('button', {
+    exact: true,
+    name: m.flashcards_answer(),
+  });
+  await expect(answer).toContainText('Digests cell waste');
+  await answer.click();
+  await expect(
+    dialog.getByRole('button', { name: m.flashcards_show_answer() })
+  ).toContainText('Lysosome');
   await page.keyboard.press('Escape');
   await expect(deck).toContainText('Lysosome');
   await expect(deck).toContainText('Digests cell waste');
