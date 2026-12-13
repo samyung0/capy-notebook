@@ -255,6 +255,11 @@ server's built-in queue. The [document heap test](collaboration/reports/2026-12-
 breaks down the peak by load stage and document structure. The
 [stored note comparison](collaboration/reports/2026-12-13-note-validation.md)
 repeats it after switching to one top-level block at a time.
+The [reservation comparison](collaboration/reports/2026-12-13-reservations.md)
+adds nested notes, marked text, pending edits and counts of encoded Yrs
+structs and delete ranges. The [combined UAT run](collaboration/reports/2026-12-13-combined-loads.md)
+measures reconnects and the first refused batch on the server with both
+changes. Its fixture-only patch belongs in a disposable benchmark checkout.
 
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)

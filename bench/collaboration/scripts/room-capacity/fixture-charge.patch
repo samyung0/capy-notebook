@@ -1,0 +1,16 @@
+--- a/collaboration-rs/crates/server/src/room.rs
++++ b/collaboration-rs/crates/server/src/room.rs
+@@ -1301,6 +1301,13 @@
+     };
+     let board = crate::model::Model::of(&kind) == crate::model::Model::Board;
+     let (room, estimate) = (name.to_string(), crate::memory::load_estimate(board, bytes));
++    // Disposable pressure_seed data only. Approximate the structural charge
++    // for these known 4,000-paragraph notes without adding a database column.
++    let estimate = if !short && kind == "note" && (1_450_000..1_550_000).contains(&bytes) {
++        20 * crate::memory::MIB
++    } else {
++        estimate
++    };
+     let admitted = match short {
+         true => {
+             app.memory

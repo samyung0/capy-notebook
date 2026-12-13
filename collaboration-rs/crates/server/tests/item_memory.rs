@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)] // Tests panic on a broken case.
 //! Per-thread Rust heap during a material room's document load. Keep the
 //! stages in sync with `room.rs` (`loaded_doc`, `load` and `peer_state`).
-//! The fixtures have a folded base and no update rows or live markers.
+//! Compare folded bases and pending update rows. Fixtures have no live markers.
 //!
 //! Run `cargo test --release -p server --test item_memory -- --ignored
 //! --nocapture --test-threads=1` from collaboration-rs.
@@ -139,16 +139,33 @@ fn quiz_peer(kind: Kind, state: &[u8]) {
     }
 }
 
-/// Report each stage's peak above a common baseline. The source fixtures
-/// stand in for the database. Count the room's owned input copy, and drop
-/// it before replay just as the server does.
-#[allow(clippy::print_stdout)]
 fn row(name: &str, state: &[u8], kind: Option<Kind>, peer: &[u8]) {
+    measure(name, state, kind, peer, &[]);
+}
+
+fn structure(bytes: &[u8]) -> (usize, usize) {
+    if bytes.is_empty() {
+        return (0, 0);
+    }
+    let update = ydoc::decode(bytes).unwrap();
+    let ranges = update
+        .delete_set()
+        .iter()
+        .map(|(_, ranges)| ranges.iter().count())
+        .sum();
+    (update.blocks().count(), ranges)
+}
+
+/// Count the room's input copies and drop them before replay as the server
+/// does. Count encoded structs and delete ranges outside the measured window.
+#[allow(clippy::print_stdout)]
+fn measure(name: &str, state: &[u8], kind: Option<Kind>, peer: &[u8], log: &[Vec<u8>]) {
     let before = heap();
     take_peak();
     let base = state.to_vec();
-    let stored = ydoc::Stored::decode(&base, &[] as &[Vec<u8>]).unwrap();
-    drop(base);
+    let rows = log.to_vec();
+    let stored = ydoc::Stored::decode(&base, &rows).unwrap();
+    drop((base, rows));
     let decode = take_peak() - before;
 
     let doc = {
@@ -199,11 +216,21 @@ fn row(name: &str, state: &[u8], kind: Option<Kind>, peer: &[u8]) {
     drop((doc, durable));
 
     // Count the original state outside the measurement window.
-    let blocks = ydoc::decode(state).unwrap().blocks().count();
+    let (blocks, ranges) = structure(state);
+    let (peer_blocks, peer_ranges) = structure(peer);
+    let mut log_blocks = 0;
+    let mut log_ranges = 0;
+    let rows = log.len();
+    let log_bytes: usize = log.iter().map(Vec::len).sum();
+    for update in log {
+        let (items, deletions) = structure(update);
+        log_blocks += items;
+        log_ranges += deletions;
+    }
     let bytes = state.len();
     let peer_bytes = peer.len();
     println!(
-        "{name},{bytes},{peer_bytes},{blocks},{held},{decode},{replay},{measure},{validate},{peer_peak},{peak},{retained}"
+        "{name},{bytes},{peer_bytes},{blocks},{held},{decode},{replay},{measure},{validate},{peer_peak},{peak},{retained},{ranges},{peer_blocks},{peer_ranges},{rows},{log_bytes},{log_blocks},{log_ranges}"
     );
 }
 
@@ -247,13 +274,14 @@ fn measure_documents() {
     use Kind::{Flashcards, Quiz, QuizKeys};
 
     println!(
-        "\ncase,state_bytes,peer_bytes,blocks,tree_bytes,decode_peak,replay_peak,measure_peak,validate_peak,peer_peak,peak_bytes,retained_bytes"
+        "\ncase,state_bytes,peer_bytes,blocks,tree_bytes,decode_peak,replay_peak,measure_peak,validate_peak,peer_peak,peak_bytes,retained_bytes,ranges,peer_blocks,peer_ranges,rows,log_bytes,log_blocks,log_ranges"
     );
     for (paragraphs, chars) in [(30, 300), (1000, 1900), (1000, 1), (4000, 300), (4000, 1)] {
         let note = notes::slate_yjs::state_from_value(&note_value(paragraphs, chars), SEED_CLIENT);
         row(&format!("note-{paragraphs}x{chars}"), &note, None, &[]);
     }
-    for (n, front, back) in [(50, 100, 850), (500, 200, 1000), (500, 1, 1)] {
+    note_variants();
+    for (n, front, back) in [(500, 0, 0), (50, 100, 850), (500, 200, 1000), (500, 1, 1)] {
         let cards = items::flashcards::state_from_value(&cards_value(n, front, back), SEED_CLIENT);
         row(
             &format!("set-{n}x{front}+{back}"),
@@ -271,7 +299,7 @@ fn measure_documents() {
             &[],
         );
     }
-    for (n, chars) in [(20, 300), (150, 4000), (150, 1)] {
+    for (n, chars) in [(1, 1), (20, 300), (150, 4000), (150, 1)] {
         let (content, keys) = items::quiz::states_from_value(&quiz_value(n, chars), SEED_CLIENT);
         row(&format!("quiz-{n}x{chars}"), &content, Some(Quiz), &keys);
         row(
@@ -280,5 +308,81 @@ fn measure_documents() {
             Some(QuizKeys),
             &content,
         );
+    }
+}
+
+/// The same text can load as many small nodes, one large projected subtree,
+/// or a sequence of marked runs. Measure the three separately.
+fn note_variants() {
+    for (count, width) in [(4000, 1), (4000, 300)] {
+        let nested = json!({"type":"blockquote","id":"q","children":note_value(count,width)});
+        let state = notes::slate_yjs::state_from_value(&[nested], SEED_CLIENT);
+        row(&format!("note-nested-{count}x{width}"), &state, None, &[]);
+    }
+    let marked: Vec<_> = (0..500)
+        .map(|i| {
+            let runs: Vec<_> = (0..16)
+                .map(|n| {
+                    if n % 2 == 0 {
+                        json!({"bold":true,"text":"a"})
+                    } else {
+                        json!({"text":"b"})
+                    }
+                })
+                .collect();
+            json!({"type":"p","id":format!("p{i}"),"children":runs})
+        })
+        .collect();
+    row(
+        "note-marked-500x16",
+        &notes::slate_yjs::state_from_value(&marked, SEED_CLIENT),
+        None,
+        &[],
+    );
+    for (rows, per_row) in [(1, 8000), (800, 10)] {
+        edited_note(rows, per_row, true);
+        edited_note(rows, per_row, false);
+    }
+}
+
+/// Edit every second character, from right to left so offsets are stable.
+/// A delete-only update can split many stored runs while adding no structs.
+fn edited_note(rows: usize, per_row: usize, delete: bool) {
+    use yrs::{Text, XmlTextRef};
+    let base = notes::slate_yjs::state_from_value(&note_value(1, rows * per_row * 2), SEED_CLIENT);
+    let doc = Doc::with_options(ydoc::doc_options(0x8123_4567));
+    ydoc::replay(&doc, &base, &[] as &[Vec<u8>]).unwrap();
+    let root = notes::plate::content_root(&doc.transact()).unwrap();
+    let notes::plate::Insert::Element(block) = notes::plate::insert_delta(&root).unwrap()[0].insert
+    else {
+        panic!("expected a paragraph");
+    };
+    let field = XmlTextRef::from(block);
+    let mut log = Vec::new();
+    for batch in (0..rows).rev() {
+        let mut txn = doc.transact_mut();
+        for i in (0..per_row).rev() {
+            let offset = (2 * (batch * per_row + i) + 1) as u32;
+            if delete {
+                field.remove_range(&mut txn, offset, 1);
+            } else {
+                field.insert(&mut txn, offset, "z");
+            }
+        }
+        log.push(ydoc::committed_update(txn));
+    }
+    let op = if delete { "delete" } else { "insert" };
+    measure(
+        &format!("note-{op}-{rows}x{per_row}"),
+        &base,
+        None,
+        &[],
+        &log,
+    );
+    if rows == 1 {
+        let folded = doc
+            .transact()
+            .encode_state_as_update_v1(&yrs::StateVector::default());
+        row(&format!("note-{op}-folded"), &folded, None, &[]);
     }
 }
