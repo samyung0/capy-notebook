@@ -10,11 +10,6 @@ const quiz: ExploreFace = {
   kind: 'quiz',
   line: 'Quiz · 20 questions',
   name: 'Quadratic functions mock test',
-  preview: {
-    first: { options: ['2', '4'], stem: 'Solve x² = 4', type: 'mcq' },
-    kind: 'quiz',
-    questionCount: 20,
-  },
 };
 const image: CoverConfig = {
   asset: 'asset_cover_waves',
@@ -31,19 +26,21 @@ it('shows only an image cover, cropped around its focal point', () => {
   );
   expect(html).toContain('src="https://bucket.example/waves.webp"');
   expect(html).toContain('object-position:25% 60%');
-  expect(html).not.toContain('Solve x² = 4');
+  expect(html).not.toContain('data-art=');
 });
 
-it('shows the default look while there is no cover or its image is gone', () => {
-  const { imageUrl: _gone, ...lost } = image;
-  for (const cover of [undefined, lost]) {
-    const html = renderToStaticMarkup(
-      <ExploreCardFace face={{ ...quiz, cover }} />
-    );
-    expect(html).toContain('Solve x² = 4');
-    expect(html).not.toContain('<img');
+it.each(['quiz', 'flashcards', 'bank'] as const)(
+  'draws %s artwork on an unset or missing cover',
+  (kind) => {
+    const { imageUrl: _gone, ...lost } = image;
+    for (const cover of [undefined, lost]) {
+      const html = renderToStaticMarkup(
+        <ExploreCardFace face={{ ...quiz, cover, kind }} />
+      );
+      expect(html).toContain(`data-art="${kind}"`);
+    }
   }
-});
+);
 
 const workspaceCardOrder = /Kate Malone.*Biology 101.*1 file.*#Cells.*Private/;
 

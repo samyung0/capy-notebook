@@ -241,7 +241,7 @@ it('confirms what a deletion does: trash, for good, or both', () => {
   });
 });
 
-it('shares the quiz preview and set banner in the selectable Files grid', () => {
+it('shares the quiz artwork and set banner in the selectable Files grid', () => {
   list.items = [
     block({
       id: 'quiz_1',
@@ -271,7 +271,8 @@ it('shares the quiz preview and set banner in the selectable Files grid', () => 
   ];
   const html = render('grid');
   expect(html).toContain('aria-label="Select Cell biology"');
-  expect(html).toContain('Which organelle?');
+  expect(html).toContain('data-art="quiz"');
+  expect(html).toContain('12 questions');
   expect(html).toContain('src="https://bucket.example/cells.webp"');
   expect(html).toContain('object-position:25% 50%');
 });

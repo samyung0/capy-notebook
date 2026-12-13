@@ -1,27 +1,23 @@
 import { Link, linkOptions } from '@tanstack/react-router';
-import { type ComponentProps, memo, useMemo } from 'react';
+import { type ComponentProps, memo, type ReactNode, useMemo } from 'react';
 import type {
   CoverConfig,
   ExploreAuthor,
   ExploreItem,
   ExploreItemKind,
-  MaterialPreview,
 } from '@/api/types';
 import { CollectionCardFace } from '@/components/app/CollectionCardFace';
 import { workspaceFileCount } from '@/components/app/WorkspaceCardFace';
 import { Skeleton } from '@/components/ui/feedback';
-import { QuestionPreview } from '@/features/itemBanks/BankQuestionItems';
 import { bankName, questionCount } from '@/features/itemBanks/bankText';
 import { cardCountLabel } from '@/features/materials/countLabels';
-import type { LearnerQuestion, Question } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
 /* Explore's cards (Epo 2026-12-05, "Cards and banners" direction 1 round 2):
    one landscape block per item, the author at the top left and the title
    with "Quiz · 20 questions" at the foot. A cover fills the block alone;
-   without one the kind's tint carries its default picture (a bank's pages,
-   a quiz's first question, a set's first card; a workspace none). No icons,
+   without one the kind's tint carries abstract artwork. No icons,
    no clone counts, no Clone. */
 
 export const kindLabel = (kind: ExploreItemKind) =>
@@ -60,8 +56,22 @@ export function holds(item: ExploreItem): string | undefined {
 }
 
 /** The card's foot line, "Quiz · 20 questions", or the kind alone. */
-export const kindLine = (kind: ExploreItemKind, count?: string) =>
-  count ? `${kindLabel(kind)} · ${count}` : kindLabel(kind);
+export function kindLine(kind: ExploreItemKind, count?: string) {
+  if (!count) return kindLabel(kind);
+  if (kind === 'bank') {
+    return (
+      <>
+        <span className="@min-[200px]:hidden">
+          {m.explore_kind_bank_short()}
+        </span>
+        <span className="@min-[200px]:inline hidden">{kindLabel(kind)}</span>
+        {' · '}
+        {count}
+      </>
+    );
+  }
+  return `${kindLabel(kind)} · ${count}`;
+}
 
 /** Where a card opens its item in the app, as the account search's results. */
 export function exploreLink(item: Pick<ExploreItem, 'id' | 'kind'>) {
@@ -97,12 +107,8 @@ export interface ExploreFace {
   id: string;
   kind: ExploreItemKind;
   /** The foot line (kindLine). */
-  line: string;
+  line: ReactNode;
   name: string;
-  /** A quiz's or set's default picture: its stored preview. */
-  preview?: MaterialPreview;
-  /** A bank's default picture: its newest question. */
-  question?: Question | LearnerQuestion;
 }
 
 export const exploreFace = (item: ExploreItem): ExploreFace => ({
@@ -112,8 +118,6 @@ export const exploreFace = (item: ExploreItem): ExploreFace => ({
   kind: item.kind,
   line: kindLine(item.kind, holds(item)),
   name: exploreName(item),
-  preview: item.preview,
-  question: item.question,
 });
 
 export function ExploreCardFace({
@@ -123,21 +127,7 @@ export function ExploreCardFace({
   face: ExploreFace;
   match?: string;
 }) {
-  return (
-    <CollectionCardFace
-      {...face}
-      bankPreview={
-        face.kind === 'bank' && (
-          <QuestionPreview
-            className="absolute inset-x-0 @min-[200px]:top-7.5 @min-[320px]:top-9 top-6.5 bottom-0 aspect-auto rounded-none bg-transparent [--frame:420px]"
-            question={face.question}
-            stacked
-          />
-        )
-      }
-      match={match}
-    />
-  );
+  return <CollectionCardFace {...face} match={match} />;
 }
 
 /** One item's card, opening it in the app. */

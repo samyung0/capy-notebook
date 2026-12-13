@@ -40,30 +40,6 @@ const samples: { heading: string; face: ExploreFace; cover: CoverConfig }[] = [
       name: "Waves and optics",
       line: "Question bank · 68 questions",
       author: { name: "Daniel Brooks", avatarUrl: "/icons/avataaars-06.svg" },
-      question: {
-        id: "wave-1",
-        layout: "paper",
-        labels: "letters",
-        stem: [],
-        parts: [
-          {
-            id: "part-1",
-            blocks: [
-              {
-                type: "text",
-                text: "Which property of a light wave determines its colour?",
-              },
-            ],
-            marks: 1,
-            answer: {
-              type: "mcq",
-              options: ["Amplitude", "Frequency", "Speed"],
-              correct: [1],
-            },
-            solution: [],
-          },
-        ],
-      },
     },
     cover: photo(waves),
   },
@@ -75,15 +51,6 @@ const samples: { heading: string; face: ExploreFace; cover: CoverConfig }[] = [
       name: "Quadratic functions",
       line: "Quiz · 20 questions",
       author: { name: "Sofia Rivera", avatarUrl: "/icons/avataaars-07.svg" },
-      preview: {
-        kind: "quiz",
-        questionCount: 20,
-        first: {
-          type: "mcq",
-          stem: "What are the roots of x² − 5x + 6 = 0?",
-          options: ["2 and 3", "−2 and −3"],
-        },
-      },
     },
     cover: { style: "symbols", color: "#3f5eaf", kind: "math" },
   },
@@ -95,7 +62,6 @@ const samples: { heading: string; face: ExploreFace; cover: CoverConfig }[] = [
       name: "Japanese for beginners",
       line: "Flashcards · 42 cards",
       author: { name: "Aiko S.", avatarUrl: "/icons/avataaars-12.svg" },
-      preview: { kind: "flashcards", cardCount: 42, first: { front: "山" } },
     },
     cover: photo(hills),
   },
@@ -112,6 +78,7 @@ function WorkspaceSample({ banner = false }: { banner?: boolean }) {
 }
 
 function Gallery() {
+  const [compare, setCompare] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [error, setError] = useState("");
   useEffect(
@@ -128,15 +95,24 @@ function Gallery() {
           <div>
             <h1>Collection cards</h1>
             <p>
-              Each pair shows the default card and the same item with a banner.
+              {compare
+                ? "New artwork above, previous content previews below. The workspace stays the same."
+                : "Default artwork above, custom banners below."}
             </p>
           </div>
+          <button
+            type="button"
+            aria-pressed={compare}
+            onClick={() => setCompare(!compare)}
+          >
+            Compare previous design
+          </button>
         </header>
         <div className="samples">
           <section>
             <h2>Workspaces</h2>
             <WorkspaceSample />
-            <WorkspaceSample banner />
+            {!compare && <WorkspaceSample banner />}
           </section>
           {samples.map(({ heading, face, cover }) => (
             <section key={face.id}>
@@ -145,7 +121,15 @@ function Gallery() {
                 <ExploreCardFace face={face} />
               </div>
               <div className="sample">
-                <ExploreCardFace face={{ ...face, cover }} />
+                {compare ? (
+                  <img
+                    className="previous"
+                    src={`./previous-${face.kind}.png`}
+                    alt={`Previous ${heading} design`}
+                  />
+                ) : (
+                  <ExploreCardFace face={{ ...face, cover }} />
+                )}
               </div>
             </section>
           ))}

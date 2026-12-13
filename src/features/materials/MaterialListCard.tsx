@@ -163,7 +163,6 @@ export function MaterialCardFace({
       kind={kind}
       line={materialKindLabel(kind) + ' · ' + materialDetails(item)}
       name={item.title}
-      preview={item.preview}
     />
   );
 }

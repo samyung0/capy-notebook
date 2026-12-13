@@ -273,6 +273,7 @@
   "explore_sort_name": "A–Z",
   "explore_sort_match": "Best match",
   "explore_kind_workspace": "Workspace",
+  "explore_kind_bank_short": "Bank",
   "explore_kind_bank": "Question bank",
   "explore_kind_quiz": "Quiz",
   "explore_kind_flashcards": "Flashcards",

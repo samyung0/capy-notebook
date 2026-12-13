@@ -1889,17 +1889,18 @@ paused, failed and empty states are the list pages' (`common_no_matches` /
 one landscape block per item, 16:10 (3:2 on a phone's narrower card, for the
 text), so every card in a row is the same height: the author's picture and
 name top-left, the title (two lines) and a plain kind line ("Quiz · 20
-questions", no icons) bottom-left. With a cover (`shownCover`) the block is
+questions", no icons) bottom-left. Cards under 200px shorten “Question bank”
+to “Bank” to leave room for the question count. With a cover (`shownCover`) the block is
 only the cover: style art or an image cover's image cropped around its focal
 point (`CoverFill`), white text over a dark fade, or near-black over a pale
 one on light style art (paper, shelf; `paint.light`, as covers elsewhere).
 Without one the kind's tint (workspace the accent-1 tint, bank info, flashcard
 set success, quiz Catppuccin peach over the card colour; all follow the theme)
-carries the default picture between the author and the title, faded into the
-tint under the text: a bank's newest question on stacked pages
-(`QuestionPreview stacked`), a quiz's first question and two choices on a
-page, a set's first card with one tilted behind; a workspace without a cover
-is its tint alone. An image cover whose image is gone (no `imageUrl`) shows
+carries an abstract design on the right (Epo 2026-12-13). Question banks
+use arches, quizzes a sunburst and sets a fan of cards. Workspaces keep
+their plain tint. These shared cards need no content preview. Individual
+questions inside a bank still show their content, and the bank cover
+picker needs no question fetch. An image cover whose image is gone (no `imageUrl`) shows
 the default look. The query is marked in a title on a tint. The face
 (`ExploreCardFace`, `exploreFace`) is also the cover picker's preview.
 
