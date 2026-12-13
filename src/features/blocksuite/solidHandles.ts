@@ -23,7 +23,13 @@ function centreOf(s: Surface, sel: Selection, p: Projection) {
   return centre;
 }
 
-export function handleAt(s: Surface, sel: Selection, p: Projection, at: Vec) {
+export function handleAt(
+  s: Surface,
+  sel: Selection,
+  p: Projection,
+  at: Vec,
+  free = false
+) {
   let hit: Selection | undefined;
   let best = 16;
   const test = (spot: Vec, selection: Selection) => {
@@ -33,7 +39,8 @@ export function handleAt(s: Surface, sel: Selection, p: Projection, at: Vec) {
       hit = selection;
     }
   };
-  if (sel.kind !== 'edge') test(centreOf(s, sel, p), sel);
+  if ((sel.kind !== 'edge' || free) && sel.kind !== 'vertex')
+    test(centreOf(s, sel, p), sel);
   for (let i = 0; i < s.vertices.length; i++)
     test(p.points[i], { index: i, kind: 'vertex' });
   return hit;
@@ -48,7 +55,8 @@ export function drawHandles(
   coordinates: boolean,
   plane: SheetPlane | null,
   paper: string,
-  ink: string
+  ink: string,
+  free = false
 ) {
   const centre = centreOf(s, sel, p);
   ctx.save();
@@ -86,7 +94,10 @@ export function drawHandles(
   ctx.textBaseline = 'middle';
   for (let i = 0; i < s.vertices.length; i++)
     disc(p.points[i], 4.5, paper, accent);
-  if (sel.kind !== 'edge') disc(centre, 7, accent, paper);
+  const active = selectedIndices(s, sel);
+  if (sel.kind === 'vertex') {
+    for (const i of active) disc(p.points[i], 7, accent, paper);
+  } else if (sel.kind === 'face' || free) disc(centre, 7, accent, paper);
   const placed = [{ at: centre, w: 7 }];
   const { a } = ctx.getTransform();
   const width = ctx.canvas.width / a;
@@ -147,7 +158,7 @@ export function drawHandles(
     ctx.beginPath();
     ctx.roundRect(at[0] - w, at[1] - 9, w * 2, 18, 4);
     ctx.fill();
-    ctx.fillStyle = sel.kind === 'vertex' && sel.index === i ? accent : ink;
+    ctx.fillStyle = sel.kind === 'vertex' && active.includes(i) ? accent : ink;
     ctx.fillText(text, at[0], at[1] + 0.5);
   }
   ctx.restore();

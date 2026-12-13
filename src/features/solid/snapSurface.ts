@@ -12,7 +12,13 @@ import {
   unit,
   type Vec3,
 } from './mesh';
-import { axes, constraints, translated } from './moveSurface';
+import {
+  axes,
+  constraints,
+  type Selection,
+  selectedIndices,
+  translated,
+} from './moveSurface';
 import type { Surface } from './surface';
 
 type Guide = {
@@ -30,11 +36,18 @@ export function snapVertex(
   i: number,
   delta: Vec3,
   turn: Turn,
-  scale: number
+  scale: number,
+  free?: { axis?: number; selection: Selection }
 ): Snap | null {
+  const selection: Selection = free?.selection ?? { index: i, kind: 'vertex' };
+  const moving = selectedIndices(s, selection);
   const start = s.vertices[i],
     p = add(start, delta);
-  const normals = constraints(s, [i]);
+  const normals = free
+    ? free.axis === undefined
+      ? []
+      : axes.filter((_, j) => j !== free.axis)
+    : constraints(s, [i]);
   const line = normals.length >= 2 ? unit(cross(normals[0], normals[1])) : null;
   const allowed = (v: Vec3) =>
     line
@@ -46,15 +59,14 @@ export function snapVertex(
   let best = 7;
   let hit: Snap | null = null;
   function offer(correction: Vec3, guide: Guide) {
-    if (length3(correction) * scale > 14) return;
+    // With a locked axis, unchanged coordinates are already aligned. They
+    // must not win against an actual adjustment along the moving axis.
+    const distance = length3(correction);
+    if ((free && distance < EPS) || distance * scale > 14) return;
     const [x, y] = turned(correction, turn);
     const dist = Math.hypot(x, y) * scale;
     if (dist >= best) return;
-    const shape = translated(
-      s,
-      { index: i, kind: 'vertex' },
-      add(delta, correction)
-    );
+    const shape = translated(s, selection, add(delta, correction), !!free);
     if (!shape) return;
     best = dist;
     hit = { guide, shape };
@@ -69,16 +81,18 @@ export function snapVertex(
       offer(correction, { from: target, kind, to: add(p, correction) });
     }
   };
-  for (const [j, v] of s.vertices.entries()) if (i !== j) align(v, 'vertex');
+  for (const [j, v] of s.vertices.entries())
+    if (!moving.includes(j)) align(v, 'vertex');
   const neighbours = edges.flatMap(([a, b]) =>
     a === i ? [b] : b === i ? [a] : []
   );
   for (const [a, b] of edges) {
-    if (a === i || b === i) continue;
+    if (moving.includes(a) || moving.includes(b)) continue;
     const reference: [Vec3, Vec3] = [s.vertices[a], s.vertices[b]];
     align(mean(reference), 'midpoint');
     const direction = unit(sub(reference[1], reference[0]));
     for (const j of neighbours) {
+      if (moving.includes(j)) continue;
       const from = s.vertices[j],
         arm = sub(p, from);
       const dir = allowed(direction),

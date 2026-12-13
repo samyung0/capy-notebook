@@ -4386,6 +4386,55 @@ test('an oblique prism uses a smaller shifted footprint on the underside', async
   await expect(vertices).toHaveValue(/J 0.25 -7 2.25/);
 });
 
+test('free deformation splits a cuboid, undoes the change and moves selected vertices on one axis', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Cuboid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await click('Convert to custom solid');
+  const pane = page.locator('.capy-reshape');
+  const select = pane.getByRole('combobox');
+  const faces = select.getByRole('option', { name: /^Face / });
+  const outputs = pane.locator('output');
+  await expect(faces).toHaveCount(6);
+  await click('Free deform');
+  await click('X');
+  await click('Move Vertex A by 0.5 along X');
+  await expect(faces).toHaveCount(7);
+  await expect(outputs).toHaveText(['-2.5', '-1.5', '2']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await click('Edit vertices and faces');
+  await expect(faces).toHaveCount(6);
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Free deform');
+  await click('Z');
+  await click('Multi-select');
+  await click('G');
+  await expect(outputs).toHaveText(['0', '0', '0']);
+  await click('Move Vertices G, A by 0.5 along Z');
+  await expect(outputs).toHaveText(['0', '0', '0.5']);
+  await click('Multi-select');
+  await select.selectOption({ label: 'Edge AB' });
+  await click('Move Edge AB by 0.5 along Z');
+  await expect(outputs).toHaveText(['0', '-1.5', '2.75']);
+  await click('Constrain');
+  await click('Edit as text');
+  await expect(page.getByRole('textbox', { name: /Vertices/ })).toHaveValue(
+    /A -3 -1.5 3\nB 3 -1.5 2.5/
+  );
+});
+
 test('a custom solid saves a folded sheet as one editable part', async ({
   page,
 }) => {

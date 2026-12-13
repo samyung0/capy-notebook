@@ -6402,6 +6402,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     in half units. If three independent flat faces constrain a corner, the
     panel explains why that corner cannot move alone. The bar offers Point,
     Segment and Angle directly. Back returns to all marking tools.
+    **Free deform** (`solid/deform.ts`) lets a corner leave its face planes.
+    Drag a dot in the view plane, or lock the motion and half-unit steps to
+    world X, Y or Z. Rotate if the chosen axis points straight at the viewer.
+    Drag the centre dot to translate a selected edge or face. **Multi-select**
+    toggles vertices by dot or letter. Drag any selected dot to move the
+    group together. Snap uses stationary vertices and edges.
+    Bent faces split into flat convex panels. Returning the corners to a
+    flat convex face in the same Free deform session removes its new creases.
+    The editor checks the resulting panels for edge crossings and the usual
+    size limits. A change to face membership gives the part a new id and
+    hides its annotations. Undo restores both. **Constrain** resumes planar
+    editing with the current faces.
     **Coordinates** overlays a numbered 3D grid. A flat sheet initially
     faces the viewer with its two world axes, or local U and V from A for
     a sloped section. The temporary face-on view does not change the card's

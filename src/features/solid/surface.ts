@@ -34,7 +34,7 @@ const vertex = (p: unknown): p is Vec3 =>
 
 // Every other vertex must be strictly inside each directed side. This rejects
 // bow ties, star order, repeated corners and flat turns as well as concavity.
-function planarConvex(ps: Vec3[]) {
+export function planarConvex(ps: Vec3[]) {
   const n = cross(sub(ps[1], ps[0]), sub(ps[2], ps[0]));
   if (length3(n) < EPS) return false;
   const normal = unit(n);

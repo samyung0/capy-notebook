@@ -1,4 +1,5 @@
 import { edgesOf } from './construction';
+import { deformed } from './deform';
 import { type Turn, turned, unturned } from './figure';
 import {
   add,
@@ -15,7 +16,11 @@ import {
 } from './mesh';
 import { type Surface, validSurface } from './surface';
 
-export type Selection = { kind: 'vertex' | 'face' | 'edge'; index: number };
+export type Selection =
+  | { kind: 'vertex'; index: number; others?: number[] }
+  | { kind: 'edge'; index: number; ends?: [number, number] }
+  | { kind: 'face'; index: number };
+export type FreeMove = { axis?: number; multi: boolean };
 export const firstVertex: Selection = { index: 0, kind: 'vertex' };
 export const axes: Vec3[] = [
   [1, 0, 0],
@@ -27,15 +32,26 @@ export const selectedIndices = (s: Surface, sel: Selection) =>
   sel.kind === 'face'
     ? s.faces[sel.index]
     : sel.kind === 'edge'
-      ? edgesOf(s)[sel.index]
-      : [sel.index];
+      ? (sel.ends ?? edgesOf(s)[sel.index])
+      : [sel.index, ...(sel.others ?? [])];
+
+export function toggleVertex(sel: Selection, index: number): Selection {
+  if (sel.kind !== 'vertex') return { index, kind: 'vertex' };
+  const group = [sel.index, ...(sel.others ?? [])];
+  const ids =
+    group.includes(index) && group.length > 1
+      ? group.filter((i) => i !== index)
+      : [index, ...group.filter((i) => i !== index)];
+  return { index: ids[0], kind: 'vertex', others: ids.slice(1) };
+}
 export const selectedPosition = (s: Surface, sel: Selection) =>
   mean(selectedIndices(s, sel).map((i) => s.vertices[i]));
 
 export function translated(
   s: Surface,
   sel: Selection,
-  by: Vec3
+  by: Vec3,
+  free = false
 ): Surface | null {
   const moving = selectedIndices(s, sel);
   if (moving.length === s.vertices.length) return null;
@@ -46,6 +62,7 @@ export function translated(
         ) as Vec3)
       : p
   );
+  if (free) return deformed(s, vertices, moving);
   return validSurface(vertices, s.faces) ? { ...s, vertices } : null;
 }
 
@@ -94,9 +111,11 @@ export function dragDelta(
   s: Surface,
   sel: Selection,
   turn: Turn,
-  delta: Vec
+  delta: Vec,
+  free?: FreeMove
 ): Vec3 | null {
-  const normals = constraints(s, selectedIndices(s, sel));
+  if (free?.axis !== undefined) return alongLine(axes[free.axis], turn, delta);
+  const normals = free ? [] : constraints(s, selectedIndices(s, sel));
   if (normals.length >= 2) {
     const line = unit(cross(normals[0], normals[1]));
     if (normals.some((n) => Math.abs(dot(line, n)) > EPS)) return null;
