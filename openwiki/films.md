@@ -518,10 +518,11 @@ load the same runs fell to 14–55 frames a second).
 
 On the page (Epo 2026-11-29 picked B of `artifacts/2026-11-29-film-slider-mocks.html`):
 once the film has stopped at the end of a slide (or of a film without
-slides), that slide's sliders show in a dark panel over the film's
-bottom-left corner, one row each (label, range, value at `digits`), with a
-chevron that folds it to a "Show sliders" button; on a narrow film (a phone)
-it starts folded, and it scrolls past the film's height. A slider without a
+slides), the sliders appear in a floating panel in the film's bottom-left
+corner. Each row shows a label, a range and the value at `digits` precision.
+The chevron folds the panel into a "Show sliders" button. Both use the app's
+overlay colors and the slider tracks use its accent. On narrow films the
+panel starts folded. It scrolls if the rows exceed the available height. A slider without a
 `section` shows on the last slide, the one frame its `value` describes.
 Captions move to the top while it shows. A value is kept at its `digits`
 (what shows is what is drawn); arrows step a hundredth of the range, Page

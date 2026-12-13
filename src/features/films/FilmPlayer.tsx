@@ -1,4 +1,6 @@
 import {
+  type CSSProperties,
+  Fragment,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -394,7 +396,9 @@ export function FilmPlayer({
     ? (drawn?.sliders ?? []).flatMap((s, k) =>
         // one without a section is the film's last slide's (a film without
         // slides is its one), the one frame its value describes
-        (s.section ?? Math.max(0, last)) === i ? [{ k, s }] : []
+        (s.section ?? Math.max(0, last)) === i
+          ? [{ k, s, value: values[k] ?? s.value }]
+          : []
       )
     : [];
   const caption = captionsOn
@@ -779,52 +783,60 @@ export function FilmPlayer({
               ((slidersOpen ?? !narrow) ? (
                 <div
                   className={cn(
-                    'absolute bottom-3 left-3 grid max-h-[calc(100%-1.5rem)] w-[min(320px,48%)] grid-cols-[auto_minmax(4rem,1fr)_auto_auto] items-center gap-x-2.5 overflow-y-auto rounded-md bg-black/78 py-1 pr-1 pl-3 text-white',
-                    narrow && 'bottom-2 left-2 w-[62%] gap-x-2 pl-2.5',
+                    'absolute bottom-3 left-3 grid max-h-[calc(100%-1.5rem)] w-[min(320px,48%)] grid-cols-[minmax(0,max-content)_minmax(3rem,1fr)_auto_auto] items-center gap-x-3 overflow-y-auto rounded-(--radius-toolbar) border border-overlay-line bg-overlay/95 py-1 pr-1 pl-3.5 text-fg text-sm shadow-card backdrop-blur-sm',
+                    narrow &&
+                      'bottom-2 left-2 w-[min(18rem,calc(100%-1rem))] gap-x-2.5 pl-3',
                     overlay && 'bottom-15 max-h-[calc(100%-4.5rem)]'
                   )}
                 >
-                  {sliders.map(({ k, s }, row) => (
-                    <label className="contents" key={s.name}>
-                      <span
-                        className={cn(
-                          'max-w-24 truncate font-semibold',
-                          narrow && 'max-w-14'
-                        )}
-                      >
-                        {s.label}
-                      </span>
-                      <input
-                        className="h-7 min-w-0 cursor-pointer accent-action-accent"
-                        max={s.max}
-                        min={s.min}
-                        onChange={(event) => {
-                          drawn?.slide(
-                            k,
-                            settle(s, Number(event.target.value))
-                          );
-                          refresh();
-                        }}
-                        onKeyDown={(event) => {
-                          const at = values[k] ?? s.value;
-                          const next = SLIDER_KEYS[event.key]?.(s, at);
-                          if (next === undefined) return;
-                          event.preventDefault();
-                          drawn?.slide(k, settle(s, next));
-                          refresh();
-                        }}
-                        step="any"
-                        type="range"
-                        value={values[k] ?? s.value}
-                      />
-                      {/* even figures so the value holds still as it changes
+                  {sliders.map(({ k, s, value }, row) => (
+                    <Fragment key={s.name}>
+                      <label className="contents">
+                        <span
+                          className={cn(
+                            'max-w-24 truncate font-semibold',
+                            narrow && 'max-w-14'
+                          )}
+                        >
+                          {s.label}
+                        </span>
+                        <input
+                          aria-label={s.label}
+                          className="film-slider h-8 min-w-0 cursor-pointer rounded-button accent-action-accent focus-visible:outline-2 focus-visible:outline-action-accent"
+                          max={s.max}
+                          min={s.min}
+                          onChange={(event) => {
+                            drawn?.slide(
+                              k,
+                              settle(s, Number(event.target.value))
+                            );
+                            refresh();
+                          }}
+                          onKeyDown={(event) => {
+                            const next = SLIDER_KEYS[event.key]?.(s, value);
+                            if (next === undefined) return;
+                            event.preventDefault();
+                            drawn?.slide(k, settle(s, next));
+                            refresh();
+                          }}
+                          step="any"
+                          style={
+                            {
+                              '--film-fill': `${(100 * (value - s.min)) / (s.max - s.min)}%`,
+                            } as CSSProperties
+                          }
+                          type="range"
+                          value={value}
+                        />
+                        {/* even figures so the value holds still as it changes
                         (tabular-nums allowed here, Epo 2026-12-01) */}
-                      <span className="text-right font-semibold tabular-nums">
-                        {(values[k] ?? s.value).toFixed(s.digits)}
-                      </span>
+                        <span className="text-right font-semibold text-link tabular-nums">
+                          {value.toFixed(s.digits)}
+                        </span>
+                      </label>
                       {row === 0 ? (
                         <IconButton
-                          className="size-7 p-0 text-white hover:bg-white/16"
+                          className="size-7 p-0 text-fg-muted hover:bg-overlay-hover hover:text-fg"
                           icon="chevronDown"
                           label={m.film_hide_sliders()}
                           onClick={() => setSlidersOpen(false)}
@@ -833,20 +845,21 @@ export function FilmPlayer({
                       ) : (
                         <span />
                       )}
-                    </label>
+                    </Fragment>
                   ))}
                 </div>
               ) : (
                 <Button
                   className={cn(
-                    'absolute bottom-3 left-3 h-7.5 bg-black/78 px-2.5 text-[0.8rem] text-white hover:bg-black/88',
+                    'absolute bottom-3 left-3 h-8 rounded-(--radius-toolbar) border border-overlay-line bg-overlay/95 px-2.5 text-[0.8rem] text-fg shadow-chip backdrop-blur-sm hover:bg-overlay-hover',
                     narrow && 'bottom-2 left-2',
                     overlay && 'bottom-15'
                   )}
                   iconRight="chevronUp"
+                  iconRightClassName="size-3.5 text-fg-muted"
                   onClick={() => setSlidersOpen(true)}
                   size="sm"
-                  variant="ghost"
+                  variant="surface"
                 >
                   {m.film_show_sliders()}
                 </Button>

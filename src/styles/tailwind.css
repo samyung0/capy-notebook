@@ -1055,6 +1055,45 @@ html[data-page-frame]
   mask-image: linear-gradient(to left, transparent 2.25rem, #000 3.25rem);
 }
 
+/* Keep the native range hit area and keyboard handling. Forced colors uses
+   the browser's own track and thumb. */
+@media (forced-colors: none) {
+  .film-slider {
+    appearance: none;
+    background: transparent;
+    --film-track: linear-gradient(to right, var(--action-accent-bg) var(--film-fill), var(--border-default) var(--film-fill));
+  }
+  .film-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--film-track);
+  }
+  .film-slider::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--film-track);
+  }
+  .film-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--surface-overlay-bg);
+    border-radius: 50%;
+    background: var(--action-accent-bg);
+    box-shadow: var(--shadow-chip);
+  }
+  .film-slider::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--surface-overlay-bg);
+    border-radius: 50%;
+    background: var(--action-accent-bg);
+    box-shadow: var(--shadow-chip);
+  }
+}
+
 /* A grabbable object's cue on a stopped film (FilmPlayer): a faint, slow
    pulse, quiet enough not to pull the eye from the film (Epo 2026-11-28). */
 @keyframes film-halo {
