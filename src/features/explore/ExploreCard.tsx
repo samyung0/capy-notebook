@@ -1,5 +1,5 @@
 import { Link, linkOptions } from '@tanstack/react-router';
-import { type ComponentProps, memo, type ReactNode, useMemo } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 import type {
   CoverConfig,
   ExploreAuthor,
@@ -7,12 +7,12 @@ import type {
   ExploreItemKind,
 } from '@/api/types';
 import { CollectionCardFace } from '@/components/app/CollectionCardFace';
+import { CollectionGrid } from '@/components/app/CollectionGrid';
 import { workspaceFileCount } from '@/components/app/WorkspaceCardFace';
 import { Skeleton } from '@/components/ui/feedback';
 import { bankName, questionCount } from '@/features/itemBanks/bankText';
 import { cardCountLabel } from '@/features/materials/countLabels';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
 
 /* Explore's cards (Epo 2026-12-05, "Cards and banners" direction 1 round 2):
    one landscape block per item, the author at the top left and the title
@@ -149,33 +149,15 @@ export const ExploreCard = memo(function ExploreCard({
   );
 });
 
-/** Explore's grid, by its own width: one column under 280px, two up to
- * 620px (a phone), then cards of at least 280px, so a 1440px screen holds
- * three 364px cards a row, larger than the other lists' (Epo 2026-12-06:
- * "make them a bit bigger"). */
-export function ExploreGrid({ className, ...rest }: ComponentProps<'div'>) {
-  return (
-    <div className="@container/items w-full">
-      <div
-        className={cn(
-          'grid w-full @min-[280px]/items:grid-cols-2 @min-[620px]/items:grid-cols-[repeat(auto-fill,minmax(280px,1fr))] grid-cols-1 @min-[440px]/items:gap-5 gap-3',
-          className
-        )}
-        {...rest}
-      />
-    </div>
-  );
-}
-
 /** Loading cards of the real ones' shape, so the grid does not shift. */
 export function ExploreSkeletonGrid({ count }: { count: number }) {
   return (
-    <ExploreGrid aria-label={m.a11y_loading()} role="status">
+    <CollectionGrid aria-label={m.a11y_loading()} role="status">
       {Array.from({ length: count }, (_, i) => (
         <div className="@container" key={i}>
-          <Skeleton className="@min-[200px]:aspect-[16/10] aspect-[3/2] rounded-card" />
+          <Skeleton className="@min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 w-full rounded-card" />
         </div>
       ))}
-    </ExploreGrid>
+    </CollectionGrid>
   );
 }

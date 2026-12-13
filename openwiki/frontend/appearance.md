@@ -174,11 +174,7 @@ Mocha) picks its light or dark palette. Settings → Customizations and
   in `src/styles/tokens/themes/capy.css`, plus Fustat and Pill overrides in
   `shared.css`. Controls share `src/styles/capy-components.css`. Only Capy
   groups settings into cards. Flat has square, edge-to-edge shell panels.
-- For the local preview run `pnpm dev` with mock data and open
-  `/artifacts/2026-12-12-flat-preview/index.html`. The toolbar switches style,
-  mode and corners on this browser. Corner changes in Settings and the drawer
-  also update the preview toolbar. Select Capy to restore the default style.
-  The `flat:` Tailwind variant scopes layout changes. Its 28px desktop nav
+- The `flat:` Tailwind variant scopes layout changes. Its 28px desktop nav
   rows with 4px gaps, 44px workspace section headers and square shell
   panels keep controls compact. From 768px Workspaces shares its heading
   row with the filters and New workspace. The rail, Files and chat keep
@@ -308,10 +304,11 @@ to Epo as visual options, not a call made in code.
   indicator sit below the title. Tags truncate first on narrow cards.
   Explore shows the author and personal materials show the containing
   workspace, with the kind and count below the title. Personal grids keep
-  their ⋮ and Files selection overlay. Compare all four pairs in the local
-  gallery at `artifacts/2026-12-12-flat-preview/index.html?page=cards`.
-  Compare previous design shows the old light theme screenshots below the
-  live cards. Try a banner opens the real picker with a local sample.
+  their ⋮ and Files selection overlay.
+  Workspaces and Explore use `CollectionGrid` for cards and loading placeholders.
+  Cards stay within 360px. On narrow phones Workspaces uses one column for
+  the file count and tags while Explore uses two. The column count follows
+  the available panel width as the sidebar opens and closes.
   Bank tables and Files list mode keep their columns.
 - Workspace settings lets an editor select a catalog icon or upload an image
   on a saved workspace. The dashboard and workspace pickers use the signed

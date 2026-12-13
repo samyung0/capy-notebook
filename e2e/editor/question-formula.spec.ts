@@ -249,17 +249,15 @@ test('one click edits a question formula and Escape selects it for Delete', asyn
   await expect(formulas).toHaveCount(count - 1);
 });
 
-test('the framed quiz edits formulas with the parent keyboard and keeps bold at the reading weight', async ({
+test('the quiz edits formulas with the on-screen keyboard and keeps bold at the reading weight', async ({
   page,
 }) => {
-  await page.goto('/artifacts/2026-12-12-flat-preview/index.html');
-  await page.getByLabel('Page').selectOption('/materials/qz_1');
-  const app = page.frameLocator('#app');
-  await expect(app.locator('[data-save-state="saved"]')).toBeVisible({
+  await page.goto('/materials/qz_1');
+  await expect(page.locator('[data-save-state="saved"]')).toBeVisible({
     timeout: 30_000,
   });
-  await app.locator('[data-question-row]').nth(4).click();
-  const card = app.locator('[data-question-open]');
+  await page.locator('[data-question-row]').nth(4).click();
+  const card = page.locator('[data-question-open]');
   const bold = card.locator('strong').filter({ hasText: '1. Synthesize' });
   await expect(bold).toHaveCSS('font-weight', '600');
   await bold.click();

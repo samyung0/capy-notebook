@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { USE_MSW } from '@/api/auth';
 import { useCreateWorkspace, useTags, useWorkspaces } from '@/api/hooks';
 import { CloneLinkDialog } from '@/components/app/CloneLinkDialog';
+import { CollectionGrid } from '@/components/app/CollectionGrid';
 import {
   ListToolbar,
   type SortOption,
@@ -145,20 +146,17 @@ export default function Workspaces() {
         {waitsForConnection(fetchStatus, data) ? (
           <QueryPausedState />
         ) : isLoading ? (
-          <div
+          <CollectionGrid
             aria-label={m.a11y_loading()}
-            className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
             role="status"
+            workspaces
           >
             {Array.from({ length: 6 }, (_, i) => (
               <WorkspaceCardSkeleton key={i} />
             ))}
-          </div>
+          </CollectionGrid>
         ) : (
-          <div
-            className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
-            ref={revealRef}
-          >
+          <CollectionGrid ref={revealRef} workspaces>
             {sortedWorkspaces?.map((w) => (
               <WorkspaceCard key={w.id} workspace={w} />
             ))}
@@ -177,7 +175,7 @@ export default function Workspaces() {
                 </span>
               </span>
             </Card>
-          </div>
+          </CollectionGrid>
         )}
       </PageBody>
       <WorkspaceFormCreateDialog

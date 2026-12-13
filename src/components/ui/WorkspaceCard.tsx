@@ -158,7 +158,7 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
 export function WorkspaceCardSkeleton() {
   return (
     <div className="@container">
-      <Skeleton className="@min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 rounded-card" />
+      <Skeleton className="@min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 w-full rounded-card" />
     </div>
   );
 }

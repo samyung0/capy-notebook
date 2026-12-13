@@ -72,7 +72,7 @@ export function CollectionCardFace({
   return (
     <div
       className={cn(
-        'relative isolate @min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 overflow-hidden rounded-card',
+        'relative isolate @min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 w-full overflow-hidden rounded-card',
         !paint && 'bg-(--tint)',
         kind === 'workspace' && '[--tint:var(--color-tint-accent-1)]',
         kind === 'bank' && '[--tint:var(--color-tint-info)]',

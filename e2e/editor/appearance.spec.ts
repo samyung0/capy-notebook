@@ -5,9 +5,23 @@ test('Flat and Capy share Files text, Edit details controls and live corner chan
   page,
 }) => {
   await page.setViewportSize({ height: 820, width: 1380 });
-  await page.goto('/artifacts/2026-12-12-flat-preview/index.html');
-  const app = page.frameLocator('#app');
-  const dialog = app.getByRole('dialog');
+  await page.goto('/workspaces/ws_bio?material=mat_note_1');
+  // Exercise the same live update as a change synced from another device.
+  const sync = (style: 'flat' | 'capy', radius: 'normal' | 'pill') =>
+    page.evaluate(
+      async ({ style, radius }) => {
+        const path = '/src/theme/customizationEvents.ts';
+        const { emitSyncedCustomization } = await import(path);
+        emitSyncedCustomization({
+          pageFrame: null,
+          radius,
+          style,
+          theme: 'latte',
+        });
+      },
+      { radius, style }
+    );
+  const dialog = page.getByRole('dialog');
   const banner = dialog.getByRole('button', { name: m.item_banner_choose() });
   const save = dialog.getByRole('button', {
     exact: true,
@@ -15,18 +29,18 @@ test('Flat and Capy share Files text, Edit details controls and live corner chan
   });
 
   async function check(style: 'capy' | 'flat') {
-    await expect(app.locator('html')).toHaveAttribute('data-style', style);
-    const files = app.locator('[data-workspace-left-panel]');
+    const files = page.locator('[data-workspace-left-panel]');
     await expect(files).toBeVisible({ timeout: 30_000 });
+    await sync(style, 'normal');
+    await expect(page.locator('html')).toHaveAttribute('data-style', style);
     const fileSize = await files.evaluate(
       (el) => getComputedStyle(el).fontSize
     );
     // The editable note replaces its initial painted preview.
-    await expect(app.locator('[contenteditable="true"]').first()).toContainText(
-      'Self-check',
-      { timeout: 30_000 }
-    );
-    await app
+    await expect(
+      page.locator('[contenteditable="true"]').first()
+    ).toContainText('Self-check', { timeout: 30_000 });
+    await page
       .getByRole('button', { name: m.item_details_edit() })
       .first()
       .click();
@@ -42,15 +56,16 @@ test('Flat and Capy share Files text, Edit details controls and live corner chan
         const css = getComputedStyle(el);
         return [css.fontSize, css.fontWeight];
       });
-    await page.getByRole('button', { name: 'Pill' }).click();
+    await sync(style, 'pill');
     await expect(banner).toHaveCSS('border-radius', '12px');
     await expect(save).toHaveCSS('border-radius', '14px');
-    await page.getByRole('button', { name: 'Normal' }).click();
+    await sync(style, 'normal');
     await expect(banner).toHaveCSS('border-radius', '8px');
     return { accent, fileSize, title };
   }
   const flat = await check('flat');
-  await page.getByLabel('Style').selectOption('capy');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   expect(await check('capy')).toEqual(flat);
 });
 
@@ -147,4 +162,32 @@ test('the account menu shows its focus outline according to how it closed', asyn
   await expect(avatar).toBeFocused();
   await expect(avatar).toHaveCSS('outline-style', 'none');
   await expect(avatar).not.toHaveCSS('box-shadow', /0px 0px 0px 2px/);
+});
+
+test('workspace cards fit the available width from phone to desktop', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const cards = page.locator('a[href^="/workspaces/"]');
+  await expect(cards.first()).toBeVisible({ timeout: 30_000 });
+  for (const [width, columns] of [
+    [360, 1],
+    [580, 2],
+    [900, 3],
+    [1440, 4],
+  ] as const) {
+    await page.setViewportSize({ height: 820, width });
+    await expect
+      .poll(() =>
+        cards.evaluateAll((links) => {
+          const first = links[0].getBoundingClientRect();
+          return links.filter(
+            (link) => Math.abs(link.getBoundingClientRect().top - first.top) < 1
+          ).length;
+        })
+      )
+      .toBe(columns);
+    const box = await cards.first().boundingBox();
+    expect(box?.width).toBeLessThanOrEqual(360);
+  }
 });

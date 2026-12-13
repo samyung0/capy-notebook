@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { exploreQueryQMax } from '@/api/gen/validatorLimits';
 import { useExplore } from '@/api/hooks';
 import type { ExploreCounts, ExploreKind, ExploreSort } from '@/api/types';
+import { CollectionGrid } from '@/components/app/CollectionGrid';
 import { ErrorState } from '@/components/app/ErrorState';
 import { ListEnd } from '@/components/app/ListEnd';
 import { ListToolbar, type SortOption } from '@/components/app/ListToolbar';
@@ -11,7 +12,6 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { Tabs } from '@/components/ui/Tabs';
 import {
   ExploreCard,
-  ExploreGrid,
   ExploreSkeletonGrid,
 } from '@/features/explore/ExploreCard';
 import {
@@ -162,7 +162,7 @@ export default function Explore() {
           </p>
         ) : (
           <div className="flex flex-col gap-3" ref={revealRef}>
-            <ExploreGrid>
+            <CollectionGrid>
               {items.map((item) => (
                 <ExploreCard
                   item={item}
@@ -170,7 +170,7 @@ export default function Explore() {
                   match={q.toLocaleLowerCase() || undefined}
                 />
               ))}
-            </ExploreGrid>
+            </CollectionGrid>
             <ListEnd
               fetchNextPage={fetchNextPage}
               hasNextPage={hasNextPage}
