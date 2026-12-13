@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { frontFace } from './catch';
 import { DEFAULT_TURN, project, turned, type Vec, VIEWS } from './figure';
-import { dragDelta, firstVertex, fixedAxes, translated } from './moveSurface';
+import { dragDelta, firstVertex, translated } from './moveSurface';
 import type { Surface } from './surface';
 
 const sheet: Surface = {
@@ -51,17 +51,13 @@ it('drags a vertex in its face, keeping the other pixels fixed while the boundin
   }
 });
 
-it('slides shared corners only along the fold and steps a selected axis in half units', () => {
+it('slides shared corners only along the fold', () => {
   const corner = { index: 1, kind: 'vertex' } as const;
-  expect(fixedAxes(sheet, corner)).toEqual([true, true, false]);
   const [x, y] = turned([0, 0, 1], DEFAULT_TURN);
   const by = dragDelta(sheet, corner, DEFAULT_TURN, [x * 0.8, -y * 0.8]);
   expect(by?.slice(0, 2).map(Math.abs)).toEqual([0, 0]);
   expect(by?.[2]).toBeCloseTo(0.8);
-  expect(
-    dragDelta(sheet, corner, DEFAULT_TURN, [x * 0.8, -y * 0.8], 2)
-  ).toEqual([0, 0, 1]);
-  expect(dragDelta(sheet, corner, VIEWS.front, [1, 1], 2)).toBeNull();
+  expect(dragDelta(sheet, corner, VIEWS.front, [1, 1])).toBeNull();
 });
 
 it('moves a face rigidly, refuses a warped or oversized face and preserves the source', () => {

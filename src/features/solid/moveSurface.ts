@@ -1,5 +1,4 @@
 import { type Turn, turned, unturned } from './figure';
-import { SIZE_STEP } from './form';
 import {
   add,
   cross,
@@ -69,44 +68,27 @@ function constraints(s: Surface, selected: number[]) {
   return normals;
 }
 
-export function fixedAxes(s: Surface, sel: Selection) {
-  const indices = selectedIndices(s, sel);
-  const normals = constraints(s, indices);
-  return axes.map(
-    (axis) =>
-      indices.length === s.vertices.length ||
-      normals.some((n) => Math.abs(dot(axis, n)) > EPS)
-  );
-}
-
-function alongLine(
-  direction: Vec3,
-  turn: Turn,
-  [x, y]: Vec,
-  step: number
-): Vec3 | null {
+function alongLine(direction: Vec3, turn: Turn, [x, y]: Vec): Vec3 | null {
   const [dx, dy] = turned(direction, turn);
   const span = dx * dx + dy * dy;
   if (span < 0.01) return null;
   const length = (x * dx - y * dy) / span;
-  return mul(direction, Math.round(length / step) * step);
+  return mul(direction, Math.round(length * 100) / 100);
 }
 
-/** Screen motion in model units. Arrows step along a single world axis.
+/** Screen motion in model units.
  * A vertex shared by two planar sides slides along their intersection. */
 export function dragDelta(
   s: Surface,
   sel: Selection,
   turn: Turn,
-  delta: Vec,
-  axis?: number
+  delta: Vec
 ): Vec3 | null {
-  if (axis !== undefined) return alongLine(axes[axis], turn, delta, SIZE_STEP);
   const normals = constraints(s, selectedIndices(s, sel));
   if (normals.length >= 2) {
     const line = unit(cross(normals[0], normals[1]));
     if (normals.some((n) => Math.abs(dot(line, n)) > EPS)) return null;
-    return alongLine(line, turn, delta, 0.01);
+    return alongLine(line, turn, delta);
   }
   const [x, y] = delta;
   const motion = unturned([x, -y, 0], turn);
@@ -116,6 +98,6 @@ export function dragDelta(
   const eye = unturned([0, 0, 1], turn);
   const cosine = dot(n, eye);
   if (Math.abs(cosine) < 0.1)
-    return alongLine(unit(cross(eye, n)), turn, delta, 0.01);
+    return alongLine(unit(cross(eye, n)), turn, delta);
   return sub(motion, mul(eye, dot(motion, n) / cosine));
 }

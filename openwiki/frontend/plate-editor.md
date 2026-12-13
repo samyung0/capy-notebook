@@ -6398,9 +6398,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     direct editing. Tap a vertex or a visible face, or pick it from the list
     (including a hidden one). Drag its dot or the face centre. A corner on
     a flat polygon slides in its plane, or along the intersection of two planes.
-    A moving face carries all its vertices. Coloured X, Y and Z handles and
-    the panel buttons move in half units. Fixed directions are grey. The axes
-    and coordinate labels are local guides. Drag elsewhere to rotate. Back
+    A moving face carries all its vertices. The panel buttons adjust X, Y or Z
+    in half units. Optional coordinate labels are local to the editor.
+    Drag elsewhere to rotate. Back
     returns to marking. A drag previews locally at the original scale, commits
     one valid form on release and cancels on Escape or a concurrent form edit.
     **Edit as text** accepts one coordinate triple per labelled line and one

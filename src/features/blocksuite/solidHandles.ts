@@ -2,82 +2,39 @@ import {
   clearOfEdges,
   type Figure,
   type Projection,
-  turned,
   type Vec,
 } from '@/features/solid/figure';
 import { LETTERS } from '@/features/solid/mesh';
-import {
-  axes,
-  fixedAxes,
-  type Selection,
-  selectedIndices,
-} from '@/features/solid/moveSurface';
+import { type Selection, selectedIndices } from '@/features/solid/moveSurface';
 import type { Surface } from '@/features/solid/surface';
 
-export const axisLabels = ['X', 'Y', 'Z'];
-const colours = ['#cf4253', '#138860', '#276ad6'];
 const accent = '#7557df';
 const distance = ([x, y]: Vec, [u, v]: Vec) => Math.hypot(x - u, y - v);
 export const rounded = (n: number) => String(Number(n.toFixed(3)));
 
-export function handles(
-  s: Surface,
-  sel: Selection,
-  p: Projection,
-  showAxes: boolean
-) {
+function centreOf(s: Surface, sel: Selection, p: Projection) {
   const ids = selectedIndices(s, sel);
   const centre: Vec = [0, 0];
   for (const i of ids) {
     centre[0] += p.points[i][0] / ids.length;
     centre[1] += p.points[i][1] / ids.length;
   }
-  const tips: { at: Vec; axis: number; fixed: boolean }[] = [];
-  const fixed = fixedAxes(s, sel);
-  if (showAxes)
-    for (const [axis, v] of axes.entries()) {
-      const [x, y] = turned(v, p.turn);
-      const k = Math.hypot(x, y);
-      // An axis looking straight at the viewer has no drag direction.
-      if (k < 0.1) continue;
-      for (const length of [54, 78, 34]) {
-        const at: Vec = [
-          centre[0] + (x * length) / k,
-          centre[1] - (y * length) / k,
-        ];
-        if (
-          tips.some((t) => distance(t.at, at) < 26) ||
-          s.vertices.some((_, i) => distance(p.points[i], at) < 21)
-        )
-          continue;
-        tips.push({ at, axis, fixed: fixed[axis] });
-        break;
-      }
-    }
-  return { centre, tips };
+  return centre;
 }
 
-export function handleAt(
-  s: Surface,
-  sel: Selection,
-  p: Projection,
-  showAxes: boolean,
-  at: Vec
-) {
-  const { centre, tips } = handles(s, sel, p, showAxes);
+export function handleAt(s: Surface, sel: Selection, p: Projection, at: Vec) {
+  let hit: Selection | undefined;
   let best = 16;
-  let hit: { selection: Selection; axis?: number } | undefined;
-  const test = (spot: Vec, selection: Selection, axis?: number) => {
+  const test = (spot: Vec, selection: Selection) => {
     const d = distance(spot, at);
     if (d < best) {
       best = d;
-      hit = { axis, selection };
+      hit = selection;
     }
   };
-  test(centre, sel);
+  test(centreOf(s, sel, p), sel);
   for (let i = 0; i < s.vertices.length; i++)
     test(p.points[i], { index: i, kind: 'vertex' });
-  for (const tip of tips) test(tip.at, sel, tip.axis);
   return hit;
 }
 
@@ -87,12 +44,11 @@ export function drawHandles(
   sel: Selection,
   p: Projection,
   figure: Figure,
-  showAxes: boolean,
   coordinates: boolean,
   paper: string,
   ink: string
 ) {
-  const { centre, tips } = handles(s, sel, p, showAxes);
+  const centre = centreOf(s, sel, p);
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -117,36 +73,15 @@ export function drawHandles(
   };
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const { at, axis, fixed } of tips) {
-    ctx.beginPath();
-    ctx.moveTo(...centre);
-    ctx.lineTo(...at);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = paper;
-    ctx.stroke();
-    if (fixed) ctx.setLineDash([3, 3]);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = fixed ? '#888894' : colours[axis];
-    ctx.stroke();
-    ctx.setLineDash([]);
-    disc(at, 11, fixed ? '#888894' : colours[axis], paper);
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 12px Arial, sans-serif';
-    ctx.fillText(axisLabels[axis], at[0], at[1] + 0.5);
-  }
   for (let i = 0; i < s.vertices.length; i++)
     disc(p.points[i], 4.5, paper, accent);
   disc(centre, 7, accent, paper);
-  const placed = tips.map(({ at }) => ({ at, w: 13 }));
-  placed.push({ at: centre, w: 7 });
+  const placed = [{ at: centre, w: 7 }];
   const { a } = ctx.getTransform();
   const width = ctx.canvas.width / a;
   const height = ctx.canvas.height / a;
   ctx.font = '13px Arial, sans-serif';
-  const runs = figure.edges.concat(
-    figure.hidden,
-    tips.map((t) => [centre, t.at])
-  );
+  const runs = figure.edges.concat(figure.hidden);
   const names = figure.names.filter((n) => n.corner);
   for (const name of names) {
     const i = name.corner?.corner;

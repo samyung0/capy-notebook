@@ -110,7 +110,7 @@ import {
   solidInk,
 } from './boardSolid';
 import { hugeIcon, mathsIcon } from './boardTools';
-import { axisLabels, drawHandles, handleAt, rounded } from './solidHandles';
+import { drawHandles, handleAt, rounded } from './solidHandles';
 
 type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
 
@@ -293,7 +293,6 @@ type Grab = { move: (at: Vec) => void; end: (commit: boolean) => void };
 type Custom = Surface & { id: string };
 type Reshape = {
   selection: Selection;
-  axes: boolean;
   coordinates: boolean;
   blocked: boolean;
   drag?: {
@@ -923,9 +922,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (!state || !part || !canShape(part)) return;
     const p = projection();
     if (!p.scale) return;
-    const hit = handleAt(part, state.selection, p, state.axes, at);
-    if (!hit) return;
-    const { selection, axis } = hit;
+    const selection = handleAt(part, state.selection, p, at);
+    if (!selection) return;
     selectPart(state, selection);
     const moving = selectedIndices(part, selection);
     const vertex = part.vertices.findIndex((_, i) => !moving.includes(i));
@@ -949,13 +947,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       },
       move: ([x, y]) => {
         if (reshape !== state || state.drag !== drag) return;
-        const by = dragDelta(
-          part,
-          selection,
-          p.turn,
-          [(x - at[0]) / p.scale, (y - at[1]) / p.scale],
-          axis
-        );
+        const by = dragDelta(part, selection, p.turn, [
+          (x - at[0]) / p.scale,
+          (y - at[1]) / p.scale,
+        ]);
         const next = by && translated(part, selection, by);
         state.blocked = !next;
         drag.preview = next ? { ...next, id: part.id } : undefined;
@@ -1194,7 +1189,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         reshape.selection,
         p,
         slots,
-        reshape.axes,
         reshape.coordinates,
         paper.paper,
         paper.ink
@@ -1484,7 +1478,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     tool = 'select';
     pointer = null;
     reshape = {
-      axes: true,
       blocked: false,
       coordinates: false,
       selection: firstVertex,
@@ -1506,6 +1499,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       ...part.vertices.map((_, index) => ({ index, kind: 'vertex' as const })),
       ...part.faces.map((_, index) => ({ index, kind: 'face' as const })),
     ];
+    const axisLabels = ['X', 'Y', 'Z'];
     const step = (axis: number, amount: number) => {
       const text = m.drawing_board_solid_surface_shift({
         amount,
@@ -1519,15 +1513,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           writeForm([{ ...next, id: part.id }]);
         }}>${amount < 0 ? '−' : '+'}</button>`;
     };
-    const toggle = (
-      key: 'axes' | 'coordinates',
-      label: string
-    ) => html`<button type="button"
-      aria-pressed=${state[key]} @click=${() => {
-        state[key] = !state[key];
-        drawControls();
-        redraw();
-      }}>${label}</button>`;
+    const toggleCoordinates = () => {
+      state.coordinates = !state.coordinates;
+      drawControls();
+      redraw();
+    };
     return html`
       <div class="capy-solid-panel capy-reshape" role="group" aria-label=${m.drawing_board_solid_surface_move()}>
         <div class="capy-reshape-head">
@@ -1546,10 +1536,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           </div>`
           )}
         </div>
-        <div class="capy-reshape-switches">
-          ${toggle('axes', m.drawing_board_solid_surface_axes_toggle())}
-          ${toggle('coordinates', m.drawing_board_solid_surface_coordinates())}
-        </div>
+        <button type="button" class="capy-reshape-coordinates" aria-pressed=${state.coordinates} @click=${toggleCoordinates}>${m.drawing_board_solid_surface_coordinates()}</button>
         <div class="capy-reshape-hint" role="status" ?data-blocked=${state.blocked}>
           ${state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
         </div>
