@@ -5,8 +5,10 @@ import { add, mean, type Vec } from '@/features/solid/mesh';
 import {
   beginRaise,
   type Draft,
+  draftClick,
   draftPreview,
   grabRaise,
+  outcome,
 } from './solidConstruction';
 
 function attachment(kind: 'pyramid' | 'prism') {
@@ -67,4 +69,31 @@ it('keeps the last valid inset position and carries the top along', () => {
   if (part.kind !== 'surface') throw new Error('missing preview');
   expect(part.vertices[5]).toEqual([-0.75, -3, 1.25]);
   expect(part.vertices[9]).toEqual([-0.75, -7, 1.25]);
+});
+
+it('picks an interior face point in the original coordinates and previews the intact solid', () => {
+  const source = fromPreset([{ d: 4, h: 4, id: 'box', kind: 'cuboid', w: 6 }]);
+  if (!source) throw new Error('missing box');
+  for (const point of source.vertices) point[1] += 6;
+  const draft: Draft = { op: { mode: 'cut', sites: [] }, source };
+  const box = { h: 650, w: 800, x: 0, y: 0 };
+  const view = project(
+    [{ ...source, id: 'box' }],
+    DEFAULT_TURN,
+    box,
+    'ball',
+    0
+  );
+  draftClick(draft, view, box, view.onScreen([0, 0, 2]));
+  const op = draft.op;
+  if (op.mode !== 'cut') throw new Error('missing cut');
+  expect(op.sites[0]).toMatchObject({
+    face: 2,
+    point: [expect.closeTo(0), expect.closeTo(6), expect.closeTo(2)],
+  });
+  op.sites.push({ a: 1, b: 5, t: 0.5 }, { a: 2, b: 6, t: 0.5 });
+  op.result = 'outline';
+  expect(draftPreview(draft)).toBe(source);
+  op.result = 'section';
+  expect(outcome(draft)?.vertices).toHaveLength(4);
 });

@@ -2,13 +2,14 @@ import { html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { faceRef, frontFace, offLine } from '@/features/solid/catch';
 import {
+  type CutSite,
   crease,
+  cutPoint,
   edgesOf,
   extrude,
   fold,
   type Hinge,
   hinges,
-  locationOf,
   raiseAxes,
   type Site,
   sheetOf,
@@ -16,18 +17,30 @@ import {
   sliceSolid,
 } from '@/features/solid/construction';
 import type { Box, Projection } from '@/features/solid/figure';
-import { dot, LETTERS, sub, type Vec, type Vec3 } from '@/features/solid/mesh';
+import type { PointRef } from '@/features/solid/form';
+import {
+  add,
+  dot,
+  LETTERS,
+  samePlace,
+  sub,
+  type Vec,
+  type Vec3,
+} from '@/features/solid/mesh';
 import { planeDelta } from '@/features/solid/moveSurface';
 import type { Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { rounded } from './solidHandles';
 
 type Base = { mode: 'base'; points: Vec[]; spacing: number };
-type Pick = {
-  mode: 'crease' | 'cut';
-  sites: Site[];
-  result?: 'positive' | 'negative' | 'section';
-};
+type Pick =
+  | { mode: 'crease'; sites: Site[]; result?: never }
+  | {
+      mode: 'cut';
+      labels?: string[];
+      sites: CutSite[];
+      result?: 'positive' | 'negative' | 'section' | 'outline';
+    };
 type Bend = {
   mode: 'fold';
   sheet: Surface;
@@ -56,10 +69,6 @@ type RaiseDrag = {
 };
 export type Draft = { source: Surface; op: Operation; drag?: RaiseDrag };
 export const letters = (ids: number[]) => ids.map((i) => LETTERS[i]).join('');
-const name = (p: Site) =>
-  p.a === p.b
-    ? LETTERS[p.a]
-    : letters([p.a, p.b]) + ' · ' + rounded(p.t * 100) + '%';
 const pickCount = (p: Pick) => (p.mode === 'cut' ? 3 : 2);
 export function beginFold(sheet: Surface, index = 0, from?: Pick): Bend {
   const options = hinges(sheet);
@@ -110,6 +119,7 @@ export function outcome({ source, op }: Draft): Surface | null {
     case 'crease':
       return crease(source, op.sites);
     case 'cut':
+      if (op.result === 'outline') return source;
       return op.result
         ? (sliceSolid(source, op.sites)?.[op.result] ?? null)
         : null;
@@ -201,7 +211,10 @@ export function grabRaise(
   return drag;
 }
 
-export const keepMarks = (op: Operation) => op.mode === 'fold' && !op.crease;
+export const onOriginal = (op: Operation) =>
+  op.mode === 'cut' && (!op.result || op.result === 'outline');
+export const keepMarks = (op: Operation) =>
+  (op.mode === 'fold' && !op.crease) || onOriginal(op);
 const grid = (box: Box, spacing: number) => {
   const x = box.x + box.w / 2,
     y = box.y + box.h / 2;
@@ -238,7 +251,7 @@ function siteAt(source: Surface, p: Projection, at: Vec) {
 }
 function pickSite(op: Pick, site: Site) {
   const found = op.sites.findIndex(
-    (p) => p.a === site.a && p.b === site.b && p.t === site.t
+    (p) => 'a' in p && p.a === site.a && p.b === site.b && p.t === site.t
   );
   if (found >= 0) op.sites.splice(found, 1);
   else if (op.sites.length < pickCount(op)) op.sites.push({ ...site });
@@ -263,6 +276,17 @@ export function draftClick(
   } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
     const site = siteAt(source, p, at);
     if (site) pickSite(op, site);
+    else if (op.mode === 'cut') {
+      const hit = frontFace(p, at);
+      if (!hit) return;
+      const point = add(hit.spot, sub(source.vertices[0], p.solid.vertices[0]));
+      const index = op.sites.findIndex(
+        (s) => 'point' in s && samePlace(s.point, point)
+      );
+      if (index >= 0) op.sites.splice(index, 1);
+      else if (op.sites.length < 3)
+        op.sites.push({ face: faceRef(p, hit.flat).face, point });
+    }
   }
 }
 
@@ -336,11 +360,11 @@ export function drawDraft(
     const section =
       op.mode === 'cut' ? sliceSolid(source, op.sites)?.section : null;
     if (section) path(section.vertices.map(pos), true);
-    else path(op.sites.map((site) => pos(locationOf(source, site))));
+    else path(op.sites.map((site) => pos(cutPoint(source, site))));
     for (const [a, b] of edgesOf(source))
       dot(mid(p.points[a], p.points[b]), 4, paper);
     for (const [i, site] of op.sites.entries()) {
-      const q = pos(locationOf(source, site));
+      const q = pos(cutPoint(source, site));
       dot(q, 9, accent);
       ctx.fillStyle = '#fff';
       ctx.fillText(String(i + 1), q[0], q[1] + 4);
@@ -372,6 +396,15 @@ export function drawDraft(
     );
     ctx.lineWidth = 4;
     path(h.edge.map((i) => p.points[i]));
+  } else if (op.mode === 'cut' && op.result === 'outline') {
+    const slice = sliceSolid(source, op.sites);
+    if (slice) {
+      ctx.lineWidth = 3;
+      path(
+        slice.section.vertices.map((q) => modelPoint(source, p, q)),
+        true
+      );
+    }
   } else if (op.mode === 'cut' && op.result !== 'section') {
     const result = p.form[0];
     if (result.kind === 'surface')
@@ -387,6 +420,7 @@ type Commands = {
   refresh: () => void;
   cancel: () => void;
   apply: (shape: Surface, keep: boolean) => void;
+  outline: (points: PointRef[]) => void;
   marked: boolean;
 };
 export function constructionPanel(draft: Draft, cmd: Commands) {
@@ -618,34 +652,36 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       case 'cut':
       case 'crease': {
         const cutting = op.mode === 'cut';
+        const labels = cutting && op.labels ? op.labels : LETTERS;
+        const edgeName = ({ a, b }: Site) => labels[a] + labels[b];
+        const name = (p: CutSite) =>
+          'face' in p
+            ? m.drawing_board_build_face_point({ number: p.face + 1 })
+            : p.a === p.b
+              ? labels[p.a]
+              : edgeName(p) + ' · ' + rounded(p.t * 100) + '%';
         const sites = sitesOf(source);
         const full = op.sites.length === pickCount(op);
         const sliced = cutting && full ? sliceSolid(source, op.sites) : null;
-        if (op.result)
+        if (op.result && sliced) {
+          const choice = (key: NonNullable<Pick['result']>, text: string) =>
+            html`<button type="button" aria-pressed=${op.result === key} ?disabled=${!sliced[key]} @click=${edit(
+              () => {
+                op.result = key;
+              }
+            )}>${text}</button>`;
           return html`
-      ${actions(
-        ...(['positive', 'negative', 'section'] as const).map((key, i) =>
-          action(
-            [
-              m.drawing_board_build_side_a(),
-              m.drawing_board_build_side_b(),
-              m.drawing_board_build_section(),
-            ][i],
-            edit(() => {
-              op.result = key;
-            }),
-            !sliced?.[key],
-            op.result === key
-          )
-        )
-      )}
+      ${actions(choice('outline', m.drawing_board_build_outline()), choice('section', m.drawing_board_build_section()))}
+      ${actions(choice('positive', m.drawing_board_build_side_a()), choice('negative', m.drawing_board_build_side_b()))}
+      ${note(op.result === 'outline' ? m.drawing_board_build_outline_help({ count: sliced.outline.length }) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
       ${action(
         m.drawing_board_build_points(),
         edit(() => {
           op.result = undefined;
         })
       )}
-      ${actions(cancel, apply())}`;
+      ${actions(cancel, op.result === 'outline' ? action(m.action_apply(), () => cmd.outline(sliced.outline), false, true) : apply())}`;
+        }
         return html`
       ${note(cutting ? m.drawing_board_build_pick_cut() : m.drawing_board_build_pick_crease())}
       <div class="capy-build-actions">${op.sites.map((p, i) =>
@@ -668,11 +704,11 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
             }}><option disabled selected>${m.drawing_board_build_choose()}</option>${sites.map((site) => html`<option>${name(site)}</option>`)}</select>`
       }</div>
       ${op.sites.map((site) =>
-        site.a === site.b
+        'face' in site || site.a === site.b
           ? nothing
           : input(
               m.drawing_board_build_percent({
-                edge: letters([site.a, site.b]),
+                edge: edgeName(site),
               }),
               site.t ? rounded(site.t * 100) : '',
               (v) => {
@@ -690,11 +726,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
           ? action(
               m.drawing_board_build_preview(),
               edit(() => {
-                op.result = sliced?.positive
-                  ? 'positive'
-                  : sliced?.negative
-                    ? 'negative'
-                    : 'section';
+                op.result = 'outline';
               }),
               !sliced,
               true
@@ -713,7 +745,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
   const title = {
     base: m.drawing_board_build_draw,
     crease: m.drawing_board_build_fold,
-    cut: m.drawing_board_build_cut,
+    cut: m.drawing_board_build_cross_section,
     fold: m.drawing_board_build_fold,
     raise: m.drawing_board_build_raise,
   }[op.mode];

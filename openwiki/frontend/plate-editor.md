@@ -6463,11 +6463,17 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     a flat sheet across two corners or edge points, or uses a shared edge
     separating two groups of panels. Choose which panel moves. The signed
     angle is measured from flat and rotates that side rigidly about the crease.
-    **Cut** intersects a closed convex solid with a plane through three
-    corners or points along edges. Midpoints are shown explicitly. Percentages
-    are measured from the first named endpoint. Preview a side with its
-    section as a new face, or the section alone. The same surface bounds
-    limit each result. A preview stays local until applied. Flat sheet commits
+    **Cross-section** opens directly on a single flat-sided preset or a closed
+    convex custom solid. **Cut** in Edit shape opens the same tool. Choose
+    three corners, points along edges or places inside visible faces. Hollow
+    dots show midpoints. Percentages run from the first named endpoint.
+    Preview the plane where it intersects the solid. **Highlight on solid**
+    keeps the original form and marks. Shading is temporary. Apply adds the
+    full perimeter as bold solid segments in one Undo step. Each segment
+    attaches to corners or edge fractions and remains individually editable.
+    The whole loop must fit both mark limits. **Side 1** and **Side 2** keep
+    the displayed half with the cut closed by a new face. **Section** keeps
+    just the flat polygon. The same surface bounds limit each result. A preview stays local until applied. Flat sheet commits
     the drawn base immediately. Changes to topology use a new part id so
     old marks are hidden and Undo restores them. Moving an existing hinge
     retains its part id. Concurrent form changes discard the pending draft.

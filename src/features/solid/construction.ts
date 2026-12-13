@@ -1,4 +1,4 @@
-import type { SolidForm } from './form';
+import type { PointRef, SolidForm } from './form';
 import {
   add,
   cross,
@@ -336,21 +336,33 @@ export function canSection(s: Surface) {
     return Math.max(...d) <= EPS || Math.min(...d) >= -EPS;
   });
 }
-export function sliceSolid(s: Surface, sites: Site[]) {
-  if (sites.length !== 3 || sites.some(invalidSite) || !canSection(s))
+// A face pick is local to the draft. The editor discards it if the source changes.
+export type CutSite = Site | { face: number; point: Vec3 };
+export const cutPoint = (s: Surface, site: CutSite) =>
+  'point' in site ? site.point : locationOf(s, site);
+export function sliceSolid(s: Surface, sites: CutSite[]) {
+  if (
+    sites.length !== 3 ||
+    sites.some((site) => 'a' in site && invalidSite(site)) ||
+    !canSection(s)
+  )
     return null;
-  const points = sites.map((p) => locationOf(s, p));
+  const points = sites.map((p) => cutPoint(s, p));
   const n = normal(points);
   if (!length3(n)) return null;
   const d = s.vertices.map((p) => dot(n, sub(p, points[0])));
   if (Math.max(...d) <= EPS || Math.min(...d) >= -EPS) return null;
   const vertices = s.vertices.slice();
+  // Keep intersections attached to the actual corners and edge fractions.
+  // A fourth (or later) corner need not be one of the three picked sites.
+  const refs: PointRef[] = s.vertices.map((_, corner) => ({ corner, part: 0 }));
   const plane = d.flatMap((v, i) => (Math.abs(v) <= EPS ? [i] : []));
   const crossings = new Map<string, number>();
   for (const [a, b] of edgesOf(s)) {
     if (Math.min(d[a], d[b]) >= -EPS || Math.max(d[a], d[b]) <= EPS) continue;
-    const i =
-      vertices.push(locationOf(s, { a, b, t: d[a] / (d[a] - d[b]) })) - 1;
+    const t = d[a] / (d[a] - d[b]);
+    const i = vertices.push(locationOf(s, { a, b, t })) - 1;
+    refs.push({ edge: [a, b], part: 0, t });
     plane.push(i);
     crossings.set(edgeKey(a, b), i);
   }
@@ -392,5 +404,10 @@ export function sliceSolid(s: Surface, sites: Site[]) {
     );
     return result && canSection(result) ? result : null;
   };
-  return { negative: half(-1), positive: half(1), section };
+  return {
+    negative: half(-1),
+    outline: rim.map((i) => refs[i]),
+    positive: half(1),
+    section,
+  };
 }

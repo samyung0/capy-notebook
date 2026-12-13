@@ -4386,6 +4386,63 @@ test('an oblique prism uses a smaller shifted footprint on the underside', async
   await expect(vertices).toHaveValue(/J 0.25 -7 2.25/);
 });
 
+test('a three-point cross-section highlights the intact pyramid in one undo step or keeps one side', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Square pyramid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const shape = panel.getByRole('combobox', { exact: true, name: 'Solid' });
+  const read = () =>
+    page.evaluate(() => {
+      type Card = {
+        type: string;
+        markList: { type: string; weight: number; style: string }[];
+      };
+      const root = document.querySelector(
+        'affine-edgeless-root'
+      ) as unknown as { gfx: { layer: { canvasElements: Card[] } } };
+      return root.gfx.layer.canvasElements.find((el) => el.type === 'solid')
+        ?.markList;
+    });
+  const preview = async () => {
+    await click('Cross-section');
+    for (const label of ['BV · 50%', 'VA · 50%', 'CV · 50%'])
+      await panel.getByRole('combobox').selectOption({ label });
+    await click('Preview');
+  };
+  await preview();
+  await click('Side 2');
+  await click('Highlight on solid');
+  await expect(panel.getByRole('status')).toContainText('4 bold');
+  await click('Apply');
+  await expect(shape).toHaveValue('pyramid');
+  const outline = await read();
+  expect(outline).toHaveLength(4);
+  for (const mark of outline ?? [])
+    expect(mark).toMatchObject({ style: 'solid', type: 'segment', weight: 3 });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await page.setViewportSize({ height: 780, width: 360 });
+  await preview();
+  await click('Side 1');
+  await click('Apply');
+  await expect(shape).toHaveValue('surface');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(shape).toHaveValue('pyramid');
+});
+
 test('free deformation splits a cuboid, undoes the change and moves selected vertices on one axis', async ({
   page,
 }) => {

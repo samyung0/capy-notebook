@@ -645,3 +645,4 @@
 - Epo approved (2026-12-14) off-centre pyramid apexes, oblique prisms and attachments covering part of a face. src/features/solid/construction.ts src/features/blocksuite/solidConstruction.ts
 - Epo approved (2026-12-14) hiding unnecessary dividing lines around inset attachments and dragging the apex or base to position them. src/features/solid/mesh.ts collaboration-rs/crates/picture/src/kinds/solid/mesh.rs src/features/blocksuite/solidConstruction.ts
 - Epo approved (2026-12-14) opt-in free deformation of custom solid vertices, edges and faces with automatic face splitting, axis locks and multi-vertex selection. src/features/solid/deform.ts src/features/solid/moveSurface.ts src/features/blocksuite/boardSolidEditor.ts
+- Epo approved (2026-12-14) highlighting a three-point cross-section on the intact solid alongside the existing cut previews. src/features/solid/construction.ts src/features/blocksuite/solidConstruction.ts src/features/blocksuite/boardSolidEditor.ts

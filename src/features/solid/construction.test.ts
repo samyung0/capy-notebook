@@ -14,7 +14,7 @@ import {
   sliceSolid,
 } from './construction';
 import { DEFAULT_TURN } from './figure';
-import { cross, dot, length3, mean, sub, unit } from './mesh';
+import { cross, dot, length3, mean, pointOf, solidOf, sub, unit } from './mesh';
 import { snapVertex } from './snapSurface';
 import type { Surface } from './surface';
 
@@ -144,6 +144,21 @@ it('cuts through existing corners without duplicating them', () => {
   expect(cut?.section.vertices).toHaveLength(4);
   expect(cut?.positive?.vertices).toHaveLength(6);
   expect(cut?.negative?.vertices).toHaveLength(6);
+});
+it('anchors the full outline to the original edges through three face picks', () => {
+  const mesh = solidOf([{ ...box, id: 'box' }]);
+  const cut = sliceSolid(box, [
+    { face: 2, point: [0, 2, 2] },
+    { face: 3, point: [3, 2, 0] },
+    { face: 4, point: [0, 2, -2] },
+  ]);
+  if (!cut) throw new Error('Missing middle section');
+  expect(cut.outline).toHaveLength(4);
+  const centre = mean(box.vertices);
+  expect(cut.outline.map((r) => pointOf(mesh, r))).toEqual(
+    cut.section.vertices.map((p) => sub(p, centre))
+  );
+  expect(cut.outline.every((ref) => 'edge' in ref && ref.t === 0.5)).toBe(true);
 });
 it('guides a vertex into alignment at nearby projected distances', () => {
   const snap = snapVertex(base, 0, [0.05, 0, -0.7], DEFAULT_TURN, 45);

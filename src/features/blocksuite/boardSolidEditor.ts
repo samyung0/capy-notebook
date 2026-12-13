@@ -95,6 +95,7 @@ import {
   length3,
   mul,
   pointOf,
+  solidOf,
   sub,
 } from '@/features/solid/mesh';
 import {
@@ -137,6 +138,7 @@ import {
   letters,
   modelPoint,
   type Operation,
+  onOriginal,
 } from './solidConstruction';
 import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
@@ -324,8 +326,8 @@ type Grab = {
 };
 type Custom = Surface & { id: string };
 type Reshape = {
-  // Attaching starts from the regular panel. Keep the preset intact until Apply.
-  attaching?: boolean;
+  // Cuts and attachments started from the main panel keep the preset intact until Apply.
+  fromPanel?: boolean;
   free?: FreeMove & { original: number[][]; faces: number[][] };
   selection: Selection;
   coordinates: boolean;
@@ -558,7 +560,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const surface = (): Custom | undefined => {
     const base = model.form[0];
     if (base.kind === 'surface') return base;
-    const preset = reshape?.attaching && fromPreset(model.form);
+    const preset = reshape?.fromPanel && fromPreset(model.form);
     return preset ? { ...preset, id: base.id } : undefined;
   };
   let reshape: Reshape | undefined;
@@ -579,7 +581,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
   const cancelDraft = () => {
-    if (reshape?.attaching) reshape = undefined;
+    if (reshape?.fromPanel) reshape = undefined;
     else if (reshape) reshape.draft = undefined;
     drawControls();
     redraw();
@@ -670,7 +672,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         if (
           !part ||
           stackKey() !== pickedOn ||
-          (reshape.attaching && stale) ||
+          (reshape.fromPanel && stale) ||
           (reshape.free &&
             JSON.stringify(part.faces) !== JSON.stringify(reshape.free.faces))
         )
@@ -733,7 +735,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
   const projection = (): Projection =>
     project(
-      reshape?.draft
+      reshape?.draft && !onOriginal(reshape.draft.op)
         ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
         : reshape?.drag?.preview
           ? [reshape.drag.preview]
@@ -1447,8 +1449,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.fillStyle = paper.paper;
     ctx.fillRect(0, 0, width, height);
     const p = projection();
-    const part = p.form[0];
-    if (reshape && part.kind === 'surface') {
+    // While picking on a preset, project its real labels and annotations
+    // and use the equivalent surface for the cut.
+    const part =
+      p.form[0].kind === 'surface' ? p.form[0] : reshape?.draft?.source;
+    if (reshape && part) {
       const moving = root.hasAttribute('data-turning');
       const plane = reshape.coordinates ? sheetPlane(part) : null;
       if (reshape.coordinates && reshape.draft?.op.mode !== 'base')
@@ -1457,7 +1462,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         if (reshape.draft.op.mode !== 'base')
           paintFigure(
             ctx,
-            whileTurning(root, figureOf(p, model.hiddenEdges, [])),
+            whileTurning(
+              root,
+              figureOf(
+                p,
+                model.hiddenEdges,
+                onOriginal(reshape.draft.op) ? model.markList : []
+              )
+            ),
             solidInk(paper)
           );
         drawDraft(
@@ -1817,21 +1829,31 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
     );
   };
-  const startReshape = (attach = false) => {
-    const preset = attach && fromPreset(model.form);
+  const startReshape = (operation?: 'raise' | 'cut') => {
+    const preset = operation && fromPreset(model.form);
     const part = preset ? { ...preset, id: model.form[0].id } : surface();
     if (!part) return;
     letGo();
     tool = 'select';
     pointer = null;
     reshape = {
-      attaching: attach,
       blocked: false,
       coordinates: false,
-      draft: attach
-        ? { op: beginRaise(part, 0, 'pyramid'), source: part }
+      draft: operation
+        ? {
+            op:
+              operation === 'cut'
+                ? {
+                    labels: solidOf(model.form).corners.map((c) => c.letter),
+                    mode: 'cut',
+                    sites: [],
+                  }
+                : beginRaise(part, 0, 'pyramid'),
+            source: part,
+          }
         : undefined,
       faceOn: false,
+      fromPanel: !!operation,
       selection: firstVertex,
       snap: true,
     };
@@ -1870,31 +1892,52 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         </div>
       </div>`;
     const draft = state.draft;
-    if (draft)
+    if (draft) {
+      const current = () =>
+        reshape === state &&
+        state.draft === draft &&
+        canShape(part) &&
+        JSON.stringify(part) === JSON.stringify(draft.source);
       return [
         constructionPanel(draft, {
           apply: (shape, keep) => {
-            if (
-              reshape !== state ||
-              state.draft !== draft ||
-              !canShape(part) ||
-              JSON.stringify(part) !== JSON.stringify(draft.source)
-            )
-              return;
+            if (!current()) return;
             state.draft = undefined;
             state.selection = firstVertex;
             const id = keep ? part.id : newPartId();
-            if (state.attaching) reshape = undefined;
+            if (state.fromPanel) reshape = undefined;
             writeForm([{ ...shape, id }]);
-            if (!state.attaching && !reshape) startReshape();
+            if (!state.fromPanel && !reshape) startReshape();
             refresh();
           },
           cancel: cancelDraft,
           marked: shown().length > 0,
+          outline: (outline) => {
+            if (!current()) return;
+            // Validate the whole loop before one undoable write, including
+            // any annotations added by a collaborator during the preview.
+            let marks = model.markList;
+            for (const [i, from] of outline.entries()) {
+              const mark = storedMark(model.form, {
+                from,
+                id: crypto.randomUUID(),
+                style: 'solid',
+                to: outline[(i + 1) % outline.length],
+                type: 'segment',
+                weight: 3,
+              });
+              const next = withMark(marks, mark, model.form);
+              if (!next) return;
+              marks = next;
+            }
+            writeMarks(marks);
+            cancelDraft();
+          },
           refresh,
         }),
         tools,
       ];
+    }
     const selected = state.selection;
     const free = state.free;
     const group = selectedIndices(part, selected);
@@ -2087,11 +2130,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ${
       attach || stack
         ? html`<div class="capy-solid-actions">
-        ${attach ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape(true)}>${m.drawing_board_solid_attach()}</button>` : nothing}
+        ${attach ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape('raise')}>${m.drawing_board_solid_attach()}</button>` : nothing}
         ${stack ? html`<button class="capy-solid-add-button" type="button" @click=${addTop}>${m.drawing_board_solid_stack()}</button>` : nothing}
         </div>`
         : nothing
     }
+    ${preset || (form[0].kind === 'surface' && canSection(form[0])) ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape('cut')}>${m.drawing_board_build_cross_section()}</button>` : nothing}
     ${turnRows()}
   `;
   };
