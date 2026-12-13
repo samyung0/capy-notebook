@@ -8,6 +8,7 @@ import {
   ExploreCardFace,
   type ExploreFace,
 } from "../../src/features/explore/ExploreCard";
+import { CoverPicker } from "../../src/features/workspace/CoverPicker";
 import { IMAGE_ACCEPT } from "../../src/lib/fitImage";
 import cells from "../../src/mocks/fixtures/covers/cells.jpg?url";
 import hills from "../../src/mocks/fixtures/covers/hills.jpg?url";
@@ -46,7 +47,7 @@ const samples: { heading: string; face: ExploreFace; cover: CoverConfig }[] = [
   {
     heading: "Quizzes",
     face: {
-      id: "quiz",
+      id: "quiz_1",
       kind: "quiz",
       name: "Quadratic functions",
       line: "Quiz · 20 questions",
@@ -78,6 +79,12 @@ function WorkspaceSample({ banner = false }: { banner?: boolean }) {
 }
 
 function Gallery() {
+  const [picking, setPicking] = useState(false);
+  const [banner, setBanner] = useState<CoverConfig | null>({
+    style: "abstract",
+    color: "#7866cf",
+    pattern: "fan",
+  });
   const [compare, setCompare] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [error, setError] = useState("");
@@ -100,19 +107,30 @@ function Gallery() {
                 : "Default artwork above, custom banners below."}
             </p>
           </div>
-          <button
-            type="button"
-            aria-pressed={compare}
-            onClick={() => setCompare(!compare)}
-          >
-            Compare previous design
-          </button>
+          <div className="choices">
+            <button
+              type="button"
+              aria-pressed={compare}
+              onClick={() => setCompare(!compare)}
+            >
+              Compare previous design
+            </button>
+            <button type="button" onClick={() => setPicking(true)}>
+              Try a banner
+            </button>
+          </div>
         </header>
         <div className="samples">
           <section>
             <h2>Workspaces</h2>
             <WorkspaceSample />
-            {!compare && <WorkspaceSample banner />}
+            {!compare && (
+              <WorkspaceCardFace
+                ownerId="ws_bio"
+                workspace={workspace}
+                cover={banner}
+              />
+            )}
           </section>
           {samples.map(({ heading, face, cover }) => (
             <section key={face.id}>
@@ -134,6 +152,26 @@ function Gallery() {
             </section>
           ))}
         </div>
+        {picking && (
+          <CoverPicker
+            open
+            onOpenChange={setPicking}
+            value={banner}
+            ownerId="ws_bio"
+            name={workspace.name}
+            onChange={(next) => {
+              setBanner(next);
+              setCompare(false);
+            }}
+            preview={(cover) => (
+              <WorkspaceCardFace
+                ownerId="ws_bio"
+                workspace={workspace}
+                cover={cover}
+              />
+            )}
+          />
+        )}
         <header className="lower">
           <div>
             <h2>Workspace icon</h2>

@@ -74,24 +74,8 @@ export const COVER_COLORS = [
   '#c48a00',
   '#5b6472',
 ] as const;
-export const GEO_PATTERNS = [
-  'octogons',
-  'overlappingCircles',
-  'plusSigns',
-  'xes',
-  'sineWaves',
-  'hexagons',
-  'overlappingRings',
-  'plaid',
-  'triangles',
-  'squares',
-  'concentricCircles',
-  'diamonds',
-  'tessellation',
-  'nestedSquares',
-  'mosaicSquares',
-  'chevrons',
-] as const;
+export const ABSTRACT_PATTERNS = ['arches', 'sunburst', 'fan'] as const;
+type AbstractPattern = (typeof ABSTRACT_PATTERNS)[number];
 const HERO = {
   bankNote,
   bubbles,
@@ -112,8 +96,6 @@ const HERO = {
   xEquals,
   zigZag,
 };
-
-export const HERO_PATTERNS = Object.keys(HERO) as (keyof typeof HERO)[];
 
 const GLYPHS: Record<Kind, string[]> = {
   kana: [
@@ -241,10 +223,59 @@ function shade(hex: string, t: number) {
 }
 const xmlText = (text: string) =>
   text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const svg = (body: string, anchor: 'xMid' | 'xMax') =>
+const svg = (body: string, anchor: 'xMid' | 'xMax', width = W, height = H) =>
   `url("data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="${anchor}YMid slice">${body}</svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="${anchor}YMid slice">${body}</svg>`
   )}")`;
+
+/** A stable choice across Files, Explore and the picker, even after renaming. */
+export function defaultPattern(id: string) {
+  return ABSTRACT_PATTERNS[Math.floor(random(id)() * ABSTRACT_PATTERNS.length)];
+}
+
+/** Shared by the theme-coloured card masks and fixed-colour banners.
+ * Keep the artwork at the right so a long title stays legible. */
+export function abstractArt(
+  pattern: AbstractPattern,
+  seed: string,
+  ink = '#000'
+) {
+  const r = random(seed + '-art');
+  const shift = Math.round(r() * 38) - 19;
+  const tilt = Math.round(r() * 26) - 13;
+  let shapes = '';
+  switch (pattern) {
+    case 'arches':
+      for (let i = 0; i < 5; i++) {
+        shapes += `<path d="M0 260V68a68 68 0 0 1 136 0v192z" transform="translate(${132 + i * 26 + shift} ${84 - i * 25 + tilt})" opacity="${(0.15 + i * 0.037).toFixed(3)}"/>`;
+      }
+      break;
+    case 'sunburst': {
+      const rays = 12 + Math.floor(r() * 5) * 2;
+      const width = Math.round(256 / rays);
+      const ray = `M-4 20L-${width} 109Q-${width} 120 0 120T${width} 109L4 20Z`;
+      for (let i = 0; i < rays; i++) {
+        shapes += `<path d="${ray}" opacity="${(0.42 + 0.13 * Math.cos((i * 2 * Math.PI) / rays)).toFixed(2)}" transform="translate(${275 + shift} ${92 + tilt}) rotate(${((360 * i) / rays + tilt).toFixed(2)})"/>`;
+      }
+      break;
+    }
+    case 'fan':
+      for (let i = 0; i < 5; i++) {
+        shapes += `<rect x="${220 + shift}" y="22" width="109" height="224" rx="13" transform="rotate(${(i - 2) * 21 + tilt} ${274 + shift} 184)" opacity="${(0.17 + i * 0.028).toFixed(3)}"/>`;
+      }
+      break;
+    default:
+      throw new Error(
+        `Unknown abstract cover pattern ${pattern satisfies never}`
+      );
+  }
+  return svg(
+    `<defs><linearGradient id="fade" x1="35%" y1="65%" x2="86%" y2="35%"><stop stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white"/></linearGradient><mask id="art" mask-type="alpha"><rect width="320" height="200" fill="url(#fade)"/></mask></defs><g mask="url(#art)" fill="${xmlText(ink)}">${shapes}</g>`,
+    'xMax',
+    320,
+    200
+  );
+}
 
 function symbols(
   id: string,
@@ -443,6 +474,15 @@ export function coverPaint(
   // The server's Cover.Check guarantees kind and pattern for the styles that use them.
   const kind = cover.kind as Kind;
   switch (cover.style) {
+    case 'abstract':
+      return {
+        ...base,
+        color: shade(color, 0.86),
+        image: abstractArt(cover.pattern as AbstractPattern, id, color),
+        light: true,
+        right: true,
+        shade: false,
+      };
     case 'symbols':
       return {
         ...base,

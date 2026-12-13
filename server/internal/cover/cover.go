@@ -14,10 +14,10 @@ import (
 )
 
 type Cover struct {
-	Style   string `json:"style" enum:"symbols,doodles,shelf,paper,type,geo,hero,image"`
+	Style   string `json:"style" enum:"symbols,doodles,shelf,paper,type,geo,hero,abstract,image"`
 	Color   string `json:"color" pattern:"^#[0-9a-f]{6}$" doc:"The art's colour; an image cover's shows while its image loads"`
 	Kind    string `json:"kind,omitempty" enum:"math,latin,kana" doc:"The symbols, icons or paper of a symbols, doodles or paper cover"`
-	Pattern string `json:"pattern,omitempty" doc:"The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover"`
+	Pattern string `json:"pattern,omitempty" doc:"Arches, sunburst or fan (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero"`
 	Line    string `json:"line,omitempty" maxLength:"40" doc:"A paper cover's handwritten line"`
 	Seed    string `json:"seed,omitempty" maxLength:"16" pattern:"^[a-z0-9]*$" doc:"Varies the generated art (Shuffle); empty uses the owner's id"`
 	// Asset, X and Y are an image cover's: its image, uploaded through the
@@ -92,6 +92,10 @@ func (c Cover) Check() error {
 		return fmt.Errorf("a %s cover takes kind only for symbols, doodles and paper", c.Style)
 	}
 	switch c.Style {
+	case "abstract":
+		if !slices.Contains([]string{"arches", "sunburst", "fan"}, c.Pattern) {
+			return fmt.Errorf("unknown abstract pattern %q", c.Pattern)
+		}
 	case "geo":
 		if !slices.Contains(GeoPatterns, c.Pattern) {
 			return fmt.Errorf("unknown geo pattern %q", c.Pattern)
@@ -102,7 +106,7 @@ func (c Cover) Check() error {
 		}
 	case "symbols", "doodles", "paper", "shelf", "type", StyleImage:
 		if c.Pattern != "" {
-			return errors.New("only geo and hero covers take a pattern")
+			return errors.New("only abstract, geo and hero covers take a pattern")
 		}
 	default:
 		return fmt.Errorf("unknown cover style %q", c.Style)

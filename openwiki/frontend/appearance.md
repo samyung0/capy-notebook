@@ -300,7 +300,10 @@ to Epo as visual options, not a call made in code.
   picker, and quizzes and sets in Files and Recent files use one landscape
   `CollectionCardFace`. A chosen banner fills the surface. Without one the
   workspace has a plain tint. Banks, quizzes and sets have a pattern on
-  the right that fades toward the title. Workspace cards in the grid and picker show the current
+  the right that fades toward the title. The ID determines the pattern
+  and the type determines the tint. Abstract banners let the user choose
+  arches, a sunburst or a fan in any palette colour. Workspace cards in
+  the grid and picker show the current
   owner's avatar and name at the top. A file count, tags and a sharing
   indicator sit below the title. Tags truncate first on narrow cards.
   Explore shows the author and personal materials show the containing
@@ -308,7 +311,7 @@ to Epo as visual options, not a call made in code.
   their ⋮ and Files selection overlay. Compare all four pairs in the local
   gallery at `artifacts/2026-12-12-flat-preview/index.html?page=cards`.
   Compare previous design shows the old light theme screenshots below the
-  live cards.
+  live cards. Try a banner opens the real picker with a local sample.
   Bank tables and Files list mode keep their columns.
 - Workspace settings lets an editor select a catalog icon or upload an image
   on a saved workspace. The dashboard and workspace pickers use the signed

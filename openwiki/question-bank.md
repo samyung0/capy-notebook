@@ -51,9 +51,9 @@ opens the topic. It filters the syllabus already loaded, so it sends no request.
 
 The syllabus gives each exam `fullLabel`, a 12 to 15 word `description` (bank
 migration 0006) and `cover`: a style (`symbols`,
-`doodles`, `shelf`, `paper`, `type`, `geo`, `hero`), a `#rrggbb` colour, and the
+`doodles`, `shelf`, `paper`, `type`, `abstract`, `geo`, `hero`), a `#rrggbb` colour, and the
 style's own fields: `kind` (`math`, `latin`, `kana`) for symbols, doodles and
-paper, `pattern` for geo (a GeoPattern generator) and hero (one of 18 Hero
+paper, `pattern` for abstract (`arches`, `sunburst`, `fan`), geo (a GeoPattern generator) and hero (one of 18 Hero
 Patterns), and an optional handwritten `line` for paper. A paper cover's colour is the paper (`cover.PaperPalette`: cream, white, grey, yellow; lines and ink are fixed), so its catalog colour must be one of those. `bank.Cover.Check`
 accepts only those fields. The browser draws the strip from the config, seeded
 by the exam id (`src/lib/coverArt.ts`), so nothing is stored in
@@ -63,7 +63,7 @@ a bucket; the pattern lists in Go and TypeScript must match. The config is
 settings with a `seed` that Shuffle changes, cleared with `clearCover`, copied
 by clone). Covers are fixed
 art in every theme, so their text colours are fixed too: dark on the light
-bookshelf and paper styles, white elsewhere, with a bottom shade on busy art.
+abstract, bookshelf and paper styles, white elsewhere, with a bottom shade on busy art.
 Subjects have no covers of their own. Official exam board logos are not used
 (trademarks; Epo, 2026-10-08). Hero Patterns (CC BY 4.0) and GeoPattern (MIT)
 are credited on the Credits page.
@@ -1896,8 +1896,9 @@ point (`CoverFill`), white text over a dark fade, or near-black over a pale
 one on light style art (paper, shelf; `paint.light`, as covers elsewhere).
 Without one the kind's tint (workspace the accent-1 tint, bank info, flashcard
 set success, quiz Catppuccin peach over the card colour; all follow the theme)
-carries an abstract design on the right (Epo 2026-12-13). Question banks
-use arches, quizzes a sunburst and sets a fan of cards. Workspaces keep
+carries an abstract design on the right (Epo 2026-12-13). The item ID picks
+arches, a sunburst or a fan and varies the geometry. Each item keeps its
+pattern across renames, refreshes and grids. Workspaces keep
 their plain tint. These shared cards need no content preview. Individual
 questions inside a bank still show their content, and the bank cover
 picker needs no question fetch. An image cover whose image is gone (no `imageUrl`) shows
@@ -1911,8 +1912,11 @@ in Files (`useBlockActions`, owners) and in a workspace's file tree and the
 open item's header (`ContentActions`); a workspace's managers in Workspace
 settings (`CoverField`). Each opens `CoverPicker`
 (`src/features/workspace/CoverPicker.tsx`, `src/features/explore/ItemCoverDialog.tsx`),
-mounted when opened: tabs Covers (every style, its variants, colours and
-Shuffle) and Upload (none for a workspace not made yet). Upload takes a
+mounted when opened. The Covers tab starts with Abstract for a new cover.
+Its three patterns share the defaults' graphics. Colour picks the ink and
+Shuffle changes the layout within the chosen pattern. The picker keeps
+existing Geo and Hero covers visible until removed or replaced and omits
+both from the style choices. The Upload tab appears once an item exists. It takes a
 dropped or chosen image, shrinks it in a worker (`fitCoverImage`: WebP, JPEG
 when WebP encoding is unavailable, long side 1600px, 1 MiB after fitting), samples its average colour
 as the cover's `color`, and shows it whole in a frame with a window of the

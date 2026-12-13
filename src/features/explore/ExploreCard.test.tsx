@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { CoverConfig } from '@/api/types';
 import { WorkspaceCardFace } from '@/components/app/WorkspaceCardFace';
+import { defaultPattern } from '@/lib/coverArt';
 import { ExploreCardFace, type ExploreFace } from './ExploreCard';
 
 const quiz: ExploreFace = {
@@ -37,7 +38,7 @@ it.each(['quiz', 'flashcards', 'bank'] as const)(
       const html = renderToStaticMarkup(
         <ExploreCardFace face={{ ...quiz, cover, kind }} />
       );
-      expect(html).toContain(`data-art="${kind}"`);
+      expect(html).toContain(`data-art="${defaultPattern(quiz.id)}"`);
     }
   }
 );

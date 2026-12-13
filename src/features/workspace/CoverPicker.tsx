@@ -28,24 +28,33 @@ import { cn } from '@/lib/cn';
 import {
   CARD_RATIO,
   COVER_COLORS,
-  GEO_PATTERNS,
-  HERO_PATTERNS,
+  defaultPattern,
   hexColor,
   PAPER_COLORS,
 } from '@/lib/coverArt';
 import { errorCopy } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
 
-type Style = Exclude<CoverConfig['style'], 'image'>;
+type Style = Exclude<CoverConfig['style'], 'image' | 'geo' | 'hero'>;
 type Variant = Pick<CoverConfig, 'kind' | 'pattern'>;
 
-/** Each style's name, its own variants (with labels where they have one), and its colours. */
+/** The styles available for new covers. */
 const STYLES: {
   style: Style;
   label: () => string;
   heading?: () => string;
-  variants: (Variant & { label?: () => string })[];
+  variants: (Variant & { label: () => string })[];
 }[] = [
+  {
+    heading: m.cover_pattern,
+    label: m.cover_style_abstract,
+    style: 'abstract',
+    variants: [
+      { label: m.cover_arches, pattern: 'arches' },
+      { label: m.cover_sunburst, pattern: 'sunburst' },
+      { label: m.cover_fan, pattern: 'fan' },
+    ],
+  },
   {
     heading: m.cover_subject,
     label: m.cover_style_symbols,
@@ -78,18 +87,6 @@ const STYLES: {
     ],
   },
   { label: m.cover_style_type, style: 'type', variants: [] },
-  {
-    heading: m.cover_pattern,
-    label: m.cover_style_geo,
-    style: 'geo',
-    variants: GEO_PATTERNS.map((pattern) => ({ pattern })),
-  },
-  {
-    heading: m.cover_pattern,
-    label: m.cover_style_hero,
-    style: 'hero',
-    variants: HERO_PATTERNS.map((pattern) => ({ pattern })),
-  },
 ];
 const COLOR_NAMES = [
   m.cover_color_purple,
@@ -512,7 +509,9 @@ export function CoverPicker({
     saved && upload ? 'upload' : 'covers'
   );
   const [draft, setDraft] = useState<CoverConfig>(() =>
-    value && value.style !== 'image' ? value : withStyle('symbols', null)
+    value && value.style !== 'image'
+      ? value
+      : withStyle('abstract', null, { pattern: defaultPattern(ownerId) })
   );
   const [photo, setPhoto] = useState<Photo | null>(() =>
     saved?.imageUrl
@@ -572,6 +571,7 @@ export function CoverPicker({
     setPhoto(next);
   };
   const style = tab === 'covers' ? draft.style : null;
+  // A saved Geo or Hero banner keeps its preview until replaced or removed.
   const entry = STYLES.find((item) => item.style === style);
   const picked: CoverConfig | null =
     tab === 'covers'
@@ -691,17 +691,9 @@ export function CoverPicker({
                 <span className="t-label text-fg-muted uppercase">
                   {entry.heading()}
                 </span>
-                <div
-                  className={cn(
-                    'grid gap-1.5',
-                    entry.variants.length > 3
-                      ? 'max-h-44 grid-cols-4 overflow-auto pr-1'
-                      : 'grid-cols-3'
-                  )}
-                >
-                  {entry.variants.map((variant, i) => {
-                    const label =
-                      variant.label?.() ?? m.cover_pattern_n({ n: i + 1 });
+                <div className="grid grid-cols-3 gap-1.5">
+                  {entry.variants.map((variant) => {
+                    const label = variant.label();
                     return (
                       <div
                         className="flex min-w-0 flex-col gap-1"
@@ -721,9 +713,7 @@ export function CoverPicker({
                               : variant.pattern === draft.pattern
                           }
                         />
-                        {variant.label && (
-                          <span className="t-meta truncate px-1">{label}</span>
-                        )}
+                        <span className="t-meta truncate px-1">{label}</span>
                       </div>
                     );
                   })}

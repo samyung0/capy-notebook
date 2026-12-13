@@ -4,67 +4,34 @@ import { Avatar } from '@/components/ui/Avatar';
 import { CoverFill } from '@/components/ui/CoverArt';
 import { Highlight } from '@/components/ui/Highlight';
 import { cn } from '@/lib/cn';
-import { coverPaint, shownCover } from '@/lib/coverArt';
+import {
+  abstractArt,
+  coverPaint,
+  defaultPattern,
+  shownCover,
+} from '@/lib/coverArt';
 
-/** Keep the artwork strongest at the right edge, clear of the title. */
 function CollectionArt({
+  id,
   kind,
 }: {
+  id: string;
   kind: Exclude<ExploreItemKind, 'workspace'>;
 }) {
+  const pattern = defaultPattern(id);
+  const maskImage = useMemo(() => abstractArt(pattern, id), [id, pattern]);
   return (
-    <svg
+    <span
       aria-hidden
-      className="absolute inset-0 size-full [mask-image:linear-gradient(65deg,transparent_36%,black_83%)] dark:opacity-55"
-      data-art={kind}
-      preserveAspectRatio="xMaxYMid slice"
-      viewBox="0 0 320 200"
-    >
-      {kind === 'bank' && (
-        <g fill="var(--tint-info-fg)">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <path
-              d="M0 230V68a68 68 0 0 1 136 0v162z"
-              key={i}
-              opacity={0.15 + i * 0.037}
-              transform={`translate(${132 + i * 26} ${84 - i * 25})`}
-            />
-          ))}
-        </g>
+      className={cn(
+        'absolute inset-0 [mask-position:right_center] [mask-size:cover] dark:opacity-55',
+        kind === 'bank' && 'bg-(--tint-info-fg)',
+        kind === 'quiz' && 'bg-[#ef7847] dark:bg-[#ffb586]',
+        kind === 'flashcards' && 'bg-(--tint-success-fg)'
       )}
-      {kind === 'quiz' && (
-        <g
-          className="dark:fill-[#ffb586]"
-          fill="#ef7847"
-          transform="translate(275 92) rotate(-9)"
-        >
-          {Array.from({ length: 16 }, (_, i) => (
-            <path
-              d="M-4 20L-16 109Q-16 120 0 120T16 109L4 20Z"
-              key={i}
-              opacity={0.42 + 0.13 * Math.cos((i * Math.PI) / 8)}
-              transform={`rotate(${22.5 * i})`}
-            />
-          ))}
-        </g>
-      )}
-      {kind === 'flashcards' && (
-        <g fill="var(--tint-success-fg)">
-          {[-42, -21, 0, 21, 42].map((angle, i) => (
-            <rect
-              height="205"
-              key={angle}
-              opacity={0.17 + i * 0.028}
-              rx="13"
-              transform={`rotate(${angle} 274 184)`}
-              width="109"
-              x="220"
-              y="22"
-            />
-          ))}
-        </g>
-      )}
-    </svg>
+      data-art={pattern}
+      style={{ maskImage }}
+    />
   );
 }
 
@@ -122,18 +89,20 @@ export function CollectionCardFace({
       {paint ? (
         <>
           <CoverFill paint={paint} />
-          <span
-            aria-hidden
-            className={cn(
-              'absolute inset-0',
-              paint.light
-                ? 'bg-[linear-gradient(to_bottom,rgb(255_255_255/0.6)_0,transparent_30%,transparent_40%,rgb(255_255_255/0.72)_100%)]'
-                : 'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.42)_0,transparent_30%,transparent_40%,rgb(0_0_0/0.5)_64%,rgb(0_0_0/0.8)_100%)]'
-            )}
-          />
+          {cover?.style !== 'abstract' && (
+            <span
+              aria-hidden
+              className={cn(
+                'absolute inset-0',
+                paint.light
+                  ? 'bg-[linear-gradient(to_bottom,rgb(255_255_255/0.6)_0,transparent_30%,transparent_40%,rgb(255_255_255/0.72)_100%)]'
+                  : 'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.42)_0,transparent_30%,transparent_40%,rgb(0_0_0/0.5)_64%,rgb(0_0_0/0.8)_100%)]'
+              )}
+            />
+          )}
         </>
       ) : (
-        kind !== 'workspace' && <CollectionArt kind={kind} />
+        kind !== 'workspace' && <CollectionArt id={id} kind={kind} />
       )}
       {(author || header) && (
         <span

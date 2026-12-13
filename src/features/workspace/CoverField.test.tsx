@@ -173,3 +173,45 @@ it('shows the picked image again when Change cover reopens', async () => {
   act(() => root.unmount());
   expect(revoked.has('blob:picked')).toBe(true);
 });
+
+it.each([
+  { color: '#7866cf', pattern: 'hexagons', style: 'geo' },
+  { color: '#2a78d6', pattern: 'graphPaper', style: 'hero' },
+] as const)(
+  'keeps a saved $style until an abstract replacement is chosen',
+  async (saved) => {
+    const root = createRoot(document.getElementById('root') as never);
+    const change = vi.fn();
+    await act(async () =>
+      root.render(
+        <CoverField
+          name="Biology"
+          onChange={change}
+          ownerId="ws_bio"
+          preview={(cover) => <span data-current>{cover?.pattern}</span>}
+          value={saved}
+        />
+      )
+    );
+    await click(button(m.cover_change()));
+    expect(document.querySelector('[data-current]')?.textContent).toBe(
+      saved.pattern
+    );
+    const pick = (label: string) =>
+      click(
+        document.querySelector(`[data-picker] button[aria-label="${label}"]`)
+      );
+    await pick(m.cover_style_abstract());
+    await pick(m.cover_fan());
+    await pick(m.cover_color_green());
+    await click(button(m.cover_shuffle()));
+    await click(button(m.cover_use()));
+    expect(change).toHaveBeenCalledWith({
+      color: '#1b9e6f',
+      pattern: 'fan',
+      seed: expect.any(String),
+      style: 'abstract',
+    });
+    act(() => root.unmount());
+  }
+);

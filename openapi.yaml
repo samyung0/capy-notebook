@@ -2763,7 +2763,7 @@ components:
           maxLength: 40
           type: string
         pattern:
-          description: The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover
+          description: Arches, sunburst or fan (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero
           type: string
         seed:
           description: Varies the generated art (Shuffle); empty uses the owner's id
@@ -2779,6 +2779,7 @@ components:
             - type
             - geo
             - hero
+            - abstract
             - image
           type: string
         x:
