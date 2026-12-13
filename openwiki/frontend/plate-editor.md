@@ -6424,7 +6424,19 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     base of an outward prism or pyramid. The outward half-space must be clear.
     Apply removes the shared face of a closed solid and saves one custom
     solid. Cancel keeps the original preset and annotations. In Edit shape,
-    tap an edge to see its length or a face to see its area and extrude it. Snap guides align one coordinate with another corner or
+    tap an edge to see its length or a face to see its area and extrude it.
+    **Height** is perpendicular to the face. **Apex offset** moves the
+    pyramid tip from above the base centre. **Top offset** shifts the whole
+    top of a prism, keeping it parallel. These work on drawn bases too.
+    For face ABCD, the first offset runs A to B and the second runs
+    perpendicular to AB into the face. Both use signed model units.
+    On an existing face, **Base scale** is a percentage of side length.
+    Below 100%, **Base offset** moves the smaller base independently.
+    It must stay strictly inside the original face. A ring of convex panels
+    fills the remaining area with visible joins. Each smaller base adds one
+    vertex per corner before adding the top or apex. The stored format and
+    16-vertex cap are unchanged.
+    Snap guides align one coordinate with another corner or
     an edge midpoint, or guide an incident edge parallel or perpendicular
     to a reference edge. They use 3D constraints and a screen-distance threshold.
     **Draw base** accepts 3–8 ordered grid points, with a half-unit pitch.

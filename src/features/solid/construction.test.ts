@@ -14,7 +14,7 @@ import {
   sliceSolid,
 } from './construction';
 import { DEFAULT_TURN } from './figure';
-import { length3, sub } from './mesh';
+import { cross, dot, length3, mean, sub, unit } from './mesh';
 import { snapVertex } from './snapSurface';
 import type { Surface } from './surface';
 
@@ -41,6 +41,71 @@ it('raises a sheet or the top of a prism without leaving an internal divider', (
   expect(hinges(roof)).toEqual([]);
   expect(fromPreset([{ a: 4, id: 'a', kind: 'cube' }])?.faces).toHaveLength(6);
   expect(extrude(box, 1, 'prism', 18)).toBeNull();
+});
+it('offsets the apex relative to the first edge, even on the underside', () => {
+  const result = requireShape(
+    extrude(box, 0, 'pyramid', 3, false, {
+      footprint: 100,
+      position: [0, 0],
+      shift: [1, 0.5],
+    })
+  );
+  expect(result.vertices.at(-1)).toEqual([1, -3, -0.5]);
+  expect(result.faces).toHaveLength(9);
+});
+it('moves every top corner together on an oblique drawn prism', () => {
+  const result = requireShape(
+    extrude(base, 0, 'prism', 4, true, {
+      footprint: 100,
+      position: [0, 0],
+      shift: [1, -2],
+    })
+  );
+  for (const [i, v] of base.vertices.entries())
+    expect(sub(result.vertices[i + 4], v)).toEqual([1, 4, 2]);
+  expect(canSection(result)).toBe(true);
+});
+it('joins a shifted smaller base with closed panels and no internal wall', () => {
+  const next = requireShape(
+    extrude(box, 1, 'prism', 2, false, {
+      footprint: 50,
+      position: [0.5, 0],
+      shift: [1, 0.5],
+    })
+  );
+  expect(next.vertices).toHaveLength(16);
+  expect(next.vertices[8]).toEqual([-1, 4, 1]);
+  expect(next.vertices[12]).toEqual([0, 6, 0.5]);
+  expect(next.faces).toHaveLength(14);
+  expect(next.faces.reduce((n, f) => n + f.length, 0)).toBe(
+    edgesOf(next).length * 2
+  );
+  expect(
+    extrude(box, 1, 'pyramid', 2, false, {
+      footprint: 50,
+      position: [1.6, 0],
+      shift: [0, 0],
+    })
+  ).toBeNull();
+});
+it('keeps the requested perpendicular height on a sloping triangular face', () => {
+  const pyramid = requireShape(
+    fromPreset([{ h: 6, id: 'p', kind: 'pyramid', w: 5 }])
+  );
+  const s = requireShape(
+    extrude(pyramid, 1, 'pyramid', 2, false, {
+      footprint: 50,
+      position: [0, 0],
+      shift: [0.5, 1],
+    })
+  );
+  const [a, b, c] = s.vertices.slice(5, 8);
+  const displacement = sub(s.vertices[8], mean([a, b, c]));
+  const along = unit(sub(b, a));
+  const normal = unit(cross(along, sub(c, a)));
+  expect(dot(along, displacement)).toBeCloseTo(0.5);
+  expect(dot(cross(normal, along), displacement)).toBeCloseTo(1);
+  expect(Math.abs(dot(normal, displacement))).toBeCloseTo(2);
 });
 it('folds around two edge midpoints, measuring from flat and preserving both panels', () => {
   const points = sitesOf(base);

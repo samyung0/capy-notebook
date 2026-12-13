@@ -129,14 +129,23 @@ export function areaOf(s: Surface, face: number[]) {
     );
 }
 
+export type RaiseOptions = {
+  // Offsets are in face units along the first edge and across it towards
+  // the polygon. A turn of the camera never changes either direction.
+  shift: Vec;
+  footprint: number;
+  position: Vec;
+};
+
 export function extrude(
   s: Surface,
   index: number,
   kind: 'prism' | 'pyramid',
   height: number,
-  drawnBase = false
+  drawnBase = false,
+  options?: RaiseOptions
 ) {
-  if (!(height > 0)) return null;
+  if (!(height > 0 && height <= 40)) return null;
   const face = drawnBase ? s.vertices.map((_, i) => i) : s.faces[index];
   const points = face.map((i) => s.vertices[i]);
   const centre = mean(points);
@@ -148,17 +157,60 @@ export function extrude(
   if (!sheet && s.vertices.some((p) => dot(up, sub(p, centre)) > EPS))
     return null;
   const vertices = s.vertices.slice();
-  const faces = sheet ? s.faces.slice() : s.faces.filter((_, i) => i !== index);
-  const raised = (v: Vec3) => vertices.push(add(v, mul(up, height))) - 1;
-  const top = kind === 'prism' ? points.map(raised) : [raised(centre)];
+  const inset = options && options.footprint !== 100;
+  const faces =
+    sheet && !inset ? s.faces.slice() : s.faces.filter((_, i) => i !== index);
+  let bottom = face;
+  let rise = mul(up, height);
+  if (options) {
+    const { footprint, position, shift } = options;
+    if (!(footprint > 0 && footprint <= 100) || (drawnBase && inset))
+      return null;
+    const along = unit(sub(points[1], points[0]));
+    // Use the whole outline for its winding. A drawn base can start
+    // at a reflex corner, and its first triangle may face the other way.
+    const n = unit(
+      points.reduce<Vec3>(
+        (sum, a, i) => add(sum, cross(a, points[(i + 1) % points.length])),
+        [0, 0, 0]
+      )
+    );
+    const across = cross(n, along);
+    const offset = ([u, v]: Vec) => add(mul(along, u), mul(across, v));
+    rise = add(rise, offset(shift));
+    if (inset) {
+      // The centre of this similarity must be strictly inside the face.
+      // The exposed ring then consists of convex panels with shared edges.
+      const ratio = footprint / 100;
+      const displacement = offset(position);
+      const focus = add(centre, mul(displacement, 1 / (1 - ratio)));
+      for (const [i, a] of points.entries()) {
+        const b = points[(i + 1) % points.length];
+        if (dot(cross(n, sub(b, a)), sub(focus, a)) <= EPS) return null;
+      }
+      bottom = points.map(
+        (a) =>
+          vertices.push(
+            add(add(centre, displacement), mul(sub(a, centre), ratio))
+          ) - 1
+      );
+      for (const [i, a] of face.entries()) {
+        const j = (i + 1) % face.length;
+        faces.push([a, face[j], bottom[j], bottom[i]]);
+      }
+    }
+  }
+  const base = bottom.map((i) => vertices[i]);
+  const raised = (v: Vec3) => vertices.push(add(v, rise)) - 1;
+  const top = kind === 'prism' ? base.map(raised) : [raised(mean(base))];
   if (kind === 'prism') {
     if (drawnBase) for (const f of s.faces) faces.push(f.map((i) => top[i]));
     else faces.push(top);
   }
-  for (const [i, a] of face.entries()) {
-    const j = (i + 1) % face.length;
+  for (const [i, a] of bottom.entries()) {
+    const j = (i + 1) % bottom.length;
     faces.push(
-      kind === 'prism' ? [a, face[j], top[j], top[i]] : [a, face[j], top[0]]
+      kind === 'prism' ? [a, bottom[j], top[j], top[i]] : [a, bottom[j], top[0]]
     );
   }
   return checked(vertices, faces);

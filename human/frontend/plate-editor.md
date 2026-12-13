@@ -642,3 +642,4 @@
 - Epo requested (2026-12-14) visible arms for three-point solid angles. src/features/solid/figure.ts collaboration-rs/crates/picture/src/kinds/solid/figure.rs
 - Epo requested (2026-12-14) using the main drawing after Apply as the vertex and face text editor's preview and allowing typed rotation saved on Done. src/features/blocksuite/SurfaceEditor.tsx src/features/blocksuite/boardSolidEditor.ts
 - Epo requested (2026-12-14) attaching solids to faces including an inverted pyramid on the base. src/features/blocksuite/boardSolidEditor.ts src/features/blocksuite/solidConstruction.ts
+- Epo approved (2026-12-14) off-centre pyramid apexes, oblique prisms and attachments covering part of a face. src/features/solid/construction.ts src/features/blocksuite/solidConstruction.ts

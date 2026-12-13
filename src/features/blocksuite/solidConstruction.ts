@@ -34,7 +34,11 @@ type Bend = {
   value: string;
   crease?: Pick;
 };
+type Displacement = [string, string];
 type Raise = {
+  shift: Displacement;
+  footprint: string;
+  position: Displacement;
   mode: 'raise';
   sheet: Surface;
   face: number;
@@ -66,13 +70,32 @@ export const beginRaise = (
   face: number,
   kind: Raise['kind'],
   base?: Base
-): Raise => ({ base, face, kind, mode: 'raise', sheet, value: '' });
+): Raise => ({
+  base,
+  face,
+  footprint: '100',
+  kind,
+  mode: 'raise',
+  position: ['0', '0'],
+  sheet,
+  shift: ['0', '0'],
+  value: '',
+});
 export function outcome({ source, op }: Draft): Surface | null {
   switch (op.mode) {
     case 'base':
       return sheetOf(op.points);
-    case 'raise':
-      return extrude(op.sheet, op.face, op.kind, Number(op.value), !!op.base);
+    case 'raise': {
+      const footprint = Number(op.footprint);
+      const [x, y] = op.shift;
+      const [u, v] = op.position;
+      if (!x || !y || (footprint < 100 && (!u || !v))) return null;
+      return extrude(op.sheet, op.face, op.kind, Number(op.value), !!op.base, {
+        footprint,
+        position: [Number(u), Number(v)],
+        shift: [Number(x), Number(y)],
+      });
+    }
     case 'fold':
       return op.value.trim()
         ? fold(op.sheet, op.hinges[op.selected], Number(op.value))
@@ -236,8 +259,14 @@ export function drawDraft(
       ctx.fillText(String(i + 1), q[0], q[1] + 4);
     }
   } else if (op.mode === 'raise' && !op.base) {
+    const face = op.sheet.faces[op.face];
+    const start = op.sheet.vertices.length;
+    const inset =
+      Number(op.footprint) < 100 &&
+      p.form[0].kind === 'surface' &&
+      p.form[0].vertices.length > start;
     path(
-      op.sheet.faces[op.face].map((i) => p.points[i]),
+      face.map((id, i) => p.points[inset ? start + i : id]),
       true
     );
   } else if (op.mode === 'fold') {
@@ -297,20 +326,22 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
   const cancel = action(m.action_cancel(), cmd.cancel);
   const actions = (...buttons: ReturnType<typeof action>[]) =>
     html`<div class="capy-build-actions">${buttons}</div>`;
-  const input = (
+  const numberField = (
     label: string,
     value: string,
     set: (v: string) => void,
     min: number,
     max: number,
     step: number
-  ) => html`<label><span>${label}</span>
-  <input type="number" inputmode="decimal" min=${min} max=${max} step=${step} .value=${live(value)} @input=${(
-    event: Event
-  ) => {
-    set((event.target as HTMLInputElement).value);
-    cmd.refresh();
-  }}/></label>`;
+  ) =>
+    html`<input aria-label=${label} type="number" inputmode="decimal" min=${min} max=${max} step=${step} .value=${live(value)} @input=${(
+      event: Event
+    ) => {
+      set((event.target as HTMLInputElement).value);
+      cmd.refresh();
+    }}/>`;
+  const input = (...args: Parameters<typeof numberField>) =>
+    html`<label><span>${args[0]}</span>${numberField(...args)}</label>`;
   const invalid = note(m.drawing_board_build_invalid());
   const body = () => {
     switch (op.mode) {
@@ -351,14 +382,50 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       )
     )}
     ${note(m.drawing_board_build_base_warn())}`;
-      case 'raise':
+      case 'raise': {
+        const face = op.base ? [0, 1] : op.sheet.faces[op.face];
+        const edge = letters(face.slice(0, 2));
+        const inset =
+          !op.base && Number(op.footprint) > 0 && Number(op.footprint) < 100;
+        const along = m.drawing_board_build_along({ edge });
+        const across = m.drawing_board_build_across({ edge });
+        const offsets = (label: string, values: Displacement) => html`
+          <div role="group" aria-label=${label} class="capy-build-offset">
+            <span>${label}</span>
+            ${numberField(
+              along,
+              values[0],
+              (v) => {
+                values[0] = v;
+              },
+              -40,
+              40,
+              0.5
+            )}
+            ${numberField(
+              across,
+              values[1],
+              (v) => {
+                values[1] = v;
+              },
+              -40,
+              40,
+              0.5
+            )}
+          </div>`;
+        const shiftLabel =
+          op.kind === 'pyramid'
+            ? m.drawing_board_build_apex_offset()
+            : m.drawing_board_build_top_offset();
         return html`
     ${
       op.base
         ? nothing
         : html`
-      <label><span>${m.drawing_board_solid_base_face()}</span>
-      <select @change=${(e: Event) => {
+      <label><strong>${m.drawing_board_solid_attach()}</strong>
+      <select aria-label=${m.drawing_board_solid_base_face()} @change=${(
+        e: Event
+      ) => {
         op.face = (e.target as HTMLSelectElement).selectedIndex;
         cmd.refresh();
       }}>
@@ -384,6 +451,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
         op.kind === 'pyramid'
       )
     )}
+    <div class="capy-solid-sizes">
     ${input(
       m.drawing_board_solid_height(),
       op.value,
@@ -394,7 +462,25 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       40,
       0.5
     )}
-    ${op.value && !next ? invalid : nothing}
+    ${
+      op.base
+        ? nothing
+        : input(
+            m.drawing_board_build_scale(),
+            op.footprint,
+            (v) => {
+              op.footprint = v;
+            },
+            0,
+            100,
+            5
+          )
+    }
+    </div>
+    <div class="capy-build-offset" aria-hidden="true"><span></span><span>${along}</span><span>${across}</span></div>
+    ${offsets(shiftLabel, op.shift)}
+    ${inset ? offsets(m.drawing_board_build_base_offset(), op.position) : nothing}
+    ${op.value && !next ? (inset ? note(m.drawing_board_build_inset_error()) : invalid) : op.value ? note(m.drawing_board_build_direction({ from: edge[0], to: edge[1] })) : nothing}
     ${
       op.base
         ? action(m.drawing_board_build_adjust(), () => {
@@ -403,6 +489,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
         : nothing
     }
     ${actions(cancel, apply())}`;
+      }
       case 'fold':
         return html`
     <select aria-label=${m.drawing_board_build_fold()} @change=${(e: Event) => change(beginFold(op.sheet, (e.target as HTMLSelectElement).selectedIndex, op.crease))}>
@@ -533,10 +620,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     crease: m.drawing_board_build_fold,
     cut: m.drawing_board_build_cut,
     fold: m.drawing_board_build_fold,
-    raise:
-      op.mode === 'raise' && !op.base
-        ? m.drawing_board_solid_attach
-        : m.drawing_board_build_raise,
+    raise: m.drawing_board_build_raise,
   }[op.mode];
-  return html`<div class="capy-solid-panel capy-reshape capy-build"><strong>${title()}</strong>${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
+  return html`<div class="capy-solid-panel capy-reshape capy-build">${op.mode === 'raise' && !op.base ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
 }

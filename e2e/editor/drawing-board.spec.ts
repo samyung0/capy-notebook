@@ -4344,6 +4344,48 @@ test('attach an inverted pyramid and save the typed turn on Done', async ({
   );
 });
 
+test('an oblique prism uses a smaller shifted footprint on the underside', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Square pyramid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Attach to face');
+  const panel = page.locator('.capy-solid-panel');
+  const apply = panel.getByRole('button', { name: 'Apply' });
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('4');
+  await panel.getByRole('spinbutton', { name: 'Base scale (%)' }).fill('50');
+  const apex = panel.getByRole('group', { name: 'Apex offset' });
+  await apex.getByRole('spinbutton', { name: 'Along AB' }).fill('1');
+  await click('Prism');
+  const top = panel.getByRole('group', { name: 'Top offset' });
+  await top.getByRole('spinbutton', { name: 'Across AB' }).fill('-1');
+  const base = panel
+    .getByRole('group', { name: 'Base offset' })
+    .getByRole('spinbutton', { name: 'Along AB' });
+  await base.fill('2');
+  await expect(apply).toBeDisabled();
+  await base.fill('0.5');
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await apply.click();
+  await click('Edit vertices and faces');
+  await click('Edit as text');
+  const vertices = page.getByRole('textbox', { name: /Vertices/ });
+  await expect(vertices).toHaveValue(/F -0.75 -3 1.25/);
+  await expect(vertices).toHaveValue(/J 0.25 -7 2.25/);
+});
+
 test('a custom solid saves a folded sheet as one editable part', async ({
   page,
 }) => {
@@ -4444,7 +4486,7 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   };
   await drawBase();
   await click('Prism');
-  await panel.getByRole('spinbutton').fill('4');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('4');
   await click('Apply');
   await expect(
     panel.getByRole('status').filter({ hasText: /Moving this corner/ })
@@ -4462,7 +4504,7 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   await select.selectOption({ label: 'Face EFGH' });
   await click('Extrude');
   await click('Pyramid');
-  await panel.getByRole('spinbutton').fill('2');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
   await click('Cancel');
   await click('Cut');
   for (const label of ['AB · 50%', 'DA · 50%', 'EA · 50%'])
