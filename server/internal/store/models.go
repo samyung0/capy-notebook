@@ -93,6 +93,7 @@ type StudyPreferences struct {
 }
 
 type Workspace struct {
+	Author MaterialAuthor `json:"author"`
 	// AutoProcess lets automatic processing reparse and reindex edited files
 	// and notes; off, edits wait for the owner's Process.
 	AutoProcess bool   `json:"autoProcess"`

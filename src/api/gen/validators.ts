@@ -59,6 +59,10 @@ export const GetDeletionPreflightResponse = zod.object({
 }).optional(),
   "workspacesNeedingTransfer": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -104,6 +108,10 @@ export const GetDeletionPreflightResponse = zod.object({
 })).nullable(),
   "workspacesToDestroy": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -10720,6 +10728,10 @@ export const listWorkspacesResponseTagsItemValueMax = 35;
 
 export const ListWorkspacesResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -10844,6 +10856,10 @@ export const createWorkspaceResponseTagsItemValueMax = 35;
 
 export const CreateWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -10927,6 +10943,10 @@ export const getWorkspaceResponseTagsItemValueMax = 35;
 
 export const GetWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11055,6 +11075,10 @@ export const updateWorkspaceResponseTagsItemValueMax = 35;
 
 export const UpdateWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11440,6 +11464,10 @@ export const CloneWorkspaceResponse = zod.object({
   "skippedMaterials": zod.int().min(cloneWorkspaceResponseSkippedMaterialsMin),
   "workspace": zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -12868,6 +12896,10 @@ export const updateWorkspaceSharingResponseTagsItemValueMax = 35;
 
 export const UpdateWorkspaceSharingResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -13554,6 +13586,10 @@ export const transferWorkspaceResponseTagsItemValueMax = 35;
 
 export const TransferWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({

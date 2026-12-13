@@ -301,23 +301,22 @@ func firstOfEachKind(results []SearchResult, n int) []SearchResult {
 
 /* --------------------------------------------------------------- workspaces */
 
-// The owner plan is a subselect rather than a join so every caller of wsCols
-// keeps its existing FROM clause.
+// Read the same owner profile as Explore with the workspace, including on a shared read.
+const wsFrom = " FROM workspaces w JOIN users owner ON owner.id=w.user_id "
 const wsCols = `w.id, w.name, w.description, w.privacy, w.share_role,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
 		FROM entity_tags et JOIN tags t ON t.id=et.tag_id
 		WHERE et.workspace_id=w.id), '[]'::jsonb),
-	w.user_id,
-	(SELECT CASE
-			WHEN NOT EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id=u.id)
-				THEN u.plan_tier
+	w.user_id, ` + authorNameSQL + `, ` + authorAvatarSQL + `,
+	CASE
+			WHEN NOT EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id=owner.id)
+				THEN owner.plan_tier
 			ELSE COALESCE((SELECT live.plan_tier FROM user_subscriptions live
-				WHERE live.user_id=u.id
+				WHERE live.user_id=owner.id
 				  AND live.status IN ('active','trialing','past_due')
 				  AND (live.current_period_end IS NULL OR live.current_period_end > now() - ` + renewalTolerance + `)
 				ORDER BY (live.plan_tier='pro') DESC,
-				  live.current_period_end DESC NULLS FIRST LIMIT 1), 'free') END
-		 FROM users u WHERE u.id=w.user_id),
+				  live.current_period_end DESC NULLS FIRST LIMIT 1), 'free') END,
 	(SELECT count(*) FROM topics c WHERE c.workspace_id=w.id),
 	(SELECT count(*) FROM files f WHERE f.workspace_id=w.id AND f.trashed_at IS NULL),
 	w.created_at, w.auto_process, w.icon_id, w.cover, w.kind, COALESCE(w.icon_asset_id,'')`
@@ -330,7 +329,7 @@ const memberRoleCol = `CASE WHEN w.user_id=$1 THEN 'owner' ELSE COALESCE(me.role
 func (s *Store) scanWorkspace(row pgx.Row, extra ...any) (Workspace, error) {
 	var w Workspace
 	dest := append([]any{&w.ID, &w.Name, &w.Description, &w.Privacy, &w.ShareRole, &w.Tags,
-		&w.OwnerUserID, &w.OwnerPlanTier, &w.TopicCount,
+		&w.OwnerUserID, &w.Author.Name, &w.Author.AvatarURL, &w.OwnerPlanTier, &w.TopicCount,
 		&w.FileCount, &w.CreatedAt, &w.AutoProcess, &w.IconID, &w.Cover, &w.Kind, &w.IconAsset}, extra...)
 	err := row.Scan(dest...)
 	if err != nil {
@@ -365,7 +364,7 @@ func (s *Store) ListWorkspaces(ctx context.Context, userID, q, sortKey, tag stri
 	// The id set is visibleWorkspacesSQL (owned, member and still-open visited
 	// workspaces), each read through a user index; an OR across the joins
 	// scanned every workspace in the database.
-	sb := "SELECT " + wsCols + ", " + memberRoleCol + " FROM workspaces w JOIN users owner ON owner.id=w.user_id LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1 LEFT JOIN workspace_visits mv ON mv.workspace_id=w.id AND mv.user_id=$1 WHERE owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL AND owner.suspended_at IS NULL AND w.id IN (" + visibleWorkspacesSQL("$1") + ")"
+	sb := "SELECT " + wsCols + ", " + memberRoleCol + wsFrom + "LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1 LEFT JOIN workspace_visits mv ON mv.workspace_id=w.id AND mv.user_id=$1 WHERE owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL AND owner.suspended_at IS NULL AND w.id IN (" + visibleWorkspacesSQL("$1") + ")"
 	args := []any{userID}
 	if q != "" {
 		args = append(args, containsPattern(q))
@@ -412,7 +411,7 @@ func (s *Store) GetWorkspace(ctx context.Context, userID, id string) (Workspace,
 	if err := s.AssertWorkspaceMemberEditor(ctx, userID, id); err != nil {
 		return Workspace{}, err
 	}
-	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+" FROM workspaces w WHERE w.id=$1", id))
+	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+wsFrom+"WHERE w.id=$1", id))
 	if isNoRows(err) {
 		return w, ErrNotFound
 	}

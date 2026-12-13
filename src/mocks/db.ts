@@ -157,6 +157,7 @@ import {
   notePreview,
   quizPreview,
 } from './thumbnails';
+import { mockWorkspaceMembers } from './workspaceMembers';
 
 export const uid = (p = 'id') =>
   `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -4275,6 +4276,18 @@ export function listRecent(url: URL): RecentPage {
   };
 }
 
+export function workspaceWithAuthor(w: Workspace): Workspace {
+  const owner = w.isOwner
+    ? user
+    : (publicWorkspaceExtras[w.id]?.author ??
+      mockWorkspaceMembers.find(
+        (member) => member.workspaceId === w.id && member.role === 'owner'
+      ));
+  return owner
+    ? { ...w, author: { avatarUrl: owner.avatarUrl, name: owner.name } }
+    : w;
+}
+
 /** GET /api/workspaces: search, tag filter and sort. Visited public
  * workspaces list with the user's own. */
 export function listWorkspaces(url: URL): Workspace[] {
@@ -4286,7 +4299,7 @@ export function listWorkspaces(url: URL): Workspace[] {
   let list: Workspace[] = [
     ...workspaces,
     ...publicWorkspaces.filter((w) => visits.has(w.id)),
-  ];
+  ].map(workspaceWithAuthor);
   if (q)
     list = list.filter(
       (w) =>

@@ -10,7 +10,9 @@ import {
   createWorkspaceBodyTagsMax,
   UpdateWorkspaceBody,
 } from '@/api/gen/validators';
+import { useMe } from '@/api/hooks';
 import type { CoverConfig, CreateWorkspaceReq, Workspace } from '@/api/types';
+import { WorkspaceCardFace } from '@/components/app/WorkspaceCardFace';
 import { Button } from '@/components/ui/Button';
 import {
   DialogFooter,
@@ -26,7 +28,6 @@ import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { TagSelect } from '@/components/ui/TagSelect';
 import { Textarea } from '@/components/ui/TextArea';
 import { userToast } from '@/components/ui/userToast';
-import { WorkspaceCardFace } from '@/components/ui/WorkspaceCard';
 import { m } from '@/i18n';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
@@ -80,7 +81,13 @@ export function WorkspaceFormDialog({
     Partial<
       Pick<
         Workspace,
-        'topicCount' | 'iconImageUrl' | 'cover' | 'id' | 'isOwner' | 'privacy'
+        | 'author'
+        | 'fileCount'
+        | 'iconImageUrl'
+        | 'cover'
+        | 'id'
+        | 'isOwner'
+        | 'privacy'
       >
     >;
   onSubmit: (values: WorkspaceFormValues) => Promise<Workspace | void>;
@@ -189,11 +196,13 @@ export function WorkspaceFormDialog({
     }
   });
   // The card the cover picker previews, as the form now has it.
+  const { data: me } = useMe({ errorBoundary: false });
   const card = {
+    author: mode === 'edit' ? workspace.author : me,
+    fileCount: workspace.fileCount ?? 0,
     name: name || workspace.name,
     privacy: workspace.privacy ?? 'private',
     tags: tags ?? [],
-    topicCount: workspace.topicCount ?? 0,
   };
   const fields = (
     <div className="flex flex-col gap-4">

@@ -65,9 +65,6 @@ vi.mock('@/api/covers', () => ({
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/userToast', () => ({ userToast: toast }));
-vi.mock('@/components/ui/WorkspaceCard', () => ({
-  WorkspaceCardFace: () => null,
-}));
 vi.mock('@/features/files/fileDrop', () => ({
   useFileDrop: () => ({ dropHandlers: {}, over: false }),
 }));

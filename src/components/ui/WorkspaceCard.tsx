@@ -7,8 +7,8 @@ import {
   useForgetWorkspace,
   useUpdateWorkspaceSharing,
 } from '@/api/hooks';
-import type { CoverConfig, Workspace } from '@/api/types';
-import { CollectionCardFace } from '@/components/app/CollectionCardFace';
+import type { Workspace } from '@/api/types';
+import { WorkspaceCardFace } from '@/components/app/WorkspaceCardFace';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Menu } from '@/components/ui/Menu';
 import {
@@ -159,52 +159,6 @@ export function WorkspaceCardSkeleton() {
   return (
     <div className="@container">
       <Skeleton className="@min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 rounded-card" />
-    </div>
-  );
-}
-
-export function WorkspaceCardFace({
-  workspace,
-  ownerId,
-  cover,
-}: {
-  workspace: Pick<Workspace, 'name' | 'privacy' | 'topicCount'> & {
-    tags: { value: string }[];
-  };
-  ownerId: string;
-  cover?: CoverConfig | null;
-}) {
-  const topics = workspace.topicCount;
-  const count =
-    topics === 1
-      ? m.workspace_card_one_topic()
-      : m.workspace_card_topics({ count: String(topics) });
-  const visibility =
-    workspace.privacy === 'public'
-      ? m.share_public()
-      : workspace.privacy === 'private'
-        ? m.share_private()
-        : m.workspace_privacy_shared();
-  return (
-    <div className="@container w-full">
-      <CollectionCardFace
-        actions
-        cover={cover}
-        header={
-          <>
-            <span className="shrink-0">{visibility}</span>
-            {workspace.tags.length > 0 && (
-              <span className="truncate font-normal opacity-85">
-                {workspace.tags.map((tag) => '#' + tag.value).join('  ')}
-              </span>
-            )}
-          </>
-        }
-        id={ownerId}
-        kind="workspace"
-        line={m.explore_kind_workspace() + ' · ' + count}
-        name={workspace.name}
-      />
     </div>
   );
 }

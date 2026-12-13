@@ -31,7 +31,7 @@ export function CloneWorkspaceDialog({
   setOpen: (open: boolean) => void;
   workspace: Pick<
     Workspace,
-    | 'topicCount'
+    | 'fileCount'
     | 'cover'
     | 'description'
     | 'iconId'
@@ -55,6 +55,7 @@ export function CloneWorkspaceDialog({
     () => ({
       cover: shownCover(workspace.cover),
       description: workspace.description,
+      fileCount: workspace.fileCount,
       iconAsset: workspace.iconAsset,
       iconId: workspace.iconId,
       iconImageUrl: workspace.iconImageUrl,
@@ -64,7 +65,6 @@ export function CloneWorkspaceDialog({
         : workspace.name,
       // Tag ids are the source owner's; the copy reuses or creates by value.
       tags: workspace.tags.map(({ value }) => ({ value })),
-      topicCount: workspace.topicCount,
     }),
     [workspace]
   );

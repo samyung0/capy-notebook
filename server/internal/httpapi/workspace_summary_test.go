@@ -31,11 +31,21 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users (id,name,email) VALUES ($1,'Summary author','summary@example.test')`, owner)
+	exec(`INSERT INTO users (id,name,email,avatar_icon_id) VALUES ($1,'Summary author','summary@example.test','waves-01')`, owner)
 	defer pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, owner)
 	exec(`INSERT INTO workspaces (id,user_id,name,description,privacy,icon_id) VALUES ($1,$2,'<script>title</script>','Only metadata','public','waves-03')`, ws, owner)
 	exec(`INSERT INTO topics (id,workspace_id,name) VALUES ($1,$2,'Topic A')`, topic, ws)
 	exec(`INSERT INTO files (id,workspace_id,user_id,name,kind,topic_id) VALUES ($1,$2,$3,'Source.pdf','pdf',$4)`, file, ws, owner, topic)
+	// A member sees the owner's profile on the workspace card.
+	exec(`INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,'u_viewer','viewer')`, ws)
+	listed := doReq(t, h, http.MethodGet, "/api/workspaces?q=script%3Etitle", "u_viewer", nil)
+	var cards []struct {
+		Author    struct{ Name, AvatarURL string }
+		FileCount int
+	}
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &cards) != nil || len(cards) != 1 || cards[0].Author.Name != "Summary author" || cards[0].Author.AvatarURL != "/icons/waves-01.svg" || cards[0].FileCount != 1 {
+		t.Fatalf("workspace card: %d %s", listed.Code, listed.Body.String())
+	}
 	// The API takes the share token; the bare id never reaches it (Sam
 	// 2026-10-18).
 	if rec := doReq(t, h, http.MethodGet, "/api/public/workspaces/"+ws+"/summary", "", nil); rec.Code != 404 {
@@ -63,7 +73,7 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 	if summary.IconID != "waves-03" {
 		t.Fatalf("summary icon = %q", summary.IconID)
 	}
-	if len(keys) != 8 {
+	if len(keys) != 9 || summary.AuthorAvatarURL != "/icons/waves-01.svg" {
 		t.Fatalf("unexpected projection keys: %v", keys)
 	}
 	for _, secret := range []string{owner, ws, topic, file, "summary@example.test", "workspaceId", "content", "blob"} {

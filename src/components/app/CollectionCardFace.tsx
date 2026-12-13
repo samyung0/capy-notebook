@@ -1,9 +1,11 @@
 import { type CSSProperties, type ReactNode, useMemo } from 'react';
 import type {
   CoverConfig,
+  ExploreAuthor,
   ExploreItemKind,
   MaterialPreview,
 } from '@/api/types';
+import { Avatar } from '@/components/ui/Avatar';
 import { CoverFill } from '@/components/ui/CoverArt';
 import { Highlight } from '@/components/ui/Highlight';
 import { Icon } from '@/components/ui/Icon';
@@ -110,6 +112,7 @@ export function CollectionCardFace({
   kind,
   name,
   line,
+  author,
   header,
   preview,
   bankPreview,
@@ -120,7 +123,8 @@ export function CollectionCardFace({
   id: string;
   kind: ExploreItemKind;
   name: string;
-  line: string;
+  line: ReactNode;
+  author?: Pick<ExploreAuthor, 'name' | 'avatarUrl'>;
   header?: ReactNode;
   preview?: MaterialPreview;
   bankPreview?: ReactNode;
@@ -170,14 +174,26 @@ export function CollectionCardFace({
       ) : (
         bankPreview
       )}
-      {header && (
+      {(author || header) && (
         <span
           className={cn(
             'absolute @min-[200px]:inset-x-3 @min-[320px]:inset-x-3.75 inset-x-2.25 @min-[200px]:top-2.5 @min-[320px]:top-3 top-2 z-2 flex items-center @min-[200px]:gap-1.75 @min-[320px]:gap-2 gap-1.5 whitespace-nowrap font-semibold @min-[200px]:text-[13px] @min-[320px]:text-[14px] text-xs',
             actions && 'pr-7'
           )}
         >
-          {header}
+          {author ? (
+            <>
+              <Avatar
+                aria-hidden
+                className="@min-[320px]:size-6 size-5 @min-[320px]:text-[10px] text-[9px] [text-shadow:none]"
+                name={author.name}
+                src={author.avatarUrl}
+              />
+              <span className="min-w-0 truncate">{author.name}</span>
+            </>
+          ) : (
+            header
+          )}
         </span>
       )}
       {/* On a tint the picture fades into it behind the text (the mock's

@@ -1620,7 +1620,7 @@ export const handlers = [
       // A public workspace reads like the server's, for any signed-in visitor.
       const shared = db.publicWorkspaces.find((w) => w.id === params.id);
       return shared
-        ? HttpResponse.json(shared)
+        ? HttpResponse.json(db.workspaceWithAuthor(shared))
         : new HttpResponse(null, { status: 404 });
     }
     // What a note's Quiz and Flashcards open on (Epo 2026-11-27).
@@ -1633,7 +1633,7 @@ export const handlers = [
           !mt.assignmentId
       );
     return HttpResponse.json({
-      ...ws,
+      ...db.workspaceWithAuthor(ws),
       hasFlashcards: holds('flashcards'),
       hasQuiz: holds('quiz'),
     });
@@ -1793,7 +1793,7 @@ export const handlers = [
       ...(body.cover ? { cover: signedCover(body.cover) } : {}),
     };
     db.workspaces.unshift(ws);
-    return HttpResponse.json(ws, { status: 201 });
+    return HttpResponse.json(db.workspaceWithAuthor(ws), { status: 201 });
   }),
   http.patch('/api/workspaces/:id', async ({ params, request }) => {
     const ws = db.workspaces.find((w) => w.id === params.id);
@@ -1821,7 +1821,7 @@ export const handlers = [
         iconImageUrl: iconImageUrl(body.iconAsset),
       });
     ws.cover = coverWrite(body, ws.cover);
-    return HttpResponse.json(ws);
+    return HttpResponse.json(db.workspaceWithAuthor(ws));
   }),
   http.patch('/api/workspaces/:id/sharing', async ({ params, request }) => {
     const ws = db.workspaces.find((w) => w.id === params.id);
@@ -1832,7 +1832,7 @@ export const handlers = [
     >;
     if (body.privacy !== undefined) ws.privacy = body.privacy;
     if (body.shareRole !== undefined) ws.shareRole = body.shareRole;
-    return HttpResponse.json(ws);
+    return HttpResponse.json(db.workspaceWithAuthor(ws));
   }),
   http.get('/api/workspaces/:id/members', async ({ params }) => {
     const workspaceId = String(params.id);

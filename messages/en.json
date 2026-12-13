@@ -553,8 +553,6 @@
   "workspace_edit_title": "Edit workspace",
   "workspace_name_placeholder": "Workspace name",
   "workspace_card_meta": "{topics} topics · {files} files",
-  "workspace_card_one_topic": "1 topic",
-  "workspace_card_topics": "{count} topics",
   "workspace_privacy_shared": "Shared",
   "workspace_share_title": "Share workspace",
   "workspace_cloned": "Workspace cloned successfully",

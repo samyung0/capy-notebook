@@ -10638,6 +10638,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        author:
+          $ref: "#/components/schemas/MaterialAuthor"
+          description: The current owner’s public profile when named
         autoProcess:
           type: boolean
         canClone:

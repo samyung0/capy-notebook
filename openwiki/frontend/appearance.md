@@ -300,9 +300,13 @@ to Epo as visual options, not a call made in code.
   picker, and quizzes and sets in Files and Recent files use one landscape
   `CollectionCardFace`. A chosen banner fills the surface. Without one the
   workspace has a tint, the quiz a question, the set a card and the bank a
-  stack of pages. Explore shows the author, personal cards show access and
-  tags or the containing workspace. The title wraps to two lines above the
-  kind and count. Personal grids keep their ⋮ and Files selection overlay.
+  stack of pages. Workspace cards in the grid and picker show the current
+  owner's avatar and name at the top. A file count, tags and a sharing
+  indicator sit below the title. Tags truncate first on narrow cards.
+  Explore shows the author and personal materials show the containing
+  workspace, with the kind and count below the title. Personal grids keep
+  their ⋮ and Files selection overlay. Compare all four pairs in the local
+  gallery at `artifacts/2026-12-12-flat-preview/index.html?page=cards`.
   Bank tables and Files list mode keep their columns.
 - Workspace settings lets an editor select a catalog icon or upload an image
   on a saved workspace. The dashboard and workspace pickers use the signed

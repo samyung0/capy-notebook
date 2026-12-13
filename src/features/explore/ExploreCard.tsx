@@ -8,7 +8,7 @@ import type {
   MaterialPreview,
 } from '@/api/types';
 import { CollectionCardFace } from '@/components/app/CollectionCardFace';
-import { Avatar } from '@/components/ui/Avatar';
+import { workspaceFileCount } from '@/components/app/WorkspaceCardFace';
 import { Skeleton } from '@/components/ui/feedback';
 import { QuestionPreview } from '@/features/itemBanks/BankQuestionItems';
 import { bankName, questionCount } from '@/features/itemBanks/bankText';
@@ -44,10 +44,7 @@ export const exploreName = (item: ExploreItem) =>
 
 /** What a kind holds, by count: "32 files", "186 questions", "180 cards". */
 export function countText(kind: ExploreItemKind, count: number) {
-  if (kind === 'workspace')
-    return count === 1
-      ? m.explore_one_file()
-      : m.explore_files({ count: String(count) });
+  if (kind === 'workspace') return workspaceFileCount(count);
   return kind === 'flashcards' ? cardCountLabel(count) : questionCount(count);
 }
 
@@ -92,27 +89,6 @@ export function exploreLink(item: Pick<ExploreItem, 'id' | 'kind'>) {
   }
 }
 
-/** The author's picture, or initials, and name. */
-export function ExploreAuthorLine({
-  author,
-  className,
-}: {
-  author: Pick<ExploreAuthor, 'avatarUrl' | 'name'>;
-  className?: string;
-}) {
-  return (
-    <>
-      <Avatar
-        aria-hidden
-        className={cn('size-5 text-[9px]', className)}
-        name={author.name}
-        src={author.avatarUrl}
-      />
-      <span className="min-w-0 truncate">{author.name}</span>
-    </>
-  );
-}
-
 /** What a card draws; the cover picker draws one with its draft cover. */
 export interface ExploreFace {
   author: Pick<ExploreAuthor, 'avatarUrl' | 'name'>;
@@ -153,17 +129,11 @@ export function ExploreCardFace({
       bankPreview={
         face.kind === 'bank' && (
           <QuestionPreview
-            className="absolute inset-x-0 top-5.5 bottom-0 aspect-auto rounded-none bg-transparent [--frame:420px]"
+            className="absolute inset-x-0 @min-[200px]:top-7.5 @min-[320px]:top-9 top-6.5 bottom-0 aspect-auto rounded-none bg-transparent [--frame:420px]"
             question={face.question}
             stacked
           />
         )
-      }
-      header={
-        <ExploreAuthorLine
-          author={face.author}
-          className="@min-[320px]:size-5.5 @min-[320px]:text-[10px]"
-        />
       }
       match={match}
     />

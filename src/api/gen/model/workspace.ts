@@ -6,6 +6,7 @@
  */
 import type { AccessCapabilities } from './accessCapabilities.ts';
 import type { Cover } from './cover.ts';
+import type { MaterialAuthor } from './materialAuthor.ts';
 import type { Privacy } from './privacy.ts';
 import type { ShareRole } from './shareRole.ts';
 import type { Tag } from './tag.ts';
@@ -15,6 +16,8 @@ import type { WorkspaceRole } from './workspaceRole.ts';
 export interface Workspace {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The current owner’s public profile when named */
+  author?: MaterialAuthor;
   autoProcess: boolean;
   canClone: boolean;
   capabilities: AccessCapabilities;

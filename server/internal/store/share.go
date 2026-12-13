@@ -642,7 +642,7 @@ func (s *Store) TopicWorkspaceID(ctx context.Context, topicID string) (string, e
 // GetWorkspaceShared reads a workspace without asserting ownership (the caller
 // must have verified access via WorkspaceAccess).
 func (s *Store) GetWorkspaceShared(ctx context.Context, id string) (Workspace, error) {
-	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+" FROM workspaces w WHERE w.id=$1", id))
+	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+wsFrom+"WHERE w.id=$1", id))
 	if isNoRows(err) {
 		return w, ErrNotFound
 	}
@@ -1416,12 +1416,10 @@ func (s *Store) cloneWorkspaceOnce(
 	// Repeatable read gives the clone one self-consistent source snapshot without
 	// locking live workspace/material rows. A clone deliberately accepts a stale
 	// SQL projection and must never wait for Yjs persistence or projection.
-	src, err := s.scanWorkspace(tx.QueryRow(ctx, `SELECT `+wsCols+`
-		FROM workspaces w
-		JOIN users source_owner ON source_owner.id=w.user_id
+	src, err := s.scanWorkspace(tx.QueryRow(ctx, `SELECT `+wsCols+wsFrom+`
 		WHERE w.id=$1
-		  AND source_owner.deleted_at IS NULL
-		  AND source_owner.deletion_requested_at IS NULL`, srcID))
+		  AND owner.deleted_at IS NULL
+		  AND owner.deletion_requested_at IS NULL`, srcID))
 	if isNoRows(err) {
 		return "", nil, 0, ErrNotFound
 	}
