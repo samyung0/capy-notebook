@@ -72,29 +72,84 @@ function box(ctx: DrawContext, paper: Paper, values: readonly number[]) {
   }
 }
 
-function histogram(
+// A polygon joins class midpoints. The cumulative curve instead passes
+// through each upper boundary, starting at zero on the first lower edge.
+function frequencyLine(
+  ctx: DrawContext,
+  paper: Paper,
+  xs: number[],
+  ys: number[],
+  cumulative: boolean
+) {
+  const x = cumulative ? xs : ys.map((_, i) => (xs[i] + xs[i + 1]) / 2);
+  ctx.strokeStyle = paper.ink;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x[0], ys[0]);
+  if (cumulative) {
+    // Use the shallower adjacent slope at each knot. Both controls stay
+    // inside their interval, including a horizontal run of empty bins.
+    const slopes = ys.slice(1).map((y, i) => (ys[i] - y) / (x[i + 1] - x[i]));
+    let slope = slopes[0];
+    for (const [i, current] of slopes.entries()) {
+      const next = Math.min(current, slopes[i + 1] ?? current);
+      const dx = (x[i + 1] - x[i]) / 3;
+      ctx.bezierCurveTo(
+        x[i] + dx,
+        ys[i] - dx * slope,
+        x[i + 1] - dx,
+        ys[i + 1] + dx * next,
+        x[i + 1],
+        ys[i + 1]
+      );
+      slope = next;
+    }
+  } else {
+    for (let i = 1; i < x.length; i++) ctx.lineTo(x[i], ys[i]);
+  }
+  ctx.stroke();
+  ctx.fillStyle = paper.ink;
+  for (const [i, y] of ys.entries()) {
+    ctx.beginPath();
+    ctx.arc(x[i], y, 3.5, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+function tickStep(peak: number) {
+  let unit = 1;
+  while (unit * 60 < peak) unit *= 10;
+  return (
+    unit *
+    (peak <= 6 * unit ? 1 : peak <= 12 * unit ? 2 : peak <= 30 * unit ? 5 : 10)
+  );
+}
+
+function groupedPlot(
   ctx: DrawContext,
   paper: Paper,
   {
+    kind,
     edges,
     frequencies,
     xLabel,
     yLabel,
-  }: Extract<Statistics, { kind: 'histogram' }>
+  }: Extract<Statistics, { edges: number[] }>
 ) {
   // Integer thousandths keep the widths of bins like [999999.999, 1000000]
   // exact. Density ticks in units of 10^-7 cover the smallest possible peak
   // (one observation across two million) without floating-point label noise.
   const milli = edges.map((v) => Math.round(v * 1000));
-  const density = frequencies.map(
-    (n, i) => (n * 1e10) / (milli[i + 1] - milli[i])
-  );
-  const peak = Math.max(...density);
-  let unit = 1;
-  while (unit * 60 < peak) unit *= 10;
-  const step =
-    unit *
-    (peak <= 6 * unit ? 1 : peak <= 12 * unit ? 2 : peak <= 30 * unit ? 5 : 10);
+  const histogram = kind === 'histogram';
+  const cumulative = kind === 'cumulativeFrequency';
+  const values: number[] = cumulative ? [0] : [];
+  for (const [i, n] of frequencies.entries()) {
+    if (histogram) values.push((n * 1e10) / (milli[i + 1] - milli[i]));
+    else if (cumulative) values.push(values[i] + n);
+    else values.push(n);
+  }
+  const peak = Math.max(...values);
+  const step = tickStep(peak);
   const count = Math.ceil(peak / step);
   const last = frequencies.length;
   const xs = milli.map(
@@ -105,21 +160,39 @@ function histogram(
   ctx.textAlign = 'right';
   ctx.fillStyle = paper.number;
   ctx.strokeStyle = paper.rule;
+  if (!histogram) {
+    // One linear grid across unequal classes. Ten subdivisions per major step, at most 60 lines.
+    ctx.lineWidth = 0.6;
+    const span = milli[last] - milli[0];
+    const stride = tickStep(span);
+    for (let i = 1; i * stride <= 10 * span; i++) {
+      const x = 108 + (436 * i * stride) / (10 * span);
+      line(ctx, x, 54, x, base);
+    }
+    const parts = step >= 10 ? 10 : step;
+    for (let i = 1; i < count * parts; i++) {
+      if (i % parts === 0) continue;
+      const y = base - (216 * i) / (count * parts);
+      line(ctx, 108, y, 544, y);
+    }
+  }
   ctx.lineWidth = 1;
   for (let i = 0; i <= count; i++) {
     const y = base - (216 * i) / count;
     line(ctx, 108, y, 544, y);
-    ctx.fillText(String((i * step) / 1e7), 98, y);
+    ctx.fillText(String((i * step) / (histogram ? 1e7 : 1)), 98, y);
   }
-  ctx.fillStyle = paper.major;
-  ctx.strokeStyle = paper.ink;
-  ctx.lineWidth = 1.75;
-  for (const [i, d] of density.entries()) {
-    if (!d) continue;
-    const h = (216 * d) / (step * count);
-    const w = xs[i + 1] - xs[i];
-    ctx.fillRect(xs[i], base - h, w, h);
-    ctx.strokeRect(xs[i], base - h, w, h);
+  if (histogram) {
+    ctx.fillStyle = paper.major;
+    ctx.strokeStyle = paper.ink;
+    ctx.lineWidth = 1.75;
+    for (const [i, d] of values.entries()) {
+      if (!d) continue;
+      const h = (216 * d) / (step * count);
+      const w = xs[i + 1] - xs[i];
+      ctx.fillRect(xs[i], base - h, w, h);
+      ctx.strokeRect(xs[i], base - h, w, h);
+    }
   }
   ctx.strokeStyle = paper.axis;
   ctx.lineWidth = 1.5;
@@ -141,6 +214,14 @@ function histogram(
     ctx.fillText(String(v), x, 289 + row * 18);
     next[row] = x + half(v) + 6;
   }
+  if (!histogram)
+    frequencyLine(
+      ctx,
+      paper,
+      xs,
+      values.map((n) => base - (216 * n) / (step * count)),
+      cumulative
+    );
   ctx.font = font(17);
   ctx.fillStyle = paper.text;
   ctx.fillText(yLabel, 300, 24);
@@ -206,8 +287,10 @@ export function drawStatistics(
     case 'box':
       box(ctx, paper, data.values);
       break;
+    case 'frequencyPolygon':
+    case 'cumulativeFrequency':
     case 'histogram':
-      histogram(ctx, paper, data);
+      groupedPlot(ctx, paper, data);
       break;
     case 'stemLeaf':
       stemLeaf(ctx, paper, data);

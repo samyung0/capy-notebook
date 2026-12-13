@@ -76,7 +76,7 @@ const binsError = () =>
   m.drawing_board_stats_bins_invalid({ max: STATS_BINS_MAX });
 const rowsError = () =>
   m.drawing_board_stats_rows_invalid({ max: STATS_ROWS_MAX });
-const histogram = z
+const grouped = z
   .strictObject({
     edges: z
       .array(quantity)
@@ -100,10 +100,14 @@ const histogram = z
       .refine((values) => values.some((value) => value > 0), {
         error: () => m.drawing_board_stats_positive(),
       }),
-    kind: z.literal('histogram'),
+    kind: z.enum(['histogram', 'frequencyPolygon', 'cumulativeFrequency']),
     xLabel: line(STATS_LABEL_MAX),
     yLabel: line(STATS_LABEL_MAX),
   })
+  .refine(
+    (data) => data.kind !== 'frequencyPolygon' || data.frequencies.length >= 2,
+    { error: () => m.drawing_board_stats_polygon_bins(), path: ['frequencies'] }
+  )
   .refine((data) => data.edges.length === data.frequencies.length + 1, {
     error: binsError,
     path: ['edges'],
@@ -111,7 +115,7 @@ const histogram = z
 
 export const statisticsSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('box'), values }),
-  histogram,
+  grouped,
   z.strictObject({
     key: line(STATS_KEY_MAX),
     kind: z.literal('stemLeaf'),
@@ -133,6 +137,10 @@ export function statisticsName(kind: StatisticsKind) {
   switch (kind) {
     case 'box':
       return m.drawing_board_stats_box();
+    case 'frequencyPolygon':
+      return m.drawing_board_stats_polygon();
+    case 'cumulativeFrequency':
+      return m.drawing_board_stats_curve();
     case 'histogram':
       return m.drawing_board_stats_histogram();
     case 'stemLeaf':

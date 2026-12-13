@@ -11,9 +11,17 @@ use crate::{Refusal, display};
 use tiny_skia::{LineCap, LineJoin};
 use yrs::Any;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Plot {
+    Histogram,
+    Polygon,
+    Cumulative,
+}
+
 enum Statistics<'a> {
     Box([f64; 5]),
-    Histogram {
+    Grouped {
+        plot: Plot,
         edges: Vec<f64>,
         frequencies: Vec<f64>,
         x_label: &'a str,
@@ -70,10 +78,17 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
             let values: [f64; 5] = numbers(map.get("values")?, 5)?.try_into().ok()?;
             (values.is_sorted() && values[0] < values[4]).then_some(Statistics::Box(values))
         }
-        "histogram" if map.len() == 5 => {
+        _ if map.len() == 5 => {
+            let plot = match kind.as_ref() {
+                "histogram" => Plot::Histogram,
+                "frequencyPolygon" => Plot::Polygon,
+                "cumulativeFrequency" => Plot::Cumulative,
+                _ => return None,
+            };
             let bins = map.get("frequencies")?;
             let Any::Array(items) = bins else { return None };
-            if !(1..=limits::STATS_BINS_MAX as usize).contains(&items.len()) {
+            let min = if plot == Plot::Polygon { 2 } else { 1 };
+            if !(min..=limits::STATS_BINS_MAX as usize).contains(&items.len()) {
                 return None;
             }
             let frequencies = numbers(bins, items.len())?;
@@ -84,7 +99,8 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
             {
                 return None;
             }
-            Some(Statistics::Histogram {
+            Some(Statistics::Grouped {
+                plot,
                 edges,
                 frequencies,
                 x_label: text(map.get("xLabel")?, limits::STATS_LABEL_MAX, true)?,
@@ -157,12 +173,13 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         c.pen.join = LineJoin::Round;
         match data {
             Statistics::Box(values) => box_plot(&mut c, &paper, values)?,
-            Statistics::Histogram {
+            Statistics::Grouped {
+                plot,
                 edges,
                 frequencies,
                 x_label,
                 y_label,
-            } => histogram(&mut c, &paper, &edges, &frequencies, x_label, y_label)?,
+            } => grouped_plot(&mut c, &paper, plot, &edges, &frequencies, x_label, y_label)?,
             Statistics::StemLeaf { rows, key } => stem_leaf(&mut c, &paper, &rows, key)?,
         }
         card.items.extend(c.items);
@@ -243,9 +260,80 @@ fn box_plot(c: &mut Canvas, paper: &Paper, values: [f64; 5]) -> Result<(), Refus
     Ok(())
 }
 
-fn histogram(
+fn frequency_line(
     c: &mut Canvas,
     paper: &Paper,
+    edges: &[f64],
+    ys: &[f64],
+    cumulative: bool,
+) -> Result<(), Refusal> {
+    let midpoints;
+    let xs = if cumulative {
+        edges
+    } else {
+        midpoints = edges
+            .windows(2)
+            .map(|pair| (pair[0] + pair[1]) / 2.0)
+            .collect::<Vec<_>>();
+        &midpoints
+    };
+    c.pen.stroke = paper.ink;
+    c.set_line_width(2.5);
+    c.begin_path();
+    c.move_to(xs[0], ys[0]);
+    if cumulative {
+        // The smaller adjacent slope keeps each cubic monotone, even across empty classes.
+        let slopes: Vec<_> = ys
+            .windows(2)
+            .zip(xs.windows(2))
+            .map(|(y, x)| (y[0] - y[1]) / (x[1] - x[0]))
+            .collect();
+        let mut slope = slopes[0];
+        for (i, &current) in slopes.iter().enumerate() {
+            let next = current.min(*slopes.get(i + 1).unwrap_or(&current));
+            let dx = (xs[i + 1] - xs[i]) / 3.0;
+            c.bezier_curve_to(
+                [xs[i] + dx, ys[i] - dx * slope],
+                [xs[i + 1] - dx, ys[i + 1] + dx * next],
+                [xs[i + 1], ys[i + 1]],
+            );
+            slope = next;
+        }
+    } else {
+        for (&x, &y) in xs.iter().zip(ys).skip(1) {
+            c.line_to(x, y);
+        }
+    }
+    c.stroke();
+    c.pen.fill = paper.ink;
+    for (&x, &y) in xs.iter().zip(ys) {
+        c.begin_path();
+        c.arc(x, y, 3.5, 0.0, std::f64::consts::TAU, false)?;
+        c.fill();
+    }
+    Ok(())
+}
+
+fn tick_step(peak: f64) -> f64 {
+    let mut unit = 1.0;
+    while unit * 60.0 < peak {
+        unit *= 10.0;
+    }
+    unit * if peak <= 6.0 * unit {
+        1.0
+    } else if peak <= 12.0 * unit {
+        2.0
+    } else if peak <= 30.0 * unit {
+        5.0
+    } else {
+        10.0
+    }
+}
+
+fn grouped_plot(
+    c: &mut Canvas,
+    paper: &Paper,
+    plot: Plot,
     edges: &[f64],
     frequencies: &[f64],
     x_label: &str,
@@ -253,26 +341,19 @@ fn histogram(
 ) -> Result<(), Refusal> {
     // Integer thousandths for edges and units of 10^-7 for density.
     let milli: Vec<_> = edges.iter().map(|v| (v * 1000.0).round()).collect();
-    let density: Vec<_> = frequencies
-        .iter()
-        .zip(milli.windows(2))
-        .map(|(n, pair)| n * 1e10 / (pair[1] - pair[0]))
-        .collect();
-    let peak = density.iter().copied().fold(0.0, f64::max);
-    let mut unit = 1.0;
-    while unit * 60.0 < peak {
-        unit *= 10.0;
+    let mut values = Vec::with_capacity(frequencies.len() + 1);
+    if plot == Plot::Cumulative {
+        values.push(0.0);
     }
-    let step = unit
-        * if peak <= 6.0 * unit {
-            1.0
-        } else if peak <= 12.0 * unit {
-            2.0
-        } else if peak <= 30.0 * unit {
-            5.0
-        } else {
-            10.0
-        };
+    for (i, &n) in frequencies.iter().enumerate() {
+        values.push(match plot {
+            Plot::Histogram => n * 1e10 / (milli[i + 1] - milli[i]),
+            Plot::Polygon => n,
+            Plot::Cumulative => values[i] + n,
+        });
+    }
+    let peak = values.iter().copied().fold(0.0, f64::max);
+    let step = tick_step(peak);
     let count = (peak / step).ceil();
     let last = frequencies.len();
     let xs: Vec<_> = milli
@@ -283,24 +364,43 @@ fn histogram(
     let font = arial(c, 15.0)?;
     c.pen.fill = Some(paper.number);
     c.pen.stroke = Some(paper.rule);
+    if plot != Plot::Histogram {
+        c.set_line_width(0.6);
+        let span = milli[last] - milli[0];
+        let stride = tick_step(span);
+        for i in 1..=(10.0 * span / stride) as usize {
+            let x = 108.0 + 436.0 * i as f64 * stride / (10.0 * span);
+            line(c, x, 54.0, x, base);
+        }
+        let parts = step.min(10.0) as usize;
+        for i in 1..count as usize * parts {
+            if i % parts == 0 {
+                continue;
+            }
+            let y = base - 216.0 * i as f64 / (count * parts as f64);
+            line(c, 108.0, y, 544.0, y);
+        }
+    }
     c.set_line_width(1.0);
     for i in 0..=count as usize {
         let y = base - 216.0 * i as f64 / count;
         line(c, 108.0, y, 544.0, y);
-        let label = js_string(i as f64 * step / 1e7);
+        let label = js_string(i as f64 * step / if plot == Plot::Histogram { 1e7 } else { 1.0 });
         c.fill_text(&font, &label, 98.0, y, Align::Right, Baseline::Middle)?;
     }
-    c.pen.fill = Some(paper.major);
-    c.pen.stroke = paper.ink;
-    c.set_line_width(1.75);
-    for (i, d) in density.iter().enumerate() {
-        if *d == 0.0 {
-            continue;
+    if plot == Plot::Histogram {
+        c.pen.fill = Some(paper.major);
+        c.pen.stroke = paper.ink;
+        c.set_line_width(1.75);
+        for (i, d) in values.iter().enumerate() {
+            if *d == 0.0 {
+                continue;
+            }
+            let h = 216.0 * d / (step * count);
+            let w = xs[i + 1] - xs[i];
+            c.fill_rect(xs[i], base - h, w, h);
+            c.stroke_rect(xs[i], base - h, w, h);
         }
-        let h = 216.0 * d / (step * count);
-        let w = xs[i + 1] - xs[i];
-        c.fill_rect(xs[i], base - h, w, h);
-        c.stroke_rect(xs[i], base - h, w, h);
     }
     c.pen.stroke = Some(paper.axis);
     c.set_line_width(1.5);
@@ -332,6 +432,13 @@ fn histogram(
         next[row] = x + half(&label) + 6.0;
     }
     c.pen.fill = Some(paper.text);
+    if plot != Plot::Histogram {
+        let ys: Vec<_> = values
+            .iter()
+            .map(|n| base - 216.0 * n / (step * count))
+            .collect();
+        frequency_line(c, paper, &xs, &ys, plot == Plot::Cumulative)?;
+    }
     let axis = arial(c, 17.0)?;
     c.fill_text(&axis, y_label, 300.0, 24.0, Align::Center, Baseline::Middle)?;
     c.fill_text(
@@ -430,12 +537,24 @@ mod tests {
     }
 
     #[test]
+    fn grouped_lines_use_raw_counts_and_a_polygon_needs_two_classes() {
+        let mut record = json!({"kind":"cumulativeFrequency","edges":[0,5],"frequencies":[2],"xLabel":"Time","yLabel":"Count"});
+        assert!(valid(record.clone()));
+        record["kind"] = json!("frequencyPolygon");
+        assert!(!valid(record.clone()));
+        record["edges"] = json!([0, 5, 20]);
+        record["frequencies"] = json!([2, 0]);
+        assert!(valid(record));
+    }
+
+    #[test]
     fn adjacent_bars_have_area_proportional_to_frequency() {
         let fonts = Fonts::load().unwrap();
         let mut c = Canvas::new(&fonts, Matrix::IDENTITY);
-        histogram(
+        grouped_plot(
             &mut c,
             &export_paper(),
+            Plot::Histogram,
             &[2.0, 3.0, 6.0],
             &[3.0, 3.0],
             "Age",

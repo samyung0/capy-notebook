@@ -88,7 +88,17 @@ A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strict
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"histogram","edges":[0,5,15,20],"frequencies":[15,20,5],"xLabel":"Time (min)","yLabel":"Frequency density"}}
 ```
 
-Box values and histogram boundaries have magnitude at most {{.Limit.STATS_VALUE_MAX}} and up to three decimal places.
+Use the same edges, raw frequencies, axis labels and bin limit for a frequency polygon or cumulative frequency curve. If the source table gives cumulative totals, subtract successive totals first. Keep the count for an empty class at zero.
+
+- `frequencyPolygon` requires at least two classes. It joins their midpoints at the supplied counts with straight segments. The first and last points are the first and last midpoints.
+- `cumulativeFrequency` starts at the first lower boundary with zero observations and plots the running total at each upper boundary. Its smooth curve stays flat across empty classes.
+
+```json
+[{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"frequencyPolygon","edges":[10,20,30,40],"frequencies":[8,16,6],"xLabel":"Distance (m)","yLabel":"Frequency"}},
+{"type":"statistics","x":620,"y":0,"w":600,"h":360,"data":{"kind":"cumulativeFrequency","edges":[10,20,30,40],"frequencies":[8,16,6],"xLabel":"Distance (m)","yLabel":"Cumulative frequency"}}]
+```
+
+Box values and class boundaries have magnitude at most {{.Limit.STATS_VALUE_MAX}} and up to three decimal places.
 
 A stem-and-leaf diagram preserves the given order, repeats, gaps and unknowns. Supply 1 to {{.Limit.STATS_ROWS_MAX}} rows, each with a stem up to {{.Limit.STATS_STEM_MAX}} characters and leaves up to {{.Limit.STATS_LEAVES_MAX}} characters, including spaces. Use an empty leaves string for a gap. Include the key, up to {{.Limit.STATS_KEY_MAX}} characters. All labels are single lines.
 

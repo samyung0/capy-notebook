@@ -3785,7 +3785,7 @@ test('the teacher authors an unequal-bin histogram while the student keeps the m
   await expect(panel.locator('.tile[data-kind="bar"]')).toBeVisible();
   await expect(
     panel.locator(
-      '[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"]'
+      '[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"],[data-kind="frequencyPolygon"],[data-kind="cumulativeFrequency"]'
     )
   ).toHaveCount(0);
 });
@@ -3847,6 +3847,10 @@ test.describe('phone statistics', () => {
     const tile = page.locator('capy-misc-panel [data-kind="stemLeaf"]');
     await expect(tile).toBeVisible();
     await expect(tile).toBeInViewport();
+    const curve = page.locator(
+      'capy-misc-panel [data-kind="cumulativeFrequency"]'
+    );
+    await expect(curve).toBeInViewport();
     await tile.tap();
     const d = page.getByRole('dialog', { name: 'Stem-and-leaf diagram' });
     await expect(d).toBeVisible({ timeout: 8000 });
@@ -3897,4 +3901,66 @@ for (const kind of ['Triangular pyramid', 'Rectangular pyramid']) {
     await page.setViewportSize({ height: 740, width: 360 });
     await expect(panel).toBeInViewport();
   });
+}
+
+for (const data of [
+  {
+    edges: [120, 140, 160, 180, 200, 220],
+    frequencies: [12, 28, 30, 22, 8],
+    kind: 'frequencyPolygon',
+    title: 'Frequency polygon',
+    yLabel: 'Frequency',
+  },
+  {
+    edges: [0, 10, 20, 30, 40, 50, 60],
+    frequencies: [8, 13, 12, 17, 7, 3],
+    kind: 'cumulativeFrequency',
+    title: 'Cumulative frequency curve',
+    yLabel: 'Cumulative frequency',
+  },
+]) {
+  test(
+    data.title + ' keeps the original exam table across a save',
+    async ({ page }) => {
+      test.slow();
+      await openBoard(page);
+      await page.evaluate('window.__mount({plane:true,serverDrawn:true})');
+      await placePiece(page, 'capy-misc-panel', data.kind);
+      const dialog = page.getByRole('dialog', { name: data.title });
+      await expect(dialog).toBeVisible({ timeout: 8000 });
+      const field = (name: string) => dialog.getByLabel(name, { exact: true });
+      await field('X axis').fill('Time (minutes)');
+      await field('Y axis').fill(data.yLabel);
+      await field('First lower edge').fill(String(data.edges[0]));
+      for (const [i, n] of data.frequencies.entries()) {
+        if (i >= (data.kind === 'frequencyPolygon' ? 2 : 1))
+          await dialog.getByRole('button', { name: 'Add bin' }).click();
+        await field('Upper edge ' + (i + 1)).fill(String(data.edges[i + 1]));
+        await field('Frequency ' + (i + 1)).fill(String(n));
+      }
+      const commit = dialog.getByRole('button', { name: 'Save' });
+      await expect(commit).toBeEnabled();
+      await expect(commit).toBeInViewport({ ratio: 1 });
+      await expect(
+        dialog.getByText('Upper edge', { exact: true })
+      ).toBeInViewport({ ratio: 1 });
+      await commit.click();
+      await expect.poll(() => canvas(page)).toContain('statistics');
+      const saved = await save(page);
+      await page.evaluate(
+        `window.__mount({plane:true,serverDrawn:true,saved:${JSON.stringify(saved)}})`
+      );
+      const card =
+        "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+      await expect
+        .poll(() => page.evaluate(`${card}?.data`))
+        .toEqual({
+          edges: data.edges,
+          frequencies: data.frequencies,
+          kind: data.kind,
+          xLabel: 'Time (minutes)',
+          yLabel: data.yLabel,
+        });
+    }
+  );
 }

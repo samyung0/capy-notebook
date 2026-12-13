@@ -103,3 +103,13 @@ it('counts code points, limits rows, and checks every field including optional e
   ])
     expect(accepts({ ...histogram, yLabel: label })).toBe(false);
 });
+
+it('accepts raw counts for both line diagrams and requires two midpoints for a polygon', () => {
+  const one = { ...histogram, edges: [-1, 2], frequencies: [3] };
+  expect(accepts({ ...one, kind: 'cumulativeFrequency' })).toBe(true);
+  expect(accepts({ ...one, kind: 'frequencyPolygon' })).toBe(false);
+  for (const kind of ['cumulativeFrequency', 'frequencyPolygon']) {
+    expect(accepts({ ...histogram, kind })).toBe(true);
+    expect(accepts({ ...histogram, frequencies: [1.5, 1], kind })).toBe(false);
+  }
+});

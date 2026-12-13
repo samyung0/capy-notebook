@@ -36,13 +36,23 @@ const emptyRow = () => ({ leaves: '', stem: '' });
 function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
   if (typeof initial === 'string') {
     if (initial === 'box') return { values: ['', '', '', '', ''] };
-    if (initial === 'histogram')
-      return { bins: [emptyBin()], first: '', xLabel: '', yLabel: '' };
+    if (initial !== 'stemLeaf')
+      return {
+        bins:
+          initial === 'frequencyPolygon'
+            ? [emptyBin(), emptyBin()]
+            : [emptyBin()],
+        first: '',
+        xLabel: '',
+        yLabel: '',
+      };
     return { key: '', rows: [emptyRow()] };
   }
   switch (initial.kind) {
     case 'box':
       return { values: initial.values.map(String) };
+    case 'frequencyPolygon':
+    case 'cumulativeFrequency':
     case 'histogram':
       return {
         bins: initial.frequencies.map((count, i) => ({
@@ -68,6 +78,8 @@ function checked(kind: StatisticsKind, draft: Draft) {
         kind,
         values: draft.values.map(numeric),
       });
+    case 'frequencyPolygon':
+    case 'cumulativeFrequency':
     case 'histogram':
       return statisticsSchema.safeParse({
         edges: [
@@ -125,7 +137,7 @@ function Preview({ data }: { data: Statistics | undefined }) {
 
 type Field = FieldPathByValue<Draft, string>;
 
-/** The histogram's parallel arrays map back to one input per cell. */
+/** Parallel edges and frequencies map back to one input per cell. */
 function fieldOf(path: PropertyKey[]): Field | undefined {
   const [key, i] = path;
   if (key === 'edges' && typeof i === 'number')
@@ -203,13 +215,27 @@ export function StatisticsEditor({
   };
   const entry = (field: string, i: number) =>
     m.drawing_board_stats_entry({ field, number: i + 1 });
-  const histogram = kind === 'histogram';
-  const list = histogram ? bins : rows;
-  const cap = histogram ? STATS_BINS_MAX : STATS_ROWS_MAX;
-  const left = histogram
+  const grouped = kind !== 'box' && kind !== 'stemLeaf';
+  const axisHint =
+    kind === 'frequencyPolygon'
+      ? m.drawing_board_stats_frequency()
+      : kind === 'cumulativeFrequency'
+        ? m.drawing_board_stats_cumulative()
+        : m.drawing_board_stats_density();
+  const hint =
+    kind === 'frequencyPolygon'
+      ? m.drawing_board_stats_polygon_hint()
+      : kind === 'cumulativeFrequency'
+        ? m.drawing_board_stats_curve_hint()
+        : kind === 'histogram'
+          ? m.drawing_board_stats_histogram_hint()
+          : m.drawing_board_stats_stem_hint();
+  const list = grouped ? bins : rows;
+  const cap = grouped ? STATS_BINS_MAX : STATS_ROWS_MAX;
+  const left = grouped
     ? m.drawing_board_stats_edge()
     : m.drawing_board_stats_stem();
-  const right = histogram
+  const right = grouped
     ? m.drawing_board_stats_frequency()
     : m.drawing_board_stats_leaves();
   return (
@@ -217,13 +243,14 @@ export function StatisticsEditor({
       action={
         <Button
           disabled={!result.success || isSubmitting || stale}
-          size="lg"
+          size="md"
           type="submit"
           variant="accent"
         >
           {m.action_save()}
         </Button>
       }
+      compactFooter
       onClose={onCancel}
       onSubmit={(event) => {
         event.stopPropagation();
@@ -255,7 +282,7 @@ export function StatisticsEditor({
             ))
           ) : (
             <>
-              {histogram ? (
+              {grouped ? (
                 <div className="grid grid-cols-2 gap-2">
                   <label
                     className="flex min-w-0 flex-col gap-1"
@@ -273,11 +300,7 @@ export function StatisticsEditor({
                     htmlFor={fieldId('yLabel')}
                   >
                     <span className="t-label">{m.question_ui_y_axis()}</span>
-                    {input(
-                      'yLabel',
-                      m.question_ui_y_axis(),
-                      m.drawing_board_stats_density()
-                    )}
+                    {input('yLabel', m.question_ui_y_axis(), axisHint)}
                   </label>
                   <label
                     className="col-span-2 grid grid-cols-2 items-center gap-2"
@@ -302,53 +325,58 @@ export function StatisticsEditor({
                   )}
                 </label>
               )}
-              <p className="text-fg-muted text-sm">
-                {histogram
-                  ? m.drawing_board_stats_histogram_hint()
-                  : m.drawing_board_stats_stem_hint()}
-              </p>
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-2 md:max-h-[39dvh] md:overflow-y-auto">
+              <p className="text-fg-muted text-sm">{hint}</p>
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-2">
                 <div className="t-label">{left}</div>
                 <div className="t-label">{right}</div>
                 <span />
-                {list.fields.map((row, i) => (
-                  <div className="contents" key={row.id}>
-                    {input(
-                      histogram ? `bins.${i}.edge` : `rows.${i}.stem`,
-                      entry(left, i)
-                    )}
-                    {input(
-                      histogram ? `bins.${i}.frequency` : `rows.${i}.leaves`,
-                      entry(right, i)
-                    )}
-                    <IconButton
-                      className="size-9"
-                      disabled={list.fields.length === 1}
-                      icon="trash"
-                      label={
-                        histogram
-                          ? m.drawing_board_stats_remove_bin({ number: i + 1 })
-                          : m.drawing_board_stats_remove_row({ number: i + 1 })
-                      }
-                      onClick={() => list.remove(i)}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    />
-                  </div>
-                ))}
+                <div className="col-span-full grid grid-cols-subgrid gap-2 md:max-h-[clamp(10rem,100dvh-31rem,24rem)] md:overflow-y-auto">
+                  {list.fields.map((row, i) => (
+                    <div className="contents" key={row.id}>
+                      {input(
+                        grouped ? `bins.${i}.edge` : `rows.${i}.stem`,
+                        entry(left, i)
+                      )}
+                      {input(
+                        grouped ? `bins.${i}.frequency` : `rows.${i}.leaves`,
+                        entry(right, i)
+                      )}
+                      <IconButton
+                        className="size-9"
+                        disabled={
+                          list.fields.length ===
+                          (kind === 'frequencyPolygon' ? 2 : 1)
+                        }
+                        icon="trash"
+                        label={
+                          grouped
+                            ? m.drawing_board_stats_remove_bin({
+                                number: i + 1,
+                              })
+                            : m.drawing_board_stats_remove_row({
+                                number: i + 1,
+                              })
+                        }
+                        onClick={() => list.remove(i)}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
               <Button
                 disabled={list.fields.length >= cap}
                 iconLeft="plus"
                 onClick={() =>
-                  histogram ? bins.append(emptyBin()) : rows.append(emptyRow())
+                  grouped ? bins.append(emptyBin()) : rows.append(emptyRow())
                 }
                 size="sm"
                 type="button"
                 variant="outline"
               >
-                {histogram
+                {grouped
                   ? m.drawing_board_stats_add_bin()
                   : m.drawing_board_stats_add_row()}
                 <span aria-hidden className="text-fg-muted">

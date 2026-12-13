@@ -2719,6 +2719,16 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
                 {"stem":"4","leaves":""},{"stem":"5","leaves":"1 p"}],"key":"3 | 2 means 32"}})
         ),
         add(
+            json!({"type":"statistics","id":"race","x":660,"y":40,"w":600,"h":360,
+          "data":{"kind":"frequencyPolygon","xLabel":"Time (minutes)","yLabel":"Frequency",
+          "edges":[120,140,160,180,200,220],"frequencies":[12,28,30,22,8]}})
+        ),
+        add(
+            json!({"type":"statistics","id":"puzzle","x":1270,"y":40,"w":600,"h":360,
+          "data":{"kind":"cumulativeFrequency","xLabel":"Time (minutes)","yLabel":"Cumulative frequency",
+          "edges":[0,10,20,30,40,50,60],"frequencies":[8,13,12,17,7,3]}})
+        ),
+        add(
             json!({"type":"solid","id":"tri","x":50,"y":480,"w":480,"h":400,
             "form":[{"id":"base","kind":"triangularPyramid","w":6,"d":5,"h":6}]})
         ),
@@ -2732,6 +2742,6 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
     webp_of(&picture);
     let saved = super::board_json::update_of(&picture["board"]).unwrap();
     let reopened = question_board(saved, None, false).unwrap().0;
-    assert_eq!(reopened["count"], 3);
+    assert_eq!(reopened["count"], 5);
     assert_eq!(reopened["records"], picture["records"]);
 }

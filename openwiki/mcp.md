@@ -1214,9 +1214,11 @@ and fill between arcs or functions. `canvas-geometry` explains how an added
 solid segment can override Auto while the underlying mesh keeps its hidden edges.
 The standalone `triangularPyramid` and `rectangularPyramid` forms take width,
 depth and height. The `statistics` card in `canvas-math` accepts a five-number
-summary, histogram edges and frequencies, or keyed stem-and-leaf rows. Replace
-its whole `data` field to edit. Supply frequencies even when bins differ in
-width. The renderer calculates density.
+summary, grouped observations or keyed stem-and-leaf rows. Replace its whole
+`data` field to edit. Send raw class counts with the boundaries for `histogram`,
+`frequencyPolygon` and `cumulativeFrequency`. The renderer calculates densities,
+midpoint positions and running totals respectively. Keep any answer data on
+the sample-answer board. Students receive the whole question diagram.
 Check the rendered preview at the intended scale, especially for short segments.
 
 The viewer draws a shape's labels as it draws a plane's (Epo 2026-12-07). A marked shape is framed with room for its points' names, which the viewer's crop to the drawing would otherwise cut (`boardPreview.ts` `NAME_ROOM`).

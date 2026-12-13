@@ -2024,7 +2024,9 @@ const PIECE_TIPS: Record<PieceKind, { key?: string; tip: () => string }> = {
   bar: { key: 'B', tip: m.drawing_board_bar_chart },
   box: { tip: () => statisticsName('box') },
   cart: { key: 'G', tip: m.drawing_board_coordinate_plane },
+  cumulativeFrequency: { tip: () => statisticsName('cumulativeFrequency') },
   deriv: { tip: m.drawing_board_derivative },
+  frequencyPolygon: { tip: () => statisticsName('frequencyPolygon') },
   histogram: { tip: () => statisticsName('histogram') },
   int: { tip: m.drawing_board_integral },
   mindmap: { tip: m.drawing_board_mind_map },
@@ -2115,6 +2117,14 @@ const STATISTICS_PIECES = [
   statPiece(
     'histogram',
     '<path d="M2 31V17h7v14m12 0V13h17v18" fill="#1e96eb"/><path d="M9 31V3h12v28" fill="#173654"/><path d="M1 31h38" stroke="#173654" stroke-width="2"/>'
+  ),
+  statPiece(
+    'frequencyPolygon',
+    '<path d="M2 2v29h36" fill="none" stroke="#173654" stroke-width="2"/><path d="M7 23L16 7l10 5 9 14" fill="none" stroke="#1e96eb" stroke-width="3"/><path d="M7 23h0M16 7h0M26 12h0M35 26h0" stroke="#173654" stroke-width="5" stroke-linecap="round"/>'
+  ),
+  statPiece(
+    'cumulativeFrequency',
+    '<path d="M2 2v29h36" fill="none" stroke="#173654" stroke-width="2"/><path d="M3 29C25 29 12 4 37 4" stroke="#1e96eb" stroke-width="3" fill="none"/><path d="M14 24h0M20 15h0M27 6h0" stroke="#173654" stroke-width="5" stroke-linecap="round"/>'
   ),
   statPiece(
     'stemLeaf',
@@ -2229,7 +2239,13 @@ export function placePiece(gfx: GfxController, kind: PieceKind, [cx, cy]: Vec) {
   } else if (kind === 'bar' || kind === 'pie') {
     const { h, w } = NEW_CHART[kind];
     finishPlacing(gfx, addChart(gfx, centred(w, h), kind));
-  } else if (kind === 'box' || kind === 'histogram' || kind === 'stemLeaf') {
+  } else if (
+    kind === 'box' ||
+    kind === 'frequencyPolygon' ||
+    kind === 'cumulativeFrequency' ||
+    kind === 'histogram' ||
+    kind === 'stemLeaf'
+  ) {
     editStatistics(gfx, { box: centred(600, 360), kind });
   } else if (kind === 'mindmap') {
     finishPlacing(gfx, addMindmap(gfx, [cx, cy]));
@@ -2643,7 +2659,9 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
         width: 40px;
         height: 30px;
       }
-      .tile[data-kind="stemLeaf"] {
+      .tile[data-kind="frequencyPolygon"], .tile[data-kind="cumulativeFrequency"], .tile[data-kind="stemLeaf"] {
+        min-width:0;
+        overflow-wrap:anywhere;
         height:auto;
         min-height:60px;
         text-align:center;

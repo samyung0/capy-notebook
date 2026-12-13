@@ -24,7 +24,7 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 		// The canvas pages' keys and limits come from the board catalog.
 		"canvas":          {"up to 50 ops", "up to 4 MiB of saved state", "missing_images"},
 		"canvas-shapes":   {"`shapeType` (\"rect\" | \"ellipse\"", "`source` (required, end)"},
-		"canvas-math":     {"elements: up to 100", "ppuY", "hideNumbers", "labelOffset", "fillRange", "stemLeaf", "frequencies", "box plot", "fillTo", "hatch", "parallel", "`ppu` (required, number above 0)", "up to 24 characters", "Capy supplies the other required lists empty"},
+		"canvas-math":     {"elements: up to 100", "ppuY", "hideNumbers", "labelOffset", "fillRange", "stemLeaf", "frequencyPolygon", "cumulativeFrequency", "frequencies", "box plot", "fillTo", "hatch", "parallel", "`ppu` (required, number above 0)", "up to 24 characters", "Capy supplies the other required lists empty"},
 		"canvas-cards":    {"`1f600` 😀, `1f602` 😂", "`materialId` (required, string)", "`blocks` (list of blocks)"},
 		"canvas-mindmaps": {"`nodes` (required, list of nodes)", "`layoutType` (0 | 1 | 2, default `0`)"},
 		"canvas-geometry": {"triangularPyramid", "rectangularPyramid", "Up to 100 marks a shape type", `"style": "auto"`, `"style": "dotted"`, "`form` (required, list of parts)", "At most 4 parts",

@@ -7032,7 +7032,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   typed data is part of the drawing and is visible to readers of the board.
   A box plot takes the five-number summary. A histogram takes up to 24 bins
   with shared edges and integer counts. Bar height is frequency divided by
-  class width, so area represents frequency. Stem-and-leaf diagrams keep up to
+  class width, so area represents frequency. Frequency polygons and cumulative
+  frequency curves use the same raw counts and class boundaries. A polygon
+  connects at least two class midpoints at their counts. A curve starts at
+  zero, then passes through the running total at each upper boundary. Each
+  cubic uses the shallower neighbouring slope at a shared point, so a class
+  with no observations stays flat. Readings between boundaries are estimates.
+  The two line diagrams use a linear grid even when class widths differ.
+  Stem-and-leaf diagrams keep up to
   16 rows in the author's order, including empty rows, and a key.
   Save writes a single `data` field in one undo step so edges and frequencies
   cannot merge separately. If the card changed or disappeared during editing,

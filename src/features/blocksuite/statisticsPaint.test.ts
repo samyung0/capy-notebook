@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { EXPORT_PAPER } from '@/features/graph/paper';
 import { SvgRecorder } from '@/features/graph/svg';
 import type { Statistics } from './statisticsData';
@@ -67,4 +67,89 @@ it('leaves empty stems in place and preserves spaces and variables in SVG', () =
   expect(svg).toContain('>1</text>');
   expect(svg).toContain('>2\u00a0 x 4</text>');
   expect(svg).toContain('>2 | 4 = 24</text>');
+});
+
+function trace(
+  kind: 'frequencyPolygon' | 'cumulativeFrequency',
+  edges: number[],
+  frequencies: number[]
+) {
+  const c = new SvgRecorder(600, 360, () => 0);
+  const dots = vi.spyOn(c, 'arc');
+  const curves = vi.spyOn(c, 'bezierCurveTo');
+  drawStatistics(
+    c,
+    { h: 360, w: 600, x: 0, y: 0 },
+    {
+      edges,
+      frequencies,
+      kind,
+      xLabel: 'Time (min)',
+      yLabel:
+        kind === 'frequencyPolygon' ? 'Frequency' : 'Cumulative frequency',
+    },
+    EXPORT_PAPER
+  );
+  return {
+    curves: curves.mock.calls,
+    points: dots.mock.calls.map(([x, y]) => [x, y]),
+  };
+}
+
+it('plots the five class midpoints at the original race counts (Pearson 1MA1/3H, Nov 2024 Q1)', () => {
+  const { points, curves } = trace(
+    'frequencyPolygon',
+    [120, 140, 160, 180, 200, 220],
+    [12, 28, 30, 22, 8]
+  );
+  expect(curves).toHaveLength(0);
+  expect(points).toHaveLength(5);
+  for (const [i, count] of [12, 28, 30, 22, 8].entries()) {
+    expect(points[i][0]).toBeCloseTo(108 + (436 * (130 + 20 * i - 120)) / 100);
+    expect(points[i][1]).toBeCloseTo(270 - (216 * count) / 30);
+  }
+});
+
+it('plots the puzzle-time totals at upper bounds (Pearson 4WM2H/01, June 2025 Q14)', () => {
+  const { points, curves } = trace(
+    'cumulativeFrequency',
+    [0, 10, 20, 30, 40, 50, 60],
+    [8, 13, 12, 17, 7, 3]
+  );
+  expect(points).toHaveLength(7);
+  expect(curves).toHaveLength(6);
+  for (const [i, total] of [0, 8, 21, 33, 50, 57, 60].entries()) {
+    expect(points[i][0]).toBeCloseTo(108 + (436 * i) / 6);
+    expect(points[i][1]).toBeCloseTo(270 - (216 * total) / 60);
+    if (i) expect(curves[i - 1].slice(-2)).toEqual(points[i]);
+  }
+  // Equal x spacing of the cubic controls makes t linear in time.
+  // Check the two readings requested by parts (c) and (d) on the drawn curve.
+  function totalAt(bin: number, t: number) {
+    const [, a, , b, , end] = curves[bin];
+    const u = 1 - t;
+    const y =
+      u ** 3 * points[bin][1] +
+      3 * u * u * t * a +
+      3 * u * t * t * b +
+      t ** 3 * end;
+    return ((270 - y) * 60) / 216;
+  }
+  expect(totalAt(2, 0.75)).toBeCloseTo(30);
+  expect(60 - totalAt(4, 0.5)).toBeCloseTo(6);
+});
+
+it('keeps a zero class flat and each cubic monotone even for very uneven intervals', () => {
+  const edges = [-5, 0, 0.001, 16, 20, 35];
+  const frequencies = [3, 5, 0, 10, 2];
+  const { curves, points } = trace('cumulativeFrequency', edges, frequencies);
+  for (const [i, [, a, , b, , end]] of curves.entries()) {
+    expect(points[i][1]).toBeGreaterThanOrEqual(a);
+    expect(a).toBeGreaterThanOrEqual(b);
+    expect(b).toBeGreaterThanOrEqual(end);
+  }
+  expect(points[2][1]).toEqual(points[3][1]);
+  const polygon = trace('frequencyPolygon', edges, frequencies);
+  expect(polygon.points[1][0]).toBeCloseTo(108 + (436 * 5.0005) / 40);
+  expect(polygon.points[1][1]).toBeCloseTo(162);
 });
