@@ -26,6 +26,10 @@ export interface MathFieldControls {
 export interface MathFieldProps {
   autoFocus?: boolean;
   displayMode?: boolean;
+  /** A template just inserted: its first placeholder is selected for typing.
+   * A saved formula reopened keeps the caret at its end, so Copy as LaTeX
+   * takes all of it (Epo 2026-12-14). */
+  inserted?: boolean;
   minHeight?: number;
   onCancel?: () => void;
   onChange: (value: string) => void;
@@ -45,6 +49,7 @@ export function MathField({
   onCancel,
   onControlsReady,
   displayMode,
+  inserted = false,
   minHeight,
   underline = false,
   autoFocus = true,
@@ -54,6 +59,7 @@ export function MathField({
   const callbacks = useRef({ onCancel, onChange, onCommit, onControlsReady });
   callbacks.current = { onCancel, onChange, onCommit, onControlsReady };
   const initial = useRef(value);
+  const fresh = useRef(inserted);
   const [error, setError] = useState('');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const toggleKeyboard = useCallback(() => {
@@ -233,9 +239,10 @@ export function MathField({
       styles.textContent = mathFieldStyles;
       element.shadowRoot?.append(styles);
       element.setValue(initial.current, {
-        selectionMode: initial.current.includes('\\placeholder{')
-          ? 'placeholder'
-          : 'after',
+        selectionMode:
+          fresh.current && initial.current.includes('\\placeholder{')
+            ? 'placeholder'
+            : 'after',
         silenceNotifications: true,
       });
       field.current = element;

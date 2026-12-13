@@ -5888,7 +5888,13 @@ references) is shown as the escaped source instead. The app's report-only
 image policy (deployment-runbook.md §2.4) governs `img-src` only; SVG paint
 falls under `default-src`, so the policy is not the fix for this class.
 KaTeX remains confined to export figures, where empty slots map
-to `\square`; saved editable formulas retain their original placeholders. The
+to `\square`; saved editable formulas retain their original placeholders. A
+note formula reopened by a double click opens with the caret at its end; only
+a template just inserted selects its first placeholder (`inserted` on
+`MathField`, Epo 2026-12-14). The note's reading font (Google Sans Flex Soft,
+`ROND 40`) is reset to `font-variation-settings: normal` on the edit field,
+the static preview (`[data-math-preview]`) and a shared page's markup
+(`.ML__latex`), so a formula draws the same in both. The
 editors declare the equation nodes and their `$…$`/`$$` input rules in
 `notes/equationPlugins.ts` (copied from @platejs/math 53's `MathRules`) rather
 than importing @platejs/math, whose entries import KaTeX and its stylesheet.
@@ -6153,13 +6159,18 @@ aligned while Plate stays in the app). Built so far:
   the phone's paused copy makes it read-only too (`copyPausedView`). The
   block lies over the top 16px of the editable, so only the row, the title and
   the properties take the pointer:
-  clicks on its padding go through to what is under it. The space over the
-  title (40px in Capy and 16px in Flat, rising to 64px and 24px for a box wider than 640px) is `note-column-head`, the
-  column's padding clamp again and not a container query: with a query
-  container in the note's scroller, WebKit's scroll anchoring stops holding a
-  reader's place while blocks go in above (measured 2026-11-10 on Playwright
-  WebKit 26.5; `e2e/sharing/live-note-view.spec.ts` runs that reader in
-  WebKit). The BlockSuite note's title still declares its container.
+  clicks on its padding go through to what is under it. Every note has a
+  banner (its own cover or its default, Epo 2026-12-13), and the row sits
+  22px under it. The banner's box is 160px from the first paint: before the
+  file's read answers the heading holds an empty box as tall
+  (`ItemBannerSpace` in `src/features/materials/ItemActions.tsx`), and the
+  banner's artwork fills a fixed box, so the reader's paint and the editor
+  taking over put the title and blocks at the same height (Epo 2026-12-14).
+  The column is not a query container: with one in the note's scroller,
+  WebKit's scroll anchoring stops holding a reader's place while blocks go
+  in above (measured 2026-11-10 on Playwright WebKit 26.5;
+  `e2e/sharing/live-note-view.spec.ts` runs that reader in WebKit). The
+  BlockSuite note's title still declares its container.
 - **Gutter** (`BlockInteractions.tsx`): from `sm` a + sits left of the grip on
   a top-level block, both on its first line (an embedded quiz or set too,
   Epo 2026-11-17, no longer centred on the block's height). It adds a

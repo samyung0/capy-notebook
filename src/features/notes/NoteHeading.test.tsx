@@ -110,6 +110,10 @@ it('shows the name read-only until the file is known', async () => {
   expect(field.value).toBe('Cellular respiration');
   // linkedom keeps React's attribute name as written.
   expect(field.hasAttribute('readOnly')).toBe(true);
+  // The banner's box is there already, as tall as the banner (Epo 2026-12-14).
+  expect(
+    document.querySelector('[data-item-banner]')?.getAttribute('class')
+  ).toContain('h-40');
   expect(reported).toEqual([]);
   await act(async () => root.unmount());
 });

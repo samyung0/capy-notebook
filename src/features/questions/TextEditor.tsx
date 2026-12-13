@@ -74,6 +74,9 @@ function Equation({ children, ...props }: PlateElementProps) {
         editor.api.isCollapsed() &&
         editor.history.redos.length === 0)
   );
+  // Open since its insert: a template's first placeholder takes the typing.
+  // A click reopening it later does not (Epo 2026-12-14).
+  const [inserted, setInserted] = useState(editing);
   const [draft, setDraft] = useState(tex);
   const [editingHeight, setEditingHeight] = useState<number>();
   const display = props.element.type === 'equation';
@@ -105,6 +108,7 @@ function Equation({ children, ...props }: PlateElementProps) {
         {editing ? (
           <MathField
             displayMode={display}
+            inserted={inserted}
             minHeight={editingHeight}
             onCancel={() => {
               setDraft(tex);
@@ -130,6 +134,7 @@ function Equation({ children, ...props }: PlateElementProps) {
             onEdit={(height) => {
               if (display) setEditingHeight(height);
               setDraft(tex);
+              setInserted(false);
               setEditing(true);
             }}
             singleClick

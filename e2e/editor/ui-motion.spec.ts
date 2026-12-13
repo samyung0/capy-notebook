@@ -396,7 +396,16 @@ test('workspace creation resets cancelled drafts and saves the previewed default
     .getByRole('button', { exact: true, name: m.action_create() })
     .click();
   await expect(dialog).toHaveCount(0);
-  await expect(
-    page.getByRole('link', { name: /Default icon workspace/ }).locator('img')
-  ).toHaveAttribute('src', savedIcon!);
+  // Cards show no workspace icon (Epo 2026-12-03); its dashboard does.
+  await page.getByRole('link', { name: /Default icon workspace/ }).click();
+  const header = page.locator('#viewer header').filter({
+    has: page.getByRole('heading', {
+      level: 1,
+      name: 'Default icon workspace',
+    }),
+  });
+  await expect(header.locator('img').first()).toHaveAttribute(
+    'src',
+    savedIcon!
+  );
 });

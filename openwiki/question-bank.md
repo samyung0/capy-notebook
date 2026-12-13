@@ -2100,7 +2100,12 @@ for deletion. A new vector opens with its argument selected for typing.
 A formula opens on its own only when it is blank or a template just put in with
 the caret in it; one Undo restores (its batch in Slate's `redos`) or one under a
 range selection stays closed until clicked (Epo 2026-12-14, `Equation` in
-`src/features/questions/TextEditor.tsx`).
+`src/features/questions/TextEditor.tsx`). Only a template just put in opens
+with its first placeholder selected (`MathField`'s `inserted`, notes'
+`EquationBody` too): a saved formula reopened opens with the caret at its
+end, so Copy as LaTeX copies all of it (Epo 2026-12-14). The static preview
+resets the reading font's variation settings as the field does
+(`[data-math-preview]` in `src/styles/tailwind.css`).
 A marking point is edited in place as
 the Solution's text is (`BlocksColumn` with `inline`: bold, italic,
 underline and inline formulas, no display formulas), and every place that

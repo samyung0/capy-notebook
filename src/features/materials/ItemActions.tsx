@@ -68,6 +68,16 @@ export function ItemAction({
   );
 }
 
+/** The banner's box: a fixed height, so its artwork loading moves nothing. */
+const BANNER_BOX = 'h-40 shrink-0';
+
+/** The banner's box before the item's read answers: as tall, nothing drawn.
+ * Every note has a banner (its own or its default), so its title sits where
+ * it will stay from the first paint (Epo 2026-12-14). */
+export function ItemBannerSpace() {
+  return <div aria-hidden className={BANNER_BOX} data-item-banner="" />;
+}
+
 /**
  * A note's, quiz's or set's cover as the wide strip at the top of its page
  * (board QuizBanner); `onChange` (its editors') shows Change banner on hover.
@@ -90,7 +100,8 @@ export function ItemBanner({
   return (
     <div
       className={cn(
-        'group/banner relative h-40 shrink-0 overflow-hidden',
+        'group/banner relative overflow-hidden',
+        BANNER_BOX,
         className
       )}
       data-item-banner=""

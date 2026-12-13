@@ -524,6 +524,9 @@ function EquationBody({
     (props.element as { texExpression?: string }).texExpression ?? ''
   );
   const [editing, setEditing] = useState(selected && !readOnly);
+  // Open since its insert: a template's first placeholder takes the typing.
+  // A double click reopening it later does not (Epo 2026-12-14).
+  const [inserted, setInserted] = useState(editing);
   const [draft, setDraft] = useState(tex);
   const [editingHeight, setEditingHeight] = useState<number>();
   function commit(value: string) {
@@ -537,6 +540,7 @@ function EquationBody({
     return (
       <MathField
         displayMode={displayMode}
+        inserted={inserted}
         minHeight={editingHeight}
         onCancel={() => setEditing(false)}
         onChange={setDraft}
@@ -554,6 +558,7 @@ function EquationBody({
       onEdit={(height) => {
         if (displayMode) setEditingHeight(height);
         setDraft(tex);
+        setInserted(false);
         setEditing(true);
       }}
     >

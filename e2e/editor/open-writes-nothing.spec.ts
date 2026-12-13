@@ -115,7 +115,9 @@ test('a click below a closing table opens a paragraph there', async ({
   await editorReady(page);
   const editor = page.locator('[contenteditable="true"]').first();
   const box = (await editor.boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 10);
+  // The note's banner (Epo 2026-12-13) puts the editor's end below the fold:
+  // the click scrolls to it.
+  await editor.click({ position: { x: box.width / 2, y: box.height - 10 } });
   await expect
     .poll(async () => (await roomState(page)).blocks)
     .toEqual(['p', 'table', 'p']);

@@ -241,8 +241,10 @@ offer Corners, Mode and Page frame.
   The header and `TagSelect` use the same 22px `TagBadge` with a light page
   fill. The input's remove button has a 24px target. A note's, quiz's or set's cover shows as a 160px banner on its page
   (`MaterialBanner`: across the note's area and the set's pane, over the
-  quiz's column; under it a note's row sits 22px down in place of the
-  column's top space). Editors open Edit details on a note or Settings on
+  quiz's column; under it a note's row sits 22px down). Every item has one,
+  its own cover or its default. A note holds the banner's 160px box from the
+  first paint, before its read answers (`ItemBannerSpace`), so its title does
+  not move when the banner lands (Epo 2026-12-14). Editors open Edit details on a note or Settings on
   a quiz or set. The same dialog opens from Change banner. Name, tags and
   banner save in one metadata patch (`ItemDetailsDialog`). The shared
   `CoverField` opens the picker for art, uploads and Reset cover.

@@ -611,7 +611,9 @@ test("a change draws again only what it reaches, on the canvas under a note and 
   await page.keyboard.type('wrap wrap wrap wrap wrap wrap');
   await drewItsRegion('shape label wrapped');
   const grown = await height(ids.typed);
-  expect(grown).toBeGreaterThan(before + 20);
+  // Google Sans Flex Soft (Epo 2026-12-12) is narrower than Fustat: the label
+  // wraps onto fewer lines, so the shape grows less (20px in CI, 2026-12-14).
+  expect(grown).toBeGreaterThan(before);
   await begin();
   // " wrap wrap", the last line of two words.
   for (let i = 0; i < 10; i++) await page.keyboard.press('Backspace');

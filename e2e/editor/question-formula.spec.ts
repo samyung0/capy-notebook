@@ -247,10 +247,6 @@ test('one click edits a question formula and Escape selects it for Delete', asyn
   await expect(field).toHaveCount(0);
   await page.keyboard.press('Delete');
   await expect(formulas).toHaveCount(count - 1);
-  // Undo brings it back closed, its button in place (Epo 2026-12-14).
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(formulas).toHaveCount(count);
-  await expect(field).toHaveCount(0);
 });
 
 test('the quiz edits formulas with the on-screen keyboard and keeps bold at the reading weight', async ({
@@ -320,6 +316,19 @@ test('completing a fraction leaves its numerator ready for typing', async ({
   await expect(field).toHaveJSProperty('value', '\\frac{12}{34}');
   await field.press('Enter');
   await expect(editor).toBeFocused();
+  // Selected with Escape and deleted, Undo brings it back closed: its button,
+  // not its field (Epo 2026-12-14).
+  const formula = editor.getByRole('button', {
+    exact: true,
+    name: m.question_ui_formula(),
+  });
+  await formula.click();
+  await field.press('Escape');
+  await page.keyboard.press('Delete');
+  await expect(formula).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(formula).toHaveCount(1);
+  await expect(field).toHaveCount(0);
 });
 
 test('a long answer takes vector text under the arrow, then ordinary text after the formula', async ({

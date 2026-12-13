@@ -423,17 +423,6 @@
     min(calc((100% - 880px) * 1000), 96px)
   );
 }
-/* The space over the Plate note's title: 40px, and 64px from the same box
-   width, by the same step. Not a container query: with a query container in
-   the note's scroller WebKit's scroll anchoring stops holding a reader's place
-   as blocks go in above (measured 2026-11-10, Playwright WebKit 26.5; the
-   same note holds without the container). */
-@utility note-column-head {
-  padding-top: clamp(40px, calc((100% - 640px) * 1000), 64px);
-  @variant flat {
-    padding-top: clamp(16px, calc((100% - 640px) * 1000), 24px);
-  }
-}
 
 /* A note font size, unitless in --note-fs, that shrinks on narrow screens: at
    360px wide it keeps 16px plus half of what it has above 16px, growing
@@ -673,9 +662,19 @@ math-field {
     font-weight: 400;
   }
 
-  /* Keep monospace text/code and math free of GSF roundness axis inheritance. */
+  /* Keep monospace text/code and math free of GSF roundness axis inheritance:
+     the edit field, the static preview (MathPreview's host, whose shadow root
+     inherits it) and a shared page's static markup alike (Epo 2026-12-14). */
   :is(.note-editor, .streamdown-body, [data-content-surface])
-    :is(.font-mono, code, pre, .katex, math-field) {
+    :is(
+      .font-mono,
+      code,
+      pre,
+      .katex,
+      math-field,
+      [data-math-preview],
+      .ML__latex
+    ) {
     font-variation-settings: normal;
   }
 

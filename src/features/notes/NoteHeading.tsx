@@ -17,6 +17,7 @@ import {
   EditDetailsAction,
   ItemAction,
   ItemActionRow,
+  ItemBannerSpace,
   MaterialMeta,
 } from '@/features/materials/ItemActions';
 import { MaterialBanner } from '@/features/materials/MaterialBanner';
@@ -104,17 +105,18 @@ export const NoteHeading = memo(function NoteHeading({
       className="note-editor pointer-events-none relative z-10 -mb-4"
       data-note-heading=""
     >
-      {/* The note's banner, across the note's area (board NoteBanner). */}
-      {material && (
+      {/* The note's banner, across the note's area (board NoteBanner). Its
+       * box is there before the file's read answers, so the reader's paint
+       * and the editor taking over put the title at the same height. */}
+      {material ? (
         <MaterialBanner className="pointer-events-auto" material={material} />
+      ) : (
+        <ItemBannerSpace />
       )}
       <div
         className={cn(
-          // No query container here (`note-column-head`): one inside the
-          // note's scroller stops WebKit holding a reader's place.
-          'note-column',
-          // Under a banner the row sits 22px below it (board NoteBanner).
-          material ? 'pt-[22px]' : 'note-column-head',
+          // Under the banner the row sits 22px below it (board NoteBanner).
+          'note-column pt-[22px]',
           !fullWidth && 'max-w-[912px]'
         )}
       >
