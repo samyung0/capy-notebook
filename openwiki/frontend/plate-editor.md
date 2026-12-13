@@ -6432,8 +6432,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     perpendicular to AB into the face. Both use signed model units.
     On an existing face, **Base scale** is a percentage of side length.
     Below 100%, **Base offset** moves the smaller base independently.
-    It must stay strictly inside the original face. A ring of convex panels
-    fills the remaining area with visible joins. Each smaller base adds one
+    It must stay strictly inside the original face. Drag the filled dot to
+    move the apex or top, or the hollow ring to move a smaller base and
+    carry the top along. Both follow the face plane at constant height and
+    update the numbers. Escape during a drag restores the previous offsets.
+    A ring of convex panels fills the remaining area. The browser and Rust
+    mesh builders omit the spokes of closed coplanar bands of quadrilaterals
+    from the drawing. The boundaries, open creases and explicit segments stay
+    visible. Each smaller base adds one
     vertex per corner before adding the top or apex. The stored format and
     16-vertex cap are unchanged.
     Snap guides align one coordinate with another corner or

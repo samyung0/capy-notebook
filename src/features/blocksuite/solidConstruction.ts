@@ -9,13 +9,15 @@ import {
   type Hinge,
   hinges,
   locationOf,
+  raiseAxes,
   type Site,
   sheetOf,
   sitesOf,
   sliceSolid,
 } from '@/features/solid/construction';
 import type { Box, Projection } from '@/features/solid/figure';
-import { LETTERS, sub, type Vec, type Vec3 } from '@/features/solid/mesh';
+import { dot, LETTERS, sub, type Vec, type Vec3 } from '@/features/solid/mesh';
+import { planeDelta } from '@/features/solid/moveSurface';
 import type { Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { rounded } from './solidHandles';
@@ -47,7 +49,12 @@ type Raise = {
   base?: Base;
 };
 export type Operation = Base | Pick | Bend | Raise;
-export type Draft = { source: Surface; op: Operation };
+type RaiseDrag = {
+  hold: { at: Vec; scale: number; vertex: number };
+  move: (to: Vec) => void;
+  end: (keep: boolean) => void;
+};
+export type Draft = { source: Surface; op: Operation; drag?: RaiseDrag };
 export const letters = (ids: number[]) => ids.map((i) => LETTERS[i]).join('');
 const name = (p: Site) =>
   p.a === p.b
@@ -114,6 +121,86 @@ export function draftPreview(draft: Draft) {
     return outcome(draft) ?? op.sheet;
   return op.mode === 'cut' && op.result ? (outcome(draft) ?? source) : source;
 }
+type RaiseHandle = { at: Vec; key: 'shift' | 'position' };
+
+function raiseHandles(op: Raise, p: Projection): RaiseHandle[] {
+  const part = p.form[0];
+  const start = op.sheet.vertices.length;
+  if (part.kind !== 'surface' || part.vertices.length <= start) return [];
+  const count = op.base ? start : op.sheet.faces[op.face].length;
+  const centre = (first: number, n: number): Vec => {
+    const point: Vec = [0, 0];
+    for (const [x, y] of p.points.slice(first, first + n)) {
+      point[0] += x / n;
+      point[1] += y / n;
+    }
+    return point;
+  };
+  const top = op.kind === 'prism' ? count : 1;
+  const handles: RaiseHandle[] = [
+    { at: centre(part.vertices.length - top, top), key: 'shift' },
+  ];
+  if (Number(op.footprint) < 100)
+    handles.push({ at: centre(start, count), key: 'position' });
+  return handles;
+}
+
+// Drag in the same local frame as the typed offsets. The original vertices
+// never move, so pin one to keep the preview under the pointer.
+export function grabRaise(
+  draft: Draft,
+  p: Projection,
+  at: Vec,
+  refresh: () => void
+): RaiseDrag | undefined {
+  const { op } = draft;
+  if (op.mode !== 'raise' || !p.scale) return;
+  let hit: RaiseHandle | undefined;
+  let best = 16;
+  for (const handle of raiseHandles(op, p)) {
+    const d = Math.hypot(handle.at[0] - at[0], handle.at[1] - at[1]);
+    if (d < best) {
+      best = d;
+      hit = handle;
+    }
+  }
+  if (!hit) return;
+  const { key } = hit;
+  const before = op[key];
+  const { sheet } = op;
+  const axes = raiseAxes(
+    op.base
+      ? sheet.vertices
+      : sheet.faces[op.face].map((i) => sheet.vertices[i])
+  );
+  const drag: RaiseDrag = {
+    end: (keep) => {
+      if (draft.drag !== drag) return;
+      draft.drag = undefined;
+      if (!keep) op[key] = before;
+      refresh();
+    },
+    hold: { at: p.points[0], scale: p.scale, vertex: 0 },
+    move: ([x, y]) => {
+      if (draft.drag !== drag || draft.op !== op) return;
+      const by = planeDelta(axes.n, p.turn, [
+        (x - at[0]) / p.scale,
+        (y - at[1]) / p.scale,
+      ]);
+      if (!by) return;
+      const previous = op[key];
+      op[key] = [
+        rounded(Number(before[0]) + dot(axes.along, by)),
+        rounded(Number(before[1]) + dot(axes.across, by)),
+      ];
+      if (outcome(draft)) refresh();
+      else op[key] = previous;
+    },
+  };
+  draft.drag = drag;
+  return drag;
+}
+
 export const keepMarks = (op: Operation) => op.mode === 'fold' && !op.crease;
 const grid = (box: Box, spacing: number) => {
   const x = box.x + box.w / 2,
@@ -258,17 +345,25 @@ export function drawDraft(
       ctx.fillStyle = '#fff';
       ctx.fillText(String(i + 1), q[0], q[1] + 4);
     }
-  } else if (op.mode === 'raise' && !op.base) {
-    const face = op.sheet.faces[op.face];
-    const start = op.sheet.vertices.length;
-    const inset =
-      Number(op.footprint) < 100 &&
-      p.form[0].kind === 'surface' &&
-      p.form[0].vertices.length > start;
-    path(
-      face.map((id, i) => p.points[inset ? start + i : id]),
-      true
-    );
+  } else if (op.mode === 'raise') {
+    if (!op.base) {
+      const face = op.sheet.faces[op.face];
+      const start = op.sheet.vertices.length;
+      const inset =
+        Number(op.footprint) < 100 &&
+        p.form[0].kind === 'surface' &&
+        p.form[0].vertices.length > start;
+      path(
+        face.map((id, i) => p.points[inset ? start + i : id]),
+        true
+      );
+    }
+    for (const handle of raiseHandles(op, p)) {
+      const base = handle.key === 'position';
+      ctx.strokeStyle = base ? accent : paper;
+      ctx.lineWidth = base ? 3 : 2;
+      dot(handle.at, 7, base ? paper : accent);
+    }
   } else if (op.mode === 'fold') {
     const h = op.hinges[op.selected];
     path(
@@ -480,7 +575,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     <div class="capy-build-offset" aria-hidden="true"><span></span><span>${along}</span><span>${across}</span></div>
     ${offsets(shiftLabel, op.shift)}
     ${inset ? offsets(m.drawing_board_build_base_offset(), op.position) : nothing}
-    ${op.value && !next ? (inset ? note(m.drawing_board_build_inset_error()) : invalid) : op.value ? note(m.drawing_board_build_direction({ from: edge[0], to: edge[1] })) : nothing}
+    ${op.value && !next ? (inset ? note(m.drawing_board_build_inset_error()) : invalid) : op.value ? note(inset ? m.drawing_board_build_drag_both() : m.drawing_board_build_direction({ from: edge[0], to: edge[1] })) : nothing}
     ${
       op.base
         ? action(m.drawing_board_build_adjust(), () => {

@@ -110,6 +110,37 @@ export const edgeKey = (a: number, b: number) =>
 /** Corner letters, O and V kept for centres and apexes. */
 export const LETTERS = 'ABCDEFGHIJKLMNPQRSTUWXYZ';
 
+// Walk across opposite sides of flat quads. Only a closed band has an
+// internal join here. An open strip (including a flat fold) keeps its lines.
+function panelJoins(edges: Solid['edges'], faces: MeshFace[]) {
+  const joins = new Set<string>();
+  for (const [start, edge] of edges) {
+    if (joins.has(start) || edge.faces.length !== 2) continue;
+    const path = new Set<string>();
+    let key = start;
+    let from = edge.faces[0];
+    const normal = faces[from].normal;
+    while (!path.has(key)) {
+      const next = edges.get(key);
+      if (next?.faces.length !== 2) break;
+      from = next.faces[0] === from ? next.faces[1] : next.faces[0];
+      const face = faces[from];
+      if (
+        face.corners.length !== 4 ||
+        length3(cross(normal, face.normal)) > EPS
+      )
+        break;
+      path.add(key);
+      const [a, b] = face.corners.filter((i) => i !== next.a && i !== next.b);
+      key = edgeKey(a, b);
+      if (key === start && from === edge.faces[0]) {
+        for (const join of path) joins.add(join);
+      }
+    }
+  }
+  return joins;
+}
+
 const SOLIDS = new WeakMap<SolidForm, Solid>();
 /** The solid a form builds, kept while the form is the same value. */
 export function solidOf(form: SolidForm) {
@@ -432,12 +463,15 @@ function build(form: SolidForm): Solid {
     }
   }
 
+  if (form[0].kind === 'surface')
+    for (const join of panelJoins(edges, faces)) edges.delete(join);
   const markable: Solid['markable'] = new Map();
   for (const [part, shape] of parts.entries()) {
     if (shape.side || shape.dome || shape.ball) continue;
     for (const [a, b] of shape.edges) {
       const key = edgeKey(shape.corners[a], shape.corners[b]);
-      if (!markable.has(key)) markable.set(key, { edge: [a, b], part });
+      if (edges.has(key) && !markable.has(key))
+        markable.set(key, { edge: [a, b], part });
     }
   }
 

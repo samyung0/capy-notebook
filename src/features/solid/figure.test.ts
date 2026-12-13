@@ -81,6 +81,48 @@ const marked = (figure: Figure, id: string) =>
 const corner = (part: number, index: number) => ({ corner: index, part });
 const BASE = { face: 0, part: 0 };
 
+it('hides inset panel joins but keeps the rim, explicit lines and open creases', () => {
+  const vertices = [
+    [-3, 0, 3],
+    [3, 0, 3],
+    [3, 0, -3],
+    [-3, 0, -3],
+    [-1, 0, 1],
+    [1, 0, 1],
+    [1, 0, -1],
+    [-1, 0, -1],
+    [0, 3, 0],
+  ];
+  const ring = [
+    [0, 1, 5, 4],
+    [1, 2, 6, 5],
+    [2, 3, 7, 6],
+    [3, 0, 4, 7],
+  ];
+  const form = stack({
+    faces: [...ring, [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8]],
+    kind: 'surface',
+    vertices,
+  });
+  expect(pieces(draw(form, DEFAULT_TURN, 'shown').edges)).toBe(12);
+  expect(solidOf(form).markable.size).toBe(12);
+  const segment: SolidMark = {
+    from: corner(0, 0),
+    id: 's',
+    on: made('surface'),
+    to: corner(0, 4),
+    type: 'segment',
+  };
+  expect(
+    marked(draw(form, DEFAULT_TURN, 'shown', [segment]), 's')?.lines
+  ).toHaveLength(1);
+  const strip = stack({
+    faces: ring.slice(0, 3),
+    kind: 'surface',
+    vertices: vertices.slice(0, 8),
+  });
+  expect(pieces(draw(strip, DEFAULT_TURN, 'shown').edges)).toBe(10);
+});
 it('joins edges end to end into runs', () => {
   expect(
     chain([

@@ -129,6 +129,20 @@ export function areaOf(s: Surface, face: number[]) {
     );
 }
 
+export function raiseAxes(points: Vec3[]) {
+  const along = unit(sub(points[1], points[0]));
+  // Use the whole outline for its winding. A drawn base can start
+  // at a reflex corner, and its first triangle may face the other way.
+  const n = unit(
+    points.reduce<Vec3>(
+      (sum, a, i) => add(sum, cross(a, points[(i + 1) % points.length])),
+      [0, 0, 0]
+    )
+  );
+  const across = cross(n, along);
+  return { across, along, n };
+}
+
 export type RaiseOptions = {
   // Offsets are in face units along the first edge and across it towards
   // the polygon. A turn of the camera never changes either direction.
@@ -166,16 +180,7 @@ export function extrude(
     const { footprint, position, shift } = options;
     if (!(footprint > 0 && footprint <= 100) || (drawnBase && inset))
       return null;
-    const along = unit(sub(points[1], points[0]));
-    // Use the whole outline for its winding. A drawn base can start
-    // at a reflex corner, and its first triangle may face the other way.
-    const n = unit(
-      points.reduce<Vec3>(
-        (sum, a, i) => add(sum, cross(a, points[(i + 1) % points.length])),
-        [0, 0, 0]
-      )
-    );
-    const across = cross(n, along);
+    const { along, across, n } = raiseAxes(points);
     const offset = ([u, v]: Vec) => add(mul(along, u), mul(across, v));
     rise = add(rise, offset(shift));
     if (inset) {

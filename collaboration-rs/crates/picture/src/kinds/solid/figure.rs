@@ -1433,6 +1433,13 @@ mod tests {
     }
 
     #[test]
+    fn inset_rim_and_pyramid_draw_without_panel_joins() {
+        let inset = r#"[{"id":"p","kind":"surface","vertices":[[-3,0,3],[3,0,3],[3,0,-3],[-3,0,-3],[-1,0,1],[1,0,1],[1,0,-1],[-1,0,-1],[0,3,0]],"faces":[[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[4,5,8],[5,6,8],[6,7,8],[7,4,8]]}]"#;
+        let figure = drawn(inset, "[]", DEFAULT, Look::Shown, CARD);
+        assert_eq!(pieces(&figure.edges), 12);
+    }
+
+    #[test]
     fn angles_supply_missing_arms_only() {
         let angle = r#"{"id":"a","type":"angle","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"corner":2},{"part":0,"corner":0},{"part":0,"corner":5}],"text":"θ"}"#;
         let figure = drawn(CUBOID, &format!("[{angle}]"), DEFAULT, Look::Shown, CARD);

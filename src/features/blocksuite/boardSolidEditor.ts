@@ -88,6 +88,7 @@ import {
   topsFor,
 } from '@/features/solid/form';
 import {
+  edgeKey,
   flatOf,
   LETTERS,
   length3,
@@ -129,6 +130,7 @@ import {
   draftClick,
   draftPreview,
   drawDraft,
+  grabRaise,
   letters,
   modelPoint,
   type Operation,
@@ -604,7 +606,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     },
     onEscape: () => {
       if (reshape) {
-        if (reshape.drag) {
+        if (reshape.draft?.drag) reshape.draft.drag.end(false);
+        else if (reshape.drag) {
           reshape.drag = undefined;
           reshape.blocked = false;
           drawControls();
@@ -725,7 +728,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       ),
       'ball',
       0,
-      reshape?.drag?.hold
+      reshape?.draft?.drag?.hold ?? reshape?.drag?.hold
     );
   const figureNow = (p: Projection) =>
     figureOf(p, model.hiddenEdges, model.markList);
@@ -1070,7 +1073,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const grabHandle = (at: Vec): Grab | undefined => {
     const state = reshape;
     const part = surface();
-    if (!state || state.draft || !part || !canShape(part)) return;
+    if (!state || !part || !canShape(part)) return;
+    if (state.draft) {
+      const draft = state.draft;
+      if (draft.op.mode !== 'raise') return;
+      return grabRaise(draft, projection(), at, () => {
+        if (reshape !== state || state.draft !== draft) return;
+        drawControls();
+        redraw();
+      });
+    }
     const p = projection();
     if (!p.scale) return;
     const selection = handleAt(part, state.selection, p, at);
@@ -1133,6 +1145,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       let edge = -1,
         distance = 9;
       for (const [index, [a, b]] of edgesOf(part).entries()) {
+        if (!p.solid.edges.has(edgeKey(a, b))) continue;
         const { off } = offLine(at, [p.points[a], p.points[b]]);
         if (off < distance) {
           edge = index;

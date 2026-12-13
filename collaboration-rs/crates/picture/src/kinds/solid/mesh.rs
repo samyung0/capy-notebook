@@ -651,6 +651,49 @@ pub fn build(form: &[Part]) -> Solid {
         }
     }
 
+    // As in panelJoins in mesh.ts, follow opposite edges across a closed
+    // band of flat quads. Keep the boundaries and any open fold lines.
+    if form.first().is_some_and(|part| part.kind == Kind::Surface) {
+        let mut joins = HashSet::new();
+        for (start, edge) in edges.iter().enumerate() {
+            if joins.contains(&start) || edge.faces.len() != 2 {
+                continue;
+            }
+            let mut path = HashSet::new();
+            let mut key = start;
+            let mut from = edge.faces[0];
+            let normal = faces[from].normal;
+            while !path.contains(&key) {
+                let next = &edges[key];
+                let [a, b] = next.faces.as_slice() else { break };
+                from = if *a == from { *b } else { *a };
+                let face = &faces[from];
+                if face.corners.len() != 4 || length3(cross(normal, face.normal)) > EPS {
+                    break;
+                }
+                path.insert(key);
+                let mut opposite = face
+                    .corners
+                    .iter()
+                    .copied()
+                    .filter(|&i| i != next.a && i != next.b);
+                let (Some(a), Some(b)) = (opposite.next(), opposite.next()) else {
+                    break;
+                };
+                let Some(&i) = edge_at.get(&edge_key(a, b)) else {
+                    break;
+                };
+                key = i;
+                if key == start && from == edge.faces[0] {
+                    joins.extend(path.iter().copied());
+                }
+            }
+        }
+        for i in joins {
+            edges[i].faces.clear();
+        }
+    }
+
     let mut corners: Vec<Corner> = Vec::new();
     let mut named: HashSet<usize> = HashSet::new();
     let mut letter = 0;

@@ -102,11 +102,14 @@ export function dragDelta(
     if (normals.some((n) => Math.abs(dot(line, n)) > EPS)) return null;
     return alongLine(line, turn, delta);
   }
-  const [x, y] = delta;
-  const motion = unturned([x, -y, 0], turn);
-  if (!normals.length)
-    return motion.map((n) => Math.round(100 * n) / 100) as Vec3;
-  const n = normals[0];
+  if (normals.length) return planeDelta(normals[0], turn, delta);
+  return unturned([delta[0], -delta[1], 0], turn).map(
+    (n) => Math.round(100 * n) / 100
+  ) as Vec3;
+}
+
+export function planeDelta(n: Vec3, turn: Turn, delta: Vec) {
+  const motion = unturned([delta[0], -delta[1], 0], turn);
   const eye = unturned([0, 0, 1], turn);
   const cosine = dot(n, eye);
   if (Math.abs(cosine) < 0.1)
