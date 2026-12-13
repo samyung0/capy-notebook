@@ -27,12 +27,16 @@ vi.mock('./DrawingBoardScreen', () => ({
     <i data-board={hidden ? 'hidden' : 'shown'} />
   ),
 }));
-// Asset loads (the sample's board and its picture) resolve when the test says.
-const links = vi.hoisted(() => [] as ((asset: { blob: Blob }) => void)[]);
+const link = vi.hoisted(() => ({
+  resolve: (_asset: { blob: Blob }) => undefined as void,
+}));
 vi.mock('@/features/materials/assetLoader', () => ({
   assetUrl: () => 'blob:mock',
   holdAsset: () => () => undefined,
-  loadAsset: () => new Promise((resolve) => links.push(resolve)),
+  loadAsset: (id: string) =>
+    new Promise((resolve) => {
+      if (id === 'asset_board') link.resolve = resolve;
+    }),
   peekAsset: () => undefined,
 }));
 
@@ -123,11 +127,9 @@ it('a part in review or disabled mounts no board ahead; one taking an answer doe
 });
 
 it('a sample field holds the board only once its sample board is fetched', async () => {
-  const gzipped = await new Response(
-    new Blob([new Uint8Array([1, 2, 3])])
-      .stream()
-      .pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer();
+  const json = JSON.stringify({
+    blocks: { page: { 'sys:flavour': 'affine:page' } },
+  });
   const root = mount();
   await act(async () =>
     root.render(
@@ -143,11 +145,8 @@ it('a sample field holds the board only once its sample board is fetched', async
   await runIdle();
   expect(document.querySelector('[data-board]')).toBeNull();
 
-  await act(async () => {
-    for (const resolve of links.splice(0))
-      resolve({ blob: new Blob([gzipped]) });
-  });
-  // Fetched and inflated, the sample shows (unreadable here) and the board waits
+  await act(async () => link.resolve({ blob: new Blob([json]) }));
+  // Fetched and built, the sample shows (unreadable here) and the board waits
   // for idle time.
   for (let i = 0; i < 50 && idle.size === 0; i++)
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
@@ -156,5 +155,4 @@ it('a sample field holds the board only once its sample board is fetched', async
     document.querySelector('[data-board]')?.getAttribute('data-board')
   ).toBe('hidden');
   await act(async () => root.unmount());
-  vi.unstubAllGlobals();
 });

@@ -66,6 +66,7 @@ export function usePlaneEditor() {
     (): PlaneMode | null =>
       editing && {
         camera: editing.camera,
+        drawn: editing.drawn,
         history: editing.history,
         leaving,
         list: editing.list,

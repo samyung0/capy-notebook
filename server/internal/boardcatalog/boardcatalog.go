@@ -82,11 +82,57 @@ var Values = []string{
 // 2026-12-06) and a solid's marks (by part id).
 var KeyedItems = []string{"graphElement", "bar", "pieLabel", "spoke", "shapeMark", "solidMark"}
 
+// Assets is what a kind brings onto a board beside its stored keys
+// (todo-canvas-picture-renderer.md §12): File is one of AssetFiles, and
+// Counts says it is one of the BOARD_IMAGES_MAX pictures a board holds, which
+// the server resolves each time it draws the board (Epo 2026-12-10).
+type Assets struct {
+	File   string `json:"file"`
+	Counts bool   `json:"counts"`
+}
+
+// AssetFiles are what a kind's Assets.File names:
+//
+//   - none: nothing beyond its keys;
+//   - picture: a picture file the board names by its `sourceId` (an image
+//     asset, sent with a draw);
+//   - film: a film's file, drawn as its stored first frame (§12: films join
+//     question boards after their mock, as one of the 10);
+//   - material: a workspace material by its id (a quiz, a flashcard set, a
+//     film), opened, never kept with the board;
+//   - outside: what the board shows from elsewhere and never keeps (an emoji
+//     of the app's, a KLIPY GIF, a link's page).
+var AssetFiles = []string{"none", "picture", "film", "material", "outside"}
+
+// Pictures are how a picture of the board kept for it (Done's in the
+// browser, the server's picture renderer) draws a kind:
+//
+//   - itself: as the editor shows it;
+//   - frame: its stored first frame (a film, §12);
+//   - nothing: nothing of its own (a group: what it holds draws);
+//   - refused: no board the server draws holds it (the question board does
+//     not), so the renderer refuses it.
+var Pictures = []string{"itself", "frame", "nothing", "refused"}
+
+// Cards are how a workspace canvas's list card (`drawBoardPreview`) draws a
+// kind:
+//
+//   - sketch: its own light sketch (a picture is a grey box, a note's
+//     paragraphs and lists are its lines);
+//   - frame: its stored first frame (a film, §12);
+//   - titled: a card with its title and kind;
+//   - nothing: nothing (a group and a mind map, whose nodes are shapes; a
+//     link or picture card, which only the MCP viewer draws).
+var Cards = []string{"sketch", "frame", "titled", "nothing"}
+
 // Element is a kind on the canvas layer (the surface's elements).
 type Element struct {
-	Type   string   `json:"type"`
-	Boards []string `json:"boards"`
-	Keys   []Key    `json:"keys"`
+	Type    string   `json:"type"`
+	Boards  []string `json:"boards"`
+	Assets  Assets   `json:"assets"`
+	Picture string   `json:"picture"`
+	Card    string   `json:"card"`
+	Keys    []Key    `json:"keys"`
 }
 
 // Block is a kind on the block tree, with the blocks it may sit under.
@@ -94,8 +140,14 @@ type Block struct {
 	Flavour string   `json:"flavour"`
 	Parents []string `json:"parents"`
 	Boards  []string `json:"boards"`
+	Assets  Assets   `json:"assets"`
+	Picture string   `json:"picture"`
+	Card    string   `json:"card"`
 	Keys    []Key    `json:"keys"`
 }
+
+// noAssets is a kind that brings nothing onto a board.
+var noAssets = Assets{File: "none"}
 
 // Prop is a block prop only the boards listed hold, beside the ones every board's
 // block of its flavour holds. The browser's board rules (boardRules.ts) check its
@@ -125,9 +177,59 @@ type Catalog struct {
 	// collaboration server loads BlockSuite. Each value is a string or an int.
 	Enums  map[string][]any `json:"enums"`
 	Limits map[string]int64 `json:"limits"`
+	// The numbers an element or block holds, each kept to what the editor makes
+	// (Epo 2026-12-12): collab refuses an agent's write on any canvas past one, the
+	// picture renderer a board past one, and the browser's Done a board the server
+	// draws past one.
+	Ranges []Range `json:"ranges"`
 	// The emoji a picture may show, by code points: Noto Animated Emoji (Google, CC
 	// BY 4.0, credited on the Credits page), resized in public/emoji/noto.
 	Emoji []string `json:"emoji"`
+}
+
+// Range keeps a number of the kinds listed (every kind when none are) from Min
+// to Max. What is a stored key (a block's without `prop:`) or a number each layer
+// works out the same way: "xywh width" and "xywh height", "rows" (a plane's
+// elements) and "axisMax ÷ axisStep" (a chart's lines, defaults 10 and 2). An
+// absent value is in range. Every other number an element or block holds is
+// kept within NUMBER_MAX either way.
+type Range struct {
+	Kinds []string `json:"kinds"`
+	What  string   `json:"what"`
+	Min   float64  `json:"min"`
+	Max   float64  `json:"max"`
+}
+
+// ranges are the editor's ranges (Epo 2026-12-12), from the limits: line widths as
+// BlockSuite's LineWidth offers them (model/src/consts/line.ts), a highlighter's as
+// its menu does, the roughness the editor writes (the default), a rect's corner
+// radius in pixels, a plane's zoom either way (graph/view.ts), its rows, a chart's numbered
+// lines (boardChart.ts axisAbove) and an element's side as a resize stops
+// (BlockSuite's interactivity manager).
+func ranges(limits map[string]int64, defaults map[string]map[string]any) []Range {
+	limit := func(name string) float64 {
+		value, ok := limits[name]
+		if !ok {
+			panic("no limit " + name)
+		}
+		return float64(value)
+	}
+	roughness := func(kind string) float64 { return defaults[kind]["roughness"].(float64) }
+	lineMin, lineMax := limit("LINE_WIDTH_MIN"), limit("LINE_WIDTH_MAX")
+	side := limit("ELEMENT_SIDE_MAX")
+	return []Range{
+		{Kinds: []string{"shape", "connector"}, What: "strokeWidth", Min: lineMin, Max: lineMax},
+		{Kinds: []string{"brush"}, What: "lineWidth", Min: lineMin, Max: lineMax},
+		{Kinds: []string{"highlighter"}, What: "lineWidth", Min: limit("HIGHLIGHTER_WIDTH_MIN"), Max: limit("HIGHLIGHTER_WIDTH_MAX")},
+		{Kinds: []string{"shape"}, What: "roughness", Max: roughness("shape")},
+		{Kinds: []string{"connector"}, What: "roughness", Max: roughness("connector")},
+		{Kinds: []string{"shape"}, What: "radius", Max: limit("RADIUS_MAX")},
+		{Kinds: []string{"plane"}, What: "ppu", Min: 1 / limit("PLANE_ZOOM_MAX"), Max: limit("PLANE_ZOOM_MAX")},
+		{Kinds: []string{"plane"}, What: "rows", Max: limit("ELEMENTS_MAX")},
+		{Kinds: []string{"chart"}, What: "axisMax ÷ axisStep", Max: limit("AXIS_LINES_MAX")},
+		{Kinds: []string{}, What: "xywh width", Max: side},
+		{Kinds: []string{}, What: "xywh height", Max: side},
+	}
 }
 
 // req is a key that must be there and hold a value.
@@ -213,15 +315,15 @@ func with(keys []Key, more ...Key) []Key { return append(slices.Clone(keys), mor
 
 // Get is the catalog.
 func Get() Catalog {
-	return Catalog{
+	c := Catalog{
 		Boards: both,
 		// Each element type's stored keys: BlockSuite's `@field`s, ours on the cards.
 		// A connector's place comes from its ends, and a group's and a mind map's from
 		// what they hold, so they store none.
 		Elements: []Element{
-			{Type: "brush", Boards: both, Keys: stroke},
-			{Type: "highlighter", Boards: both, Keys: stroke},
-			{Type: "shape", Boards: both, Keys: element(
+			{Type: "brush", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: stroke},
+			{Type: "highlighter", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: stroke},
+			{Type: "shape", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				opt("color", "colour"),
 				// A `polygon`'s own corners (vendored local change 88); other types
 				// ignore them. A `polygon` holds them (boardRules' and collab's
@@ -261,7 +363,7 @@ func Get() Catalog {
 				opt("textVerticalAlign", "enum:textVerticalAlign"),
 				req("xywh", "place"),
 			)},
-			{Type: "connector", Boards: both, Keys: element(
+			{Type: "connector", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				opt("frontEndpointStyle", "enum:pointStyle"),
 				opt("labelConstraints", "labelConstraints"),
 				opt("labelDisplay", "boolean"),
@@ -279,7 +381,7 @@ func Get() Catalog {
 				req("target", "connection"),
 				opt("text", "text"),
 			)},
-			{Type: "text", Boards: both, Keys: element(
+			{Type: "text", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				opt("color", "colour"),
 				opt("fontFamily", "string"),
 				opt("fontSize", "number"),
@@ -291,12 +393,12 @@ func Get() Catalog {
 				opt("textAlign", "enum:textAlign"),
 				req("xywh", "place"),
 			)},
-			{Type: "group", Boards: both, Keys: element(
+			{Type: "group", Boards: both, Assets: noAssets, Picture: "nothing", Card: "nothing", Keys: element(
 				req("children", "groupChildren"),
 				req("title", "text"),
 			)},
 			// A plane holds a graph, whose elements are checked as every graph's.
-			{Type: "plane", Boards: both, Keys: element(
+			{Type: "plane", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("elements", "keyed:ELEMENTS_MAX:graphElement"),
 				opt("fit", "boolean"),
 				opt("polar", "boolean"),
@@ -306,7 +408,7 @@ func Get() Catalog {
 				req("xywh", "place"),
 				req("y0", "number"),
 			)},
-			{Type: "chart", Boards: both, Keys: element(
+			{Type: "chart", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("axisMax", "axisMax"),
 				req("axisStep", "positive"),
 				req("bars", "keyed:BARS_MAX:bar"),
@@ -316,7 +418,7 @@ func Get() Catalog {
 				req("spokes", "keyed:SPOKES_MAX:spoke"),
 				req("xywh", "place"),
 			)},
-			{Type: "formula", Boards: both, Keys: element(
+			{Type: "formula", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("latex", "upTo:LATEX_MAX"),
 				opt("rotate", "number"),
 				req("xywh", "place"),
@@ -325,7 +427,7 @@ func Get() Catalog {
 			// parts stacked face to face, each with its id and exactly its sizes, its
 			// turn, its hidden edges and its keyed marks, naming parts and segments by
 			// id, twice the marks a card keeps in all.
-			{Type: "solid", Boards: both, Keys: element(
+			{Type: "solid", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("form", "solidForm"),
 				req("hiddenEdges", "enum:hiddenEdges"),
 				req("marks", "keyed:SOLID_MARKS_KEPT_MAX:solidMark"),
@@ -335,21 +437,21 @@ func Get() Catalog {
 				req("yaw", "number"),
 			)},
 			// AFFiNE's mind map: its topics and ideas are shapes it lays out.
-			{Type: "mindmap", Boards: []string{Workspace}, Keys: element(
+			{Type: "mindmap", Boards: []string{Workspace}, Assets: noAssets, Picture: "refused", Card: "nothing", Keys: element(
 				req("children", "mindmapChildren"),
 				req("layoutType", "enum:layoutType"),
 				req("style", "enum:mindmapStyle"),
 			)},
 		},
 		Blocks: []Block{
-			{Flavour: "affine:page", Parents: []string{}, Boards: both, Keys: block(
+			{Flavour: "affine:page", Parents: []string{}, Boards: both, Assets: noAssets, Picture: "nothing", Card: "nothing", Keys: block(
 				opt("title", "text"),
 			)},
 			// The canvas's holder: BlockSuite's boxed map of element id to element.
-			{Flavour: "affine:surface", Parents: []string{"affine:page"}, Boards: both, Keys: block(
+			{Flavour: "affine:surface", Parents: []string{"affine:page"}, Boards: both, Assets: noAssets, Picture: "nothing", Card: "nothing", Keys: block(
 				req("elements", "surfaceElements"),
 			)},
-			{Flavour: "affine:note", Parents: []string{"affine:page"}, Boards: both, Keys: block(
+			{Flavour: "affine:note", Parents: []string{"affine:page"}, Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: block(
 				opt("background", "background"),
 				opt("comments", "booleanMap"),
 				opt("displayMode", "enum:noteDisplayMode"),
@@ -360,14 +462,14 @@ func Get() Catalog {
 				opt("rotate", "number"),
 				req("xywh", "place"),
 			)},
-			{Flavour: "affine:paragraph", Parents: []string{"affine:note", "affine:paragraph", "affine:list"}, Boards: both, Keys: block(with(meta,
+			{Flavour: "affine:paragraph", Parents: []string{"affine:note", "affine:paragraph", "affine:list"}, Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: block(with(meta,
 				opt("collapsed", "boolean"),
 				opt("comments", "booleanMap"),
 				opt("text", "text"),
 				opt("textAlign", "enum:textAlign"),
 				opt("type", "enum:paragraphType"),
 			)...)},
-			{Flavour: "affine:list", Parents: []string{"affine:note", "affine:paragraph", "affine:list"}, Boards: both, Keys: block(with(meta,
+			{Flavour: "affine:list", Parents: []string{"affine:note", "affine:paragraph", "affine:list"}, Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: block(with(meta,
 				opt("checked", "boolean"),
 				opt("collapsed", "boolean"),
 				opt("comments", "booleanMap"),
@@ -378,28 +480,32 @@ func Get() Catalog {
 			)...)},
 			// Also under a paragraph, a list or an image: BlockSuite's paste into an
 			// indented line and Tab nest one there.
-			{Flavour: "affine:image", Parents: []string{"affine:surface", "affine:note", "affine:paragraph", "affine:list", "affine:image"}, Boards: both, Keys: block(with(meta,
-				opt("caption", "string"),
-				opt("comments", "booleanMap"),
-				opt("height", "number"),
-				opt("index", "string"),
-				opt("lockedBySelf", "boolean"),
-				opt("rotate", "number"),
-				opt("size", "number"),
-				opt("sourceId", "string"),
-				opt("textAlign", "enum:textAlign"),
-				opt("width", "number"),
-				opt("xywh", "place"),
-			)...)},
+			{Flavour: "affine:image", Parents: []string{"affine:surface", "affine:note", "affine:paragraph", "affine:list", "affine:image"}, Boards: both,
+				// One of the 10 a board holds (Epo 2026-12-10, P8); the list card draws
+				// a grey box, a note's sketch nothing.
+				Assets: Assets{File: "picture", Counts: true}, Picture: "itself", Card: "sketch", Keys: block(with(meta,
+					opt("caption", "string"),
+					opt("comments", "booleanMap"),
+					opt("height", "number"),
+					opt("index", "string"),
+					opt("lockedBySelf", "boolean"),
+					opt("rotate", "number"),
+					opt("size", "number"),
+					opt("sourceId", "string"),
+					opt("textAlign", "enum:textAlign"),
+					opt("width", "number"),
+					opt("xywh", "place"),
+				)...)},
 			// A picture that plays by itself: an animated emoji, or a KLIPY GIF by link.
+			// A KLIPY GIF draws nothing on any kept picture (Epo 2026-12-10).
 			{Flavour: "affine:embed-capy-picture", Parents: []string{"affine:surface"}, Boards: []string{Workspace},
-				Keys: card("card:picture", "kind", "label", "ref")},
+				Assets: Assets{File: "outside"}, Picture: "refused", Card: "nothing", Keys: card("card:picture", "kind", "label", "ref")},
 			// A link card (a YouTube video shows its poster) and a workspace quiz, set or
 			// film.
 			{Flavour: "affine:embed-capy-link", Parents: []string{"affine:surface"}, Boards: []string{Workspace},
-				Keys: card("card:link", "url", "videoId")},
+				Assets: Assets{File: "outside"}, Picture: "refused", Card: "nothing", Keys: card("card:link", "url", "videoId")},
 			{Flavour: "affine:embed-capy-material", Parents: []string{"affine:surface"}, Boards: []string{Workspace},
-				Keys: card("card:material", "kind", "materialId", "title")},
+				Assets: Assets{File: "material"}, Picture: "refused", Card: "titled", Keys: card("card:material", "kind", "materialId", "title")},
 		},
 		Props: []Prop{
 			// A question's answer area (Canvas parts, Epo 2026-11-23): its top left in
@@ -503,6 +609,37 @@ func Get() Catalog {
 			"SHAPE_CORNERS_MAX": 12,
 			// A shape's marks of one shape type, as a plane's graph elements.
 			"SHAPE_MARKS_MAX": fieldlimits.QuestionGraphElements,
+			// The numbers a board holds, as the editor makes them (Epo 2026-12-12;
+			// Ranges, picture::bounds, serverDrawn.ts): the
+			// line widths of shapes, connectors and pens (BlockSuite's LineWidth,
+			// model/src/consts/line.ts) and of highlighters; a rect's corner radius
+			// in pixels (the editor writes 0 or a share of 0.1; agents pixels); a
+			// plane's zoom either way (graph/view.ts); an element's side, as a
+			// resize stops (BlockSuite's
+			// interactivity manager, 5e6); a chart's numbered lines (boardChart.ts
+			// axisAbove); all in Ranges. The blocks a note holds and a numbered
+			// item's order, which the editor leaves open, bound only boards the
+			// server draws (Epo 2026-12-12).
+			//
+			// NUMBER_MAX is the overflow guard (Epo 2026-12-12): every number any
+			// element or block holds, on every canvas, is within it either way.
+			// Times the largest zoom (PLANE_ZOOM_MAX) it stays within 1e18, whose
+			// square f32 still holds (3.4e38), so no product or square in the
+			// drawing maths turns infinite; it is far above anything the editor
+			// makes (sides of 5e6, chart axes of AXIS_MAX). tiny-skia's fixed point
+			// panics from about 1e9 device pixels, below the guard: the renderer
+			// clips huge geometry, and the draw's child contains what it misses.
+			"NUMBER_MAX":            1_000_000_000_000,
+			"LINE_WIDTH_MIN":        2,
+			"LINE_WIDTH_MAX":        12,
+			"HIGHLIGHTER_WIDTH_MIN": 10,
+			"HIGHLIGHTER_WIDTH_MAX": 30,
+			"RADIUS_MAX":            1000,
+			"PLANE_ZOOM_MAX":        1_000_000,
+			"NOTE_BLOCKS_MAX":       100,
+			"LIST_ORDER_MAX":        9999,
+			"ELEMENT_SIDE_MAX":      5_000_000,
+			"AXIS_LINES_MAX":        100,
 			// A picture's label (an emoji, a GIF's title) and its link.
 			"PICTURE_LABEL_MAX": 120,
 			"PICTURE_REF_MAX":   2048,
@@ -513,6 +650,9 @@ func Get() Catalog {
 			// A canvas room's live Yjs state, history included (the answer board's
 			// saved bytes are DRAWING_BOARD_MAX in the question bounds).
 			"CANVAS_BOARD_MAX": fieldlimits.CanvasBoardBytes,
+			// The levels a stored board's JSON nests at most, which Go checks
+			// and collab's question route parses (fieldlimits.DrawingBoardDepth).
+			"BOARD_JSON_DEPTH_MAX": fieldlimits.DrawingBoardDepth,
 			// A picture on an answer board or a question's canvas after
 			// compression, and how many a board holds (Epo 2026-12-10, P8; the
 			// workspace canvas's are editor assets, under the plan's image cap).
@@ -535,4 +675,6 @@ func Get() Catalog {
 			"1f3af", "1f680", "1f3c6", "1f947", "23f0", "1f4c8", "1f440", "1f308",
 		},
 	}
+	c.Ranges = ranges(c.Limits, c.Defaults)
+	return c
 }

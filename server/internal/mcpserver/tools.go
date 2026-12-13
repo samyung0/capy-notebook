@@ -313,11 +313,16 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			}
 			// The detail (a database error, an internal host) stays in the
 			// log line and Sentry; the client gets the trace id to quote, and
-			// what a bank write says landed before it failed (failedWrite).
+			// what a bank write says landed before it failed (failedWrite),
+			// or which lost canvas picture a publish could not draw again
+			// (canvas_picture_failed, Epo 2026-12-12: words with no error text).
 			report(ctx, c, start, outcomeFailed, err)
 			text := c.tool + " failed;"
 			if failure := (*failedWrite)(nil); errors.As(err, &failure) {
 				text = c.tool + " failed: " + failure.said + "."
+			}
+			if lost := (*routeErr)(nil); errors.As(err, &lost) && lost.code == "canvas_picture_failed" {
+				text = c.tool + " failed: " + lost.detail + "."
 			}
 			return nil, zero, fmt.Errorf("%s Capy's logs hold the detail (trace %s)", text, obs.TraceID(ctx))
 		}
@@ -449,7 +454,7 @@ func (r refusal) Error() string { return string(r) }
 func refused(err error) bool {
 	var route *routeErr
 	if errors.As(err, &route) {
-		return route.status < http.StatusInternalServerError
+		return route.status < http.StatusInternalServerError || route.code == "collaboration_busy"
 	}
 	var r refusal
 	return errors.As(err, &r)
@@ -656,6 +661,13 @@ func newRouteErr(rec *recorder) *routeErr {
 		body.Code, e.details = body.Errors[0].Message, body.Errors[0].Value
 	}
 	e.code, e.detail = body.Code, cmp.Or(body.Message, body.Detail)
+	// The collaboration server busy is a refusal the agent may retry, in its
+	// own words (store.CollaborationBusyText, Epo 2026-12-11), as every
+	// agent path reads it.
+	if body.Code == "collaboration_busy" {
+		e.message = store.CollaborationBusyText
+		return e
+	}
 	if guidance, ok := refusalGuidance[body.Code]; ok && rec.status == http.StatusForbidden {
 		e.message = body.Code + ": " + e.detail + "\n" + guidance
 		return e

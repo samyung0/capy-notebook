@@ -8,7 +8,9 @@
 //! from 176 to 16 MiB above idle, in 5 to 31 ms. glibc holds each arena's
 //! lock while it trims it, and production runs two arenas
 //! (`MALLOC_ARENA_MAX=2`), so a trim stalls allocations server-wide: trims
-//! are spaced `TRIM_SPACING` apart.
+//! are spaced `TRIM_SPACING` apart. Memory admission trims once more before
+//! it refuses, when the last trim ended over a second ago
+//! ([before_refusal], todo-collab-memory.md rule 5).
 //!
 //! Only on Linux with glibc (`target_os = "linux"`, `target_env = "gnu"`),
 //! the production image's. That is a platform cfg, not a fallback: elsewhere,
@@ -106,9 +108,23 @@ pub fn give_back() {
     glibc::give_back();
 }
 
+/// Before memory admission refuses a load or a transient
+/// (todo-collab-memory.md, rule 5): trims at once, on the calling blocking
+/// thread, unless a trim ended under a second ago. Admission reads used
+/// again either way.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn before_refusal() {
+    glibc::before_refusal()
+}
+
+/// Elsewhere than glibc nothing is trimmed.
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub fn before_refusal() {}
+
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod glibc {
-    use std::time::Instant;
+    use std::sync::{Mutex, PoisonError};
+    use std::time::{Duration, Instant};
 
     use serde_json::json;
 
@@ -117,12 +133,35 @@ mod glibc {
 
     static TRIMS: Trims<fn()> = Trims::new(trim as fn(), TRIM_SPACING);
 
+    /// When the last trim ended, of either cause. Held while a refusal's
+    /// trim runs, so refusals at once trim once.
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+
+    /// The least time from a trim's end to a refusal's trim.
+    const REFUSAL_SPACING: Duration = Duration::from_secs(1);
+
     pub fn give_back() {
         let _ = TRIMS.request();
     }
 
-    /// One trim, logged with its time and the process's RSS around it.
+    pub fn before_refusal() {
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if (*last).is_some_and(|ended| ended.elapsed() < REFUSAL_SPACING) {
+            return;
+        }
+        trimmed("refusal");
+        *last = Some(Instant::now());
+    }
+
+    /// One spaced trim.
     fn trim() {
+        trimmed("spaced");
+        *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+
+    /// One trim, logged with its cause, its time and the process's RSS
+    /// around it.
+    fn trimmed(cause: &str) {
         let before = rss_kib();
         let started = Instant::now();
         let released = malloc_trim();
@@ -131,6 +170,7 @@ mod glibc {
             Level::Info,
             "memory trimmed",
             json!({
+                "cause": cause,
                 "ms": (took.as_secs_f64() * 10_000.0).round() / 10.0,
                 "released": released,
                 "rss_after_kib": rss_kib(),

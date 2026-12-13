@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -790,6 +791,9 @@ func (in saveAssignmentIn) aim(ctx context.Context, s Store) store.MCPWrite {
 type saveAssignmentOut struct {
 	Assignment map[string]any `json:"assignment" jsonschema:"The assignment as the app shows it to its staff"`
 	Created    bool           `json:"created"`
+	// Processing: made published, it waits on its lost canvas pictures
+	// (publishingText).
+	Processing string `json:"processing,omitempty" jsonschema:"Set when publishing is processing: Capy draws the graded quiz's lost canvas pictures and publishes it after the last"`
 }
 
 // saveAssignment creates an assignment (POST /api/workspaces/{id}/assignments),
@@ -901,7 +905,7 @@ func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignment
 	id, _ := made["id"].(string)
 	ws, _ := made["workspaceId"].(string)
 	c.wrote("create_assignment", ws, assignmentItem(id))
-	return saveAssignmentOut{Assignment: appKind(withoutLinks(made)), Created: true}, nil
+	return saveAssignmentOut{Assignment: appKind(withoutLinks(made)), Created: true, Processing: publishingText(made)}, nil
 }
 
 // formOf is the settings form of an assignment as staff read it, as the
@@ -1022,6 +1026,9 @@ type setAssignmentStateOut struct {
 	AssignmentID string         `json:"assignment_id"`
 	State        string         `json:"state"`
 	Assignment   map[string]any `json:"assignment,omitempty" jsonschema:"The assignment after the change, for a staff change"`
+	// Processing: publishing waits on its lost canvas pictures (Epo
+	// 2026-12-12, store.CanvasQueueAt).
+	Processing string `json:"processing,omitempty" jsonschema:"Set when publishing is processing: Capy draws the draft's lost canvas pictures and publishes it after the last"`
 }
 
 // assignmentStates are each staff state's route and the operation its
@@ -1059,10 +1066,23 @@ func (t *tools) setAssignmentState(ctx context.Context, c *call, in setAssignmen
 		return out, err
 	}
 	t.wroteItem(ctx, c, state.operation, assignmentItem(in.AssignmentID))
+	out.Processing = publishingText(assignment)
 	if assignment != nil {
 		out.Assignment = appKind(withoutLinks(assignment))
 	}
 	return out, nil
+}
+
+// publishingText says a publish is processing, with its counts, when the
+// assignment is publishing while its canvas pictures are drawn.
+func publishingText(assignment map[string]any) string {
+	manage, _ := assignment["manage"].(map[string]any)
+	publishing, _ := manage["publishing"].(map[string]any)
+	if publishing == nil {
+		return ""
+	}
+	return fmt.Sprintf("Publishing is processing: %v of %v canvases drawn. Capy draws its lost canvas pictures "+
+		"and publishes it after the last; read it with get_assignment to follow it.", publishing["done"], publishing["total"])
 }
 
 type deleteAssignmentIn struct {

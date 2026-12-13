@@ -47,6 +47,28 @@ func TestAuthorityLimitRefusalsNameTheirReason(t *testing.T) {
 	}
 }
 
+// todo-collab-memory.md step 5: the collaboration server's busy answer (503
+// collaboration_busy, its memory share full) is a refusal the agent reads in
+// Epo's words (2026-12-11), nothing applied, never an unknown outcome or a
+// report.
+func TestCollaborationBusyIsARefusal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"collaboration_busy","message":"collaboration server busy; nothing was applied"}`))
+	}))
+	defer srv.Close()
+	s := &Store{collaborationHTTP: srv.Client()}
+	err := s.postCollaboration(t.Context(), srv.URL, "secret", "/edit", map[string]any{}, nil)
+	var refusal *EditRefusal
+	if !errors.As(err, &refusal) || refusal.Code != agenttools.ErrUnavailableTarget ||
+		refusal.Message != "The server is busy; nothing was changed. Try again in a minute." {
+		t.Fatalf("err = %v", err)
+	}
+	if !errors.Is(err, ErrCollaborationBusy) || errors.Is(err, ErrAuthorityUnavailable) {
+		t.Fatalf("err = %v is not only busy", err)
+	}
+}
+
 // The authority's edit refusals reach the model as sent: the code, the
 // message naming the rule, and the target as it reads now (a block, or the
 // material's blocks), which the pipeline shows for the retry.
@@ -150,7 +172,8 @@ func TestOversizedContentCommandIsALimitRefusal(t *testing.T) {
 // 503 still is. The caller's answer is the unavailable authority's either way.
 // One whose projection was refused because the material went to Trash
 // applied: it is answered as applied and reports nothing (Q784 A; fails if
-// it is taken for an unavailable authority).
+// it is taken for an unavailable authority). One refused busy (memory
+// admission refused its build) applied nothing and reports nothing.
 func TestRoomUnavailableContentCommandIsNotReported(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
@@ -186,6 +209,7 @@ func TestRoomUnavailableContentCommandIsNotReported(t *testing.T) {
 		{`{"code":"unavailable_target","message":"collaboration room is being reset"}`, 0, false},
 		{`{"message":"collaboration room unavailable"}`, 1, false},
 		{`{"code":"unavailable_target","message":"the material is in Trash"}`, 0, true},
+		{`{"code":"collaboration_busy","message":"collaboration server busy; nothing was applied"}`, 0, false},
 	} {
 		answer.Store(tc.answer)
 		events.events.Store(0)
@@ -196,6 +220,52 @@ func TestRoomUnavailableContentCommandIsNotReported(t *testing.T) {
 		obs.CaptureErr(reporting, err, nil)
 		if got := events.events.Load(); got != tc.events {
 			t.Fatalf("%s: %d Sentry events, want %d", tc.answer, got, tc.events)
+		}
+	}
+}
+
+// The 2026-12-11 combined review: a write's markdown answers come in one
+// answer, read up to the child's 32 MiB cap (the recheck's one command of four
+// alias-expanded quiz fences answered 13.5 MB), and a conversion that failed
+// (a crashed child, a short answer) is a refusal with nothing saved, not an
+// unknown outcome.
+func TestAgentMarkdownConversions(t *testing.T) {
+	var status atomic.Int32
+	var answer atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write(answer.Load().([]byte))
+	}))
+	defer srv.Close()
+	s := &Store{collaborationHTTP: srv.Client(), markdownURL: srv.URL, markdownSecret: "secret"}
+
+	// The recheck's sizes: one command, four fences of 3.38 MB.
+	fence := `{"kind":"quiz","questions":{"x":"` + strings.Repeat("A", 3380000) + `"}}`
+	body := `[{"document":{"schemaVersion":1,"value":[]},"embedded":[` + strings.Join([]string{fence, fence, fence, fence}, ",") + `]}]`
+	if len(body) <= collaborationAnswerLimit {
+		t.Fatalf("the answer is %d bytes", len(body))
+	}
+	status.Store(http.StatusOK)
+	answer.Store([]byte(body))
+	conversions, err := s.ConvertAgentMarkdown(t.Context(), []string{"a"})
+	if err != nil || len(conversions) != 1 || len(conversions[0].Converted.Embedded) != 4 {
+		t.Fatalf("%d conversions, err = %v", len(conversions), err)
+	}
+
+	for _, tc := range []struct {
+		status int
+		answer string
+	}{
+		{http.StatusServiceUnavailable, `{"message":"markdown conversion failed"}`},
+		{http.StatusOK, `[{"document":{"schemaVersion":1,"value":[]},"embedded":[]}]`},
+	} {
+		status.Store(int32(tc.status))
+		answer.Store([]byte(tc.answer))
+		_, err := s.ConvertAgentMarkdown(t.Context(), []string{"a", "b"})
+		var refusal *EditRefusal
+		if !errors.As(err, &refusal) || refusal.Code != agenttools.ErrUnavailableTarget ||
+			refusal.Message != "markdown conversion failed; nothing was changed" || errors.Is(err, ErrAuthorityUnavailable) {
+			t.Fatalf("%d %s: err = %v", tc.status, tc.answer, err)
 		}
 	}
 }

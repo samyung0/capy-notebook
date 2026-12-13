@@ -536,7 +536,7 @@ func main() {
 	go runTrashSweep(ctx, st)
 	go runBlobReaper(ctx, st, blobStore, artifactTTL{
 		CaptionDays: envInt("CAPY_CAPTION_CACHE_TTL_DAYS", 90),
-	})
+	}, assets)
 	go runBlobSweep(ctx, st, blobStore)
 	go runOverQuotaNoticeWorker(ctx, st)
 	go runCollaborationEvictionWorker(ctx, st, rdb)
@@ -600,6 +600,9 @@ func main() {
 	// Read-back spools of completes a crashed run left behind.
 	httpapi.RemoveUploadSpools(os.TempDir())
 	srv := httpapi.NewServer(addr, httpapi.New(st, blobStore, pipe, rdb, parser, cfg))
+	// Finishing an outstanding publish needs the plan catalog and the
+	// notification hook installed by httpapi.New.
+	go boardpictures.NewWorker(boardPictures, st).Run(ctx)
 	// After New: a paper the sweep submits starts its read through the handler.
 	go runAssignmentSweep(ctx, st, rdb)
 	runUsageWorkers(ctx, st, rdb, reconcile.Config{

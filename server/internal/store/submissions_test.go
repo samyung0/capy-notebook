@@ -376,7 +376,7 @@ func TestPaperReadUsesTheAttemptsOwnCopy(t *testing.T) {
 	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.attemptID, map[string]any{}, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.RepublishAssignment(ctx, f.user, run.assignment.ID, frozenFixture(t)[:1], now.Add(2*time.Minute)); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, run.assignment.ID, f.snapshot(frozenFixture(t)[:1]), now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	paper, err := f.s.GetPaper(ctx, run.attemptID)

@@ -61,7 +61,8 @@ from pipeline.retrieval.usage_extract import NormalizedUsage
 # capture_page and the deck rules no longer naming it (Epo 2026-12-11; the
 # messages and schemas keys and skills/deck_building alone, skills/
 # office_building removed), and create_material's cards at most 500 (Epo
-# 2026-12-11, "Yes, both"; schemas/owner and schemas/owner_office alone).
+# 2026-12-11, "Yes, both"; schemas/owner and schemas/owner_office alone)
+# and grouping related material edits (Epo 2026-12-12, skills/editing alone).
 GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 
 # Hashes of what the in-app chat agent is sent in both chats (D17,

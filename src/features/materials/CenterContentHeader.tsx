@@ -67,6 +67,8 @@ import type { OpenItem } from './openItem';
 import { RoomPresence } from './RoomPresence';
 
 const STATUS_ICON = {
+  // Edits stay on this device, as offline (decision 9 A: neutral ink).
+  busy: 'cloudOff',
   connecting: 'cloudSync',
   error: 'cloudAlert',
   offline: 'cloudOff',
@@ -177,21 +179,38 @@ export function EditorSaveStatus({
   const failed =
     editorStatus.saveState === 'error' || editorStatus.saveState === 'unsaved';
   const opening = editorStatus.saveState === 'opening';
+  // A dialog's label needs no tooltip but busy's, which says where the edits
+  // are as the header's does (decision 9 A).
+  const busy = editorStatus.saveState === 'busy';
   if (labelled)
     return (
-      <span
-        className={cn(
-          'ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[0.8125rem] text-fg-muted',
-          failed && 'text-solid-error'
+      <Tooltip disabled={!busy}>
+        <TooltipTrigger
+          className={cn(
+            'ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[0.8125rem] text-fg-muted',
+            failed && 'text-solid-error',
+            busy &&
+              'rounded-button outline-none focus-visible:ring-2 focus-visible:ring-action'
+          )}
+          data-save-state={editorStatus.saveState}
+          data-testid="editor-save-state"
+          render={<span role="status" />}
+          tabIndex={busy ? 0 : undefined}
+        >
+          {/* Lifted 1px to Fustat's cap band, level with the label. */}
+          <StatusIcon state={editorStatus.saveState} />
+          {opening ? (
+            <span className="sr-only">{statusLabel}</span>
+          ) : (
+            statusLabel
+          )}
+        </TooltipTrigger>
+        {busy && (
+          <TooltipContent side="bottom">
+            {m.editor_status_busy_tooltip()}
+          </TooltipContent>
         )}
-        data-save-state={editorStatus.saveState}
-        data-testid="editor-save-state"
-        role="status"
-      >
-        {/* Lifted 1px to Fustat's cap band, level with the label. */}
-        <StatusIcon state={editorStatus.saveState} />
-        {opening ? <span className="sr-only">{statusLabel}</span> : statusLabel}
-      </span>
+      </Tooltip>
     );
   return (
     <Tooltip onOpenChange={setHovered} open={hovered || slowedLine}>
@@ -227,10 +246,15 @@ export function EditorSaveStatus({
           <span className="sr-only">{m.editor_open_slowed()}</span>
         )}
       </TooltipTrigger>
-      {/* Opening has no words but the slowed line. */}
+      {/* Opening has no words but the slowed line; busy says where the
+          edits are (decision 9 A). */}
       {(slowedLine || !opening) && (
         <TooltipContent side="bottom">
-          {slowedLine ? m.editor_open_slowed() : statusLabel}
+          {slowedLine
+            ? m.editor_open_slowed()
+            : busy
+              ? m.editor_status_busy_tooltip()
+              : statusLabel}
         </TooltipContent>
       )}
     </Tooltip>

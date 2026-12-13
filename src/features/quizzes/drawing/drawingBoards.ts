@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, isApiError } from '@/api/client';
 import type { StoredDrawingLinks } from '@/api/types';
 import { toBase64 } from '@/features/blocksuite/base64';
+import type { BoardJson } from '@/features/blocksuite/boardJson';
 import type { Answer } from '../grade';
 import { isDrawingValue, storedDrawingId } from './drawingValue';
 
@@ -56,22 +57,22 @@ async function openLink(
 }
 
 /** A stored drawing's board, base64, or DRAWING_DELETED; fetched only to open
- * it, never for its thumbnail, which is its picture. */
+ * it, never for its thumbnail, which is its picture. Kept as board JSON in
+ * the drawing's row (Epo 2026-12-12). */
 export function fetchDrawingBoard(id: string) {
   let board = boards.get(id);
   if (!board) {
-    board = openLink(id, (links) => links.boardUrl)
-      .then(async (response) => {
-        if (!response) return DRAWING_DELETED;
-        // Stored gzipped (drawings.go); inflated here, not by a header.
-        const inflated = response.body?.pipeThrough(
-          new DecompressionStream('gzip')
+    board = api
+      .get<BoardJson>(`/drawings/${encodeURIComponent(id)}/board`)
+      // The converter brings yjs, which the app's first load leaves out.
+      .then(async (json) => {
+        const { boardFromJson } = await import(
+          '@/features/blocksuite/boardJson'
         );
-        return toBase64(
-          new Uint8Array(await new Response(inflated).arrayBuffer())
-        );
+        return toBase64(boardFromJson(json));
       })
       .catch((error: unknown) => {
+        if (isApiError(error) && error.status === 404) return DRAWING_DELETED;
         boards.delete(id);
         throw error;
       });
@@ -150,10 +151,10 @@ export type PictureState = {
 
 /** A stored drawing's picture (Epo 2026-12-10: every thumbnail of a drawing
  * is its picture, never its board drawn live), and `deleted` once its payer
- * deleted it. No `src` while it loads, when its links could not be fetched
- * (asked again on the next mount) or for one kept without a picture. An image
- * that won't load asks for fresh links once, as a page open past their two
- * hours needs, then is failed. */
+ * deleted it. No `src` while it loads; failed when its links could not be
+ * fetched (asked again on the next mount) or it was kept without a picture.
+ * An image that won't load asks for fresh links once, as a page open past
+ * their two hours needs, then is failed. */
 export function useDrawingPicture(id: string | null) {
   const [held, setHeld] = useState<{
     id: string;
@@ -172,10 +173,11 @@ export function useDrawingPicture(id: string | null) {
       live = false;
     };
   }, [id, again]);
-  const url = held?.id === id ? held.url : null;
+  const here = held?.id === id ? held : null;
+  const url = here?.url ?? null;
   return {
     deleted: url === DRAWING_DELETED,
-    failed: tries > 1,
+    failed: (here !== null && url === null) || tries > 1,
     onError: () => setTries((count) => count + 1),
     src: url && url !== DRAWING_DELETED ? url : undefined,
   };

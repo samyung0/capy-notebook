@@ -190,6 +190,82 @@ with exit 2. The
 the gitignored `collaboration/.results/`. `STRESS_TARGET=uat` runs it against UAT with disposable
 journey-style users and store-only, unindexed rooms (see
 [editor-perf.md](../openwiki/editor-perf.md#collaboration-stress-pnpm-benchstress)).
+The [canvas reconnect and note draw measurements](collaboration/reports/2026-12-12-room-capacity.md)
+use `collaboration/scripts/room-capacity/run.sh` against disposable Postgres
+and Redis and `node bench/collaboration/scripts/note-draw.mjs` with a release
+binary. They cover offline batches, peer convergence, folds, live typing,
+question pictures and refusal of a new room under memory pressure.
+
+The [UAT collaboration run](collaboration/reports/2026-12-12-agent-edits-and-swap.md)
+compares direct and live agent writes, including durable projections. Run
+`bench/collaboration/scripts/room-capacity/run.sh agent_edits --release`.
+Set `CAPY_IT_API_URL` to the matching disposable Go API to include its
+projection checks. The same setting adds flashcard and quiz edits to
+`capacity_mix`.
+
+The [agent log and canvas history measurements](collaboration/reports/2026-12-12-agent-logs-and-canvas-history.md)
+use the same script with `agent_log` for 1,200 small and 120 large
+replacements, or `erased_canvas` for the state and index bytes left by
+deleting 2,048 blocks on the server. Use `--release` for timings.
+
+The [batch, fold and pen measurements](collaboration/reports/2026-12-12-batches-folds-and-ink.md)
+use the same harness. `agent_batch` compares eight calls with eight commands
+in one call. `dirty_note` samples a note's collection with and without a live
+writer. `pen_room` sends one stroke per update and `pen_burst` sends 50.
+The pen runs require local JS dependencies for the binary stroke generator
+and the server host needs `ps` for RSS samples.
+
+The [canvas trial comparison](collaboration/reports/2026-12-12-canvas-trials.md)
+uses `pen_burst` and a Linux mix of idle boards, single strokes, reconnects
+and fresh joins. For the mix, set `CAPY_BENCH_ROOMS` to a multiple of three,
+set `CAPY_BENCH_SHARE_BYTES` to the server's memory share, and run
+`bench/collaboration/scripts/room-capacity/run.sh ink_mix --release` with
+the same disposable stack. The driver checks every saved board on a cold
+reopen. Its synthetic strokes need no JS dependencies.
+
+The [trial scheduling comparison](collaboration/reports/2026-12-12-trial-scheduling.md)
+runs the writers on a second machine. Use the room driver with `ink_seed`
+to create the boards, `ink_traffic` for independent live and reconnecting
+writers, then `ink_check` on the stopped server's database to verify a cold
+reopen. Only the seed and check phases require database access. Use a fresh
+copy of the seeded database per run.
+
+The [mixed room pressure test](collaboration/reports/2026-12-12-mixed-room-pressure.md)
+keeps two writers in each of eight large notes and boards while adding idle
+rooms. Run `pressure_seed`, `pressure_traffic` and `pressure_check` with the
+same room driver. The traffic stage checks admission and saves at every
+step. The last stage reopens the edited rooms in a fresh process.
+The [clean board unload comparison](collaboration/reports/2026-12-13-clean-board-unload.md)
+uses the same workload and times the folds and projections after all
+clients disconnect together. The
+[background release comparison](collaboration/reports/2026-12-13-background-release.md)
+also tracks server responsiveness and memory while idle Yrs documents
+are freed under swap pressure.
+The [reconnect burst test](collaboration/reports/2026-12-13-reconnect-bursts.md)
+runs `pressure_reconnect` in place of `pressure_traffic`. Set
+`CAPY_BENCH_RECONNECT_MS` to the pause before clients start to return.
+Use the final wave count for the cold check, including offline edits.
+
+The [load scheduling experiment](collaboration/reports/2026-12-13-load-scheduling.md)
+measures Linux process peaks with `pressure_load_peaks` and compares
+`pressure_reconnect` on the ordinary server with a benchmark-only build
+that bounds concurrent loads. To reproduce both variants use
+`74f5b77e4`, which includes the benchmark patch and predates the
+server's built-in queue. The [document heap test](collaboration/reports/2026-12-13-load-shapes.md)
+breaks down the peak by load stage and document structure. The
+[stored note comparison](collaboration/reports/2026-12-13-note-validation.md)
+repeats it after switching to one top-level block at a time.
+The [reservation comparison](collaboration/reports/2026-12-13-reservations.md)
+adds nested notes, marked text, pending edits and counts of encoded Yrs
+structs and delete ranges. The [combined UAT run](collaboration/reports/2026-12-13-combined-loads.md)
+measures reconnects and the first refused batch on the server with both
+changes. Its fixture-only patch belongs in a disposable benchmark checkout.
+The [idle note experiment](collaboration/reports/2026-12-13-idle-notes.md)
+uses `pressure_resume` and `pressure_resume_check` to time the first edits
+from 16 existing sockets after an idle period and verify them after restart.
+Apply `park-notes.patch` only to a disposable server build. The same driver
+runs against the ordinary build.
+
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)
 ladders Plate and Office rooms, concurrent large Office files and idle

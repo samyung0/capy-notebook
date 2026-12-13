@@ -12,6 +12,14 @@ The production decision records are:
   versionable raw results, machine specifications, artifact inventory, and
   supplemental measurements for the August 31 run.
 
+## December ingest measurements
+
+The [resource review](reports/2026-12-12-ingest-resource-review.md) profiles
+the parser, worker and scan queue. The [implementation and capacity results](reports/2026-12-12-ingest-implementation.md)
+compare parser slots with simultaneous JVMs, including the larger runs that
+triggered the host swap guard. The experimental settings apply to the
+benchmark container only.
+
 ## Parser budget
 
 `scripts/budget.py` is the performance gate a parser revision passes before it
@@ -629,6 +637,14 @@ other running container is watched: a restart, or host swap growing past
 with `WORKERS=1 DEPTH=2` for the nonprod parser). The parser refuses a queue
 depth over 16, so a `burst` of more documents than that needs `CLIENTS=N`,
 which keeps N in flight.
+
+The summary includes completed pages per minute from returned page counts
+when all successful responses have counts and the run completes. Host swap-in
+and swap-out totals in MiB are differences of Linux `pswpin` and `pswpout`
+counters over the sampled window. The CSV records the cumulative bytes so
+you can distinguish a one-time move of idle pages from repeated paging.
+The counters include other containers. The existing abort condition still
+uses growth in swap space occupied.
 `--keep` copies bundles out for `bundle_identity.py`, which compares two
 bundles of one document in the pipeline image: bytes, the pages whose blocks
 differ (ODL's element ids aside, since they renumber the rest of a document

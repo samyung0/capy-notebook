@@ -56,6 +56,33 @@ describe('frontend error normalization', () => {
     expect(unexpectedErrorId(error)).toBeNull();
   });
 
+  // Epo 2026-12-12: a publish whose lost canvas picture could not be drawn
+  // again is a toast with the generic words and no error id; Sentry holds
+  // its trace.
+  it('reads a lost canvas picture as a server failure with no error id', () => {
+    const error = new ApiError(503, 'Service Unavailable', undefined, {
+      code: 'canvas_picture_failed',
+      traceId: 'trace-1',
+    });
+    expect(describeError(error).title).toBe(m.error_server_title());
+    expect(unexpectedErrorId(error)).toBeNull();
+  });
+
+  // A publish or copy whose picture redraw finds collab busy reads collab's
+  // busy words, no error id (Epo 2026-12-12).
+  it('reads collab busy in its own words with no error id', () => {
+    const error = new ApiError(503, 'Service Unavailable', undefined, {
+      code: 'collaboration_busy',
+      traceId: 'trace-1',
+    });
+    expect(describeError(error)).toEqual({
+      description:
+        'The server is busy; nothing was changed. Try again in a minute.',
+      title: 'The server is busy; nothing was changed. Try again in a minute.',
+    });
+    expect(unexpectedErrorId(error)).toBeNull();
+  });
+
   it('explains captured source changes as a manually retryable request', () => {
     const error = new ApiError(409, 'Conflict', undefined, {
       code: 'source_changed',

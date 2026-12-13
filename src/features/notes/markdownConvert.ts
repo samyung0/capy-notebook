@@ -1,7 +1,8 @@
-/* The collaboration service's markdown converter: the editor's markdown
-   import on the read-only plugin set, so it runs without a DOM.
-   collaboration-rs/crates/notes/markdown/build.mjs bundles this file for the
-   server's V8. */
+/* Agent markdown to a note: the editor's markdown import on the read-only
+   plugin set, so it runs without a DOM. The collaboration service runs its
+   Rust port (collaboration-rs/crates/notes/src/markdown.rs), held to this
+   file's answers by the parity corpus (markdownParity.testing.ts, `pnpm run
+   gen:markdown-parity`): change both together. */
 import { createSlateEditor, type SlateEditor } from 'platejs';
 import {
   type EmbeddedDraft,

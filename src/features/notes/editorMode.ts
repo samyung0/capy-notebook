@@ -3,7 +3,9 @@ import { m } from '@/i18n';
 /** The header save/connection status of every editable file. A note or an
  * item opens painted (Epo 2026-11-04): `opening` is a spinner with no words
  * until its room's first sync, a rejoin changes nothing until its 30 s passed,
- * and `syncing-draft` is a stored draft on its way while it opens. Office and
+ * and `syncing-draft` is a stored draft on its way while it opens. `busy`: the
+ * room would load past the server's memory share, so edits are kept on this
+ * device until it joins (todo-collab-memory.md, decision 9 A). Office and
  * text sources still read `connecting` and `reconnecting`, until the ribbon. */
 export type NoteEditorSaveState =
   | 'connecting'
@@ -14,6 +16,7 @@ export type NoteEditorSaveState =
   | 'synced'
   | 'saved'
   | 'offline'
+  | 'busy'
   /** A save failed and the server is retrying; the editor keeps its edits. */
   | 'unsaved'
   | 'error';
@@ -47,6 +50,8 @@ export function noteEditorStatusLabel(
       return m.editor_status_saved();
     case 'offline':
       return m.editor_status_offline();
+    case 'busy':
+      return m.editor_status_busy();
     case 'unsaved':
       return m.editor_status_unsaved();
     case 'error':

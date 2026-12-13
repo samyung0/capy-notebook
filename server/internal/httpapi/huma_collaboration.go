@@ -119,6 +119,7 @@ func (a *api) registerCollaboration(api huma.API) {
 	regWithMaxBody(api, http.MethodPatch, "/api/comments/{id}", "updateMaterialComment", tag, "Edit an authored comment", http.StatusOK, commentBodyMaxBytes, a.updateMaterialComment)
 	reg(api, http.MethodDelete, "/api/comments/{id}", "deleteMaterialComment", tag, "Soft-delete a comment", http.StatusNoContent, a.deleteMaterialComment)
 	reg(api, http.MethodPost, "/api/materials/{id}/collaboration-token", "createMaterialCollaborationToken", tag, "Create a short-lived material room token", http.StatusCreated, a.createMaterialCollaborationToken)
+	reg(api, http.MethodGet, "/api/materials/{id}/collaboration-state", "getMaterialCollaborationState", tag, "A quiz's or flashcard set's stored Yjs state, for a writer whose room the collaboration server refused for memory", http.StatusOK, a.getMaterialCollaborationState)
 	reg(api, http.MethodPost, "/api/materials/readable", "readableMaterials", tag, "List which of these materials the caller can read", http.StatusOK, a.readableMaterials)
 	// The handler decodes the 2 MiB body once (decodeProjectionBody, then
 	// materialdoc.NewProjection) instead of Huma decoding it twice, into a
@@ -308,24 +309,13 @@ func (a *api) createMaterialCollaborationToken(
 	// a connection may do, so lifecycle restrictions have to be resolved here.
 	// Tokens are short-lived, which bounds how long a stale grant survives.
 	//
-	// The role above decided that this user may write. A frozen account on
-	// either side leaves the room read-only: a frozen actor edits nowhere, and
-	// nobody edits what a frozen owner pays for. An owner at its storage limit
-	// makes the material view-only too. (A locked owner's material was already
-	// not found above.)
-	owner, err := a.s.MaterialOwnerAccess(ctx, in.ID)
+	// The role above decided that this user may write; the accounts may
+	// still leave the room read-only (roomReadOnly).
+	readOnly, err := a.roomReadOnly(ctx, uid, in.ID)
 	if err != nil {
 		return nil, refused(err)
 	}
-	actor, err := a.s.AccountAccess(ctx, uid)
-	if err != nil {
-		return nil, collaborationError(err)
-	}
-	full, err := a.ownerFull(ctx, owner.UserID)
-	if err != nil {
-		return nil, collaborationError(err)
-	}
-	if !owner.CanEdit() || !actor.CanEdit() || full || (in.Body != nil && in.Body.Access == "read") {
+	if readOnly || (in.Body != nil && in.Body.Access == "read") {
 		access = "read"
 	}
 	me, _ := a.s.Me(ctx, uid)
@@ -372,6 +362,86 @@ func (a *api) createMaterialCollaborationToken(
 	return &collaborationTokenOutput{Body: collaborationTokenResponse{
 		Token: token, Room: room, URL: a.cfg.CollaborationURL, Access: access,
 		ExpiresAt: claims.ExpiresAt,
+	}}, nil
+}
+
+// roomReadOnly: whether a material's room is read-only for a caller whose
+// role may edit it. A frozen account on either side leaves it read-only: a
+// frozen actor edits nowhere, and nobody edits what a frozen owner pays for.
+// An owner at its storage limit makes the material view-only too. (A locked
+// owner's material is not found before this.)
+func (a *api) roomReadOnly(ctx context.Context, uid, materialID string) (bool, error) {
+	owner, err := a.s.MaterialOwnerAccess(ctx, materialID)
+	if err != nil {
+		return false, err
+	}
+	actor, err := a.s.AccountAccess(ctx, uid)
+	if err != nil {
+		return false, err
+	}
+	full, err := a.ownerFull(ctx, owner.UserID)
+	if err != nil {
+		return false, err
+	}
+	return !owner.CanEdit() || !actor.CanEdit() || full, nil
+}
+
+type materialCollaborationStateInput struct {
+	ID       string `path:"id" maxLength:"64"`
+	Document string `query:"document" enum:"keys" doc:"A quiz's keys document instead of its content"`
+}
+
+// MaterialCollaborationState is a material document's stored Yjs state.
+type MaterialCollaborationState struct {
+	// The room the state is of: the browser edits on it only when its token
+	// names the same room.
+	Room string `json:"room"`
+	// The stored version the state is at.
+	Version int64 `json:"version"`
+	// The stored base, then the log's rows: Yjs updates, base64.
+	Updates [][]byte `json:"updates" nullable:"false"`
+}
+
+type materialCollaborationStateOutput struct {
+	Body MaterialCollaborationState
+}
+
+// getMaterialCollaborationState: a quiz's or flashcard set's stored Yjs
+// state, for a writer whose room the collaboration server refused for memory
+// and who has no device copy (todo-collab-memory.md decision 5 B): its
+// browser edits on it, keeping the edits as drafts, until the room loads.
+// Only for who may write in the room now, as its write token says; a keys
+// document only for a quiz. A material whose room never loaded has none.
+func (a *api) getMaterialCollaborationState(
+	ctx context.Context,
+	in *materialCollaborationStateInput,
+) (*materialCollaborationStateOutput, error) {
+	uid := userID(ctx)
+	role, err := a.s.MaterialEffectiveRole(ctx, uid, in.ID)
+	if err != nil {
+		return nil, collaborationError(err)
+	}
+	readOnly, err := a.roomReadOnly(ctx, uid, in.ID)
+	if err != nil {
+		return nil, collaborationError(err)
+	}
+	if !store.RoleCanEdit(role) || readOnly {
+		return nil, huma.Error403Forbidden("collaboration-read-only")
+	}
+	material, err := a.s.GetMaterial(ctx, in.ID)
+	if err != nil {
+		return nil, collaborationError(err)
+	}
+	keys := in.Document == "keys"
+	if material.Kind != store.MaterialQuiz && (keys || material.Kind != store.MaterialFlashcards) {
+		return nil, huma.Error404NotFound("not found")
+	}
+	state, err := a.s.MaterialStoredState(ctx, in.ID, keys)
+	if err != nil {
+		return nil, collaborationError(err)
+	}
+	return &materialCollaborationStateOutput{Body: MaterialCollaborationState{
+		Room: state.Room, Version: state.Version, Updates: state.Updates,
 	}}, nil
 }
 

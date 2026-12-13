@@ -7,15 +7,14 @@
 //! set on the middle baseline at its offset along the route.
 
 mod astar;
-mod gfx;
 mod route;
 
+use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Point as SkPoint, Stroke};
 use yrs::Any;
 
-use self::gfx::{Bezier, Bound, Point, V, add, mul, rot};
 use self::route::{BOX, End, Joined, Mode, Outline};
 use super::rough::{self, FillStyle, Paint, generator};
 use super::{Align, Ctx, Props, fill_text};
@@ -23,6 +22,7 @@ use crate::board::{Item, Read, Value};
 use crate::conic::conic_to;
 use crate::display::Dash;
 use crate::geometry::{Matrix, intersects};
+use crate::gfx::{self, Bezier, Bound, Point, V, add, mul, rot};
 use crate::text::{Font, wrapped_lines};
 use crate::{Refusal, colour, display};
 
@@ -34,7 +34,7 @@ const LABEL_COLOUR: &str = "#000000";
 const ARROW_SIZE: f64 = 15.0;
 
 /// A connector placed as the model holds it after `updatePath`.
-struct Routed {
+pub struct Routed {
     mode: Mode,
     /// `xywh`: the route's bound.
     bound: Bound,
@@ -242,20 +242,38 @@ fn shown(label: &Label, routed: &Routed) -> [f64; 4] {
     [x - w / 2.0, y - h / 2.0, w, h]
 }
 
+/// Each connector's route by its id, routed once a draw; none where the
+/// editor computes none.
+pub type Routes = HashMap<String, Option<Routed>>;
+
+/// The board's connectors routed.
+pub fn routes(read: &Read) -> Result<Routes, Refusal> {
+    read.items
+        .iter()
+        .filter(|item| item.kind == "connector" && !item.block)
+        .map(|item| Ok((item.id.clone(), routed(item, read)?)))
+        .collect()
+}
+
+/// The connector's route, as [Ctx::new] made it.
+fn route<'c>(item: &Item, ctx: &'c Ctx) -> Option<&'c Routed> {
+    ctx.routes.get(&item.id).and_then(Option::as_ref)
+}
+
 /// The connector's `elementBound`: its route's bound with its label.
-pub fn element_bound(item: &Item, read: &Read) -> Result<Option<[f64; 4]>, Refusal> {
-    let Some(routed) = routed(item, read)? else {
+pub fn element_bound(item: &Item, ctx: &Ctx) -> Result<Option<[f64; 4]>, Refusal> {
+    let Some(routed) = route(item, ctx) else {
         return Ok(None);
     };
     let mut bound = routed.bound;
     if let Some(label) = label(&Props(item))? {
-        bound = bound.unite(Bound::of(shown(&label, &routed)));
+        bound = bound.unite(Bound::of(shown(&label, routed)));
     }
     Ok(Some(bound.xywh()))
 }
 
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
-    let Some(routed) = routed(item, ctx.read)? else {
+    let Some(routed) = route(item, ctx) else {
         return Ok(Vec::new());
     };
     // The renderer culls by the connector's box, without its label.
@@ -270,9 +288,9 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let dash = p.string("strokeStyle", "solid")? == "dash";
 
     let mut lines = if rough {
-        rough_line(&p, &routed, stroke_width, colour, dash, matrix)?
+        rough_line(&p, routed, stroke_width, colour, dash, matrix)?
     } else {
-        plain_line(&routed, stroke_width, colour, dash, matrix)
+        plain_line(routed, stroke_width, colour, dash, matrix)
     };
     let tolerance = (0.25 / ctx.frame.scale) as f32;
     for (end, key, default) in [
@@ -282,7 +300,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         let style = p.string(key, default)?;
         lines.extend(endpoint(
             &p,
-            &routed,
+            routed,
             end,
             style,
             stroke_width,
@@ -296,7 +314,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let Some(label) = label(&p)? else {
         return Ok(lines);
     };
-    let [lx, ly, lw, lh] = shown(&label, &routed);
+    let [lx, ly, lw, lh] = shown(&label, routed);
     let Bound { x, y, w, h } = routed.bound;
     let (dx, dy) = (lx - x, ly - y);
     let offset = ARROW_SIZE * stroke_width;

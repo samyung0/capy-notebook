@@ -275,7 +275,11 @@ type Health struct {
 	// in the last hour, the signal for tuning model capacity in the registry. A gate
 	// refusal writes no call row and is not counted.
 	BusyCalls []ModelBusyRow `json:"busyCalls"`
-	DataAsOf  time.Time      `json:"dataAsOf"`
+	// Collaboration is the collaboration server's memory against its share
+	// (todo-collab-memory.md step 6), read from its /metrics, not the
+	// database.
+	Collaboration CollaborationHealth `json:"collaboration"`
+	DataAsOf      time.Time           `json:"dataAsOf"`
 }
 
 type TurnLifecycle struct {

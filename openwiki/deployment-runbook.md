@@ -74,10 +74,11 @@ of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
 The release that brings MCP's `asset:` note images (Epo 2026-12-02,
-`openwiki/mcp.md` Pipeline writes) changes the markdown converter that the
-collaboration image bundles (`src/features/notes/markdownConvert.ts`, built by
-`collaboration-rs/crates/notes/markdown/build.mjs` at image build): deploy the
-gateway first and rebuild the collaboration service in the same release. A
+`openwiki/mcp.md` Pipeline writes) changes the agent markdown converter in the
+collaboration service (then a bundle of `src/features/notes/markdownConvert.ts`
+in its image, since 2026-12-11 its Rust port,
+`collaboration-rs/crates/notes/src/markdown.rs`): deploy the gateway first and
+rebuild the collaboration service in the same release. A
 gateway ahead of the converter takes an MCP `![x](asset:<id>)` back as a link
 paragraph, so the edit succeeds with no image; a converter ahead of the
 gateway hands a chat write's `asset:` image to an older gateway as an image
@@ -749,7 +750,78 @@ docker inspect -f '{{.HostConfig.CpusetCpus}}' $(docker ps -qf name=collaboratio
 
 It prints `2,3` in production and nothing on UAT.
 
-The collaboration service has no container memory limit (Epo 2026-10-08).
+The collaboration service has a share of the host's memory, RAM and swap
+(todo-collab-memory.md, Epo 2026-12-11): production 6 GiB (2 GiB RAM + 4 GiB
+swap), UAT 2.5 GiB (614 MiB + 1.9 GiB), with a reserve its room loads leave
+to transients (pictures, markdown children, agents' board work, and the
+document built for an agent's read, a replace-block or an Undo's replay,
+Epo 2026-12-11) of about 1.4 and 1.06 GiB (1432 and 1082 MiB, the sum of
+its parts: the 500 MiB board work pool, the two picture draws at their
+100 MiB cap each, one 32 MiB markdown child, 100 MiB of joins and no-room
+edits in flight and about a tenth of the share; Epo 2026-12-11 and, for the
+draws, 2026-12-12),
+rendered by `scripts/env/config.py` as
+`COLLABORATION_MEMORY_SHARE_BYTES` and `COLLABORATION_MEMORY_RESERVE_BYTES`
+(required; the server refuses to start without them). Admission keeps it
+inside: a room load, an agent's work on a board, a question picture or a
+markdown child that does not fit is refused "Server busy" (503
+`collaboration_busy`), and the editor keeps the edits on the device. Its
+container has `mem_limit` (the RAM part) and `memswap_limit` (the share plus
+10%, Epo 2026-12-11), rendered as `COLLABORATION_MEM_LIMIT` and
+`COLLABORATION_MEMSWAP_LIMIT` (`614m`/`2816m` on UAT, `2048m`/`6758m` in
+production), so collab swaps its own pages and never Postgres's or the
+gateway's. Admission stops at the share, so "Server busy" always comes
+first and the 10% catches only what admission underestimated: past the share
+Sentry hears "collaboration memory past its share" and Ops' card turns red,
+and past the limit the container is killed and `restart: unless-stopped`
+brings it back, every client rejoining (decision 4 B, replacing the
+2026-10-08 no-limit decision). Ops reads collab's `/metrics` for its Health
+page's memory card on the shared `capy` network
+(`OPS_COLLABORATION_URL=http://collaboration:1234`) with
+`COLLABORATION_METRICS_SECRET`, a secret that opens `/metrics` and nothing
+else (Epo 2026-12-11; Ops holds no `COLLABORATION_SECRET`). Collab requires
+it too, so it is set in the UAT and production GitHub environments before
+any app, ingest or Ops deploy. Change the share with the host size, in
+`scripts/env/config.py`.
+
+Each collaboration process admits two concurrent cold material room loads
+and queues up to 256 more rooms in arrival order for up to 20 seconds
+([`loads.rs`](../collaboration-rs/crates/server/src/loads.rs),
+[UAT measurements](../bench/collaboration/reports/2026-12-13-load-scheduling.md)).
+The slot covers the first query through replay and validation, including
+any wait for board work. Two boards can therefore delay a cold note.
+Joins to the same room share one load. Open rooms, source files and the
+short child pass after a committed edit bypass this queue.
+
+The queue holds no load memory charge. A full queue or expired wait
+returns the existing busy response. Track active and waiting rooms on
+`/metrics` with `capy_collaboration_load_active` and
+`capy_collaboration_load_waiting`. The `capy_collaboration_load_` counters
+`full_total`, `timeout_total` and `abandoned_total` count rooms separately
+from memory refusals. The `room_load` log's `ms` includes `queue_ms`.
+
+A new load must fit both the room allowance and the total share including
+outstanding loads and transient work. These checks and the reservation
+happen under one lock. A board trial counts stored, pending and incoming
+updates. Question draws reserve request buffers before reading the body,
+including chunked requests. Canceling the request releases those buffers
+and stops the draw. A room that is already open can still accept edits
+when admission refuses a new room.
+
+Each collaboration process runs at most two full canvas edit trials at
+once. Trials wait for a slot before entering the 500 MiB board work pool.
+A trial waiting for a slot holds no pool bytes. The queue metrics and
+five-second warning include both waits. This limits concurrent rebuilds
+without pinning CPU cores. Recheck the [two-host measurements](../bench/collaboration/reports/2026-12-12-trial-scheduling.md)
+when changing the CPU allocation.
+
+At disconnect, the server checks the board's durable log under the
+material lock. Only a board with pending updates queues for an
+`unload_fold` memory permit. The room can leave the active room count
+before the fold and projection finish. To measure how soon those writes
+settle, check the update rows and projected versions as in the
+[disconnect benchmark](../bench/collaboration/reports/2026-12-13-clean-board-unload.md).
+
 Its Office engines are child processes of the same binary, each with its
 own data cap (`RLIMIT_DATA`, `COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES`) and
 `oom_score_adj` 1000, so under memory pressure the kernel kills an engine
@@ -758,8 +830,23 @@ Postgres and the gateway run at `oom_score_adj` -500
 (`docker-compose.prod.yml`). Size a host for the collaboration budget:
 the engines (production 2 save + 1 background at 4 GiB each, UAT 1 + 1 at
 3 GiB, rendered by `scripts/env/config.py`; none on either host while files
-are view-only, Epo 2026-12-11), the server itself (~0.7 GiB)
-and agent markdown's V8 (~0.8 GiB, its heap capped). Production has
+are view-only, Epo 2026-12-11), the server itself (~0.7 GiB) and its agent
+markdown conversions, child processes of the same binary since V8 went
+(2026-12-11): at most `COLLABORATION_MARKDOWN_PROCESSES` at once, each capped
+by `RLIMIT_DATA` at `COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES`, at nice 19
+and at `oom_score_adj` 1000, waiting up to `COLLABORATION_MARKDOWN_WAIT_MS`
+for a slot and killed at `COLLABORATION_MARKDOWN_DEADLINE_MS` once started
+(15 at 32 MiB, a 5 s wait and 10 s on both hosts, 480 MiB when all run, Epo
+2026-12-11); a real page's conversion needs 1–15 MiB of that cap
+(todo-markdown-rust.md). Each child then takes the Office engines' sandbox
+(Landlock and seccomp; a production server already refuses to start
+without Landlock's scoping). A child that cannot apply the cap, the
+priority, the `oom_score_adj` or the sandbox converts nothing: every agent
+markdown write then fails with "markdown conversion failed; nothing was
+changed", and Sentry
+carries "markdown limits not applied: …" or "markdown sandbox not applied:
+…" (the image's `nobody` user can apply all three limits).
+Production has
 7.6 GiB of RAM and 12 GiB of swap, UAT 3.9 GB and 6 GiB, so the engine caps
 lean on swap; they bound a runaway call, not the expected footprint.
 
@@ -814,6 +901,15 @@ After a deploy that changes them, compare the container's memory
 (`docker stats --no-stream $(docker ps -qf name=collaboration)`) at idle
 and after a busy period with the numbers from before.
 
+When material rooms close together, freeing idle Yrs trees can fault
+swapped pages back into RAM. The server releases up to two trees at a
+time on Tokio's blocking pool while final session writes and folds run
+independently. A note or flashcard set that still needs projection hands
+its tree to the existing blocking projection task instead. Boards use saved
+bytes and quizzes project from storage. Pending releases
+still count toward the admission check through RSS and swap, even after
+the active room count falls to zero.
+
 Those settings return only a heap's top, so the collaboration server also
 gives memory back itself (Epo 2026-11-24). Measured on the production box
 with production's settings (the room-memory reports
@@ -827,8 +923,9 @@ the bench behind them is
   besides the room: the stored state's decode, the projection it measures,
   a quiz's other document; todo-collab-memory.md, 2026-12-11), once a room
   unloaded and its projection and fold ended, or once a discard moved its
-  lineage, glibc's `malloc_trim(0)` runs on a blocking thread, never a
-  room's. `/metrics` counts the requests
+  lineage, glibc's `malloc_trim(0)` runs on a blocking thread. On material
+  unload and discard the trim request also waits for the room to release
+  its tree. `/metrics` counts the requests
   (`capy_collaboration_trim_requests_total`), merged or not. glibc
   holds each arena's lock while it trims it, and production runs two arenas
   (`MALLOC_ARENA_MAX=2`), so a trim stalls allocations server-wide: trims run
@@ -1054,7 +1151,9 @@ canvases), but it has no bucket client: the gateway reads the pictures a
 board holds and sends them with each draw. It reads them through a disk
 cache (`server/internal/assetcache`), keyed by object path and evicting the
 least recently used past its byte cap. Objects are never overwritten, so a
-cached file is never stale. The folder is the image's
+cached file is never stale, and the blob reaper, which runs in the same
+gateway process, drops a file when it deletes its object
+(`assetcache.Cache.Drop`). The folder is the image's
 `/var/lib/capy/board-assets` (`BOARD_ASSET_CACHE_DIR`, set in
 `server/Dockerfile`) on the named volume `capy-board-assets`; Docker creates
 it with the folder's owner (`app`) and mode 0700. The cache keeps its files
@@ -4974,3 +5073,35 @@ for a board stored before 0200 and not folded since. Such a board projects
 by a full replay under the board work permit, as before, until its next fold
 (at the latest its next unload) writes the column, so the migration
 backfills nothing, refuses nothing and needs no hand step.
+
+## Boards in Postgres (migration 0215)
+
+[`0215_boards_in_postgres.sql`](../server/migrations/0215_boards_in_postgres.sql)
+(Epo 2026-12-12, todo-canvas-picture-renderer.md §13) keeps every question
+board as board JSON in Postgres `json` columns (the text as sent): a student's drawing answer in
+`drawings.board` (for `board_key`), a question's canvas, a drawn sample
+answer and a bank question's canvas in `editor_assets.board`, with no object
+(`object_path` `''`, `editor_assets_board_check`). Both tables' blob-ref
+triggers now read their blob columns by name (`account_drawing_blob_refs`,
+`account_editor_asset_blob_refs`), so no insert or delete copies a board.
+There is no backward
+compatibility: it deletes every drawing answer and every `board` editor asset
+first. Their images, pictures and old board files queue for the reaper
+through the rows' triggers, and their charges go with them. On UAT, drawn
+answers then read as deleted (their marks stay), and a drawn canvas keeps its
+picture but opens as "This block cannot be shown" until it is drawn again.
+Apply it before the new gateway and collaboration server start, which read
+and write only the new columns; the deploy's own order does this. Nothing
+else is needed: no environment variable, bucket rule or cache changes (the
+board asset cache never held boards).
+
+## Queued canvas publishes (migration 0216)
+
+[`0216_canvas_redraws.sql`](../server/migrations/0216_canvas_redraws.sql)
+(Epo 2026-12-12, todo-canvas-picture-renderer.md §13.6) adds
+`canvas_redraws` and the assignment columns `publishing_id`, `publishing_by`,
+`publishing_questions` and `publish_error`: a draft published with 5 or more
+lost canvas pictures waits there while the API's worker draws them, two at a
+time, through the collaboration server's renderer. The worker starts with the
+API and picks up what waited, or was mid-draw over a minute, after a restart
+or deploy. Nothing else is needed: no environment variable or service.

@@ -7,14 +7,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-deno_core_icudata = "0.78"
+# Agent markdown's parse: remark's mdast in Rust (src/markdown.rs), vendored
+# for linear-time parsing and its fixes (vendor/markdown-rs/README.md).
+markdown = { path = "../../vendor/markdown-rs" }
 regex = "1"
+# Quiz, flashcards and html-embed fence bodies (src/markdown/yaml.rs).
+saphyr-parser = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 ydoc.workspace = true
 url = "2"
-v8 = "152.2"
 yrs.workspace = true
 
 [dev-dependencies]

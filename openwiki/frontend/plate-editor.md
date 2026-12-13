@@ -607,8 +607,8 @@ read ends as the link, or nothing for a non-web URL, with the URL forgotten,
 so no skeleton stays (REVIEW5 S1). Pasted images read and upload four at a
 time; the rest wait as skeletons (REVIEW5 N6). Nothing is fetched by a
 server: markdown images in agent-written notes become those links in the
-converter (`urlImageLink` in `markdownImport.ts`, shared by the browser's
-import and the server's V8 bundle), an image inside a link leaves its alt text
+converter (`agentImages` in `markdownConvert.ts`, which the collaboration
+service's Rust import ports), an image inside a link leaves its alt text
 there, and an element left empty by a dropped image (a quote, a cell) keeps an
 empty text, a list item an empty item (REVIEW5 S2). Without asset uploads
 (`allowExternalAssets` off) a pasted or imported image is a link. The image
@@ -1469,7 +1469,58 @@ deletes nothing, so text typed into them while the file was read stays. It
 takes the caret only if the caret has not moved.
 
 Every markdown import (a paste of text, the toolbar's Import, an agent's note)
-runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Footnotes become
+runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). An agent's note
+runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
+`collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
+parses (its mdast is remark's, with GFM and math, without MDX; vendored with
+linear-time parsing and fixes, `collaboration-rs/vendor/markdown-rs/README.md`),
+and Plate's deserializer rules, these and `convertAgentMarkdown`'s steps are
+ported. Each conversion runs in a child process of the service's binary
+(`crates/server/src/markdown.rs`), one for all of an edit's markdown
+commands, each answered or refused on its own (Epo 2026-12-11), at most
+`COLLABORATION_MARKDOWN_PROCESSES` at once, killed at its deadline or when
+its request goes, its data capped on Linux and at nice 19, below the rooms,
+inside the Office engines' sandbox (no network, no file but its own `/proc`
+entries, no new process), with none of the service's environment but the
+allocator's tuning; a child that cannot apply its limits or sandbox
+converts nothing, and a crash, stall or blow-up fails only that edit, as a
+refusal ("Could not edit the document: markdown conversion failed;
+nothing was changed", Epo 2026-12-11): converting saves nothing, so the
+outcome is never unknown. A command's markdown past 1 MiB is refused
+before it waits (each command's limit; the child's cap guards an edit's
+total, Epo 2026-12-11). One that finds no free child within 5 s gets
+memory admission's busy refusal (503 `collaboration_busy`;
+todo-collab-memory.md)
+and nothing is applied; once started it has its full 10 s, so "stopped
+after 10 s" always means the markdown itself (Epo 2026-12-11).
+A parity corpus holds the port to the browser's import
+(`crates/notes/fixtures/markdown`: synthetic sources of every node, mark,
+fence, URL rule and emoji, hostile ones, and frozen repository pages);
+`pnpm run gen:markdown-parity` rewrites its answers and remark-emoji's
+shortcode table (`emoji_names.rs`), `markdownParity.test.ts` fails when they
+are stale and `crates/notes/tests/markdown.rs` when the port differs, so a
+change to Plate, remark or these rules is made on both sides. Only errors
+worded by another parser differ (YAML, `JSON.parse`, zod), a tab after `>`
+stays in the quote's text (the vendor README lists the junk-input edges
+left), and the port refuses some sources the browser takes: the
+pre-scan's (`prescan.rs`) upper-bound counts, taken on every line, code
+included (more than 32 lists, quotes or footnotes nested on a line,
+10,000 list items and footnotes), a parsed tree nesting past 128 (before
+the rules recurse through it), and more inline nodes than a note holds
+(before the document is built). The pre-scan's node count takes each table
+row with every cell it holds, pipes or not. The parse is linear in time;
+its memory, set by markdown-rs's 32-byte events, is 1–15 MiB for real pages
+and 180–395 MiB for the worst 1 MiB sources inside those bounds, which the
+child's 32 MiB cap refuses with "markdown conversion stopped at the 32 MiB
+memory limit; send the markdown in smaller parts" (Epo 2026-12-11: 15
+children at 32 MiB, 10 s; todo-markdown-rust.md). The cap also refuses about
+1 MiB of short-line text in one block, which the browser converts to a note
+of one or two nodes: a paragraph of 25–35 columns a line (45–60 columns
+need 28–30 MiB), a quote of 25–50 (55 needs exactly 32 MiB), a list item of
+25–35 (45 needs 31 MiB); the cost follows lines, not bytes (a 727 KB
+paragraph of 40,000 vocabulary lines needs 27 MiB). Such text is rare (a
+pasted poem, word list or log in one block), and the refusal asks for
+smaller parts. Footnotes become
 text, as no block draws them (Epo 2026-10-14): a reference `[^1]` is its label
 in superscript where it stood, and a definition `[^1]: …` its paragraphs, the
 first led by the same superscript label. A ```` ```flashcards ```` fence carries
@@ -1684,10 +1735,33 @@ dropped). No answer (offline, a server error) keeps everything: an item room
 joins again with its device copy, a source keeps its edits for the file's
 read.
 
+A material room waiting to load has a single queue position across all
+joining channels. Disconnecting or replacing a JOIN releases that
+attempt's interest. A LEAVE with unsent edits also releases it when
+first in the channel's queue. Earlier messages and clean LEAVEs still
+run in order so a session can end. The last departure cancels the
+queued load unless another caller has taken a room handle, for example
+to deliver a draft. Once loading starts the room finishes normally.
+
 `collaboration-outdated` stops the editor
 for the page load (see [Client protocol](#client-protocol-and-the-release-nudge)),
 `collaboration-unassigned-id` is not retried (see [client ids](#client-ids)),
-and anything else (an expired token,
+`collaboration-busy` (memory admission refused the room or the
+[material load queue](../deployment-runbook.md) filled or timed out)
+is retried on the same backoff while the editor says
+"Server busy" at once, neutral, with the tooltip "Your edits are kept on
+this device and sync when the server has room" (in the header and in a
+dialog's labelled status, the Mermaid source dialog's and the assignment
+report's): a note edits on its saved
+copy before its first sync (or in offline mode after it), a writer's quiz or
+set edits on its device copy, or else on its stored state from
+`GET /api/materials/{id}/collaboration-state`, under its token's client id,
+offline under the busy status (`ItemRoom.editWhileBusy`; one whose room
+never loaded waits for its join), and a wait past the 30 s stays busy
+rather than turning red (`roomReconnector.busy`) while the socket is open;
+one whose socket dropped since is a lost connection and goes the offline
+way (review N7 of todo-collab-memory.md). A loaded room's join
+is never refused for memory. Anything else (an expired token,
 a room being reset, a client-id clash) is retried. A loss still unresolved after 30 s while
 online puts an editor that synced once into offline mode (before the first
 sync it turns the status red). A join, first or after a reload, has the same
@@ -4357,7 +4431,15 @@ checks again; the row it stores holds the repair. `tests/admission_parity.rs`
 (notes, from the seeded rooms and from a dirty seed holding every key the
 store tolerates) and `items/tests/flashcards_parity.rs` (sets, single writes
 and pairs) hold that no admitted update leaves a document the store refuses
-once these repairs ran. If an over-limit
+once these repairs ran.
+
+For stored notes the server projects one top-level
+Plate block at a time, retaining the trimmed IDs and block counts across
+the note. A potential validation refusal goes through the full check
+so error priority is preserved
+([heap measurements](../../bench/collaboration/reports/2026-12-13-note-validation.md)).
+
+If an over-limit
 document reaches the store hook anyway, which with every update checked takes a
 sum no single check saw whole (two updates checked against the same room before
 either applied, the later one measured exactly without the earlier), the server
@@ -7038,14 +7120,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   line spacing (local change 94: the measuring element took the body's
   `line-height`, so a shape's text sat lower than in its editor and differed per
   style), so the picture is the same whenever Done is pressed. A
-  picture whose file cannot load (`imageFiles` and the capture take a failed load as
-  none) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
+  picture whose file cannot load or decode (`imageFiles` and the capture take a failed
+  load as none, `decodePicture` a file whose body won't decode) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
   of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
   available" in `#5c5c5c`, Google Sans Flex Soft at 500 and 14 units, centred and squeezed to the
   box's width (Epo 2026-12-10, a save never fails on a missing picture; the server's
   renderer draws the same box, `picture/src/kinds/image.rs`). The board itself shows
   BlockSuite's image fallback card there. A
-  picture is drawn from its file's first frame (`decodeImage` through
+  picture is drawn from its file's first frame (`decodePicture` through
   `createImageBitmap`), an animated GIF's or WebP's too, whatever frame the page shows,
   as the server's picture renderer draws it (Epo 2026-12-10, plan §5a); an SVG (a
   workspace canvas's dropped file, held as it came) through an `<img>`. A quiz's board (`question`) draws exactly its answer area, cut at
@@ -7082,10 +7164,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     points are rounded to whole pixels and every place (`xywh`) to a tenth, with no
     visible change (pressure stays: perfect-freehand draws the line from it);
     highlighter strokes from the pen menu are rounded the same way. A place's text gets
-    shorter; a stroke's Float32s keep their size but gzip to 40% as the bucket keeps
-    them (2026-11-24, before binary points the rounding left 60% of the raw bytes). The
-    answer flow refuses past `DRAWING_BOARD_MAX` on Done (400 KiB since
-    2026-11-23, Epo's 250 KB before).
+    shorter; a stroke's Float32s keep their size but gzip to 40% (2026-11-24, before
+    binary points the rounding left 60% of the raw bytes). `bytes` is the board JSON's
+    compact size (`boardJsonBytes(boardToJson(…))`), what the server keeps, and the
+    answer flow refuses past `DRAWING_BOARD_MAX` on Done (525 KiB of board JSON since
+    Epo 2026-12-12; 400 KiB of Yjs from 2026-11-23, Epo's 250 KB before).
   - `saved` is checked before anything mounts (`boardLoad.ts`, by the board's rules in
     `boardRules.ts`, below), as BlockSuite's store
     skips a block it doesn't know and takes any tree on load: one page and one canvas,
@@ -7282,7 +7365,21 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     element's defaults only as it adds one, never on load (a block's missing props are
     filled on load), and its renderer reads them unchecked (rough.js draws NaN from a
     rect with no `radius`), so collab's board writer writes them on an agent's add; the
-    corpus test holds them equal to BlockSuite's own. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
+    corpus test holds them equal to BlockSuite's own. Each element and block also
+    says what it brings onto a board, how a kept picture draws it and how a
+    workspace list card draws it (todo-canvas-picture-renderer.md §12, Epo
+    2026-12-11): `assets` (`file`: `none`, `picture` for a file named by
+    `sourceId`, `film`, `material` or `outside`; `counts`: one of a board's 10
+    pictures, today `affine:image` alone), `picture` (`itself`, `frame`,
+    `nothing` for a group, the page and surface, `refused` exactly where the
+    question board lacks the kind) and `card` (`sketch`, `frame`, `titled` for a
+    material card, `nothing` for a group, a mind map, the page and surface, a
+    link or picture card).
+    `frame` and `film` are for films, on no row yet; `TestRowsSayWhatTheyBringAndHowTheyDraw`
+    holds the lists. The list card places what its `card` draws, the MCP viewer
+    adding link and picture cards (an emoji; a KLIPY GIF draws nothing, Epo
+    2026-12-10); the server's picture renderer dispatches on
+    `picture`; collab counts a board's pictures by `counts`. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
     (`BOARD_CATALOG`) and, for collab's board writer, to
     `collaboration-rs/crates/server/src/board_catalog.rs` (canvas over MCP,
     todo-canvas-mcp.md §6.1); `TestGeneratedFilesAreCurrent` fails when either is
@@ -7401,7 +7498,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       admission bounds what an update may cost, never its shape. After the checks every material room makes (the 4 MiB sync message,
       the token, the client-id rule, the marker root), `admit_board` takes an update
       that:
-      - the room can place (`ydoc::inspect_bounded`): no struct or deleted range
+      - the room can place (`ydoc::inspect_replica`): no struct or deleted range
         ends past clock 2^30 (`ydoc::MAX_CLOCK`, a ceiling for every room since this
         build: two 11-byte GC structs wrapped a client's clock in a release build and
         left a stored document that no longer loaded; note, flashcard and source
@@ -7441,6 +7538,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
         items count like growth, a full board can always be thinned, and a person who
         cleared part of a full board draws again at once. An update that tells the
         room nothing new (a joiner's step 2) is not sized.
+
+      For a flagged or near-cap edit the room replays the stored bytes and
+      recent writes into one disposable Yrs document under the board work
+      permit. Each process admits [two concurrent trials](../../bench/collaboration/reports/2026-12-12-trial-scheduling.md)
+      so a wave of returning writers leaves live drawing in other rooms
+      responsive. Trials wait for a slot before reserving pool memory.
+      The container checks read the original document. After the
+      read transaction ends, Yrs counts the trial directly on that replica.
+      The same document supplies the new type depths and exact byte size.
+      A refusal drops the replica, including any partially applied changes.
+      Other room types still try large updates on a separate copy of the
+      live document.
 
       A refusal closes that writer's channel alone. One for size reaches the tab as
       `document-rejected` with `document_size_exceeded` and
@@ -7507,6 +7616,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       since the room's last read is named by the next projection that runs
       (the idle one at the latest); none prunes it before, as each reads the
       assets anew.
+    - **Closing a board.** A new room can open before the old room finishes
+      unloading. Under the material lock, `note_store::fold_unloaded_board`
+      checks the schema and looks for pending rows in Postgres. A clean
+      board skips the fold and its memory permit. With rows pending,
+      the server estimates the charge from the stored base and log,
+      releases the lock and database connection, then waits for the permit.
+      The fold locks the material again and reads the current rows, including
+      writes that landed while it waited. They can increase the actual
+      replay size beyond the estimate. Both paths still run the durable
+      projection check.
     - **The projection rides on the fold (Epo 2026-11-26).** Every board fold already
       replays the board into a whole document under the board work permit
       (`note_store::fold`); it runs `Model::projection` on that document and stores the
@@ -7551,13 +7670,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       of 712 rows, the replay peaked at 11.2 MiB of heap beside the base and rows it
       read, in 82 ms, and the projection between folds at 19 KiB, in 2.4 ms (debug
       build, `board.rs` test allocator).
-    - **Full JSON later.** Boards are expected to need a full JSON projection, as notes
-      have, for AI support. It would plug in at the fold, the one place a board's
-      document becomes content: the fold computes it from the document it builds anyway
-      and stores it with the base as it stores `base_projection` now. Between folds only
-      `images` and `version` move, so nothing about storage or the projection flow
-      changes; a caller that needs the board's JSON current asks for a fold, or a
-      one-off replay, when it needs it.
+    - **JSON on demand (Epo 2026-12-12, todo-canvas-picture-renderer.md §13.9 P1).** A
+      workspace canvas keeps no JSON copy: notes keep theirs because the in-chat agent's
+      tools read it and shared pages render it at the edge, which a canvas needs neither
+      of. Question boards are already board JSON in Postgres (§13: `drawings.board`,
+      `editor_assets.board`), converted by `board_agent/board_json.rs` and
+      `src/features/blocksuite/boardJson.ts`. A later feature that needs a canvas's JSON
+      (picking an existing canvas for a question) converts it on demand with that
+      converter and stores the result with the stored version it came from, so
+      unchanged content is never converted twice. Nothing is built for it yet.
     - **Presence (Epo 2026-11-18, "just the same presence events like others").** A
       board's state is a note's event with board fields (`Fields::Board` in
       `presence.rs`, `boardPresence.ts`): `p` the pointer as `[x, y]` in whole board
@@ -8122,8 +8243,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     drawing's not shown yet) and keeps them in the page's memory under the part's key
     (`holdDrawingPictures`); the value names them by that key (`pictures`), since files
     don't sit in an answer. An assignment's Done sends them in base64 with the board
-    (`drawingUpload`, `pictures: [{ sourceId, data }]`) and then lets them go
-    (`releaseDrawingPictures`): from there they are read from the stored drawing. A
+    (`drawingUpload`, `pictures: [{ sourceId, data }]`), and a question canvas's or a
+    drawn sample's Done uploads them as the quiz's assets; either way the store's end,
+    or its failure, lets them go (`releaseDrawingPictures`): from there they are read
+    from what it stored, and a failed one's next Done holds them again. A
     practice Check sends them the same way and keeps them for Check again. A check that
     keeps no drawing sends none: a shared page's, a quiz inside a note
     (`embedded`), a review session's and the bank's (those two now send a drawing as
@@ -8319,8 +8442,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   registered from the start, as paragraphs read them as they render and DI takes
   extensions only when the board is made. KaTeX reads an inline formula with
   `formulaOptions()`, as a formula card; one it refuses shows BlockSuite's "Error
-  equation". Done waits for every node to lay out in its faces (`inlineFormulasDrawn`)
-  before html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
+  equation". Done waits for every node to lay out (`inlineFormulasDrawn`; on a board
+  whose load of their code failed it loads it, and a failure fails Done to be pressed
+  again) and for every face the board shows to load (`document.fonts.ready`) before
+  html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
   without katex.css's `currentColor`. An empty inline formula draws nothing in Done's
   picture and never refuses Done (Epo 2026-12-11): its grey "Equation" placeholder
   shows on the canvas only, and Done's copy leaves its node out (`leftOutOfCopy`, passed
@@ -8367,7 +8492,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Mac at any device scale (Chrome that zooms for the device scale, on Windows and
   Android, rounds metrics in device pixels: up to half a pixel off). Where the board
   leaves a formula undrawn, the picture is refused instead (plan §5a): past 2,000
-  characters, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
+  UTF-16 units, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
   which Chrome draws in the device's face) is drawn in the next face of its chain:
   Liberation Serif, the Noto faces, then the server's CJK and emoji faces (below);
   an ideograph keeps the em advance both have, so only its shapes differ. The
@@ -8406,17 +8531,36 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   gradients and layers), which live in the collab image only (`fonts.py server`,
   pinned commits and SHA-256s; `pnpm run fonts:picture` for the tests). Each
   grapheme cluster draws in the first face of its chain that has all of it (an
-  emoji presentation selector asks the emoji face first). Done on a question's canvas
-  checks the board once (`refused()` on the board): a character outside the table
-  shows "Capy can't draw {char} on a canvas yet" and the board stays open. A note's
-  inline formulas then take the formula card's rule (`formulaRefusal` in
-  `boardLatex.ts`): past 2,000 characters, a refused character in its source, one KaTeX
-  refuses with `formulaOptions()` each show the formula card's toast; an empty one
-  passes, drawing nothing. An agent writes an inline formula as `$...$` in a
+  emoji presentation selector asks the emoji face first). Every rule of a board the
+  server may draw, and what each refusal says, lives in one module per side (Epo
+  2026-12-11, todo-canvas-picture-renderer.md §12): `src/features/blocksuite/serverDrawn.ts`
+  in the browser (`isServerDrawn`, the character table's `drawable`, `refusedIn`,
+  `refusedValue`, `formulaRefusal`, the picture count's `pictureAddRefusal`,
+  `picturesRefusal` and `tooManyPictures`, `findings` over a board's own items, and
+  `cardOf` for the list card) and, in collab, one `Refused` table in
+  `notes::server_drawn` (a kind the question board lacks, a character, too many
+  pictures and films, a picture too big), which agents' writes and the question
+  route (`board_agent::server_drawn`) and the question validators read; Go's picture
+  checks are `boardcatalog`'s `drawn.go`. The board counts its picture blocks
+  against the 10 (`pictureCount()`), as collab counts an agent's; Go and the
+  question validators count the files a canvas names (Epo 2026-12-11). Past
+  them, a board the server draws says "…10 pictures and films…", a student's
+  answer, which never holds a film, "…10 pictures…". Done on a question's canvas checks the board once (`refused()` on the
+  board, the module's `refusal` over its own items): a character outside the table,
+  in text the picture draws (not a group's title or a canvas picture's caption,
+  `UNDRAWN`), or written in a formula as a code (`\char"05D0`, `\@char`; KaTeX's
+  parse read on the side the picture lays out, `writtenCharacters`), shows "Capy
+  can't draw {char} on a canvas yet" and the board stays open. A note's
+  inline formulas then take the formula card's rule: past 2,000 UTF-16 units,
+  a refused character in its source, one KaTeX refuses with `formulaOptions()`
+  each show the formula card's toast (KaTeX that fails to load fails Done
+  instead); an empty one passes, drawing nothing. Every formula's length counts
+  UTF-16 units, as the server's picture counts it (Epo 2026-12-11). An agent writes an inline formula as `$...$` in a
   note's text (Epo 2026-12-11, mcp.md); on a question canvas its characters are
   checked with the op's and the redraw refuses one KaTeX can't read
   (`picture_refused`), as it refuses a person's formula on a board an agent edits. The
-  formula card and a question canvas plane's formula refuse one at their Save, and
+  formula card and a plane's formula refuse one at their Save on a board the server
+  may draw only (the screen's `serverDrawn`, kept per editor by `markBoard`), and
   the server refuses an agent's op holding one (question-bank.md, Canvas parts). A
   drawn sample answer is checked at Done as a question's canvas is, since
   publishing may redraw it (Epo 2026-12-11: every board the server may draw;

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { isApiError, isStorageQuotaError } from '@/api/client';
 import {
+  useCancelAssignmentPublishing,
   useDeleteAssignment,
   usePublishAssignment,
   useRepublishAssignment,
@@ -10,7 +11,7 @@ import {
   useUpdateAssignment,
   useWorkspaceMembers,
 } from '@/api/hooks';
-import type { Assignment } from '@/api/types';
+import type { Assignment, AssignmentPublishError } from '@/api/types';
 import {
   DangerZone,
   SectionTitle,
@@ -18,6 +19,7 @@ import {
 } from '@/components/app/tabPanel';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
+import { IconButton } from '@/components/ui/IconButton';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { userToast } from '@/components/ui/userToast';
 import { useStorageBlock } from '@/features/workspace/WorkspaceHealth';
@@ -25,6 +27,7 @@ import { m } from '@/i18n';
 import { trackQuotaBlocked } from '@/lib/analytics';
 import { cn } from '@/lib/cn';
 import { deferStorageRefusal, errorCopy } from '@/lib/errors';
+import { CHIP } from './AssignmentHead';
 import {
   AnswersSelect,
   type AssignmentFormValues,
@@ -63,7 +66,8 @@ export function PublishButton({ assignment }: { assignment: Assignment }) {
   return (
     <Button
       className="shrink-0"
-      disabled={isPending}
+      // Held while its canvases are drawn (PublishingStatus).
+      disabled={isPending || !!assignment.manage?.publishing}
       onClick={() => {
         if (assignment.manage?.billedToMe && blocked()) return;
         publish(undefined, {
@@ -89,6 +93,89 @@ export function PublishButton({ assignment }: { assignment: Assignment }) {
     >
       {m.assignment_publish()}
     </Button>
+  );
+}
+
+/** What stopped a draft's last publish, in the viewer's words. */
+function publishErrorText({
+  code,
+  question = 0,
+  sample,
+}: AssignmentPublishError) {
+  if (code === 'picture_refused') {
+    return sample
+      ? m.assignment_publish_sample_refused({ question })
+      : m.assignment_publish_picture_refused({ question });
+  }
+  return code === 'quiz_gone'
+    ? m.assignment_publish_quiz_gone()
+    : m.assignment_publish_failed();
+}
+
+/** "Publishing status:" and a chip, on its Settings' top line and over its
+ * questions (Epo 2026-12-12): Draft, Published, or "Processing x of y
+ * canvases" while its lost canvas pictures are drawn, with a muted cross
+ * that cancels it (the draft stays one). A draft whose last publish stopped
+ * says why. */
+export function PublishingStatus({
+  assignment,
+  className,
+}: {
+  assignment: Assignment;
+  className?: string;
+}) {
+  const { workspaceId, id, draft, manage } = assignment;
+  const { mutate: cancel, isPending } = useCancelAssignmentPublishing(
+    workspaceId,
+    id
+  );
+  const publishing = manage?.publishing;
+  const stopped = draft && manage?.publishError;
+  return (
+    <p
+      className={cn(
+        't-meta flex flex-wrap items-center gap-x-1.5 gap-y-1 text-fg-muted',
+        className
+      )}
+    >
+      {m.assignment_publishing_status()}
+      <span
+        className={cn(
+          CHIP,
+          !draft && 'bg-tint-success text-tint-success-fg',
+          publishing && 'bg-tint-accent-1 text-tint-accent-1-fg'
+        )}
+      >
+        {publishing
+          ? m.assignment_publishing_progress(publishing)
+          : draft
+            ? m.assignment_draft()
+            : m.assignment_published()}
+      </span>
+      {publishing && (
+        <IconButton
+          className="text-fg-muted hover:text-fg [&>svg]:size-4"
+          disabled={isPending}
+          icon="x"
+          label={m.assignment_publishing_cancel()}
+          onClick={() =>
+            cancel(undefined, {
+              onError: (error) =>
+                userToast({
+                  title: errorCopy(error, m.assignment_save_failed()),
+                  variant: 'error',
+                }),
+            })
+          }
+          size="xs"
+        />
+      )}
+      {stopped && (
+        <span className="font-medium text-tint-warning-fg">
+          {publishErrorText(stopped)}
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -140,6 +227,7 @@ export function AssignmentSettingsTab({
   return (
     <div className={cn('flex max-w-5xl flex-col gap-8', className)}>
       <div className="flex flex-col gap-2">
+        <PublishingStatus assignment={assignment} />
         <div className="flex flex-wrap items-center gap-2">
           {/* A graded quiz's Publish sits in its header (Epo 2026-11-15). */}
           {draft && !marked && <PublishButton assignment={assignment} />}
@@ -184,12 +272,7 @@ export function AssignmentSettingsTab({
             {edited && ` · ${edited}`}
           </p>
         )}
-        {draft && (
-          <p className="t-meta text-fg-muted">
-            {m.assignment_draft_note()}
-            {edited && ` · ${edited}`}
-          </p>
-        )}
+        {draft && edited && <p className="t-meta text-fg-muted">{edited}</p>}
         {draft && quizId && <NoAnswersWarning quizId={quizId} />}
       </div>
       <DetailsForm assignment={assignment} />

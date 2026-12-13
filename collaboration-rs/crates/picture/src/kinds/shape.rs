@@ -93,6 +93,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
             stroke_colour,
             SHAPE_COLOUR,
             inner,
+            [ctx.frame.width, ctx.frame.height],
         )?);
     } else if let Some(path) = outline(&p, shape_type, w, h, stroke_width, tolerance)? {
         let transform = inner.transform();

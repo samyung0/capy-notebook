@@ -25,29 +25,31 @@
 //! D14).
 
 pub mod area;
+pub mod board_json;
 mod cache;
 pub mod records;
 pub mod rules;
+pub mod server_drawn;
 pub mod settle;
 pub mod shape_marks;
 pub mod solid;
 pub mod write;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use yrs::updates::decoder::Decode;
 use yrs::{ReadTxn, StateVector, Transact};
 
 use crate::access;
 use crate::app::Shared;
 use crate::auth::{Access, RoomName};
 use crate::edits::{DocumentError, Operation, ROOM_RESET, UPDATE_TOO_LARGE};
+use crate::memory::Path;
 use crate::note_store;
 use crate::observe::{Level, log};
 use crate::room::{AgentEdit, MarkedBoard as Marked, RoomCmd};
@@ -113,13 +115,14 @@ pub struct EditRequest {
 }
 
 /// `/internal/boards/question`: a quiz or bank question's canvas, which lives
-/// in no room (its board is the question's `board` asset, gzipped by Go).
+/// in no room (its board is board JSON in the question's `board` asset row,
+/// [board_json]).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuestionRequest {
-    /// The board, a base64 Yjs v1 update; none for a new one.
+    /// The board as board JSON ([board_json]); none for a new one.
     #[serde(default)]
-    pub board: Option<String>,
+    pub board: Option<Value>,
     /// The ops to apply; none reads the board.
     #[serde(default)]
     pub ops: Vec<Value>,
@@ -138,8 +141,9 @@ pub struct QuestionRequest {
 }
 
 /// The code of a board the picture renderer refuses (`picture::Refusal`):
-/// something on it the renderer cannot draw, or a picture past 1 MiB even
-/// lossy.
+/// something on it the renderer cannot draw, a picture past 1 MiB even
+/// lossy, or a draw past its child's deadline or memory cap, or one that
+/// crashed it (`pictures.rs`).
 pub const PICTURE_REFUSED: &str = "picture_refused";
 
 /// The most bytes a question board request carries: the documents routes'
@@ -153,16 +157,17 @@ pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
     + 64 * 1024;
 
 /// `/internal/boards/{read,edit,question}` after the secret check.
-pub async fn board(app: &Shared, path: &str, body: &[u8]) -> Result<Value, DocumentError> {
+pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value, DocumentError> {
     let invalid = || DocumentError::Invalid("invalid board request".into());
     if path.ends_with("/read") {
-        let request: ReadRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        let request: ReadRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         read(app, &request).await
     } else if path.ends_with("/question") {
-        let request: QuestionRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        let request: QuestionRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
+        drop(body);
         question(app, request).await
     } else {
-        let request: EditRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        let request: EditRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         edit(app, &request).await
     }
 }
@@ -361,9 +366,9 @@ pub async fn read(app: &Shared, request: &ReadRequest) -> Result<Value, Document
             Some(state) => state,
             None => stored_board(app, &request.material_id).await?,
         };
-        let permit = app.board_work.acquire(WorkKind::Agent, &room).await;
+        let work = agent_work(app, &room, &state).await?;
         return tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+            let _work = work;
             let doc = replayed(&state, 0)?;
             drop(state);
             let txn = doc.transact();
@@ -399,9 +404,9 @@ async fn built_board(
         Some(state) => state,
         None => stored_board(app, material_id).await?,
     };
-    let permit = app.board_work.acquire(WorkKind::Agent, room).await;
+    let work = agent_work(app, room, &state).await?;
     let built = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _work = work;
         let doc = replayed(&state, 0)?;
         drop(state);
         records::read(&doc.transact()).map(|read| Arc::new(cache::Built::of(&read)))
@@ -613,9 +618,9 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
         }
         None => stored_board(app, &request.material_id).await?.0,
     };
-    let permit = app.board_work.acquire(WorkKind::Agent, &room).await;
+    let work = agent_work(app, &room, &state).await?;
     let edited = tokio::task::spawn_blocking(move || -> Result<write::Edited, DocumentError> {
-        let _permit = permit;
+        let _work = work;
         let doc = scratch(&state, &taken).map_err(DocumentError::Unknown)?;
         drop(state);
         Ok(write::apply(
@@ -685,19 +690,61 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
 }
 
 /// What the board work permits name a question's canvas by: it has no room.
-const QUESTION_WORK: &str = "question-board";
+pub(crate) const QUESTION_WORK: &str = "question-board";
+
+/// An agent's read or edit of a board of `state`, charged 25 times its
+/// bytes ([WorkKind::charge]).
+async fn agent_work(
+    app: &Shared,
+    room: &str,
+    state: &[Vec<u8>],
+) -> Result<(crate::work::Permit, crate::memory::Charge), DocumentError> {
+    let bytes = state.iter().map(Vec::len).sum::<usize>() as u64;
+    admitted_work(
+        app,
+        WorkKind::Agent,
+        Path::Edit,
+        room,
+        WorkKind::Agent.charge(bytes),
+    )
+    .await
+}
+
+/// The board work pool's permit for `kind` of work on `room` charged
+/// `charge` bytes, then memory's admission of it as a transient
+/// (todo-collab-memory.md, rule 3), both held until the work ends. Past
+/// collab's share it is refused busy ([crate::edits::MEMORY_BUSY]) with
+/// nothing done.
+async fn admitted_work(
+    app: &Shared,
+    kind: WorkKind,
+    path: Path,
+    room: &str,
+    charge: u64,
+) -> Result<(crate::work::Permit, crate::memory::Charge), DocumentError> {
+    let permit = app.board_work.acquire(kind, room, charge).await;
+    let charged = app
+        .memory
+        .transient(path, room, charge)
+        .await
+        .map_err(|_| DocumentError::Unavailable(crate::edits::MEMORY_BUSY))?;
+    Ok((permit, charged))
+}
 
 /// `/internal/boards/question` (Epo 2026-12-08): a quiz or bank question's
-/// canvas, worked on as its bytes alone, with no room, receipt or access
+/// canvas, worked on as its board JSON alone ([board_json], Epo
+/// 2026-12-12), with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
 /// With ops they are applied as a canvas edit's are, under the question
-/// board's rules (no mind map or card, at most BOARD_IMAGES_MAX images, and
-/// everything written inside the answer area, [area]), and the answer carries
-/// the whole board after them (`board`, base64), the edit's answer
+/// board's rules (no mind map or card, at most 10 pictures and films
+/// ([server_drawn::pictures]), and everything written inside the answer
+/// area, [area]), and the answer carries
+/// the whole board after them (`board`, board JSON), the edit's answer
 /// (`edited`) and the board's picture (Epo 2026-12-10: every agent write
 /// redraws); without, the board is read, and with `picture` drawn. Either way
 /// it carries the area, the version and every record. The picture is the
-/// picture renderer's (`picture::draw`, Done's picture of the board, the
+/// picture renderer's, drawn in a child process (`pictures.rs`;
+/// `picture::draw`, Done's picture of the board, the
 /// parts a board holds locked faded under the rest as in an answer's: a
 /// drawn sample answer's board holds its canvas so), WebP lossless up to
 /// 400 KiB and lossy at 0.75 past it, base64 (`picture`, with its `width`
@@ -709,124 +756,119 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         false => Some(write::parse_ops(&request.ops)?),
     };
     let draw = ops.is_some() || request.picture;
-    let images = question_images(&request.images, draw)?;
-    let (state, kept) = match &request.board {
-        Some(board) => (
-            BASE64
-                .decode(board)
-                .map_err(|_| DocumentError::Invalid("board is not base64".into()))?,
-            true,
-        ),
-        None => (crate::model::BOARD_FIRST_STATE.to_vec(), false),
+    drop(request.ops);
+    let images = question_images(request.images, draw)?;
+    // The board's work is an agent's on it, charged on its board JSON's
+    // bytes, and the JSON is built into the update the rest works on within
+    // it (in time linear in its size, [board_json]); a draw's child is
+    // charged at its cap when it starts (`pictures.rs`), after the work is
+    // done and its charges dropped.
+    let bytes = match &request.board {
+        Some(board) => serde_json::to_vec(board)
+            .map_err(|error| DocumentError::Unknown(error.to_string()))?
+            .len(),
+        None => crate::model::BOARD_FIRST_STATE.len(),
     };
-    let permit = app.board_work.acquire(WorkKind::Agent, QUESTION_WORK).await;
-    let app = app.clone();
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let painter = draw.then(|| Painter {
-            images: &images,
-            fonts: &app.picture_fonts,
-        });
-        question_board(state, kept, ops.as_deref(), painter.as_ref())
+    let charge = WorkKind::Agent.charge(bytes as u64);
+    let work = admitted_work(app, WorkKind::Agent, Path::Edit, QUESTION_WORK, charge).await?;
+    let board = request.board;
+    let (mut answer, drawn) = tokio::task::spawn_blocking(move || {
+        let _work = work;
+        let state = match board {
+            Some(board) => board_json::update_of(&board).map_err(unreadable)?,
+            None => crate::model::BOARD_FIRST_STATE.to_vec(),
+        };
+        question_board(state, ops.as_deref(), draw)
     })
     .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?
+    .map_err(|error| DocumentError::Unknown(error.to_string()))??;
+    if let Some(board) = drawn {
+        let picture = match app.pictures.draw(&board, &images).await {
+            crate::pictures::Outcome::Drawn(picture) => picture,
+            crate::pictures::Outcome::Refused(message) => {
+                return Err(DocumentError::edit(PICTURE_REFUSED, message));
+            }
+            crate::pictures::Outcome::Busy => {
+                return Err(DocumentError::Unavailable(crate::edits::MEMORY_BUSY));
+            }
+            crate::pictures::Outcome::Failed(message) => {
+                return Err(DocumentError::Unknown(message));
+            }
+        };
+        with_picture(&mut answer, &picture);
+    }
+    Ok(answer)
+}
+
+/// The board's picture in a question answer: the WebP in base64, its width
+/// and height.
+/// The question route's answer as text, its board written as the browser
+/// writes it ([board_json::text]), so a board Go stores is the same text
+/// whichever side wrote it.
+pub fn question_text(mut answer: Value) -> String {
+    let board = answer
+        .as_object_mut()
+        .and_then(|answer| answer.remove("board"));
+    let mut text = answer.to_string();
+    if let Some(board) = board {
+        text.pop();
+        if text.len() > 1 {
+            text.push(',');
+        }
+        text.push_str("\"board\":");
+        text.push_str(&board_json::text(&board));
+        text.push('}');
+    }
+    text
+}
+
+fn with_picture(answer: &mut Value, picture: &picture::Picture) {
+    answer["picture"] = Value::from(BASE64.encode(&picture.webp));
+    answer["width"] = Value::from(picture.width);
+    answer["height"] = Value::from(picture.height);
 }
 
 /// The pictures' files a question request sent, decoded: at most a board's
-/// `BOARD_IMAGES_MAX`, each at most `BOARD_IMAGE_MAX` bytes (Go refuses a
-/// board past them, naming the picture, before it reads any). Only a draw
-/// takes them.
+/// pictures, each within their bytes ([server_drawn]; Go refuses a board
+/// past them, naming the picture, before it reads any). Only a draw takes
+/// them.
 fn question_images(
-    sent: &HashMap<String, String>,
+    sent: HashMap<String, String>,
     draw: bool,
 ) -> Result<HashMap<String, Vec<u8>>, DocumentError> {
-    use crate::board_catalog::limits::{BOARD_IMAGE_MAX, BOARD_IMAGES_MAX};
+    let refused = |refused: server_drawn::Refused| DocumentError::Invalid(refused.message());
     if !draw && !sent.is_empty() {
         return Err(DocumentError::Invalid(
             "images are sent only with a draw".into(),
         ));
     }
-    if sent.len() > BOARD_IMAGES_MAX as usize {
-        return Err(DocumentError::Invalid(format!(
-            "at most {BOARD_IMAGES_MAX} pictures are sent with a board"
-        )));
-    }
-    sent.iter()
+    server_drawn::pictures(sent.len()).map_err(refused)?;
+    sent.into_iter()
         .map(|(id, file)| {
             let bytes = BASE64
                 .decode(file)
                 .map_err(|_| DocumentError::Invalid(format!("picture {id} is not base64")))?;
-            if bytes.len() > BOARD_IMAGE_MAX as usize {
-                return Err(DocumentError::Invalid(format!(
-                    "picture {id} is over {BOARD_IMAGE_MAX} bytes"
-                )));
-            }
-            Ok((id.clone(), bytes))
+            server_drawn::picture_bytes(&id, bytes.len()).map_err(refused)?;
+            Ok((id, bytes))
         })
         .collect()
 }
 
-/// What a question board's picture is drawn with: its pictures' files and
-/// the renderer's faces, which draws take turns on.
-pub struct Painter<'a> {
-    pub images: &'a HashMap<String, Vec<u8>>,
-    pub fonts: &'a Mutex<picture::Fonts>,
+/// A board that does not load, with why.
+fn unreadable(error: String) -> DocumentError {
+    DocumentError::Invalid(format!("the canvas's board does not load: {error}"))
 }
 
-impl Painter<'_> {
-    fn draw(&self, doc: &yrs::Doc) -> Result<picture::Picture, DocumentError> {
-        // A draw that panicked leaves only the faces' caches behind it, which
-        // the next draw may use as they are.
-        let fonts = self
-            .fonts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        picture::draw(doc, self.images, &fonts).map_err(picture_refusal)
-    }
-}
-
-/// The renderer's refusal as the route's: the board's own (something on it
-/// the renderer does not draw, a picture past 1 MiB) is [PICTURE_REFUSED]
-/// with the renderer's message; a face or the encoder failing is the
-/// server's.
-fn picture_refusal(refusal: picture::Refusal) -> DocumentError {
-    match refusal {
-        picture::Refusal::Fonts(_) | picture::Refusal::Encode(_) => DocumentError::Unknown(
-            format!("the canvas's picture could not be drawn: {refusal}"),
-        ),
-        refusal => DocumentError::edit(PICTURE_REFUSED, refusal.to_string()),
-    }
-}
-
-/// [question]'s work on the board's bytes. A `kept` board is bytes a quiz
-/// editor uploaded, so it is first tried as a room tries a board update: its
-/// work budget and depth (`ydoc::inspect_bounded`), and the blocks root alone.
-/// With a painter the answer carries the board's picture.
+/// [question]'s work on the board, a Yjs update built from its board JSON
+/// ([board_json::update_of]) or the first state: the blocks root alone, its
+/// types nested at most a room's depth. After ops the board comes back as
+/// board JSON; with `draw` the board as it stands comes back too, as an
+/// update, for its picture.
 fn question_board(
     state: Vec<u8>,
-    kept: bool,
     ops: Option<&[write::Op]>,
-    painter: Option<&Painter>,
-) -> Result<Value, DocumentError> {
-    let unreadable = |error: String| {
-        DocumentError::Invalid(format!("the canvas's board does not load: {error}"))
-    };
-    if kept {
-        let update =
-            yrs::Update::decode_v1(&state).map_err(|error| unreadable(error.to_string()))?;
-        let empty = ydoc::scratch_doc();
-        let inspection = ydoc::inspect_bounded(&empty.transact(), &ydoc::Incoming::new(&update))
-            .map_err(|error| unreadable(error.to_string()))?;
-        if inspection.unheld
-            || inspection
-                .containers
-                .iter()
-                .any(|found| &*found.root != crate::model::BOARD_ROOT)
-        {
-            return Err(unreadable("it is not a whole board".into()));
-        }
-    }
+    draw: bool,
+) -> Result<(Value, Option<Vec<u8>>), DocumentError> {
     let doc = scratch(&[state], &HashSet::new()).map_err(unreadable)?;
     let edited = match ops {
         Some(ops) => Some(write::apply(
@@ -837,7 +879,6 @@ fn question_board(
         )?),
         None => None,
     };
-    let drawn = painter.map(|painter| painter.draw(&doc)).transpose()?;
     let txn = doc.transact();
     let layout = records::layout(&txn).map_err(unreadable)?;
     let read = records::read(&txn).map_err(unreadable)?;
@@ -848,17 +889,13 @@ fn question_board(
         "count": read.records.len(),
         "records": read.records.iter().map(|found| found.record.clone()).collect::<Vec<_>>(),
     });
+    let board =
+        (edited.is_some() || draw).then(|| txn.encode_state_as_update_v1(&StateVector::default()));
     if let Some(edited) = edited {
-        out["board"] =
-            Value::from(BASE64.encode(txn.encode_state_as_update_v1(&StateVector::default())));
+        out["board"] = board_json::json_of(&txn).map_err(unreadable)?;
         out["edited"] = edited.answer;
     }
-    if let Some(drawn) = drawn {
-        out["picture"] = Value::from(BASE64.encode(&drawn.webp));
-        out["width"] = Value::from(drawn.width);
-        out["height"] = Value::from(drawn.height);
-    }
-    Ok(out)
+    Ok((out, board.filter(|_| draw)))
 }
 
 /// A working copy of the board's `state` under a client id it names nowhere

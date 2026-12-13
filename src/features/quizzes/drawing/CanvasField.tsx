@@ -1,9 +1,7 @@
 import { Suspense, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import {
-  boardFromAsset,
-  rememberBoardAsset,
-} from '@/features/blocksuite/boardAsset';
+import { Spinner } from '@/components/ui/feedback';
+import { boardFromAsset } from '@/features/blocksuite/boardAsset';
 import { assetReadable } from '@/features/materials/assetLoader';
 import {
   boardCode,
@@ -71,6 +69,8 @@ export function CanvasField({
   useBoardAhead(false);
   const codeFailed = useCodeFailed(boardCode);
   const failed = codeFailed || (lost && !opened);
+  // Its board on its way: Edit canvas waits with the board's spinner.
+  const fetching = open && !opened;
   return (
     <div className="flex flex-col gap-1.5">
       <CanvasFrame
@@ -84,12 +84,14 @@ export function CanvasField({
         ) : (
           <Button
             className="absolute top-2 right-2"
-            iconLeft="pencil"
+            disabled={fetching}
+            iconLeft={fetching ? undefined : 'pencil'}
             onClick={() => setOpen(true)}
             size="sm"
             type="button"
             variant="outline"
           >
+            {fetching && <Spinner className="size-4" />}
             {m.question_canvas_edit()}
           </Button>
         )}
@@ -119,8 +121,6 @@ export function CanvasField({
               const stored = await upload(value, {
                 kept: opened.value.pictures,
               });
-              // Its board is already here: no fetch back.
-              rememberBoardAsset(stored.board, value.board);
               onChange({ ...stored, type: 'canvas' });
               return null;
             }}

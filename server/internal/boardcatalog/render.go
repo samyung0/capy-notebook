@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -41,9 +42,11 @@ func Rust() []byte {
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "//! %s\n", generatedBy)
 	out.WriteString(`//! The board catalog (todo-canvas-mcp.md §6.1): each canvas element type's
-//! and block flavour's stored keys and the boards that hold it, BlockSuite's
-//! enums, the limits and the picture emoji. A key's ` + "`value`" + ` names its rule
-//! (the value names in server/internal/boardcatalog).
+//! and block flavour's stored keys, the boards that hold it, what it brings
+//! onto a board and how pictures and list cards draw it
+//! (todo-canvas-picture-renderer.md §12), BlockSuite's enums, the limits and
+//! the picture emoji. A key's ` + "`value`" + ` names its rule (the value names in
+//! server/internal/boardcatalog).
 
 /// One stored key: whether it must be there, whether it may hold
 /// ` + "`undefined`" + ` (no value), and its value's rule by name.
@@ -55,21 +58,50 @@ pub struct Key {
     pub value: &'static str,
 }
 
-/// A kind on the canvas layer (the surface's elements).
+/// What a kind brings onto a board beside its keys: the file it names
+/// (` + "`none`, `picture`, `film`, `material` or `outside`" + `), and whether it
+/// is one of the ` + "`BOARD_IMAGES_MAX`" + ` pictures a board holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Assets {
+    pub file: &'static str,
+    pub counts: bool,
+}
+
+/// A kind on the canvas layer (the surface's elements). ` + "`picture`" + ` is how a
+/// board's kept picture draws it (` + "`itself`, `frame`, `nothing` or `refused`" + `),
+/// ` + "`card`" + ` how a workspace canvas's list card does (` + "`sketch`, `frame`," + `
+/// ` + "`titled` or `nothing`" + `).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Element {
     pub kind: &'static str,
     pub boards: &'static [&'static str],
+    pub assets: Assets,
+    pub picture: &'static str,
+    pub card: &'static str,
     pub keys: &'static [Key],
 }
 
-/// A kind on the block tree, with the blocks it may sit under.
+/// A kind on the block tree, with the blocks it may sit under; its
+/// ` + "`assets`, `picture` and `card`" + ` as an element's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Block {
     pub flavour: &'static str,
     pub parents: &'static [&'static str],
     pub boards: &'static [&'static str],
+    pub assets: Assets,
+    pub picture: &'static str,
+    pub card: &'static str,
     pub keys: &'static [Key],
+}
+
+/// A number of ` + "`kinds`" + ` (every kind when empty) kept from ` + "`min`" + ` to ` + "`max`" + `:
+/// a stored key or a number each layer works out (` + "`boardcatalog.Range`" + `).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub kinds: &'static [&'static str],
+    pub what: &'static str,
+    pub min: f64,
+    pub max: f64,
 }
 
 /// One of an enum's values.
@@ -85,6 +117,7 @@ pub const ELEMENTS: &[Element] = &[
 		out.WriteString("    Element {\n")
 		fmt.Fprintf(&out, "        kind: %q,\n", e.Type)
 		rustList(&out, "boards", e.Boards)
+		rustRow(&out, e.Assets, e.Picture, e.Card)
 		rustKeys(&out, e.Keys)
 		out.WriteString("    },\n")
 	}
@@ -94,6 +127,7 @@ pub const ELEMENTS: &[Element] = &[
 		fmt.Fprintf(&out, "        flavour: %q,\n", b.Flavour)
 		rustList(&out, "parents", b.Parents)
 		rustList(&out, "boards", b.Boards)
+		rustRow(&out, b.Assets, b.Picture, b.Card)
 		rustKeys(&out, b.Keys)
 		out.WriteString("    },\n")
 	}
@@ -128,6 +162,15 @@ pub const ELEMENTS: &[Element] = &[
 		}
 		rustPair(&out, fmt.Sprintf("%q", name), values)
 	}
+	out.WriteString("];\n\n/// The numbers each kind holds, as the editor makes them.\npub const RANGES: &[Range] = &[\n")
+	for _, r := range c.Ranges {
+		out.WriteString("    Range {\n")
+		rustList(&out, "kinds", r.Kinds)
+		fmt.Fprintf(&out, "        what: %q,\n", r.What)
+		fmt.Fprintf(&out, "        min: %s,\n", rustFloat(r.Min))
+		fmt.Fprintf(&out, "        max: %s,\n", rustFloat(r.Max))
+		out.WriteString("    },\n")
+	}
 	out.WriteString("];\n\npub const EMOJI: &[&str] = &[\n")
 	for _, code := range c.Emoji {
 		fmt.Fprintf(&out, "    %q,\n", code)
@@ -138,6 +181,15 @@ pub const ELEMENTS: &[Element] = &[
 	}
 	out.WriteString("}\n")
 	return out.Bytes()
+}
+
+// rustFloat is v as a Rust f64 literal.
+func rustFloat(v float64) string {
+	text := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(text, ".e") {
+		text += ".0"
+	}
+	return text
 }
 
 // rustList writes a field holding a list of strings: on one line while rustfmt
@@ -156,6 +208,17 @@ func rustList(out *bytes.Buffer, field string, values []string) {
 		fmt.Fprintf(out, "            %s,\n", q)
 	}
 	out.WriteString("        ],\n")
+}
+
+// rustRow writes a kind's assets, picture and card.
+func rustRow(out *bytes.Buffer, assets Assets, picture, card string) {
+	fmt.Fprintf(out, `        assets: Assets {
+            file: %q,
+            counts: %t,
+        },
+        picture: %q,
+        card: %q,
+`, assets.File, assets.Counts, picture, card)
 }
 
 func rustKeys(out *bytes.Buffer, keys []Key) {

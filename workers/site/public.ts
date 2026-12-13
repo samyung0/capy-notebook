@@ -1,3 +1,4 @@
+import { DRAWING_BOARD_MAX } from '../../src/api/limits.generated';
 import { verifiedShareToken } from '../../src/lib/shareLink';
 import {
   SHARE_READ_HEADER,
@@ -7,8 +8,8 @@ import {
 
 /**
  * Images of shared standalone quizzes, flashcard sets and notes, a shared
- * note's audio, and a quiz's canvas boards (a shared quiz's, or one a shared
- * note embeds), for signed-out visitors (the pages themselves render in
+ * note's audio, and a quiz's canvas boards as board JSON (a shared quiz's, or
+ * one a shared note embeds), for signed-out visitors (the pages themselves render in
  * handler.ts). Every route verifies the share token first, so forged links
  * never reach the API. Images are cached by Workers Cache for five minutes,
  * like the pages; Go verifies the token again and reads privacy live. Audio
@@ -18,18 +19,21 @@ import {
  * visitor's IP, which the rate limit keys on.
  *
  *   GET /p/{quizzes|flashcards|notes}/{token}/assets/{assetId} → image bytes
- *   GET /p/{quizzes|notes}/{token}/assets/{assetId} → a board's gzip bytes
  *   GET /p/notes/{token}/assets/{assetId} → 302 to the audio's link
+ *   GET /p/{quizzes|notes}/{token}/boards/{assetId} → a board's board JSON
  */
 
 const ROUTE =
-  /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/assets\/(asset_[A-Za-z0-9_-]{1,64})$/;
+  /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards)\/(asset_[A-Za-z0-9_-]{1,64})$/;
 /** Workers Cache (wrangler.jsonc) keeps a shared render for five minutes and
  * answers repeats without running the Worker; browsers revalidate every time,
  * so an unshared item disappears once the cached copy expires. */
 export const SHARED_CACHE = 'public, s-maxage=300, max-age=0, must-revalidate';
 const JSON_LIMIT = 64 * 1024;
 const ASSET_LIMIT = 20 * 1024 * 1024;
+// A board as Go answers it: the compact board JSON it stored (Postgres `json`
+// keeps it as sent, at most DRAWING_BOARD_MAX) and its encoder's newline.
+const BOARD_LIMIT = DRAWING_BOARD_MAX + 1;
 // The editor asset image types (server/internal/httpapi/editor_assets.go):
 // never SVG, so nothing served here can script, and never AVIF.
 const IMAGE_TYPES = new Set([
@@ -38,10 +42,6 @@ const IMAGE_TYPES = new Set([
   'image/gif',
   'image/webp',
 ]);
-// A drawn canvas's or sample answer's board, a quiz's gzipped `board` asset
-// (server/internal/httpapi/editor_assets.go): bytes the page inflates
-// (boardAsset.ts), with nosniff never rendered.
-const BOARD_TYPE = 'application/gzip';
 // The audio types a note's asset may have (server/internal/httpapi/editor_assets.go).
 const AUDIO_TYPES = new Set([
   'audio/mpeg',
@@ -117,14 +117,17 @@ export async function handlePublicRequest(
   const url = new URL(request.url);
   const match = url.pathname.match(ROUTE);
   if (!match) return error(404);
-  const [, kind, token, assetId] = match;
+  const [, kind, token, route, assetId] = match;
+  // A drawn canvas's or sample answer's board, a quiz's (boardAsset.ts).
+  const board = route === 'boards';
+  if (board && kind === 'flashcards') return error(404);
   if (!(await verifiedShareToken(secret, token))) return error(404);
 
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return respond(null, 405, { Allow: 'GET, HEAD' });
   const head = (response: Response) =>
     request.method === 'HEAD' ? new Response(null, response) : response;
-  const path = `/api/public/${kind}/${token}/assets/${assetId}`;
+  const path = `/api/public/${kind}/${token}/${route}/${assetId}`;
   const upstream = await fetcher(
     new Request(`${apiOrigin}${path}`, {
       headers: {
@@ -153,6 +156,14 @@ export async function handlePublicRequest(
     await upstream.body?.cancel();
     return error(503);
   }
+  // Go answers the board itself, JSON the page parses and never renders.
+  if (board)
+    return head(
+      respond(await bounded(upstream.body, BOARD_LIMIT), 200, {
+        'Cache-Control': SHARED_CACHE,
+        'Content-Type': 'application/json',
+      })
+    );
   const asset = JSON.parse(
     new TextDecoder().decode(await bounded(upstream.body, JSON_LIMIT))
   ) as { contentType?: unknown; url?: unknown };
@@ -160,8 +171,7 @@ export async function handlePublicRequest(
     return error(503);
   if (kind === 'notes' && AUDIO_TYPES.has(asset.contentType))
     return respond(null, 302, { Location: asset.url });
-  const board = kind !== 'flashcards' && asset.contentType === BOARD_TYPE;
-  if (!(IMAGE_TYPES.has(asset.contentType) || board)) return error(503);
+  if (!IMAGE_TYPES.has(asset.contentType)) return error(503);
   const image = await fetcher(asset.url, {
     signal: AbortSignal.timeout(20_000),
   });

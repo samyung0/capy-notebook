@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use notes::plate::{ProjectStateError, ProjectionError};
 use notes::validate::RootError;
-use notes::{plate, slate_yjs};
+use notes::{material, plate, slate_yjs};
 use serde_json::{Value, json};
 use ydoc::{CONTRIBUTORS_ROOT, doc_options};
 use yrs::updates::decoder::Decode;
@@ -47,6 +47,55 @@ fn document(value: &[Value]) -> Doc {
     let doc = Doc::with_options(doc_options(1));
     insert_value(&doc, value);
     doc
+}
+
+/// Compare against the store, including which error wins on a damaged note.
+fn stored_note(doc: &Doc) -> Result<(), String> {
+    let txn = doc.transact();
+    let full = plate::value(&txn)
+        .map_err(|error| error.to_string())
+        .and_then(|nodes| material::assert_canonical(&nodes, "note").map_err(|e| e.to_string()));
+    let checked = material::assert_stored(&txn, "note");
+    assert_eq!(checked, full);
+    checked
+}
+
+#[test]
+fn stored_note_checks_ids_and_embed_counts_across_blocks() {
+    let body = json!({"type": "blockquote", "id": "body", "children": [
+        {"type": "p", "children": [{"text": "one", "bold": true}, {"text": " two"}]}
+    ]});
+    let embed = |id: &str| {
+        json!({"type": "html_embed", "id": id, "html": "<b>x</b>",
+        "children": [{"text": ""}]})
+    };
+    let mut value = vec![body];
+    let limit = limits::merged_cap(notes::catalog::HTML_EMBED_MAX_COUNT);
+    value.extend((0..limit).map(|i| embed(&format!("h{i}"))));
+    stored_note(&document(&value)).unwrap();
+
+    value[1]["id"] = json!(" body ");
+    let duplicate = stored_note(&document(&value)).unwrap_err();
+    assert!(duplicate.contains("is duplicated"));
+    value.push(embed("extra"));
+    let count = stored_note(&document(&value)).unwrap_err();
+    assert!(count.contains("interactive blocks over"));
+}
+
+#[test]
+fn stored_note_preserves_the_first_projection_or_validation_error() {
+    stored_note(&document(&[])).unwrap_err();
+    let missing_id = paragraph("no id");
+    let unknown = json!({"type": "p", "id": "p", "children": [
+        {"type": "unknown", "children": [{"text": ""}]}
+    ]});
+    let reason = stored_note(&document(&[unknown])).unwrap_err();
+    assert!(reason.contains("unknown element type"));
+
+    let doc = document(&[missing_id]);
+    let update = chain(&doc, limits::DEPTH_CEILING as usize + 1);
+    apply(&doc, &update);
+    assert_eq!(stored_note(&doc), Err(ProjectionError::TooDeep.to_string()));
 }
 
 fn copy(doc: &Doc, client: u64) -> Doc {

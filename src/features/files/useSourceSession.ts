@@ -436,16 +436,19 @@ export function useSourceSession(
     let joined = false;
     // The join's 30 s ran out before it finished (its error shows).
     let timedOut = false;
+    // Reconnecting kept failing: edit on this device until it is back.
+    const stuck = () => {
+      if (cancelled || runtime.current?.recovery || heldSteps) return;
+      if (joined) goOffline();
+      else {
+        timedOut = true;
+        setStatus('error');
+      }
+    };
     const reconnect = roomReconnector({
-      // Reconnecting kept failing: edit on this device until it is back.
-      onStuck: () => {
-        if (cancelled || runtime.current?.recovery || heldSteps) return;
-        if (joined) goOffline();
-        else {
-          timedOut = true;
-          setStatus('error');
-        }
-      },
+      // Source rooms take no memory admission, so are never refused busy.
+      onBusy: stuck,
+      onStuck: stuck,
       // A closed session never reconnects (replaced, paused, reset).
       provider: () =>
         cancelled || runtime.current?.recovery ? null : provider,
@@ -1039,8 +1042,13 @@ export function useSourceSession(
           const refusal = roomRefusal(reason, failedToken);
           tokenError = null;
           if (refusal === 'readOnly') replace('readOnly', true);
-          // Source rooms are never collected in place, so never late.
-          else if (refusal === 'retry' || refusal === 'late')
+          // Source rooms are never collected in place, so never late, nor
+          // refused busy (no memory admission).
+          else if (
+            refusal === 'retry' ||
+            refusal === 'late' ||
+            refusal === 'busy'
+          )
             reconnect.refused();
           // The room holds this document's client id for no one: not retried.
           else if (refusal === 'unassigned') refuse();

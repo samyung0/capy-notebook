@@ -34,6 +34,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import * as Y from 'yjs';
+import { docToBoardJson } from '../../../../src/features/blocksuite/boardJson.ts';
 
 const K = {
   Join: 0, Joined: 1, Refused: 2, Leave: 3, Closed: 4, Sync: 5, Ack: 6,
@@ -711,8 +712,8 @@ async function hold(rooms, perRoom, access) {
 
 // ------------------------------------------------------------------- dump
 
-/** A room's whole state as one update (a board's base part arrives as an
- * update before step 2), printed base64 for the question picture route. */
+/** A room's whole state (a board's base part arrives as an update before
+ * step 2), printed as board JSON for the question picture route. */
 async function dump(room) {
   const socket = new Socket();
   await socket.open();
@@ -722,7 +723,7 @@ async function dump(room) {
   Y.applyUpdate(doc, await socket.step1(ch), 'remote');
   await new Promise((r) => setTimeout(r, 1000));
   const state = Y.encodeStateAsUpdate(doc);
-  emit('dumped', { stateBytes: state.length, board: Buffer.from(state).toString('base64') });
+  emit('dumped', { stateBytes: state.length, board: docToBoardJson(doc) });
   await proceed();
   socket.leave(ch);
   await new Promise((r) => setTimeout(r, 300));

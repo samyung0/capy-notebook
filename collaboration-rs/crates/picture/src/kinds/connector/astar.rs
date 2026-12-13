@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
-use super::gfx::{Bound, V, almost_equal, is_overlap, line_polygon_intersects};
 use super::route::V3;
 use crate::Refusal;
+use crate::gfx::{Bound, V, almost_equal, is_overlap, line_polygon_intersects};
 
 /// More steps than any board's route takes; the editor would hang.
 const STEPS_MAX: usize = 1_000_000;

@@ -117,6 +117,27 @@ func TestAReopenedCacheKeepsItsFilesInOrder(t *testing.T) {
 	}
 }
 
+// Drop removes a deleted object's file and its bytes, so it leaves the disk
+// with the bucket's copy; dropping one the cache does not hold is nothing.
+func TestDropRemovesADeletedObjectsFile(t *testing.T) {
+	dir := t.TempDir()
+	b := newBucket(map[string]int{"a/1": 40, "b/2": 40})
+	c, err := Open(dir, 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, c, "a/1")
+	read(t, c, "b/2")
+	c.Drop("a/1", "never/read")
+	if _, err := os.Stat(filepath.Join(dir, name("a/1"))); !errors.Is(err, os.ErrNotExist) || c.Used() != 40 {
+		t.Fatalf("after the drop: stat %v, used %d", err, c.Used())
+	}
+	read(t, c, "b/2")
+	if b.reads["b/2"] != 1 {
+		t.Fatalf("reads %v: want b/2 still held", b.reads)
+	}
+}
+
 // The cache needs its folder and a positive cap: there is no default.
 func TestOpenNeedsAFolderAndACap(t *testing.T) {
 	if _, err := Open("", 10, newBucket(nil)); err == nil {
@@ -124,5 +145,31 @@ func TestOpenNeedsAFolderAndACap(t *testing.T) {
 	}
 	if _, err := Open(t.TempDir(), 0, newBucket(nil)); err == nil {
 		t.Fatal("no cap opened")
+	}
+}
+
+type droppingBucket struct {
+	*bucket
+	drop func(string)
+}
+
+func (b droppingBucket) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	r, err := b.bucket.Open(ctx, path)
+	b.drop(path)
+	return r, err
+}
+
+func TestDropInvalidatesAReadInProgress(t *testing.T) {
+	dir := t.TempDir()
+	b := &droppingBucket{bucket: newBucket(map[string]int{"a": 50})}
+	c, err := Open(dir, 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.drop = func(path string) { c.Drop(path) }
+	read(t, c, "a")
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 0 || c.Used() != 0 || len(c.fills) != 0 {
+		t.Fatalf("after a drop mid-read: files %v, used %d, pending %d, err %v", files, c.Used(), len(c.fills), err)
 	}
 }

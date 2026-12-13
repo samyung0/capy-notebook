@@ -26,6 +26,7 @@ const STATUS: Record<
   ItemRoomStatus,
   { icon: IconName; label: () => string } | null
 > = {
+  busy: { icon: 'cloudOff', label: m.editor_status_busy },
   offline: { icon: 'cloudOff', label: m.editor_status_offline },
   opening: null,
   saved: { icon: 'CloudIcon', label: m.editor_status_saved },

@@ -211,3 +211,18 @@ func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
 		t.Fatalf("assignment = %v", out.Assignment)
 	}
 }
+
+// Publishing with 5 or more lost canvas pictures is processing (Epo
+// 2026-12-12): the agent is told the counts; a publish that went out says
+// nothing more.
+func TestAProcessingPublishSaysItsCounts(t *testing.T) {
+	processing := map[string]any{"manage": map[string]any{"publishing": map[string]any{"done": 0, "total": 7}}}
+	want := "Publishing is processing: 0 of 7 canvases drawn. Capy draws its lost canvas pictures and publishes it " +
+		"after the last; read it with get_assignment to follow it."
+	if got := publishingText(processing); got != want {
+		t.Fatalf("processing: %q", got)
+	}
+	if got := publishingText(map[string]any{"manage": map[string]any{}}); got != "" {
+		t.Fatalf("published: %q", got)
+	}
+}

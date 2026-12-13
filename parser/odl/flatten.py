@@ -136,6 +136,14 @@ def merge_ticks(page: pymupdf.Page, drawings: list[dict]) -> bool:
     return True
 
 
+def _contains(outer: pymupdf.Rect, inner: pymupdf.Rect) -> bool:
+    # Rect.__contains__ constructs a new Rect per word per region.
+    return (
+        outer.x0 <= inner.x0 <= inner.x1 <= outer.x1
+        and outer.y0 <= inner.y0 <= inner.y1 <= outer.y1
+    )
+
+
 def page_regions(
     page: pymupdf.Page,
     figures: pictures.Drawings,
@@ -221,13 +229,17 @@ def page_regions(
     }
 
     def text(box: pymupdf.Rect) -> float:
-        return sum(abs(w) for w in words if w in box)
+        return sum(abs(w) for w in words if _contains(box, w))
 
     def labels_only(core: pymupdf.Rect, big: pymupdf.Rect) -> bool:
         """``big`` takes in, beyond ``core``, label text only."""
-        inside = Counter(line for w, line in zip(words, lines) if w in big)
+        inside = Counter(line for w, line in zip(words, lines) if _contains(big, w))
         whole = [n for line, n in inside.items() if n == line_words[line]]
-        added = [line for w, line in zip(words, lines) if w in big and w not in core]
+        added = [
+            line
+            for w, line in zip(words, lines)
+            if _contains(big, w) and not _contains(core, w)
+        ]
         return (
             max(whole, default=0) < GROWN_LINE_WORDS
             and len(added) < GROWN_WORDS
@@ -264,10 +276,10 @@ def page_regions(
         for cluster in clusters:
             if cluster.intersects(box):
                 big |= cluster
-        around = [f for f in frames if (f + (-1, -1, 1, 1)).contains(box)]
+        around = [f for f in frames if _contains(f + (-1, -1, 1, 1), box)]
         if around:
             frame = max(around, key=abs) + (-gap, -gap, gap, gap)
-            if all(frame.contains(b) for b in boxes if b.intersects(big)):
+            if all(_contains(frame, b) for b in boxes if b.intersects(big)):
                 big &= frame
         big = (big + (-MARGIN, -MARGIN, MARGIN, MARGIN)) & page.rect
         sized = (
@@ -317,7 +329,7 @@ def _quiet(
     near = box + (-MARGIN, -MARGIN, MARGIN, MARGIN)
     return not any(
         cluster.intersects(reach)
-        and not near.contains(cluster)
+        and not _contains(near, cluster)
         and abs(cluster) >= pictures.VECTOR_MIN_AREA * abs(page.rect)
         for cluster in clusters
     )

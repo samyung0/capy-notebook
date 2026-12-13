@@ -152,8 +152,13 @@ impl Painter<'_> {
             self.error = Some(Refusal::Encode("a colour glyph's clip".into()));
             return;
         };
-        if let Some(path) = path {
-            mask.fill_path(&path, FillRule::Winding, true, self.transform());
+        let size = (self.width, self.height);
+        let transform = self.transform();
+        if let Some(path) = path
+            .as_ref()
+            .and_then(|path| crate::paint::fillable(path, transform, size))
+        {
+            mask.fill_path(&path, FillRule::Winding, true, transform);
         }
         if let Some(outer) = self.clips.last() {
             for (pixel, outer) in mask.data_mut().iter_mut().zip(outer.data()) {

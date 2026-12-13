@@ -36,6 +36,11 @@ use inline::DEVICE_SCALE;
 const INLINE_WIDTH: f64 = 498.0;
 /// `INLINE_NOTE_FILL`.
 const INLINE_FILL: &str = "transparent";
+/// An opaque colour from its channels.
+fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::from_rgba8(r, g, b, 255)
+}
+
 /// `--affine-black-10`, the background's border colour.
 fn border_colour() -> Color {
     Color::from_rgba(0.0, 0.0, 0.0, 0.1).expect("a colour")
@@ -362,15 +367,17 @@ fn laid_box(item: &Item, laid: &Laid) -> Result<[f64; 4], Refusal> {
 }
 
 /// The board with each note's `xywh` the box its layout takes, as the tab
-/// stashes it, so the frame's cull and connectors read that; None without
-/// notes. A note that can't be laid out refuses the board.
+/// stashes it, so the frame's cull and connectors read that (None without
+/// notes), and each note's layout by its id, which [draw] takes. A note that
+/// can't be laid out refuses the board.
 pub fn measured(
     read: &Read,
     images: &dyn ImageSource,
     fonts: &Fonts,
-) -> Result<Option<Read>, Refusal> {
+) -> Result<(Option<Read>, HashMap<String, Laid>), Refusal> {
+    let mut notes = HashMap::new();
     if !read.items.iter().any(|item| item.kind == "affine:note") {
-        return Ok(None);
+        return Ok((None, notes));
     }
     let mut items = read.items.clone();
     for item in &mut items {
@@ -383,12 +390,14 @@ pub fn measured(
             "xywh".to_owned(),
             Value::Plain(Any::from(format!("[{x},{y},{w},{h}]"))),
         );
+        notes.insert(item.id.clone(), laid);
     }
-    Ok(Some(Read {
+    let read = Read {
         area: read.area,
         items,
         layers: read.layers.clone(),
-    }))
+    };
+    Ok((Some(read), notes))
 }
 
 /// The note as Done draws it: html2canvas copies the note's element (its
@@ -397,8 +406,13 @@ pub fn measured(
 /// and Done draws the copy into the note's place on the board, which
 /// Chrome's `drawImage` shrinks with its 16-step bilinear ([crate::bitmap]):
 /// thin lines and stems come out darker than drawn at the picture's scale.
+/// Its layout is the one [measured] made.
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
-    let laid = lay_out(item, ctx.fonts, ctx.images)?;
+    let taken = ctx.notes.borrow_mut().remove(&item.id);
+    let laid = match taken {
+        Some(laid) => laid,
+        None => lay_out(item, ctx.fonts, ctx.images)?,
+    };
     let style = Style::read(item)?;
     let [x, y, ..] = Props(item).xywh()?;
     let rotate = Props(item).number("rotate", 0.0)?;

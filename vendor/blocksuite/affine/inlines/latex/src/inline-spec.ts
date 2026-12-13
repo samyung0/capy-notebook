@@ -7,6 +7,8 @@ import {
 import { html } from 'lit';
 import { z } from 'zod';
 
+import { loadLatexNode } from './latex-node/options';
+
 export const LatexInlineSpecExtension =
   InlineSpecExtension<AffineTextAttributes>('latex', provider => {
     const std = provider.get(StdIdentifier);
@@ -17,6 +19,8 @@ export const LatexInlineSpecExtension =
       }),
       match: delta => typeof delta.attributes?.latex === 'string',
       renderer: ({ delta, selected, editor, startOffset, endOffset }) => {
+        // Capy (local change 95): a host defining the node late loads it now.
+        if (!customElements.get('affine-latex-node')) loadLatexNode();
         return html`<affine-latex-node
           .std=${std}
           .delta=${delta}

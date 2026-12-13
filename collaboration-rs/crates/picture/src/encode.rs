@@ -18,15 +18,17 @@ pub const LOSSLESS_MAX: usize = 400 * 1024;
 /// `fieldlimits.DrawnPictureBytes`, which every read of a stored canvas
 /// picture keeps to).
 pub const BYTES_MAX: usize = catalog::limits::DRAWN_PICTURE_MAX as usize;
+// The refusal says it in whole MiB.
+const _: () = assert!(BYTES_MAX.is_multiple_of(1 << 20));
 /// Done's WebP quality, 0.75 (`fitImage.ts`), on libwebp's 0 to 100.
 const QUALITY: f32 = 75.0;
 
-pub fn webp(pixmap: &Pixmap) -> Result<Picture, Refusal> {
+pub fn webp(pixmap: Pixmap) -> Result<Picture, Refusal> {
     within(pixmap, LOSSLESS_MAX, BYTES_MAX)
 }
 
 /// [webp] with its two sizes given.
-fn within(pixmap: &Pixmap, lossless_max: usize, bytes_max: usize) -> Result<Picture, Refusal> {
+fn within(pixmap: Pixmap, lossless_max: usize, bytes_max: usize) -> Result<Picture, Refusal> {
     let (width, height) = (pixmap.width(), pixmap.height());
     let rgb = rgb(pixmap);
     let mut webp = lossless(&rgb, width, height)?;
@@ -43,16 +45,27 @@ fn within(pixmap: &Pixmap, lossless_max: usize, bytes_max: usize) -> Result<Pict
     })
 }
 
-/// The picture is drawn on white, so every pixel is opaque: RGB.
-fn rgb(pixmap: &Pixmap) -> Vec<u8> {
-    pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            let color = pixel.demultiply();
-            [color.red(), color.green(), color.blue()]
-        })
-        .collect()
+/// The picture is drawn on white, so every pixel is opaque: RGB, written
+/// over the pixmap's own pixels (each pixel's three before the next is read).
+fn rgb(pixmap: Pixmap) -> Vec<u8> {
+    let count = pixmap.pixels().len();
+    let mut data = pixmap.take();
+    for i in 0..count {
+        let [r, g, b, a] = [
+            data[4 * i],
+            data[4 * i + 1],
+            data[4 * i + 2],
+            data[4 * i + 3],
+        ];
+        // A pixmap's pixels are premultiplied, each channel within its alpha.
+        let color = tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, a)
+            .map_or(tiny_skia::ColorU8::from_rgba(r, g, b, a), |pixel| {
+                pixel.demultiply()
+            });
+        data[3 * i..3 * i + 3].copy_from_slice(&[color.red(), color.green(), color.blue()]);
+    }
+    data.truncate(3 * count);
+    data
 }
 
 fn lossless(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Refusal> {
@@ -135,7 +148,7 @@ mod tests {
     fn lossless_then_lossy_then_refused() {
         let (small, cap) = (2 << 10, 6 << 10);
         let flat = within(
-            &pixmap(64, 64, |x, _| if x % 16 < 2 { [0; 3] } else { [255; 3] }),
+            pixmap(64, 64, |x, _| if x % 16 < 2 { [0; 3] } else { [255; 3] }),
             small,
             cap,
         )
@@ -144,14 +157,14 @@ mod tests {
         assert_eq!(chunk(&flat.webp), b"VP8L");
 
         let photo = pixmap(64, 64, grain(24));
-        assert!(lossless(&rgb(&photo), 64, 64).unwrap().len() > small);
-        let lossy = within(&photo, small, cap).unwrap();
+        assert!(lossless(&rgb(photo.clone()), 64, 64).unwrap().len() > small);
+        let lossy = within(photo, small, cap).unwrap();
         assert_eq!(chunk(&lossy.webp), b"VP8 ");
         assert!(lossy.webp.len() <= cap);
 
         let noise = pixmap(128, 128, grain(128));
         assert!(
-            matches!(within(&noise, small, cap), Err(Refusal::TooLarge { bytes }) if bytes > cap)
+            matches!(within(noise, small, cap), Err(Refusal::TooLarge { bytes }) if bytes > cap)
         );
     }
 
@@ -187,7 +200,7 @@ mod tests {
                 let at = 3 * (y * width + x) as usize;
                 [rgb[at], rgb[at + 1], rgb[at + 2]]
             });
-            let stored = match webp(&pixmap) {
+            let stored = match webp(pixmap) {
                 Ok(picture) => format!(
                     "{} {}",
                     picture.webp.len(),

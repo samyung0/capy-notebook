@@ -60,3 +60,46 @@ it("takes Escape from the dialog under it and leaves it to the layer's own contr
   expect(dismissUnder).toHaveBeenCalledOnce();
   await act(async () => root.unmount());
 });
+
+// Review nit 11: BlockSuite's popups sit on the body, outside the board. The
+// board's lock still keeps the board itself from scrolling the page, and lets
+// wheel scrolling through in those popups.
+it('lets wheel scrolling through in the popups the layer adds to the body', async () => {
+  const { act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { OverDialog } = await import('./OverDialog');
+  // What react-remove-scroll reads of a target inside the area: nothing
+  // scrolls there, and nothing is selected.
+  Object.assign(globalThis, {
+    Element: window.Element,
+    getComputedStyle: () => ({
+      direction: 'ltr',
+      overflowX: 'visible',
+      overflowY: 'visible',
+    }),
+  });
+  Object.assign(window, {
+    getComputedStyle: globalThis.getComputedStyle,
+    getSelection: () => null,
+  });
+  const area = document.createElement('div');
+  const inArea = document.createElement('div');
+  area.append(inArea);
+  const popup = document.createElement('div');
+  const host = document.createElement('div');
+  document.body.append(area, popup, host);
+  const root = createRoot(host as never);
+  await act(async () => root.render(<OverDialog area={{ current: area }} />));
+  const wheel = (target: Element) => {
+    const event = new window.Event('wheel', {
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.assign(event, { deltaX: 0, deltaY: 40 });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(wheel(inArea)).toBe(true);
+  expect(wheel(popup)).toBe(false);
+  await act(async () => root.unmount());
+});

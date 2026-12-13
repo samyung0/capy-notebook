@@ -70,9 +70,9 @@ pub enum DocumentError {
     /// A source refusal: its status, its code by status.
     Source { status: u16, message: String },
     /// 503 `unavailable_target`: the room is being reset, or a loaded room
-    /// did not take the edit in time (Q826 A). The edit was refused before
-    /// anything applied, so the outcome is known and the caller may retry;
-    /// logged, not reported.
+    /// did not take the edit in time (Q826 A); 503 `collaboration_busy` for
+    /// [MEMORY_BUSY]. The edit was refused before anything applied, so the
+    /// outcome is known and the caller may retry; logged, not reported.
     Unavailable(&'static str),
     /// 503 `outcome_unknown` (reported).
     Unknown(String),
@@ -80,6 +80,45 @@ pub enum DocumentError {
 
 /// An edit's refusal while its room is reset or discarded ([DocumentError::Unavailable]).
 pub const ROOM_RESET: &str = "collaboration room is being reset";
+
+/// An edit, or an agent's board work, refused for memory
+/// (todo-collab-memory.md, admission): a room it loads or a no-room write's
+/// document would pass collab's share. Nothing was applied: 503
+/// `collaboration_busy`, which the gateway gives the agent as busy. Logged
+/// and counted, not reported ([DocumentError::Unavailable]).
+pub const MEMORY_BUSY: &str = "collaboration server busy; nothing was applied";
+
+/// Admits a whole document built with no room (review N4), estimated as a
+/// room load from the `bytes` it read and counted until the build ends
+/// ([crate::memory::Charge::blocking]). A no-room agent edit is a room load
+/// (rule 1); a `short` build (an agent's read, a replace-block command, an
+/// Undo or Redo's replay) is short-lived work that may use the reserve
+/// (rule 3, Epo 2026-12-11). Refused, it is counted as an agent's edit and
+/// answered [MEMORY_BUSY].
+async fn admit_build(
+    app: &Shared,
+    room: &str,
+    bytes: usize,
+    short: bool,
+) -> Result<crate::memory::Charge, DocumentError> {
+    let estimate = crate::memory::load_estimate(false, bytes as u64);
+    let admitted = match short {
+        true => {
+            app.memory
+                .transient(crate::memory::Path::Edit, room, estimate)
+                .await
+        }
+        false => app.memory.load(room, estimate).await.inspect_err(|_| {
+            app.memory.refused(crate::memory::Path::Edit);
+        }),
+    };
+    admitted.map_err(|_| DocumentError::Unavailable(MEMORY_BUSY))
+}
+
+/// A document's stored bytes: its base and rows.
+fn stored_len(base: &[u8], rows: &[Vec<u8>]) -> usize {
+    base.len() + rows.iter().map(Vec::len).sum::<usize>()
+}
 
 /// An agent edit, Undo or Redo refused while its room's saves fail (Q456),
 /// before anything applied: an edit as `saves_failing`, which the agent's
@@ -145,6 +184,10 @@ impl DocumentError {
                 };
                 (*status, json!({ "code": code, "message": message }))
             }
+            DocumentError::Unavailable(message) if *message == MEMORY_BUSY => (
+                503,
+                json!({ "code": "collaboration_busy", "message": message }),
+            ),
             DocumentError::Unavailable(message) => (
                 503,
                 json!({ "code": "unavailable_target", "message": message }),
@@ -548,7 +591,12 @@ async fn material_blocks(
             key_rows.extend(live_state(app, &keys_room).await?);
         }
     }
-    tokio::task::spawn_blocking(move || -> Result<_, DocumentError> {
+    let bytes = stored_len(&base, &rows)
+        + keys
+            .as_ref()
+            .map_or(0, |(base, rows)| stored_len(base, rows));
+    let reading = admit_build(app, &room, bytes, true).await?;
+    let blocks = reading.blocking(move || -> Result<_, DocumentError> {
         let doc = ydoc::scratch_doc();
         ydoc::replay(&doc, &base, &rows)
             .map_err(|error| DocumentError::Unknown(error.to_string()))?;
@@ -580,9 +628,12 @@ async fn material_blocks(
             }
         };
         Ok(notes::edit::inspect_material(&doc.transact())?)
-    })
-    .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?
+    });
+    let blocks = blocks
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?;
+    crate::trim::give_back();
+    blocks
 }
 
 /// Q403, Q417: a note room's content as its projection would store it, for
@@ -795,27 +846,35 @@ impl Scratch {
         live: Option<&[u8]>,
         assigned: &HashSet<u64>,
     ) -> Result<Scratch, String> {
-        let stored = ydoc::scratch_doc();
-        ydoc::replay(&stored, base, rows).map_err(|error| error.to_string())?;
-        let held = stored.transact().state_vector();
+        // Choose the writer before replay. A live snapshot can name clients
+        // that have never written a durable row.
+        let stored = ydoc::Stored::decode(base, rows).map_err(|error| error.to_string())?;
+        let live = live
+            .map(yrs::Update::decode_v1)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let mut named = stored.clients();
+        if let Some(update) = &live {
+            named.extend(
+                update
+                    .blocks()
+                    .map(|block| ydoc::struct_end(&block).0.get()),
+            );
+            named.extend(update.delete_set().iter().map(|(id, _)| id.get()));
+        }
         let doc = loop {
             let doc = ydoc::scratch_doc();
-            if held.get(&doc.client_id()) == 0 && !assigned.contains(&doc.client_id().get()) {
+            let id = doc.client_id().get();
+            if !named.contains(&id) && !assigned.contains(&id) {
                 break doc;
             }
         };
-        let whole = stored
-            .transact()
-            .encode_state_as_update_v1(&StateVector::default());
-        ydoc::apply(
-            &doc,
-            ydoc::decode(&whole).map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?;
+        drop(named);
+        // Reject an incomplete log before the live snapshot could fill gaps.
+        stored.replay(&doc).map_err(|error| error.to_string())?;
         let durable = ydoc::Durable::of(&doc.transact());
         let live = match live {
-            Some(live) => {
-                let update = yrs::Update::decode_v1(live).map_err(|error| error.to_string())?;
+            Some(update) => {
                 let vector = update.state_vector();
                 ydoc::apply(&doc, update).map_err(|error| error.to_string())?;
                 Some(vector)
@@ -982,11 +1041,18 @@ fn compute_quiz(
             "this quiz has a block this version can't edit",
         ));
     }
-    let value = items::quiz::value(&content.doc.transact(), &keys.doc.transact());
-    let asset_ids = Some(items::quiz::asset_ids(
-        &content.doc.transact(),
-        &keys.doc.transact(),
-    ));
+    // A live room projects its own accepted rows, including unfinished
+    // questions' assets. The direct store path needs both lists here.
+    let (value, asset_ids) = if content.on_room {
+        (Vec::new(), None)
+    } else {
+        let content = content.doc.transact();
+        let keys = keys.doc.transact();
+        (
+            items::quiz::value(&content, &keys),
+            Some(items::quiz::asset_ids(&content, &keys)),
+        )
+    };
     let writes: Vec<Write> = [
         content.write(note_store::Doc::Content),
         keys.write(note_store::Doc::Keys),
@@ -1030,6 +1096,46 @@ fn quiz_commands(
     ))
 }
 
+/// Only a roomless write can fold the log it just replayed. Capture the
+/// durable state before any commands or Undo, without collecting history.
+struct AgentFolds {
+    min_bytes: u64,
+    max_rows: u64,
+    content: Option<Vec<u8>>,
+    keys: Option<Vec<u8>>,
+}
+
+impl AgentFolds {
+    fn new(min_bytes: u64, max_rows: u64) -> Self {
+        Self {
+            min_bytes,
+            max_rows,
+            content: None,
+            keys: None,
+        }
+    }
+
+    fn capture(
+        &self,
+        scratch: &Scratch,
+        model: Model,
+        base: &[u8],
+        rows: &[Vec<u8>],
+    ) -> Result<Option<Vec<u8>>, DocumentError> {
+        if rows.is_empty()
+            || scratch.live.is_some()
+            || ((rows.len() as u64) < self.max_rows
+                && rows.iter().map(|row| row.len() as u64).sum::<u64>()
+                    < self.min_bytes.max(base.len() as u64))
+        {
+            return Ok(None);
+        }
+        let txn = scratch.doc.transact();
+        model.assert_roots(&txn).map_err(DocumentError::Unknown)?;
+        Ok(Some(txn.encode_state_as_update_v1(&StateVector::default())))
+    }
+}
+
 /// The edit itself, on a document of the durable state plus the live room
 /// (a quiz: on both its documents). An agent edit builds its Undo payload
 /// when its estimate fits the update cap; an Undo always builds its Redo
@@ -1043,10 +1149,15 @@ fn compute(
     change: Change,
     quiz: Option<QuizInput>,
     assigned: &HashSet<u64>,
-    on_room: bool,
+    mut stored: Option<&mut AgentFolds>,
 ) -> Result<Computed, DocumentError> {
+    let on_room = stored.is_none();
     let unknown = |error: String| DocumentError::Unknown(error);
     let mut scratch = Scratch::new(&base, &rows, live.as_deref(), assigned).map_err(unknown)?;
+    if let Some(folds) = stored.as_deref_mut() {
+        folds.content = folds.capture(&scratch, Model::of(&kind), &base, &rows)?;
+    }
+    drop((base, rows, live));
     scratch.on_room = on_room;
     if let Some(quiz) = quiz {
         let mut keys = Scratch::new(
@@ -1056,6 +1167,15 @@ fn compute(
             assigned,
         )
         .map_err(unknown)?;
+        if let Some(folds) = stored {
+            folds.keys = folds.capture(
+                &keys,
+                Model::Item(items::Kind::QuizKeys),
+                &quiz.keys.0,
+                &quiz.keys.1,
+            )?;
+        }
+        drop(quiz);
         keys.on_room = on_room;
         let computed = match change {
             Change::Commands(commands) => {
@@ -1179,7 +1299,12 @@ fn compute(
     {
         return Err(DocumentError::Quota(code.as_str().into()));
     }
-    let value = model.value(&doc.transact()).map_err(unknown)?;
+    drop(before);
+    let value = match model {
+        _ if on_room => Vec::new(),
+        Model::Note | Model::Board => document,
+        Model::Item(_) => model.value(&doc.transact()).map_err(unknown)?,
+    };
     // An agent edit always writes (its markers at least), as before.
     let (row, durable) = ydoc::delta_update(&doc.transact(), &scratch.durable, &scratch.hidden());
     let live_update = scratch
@@ -1450,6 +1575,7 @@ async fn material_stored(
     let base: Vec<u8> = current.get("state");
     let kind: String = current.get("kind");
     let stored = current.get::<_, i64>("stored_version");
+    drop(found);
     let rows: Vec<Vec<u8>> = note_store::rows(&tx, material_id, None)
         .await?
         .into_iter()
@@ -1467,11 +1593,38 @@ async fn material_stored(
     let mut assigned = assigned_ids(&tx, material_id).await?;
     assigned.extend(live_ids(app, room).await);
     assigned.extend(live_ids(app, keys_room).await);
-    let computed = tokio::task::spawn_blocking(move || {
-        compute(base, rows, live, kind, change, quiz, &assigned, false)
-    })
-    .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?;
+    let bytes = stored_len(&base, &rows)
+        + quiz
+            .as_ref()
+            .map_or(0, |quiz| stored_len(&quiz.keys.0, &quiz.keys.1));
+    let building = match admit_build(app, room, bytes, undo.is_some()).await {
+        Ok(building) => building,
+        Err(refused) => {
+            let _ = tx.rollback().await;
+            return Err(refused);
+        }
+    };
+    // The charge goes with the build, not this request: a caller that stops
+    // waiting leaves the build counted while it runs (review N3).
+    let mut folds = AgentFolds::new(app.config.fold_min_bytes, app.config.fold_max_rows);
+    let (computed, mut folds) = building
+        .blocking(move || {
+            let result = compute(
+                base,
+                rows,
+                live,
+                kind,
+                change,
+                quiz,
+                &assigned,
+                Some(&mut folds),
+            );
+            (result, folds)
+        })
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?;
+    // What the build freed goes back (todo-collab-memory.md step 2).
+    crate::trim::give_back();
     let computed = match computed {
         // A note Undo past a size limit is refused as a source's is (r1 L2).
         Err(DocumentError::Quota(_)) if undo.is_some() => Err(undo_unavailable(UNDO_TOO_LARGE)),
@@ -1505,11 +1658,20 @@ async fn material_stored(
     let mut version = stored;
     let mut versions = Vec::new();
     for write in &computed.writes {
+        let base = match write.doc {
+            note_store::Doc::Content => folds.content.take(),
+            note_store::Doc::Keys => folds.keys.take(),
+        };
+        if let Some(base) = base {
+            largest.note(base.len());
+            note_store::fold_before_append(&tx, write.doc, material_id, stored, &base).await?;
+        }
         version += 1;
         largest.note(write.row.len());
         note_store::append_row(&tx, write.doc, material_id, version, &write.row).await?;
         versions.push(version);
     }
+    drop(folds);
     let payload = computed
         .undo
         .map(|updates| UndoPayload::of(schema, issued_at, updates));
@@ -1552,12 +1714,12 @@ async fn material_stored(
     if let Some(row) = child_row {
         crate::children::queue(app, room, &actor, row);
     }
-    let content = json!({ "schemaVersion": 1, "value": computed.value });
+    let content = projection::envelope(computed.value);
     match projection::project(
         app,
         material_id,
         version,
-        &content,
+        content,
         computed.asset_ids,
         Some(&actor),
     )
@@ -1999,7 +2161,7 @@ async fn edit_in_room(
         if material_id.contains(IT_SLOW_REPLAY) {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
-        if stored_names_collected(stored, updates).await? {
+        if stored_names_collected(app, room, stored, updates).await? {
             return Err(undo_unavailable(UNDO_GONE));
         }
     }
@@ -2036,7 +2198,7 @@ async fn edit_in_room(
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     }
     let computed = tokio::task::spawn_blocking(move || {
-        compute(live, Vec::new(), None, kind, change, keys, &assigned, true)
+        compute(live, Vec::new(), None, kind, change, keys, &assigned, None)
     })
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))?
@@ -2089,17 +2251,13 @@ async fn edit_in_room(
         effect.remove("projectionPending");
     }
     receipt.held = computed.held.map(|held| (held, edited_at(issued_at)));
-    let write_of = |doc: note_store::Doc| {
-        computed
-            .writes
-            .iter()
-            .find(|write| write.doc == doc)
-            .map(|write| write.row.clone())
-    };
-    let (update, keys) = (
-        write_of(note_store::Doc::Content),
-        write_of(note_store::Doc::Keys),
-    );
+    let (mut update, mut keys) = (None, None);
+    for write in computed.writes {
+        match write.doc {
+            note_store::Doc::Content => update = Some(write.row),
+            note_store::Doc::Keys => keys = Some(write.row),
+        }
+    }
     let answered = admit(app, room, quiz.then_some(actor.as_str()), |reply| {
         AgentEdit {
             actor: actor.clone(),
@@ -2157,8 +2315,11 @@ async fn stored_note(
 }
 
 /// Whether an Undo's content update names a unit the stored note holds
-/// collected (`ydoc::gc::names_collected` over its base and rows).
+/// collected (`ydoc::gc::names_collected` over its base and rows), the
+/// replay admitted by memory as a build with no room is.
 async fn stored_names_collected(
+    app: &Shared,
+    room: &str,
     stored: StoredNote,
     updates: &[(note_store::Doc, Vec<u8>)],
 ) -> Result<bool, DocumentError> {
@@ -2169,15 +2330,19 @@ async fn stored_names_collected(
         return Ok(false);
     };
     let update = update.clone();
-    tokio::task::spawn_blocking(move || {
-        let doc = ydoc::scratch_doc();
-        ydoc::replay(&doc, &stored.base, &stored.rows).map_err(|error| error.to_string())?;
-        let update = ydoc::decode(&update).map_err(|error| error.to_string())?;
-        Ok::<_, String>(ydoc::gc::names_collected(&doc.transact(), &update))
-    })
-    .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?
-    .map_err(DocumentError::Unknown)
+    let replay = admit_build(app, room, stored_len(&stored.base, &stored.rows), true).await?;
+    let collected = replay
+        .blocking(move || {
+            let doc = ydoc::scratch_doc();
+            ydoc::replay(&doc, &stored.base, &stored.rows).map_err(|error| error.to_string())?;
+            let update = ydoc::decode(&update).map_err(|error| error.to_string())?;
+            Ok::<_, String>(ydoc::gc::names_collected(&doc.transact(), &update))
+        })
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?
+        .map_err(DocumentError::Unknown);
+    crate::trim::give_back();
+    collected
 }
 
 /// Q402 for a source: an agent edit, Undo or Redo of a file whose room is
@@ -2427,6 +2592,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     }
     let base: Vec<u8> = current.get("state");
     let kind: String = current.get("kind");
+    drop(found);
     let rows: Vec<Vec<u8>> = note_store::rows(&tx, &material_id, None)
         .await
         .map_err(|error| error.to_string())?
@@ -2453,12 +2619,25 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
     assigned.extend(live_ids(app, &room).await);
     assigned.extend(live_ids(app, &keys_room).await);
+    let bytes = stored_len(&base, &rows)
+        + quiz
+            .as_ref()
+            .map_or(0, |quiz| stored_len(&quiz.keys.0, &quiz.keys.1));
+    let building = match admit_build(app, &room, bytes, true).await {
+        Ok(building) => building,
+        Err(_) => {
+            let _ = tx.rollback().await;
+            return Err(MEMORY_BUSY.into());
+        }
+    };
     let actor = command.actor_user_id.clone();
-    let computed = tokio::task::spawn_blocking(move || -> Result<Option<Computed>, String> {
-        replace_on(base, rows, live, kind, &command, quiz, &assigned)
-    })
-    .await
-    .map_err(|error| error.to_string())?;
+    let computed = building
+        .blocking(move || -> Result<Option<Computed>, String> {
+            replace_on(base, rows, live, kind, &command, quiz, &assigned)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    crate::trim::give_back();
     let computed = match computed {
         Ok(Some(computed)) if over_update_cap(&computed.writes) => Err(UPDATE_TOO_LARGE.into()),
         other => other,
@@ -2488,12 +2667,12 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     tx.commit().await.map_err(|error| error.to_string())?;
     drop(pooled);
     send_writes(app, &room, &keys_room, computed.writes, &versions).await;
-    let content = json!({ "schemaVersion": 1, "value": computed.value });
+    let content = projection::envelope(computed.value);
     projection::project(
         app,
         &material_id,
         version,
-        &content,
+        content,
         computed.asset_ids,
         Some(&actor),
     )
@@ -2583,6 +2762,7 @@ fn replace_on(
     assigned: &HashSet<u64>,
 ) -> Result<Option<Computed>, String> {
     let scratch = Scratch::new(&base, &rows, live.as_deref(), assigned)?;
+    drop((base, rows, live));
     if let Some(quiz) = quiz {
         let keys = Scratch::new(
             &quiz.keys.0,
@@ -2590,6 +2770,7 @@ fn replace_on(
             quiz.live_keys.as_deref(),
             assigned,
         )?;
+        drop(quiz);
         let questions = items::quiz::block_questions(&command.replacement_block)?;
         let computed = compute_quiz(&scratch, &keys, true, |content, keys| {
             let mut content_txn = content.transact_mut();
@@ -2628,7 +2809,6 @@ fn replace_on(
     if let Model::Item(item) = model {
         item.check_caps(&doc.transact())?;
     }
-    let value = model.value(&doc.transact())?;
     let document = model.document_value(&doc.transact())?;
     notes::material::assert_canonical(&document, &kind).map_err(|error| error.0)?;
     notes::material::check_written(&before, &document, &Default::default())
@@ -2639,6 +2819,10 @@ fn replace_on(
     {
         return Err(format!("invalid material document: {}", code.as_str()));
     }
+    let value = match model {
+        Model::Note | Model::Board => document,
+        Model::Item(_) => model.value(&doc.transact())?,
+    };
     Ok(Some(Computed {
         writes: scratch
             .write(note_store::Doc::Content)
@@ -2924,6 +3108,41 @@ mod tests {
         Change, DocumentError, Model, Scratch, Write, compute, compute_quiz, over_update_cap,
     };
 
+    #[test]
+    fn scratch_replays_durable_rows_before_merging_live_edits() {
+        use yrs::{GetString, ReadTxn, StateVector, Text, Transact};
+
+        let live = ydoc::scratch_doc();
+        let text = live.get_or_insert_text("body");
+        text.push(&mut live.transact_mut(), "ab");
+        let base = live
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let version = live.transact().state_vector();
+        text.push(&mut live.transact_mut(), "c");
+        let row = live.transact().encode_state_as_update_v1(&version);
+        text.remove_range(&mut live.transact_mut(), 0, 1);
+        text.push(&mut live.transact_mut(), "d");
+        let snapshot = live
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let ids = HashSet::new();
+        // A complete live snapshot must never hide a gap in the stored input.
+        assert!(Scratch::new(&[], std::slice::from_ref(&row), Some(&snapshot), &ids).is_err());
+        let scratch =
+            Scratch::new(&base, std::slice::from_ref(&row), Some(&snapshot), &ids).unwrap();
+        let body = scratch.doc.get_or_insert_text("body");
+        body.push(&mut scratch.doc.transact_mut(), "e");
+        let write = scratch.write(crate::note_store::Doc::Content).unwrap();
+        let stored = ydoc::scratch_doc();
+        ydoc::replay(&stored, &base, &[row, write.row]).unwrap();
+        ydoc::apply(&live, ydoc::decode(&write.live_update.unwrap()).unwrap()).unwrap();
+        let saved = stored.get_or_insert_text("body");
+        assert_eq!(saved.get_string(&stored.transact()), "bcde");
+        assert_eq!(text.get_string(&live.transact()), "bcde");
+        assert_eq!(stored.transact().snapshot(), live.transact().snapshot());
+    }
+
     /// An agent edit or content-API write whose update, stored or sent live,
     /// is over the cap is refused before it commits; one at the cap goes (Epo
     /// 2026-10-18).
@@ -2985,7 +3204,7 @@ mod tests {
             Change::Commands(vec![insert]),
             None,
             &HashSet::new(),
-            false,
+            Some(&mut super::AgentFolds::new(1, 1)),
         )
         .err();
         assert!(
@@ -3018,7 +3237,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let paragraph = json!({ "type": "p", "id": "p1", "children": [{ "text": "more" }] });
@@ -3075,7 +3294,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let kept = replace(8).map(|computed| computed.value);
@@ -3125,7 +3344,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let refused = |result: Result<_, DocumentError>, want: String| {
@@ -3194,7 +3413,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let cap = notes::catalog::CARD_FRONT_MAX;
@@ -3281,7 +3500,7 @@ mod tests {
                 }]),
                 None,
                 &HashSet::new(),
-                false,
+                Some(&mut super::AgentFolds::new(1, 1)),
             )
         };
         let computed = remove(
@@ -3440,7 +3659,7 @@ mod tests {
             Change::Commands(commands),
             quiz,
             &HashSet::new(),
-            false,
+            Some(&mut super::AgentFolds::new(1, 1)),
         )
         .ok()?;
         let sent = computed

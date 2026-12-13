@@ -19,10 +19,16 @@ import (
 func readyAsset(t *testing.T, s *Store, materialID, userID, purpose string) string {
 	t.Helper()
 	id := uid("asset")
+	// A board is board JSON in its row, with no object (Epo 2026-12-12).
+	path, board := "editor-assets/canvas/"+uid("blob"), (*string)(nil)
+	if purpose == "board" {
+		empty := `{"blocks":{}}`
+		path, board = "", &empty
+	}
 	if _, err := s.pool.Exec(context.Background(), `INSERT INTO editor_assets
-		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
-		VALUES ($1,$2,$3,$3,'asset',$4,$5,'application/octet-stream',10,'ready',now())`,
-		id, materialID, userID, purpose, "editor-assets/canvas/"+uid("blob")); err != nil {
+		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at, board)
+		VALUES ($1,$2,$3,$3,'asset',$4,$5,'application/octet-stream',10,'ready',now(),$6::json)`,
+		id, materialID, userID, purpose, path, board); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -764,8 +770,10 @@ func TestCanvasRoomMigrationsApplyOverOldCanvases(t *testing.T) {
 			t.Fatal(sql, err)
 		}
 	}
-	// Back to 0180: no flag, the board cap 0164 set, and a saved canvas with a
-	// board asset over a sample answer's cap. 0189's tree trigger reads the flag.
+	// Back to 0180: no flag, the board cap 0164 set, boards as bucket files
+	// (0215 keeps them as JSON), and a saved canvas with a board asset over a
+	// sample answer's cap. 0189's tree trigger reads the flag.
+	exec(`ALTER TABLE editor_assets DROP CONSTRAINT editor_assets_board_check`)
 	exec(`DROP TRIGGER materials_canvas_tree_notify_after ON materials`)
 	exec(`DROP TRIGGER materials_canvas_unshared_eviction ON materials`)
 	exec(`DROP FUNCTION canvas_unshared_eviction_trigger()`)

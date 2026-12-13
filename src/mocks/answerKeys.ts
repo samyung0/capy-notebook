@@ -1,3 +1,4 @@
+import type { BoardJson } from '@/features/blocksuite/boardJson';
 import {
   type LearnerAnswer,
   type LearnerQuestion,
@@ -7,7 +8,6 @@ import {
   shuffledOrder,
 } from '@/features/questions/types';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
-import { isDrawingValue } from '@/features/quizzes/drawing/drawingValue';
 import {
   type Answer,
   type Answers,
@@ -98,12 +98,27 @@ function mockGrader(part: QuestionPart, answer: Answer | undefined): number[] {
   );
 }
 
+/** A drawing as a check sends it (drawingUpload): its board as board JSON
+ * (Epo 2026-12-12) and its marking image, base64. */
+export type SentDrawing = { board: BoardJson; image: string };
+
+export function isSentDrawing(value: unknown): value is SentDrawing {
+  const sent = value as Partial<SentDrawing> | null;
+  return (
+    typeof sent === 'object' &&
+    sent !== null &&
+    typeof sent.board === 'object' &&
+    sent.board !== null &&
+    typeof sent.image === 'string'
+  );
+}
+
 /** Stands in for the vision model: a drawing earns every item but the last,
  * so a result shows a part partly right; no drawing earns nothing. */
 function mockDrawing(part: QuestionPart, answer: Answer | undefined) {
   const scheme = part.markscheme ?? [];
   return scheme.map((item, i) =>
-    isDrawingValue(answer ?? null) && i < scheme.length - 1 ? item.marks : 0
+    isSentDrawing(answer) && i < scheme.length - 1 ? item.marks : 0
   );
 }
 

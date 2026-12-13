@@ -946,7 +946,7 @@ func TestPastedImageIsChargedToThePaster(t *testing.T) {
 }
 
 // A figure the chat agent places in someone else's note is charged to the
-// account chatting.
+// account chatting, until a refused write drops it (DropAgentAssets).
 func TestAgentFigureIsChargedToTheActor(t *testing.T) {
 	s := openMaterialTestStore(t)
 	ctx := context.Background()
@@ -970,6 +970,17 @@ func TestAgentFigureIsChargedToTheActor(t *testing.T) {
 	}
 	if got := usage(owner); got != ownerBefore {
 		t.Fatalf("owner usage = %+v, want unchanged %+v", got, ownerBefore)
+	}
+	// A refused write drops what it added at once, and the actor's bytes
+	// with it.
+	if err := s.DropAgentAssets(ctx, editor, note.ID, []string{figure.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetEditorAsset(ctx, figure.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("dropped figure: %v", err)
+	}
+	if got := usage(editor); got.UsedBytes != 0 {
+		t.Fatalf("actor uses %d after the drop, want 0", got.UsedBytes)
 	}
 }
 

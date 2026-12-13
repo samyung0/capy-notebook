@@ -1,0 +1,5 @@
+run,charge,rooms,waves,ram_peak_mib,swap_peak_mib,peak_process_mib,load_active,load_waiting,load_abandoned_total,load_timeout_total,load_full_total,memory_refusals_total,ramp_peak_charge_mib,ramp_queue_max_ms,clients_busy,busy_responses,closes,in_flight_peak_mib,cpu_s,major_faults,last_reload_s,sync_p50_ms,sync_p95_ms,sync_p100_ms,save_p50_ms,save_p95_ms,save_p100_ms,queue_p50_ms,queue_p95_ms,queue_p100_ms
+1,standard,264,10,615.8,955.1,1463.9,2,256,0,23,13,15,75.13,106,29,50,0,75.2,24.23,45835,28.008,13588,23935,28082,8721,19976,19976,9786,18917,19981
+2,standard,264,10,615.7,995.1,1506.1,2,256,0,0,12,0,75.13,149,6,12,0,75.2,20.67,46235,22.206,12786,21532,22282,7535,18243,18243,10947,18973,19640
+3,standard,289,10,615.4,1047.2,1599.0,2,2,0,0,0,7,75.13,147,,,,,,,,,,,,,,,,
+4,fixture20,291,10,615.1,1056.2,1634.5,2,1,0,0,0,5,40.0,136,,,,,,,,,,,,,,,,

@@ -137,6 +137,20 @@ export const healthSchema = z.object({
       provider: z.string(),
     })
   ),
+  // The collaboration server's memory against its share, from its /metrics
+  // (todo-collab-memory.md step 6); `error` when it could not be read.
+  collaboration: z.object({
+    error: z.string().optional(),
+    memory: z
+      .object({
+        refusals24h: countSchema,
+        reserveBytes: countSchema,
+        shareBytes: countSchema,
+        swapBytes: countSchema,
+        usedBytes: countSchema,
+      })
+      .nullable(),
+  }),
   dataAsOf: dateTimeSchema,
   emailFailures24h: countSchema,
   expiredReservations: countSchema,

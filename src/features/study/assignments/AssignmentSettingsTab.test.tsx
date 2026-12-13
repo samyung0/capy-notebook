@@ -12,7 +12,9 @@ Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
 
 const idle = () => ({ isPending: false, mutate: vi.fn() });
 const publish = vi.fn();
+const cancel = vi.fn();
 vi.mock('@/api/hooks', () => ({
+  useCancelAssignmentPublishing: () => ({ isPending: false, mutate: cancel }),
   useDeleteAssignment: idle,
   usePublishAssignment: () => ({ isPending: false, mutate: publish }),
   useRepublishAssignment: idle,
@@ -153,4 +155,53 @@ it("stops Publish on the viewer's full storage only for their own draft", async 
   await show(draft(false));
   await press();
   expect(publish).toHaveBeenCalledTimes(1);
+});
+
+// Epo 2026-12-12: a draft publishing while its canvases are drawn shows its
+// count beside its last edit, Publish held, and cancels from an icon button.
+it('shows a publishing draft its canvas count and cancels it', async () => {
+  await show({
+    ...assignment({ publishing: { done: 2, total: 7 } }),
+    draft: true,
+    kind: 'unmarked',
+  } as Assignment);
+  expect(host.textContent).toContain(
+    m.assignment_publishing_progress({ done: 2, total: 7 })
+  );
+  const button = (label: string) =>
+    [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === label || b.getAttribute('aria-label') === label
+    );
+  expect(button(m.assignment_publish())?.hasAttribute('disabled')).toBe(true);
+  await act(async () =>
+    button(m.assignment_publishing_cancel())?.dispatchEvent(
+      new window.Event('click', { bubbles: true })
+    )
+  );
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+// Epo 2026-12-12: "Publishing status:" heads Settings, Draft or Published, and
+// a draft whose queued publish stopped says why in the viewer's words.
+it('shows its publishing status and why a publish stopped', async () => {
+  await show(assignment({}));
+  expect(host.textContent).toContain(
+    `${m.assignment_publishing_status()}${m.assignment_published()}`
+  );
+  act(() => root.unmount());
+  await show({
+    ...assignment({
+      publishError: {
+        code: 'picture_refused',
+        detail: 'the picture of question 3…',
+        question: 3,
+      },
+    }),
+    draft: true,
+    kind: 'unmarked',
+  } as Assignment);
+  expect(host.textContent).toContain(m.assignment_draft());
+  expect(host.textContent).toContain(
+    m.assignment_publish_picture_refused({ question: 3 })
+  );
 });

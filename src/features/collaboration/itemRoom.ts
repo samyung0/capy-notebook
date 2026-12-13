@@ -3,7 +3,10 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { USE_MSW } from '@/api/auth';
 import { isApiError, qk } from '@/api/client';
-import { getMaterialCollaborationToken } from '@/api/hooks';
+import {
+  getMaterialCollaborationState,
+  getMaterialCollaborationToken,
+} from '@/api/hooks';
 import { queryClient } from '@/api/queryClient';
 import type { Material } from '@/api/types';
 import {
@@ -33,6 +36,7 @@ import {
 } from '@/features/quizzes/liveQuiz';
 import { m } from '@/i18n';
 import { markUpdateAvailable } from '@/lib/appRelease';
+import { base64ToBytes } from '@/lib/base64';
 import {
   BOARD_OFFLINE_MARGIN,
   BOARD_SIZE_SHOWN,
@@ -118,6 +122,10 @@ export type ItemRoomStatus =
   | 'syncing'
   | 'saved'
   | 'offline'
+  /** The room would load past the server's memory share
+   * (todo-collab-memory.md): the join retries; a synced item's edits go on,
+   * kept on this device, as offline. */
+  | 'busy'
   | 'unavailable';
 
 export interface ItemRecovery {
@@ -148,7 +156,9 @@ export interface ItemRoomSnapshot {
   deleted: boolean;
   /** A board painted from its device copy takes edits before its join (Epo
    * 2026-11-19, Q27 b1, Q31): under its document's own client id, kept as
-   * drafts, renamed to the room's in place at the join (`rename`, Q38). */
+   * drafts, renamed to the room's in place at the join (`rename`, Q38). A
+   * quiz or set refused busy before its first sync takes them under its
+   * token's id, nothing renamed (`editWhileBusy`). */
   early: boolean;
   /** The room dropped a group of this tab's pieces as late: its edits wait
    * unsynced until its Retry (the `unsynced` strip's, Epo 2026-11-23), a
@@ -586,6 +596,9 @@ export class ItemRoom {
   private heldSteps = false;
   /** The next sync ends the stored-only episode the held steps began. */
   private heldEpisode = false;
+  /** This open asked the gateway for the stored state once
+   * (`editWhileBusy`). */
+  private storedRead = false;
   /** Takes the pending steps once DRAFT_SEND_WAIT_MS passed and the room
    * synced, whichever comes last. */
   private hold: (() => void) | null = null;
@@ -621,6 +634,14 @@ export class ItemRoom {
     this.undoTarget = this.undoManager && undoTarget(this.undoManager);
     if (options.board) this.doc.on('update', this.grew);
     this.reconnector = roomReconnector({
+      // Refused busy: "Server busy" at once, the join retrying. A synced
+      // item's edits go on, kept on this device, as offline, and so do a
+      // writer's on one not synced yet (`editWhileBusy`).
+      onBusy: () => {
+        if (this.heldSteps || this.stale) return;
+        if (this.snapshot.synced || this.snapshot.early) this.goOffline();
+        this.set({ status: 'busy' });
+      },
       // Still not back after the grace period: the room is offline, and a
       // join that never answered says so with Retry. A join waiting on the
       // draft send is not stuck.
@@ -1068,6 +1089,14 @@ export class ItemRoom {
           else this.rejoin();
           return;
         }
+        // The room would load past the server's memory share: joined
+        // again on the backoff, under "Server busy" (todo-collab-memory.md),
+        // a writer's item taking edits meanwhile.
+        if (refusal === 'busy') {
+          this.reconnector.busy();
+          void this.editWhileBusy();
+          return;
+        }
         // A refusal the client retries: join again with a fresh token.
         this.rejoin();
       },
@@ -1160,13 +1189,14 @@ export class ItemRoom {
           queueMicrotask(() => this.hold?.());
           return;
         }
-        // A rejoin changes nothing until its 30 s passed (D2).
-        if (!this.snapshot.synced && this.snapshot.status !== 'offline')
+        // A rejoin changes nothing until its 30 s passed (D2), nor while
+        // the room refuses it busy.
+        if (!this.snapshot.synced && !this.away())
           this.set({ status: 'opening' });
       },
       onUnsyncedChanges: ({ number }) => {
         this.unsynced = number;
-        if (this.snapshot.synced && this.snapshot.status !== 'offline')
+        if (this.snapshot.synced && !this.away())
           this.set({ status: this.live() });
         if (number === 0) this.requestReceipt();
       },
@@ -1604,7 +1634,7 @@ export class ItemRoom {
         void this.rename();
         return;
       }
-      if (this.snapshot.synced && this.snapshot.status !== 'offline')
+      if (this.snapshot.synced && !this.away())
         this.set({ status: this.live() });
     });
   }
@@ -1774,6 +1804,42 @@ export class ItemRoom {
       unassigned: () => mark.late,
     });
     return this.recorder;
+  }
+
+  /** Refused busy before its first sync (todo-collab-memory.md decision
+   * 5 B): a writer's quiz or set takes edits on what it holds, its device
+   * copy, or else its stored state read from the gateway, under the client
+   * id its JOIN took from the token (which its rejoins offer again, Q236),
+   * kept as drafts by the recorder `restore` started, and sent at the join
+   * that finds room. It shows offline under "Server busy", as a synced one
+   * does. A board's early path is its own (`openEarly`); an item whose room
+   * never loaded has no stored state and waits for its join. */
+  private async editWhileBusy() {
+    const ready = () =>
+      !(this.destroyed || this.ended || this.stale) &&
+      !this.snapshot.synced &&
+      !this.snapshot.early &&
+      this.snapshot.access === 'write' &&
+      !!this.recorder;
+    if (this.options.board || !ready()) return;
+    if (!this.options.seed) {
+      if (this.storedRead) return;
+      this.storedRead = true;
+      const state = await getMaterialCollaborationState(
+        this.materialId,
+        this.options.document === 'keys' ? 'keys' : undefined
+      ).catch(() => null);
+      // The room moved meanwhile, or it joined: nothing to edit on.
+      if (!state || state.room !== this.room || !ready()) return;
+      Y.applyUpdate(
+        this.doc,
+        Y.mergeUpdates(state.updates.map(base64ToBytes)),
+        RESTORE_ORIGIN
+      );
+    }
+    this.set({ early: true });
+    this.goOffline();
+    this.set({ status: 'busy' });
   }
 
   /** An early board (`canOpenEarly`) starts recording before its join,
@@ -2018,14 +2084,20 @@ export class ItemRoom {
     this.set({
       offline: null,
       slowed: true,
-      status:
-        this.snapshot.status === 'offline'
-          ? this.snapshot.synced
-            ? this.live()
-            : 'opening'
-          : this.snapshot.status,
+      status: this.away()
+        ? this.snapshot.synced
+          ? this.live()
+          : 'opening'
+        : this.snapshot.status,
       unreachable: false,
     });
+  }
+
+  /** Offline or refused busy: the status says so until the room syncs. */
+  private away() {
+    return (
+      this.snapshot.status === 'offline' || this.snapshot.status === 'busy'
+    );
   }
 
   private goOffline() {
@@ -2081,7 +2153,7 @@ export class ItemRoom {
           this.replacedStored = true;
           this.dropReplaced();
         }
-        if (this.snapshot.synced && this.snapshot.status !== 'offline')
+        if (this.snapshot.synced && !this.away())
           this.set({ status: this.live() });
         return;
       }

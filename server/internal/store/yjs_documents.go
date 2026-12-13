@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,6 +29,51 @@ func (s *Store) MaterialRoom(ctx context.Context, materialID string) (string, er
 		return "", err
 	}
 	return fmt.Sprintf("material:%s:schema:%d", materialID, schema), nil
+}
+
+// StoredYjsState is a material document's stored Yjs state: the room it is
+// of, the stored version it is at, and its base followed by its log's rows.
+type StoredYjsState struct {
+	Room    string
+	Version int64
+	Updates [][]byte
+}
+
+// MaterialStoredState reads a live material's stored content document, or a
+// quiz's keys document (todo-collab-memory.md decision 5 B): what a writer
+// whose room the collaboration server refused for memory edits on until it
+// loads. The base, the rows and the version are of one snapshot. A material
+// whose room never loaded has no Yjs rows (its first load seeds them from
+// its content): not found.
+func (s *Store) MaterialStoredState(ctx context.Context, materialID string, keys bool) (StoredYjsState, error) {
+	query := `SELECT d.room_schema, d.stored_version, d.state,
+			ARRAY(SELECT u.update FROM material_yjs_updates u WHERE u.material_id=d.material_id ORDER BY u.seq)
+		FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
+		WHERE d.material_id=$1 AND m.trashed_at IS NULL`
+	if keys {
+		query = `SELECT d.room_schema, d.stored_version, k.state,
+			ARRAY(SELECT u.update FROM material_yjs_key_updates u WHERE u.material_id=k.material_id ORDER BY u.seq)
+		FROM material_yjs_keys k JOIN material_yjs_documents d ON d.material_id=k.material_id
+			JOIN materials m ON m.id=k.material_id
+		WHERE k.material_id=$1 AND m.trashed_at IS NULL`
+	}
+	var schema int
+	var state StoredYjsState
+	var base []byte
+	var rows [][]byte
+	err := s.pool.QueryRow(ctx, query, materialID).Scan(&schema, &state.Version, &base, &rows)
+	if isNoRows(err) {
+		return StoredYjsState{}, ErrNotFound
+	}
+	if err != nil {
+		return StoredYjsState{}, err
+	}
+	state.Room = fmt.Sprintf("material:%s:schema:%d", materialID, schema)
+	if keys {
+		state.Room = "keys:" + strings.TrimPrefix(state.Room, "material:")
+	}
+	state.Updates = append([][]byte{base}, rows...)
+	return state, nil
 }
 
 // MaterialParentID is the note an embedded quiz or flashcard set belongs to,

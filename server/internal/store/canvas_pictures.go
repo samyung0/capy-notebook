@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 )
 
 // A question canvas's pictures (Epo 2026-12-10, P8): the image assets a drawn
@@ -15,20 +15,15 @@ import (
 // board's rule, kept with the question as its board is. Every save of a
 // question reads each one's row, never its file, and refuses the save naming
 // the first that does not fit: an image of the question's own, at most
-// fieldlimits.BoardPictureBytes, a PNG, JPEG, GIF or WebP. The count is the
-// question format's (questions.Validate). A row that is gone (purged a day
+// boardcatalog.PictureBytesMax, a PNG, JPEG, GIF or WebP (the server-drawn
+// board's rules, boardcatalog's drawn.go). The count is the question
+// format's (questions.Validate). A row that is gone (purged a day
 // after its canvas dropped it, then named again by an undo) is shown as
 // missing, as an image block's asset is.
 
 // ErrCanvasPicture refuses a question whose canvas names a picture that does
 // not fit; the error names it.
 var ErrCanvasPicture = errors.New("a picture on a question's canvas does not fit")
-
-// canvasPictureTypes are the pictures a board takes, as the browser's
-// compressor hands them over (httpapi drawingPictureTypes).
-var canvasPictureTypes = map[string]bool{
-	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
-}
 
 // checkCanvasPicturesTx checks the rows of the picture assets ids, which owns
 // says belong to the question being saved.
@@ -49,11 +44,11 @@ func checkCanvasPicturesTx(ctx context.Context, q rowsQueryer, ids []string, own
 		reason := ""
 		switch {
 		case asset.Purpose != "image" || !owns(asset):
-			reason = "is not an image of this question"
-		case asset.SizeBytes > fieldlimits.BoardPictureBytes:
-			reason = fmt.Sprintf("is %d bytes, over a canvas picture's %d", asset.SizeBytes, fieldlimits.BoardPictureBytes)
-		case !canvasPictureTypes[asset.ContentType]:
-			reason = "is not a PNG, JPEG, GIF or WebP"
+			reason = boardcatalog.PictureNotOwn()
+		case asset.SizeBytes > boardcatalog.PictureBytesMax:
+			reason = boardcatalog.PictureOver(asset.SizeBytes)
+		case !boardcatalog.PictureType(asset.ContentType):
+			reason = boardcatalog.PictureNotType()
 		}
 		if reason != "" {
 			return fmt.Errorf("%w: picture %s %s", ErrCanvasPicture, asset.ID, reason)

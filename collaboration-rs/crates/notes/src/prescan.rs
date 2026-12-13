@@ -5,7 +5,8 @@
 //! - quote markers that open a line (each nests one blockquote; lists do
 //!   not nest, the import writes them as indented paragraphs);
 //! - blocks and table cells against the node limit (a block is at least an
-//!   element and its text, a cell a cell, a paragraph and its text);
+//!   element and its text, a row a row and each cell it holds a cell, a
+//!   paragraph and its text; a row needs no pipe);
 //! - link brackets and emphasis delimiter runs in one paragraph, outside code
 //!   spans and escapes.
 //!
@@ -15,12 +16,24 @@
 //! marker, types 6-7 (block tags such as `<div>`, a lone complete tag) to a
 //! blank line.
 //!
-//! The conversion's deadline stays the backstop for anything else.
+//! The scan also bounds what the parse holds ([cost]): nesting on a line
+//! and list items (Epo 2026-12-11 dropped the emphasis and bracket counts
+//! once the vendored parse was linear). Those counts are upper bounds taken
+//! on every line, code included, so no block the scan misreads hides any.
 
 use crate::limits::{MAX_DEPTH, MAX_NODES};
 
 /// The most link brackets and emphasis delimiter runs one paragraph may hold.
 pub const MAX_PARAGRAPH_MARKS: u64 = 10_000;
+/// The most list items and footnote definitions a source may open: the
+/// node scan counts neither (131,072 footnote definitions would convert to
+/// as many blocks).
+pub const MAX_CONTAINERS: u64 = MAX_NODES;
+/// The most lists, quotes and footnotes one line may nest in, code and HTML
+/// included: twice what a note nests, which the quote count above holds
+/// outside them (the parse costs a line the square of its nesting, and
+/// thousands overflow its stack).
+pub const MAX_LINE_NESTING: usize = 2 * MAX_DEPTH as usize;
 
 /// Why the scan refused the source.
 pub type Refused = String;
@@ -258,6 +271,22 @@ fn reference_definition(text: &str) -> bool {
             .is_some_and(|end| end > 1 && !text[1..end].contains(['[', ']']))
 }
 
+/// Whether a line inside a table is a row of it rather than another block
+/// (fences, HTML blocks, quotes and indented code are found before): rows
+/// need no pipe. Unsure starts end the table, so nothing is counted twice.
+fn table_row(text: &str, indent: usize) -> bool {
+    let hashes = text.bytes().take_while(|b| *b == b'#').count();
+    let heading = (1..=6).contains(&hashes)
+        && matches!(text.as_bytes().get(hashes), None | Some(b' ' | b'\t'));
+    indent <= 3
+        && !heading
+        && !matches!(rule_line(text), Some(b'*' | b'-' | b'_'))
+        && list_item(text).is_none()
+        && !matches!(text.trim_end(), "-" | "+" | "*" | "1." | "1)")
+        && !text.starts_with("$$")
+        && !text.starts_with("[^")
+}
+
 /// A GFM delimiter row (`|---|:-:|`).
 fn delimiter_row(text: &str) -> bool {
     let row = text.trim();
@@ -312,6 +341,92 @@ fn count_marks(text: &[u8], code: &mut Option<usize>) -> u64 {
     marks
 }
 
+/// The containers opening `line` (quote markers, list markers and footnote
+/// labels, each after any indentation): the nesting they reach, counting two
+/// columns of indentation (a tab four) as one more level, and the list items
+/// and footnotes among them. No container opens past what this counts: a
+/// list item's content sits at least two columns in.
+fn containers(line: &str) -> (usize, u64) {
+    let bytes = line.as_bytes();
+    let (mut at, mut columns, mut markers, mut opened) = (0, 0, 0, 0);
+    loop {
+        while let Some(b' ' | b'\t') = bytes.get(at) {
+            columns += if bytes[at] == b'\t' { 4 } else { 1 };
+            at += 1;
+        }
+        let rest = &line[at..];
+        let marker = if rest.starts_with('>') {
+            1
+        } else if let Some(width) = list_marker(rest) {
+            opened += 1;
+            width
+        } else if let Some(label) = rest.strip_prefix("[^")
+            && let Some(end) = label.find("]:")
+        {
+            opened += 1;
+            end + 4
+        } else {
+            break;
+        };
+        markers += 1;
+        at += marker;
+        // The one space a marker takes is not indentation.
+        if let Some(b' ' | b'\t') = bytes.get(at) {
+            at += 1;
+        }
+    }
+    let nesting = if markers > 0 {
+        markers + columns / 2
+    } else {
+        0
+    };
+    (nesting, opened)
+}
+
+/// A list marker opening `text` (`-`, `+`, `*` or up to nine digits and `.`
+/// or `)`, then a space, a tab or the line's end): its width.
+fn list_marker(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let width = match bytes.first()? {
+        b'-' | b'+' | b'*' => 1,
+        b'0'..=b'9' => {
+            let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits > 9 || !matches!(bytes.get(digits), Some(b'.' | b')')) {
+                return None;
+            }
+            digits + 1
+        }
+        _ => return None,
+    };
+    matches!(bytes.get(width), None | Some(b' ' | b'\t')).then_some(width)
+}
+
+/// What the parse's memory hangs on, counted on every line (a CR ends one
+/// too, as the parse reads it): containers nested on a line, and list items
+/// and footnotes.
+fn cost(source: &str) -> Result<(), Refused> {
+    let mut opened = 0;
+    let lines = source
+        .split('\n')
+        .enumerate()
+        .flat_map(|(index, line)| line.split('\r').map(move |part| (index + 1, part)));
+    for (line_no, line) in lines {
+        let (nesting, items) = containers(line);
+        if nesting > MAX_LINE_NESTING {
+            return Err(format!(
+                "markdown line {line_no} nests more than {MAX_LINE_NESTING} lists, quotes or footnotes (two columns of indentation count as one)"
+            ));
+        }
+        opened += items;
+        if opened > MAX_CONTAINERS {
+            return Err(format!(
+                "markdown opens more than {MAX_CONTAINERS} list items and footnotes by line {line_no}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The scan: `Err` names the line and the limit.
 pub fn prescan(source: &str) -> Result<(), Refused> {
     let max_depth = MAX_DEPTH as usize;
@@ -325,8 +440,10 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
     let mut after_blank = true;
     let mut blocks: u64 = 0;
     let mut table_nodes: u64 = 0;
-    // A paragraph's first line holding pipes: its cells (a table header).
-    let mut header: Option<usize> = None;
+    // A paragraph's first line holding pipes: its cells and quote depth (a
+    // table header).
+    let mut header: Option<(usize, usize)> = None;
+    // An open table's quote depth.
     let mut table: Option<usize> = None;
     let mut marks: u64 = 0;
     let mut code: Option<usize> = None;
@@ -382,6 +499,7 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
         let was_blank = std::mem::replace(&mut after_blank, false);
         if content.starts_with('\t') || (indent >= 4 && !in_paragraph && !in_list) {
             // Indented code (a tab counts as four spaces).
+            table = None;
             continue;
         }
         let to_blank = indent <= 3 && html_open_to_blank(text, in_paragraph);
@@ -410,20 +528,23 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
         if let Some((ch, len)) = fence_open(text) {
             fence = Some((ch, len, depth));
             blocks += 1;
+            check_nodes(blocks, table_nodes, line_no)?;
             in_paragraph = false;
             header = None;
             table = None;
             continue;
         }
-        if let Some(cols) = table {
-            if text.contains('|') {
-                table_nodes += 1 + 3 * cols as u64;
+        if let Some(at) = table {
+            if at == depth && table_row(text, indent) {
+                // Every cell the row holds, pipes or not (2026-12-11 review N4).
+                table_nodes += 1 + 3 * cells(text) as u64;
                 check_nodes(blocks, table_nodes, line_no)?;
                 continue;
             }
             table = None;
         }
-        if let Some(cols) = header.take()
+        if let Some((cols, at)) = header.take()
+            && at == depth
             && delimiter_row(text)
             && cells(text) == cols
         {
@@ -431,7 +552,7 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
             // first row instead.
             blocks -= 1;
             table_nodes += 1 + (1 + 3 * cols as u64);
-            table = Some(cols);
+            table = Some(depth);
             in_paragraph = false;
             check_nodes(blocks, table_nodes, line_no)?;
             continue;
@@ -456,6 +577,7 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
             if !setext && ch != b'=' {
                 blocks += 1;
                 in_list = false;
+                check_nodes(blocks, table_nodes, line_no)?;
             }
             in_paragraph = false;
             marks = 0;
@@ -494,7 +616,7 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
             in_paragraph = true;
             marks = 0;
             code = None;
-            header = text.contains('|').then(|| cells(text));
+            header = text.contains('|').then(|| (cells(text), depth));
         } else {
             header = None;
         }
@@ -502,7 +624,7 @@ pub fn prescan(source: &str) -> Result<(), Refused> {
         check_marks(marks, line_no)?;
         check_nodes(blocks, table_nodes, line_no)?;
     }
-    Ok(())
+    cost(source)
 }
 
 fn check_nodes(blocks: u64, table_nodes: u64, line_no: usize) -> Result<(), Refused> {

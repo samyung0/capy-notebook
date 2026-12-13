@@ -9,7 +9,7 @@ cm-mem-server:a, built from one commit). Each case restarts the
 collaboration container, so it starts from a fresh process, then reads the
 process's memory (/proc/<pid>/smaps_rollup, status) at each step:
 
-  idle           a fresh process, with and without the markdown converter
+  idle           a fresh process
   notes          Plate notes: typical (bootstrapped), at the content cap
                  (bootstrapped), typed live to the node cap; extra clients
   note-grow      typing into the loaded typed note
@@ -21,7 +21,8 @@ process's memory (/proc/<pid>/smaps_rollup, status) at each step:
   canvas-live    a live board while its writer stays, its fold, paced drawing
   picture        question canvas draws (/internal/boards/question)
   picture-board  a drawn canvas's state sent as a question board
-  markdown       the agent markdown converter (V8)
+  markdown       the agent markdown import (a child process per conversion;
+                 the server's own memory around it)
   agent          agent edits of notes and quizzes with no room loaded, and a
                  board agent edit (which loads its room)
 
@@ -85,16 +86,15 @@ def secrets_env():
         return json.load(f)
 
 
-def compose_env(markdown=True):
+def compose_env():
     env = dict(os.environ)
     env.update(secrets_env())
-    env["CM_MARKDOWN_BUNDLE"] = "/usr/local/share/capy/markdown.bundle.js" if markdown else ""
     return env
 
 
-def compose(*args, markdown=True, **kw):
+def compose(*args, **kw):
     return run(["docker", "compose", "-p", PROJECT, "-f", f"{SRC}/deploy/docker-compose.e2e.yml",
-                "-f", f"{W}/box/compose.yml", *args], env=compose_env(markdown), **kw)
+                "-f", f"{W}/box/compose.yml", *args], env=compose_env(), **kw)
 
 
 def psql(sql):
@@ -171,10 +171,10 @@ class Case:
     """One case on a fresh collaboration process: readings against its idle
     baseline."""
 
-    def __init__(self, name, markdown=True):
+    def __init__(self, name):
         self.name = name
         guard()
-        compose("up", "-d", "--no-build", "--force-recreate", "collaboration", markdown=markdown)
+        compose("up", "-d", "--no-build", "--force-recreate", "collaboration")
         wait_healthy()
         time.sleep(10)
         self.pid = collab_pid()
@@ -468,10 +468,6 @@ def bootstrap_and_load(case, rooms, label, clients_on_one=0):
 
 def case_idle():
     Case("idle")
-    time.sleep(20)
-    Case("idle-no-markdown", markdown=False)
-    compose("up", "-d", "--no-build", "--force-recreate", "collaboration")
-    wait_healthy()
 
 
 def case_notes():
@@ -515,14 +511,15 @@ def case_cards():
     ids = make("flashcards", "cards_typ", 50, cards_content(50, 40, 120))
     bootstrap_and_load(case, [room(i) for i in ids], "cards typical x50")
     case.read("cards typical stored", detail=sum(stored(ids).values()))
-    ids = make("flashcards", "cards_cap", 4, cards_content(1800, 100, 850))
+    ids = make("flashcards", "cards_cap", 4, cards_content(500, 200, 1000))
     bootstrap_and_load(case, [room(i) for i in ids], "cards cap x4", clients_on_one=30)
     case.read("cards cap stored", detail=sum(stored(ids).values()))
 
     case = Case("cards-typed")
     (mid,) = make("flashcards", "cards_typed", 1, cards_content(1, 4, 4))
     case.peak()
-    client = Client("cards", room(mid), 600, 40, 160)
+    # The seed already holds one of the 500 cards.
+    client = Client("cards", room(mid), 499, 40, 160)
     built = client.wait("built", 3600)
     case.read("cards typed live", built={k: built[k] for k in ("updates", "sentBytes", "stateBytes", "tabs", "ms")})
     leave(case, client, step="cards typed unloaded")
@@ -536,14 +533,15 @@ def case_quizzes():
     ids = make("quiz", "quiz_typ", 25, quiz_content(20, 300))
     bootstrap_and_load(case, [room(i, keys) for i in ids for keys in (False, True)], "quiz typical x25")
     case.read("quiz typical stored", detail=sum(stored(ids).values()))
-    ids = make("quiz", "quiz_cap", 4, quiz_content(150, 12000))
+    ids = make("quiz", "quiz_cap", 4, quiz_content(200, 3800))
     bootstrap_and_load(case, [room(i, keys) for i in ids for keys in (False, True)], "quiz cap x4", clients_on_one=30)
     case.read("quiz cap stored", detail=sum(stored(ids).values()))
     c, _ = hold(case, [room(ids[0]), room(ids[0], True)], "quiz cap loaded for typing")
     case.peak()
-    typer = Client("type", room(ids[0]), 5000)
+    # Leave space under the 4,000-character text cap.
+    typer = Client("type", room(ids[0]), 100)
     typer.wait("built", 1800)
-    case.read("quiz grow +5000 chars")
+    case.read("quiz grow +100 chars")
     leave(case, c, typer, step="quiz grow unloaded")
 
 
@@ -601,13 +599,15 @@ def markdown_source(paragraphs):
 
 
 def case_markdown():
-    """The agent's markdown import in collab's V8: resident and peak around a
-    100 KB and a 1 MB conversion (its input limit), and after."""
+    """The agent's markdown import: the server's resident memory and peak
+    around a 100 KB and a 1 MB conversion (its input limit), and after. Each
+    conversion runs in a child process, capped on its own
+    (COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES), which this does not read."""
     case = Case("markdown")
     for label, paragraphs in (("100 KB", 100), ("100 KB again", 100), ("1 MB", 1000), ("1 MB again", 1000)):
         source = markdown_source(paragraphs)
         case.peak()
-        status, answer, ms = post("/internal/markdown/convert", {"markdown": source[: (1 << 20) - 1]})
+        status, answer, ms = post("/internal/markdown/convert", {"markdown": [source[: (1 << 20) - 1]]})
         case.read(f"markdown {label}", status=status, ms=ms, chars=len(source),
                   answer=str(answer)[:300] if status != 200 else "ok")
         time.sleep(7)
@@ -719,7 +719,7 @@ def case_picture_board():
 def case_agent():
     case = Case("agent")
     (note_id,) = make("note", "agent_note", 1, note_content(1000, 1900))
-    (quiz_id,) = make("quiz", "agent_quiz", 1, quiz_content(140, 12000))
+    (quiz_id,) = make("quiz", "agent_quiz", 1, quiz_content(140, 4000))
     # First opens bootstrap their Yjs rows; the edits below find no room.
     c, _ = hold(case, [room(note_id), room(quiz_id), room(quiz_id, True)], "agent docs bootstrapped")
     leave(case, c, step="agent docs unloaded")

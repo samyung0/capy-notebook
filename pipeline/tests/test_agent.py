@@ -877,7 +877,13 @@ async def test_a_library_edit_sends_provenance(monkeypatch):
                     "type": "insert_markdown",
                     "after_block_id": None,
                     "markdown": "Residuals are observed minus fitted values.",
-                }
+                },
+                {
+                    "type": "replace_text",
+                    "target_id": "b1",
+                    "expected_text": "predicted",
+                    "text": "fitted",
+                },
             ],
             "_tool_call_id": "call_9",
         },
@@ -885,6 +891,9 @@ async def test_a_library_edit_sends_provenance(monkeypatch):
     )
 
     assert not result.refused
+    assert [[c["type"] for c in request["commands"]] for request in sent] == [
+        ["insert_markdown", "replace_text"]
+    ]
     assert sent[0]["provenance"]["books"][0]["excerptIds"] == ["e_2"], (
         "naming none credits the reads since the last write"
     )

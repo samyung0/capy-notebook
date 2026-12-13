@@ -1035,7 +1035,8 @@ def test_page_chunks_apply_the_bundle_furniture_and_prefer_the_repaired_pdf(
     the page model, ahead of an Office preview and the spooled source."""
     seen: dict[str, Path] = {}
 
-    def _evidence(pdf, blocks):
+    def _evidence(pdf, blocks, *, indices):
+        assert not indices
         seen["evidence"] = pdf
         return {"page_texts": ["Body text."], "visible_headings": []}
 
@@ -1057,6 +1058,43 @@ def test_page_chunks_apply_the_bundle_furniture_and_prefer_the_repaired_pdf(
     assert seen["evidence"] == source
     with pytest.raises(worker.RetryableError):
         worker._page_chunks(content_list, raw_dir, Path("/shared/sources/missing"))
+
+
+def test_office_heading_proof_survives_an_earlier_scan_read(tmp_path):
+    evidence = {
+        "page_texts": ["", "Matrices and Determinants"],
+        "visible_headings": [0],
+    }
+    raw_dir = _bundle_dir(
+        tmp_path,
+        **{
+            "refinement.json": json.dumps(
+                {"furniture": [], "page_evidence": evidence}
+            ).encode()
+        },
+    )
+    blocks = [
+        {
+            "type": "text",
+            "text": "Image only slide",
+            "page_idx": 0,
+            "bbox": [0, 0, 1000, 1000],
+            "_recovery": worker.VLM_RECOVERY,
+        },
+        {
+            "type": "text",
+            "text": "Matrices and Determinants",
+            "page_idx": 1,
+            "bbox": [50, 110, 680, 170],
+            "text_level": 1,
+        },
+    ]
+    chunks = worker._page_chunks(blocks, raw_dir, tmp_path / "slides.pptx")
+    assert [(c.text, c.page_start) for c in chunks] == [
+        ("Image only slide", 1),
+        ("Matrices and Determinants", 2),
+    ]
+    assert chunks[1].regions[0].bbox == blocks[1]["bbox"]
 
 
 def test_page_chunks_refuse_a_bundle_without_the_frozen_furniture(tmp_path):
@@ -2269,9 +2307,9 @@ async def test_vlm_pages_join_their_page_and_unread_ones_are_reported(
     monkeypatch, tmp_path: Path
 ):
     (tmp_path / "vlm").mkdir()
-    for page in (1, 3, 10):
+    for page in (1, 3, 7, 8, 10):
         (tmp_path / "vlm" / f"{page}.jpg").write_bytes(str(page).encode())
-    texts = {1: "Scanned page two", 10: "Page eleven"}
+    texts = {1: "Scanned page two", 7: "Page eight", 10: "Page eleven"}
 
     async def caption(*, data_url: str, exclusive: bool, **_kwargs):
         assert exclusive is False
@@ -2288,6 +2326,7 @@ async def test_vlm_pages_join_their_page_and_unread_ones_are_reported(
                 {"type": "text", "text": "one", "page_idx": 0},
                 {"type": "text", "text": "two figure", "page_idx": 1},
                 {"type": "text", "text": "three", "page_idx": 2},
+                {"type": "text", "text": "ten", "page_idx": 9},
             ],
             tmp_path,
             "f_1",
@@ -2301,11 +2340,13 @@ async def test_vlm_pages_join_their_page_and_unread_ones_are_reported(
         (1, "two figure"),
         (1, "Scanned page two"),
         (2, "three"),
+        (7, "Page eight"),
+        (9, "ten"),
         (10, "Page eleven"),
     ]
     assert blocks[2]["_recovery"] == worker.VLM_RECOVERY
     assert blocks[2]["bbox"] == [0, 0, 1000, 1000]
-    assert unread == [4]
+    assert unread == [4, 9]
 
 
 async def test_a_busy_vlm_page_on_the_last_wait_stays_unread(
@@ -2355,16 +2396,26 @@ async def test_one_job_reads_at_most_its_configured_pages_at_once(
     (tmp_path / "vlm").mkdir()
     for page in range(8):
         (tmp_path / "vlm" / f"{page}.jpg").write_bytes(str(page).encode())
-    in_flight = peak = 0
+    prepared = peak = 0
+    original = asyncio.to_thread
+    full = asyncio.Event()
+
+    async def prepare(fn, *args, **kwargs):
+        nonlocal prepared, peak
+        if fn.__name__ == "read_bytes":
+            prepared += 1
+            peak = max(peak, prepared)
+            if prepared == 3:
+                full.set()
+        return await original(fn, *args, **kwargs)
 
     async def caption(**_kwargs):
-        nonlocal in_flight, peak
-        in_flight += 1
-        peak = max(peak, in_flight)
-        await asyncio.sleep(0.01)
-        in_flight -= 1
+        nonlocal prepared
+        await asyncio.wait_for(full.wait(), timeout=2)
+        prepared -= 1
         return "Scanned page", "", 0, False
 
+    monkeypatch.setattr(worker.asyncio, "to_thread", prepare)
     monkeypatch.setattr(worker.caption_cache, "caption", caption)
     monkeypatch.setattr(worker.cfg, "vlm_pages_per_job", 3)
     token = worker._resource_rates.set(

@@ -302,6 +302,9 @@ pub struct ChildPass {
     pub actor: String,
     pub update: Vec<u8>,
     pub notify: Option<MemberKey>,
+    /// How often memory refused the load of the room it was queued on
+    /// ([crate::children::defer]).
+    pub deferred: u32,
 }
 
 /// A server edit committed as its own row (a command, a repair, an agent
@@ -1049,8 +1052,8 @@ const IT_REFUSE_LIVE: &str = "capy-it-refuse-live";
 #[cfg(debug_assertions)]
 const IT_PANIC_LIVE: &str = "capy-it-panic-live";
 
-/// See `load`: a board whose id holds this keeps the board work permit 3 s
-/// past taking it for its load, in debug builds only.
+/// See `load`: a board whose id holds this takes the whole board work pool
+/// for its load and keeps it 3 s past taking it, in debug builds only.
 #[cfg(debug_assertions)]
 const IT_HOLD_WORK: &str = "capy-it-hold-work";
 
@@ -1171,15 +1174,27 @@ fn decoded(bytes: &[u8]) -> Result<yrs::Update, Outcome> {
 /// Spawns a room task; its handle goes into the registry. `actor` is the
 /// first joiner (a source room loads its session as that user).
 pub fn spawn(app: &Shared, name: &RoomName, id: u64, actor: &str) -> RoomHandle {
+    spawned(app, name, id, actor, false)
+}
+
+/// [spawn] for a children pass an admitted no-room write queued: its load is
+/// short-lived work, admitted up to the whole share (rule 3), as the write
+/// was (final review I1).
+pub fn spawn_for_pass(app: &Shared, name: &RoomName, id: u64, actor: &str) -> RoomHandle {
+    spawned(app, name, id, actor, true)
+}
+
+fn spawned(app: &Shared, name: &RoomName, id: u64, actor: &str, short: bool) -> RoomHandle {
     let (tx, rx) = mpsc::channel(4096);
     let view = Arc::new(RoomView::default());
     let (app, name, actor, room_view) = (app.clone(), name.clone(), actor.to_owned(), view.clone());
     tokio::spawn(async move {
         use futures::FutureExt;
         let room = name.to_string();
-        let ran = std::panic::AssertUnwindSafe(run(app.clone(), name, id, actor, room_view, rx))
-            .catch_unwind()
-            .await;
+        let ran =
+            std::panic::AssertUnwindSafe(run(app.clone(), name, id, actor, short, room_view, rx))
+                .catch_unwind()
+                .await;
         // A panic outside the room's own steps (its load, its unload): the
         // Sentry hook reported it; the next join loads afresh.
         if ran.is_err() {
@@ -1239,11 +1254,13 @@ fn loaded_doc(base: Vec<u8>, rows: Vec<Vec<u8>>, assigned: &HashSet<u64>) -> Res
 /// failure (the load logged and counted it).
 pub const DISK_FULL: &str = "source disk store full";
 
-/// Why a room did not load: a failure (reported), or the disk store's
-/// refusal (logged and counted where it is refused).
+/// The load queue counts rooms. Memory admission counts each refused
+/// request by path. Both send the same retryable busy response.
 enum LoadError {
     Failed(String),
     DiskFull,
+    QueueBusy,
+    Busy,
 }
 
 impl From<String> for LoadError {
@@ -1262,7 +1279,51 @@ type Loaded = (
     Option<Sessions>,
 );
 
-async fn load(app: &Shared, name: &RoomName, actor: &str) -> Result<Loaded, LoadError> {
+/// Admits a material room's load by memory (rule 1) on its stored bytes,
+/// read without its rows, before anything else is read (review N5): a
+/// refused load, which its joins and draft sends retry while the share is
+/// full, costs one small query. A quiz's estimate holds both its documents,
+/// as its load replays the other one ([peer_state], review N4). The charge
+/// counts until the load ends, when what it built is resident. None for a
+/// document never stored, admitted once its first load stored it. A `short`
+/// load (a children pass's, [spawn_for_pass]) is a transient (rule 3).
+async fn admit_stored(
+    app: &Shared,
+    name: &RoomName,
+    material_id: &str,
+    short: bool,
+) -> Result<Option<crate::memory::Charge>, LoadError> {
+    let Some((kind, bytes)) = note_store::stored_bytes(&app.db, material_id)
+        .await
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(None);
+    };
+    let board = crate::model::Model::of(&kind) == crate::model::Model::Board;
+    let (room, estimate) = (name.to_string(), crate::memory::load_estimate(board, bytes));
+    let admitted = match short {
+        true => {
+            app.memory
+                .transient(crate::memory::Path::Edit, &room, estimate)
+                .await
+        }
+        false => app.memory.load(&room, estimate).await,
+    };
+    admitted.map(Some).map_err(|_| LoadError::Busy)
+}
+
+async fn load(
+    app: &Shared,
+    name: &RoomName,
+    actor: &str,
+    short: bool,
+) -> Result<Loaded, LoadError> {
+    let admitted = match name {
+        RoomName::Material { material_id, .. } => {
+            admit_stored(app, name, material_id, short).await?
+        }
+        RoomName::Source { .. } => None,
+    };
     let client_ids = ClientIds::load(&app.db, name).await?;
     let assigned = client_ids.ids();
     match name {
@@ -1303,15 +1364,32 @@ async fn load(app: &Shared, name: &RoomName, actor: &str) -> Result<Loaded, Load
                 loaded.log_bytes,
                 loaded.window,
             );
+            let stored = (base_bytes + log_bytes).max(0) as u64;
+            let _loading = match admitted {
+                Some(charge) => charge,
+                None => admit_stored(app, name, material_id, short)
+                    .await?
+                    .ok_or_else(|| "material not found".to_owned())?,
+            };
             let collected = std::mem::take(&mut loaded.collected);
             let indexes = loaded.indexes.take();
             let material_kind = kind.clone();
             // A board's load waits for the board work limit (`work.rs`),
             // taken once the load committed, so no material lock is held
             // while it waits.
-            let permit = board_permit(app, model, WorkKind::Load, &name.to_string()).await;
+            // Debug builds only: the integration tests' holding board takes
+            // the whole pool, so other boards' work waits behind it.
+            #[cfg(debug_assertions)]
+            let charged = if material_id.contains(IT_HOLD_WORK) {
+                crate::work::BOARD_WORK
+            } else {
+                stored
+            };
+            #[cfg(not(debug_assertions))]
+            let charged = stored;
+            let permit = board_permit(app, model, WorkKind::Load, &name.to_string(), charged).await;
             // Debug builds only: the integration tests' board load holding
-            // the permit 3 s.
+            // the pool 3 s.
             #[cfg(debug_assertions)]
             if permit.is_some() && material_id.contains(IT_HOLD_WORK) {
                 log(
@@ -1563,15 +1641,36 @@ async fn run(
     name: RoomName,
     id: u64,
     actor: String,
+    short: bool,
     view: Arc<RoomView>,
     mut rx: mpsc::Receiver<RoomCmd>,
 ) {
     let room_name = name.to_string();
     let started = Instant::now();
-    let loaded = load(&app, &name, &actor).await;
+    // Poll the load only after admission. The slot ends before serving
+    // the first command, even if replay or validation failed.
+    let loading = || load(&app, &name, &actor, short);
+    let (waited, loaded) = if !short && matches!(name, RoomName::Material { .. }) {
+        match app.rooms.loads.acquire(&app.rooms, &room_name, id).await {
+            Ok(_slot) => (started.elapsed(), loading().await),
+            Err(crate::loads::Refused::Abandoned) => return,
+            Err(reason) => {
+                log(
+                    Level::Info,
+                    "room_load_busy",
+                    json!({"room": room_name, "reason": format!("{reason:?}")}),
+                );
+                (started.elapsed(), Err(LoadError::QueueBusy))
+            }
+        }
+    } else {
+        (Duration::ZERO, loading().await)
+    };
     let (state, kind, durable, times, client_ids, sessions) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
+            let memory = matches!(error, LoadError::Busy);
+            let busy = memory || matches!(error, LoadError::QueueBusy);
             let error = match error {
                 LoadError::Failed(error) => {
                     observe::capture(
@@ -1582,19 +1681,45 @@ async fn run(
                     error
                 }
                 LoadError::DiskFull => DISK_FULL.to_owned(),
+                LoadError::Busy | LoadError::QueueBusy => crate::socket::BUSY_REASON.to_owned(),
             };
-            // Refuse every queued join and draft; the next one loads again.
+            // A busy queue uses the same replies as memory pressure.
+            // Count only actual memory refusals by path. A child pass
+            // must run later because its write is already committed.
             app.rooms.remove_if(&room_name, id, || true);
             rx.close();
             while let Some(command) = rx.recv().await {
                 match command {
                     RoomCmd::Join { reply, .. } => {
+                        if memory {
+                            app.memory.refused(crate::memory::Path::Join);
+                        }
                         let _ = reply.send(Err(error.clone()));
                     }
                     RoomCmd::Draft(draft) => {
-                        let _ = draft
+                        let class = match busy {
+                            true => {
+                                if memory {
+                                    app.memory.refused(crate::memory::Path::Drafts);
+                                }
+                                Class::Busy
+                            }
+                            false => Class::Unavailable,
+                        };
+                        let _ = draft.reply.send(Err(Refused::new(class, error.clone())));
+                    }
+                    RoomCmd::AgentEdit(edit) if busy => {
+                        if memory {
+                            app.memory.refused(crate::memory::Path::Edit);
+                        }
+                        let _ = edit
                             .reply
-                            .send(Err(Refused::new(Class::Unavailable, error.clone())));
+                            .send(Err(crate::edits::DocumentError::Unavailable(
+                                crate::edits::MEMORY_BUSY,
+                            )));
+                    }
+                    RoomCmd::ChildPass(pass) if busy => {
+                        crate::children::defer(&app, &room_name, *pass);
                     }
                     _ => {}
                 }
@@ -1602,7 +1727,7 @@ async fn run(
             return;
         }
     };
-    let mut fields = json!({ "bytes": stored_bytes(&kind), "ms": started.elapsed().as_millis() as u64, "room": room_name });
+    let mut fields = json!({ "bytes": stored_bytes(&kind), "queue_ms": waited.as_millis() as u64, "ms": started.elapsed().as_millis() as u64, "room": room_name });
     if let Some(times) = times {
         // A source room's stages, so a slow open shows its cause.
         fields["stages"] = json!(times);
@@ -1685,7 +1810,7 @@ async fn run(
 }
 
 impl Room {
-    async fn serve(&mut self, rx: &mut mpsc::Receiver<RoomCmd>) {
+    async fn serve(mut self, rx: &mut mpsc::Receiver<RoomCmd>) {
         loop {
             let deadline = self.next_deadline();
             use futures::FutureExt;
@@ -1728,7 +1853,7 @@ impl Room {
                             let _ = reply.send(Err("room unloaded".into()));
                         }
                     }
-                    self.unload().await;
+                    self.unload();
                     return;
                 }
             }
@@ -3312,11 +3437,12 @@ impl Room {
         if let (Some(holds), Kindly::Note(note)) = (&holds, &mut self.kind) {
             note.window = note.window.max(holds.reached.unwrap_or(through));
         }
+        let bytes = stored_bytes(&self.kind).max(0) as u64;
         tokio::spawn(async move {
             let holds = one_process(&app, &material_id, holds).await;
             // The fold gives the permit back before it returns, so none is
             // held while `Folded` waits for room in the room's queue.
-            let permit = board_permit(&app, model, WorkKind::Fold, &material_id).await;
+            let permit = board_permit(&app, model, WorkKind::Fold, &material_id, bytes).await;
             let folded = note_store::fold(
                 &app.db,
                 &material_id,
@@ -3594,12 +3720,15 @@ impl Room {
             State::Board(board) => board,
         };
         let permit = match board.behind_base(&since) {
-            true => Some(
-                self.app
-                    .board_work
-                    .acquire(WorkKind::Rejoin, &self.name)
-                    .await,
-            ),
+            true => {
+                let bytes = stored_bytes(&self.kind).max(0) as u64;
+                Some(
+                    self.app
+                        .board_work
+                        .acquire(WorkKind::Rejoin, &self.name, WorkKind::Rejoin.charge(bytes))
+                        .await,
+                )
+            }
             false => None,
         };
         let answer = tokio::task::block_in_place(|| {
@@ -4809,21 +4938,27 @@ impl Room {
         sent: usize,
         fresh: &mut board::Fresh,
     ) -> Result<(), Outcome> {
+        let State::Board(board) = &self.state else {
+            return Err(Outcome::refused(Class::Unavailable, "not a board room"));
+        };
+        let bytes = board.trial_bytes(stored_bytes(&self.kind).max(0) as u64, fresh);
         let permit = self
             .app
             .board_work
-            .acquire(WorkKind::Trial, &self.name)
+            .acquire(WorkKind::Trial, &self.name, WorkKind::Trial.charge(bytes))
             .await;
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let (State::Board(board), Kindly::Note(note)) = (&self.state, &mut self.kind) else {
+        let Kindly::Note(note) = &mut self.kind else {
             return Err(Outcome::refused(Class::Unavailable, "not a board room"));
         };
         let tried = tokio::task::block_in_place(|| -> Result<Verdict, String> {
-            let replica = board.replica().map_err(|error| error.to_string())?;
+            let mut replica = board.replica().map_err(|error| error.to_string())?;
             let update = ydoc::decode(fresh.bytes()).map_err(|error| error.to_string())?;
-            let (admitted, measured) = note.validator.admit_board(&replica, &update, fresh.bytes());
+            let (admitted, measured) =
+                note.validator
+                    .admit_board(&mut replica, update, fresh.bytes())?;
             let verdict = match admitted {
                 crate::model::Admitted::Accepted => Verdict::Accept,
                 crate::model::Admitted::Unheld => Verdict::Unheld,
@@ -4833,9 +4968,6 @@ impl Room {
             };
             if !matches!(verdict, Verdict::Accept) {
                 return Ok(verdict);
-            }
-            if measured.is_none() || fresh.unplaced_types() {
-                ydoc::apply(&replica, update).map_err(|error| error.to_string())?;
             }
             if fresh.unplaced_types() {
                 fresh.take_depths(&replica);
@@ -5347,6 +5479,7 @@ impl Room {
                     actor: context.user_id.clone(),
                     update: bytes.to_vec(),
                     notify: writer,
+                    deferred: 0,
                 });
                 self.next_child_pass();
             }
@@ -7037,9 +7170,17 @@ impl Room {
         let (app, material_id) = (self.app.clone(), note.material_id.clone());
         let edited_by = note.last_editor.clone();
         tokio::spawn(async move {
-            let checked =
-                projection::project_durable(&app, &material_id, catch_up, edited_by.as_deref())
-                    .await;
+            let checked = projection::project_durable(
+                &app,
+                &material_id,
+                if catch_up {
+                    projection::Goal::CatchUp
+                } else {
+                    projection::Goal::Images
+                },
+                edited_by.as_deref(),
+            )
+            .await;
             let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
         });
     }
@@ -7094,9 +7235,13 @@ impl Room {
                 };
                 // The idle projection and an on-demand one catch Go up.
                 tokio::spawn(async move {
-                    let checked =
-                        projection::project_durable(&app, &material_id, true, edited_by.as_deref())
-                            .await;
+                    let checked = projection::project_durable(
+                        &app,
+                        &material_id,
+                        projection::Goal::CatchUp,
+                        edited_by.as_deref(),
+                    )
+                    .await;
                     let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
                 });
                 return;
@@ -7120,7 +7265,7 @@ impl Room {
                         &app,
                         &material_id,
                         version,
-                        &content,
+                        content,
                         None,
                         edited_by.as_deref(),
                     )
@@ -7180,7 +7325,7 @@ impl Room {
 
     // -------------------------------------------------------------------- unload
 
-    async fn unload(&mut self) {
+    fn unload(mut self) {
         log(
             Level::Info,
             "room_unload",
@@ -7243,9 +7388,20 @@ impl Room {
             return;
         };
         let app = self.app.clone();
-        // None for a board, which projects from its durable rows.
-        let doc = self.document();
         let (model, doc_kind) = (note.model, note.doc);
+        // Move the tree exactly once. A dirty note or set releases it in
+        // content_of's blocking task. Quizzes project from storage.
+        let (doc, release) = match self.state {
+            State::Doc(doc)
+                if self.discard_pending.is_none()
+                    && !model.quiz()
+                    && note.stored_version > note.projected_version =>
+            {
+                (Some(doc), None)
+            }
+            State::Doc(doc) => (None, Some(doc)),
+            State::Board(_) => (None, None),
+        };
         let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
             note.material_id.clone(),
@@ -7254,13 +7410,10 @@ impl Room {
             note.projected_version,
         );
         let discarded = self.discard_pending.take();
-        let room = self.name.clone();
-        tokio::spawn(async move {
+        let room = self.name;
+        let finish = async move {
             if let Some(cause) = discarded {
                 crate::eviction::move_lineage(&app, &room, cause).await;
-                // Usually the document's last reference: freed before the trim.
-                drop(doc);
-                crate::trim::give_back();
                 return;
             }
             let failed = |error: String| {
@@ -7285,12 +7438,16 @@ impl Room {
                         json!({ "error": error.to_string(), "room": material_id }),
                     );
                 }
-                let holds = one_process(&app, &material_id, holds).await;
-                let permit = board_permit(&app, model, WorkKind::UnloadFold, &material_id).await;
-                if let Err(error) =
-                    note_store::fold(&app.db, &material_id, schema, doc_kind, None, holds, permit)
+                let result = if model == crate::model::Model::Board {
+                    note_store::fold_unloaded_board(&app.db, &material_id, schema, &app.board_work)
                         .await
-                {
+                } else {
+                    let holds = one_process(&app, &material_id, holds).await;
+                    note_store::fold(&app.db, &material_id, schema, doc_kind, None, holds, None)
+                        .await
+                        .map(|_| ())
+                };
+                if let Err(error) = result {
                     observe::capture(
                         &error.to_string(),
                         None,
@@ -7306,9 +7463,13 @@ impl Room {
                 // changed or Go's version lags (`projection::project_durable`),
                 // which keeps the canvas's charge to its board at unload.
                 folding.await;
-                if let Err(error) =
-                    projection::project_durable(&app, &material_id, true, edited_by.as_deref())
-                        .await
+                if let Err(error) = projection::project_durable(
+                    &app,
+                    &material_id,
+                    projection::Goal::Background,
+                    edited_by.as_deref(),
+                )
+                .await
                 {
                     failed(error);
                 }
@@ -7318,7 +7479,7 @@ impl Room {
                 let projecting = async {
                     if stored > projected
                         && let Err(error) = match doc {
-                            Some(doc) if !model.quiz() => {
+                            Some(doc) => {
                                 projection::project_doc(
                                     &app,
                                     &material_id,
@@ -7332,7 +7493,7 @@ impl Room {
                             _ => projection::project_durable(
                                 &app,
                                 &material_id,
-                                true,
+                                projection::Goal::Background,
                                 edited_by.as_deref(),
                             )
                             .await
@@ -7344,23 +7505,46 @@ impl Room {
                 };
                 tokio::join!(projecting, folding);
             }
+        };
+        tokio::spawn(async move {
+            // A backlog of cold trees must not delay session writes or folds.
+            tokio::join!(finish, release_document(release));
             // What the room, its fold and its projection freed goes back.
             crate::trim::give_back();
         });
     }
 }
 
+/// Dropping a swapped-out Yrs tree can fault in thousands of allocations.
+/// Limit concurrent drops before they enter the shared blocking pool.
+async fn release_document(doc: Option<Doc>) {
+    static DROPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let Some(doc) = doc else { return };
+    let permit = DROPS
+        .acquire()
+        .await
+        .expect("the drop semaphore stays open");
+    let _ = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        drop(doc);
+    })
+    .await;
+}
+
 /// The board work permit (`work.rs`) for a board's `kind` of work on `room`
-/// (a room or material, for the logs); none for any other model, which does
-/// not take it.
+/// (a room or material, for the logs), charged by the board's stored
+/// `bytes`; none for any other model, which does not take it.
 async fn board_permit(
     app: &crate::app::App,
     model: crate::model::Model,
     kind: WorkKind,
     room: &str,
+    bytes: u64,
 ) -> Option<crate::work::Permit> {
     match model {
-        crate::model::Model::Board => Some(app.board_work.acquire(kind, room).await),
+        crate::model::Model::Board => {
+            Some(app.board_work.acquire(kind, room, kind.charge(bytes)).await)
+        }
         _ => None,
     }
 }
@@ -7859,6 +8043,26 @@ mod tests {
 
     use crate::markers;
     use crate::model::Model;
+
+    #[tokio::test]
+    async fn release_waits_for_the_tree_to_drop_off_the_runtime_thread() {
+        struct LastReference(std::sync::mpsc::Sender<std::thread::ThreadId>);
+        impl Drop for LastReference {
+            fn drop(&mut self) {
+                self.0.send(std::thread::current().id()).unwrap();
+            }
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let last = LastReference(tx);
+        let doc = Doc::new();
+        doc.observe_update_v1_with("release", move |_, _| {
+            let _ = &last;
+        })
+        .unwrap();
+        super::release_document(Some(doc)).await;
+        assert_ne!(rx.try_recv().unwrap(), std::thread::current().id());
+    }
 
     /// A room's document as its load built it before cut 1: the stored state
     /// replayed into a scratch document, encoded whole and applied into the

@@ -10,50 +10,25 @@ use std::f64::consts::PI;
 
 use tiny_skia::{Path, PathBuilder};
 
-type Vec2 = [f64; 2];
+use crate::gfx::{V, add, dist, dpr, lrp, mul, per, sub, uni};
 
 /// One input point: x, y and the pen's pressure when it gave one.
 pub type InputPoint = (f64, f64, Option<f64>);
 
-fn add(a: Vec2, b: Vec2) -> Vec2 {
-    [a[0] + b[0], a[1] + b[1]]
-}
-fn sub(a: Vec2, b: Vec2) -> Vec2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
-fn mul(a: Vec2, n: f64) -> Vec2 {
-    [a[0] * n, a[1] * n]
-}
-fn neg(a: Vec2) -> Vec2 {
+// perfect-freehand's `vec.ts` beyond the board's own vector functions
+// ([crate::gfx]): its `rotAround` turns even by 0, where `Vec.rotWith` keeps
+// the point.
+fn neg(a: V) -> V {
     [-a[0], -a[1]]
 }
-fn per(a: Vec2) -> Vec2 {
-    [a[1], -a[0]]
-}
-fn dpr(a: Vec2, b: Vec2) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
-fn len(a: Vec2) -> f64 {
-    a[0].hypot(a[1])
-}
-fn uni(a: Vec2) -> Vec2 {
-    let l = len(a);
-    [a[0] / l, a[1] / l]
-}
-fn dist(a: Vec2, b: Vec2) -> f64 {
-    (a[1] - b[1]).hypot(a[0] - b[0])
-}
-fn dist2(a: Vec2, b: Vec2) -> f64 {
+fn dist2(a: V, b: V) -> f64 {
     let d = sub(a, b);
     d[0] * d[0] + d[1] * d[1]
 }
-fn lrp(a: Vec2, b: Vec2, t: f64) -> Vec2 {
-    add(a, mul(sub(b, a), t))
-}
-fn prj(a: Vec2, b: Vec2, c: f64) -> Vec2 {
+fn prj(a: V, b: V, c: f64) -> V {
     add(a, mul(b, c))
 }
-fn rot_around(a: Vec2, c: Vec2, r: f64) -> Vec2 {
+fn rot_around(a: V, c: V, r: f64) -> V {
     let (s, co) = (r.sin(), r.cos());
     let (px, py) = (a[0] - c[0], a[1] - c[1]);
     [px * co - py * s + c[0], px * s + py * co + c[1]]
@@ -64,9 +39,9 @@ const FIXED_PI: f64 = PI + 0.0001;
 
 #[derive(Clone, Copy, Debug)]
 struct StrokePoint {
-    point: Vec2,
+    point: V,
     pressure: f64,
-    vector: Vec2,
+    vector: V,
     running_length: f64,
 }
 
@@ -147,7 +122,7 @@ fn stroke_points(input: &[InputPoint], options: &Options) -> Vec<StrokePoint> {
     points
 }
 
-fn outline_points(points: &[StrokePoint], options: &Options) -> Vec<Vec2> {
+fn outline_points(points: &[StrokePoint], options: &Options) -> Vec<V> {
     let Options {
         size,
         smoothing,
@@ -160,8 +135,8 @@ fn outline_points(points: &[StrokePoint], options: &Options) -> Vec<Vec2> {
     let last = points.len() - 1;
     let total_length = points[last].running_length;
     let min_distance = (size * smoothing).powi(2);
-    let mut left: Vec<Vec2> = Vec::new();
-    let mut right: Vec<Vec2> = Vec::new();
+    let mut left: Vec<V> = Vec::new();
+    let mut right: Vec<V> = Vec::new();
     // Pressure is not simulated, so the running pressure average (and the
     // previous pressure it seeds) never changes a radius.
     let mut radius = stroke_radius(size, thinning, points[last].pressure);
@@ -299,7 +274,7 @@ fn outline_points(points: &[StrokePoint], options: &Options) -> Vec<Vec2> {
 }
 
 /// `getSolidStrokePoints(points, lineWidth)`: the outline's points.
-pub fn outline(input: &[InputPoint], line_width: f64) -> Vec<Vec2> {
+pub fn outline(input: &[InputPoint], line_width: f64) -> Vec<V> {
     let options = Options {
         size: line_width / std::f64::consts::SQRT_2,
         thinning: 0.6,
@@ -331,12 +306,12 @@ fn fixed2(x: f64) -> f32 {
 /// smooth `T`s through the midpoints, closed; each quadratic raised to the
 /// cubic Blink's path normalizer makes of it. None under four points (an
 /// empty path).
-pub fn svg_path(points: &[Vec2]) -> Option<Path> {
+pub fn svg_path(points: &[V]) -> Option<Path> {
     if points.len() < 4 {
         return None;
     }
-    let at = |p: Vec2| [fixed2(p[0]), fixed2(p[1])];
-    let mid = |a: Vec2, b: Vec2| at([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+    let at = |p: V| [fixed2(p[0]), fixed2(p[1])];
+    let mid = |a: V, b: V| at([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
     let mut builder = PathBuilder::new();
     let start = at(points[0]);
     builder.move_to(start[0], start[1]);

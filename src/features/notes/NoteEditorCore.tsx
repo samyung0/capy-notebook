@@ -1013,7 +1013,10 @@ export function NoteEditorCore({
     const slowed = reportedSlowed.current ? { slowed: true } : {};
     // A late mount opens until its merge applied (D2: no Getting ready).
     const late =
-      lateNow.current && saveState !== 'offline' && saveState !== 'error';
+      lateNow.current &&
+      saveState !== 'offline' &&
+      saveState !== 'busy' &&
+      saveState !== 'error';
     // Its open goes on behind the note on screen, and says only that it is
     // slowed: a swap's paused note keeps its status (D2), a first open's spinner
     // stays.
@@ -1067,11 +1070,14 @@ export function NoteEditorCore({
     () => unsavedChanges.current || pendingCheckpoints.current.size > 0,
     []
   );
+  // The last refusal was busy (todo-collab-memory.md): a rejoin's connect
+  // keeps saying so until the room syncs or refuses otherwise.
+  const busyNow = useRef(false);
   // A first open reads as opening. A rejoin changes nothing until its 30 s
   // passed (D2): the last state stays, and unsent work reads Syncing.
   const connecting = useCallback(() => {
     // A stopped editor (refused build, paused) keeps what it shows.
-    if (stale.current || hasSynced.current) return;
+    if (stale.current || hasSynced.current || busyNow.current) return;
     setStatus('opening');
   }, [setStatus]);
 
@@ -1119,20 +1125,24 @@ export function NoteEditorCore({
     );
   }, []);
   // Reconnecting kept failing or the browser went offline after the first
-  // sync: edits go on, stored on this device, until the room syncs again.
-  const goOffline = useCallback(() => {
-    if (
-      rejected.current ||
-      stale.current ||
-      !hasSynced.current ||
-      offlineMode.current
-    )
-      return;
-    offlineMode.current = true;
-    setStatus('offline');
-    recorder.current?.disconnected();
-    showOffline();
-  }, [setStatus, showOffline]);
+  // sync, or the room refused it busy: edits go on, stored on this device,
+  // until the room syncs again.
+  const goOffline = useCallback(
+    (busy = false) => {
+      if (rejected.current || stale.current || !hasSynced.current) return;
+      if (offlineMode.current) {
+        // Busy, or no longer: a connection lost since (review N7).
+        if (busy) setStatus('busy');
+        else if (reportedStatus.current === 'busy') setStatus('offline');
+        return;
+      }
+      offlineMode.current = true;
+      setStatus(busy ? 'busy' : 'offline');
+      recorder.current?.disconnected();
+      showOffline();
+    },
+    [setStatus, showOffline]
+  );
   const goOfflineNow = useRef(goOffline);
   goOfflineNow.current = goOffline;
   // The room joined and its answer waits on the open budget: reachable, so
@@ -1621,7 +1631,13 @@ export function NoteEditorCore({
       const refusal = roomRefusal(reason, failedToken);
       tokenError.current = null;
       if (refusal === 'readOnly') readOnlyNow.current(true);
-      else if (refusal === 'retry') reconnector.current?.refused();
+      else if (refusal === 'retry') {
+        busyNow.current = false;
+        reconnector.current?.refused();
+      }
+      // The room would load past the server's memory share: retried, its
+      // edits kept on this device meanwhile (todo-collab-memory.md).
+      else if (refusal === 'busy') reconnector.current?.busy();
       else if (refusal === 'late') {
         if (stale.current) return;
         // A new session is never late: a second answer before its merge
@@ -1795,6 +1811,7 @@ export function NoteEditorCore({
             if (!isSynced || rejected.current) return;
             markSlowed(false);
             hasSynced.current = true;
+            busyNow.current = false;
             // The page says so if it later loses the note.
             markItemWorking(false, material.id);
             reconnector.current?.connected();
@@ -2190,9 +2207,19 @@ export function NoteEditorCore({
 
   useEffect(() => {
     const current = roomReconnector({
+      // Refused busy: the saved copy (before the first sync) or the note
+      // (after it) stays editable, kept on this device, under "Server busy"
+      // at once rather than the join's failure (decision 9 A).
+      onBusy: () => {
+        if (stale.current || heldSteps.current) return;
+        busyNow.current = true;
+        if (hasSynced.current) goOfflineNow.current(true);
+        else setStatus('busy');
+      },
       // Lost for good before the first sync: nothing to edit offline.
       onStuck: () => {
         if (stale.current || heldSteps.current) return;
+        busyNow.current = false;
         if (hasSynced.current) goOfflineNow.current();
         else {
           setStatus('error');

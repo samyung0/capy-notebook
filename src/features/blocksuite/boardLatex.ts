@@ -1,9 +1,9 @@
-import { setLatexOptions } from '@blocksuite/affine/inlines/latex';
+import {
+  setLatexNodeLoader,
+  setLatexOptions,
+} from '@blocksuite/affine/inlines/latex';
 import * as Y from 'yjs';
 import { formulaOptions } from '@/features/graph/katexOptions';
-import { m } from '@/i18n';
-import { refusedIn } from './boardCharacters';
-import { LATEX_MAX } from './boardData';
 import { loadKatex } from './boardFormulaDraw';
 
 /* Inline formulas in a board's notes: AFFiNE's `affine-latex-node`, its editor
@@ -15,6 +15,8 @@ import { loadKatex } from './boardFormulaDraw';
 setLatexOptions(formulaOptions);
 
 let defined: Promise<void> | null = null;
+
+const logFailure = (error: unknown) => console.error(error);
 
 /** Defines the node, its editor and their KaTeX, once. */
 export const loadInlineFormulas = () => {
@@ -34,6 +36,11 @@ export const loadInlineFormulas = () => {
   );
   return defined;
 };
+
+// A formula rendering before its node is defined loads it (local change 95):
+// a load that failed is not remembered, so the next formula to render tries
+// again.
+setLatexNodeLoader(() => void loadInlineFormulas().catch(logFailure));
 
 type Op = { attributes?: Record<string, unknown> };
 
@@ -70,8 +77,7 @@ const brings = (event: Y.YEvent<Y.AbstractType<unknown>>) =>
 /** Loads the inline formula node when the board's `blocks` hold a formula: at
  * once, or when one is written. Answers how to stop watching. */
 export function watchInlineFormulas(blocks: Y.Map<unknown>) {
-  const load = () =>
-    loadInlineFormulas().catch((error: unknown) => console.error(error));
+  const load = () => loadInlineFormulas().catch(logFailure);
   if ([...blocks.values()].some((block) => inlineFormulas(block).length)) {
     void load();
     return () => undefined;
@@ -85,17 +91,19 @@ export function watchInlineFormulas(blocks: Y.Map<unknown>) {
   return () => blocks.unobserveDeep(watch);
 }
 
-/** Every inline formula under `host` laid out, in its faces, before Done copies
- * the notes: none to wait for on a board that never held one. */
+/** Every inline formula under `host` laid out before Done copies the notes:
+ * none to wait for on a board whose notes hold none. Their code loads here if
+ * the board's own load failed, and failing again fails Done, which the user
+ * presses again: its picture never lacks a formula. */
 export async function inlineFormulasDrawn(host: HTMLElement) {
-  if (!defined) return;
-  await defined;
+  // A note's formula is its node, there before the node is defined.
+  if (!host.querySelector('affine-latex-node')) return;
+  await loadInlineFormulas();
   const nodes = [...host.querySelectorAll('affine-latex-node')];
   await Promise.all(nodes.map((node) => node.updateComplete));
   // KaTeX writes into each node once it has updated.
   await new Promise((resolve) => setTimeout(resolve));
   for (const node of nodes) node.getBoundingClientRect();
-  await document.fonts.ready;
 }
 
 /** Whether html2canvas leaves `element` out of Done's copy of a note: an empty
@@ -105,20 +113,3 @@ export async function inlineFormulasDrawn(host: HTMLElement) {
 export const leftOutOfCopy = (element: Element) =>
   element.localName === 'affine-latex-node' &&
   (element as Partial<{ deltaLatex: string }>).deltaLatex === '';
-
-/** Why Done refuses `latex` on a question's canvas, the formula card's rule
- * (plan §5a): past LATEX_MAX, a character the picture can't draw, or what
- * KaTeX refuses with the board's options (its 32-level guard too). An empty
- * one passes: it draws nothing. */
-export async function formulaRefusal(latex: string) {
-  if (latex.length > LATEX_MAX) return m.drawing_board_formula_too_long();
-  const char = refusedIn(latex);
-  if (char) return m.drawing_board_character_refused({ char });
-  const katex = await loadKatex();
-  try {
-    katex.renderToString(latex, formulaOptions());
-    return null;
-  } catch {
-    return m.drawing_board_formula_error();
-  }
-}

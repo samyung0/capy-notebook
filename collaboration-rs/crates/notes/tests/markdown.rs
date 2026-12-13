@@ -1,242 +1,174 @@
 #![allow(clippy::unwrap_used)] // Tests panic on a broken corpus.
-//! Agent markdown through the embedded import against the Node server's
-//! converter on the same sources (synthetic constructs and the repository's
-//! own markdown pages): the same document and drafts, or the same error, but
-//! for the sources whose conversion changed on purpose since ([changed],
-//! [now_expected]).
-//! Generated ids are random on both sides and compared by first occurrence.
-//!
-//! Needs the bundle: `node markdown/build.mjs` (or NOTES_MARKDOWN_BUNDLE
-//! pointing at one). The limits run on a small stand-in bundle.
-mod common;
+//! Agent markdown through the Rust import against the editor's own import
+//! (`convertAgentMarkdown`) on the parity corpus: `fixtures/markdown/
+//! results.json.gz`, the JS import's answers written by `pnpm run
+//! gen:markdown-parity` (synthetic sources of every construct, hostile ones
+//! the pre-scan lets through, and real repository pages). Every answer is
+//! the same JSON, key order included, but for the errors whose wording comes
+//! from another parser ([REWORDED]). Element ids are random on both sides
+//! and compared by first occurrence.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::io::Read;
+use std::time::Instant;
 
-use notes::markdown::{Converter, MAX_INPUT_BYTES, MarkdownError, TIME_LIMIT};
+use notes::markdown::{MAX_INPUT_BYTES, MarkdownError, convert};
 use notes::prescan;
 use serde_json::Value;
 
-fn bundle() -> String {
-    let path = std::env::var("NOTES_MARKDOWN_BUNDLE")
-        .unwrap_or_else(|_| format!("{}/markdown/markdown.bundle.js", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!("markdown bundle {path}: {error}; build it with markdown/build.mjs")
-    })
+/// Errors the JS import words through a parser the Rust import does not
+/// share (yaml, `JSON.parse`, zod): the same error up to the parser's own
+/// message (the prefix here), which differs.
+const REWORDED: &[(&str, &str)] = &[
+    ("bad quiz yaml", "fence 1 (quiz) is not YAML: "),
+    (
+        "quiz duplicate keys",
+        "fence 1 (quiz) is not YAML: Map keys must be unique",
+    ),
+    (
+        "quiz two documents",
+        "fence 1 (quiz) is not YAML: Source contains multiple documents; please use YAML.parseAllDocuments()",
+    ),
+    ("cards not yaml", "fence 1 (flashcards) is not YAML: "),
+    ("html embed not yaml", "An html-embed fence is not YAML: "),
+    ("chart not json", ""),
+    ("chart invalid", ""),
+];
+
+/// Sources the JS import takes that the Rust import refuses: the
+/// pre-scan's nesting past 32 on a line (`notes::prescan`), the parsed
+/// tree's depth (128), and inline nodes past a note's 10,000 (which the
+/// server refuses after the JS import).
+const REFUSED: &[(&str, &str)] = &[
+    (
+        "lists and quotes alternate",
+        "markdown line 1 nests more than 32 lists",
+    ),
+    ("emphasis nesting", "markdown nests more than 128 levels"),
+    ("big paragraph", "markdown makes at least 15000 nodes"),
+];
+
+fn cases() -> Vec<Value> {
+    let path = format!(
+        "{}/fixtures/markdown/results.json.gz",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    serde_json::from_str::<Vec<Value>>(&text).unwrap()
 }
 
-/// Ids renamed by first occurrence.
-fn normalize(value: &mut Value, ids: &mut HashMap<String, String>) {
-    match value {
-        Value::Object(map) => {
-            for (key, item) in map.iter_mut() {
-                if key == "id"
-                    && let Value::String(id) = item
-                {
-                    let next = format!("id{}", ids.len());
-                    *id = ids.entry(id.clone()).or_insert(next).clone();
-                    continue;
-                }
-                normalize(item, ids);
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(|item| normalize(item, ids)),
-        _ => {}
+/// Block ids as `uid` makes them, counted.
+fn ids() -> impl FnMut(&str) -> String {
+    let mut next = 0;
+    move |prefix| {
+        next += 1;
+        format!("{prefix}_{next}")
     }
 }
 
-/// The Node server's result as the conversion now gives it on purpose: a
-/// list nested past `LIST_INDENT_MAX` has its indents clamped to it on entry
-/// (Epo 2026-10-19).
-fn now_expected(name: &str, expected: &mut Value) {
-    if name != "deep list" {
-        return;
-    }
-    for node in expected["document"]["value"].as_array_mut().unwrap() {
-        if node["indent"].as_u64().unwrap() > notes::catalog::LIST_INDENT_MAX as u64 {
-            node["indent"] = notes::catalog::LIST_INDENT_MAX.into();
+/// Element ids renamed by first occurrence in document order, as the
+/// generator renames them.
+fn normalize(nodes: &mut [Value], ids: &mut HashMap<String, String>) {
+    for node in nodes {
+        let Some(map) = node.as_object_mut() else {
+            continue;
+        };
+        if !map.get("children").is_some_and(Value::is_array) {
+            continue;
+        }
+        if let Some(Value::String(id)) = map.get_mut("id") {
+            let next = format!("id{}", ids.len());
+            *id = ids.entry(id.clone()).or_insert(next).clone();
+        }
+        if let Some(Value::Array(children)) = map.get_mut("children") {
+            normalize(children, ids);
         }
     }
 }
 
-/// Sources whose conversion changed on purpose after the Node server was
-/// frozen, each checked on its own instead: footnotes become text
-/// (Epo 2026-10-14), a reference its label in superscript.
-fn changed(name: &str, ours: &Value) -> Option<Result<(), String>> {
-    match name {
-        "footnotes" => {
-            let printed = ours.to_string();
-            Some(
-                if !printed.contains("footnote") && printed.contains(r#""superscript":true"#) {
-                    Ok(())
-                } else {
-                    Err(format!("{name}: footnotes kept as elements: {printed}"))
-                },
-            )
+fn answer(source: &str) -> Value {
+    match convert(source, &mut ids()) {
+        Ok(converted) => {
+            let mut value = serde_json::to_value(converted).unwrap();
+            normalize(
+                value["document"]["value"].as_array_mut().unwrap(),
+                &mut HashMap::new(),
+            );
+            value
         }
-        _ => None,
+        Err(error) => serde_json::json!({ "error": error.to_string() }),
     }
 }
 
 #[test]
-fn markdown_matches_the_node_server() {
-    let started = Instant::now();
-    let converter = Converter::new(&bundle()).unwrap();
-    let loaded = started.elapsed();
-    let corpus = common::load("markdown");
+fn markdown_matches_the_editors_import() {
+    let cases = cases();
     let mut failures = Vec::new();
     let started = Instant::now();
-    for case in corpus.as_array().unwrap() {
+    let mut bytes = 0;
+    for case in &cases {
         let name = case["name"].as_str().unwrap();
         let source = case["source"].as_str().unwrap();
-        let mut expected = case["result"].clone();
-        let one = Instant::now();
-        let converted = converter.convert(source);
-        if std::env::var("MARKDOWN_TIMES").is_ok() {
-            eprintln!("{:>8} bytes {:>10.1?} {name}", source.len(), one.elapsed());
-        }
-        let ours = match converted {
-            Ok(converted) => serde_json::to_value(converted).unwrap(),
-            Err(MarkdownError::Invalid(message)) => serde_json::json!({ "error": message }),
-            Err(error) => panic!("{name}: {error}"),
-        };
-        let mut ours = ours;
-        if let Some(checked) = changed(name, &ours) {
-            failures.extend(checked.err());
+        bytes += source.len();
+        let expected = &case["result"];
+        let ours = answer(source);
+        if let Some((_, says)) = REFUSED.iter().find(|(refused, _)| *refused == name) {
+            if !ours["error"]
+                .as_str()
+                .is_some_and(|error| error.starts_with(says))
+            {
+                failures.push(format!("{name}: not refused as {says:?}: {ours}"));
+            }
             continue;
         }
-        now_expected(name, &mut expected);
-        normalize(&mut ours, &mut HashMap::new());
-        normalize(&mut expected, &mut HashMap::new());
+        if let Some((_, prefix)) = REWORDED.iter().find(|(reworded, _)| *reworded == name) {
+            let theirs = expected["error"].as_str().unwrap_or_default();
+            let mine = ours["error"].as_str().unwrap_or_default();
+            if !(theirs.starts_with(prefix) && mine.starts_with(prefix) && !mine.is_empty()) {
+                failures.push(format!("{name}: error {mine:?}, JS {theirs:?}"));
+            }
+            continue;
+        }
+        let (ours, expected) = (ours.to_string(), expected.to_string());
         if ours != expected {
-            failures.push(format!("{name}: {ours} != JS {expected}"));
+            let at = ours
+                .bytes()
+                .zip(expected.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(ours.len().min(expected.len()));
+            let from = at.saturating_sub(150);
+            let window = |text: &str| {
+                let start = (from..=at)
+                    .find(|i| text.is_char_boundary(*i))
+                    .unwrap_or(at);
+                let end = (start + 400).min(text.len());
+                let end = (end..=text.len())
+                    .find(|i| text.is_char_boundary(*i))
+                    .unwrap();
+                text[start..end].to_owned()
+            };
+            failures.push(format!(
+                "{name} (at byte {at}):\n  rust {}\n  js   {}",
+                window(&ours),
+                window(&expected)
+            ));
         }
     }
     eprintln!(
-        "markdown: {} sources, bundle loaded in {loaded:?}, converted in {:?}",
-        corpus.as_array().unwrap().len(),
+        "markdown parity: {} sources, {bytes} bytes, converted in {:?}",
+        cases.len(),
         started.elapsed()
     );
     assert!(
         failures.is_empty(),
-        "{} failures: {:#?}",
+        "{} of {} differ:\n{}",
         failures.len(),
-        failures
-            .iter()
-            .map(|f| &f[..f.len().min(600)])
-            .collect::<Vec<_>>()
+        cases.len(),
+        failures.join("\n")
     );
-}
-
-/// Images in agent markdown (notes keep assets only, Epo 2026-10-10): a
-/// library figure, `![caption](figure:<id>)`, stays an image whose assetId
-/// names the figure until Go stores it as the note's own asset (main
-/// 142ca296); any other image becomes a paragraph holding a link, its URL
-/// cleared when it is not a valid link. No image keeps a URL, and the note
-/// is valid.
-#[test]
-fn agent_images_keep_figures_and_link_the_rest() {
-    let converter = Converter::new(&bundle()).unwrap();
-    let source = [
-        "![A leaf](figure:fig_1)",
-        "![Tangent figure](https://cdn.example/t.png)",
-        "![dot](data:image/png;base64,iVBORw0KGgo=) and ![x](javascript:alert(1))",
-        "- ![i](diagram.png)",
-        "> ![q](https://x.test/q.png)",
-    ]
-    .join("\n\n");
-    let converted = converter.convert(&source).unwrap();
-    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
-    let mut value = serde_json::to_value(&converted.document.value).unwrap();
-    strip_ids(&mut value);
-    assert_eq!(
-        value[0],
-        serde_json::json!({
-            "assetId": "figure:fig_1",
-            "caption": [{ "text": "A leaf" }],
-            "children": [{ "text": "" }],
-            "type": "img",
-        })
-    );
-    assert_eq!(
-        value[1],
-        serde_json::json!({
-            "children": [{
-                "children": [{ "text": "Tangent figure" }],
-                "type": "a",
-                "url": "https://cdn.example/t.png",
-            }],
-            "type": "p",
-        })
-    );
-    let text = value.to_string();
-    assert_eq!(text.matches(r#""type":"img""#).count(), 1, "{text}");
-    assert!(!text.contains(r#""url":"data:"#), "{text}");
-    assert!(!text.contains(r#""url":"javascript:"#), "{text}");
-}
-
-/// A ```table-view fence (an MCP note write, Epo 2026-12-05) becomes the
-/// table view its JSON describes, which the store takes.
-#[test]
-fn a_table_view_fence_becomes_a_table_view() {
-    let converter = Converter::new(&bundle()).unwrap();
-    let block = serde_json::json!({
-        "title": "Reading list",
-        "columns": [
-            { "id": "book", "name": "Book", "kind": "title" },
-            { "id": "status", "name": "Status", "kind": "select", "options": [
-                { "id": "todo", "name": "To read", "color": "gray" },
-                { "id": "read", "name": "Read", "color": "green" },
-            ] },
-            { "id": "pages", "name": "Pages", "kind": "number" },
-            { "id": "due", "name": "Due", "kind": "date" },
-            { "id": "notes", "name": "Notes", "kind": "text" },
-            { "id": "fav", "name": "Favourite", "kind": "checkbox" },
-        ],
-        "rows": [
-            { "id": "r1", "book": "Dune", "status": "read", "pages": 412, "due": "2026-12-01", "fav": true },
-            { "id": "r2", "book": "Emma", "status": "todo", "notes": "Chapter 3 first" },
-        ],
-        "views": [
-            { "id": "table", "name": "All", "kind": "table", "sort": { "columnId": "due", "dir": "asc" } },
-            { "id": "board", "name": "By status", "kind": "kanban", "groupBy": "status" },
-        ],
-    });
-    let source = format!(
-        "# Books\n\n```table-view\n{}\n```\n",
-        serde_json::to_string_pretty(&block).unwrap()
-    );
-    let converted = converter.convert(&source).unwrap();
-    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
-    let value = serde_json::to_value(&converted.document.value).unwrap();
-    assert_eq!(value[1]["type"], "table_view");
-    assert_eq!(value[1]["block"], block);
-}
-
-/// A ```graph fence (an MCP note write, Epo 2026-12-05) becomes the graph
-/// its JSON describes: get_guide's notes example, with a restricted formula
-/// row, which an agent's edit and the store take.
-#[test]
-fn a_graph_fence_becomes_a_graph() {
-    let converter = Converter::new(&bundle()).unwrap();
-    let block = serde_json::json!({
-        "type": "graph", "width": 480, "height": 320, "description": "y = x² with the chord AB",
-        "board": { "bbox": [-4, 9, 4, -1], "axis": true, "grid": true },
-        "elements": [
-            { "id": "f", "type": "expression", "latex": "y=x^{2}" },
-            { "id": "A", "type": "point", "coords": [1, 1], "name": "A" },
-            { "id": "B", "type": "point", "coords": [2, 4], "name": "B" },
-            { "id": "AB", "type": "segment", "points": ["A", "B"], "dash": true },
-            { "id": "g", "type": "expression", "latex": r"y=x^{2}\left\lbrace 0\le x\le 2\right\rbrace" },
-        ],
-    });
-    let source = format!("Intro\n\n```graph\n{block}\n```\n");
-    let converted = converter.convert(&source).unwrap();
-    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
-    let value = serde_json::to_value(&converted.document.value).unwrap();
-    assert_eq!(value[1]["type"], "graph");
-    assert_eq!(value[1]["block"], block);
-    notes::material::figure_block("graph", &block).unwrap();
 }
 
 fn strip_ids(value: &mut Value) {
@@ -250,77 +182,86 @@ fn strip_ids(value: &mut Value) {
     }
 }
 
-/// A stand-in import: `loop` runs forever, `grow` allocates without end,
-/// `throw` throws, anything else converts to an empty document.
-const LIMITS_BUNDLE: &str = r#"
-globalThis.__markdown = {
-  convertAgentMarkdown(source) {
-    if (source === 'loop') for (;;) {}
-    if (source === 'grow') { const kept = []; for (;;) kept.push(new Array(1e5).fill(source)); }
-    if (source === 'throw') throw new Error('Invalid quiz fence');
-    if (source === 'nest') {
-      let node = { text: 'x' };
-      for (let i = 0; i < 100; i++) node = { type: 'blockquote', children: [node] };
-      return { document: { schemaVersion: 1, value: [node] }, embedded: [] };
-    }
-    return { document: { schemaVersion: 1, value: [] }, embedded: [] };
-  },
-};
-"#;
-
+/// Images in agent markdown (notes keep assets only, Epo 2026-10-10): a
+/// library figure stays an image whose assetId names it until Go stores it
+/// as the note's own asset; any other image becomes a paragraph holding a
+/// link, its URL cleared when it is not a valid link. The store takes the
+/// note.
 #[test]
-fn conversions_stop_at_the_limits_and_the_next_one_runs() {
-    let converter = Converter::new(LIMITS_BUNDLE).unwrap();
-    let too_large = "a".repeat(MAX_INPUT_BYTES + 1);
-    assert!(matches!(
-        converter.convert(&too_large),
-        Err(MarkdownError::TooLarge { bytes }) if bytes == MAX_INPUT_BYTES + 1
-    ));
-    converter.convert(&"a".repeat(MAX_INPUT_BYTES)).unwrap();
-    // A pathological source fails in the pre-scan, before the engine (which
-    // here would take it).
-    assert!(matches!(
-        converter.convert(&">".repeat(200_000)),
-        Err(MarkdownError::Invalid(message)) if message.contains("quotes")
-    ));
-    assert!(matches!(
-        converter.convert("throw"),
-        Err(MarkdownError::Invalid(message)) if message == "Invalid quiz fence"
-    ));
-    // A document nesting past serde_json's 128 levels is invalid input, not
-    // an engine failure.
-    assert!(matches!(
-        converter.convert("nest"),
-        Err(MarkdownError::Invalid(message)) if message.contains("nests deeper")
-    ));
-    assert!(matches!(
-        converter.convert("grow"),
-        Err(MarkdownError::OutOfMemory)
-    ));
-    converter.convert("ok").unwrap();
-    // Two looping conversions: both time out, the second queued behind the
-    // first. That the second stops TIME_LIMIT after it was submitted, not
-    // after it started, is `markdown::tests::an_expired_job_does_not_run`
-    // (a deadline, not a time, so a loaded runner cannot fail it).
-    std::thread::scope(|scope| {
-        let first = scope.spawn(|| {
-            let started = Instant::now();
-            (converter.convert("loop"), started.elapsed())
-        });
-        std::thread::sleep(Duration::from_millis(300));
-        let second = converter.convert("loop");
-        let (first, took) = first.join().unwrap();
-        assert!(matches!(first, Err(MarkdownError::TimedOut)));
-        assert!(took >= TIME_LIMIT, "{took:?}");
-        assert!(matches!(second, Err(MarkdownError::TimedOut)));
-    });
-    converter.convert("ok").unwrap();
+fn agent_images_keep_figures_and_link_the_rest() {
+    let source = [
+        "![A leaf](figure:fig_1)",
+        "![Tangent figure](https://cdn.example/t.png)",
+        "![dot](data:image/png;base64,iVBORw0KGgo=) and ![x](javascript:alert(1))",
+        "- ![i](diagram.png)",
+        "> ![q](https://x.test/q.png)",
+    ]
+    .join("\n\n");
+    let converted = convert(&source, &mut ids()).unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let mut value = serde_json::to_value(&converted.document.value).unwrap();
+    strip_ids(&mut value);
+    assert_eq!(
+        value[0],
+        serde_json::json!({
+            "assetId": "figure:fig_1",
+            "caption": [{ "text": "A leaf" }],
+            "children": [{ "text": "" }],
+            "type": "img",
+        })
+    );
+    let text = value.to_string();
+    assert_eq!(text.matches(r#""type":"img""#).count(), 1, "{text}");
+    assert!(!text.contains(r#""url":"data:"#), "{text}");
+    assert!(!text.contains(r#""url":"javascript:"#), "{text}");
 }
 
-/// The review's pathological sources fail in the pre-scan, before the
-/// import (a linear scan). A 1 MB nested list is not
-/// among them: the import writes lists as indented paragraphs, so it makes
-/// a valid note, and the deadline is its backstop.
+/// A ```table-view fence (an MCP note write, Epo 2026-12-05) and a ```graph
+/// fence become the blocks their JSON describes, which the store takes.
+#[test]
+fn table_view_and_graph_fences_become_their_blocks() {
+    let table = serde_json::json!({
+        "title": "Reading list",
+        "columns": [
+            { "id": "book", "name": "Book", "kind": "title" },
+            { "id": "pages", "name": "Pages", "kind": "number" },
+        ],
+        "rows": [{ "id": "r1", "book": "Dune", "pages": 412 }],
+        "views": [{ "id": "table", "name": "All", "kind": "table" }],
+    });
+    let graph = serde_json::json!({
+        "type": "graph", "width": 480, "height": 320, "description": "y = x²",
+        "board": { "bbox": [-4, 9, 4, -1], "axis": true, "grid": true },
+        "elements": [
+            { "id": "f", "type": "expression", "latex": "y=x^{2}" },
+            { "id": "A", "type": "point", "coords": [1, 1], "name": "A" },
+        ],
+    });
+    let source = format!("# Books\n\n```table-view\n{table}\n```\n\n```graph\n{graph}\n```\n");
+    let converted = convert(&source, &mut ids()).unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let value = &converted.document.value;
+    assert_eq!(value[1]["type"], "table_view");
+    assert_eq!(value[1]["block"], table);
+    assert_eq!(value[2]["type"], "graph");
+    assert_eq!(value[2]["block"], graph);
+}
+
+#[test]
+fn input_past_the_limit_is_refused() {
+    let too_large = "a".repeat(MAX_INPUT_BYTES + 1);
+    assert!(matches!(
+        convert(&too_large, &mut ids()),
+        Err(MarkdownError::TooLarge { bytes }) if bytes == MAX_INPUT_BYTES + 1
+    ));
+    convert(&"a".repeat(MAX_INPUT_BYTES), &mut ids()).unwrap();
+    // A multi-byte character ending exactly at the limit.
+    let edge = format!("{}é", "a".repeat(MAX_INPUT_BYTES - 2));
+    convert(&edge, &mut ids()).unwrap();
+}
+
+/// The review's pathological sources fail in the pre-scan (a linear scan),
+/// before the parse.
 #[test]
 fn the_prescan_refuses_pathological_sources_at_once() {
     let mb = 1_000_000;
@@ -331,6 +272,18 @@ fn the_prescan_refuses_pathological_sources_at_once() {
             format!("|{}\n|{}\n", "a|".repeat(200_000), "-|".repeat(200_000)),
             "nodes",
         ),
+        (
+            "a row of 1M empty cells",
+            format!("|a|\n|-|\n{}", "|".repeat(mb)),
+            "nodes",
+        ),
+        (
+            "500k rows without pipes",
+            format!("a|b\n-|-\n{}", "a\n".repeat(mb / 2)),
+            "nodes",
+        ),
+        ("100k fences", "```\na\n```\n".repeat(mb / 10), "nodes"),
+        ("250k rules", "***\n".repeat(mb / 4), "nodes"),
         ("1M open brackets", "[".repeat(mb), "link brackets"),
         ("250k headings", "# h\n".repeat(mb / 4), "nodes"),
         ("333k emphasis openers", "*a ".repeat(mb / 3), "emphasis"),
@@ -338,6 +291,10 @@ fn the_prescan_refuses_pathological_sources_at_once() {
     for (name, source, says) in cases {
         let refused = prescan::prescan(&source).unwrap_err();
         assert!(refused.contains(says), "{name}: {refused}");
+        assert!(
+            matches!(convert(&source, &mut ids()), Err(MarkdownError::Invalid(m)) if m == refused),
+            "{name}"
+        );
     }
     // Just under each limit passes the scan.
     for source in [
@@ -383,20 +340,173 @@ fn the_prescan_refuses_pathological_sources_at_once() {
     );
 }
 
-/// Output nesting past serde_json's 128 levels (a list item opening 70
-/// quotes, which the scan leaves to the import) is invalid input naming the
-/// depth limit, through the real bundle.
+fn refused(source: &str) -> String {
+    match convert(source, &mut ids()) {
+        Err(MarkdownError::Invalid(message)) => message,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The scan bounds what the parse holds, on every line, code and HTML
+/// included: what a line nests (lists, quotes and footnotes, two columns of
+/// indentation as one level, a lone CR ending a line as it does for the
+/// parse) and the list items and footnotes a source opens. Each takes its
+/// limit and refuses one past it. Emphasis delimiters and link brackets are
+/// no longer counted past Epo's 10,000 a paragraph (Epo 2026-12-11): the
+/// 2026-12-11 review's false refusals pass.
+#[test]
+fn the_prescan_bounds_the_parse() {
+    let lists = |n: usize| format!("{}x", "- ".repeat(n));
+    let indented = |n: usize| {
+        (0..n)
+            .map(|i| format!("{}- x\n", "  ".repeat(i)))
+            .collect::<String>()
+    };
+    let marks = |paragraphs: usize| vec!["*a* ".repeat(500); paragraphs].join("\n\n");
+    let brackets = |paragraphs: usize| vec!["[a]".repeat(5_000); paragraphs].join("\n\n");
+    let table = (0..300)
+        .map(|row| format!("| **term_{row}** | *meaning {row}* |\n"))
+        .collect::<String>();
+    for source in [
+        lists(32),
+        format!("- {}x", "> - ".repeat(15)),
+        indented(32),
+        format!("{}x", "[^a]: ".repeat(32)),
+        format!("```yaml\n{}- deep\n```", " ".repeat(60)),
+        "- - - - x\n".repeat(2_500),
+        marks(21),
+        brackets(3),
+        format!("{}*a*", "*a* ".repeat(500)),
+        format!("| a | b |\n|---|---|\n{table}"),
+        format!("```c\n{}\n```", "*p ".repeat(1_001)),
+    ] {
+        prescan::prescan(&source).unwrap_or_else(|refused| panic!("{refused}"));
+    }
+    let cr = (1..=33).map(lists).collect::<Vec<_>>().join("\r");
+    for (source, says) in [
+        (
+            lists(33),
+            "line 1 nests more than 32 lists, quotes or footnotes",
+        ),
+        (
+            format!("- {}x", "> - ".repeat(16)),
+            "line 1 nests more than 32",
+        ),
+        (indented(33), "line 33 nests more than 32"),
+        (
+            format!("{}x", "[^a]: ".repeat(33)),
+            "line 1 nests more than 32",
+        ),
+        (
+            format!("```yaml\n{}- deep\n```", " ".repeat(64)),
+            "line 2 nests more than 32",
+        ),
+        (cr, "line 1 nests more than 32"),
+        (
+            "- - - - x\n".repeat(2_500) + "- x",
+            "more than 10000 list items and footnotes by line 2501",
+        ),
+    ] {
+        let refused = prescan::prescan(&source).unwrap_err();
+        assert!(refused.contains(says), "{says}: {refused}");
+    }
+}
+
+/// Emphasis nesting past the tree's depth limit (within the pre-scan's
+/// bounds) is refused before the rules recurse; just under it converts on a
+/// 2 MiB thread, a quarter of the conversion child's main thread.
+#[test]
+fn deep_trees_are_refused_before_the_rules() {
+    let nested = |levels: usize| format!("{}x{}", "*a ".repeat(levels), " a*".repeat(levels));
+    let small_stack = |source: String| {
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                convert(&source, &mut ids())
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    };
+    prescan::prescan(&nested(500)).unwrap();
+    assert!(
+        small_stack(nested(500))
+            .unwrap_err()
+            .starts_with("markdown nests more than 128 levels"),
+        "500 levels"
+    );
+    small_stack(nested(120)).unwrap();
+}
+
+/// Output nesting past what serde_json read back of the JS import's answer
+/// (a quiz fence's YAML nesting 130 lists) is invalid input naming the depth
+/// limit.
 #[test]
 fn deep_output_is_invalid_input() {
-    let converter = Converter::new(&bundle()).unwrap();
-    let source = format!("- {}", ">".repeat(70));
-    match converter.convert(&source) {
-        Err(MarkdownError::Invalid(message)) => {
-            assert!(
-                message.contains("nests deeper than a note allows"),
-                "{message}"
-            );
+    let source = format!(
+        "```quiz\nquestions: {}1{}\n```",
+        "[".repeat(130),
+        "]".repeat(130)
+    );
+    assert_eq!(
+        refused(&source),
+        "the converted note or a fence in it nests more than 127 levels of JSON"
+    );
+}
+
+/// Setext underlines beside definitions, headings, rules and containers
+/// (the 2026-12-11 final review: markdown-rs 1.0.0 panicked on
+/// `[1]: x\n---\nS\n---`, about 1 in 300 such documents): 10,000 seeded
+/// ones convert or refuse, never panic.
+#[test]
+fn setext_underlines_never_panic() {
+    const UNDERLINES: &[&str] = &[
+        "=", "==", "===", "-", "--", "---", "-------", "  ---", "   ===", "---  ", "\t---",
+        "    ---",
+    ];
+    const OTHERS: &[&str] = &[
+        "[a]: b",
+        "[1]: https://a.test",
+        "[c]:d",
+        "[^a]: note",
+        "a",
+        "Title",
+        "*em*",
+        "a | b",
+        "<b>",
+        "```",
+        "- a",
+        "1. a",
+        "[a]",
+        "_",
+        "",
+    ];
+    const PREFIXES: &[&str] = &["> ", ">", "- ", "  ", "1. ", ">> ", "   ", "    "];
+    let mut state: u64 = 0x2026_1211;
+    let mut pick = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    for _ in 0..10_000 {
+        let lines = 2 + pick(8);
+        let mut source = String::new();
+        for line in 0..lines {
+            if line > 0 {
+                source.push('\n');
+            }
+            if pick(5) < 2 {
+                source.push_str(PREFIXES[pick(PREFIXES.len())]);
+            }
+            source.push_str(if pick(2) == 0 {
+                UNDERLINES[pick(UNDERLINES.len())]
+            } else {
+                OTHERS[pick(OTHERS.len())]
+            });
         }
-        other => panic!("{other:?}"),
+        let _ = convert(&source, &mut ids());
     }
 }

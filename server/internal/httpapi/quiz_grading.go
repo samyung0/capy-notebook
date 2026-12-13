@@ -78,12 +78,13 @@ type sampleOwner struct {
 
 // gradePlan is a grading request checked against the stored questions; open
 // holds the answered open and canvas parts, the ones a model may grade, and
-// drawings the boards (and images) a check sent, which a signed-in check keeps.
+// drawings the boards (and images) a check sent, checked, which a signed-in
+// check keeps.
 type gradePlan struct {
 	questions []map[string]any
 	answers   map[string]any
 	open      map[string]openPart
-	drawings  map[string]drawingUpload
+	drawings  map[string]checkedUpload
 	// pictureTypes are each drawing's pictures' content types, as checked.
 	pictureTypes map[string][]string
 }
@@ -93,7 +94,7 @@ type gradePlan struct {
 // it), and open answers that are not text or are too long. Blank open answers
 // earn 0 without a model call.
 func planGrading(qs []map[string]any, answers map[string]any, owner sampleOwner) (gradePlan, error) {
-	plan := gradePlan{questions: qs, answers: answers, open: map[string]openPart{}, drawings: map[string]drawingUpload{}, pictureTypes: map[string][]string{}}
+	plan := gradePlan{questions: qs, answers: answers, open: map[string]openPart{}, drawings: map[string]checkedUpload{}, pictureTypes: map[string][]string{}}
 	known := map[string]bool{}
 	for _, q := range qs {
 		// Parts answering in one canvas are answered by one drawing, sent
@@ -170,12 +171,12 @@ func planGrading(qs []map[string]any, answers map[string]any, owner sampleOwner)
 }
 
 // sentDrawing reads a canvas part's answer as a check sends it, {board,
-// image, pictures} in base64, and checks all of it before anything is stored
-// or marked.
-func sentDrawing(value any) (drawingUpload, string, []string, error) {
+// image, pictures}, the board as board JSON and the rest base64, and checks
+// all of it before anything is stored or marked.
+func sentDrawing(value any) (checkedUpload, string, []string, error) {
 	m, ok := value.(map[string]any)
 	if !ok {
-		return drawingUpload{}, "", nil, errGradeRequest
+		return checkedUpload{}, "", nil, errGradeRequest
 	}
 	decode := func(from map[string]any, key string) ([]byte, bool) {
 		text, isText := from[key].(string)
@@ -185,33 +186,39 @@ func sentDrawing(value any) (drawingUpload, string, []string, error) {
 		b, err := base64.StdEncoding.DecodeString(text)
 		return b, err == nil
 	}
-	board, okBoard := decode(m, "board")
+	// The answers arrived parsed; the board is written out again to be
+	// checked and kept as the route's own boards are.
+	sentBoard, isBoard := m["board"].(map[string]any)
 	image, okImage := decode(m, "image")
-	if !okBoard || !okImage || len(board) == 0 {
-		return drawingUpload{}, "", nil, errGradeRequest
+	if !isBoard || !okImage {
+		return checkedUpload{}, "", nil, errGradeRequest
+	}
+	board, err := json.Marshal(sentBoard)
+	if err != nil {
+		return checkedUpload{}, "", nil, errGradeRequest
 	}
 	upload := drawingUpload{Board: board, Image: image}
 	if sent, given := m["pictures"]; given && sent != nil {
 		list, isList := sent.([]any)
 		if !isList || len(list) > fieldlimits.BoardPictures {
-			return drawingUpload{}, "", nil, errGradeRequest
+			return checkedUpload{}, "", nil, errGradeRequest
 		}
 		for _, raw := range list {
 			picture, _ := raw.(map[string]any)
 			id, _ := picture["sourceId"].(string)
 			data, okData := decode(picture, "data")
 			if !okData {
-				return drawingUpload{}, "", nil, errGradeRequest
+				return checkedUpload{}, "", nil, errGradeRequest
 			}
 			upload.Pictures = append(upload.Pictures, drawingPicture{SourceID: id, Data: data})
 		}
 	}
-	imageType, err := checkedDrawing(upload)
+	checked, imageType, err := checkedDrawing(upload)
 	if err != nil {
-		return drawingUpload{}, "", nil, err
+		return checkedUpload{}, "", nil, err
 	}
 	pictureTypes, err := checkedPictures(upload.Pictures)
-	return upload, imageType, pictureTypes, err
+	return checked, imageType, pictureTypes, err
 }
 
 // gradeRequestError answers a refused plan with 422 and passes others on.

@@ -5,9 +5,9 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
 
-use axum::body::Bytes;
+use axum::body::{Bytes, HttpBody};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::{ConnectInfo, Path, State, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, FromRequest, Path, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -205,10 +205,14 @@ async fn livez() -> &'static str {
     "ok"
 }
 
-/// The counters are the service's own (service secret): the collaboration host
-/// is public for WebSockets.
+/// The counters are the service's own (service secret, or the metrics-only
+/// one the ops service holds, Epo 2026-12-11): the collaboration host is
+/// public for WebSockets.
 async fn metrics(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    if !authorized(&app, &headers) {
+    let provided = headers
+        .get("x-collaboration-secret")
+        .and_then(|value| value.to_str().ok());
+    if !authorized(&app, &headers) && !auth::secret_matches(provided, &app.config.metrics_secret) {
         return json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "message": "Unauthorized" }),
@@ -446,19 +450,52 @@ async fn document(
 async fn board(
     State(app): State<Shared>,
     uri: axum::http::Uri,
-    headers: HeaderMap,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> Response {
-    if !authorized(&app, &headers) {
+    if !authorized(&app, request.headers()) {
         return json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "message": "invalid service secret" }),
         );
     }
-    let limit = if uri.path().ends_with("/question") {
+    let question = uri.path().ends_with("/question");
+    let limit = if question {
         crate::board_agent::MAX_QUESTION_BODY
     } else {
         MAX_INTERNAL_BODY
+    };
+    // Reserve the parent buffers before reading. The wire body can coexist
+    // with its parsed strings, then the decoded files with the child input.
+    // For a stream with no known size reserve the entire allowed body.
+    let _buffers = if question {
+        let bytes = request
+            .body()
+            .size_hint()
+            .upper()
+            .unwrap_or(limit as u64)
+            .min(limit as u64);
+        match app
+            .memory
+            .transient(
+                crate::memory::Path::Edit,
+                crate::board_agent::QUESTION_WORK,
+                2 * bytes,
+            )
+            .await
+        {
+            Ok(charge) => Some(charge),
+            Err(_) => {
+                let reason = crate::edits::MEMORY_BUSY;
+                let (_, body) = crate::edits::DocumentError::Unavailable(reason).status_and_body();
+                return unavailable(uri.path(), reason, body);
+            }
+        }
+    } else {
+        None
+    };
+    let body = match Bytes::from_request(request, &app).await {
+        Ok(body) => body,
+        Err(error) => return error.into_response(),
     };
     if body.len() > limit {
         return json_response(
@@ -466,15 +503,23 @@ async fn board(
             json!({ "code": "invalid_input", "message": "board request body is too large" }),
         );
     }
-    // Runs to its end once started, as a document edit does (r1 M2).
-    let work = tokio::spawn({
-        let (app, path) = (app.clone(), uri.path().to_owned());
-        async move { crate::board_agent::board(&app, &path, &body).await }
-    });
-    let result = work
-        .await
-        .unwrap_or_else(|error| Err(crate::edits::DocumentError::Unknown(error.to_string())));
+    let result = if question {
+        // Go stores the result. If it leaves, cancel the wait or child.
+        crate::board_agent::board(&app, uri.path(), body).await
+    } else {
+        // Durable workspace edits still run to completion (r1 M2).
+        let path = uri.path().to_owned();
+        tokio::spawn(async move { crate::board_agent::board(&app, &path, body).await })
+            .await
+            .unwrap_or_else(|error| Err(crate::edits::DocumentError::Unknown(error.to_string())))
+    };
     match result {
+        Ok(value) if question => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            crate::board_agent::question_text(value),
+        )
+            .into_response(),
         Ok(value) => json_response(StatusCode::OK, value),
         Err(error) => {
             let (status, body) = error.status_and_body();
@@ -569,6 +614,11 @@ async fn command(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> 
             StatusCode::PAYLOAD_TOO_LARGE,
             json!({ "code": "update_too_large", "message": message }),
         ),
+        // Memory admission refused its build: nothing applied (review N4).
+        Err(message) if message == crate::edits::MEMORY_BUSY => json_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "code": "collaboration_busy", "message": message }),
+        ),
         // A room no command writes: permanent, and the caller's to avoid.
         Err(message) if message == crate::edits::CANVAS_REFUSED => json_response(
             StatusCode::CONFLICT,
@@ -596,9 +646,17 @@ async fn command(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> 
     }
 }
 
-/// `/internal/markdown/convert`: agent markdown through the editor's own
-/// import in V8. A refusal (a fence that does not parse, a limit) fails the
-/// agent's edit as is, never retried (Epo 2026-10-07).
+/// `/internal/markdown/convert`: one edit's agent markdown (`markdown`, its
+/// commands' sources in order) through the editor's import ported to Rust
+/// (`notes::markdown`), all in one child process (`markdown.rs`). It answers
+/// each source in order: the converted document, or `{"refused": message}`
+/// (a fence that does not parse, a limit) failing that command. A refusal
+/// of the whole (past the input limit, the deadline, the memory cap) fails
+/// the agent's edit as is, never retried (Epo 2026-10-07). One
+/// that found no free child within its wait gets memory
+/// admission's busy refusal (503 `collaboration_busy`, `edits::MEMORY_BUSY`):
+/// nothing was applied. A child that fails otherwise is reported and answers
+/// unavailable.
 async fn markdown(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
     if !authorized(&app, &headers) {
         return json_response(
@@ -615,29 +673,42 @@ async fn markdown(State(app): State<Shared>, headers: HeaderMap, body: Bytes) ->
     let Ok(request) = serde_json::from_slice::<Value>(&body) else {
         return invalid("invalid JSON");
     };
-    let Some(source) = request["markdown"].as_str().map(str::to_owned) else {
+    let Some(sources) = request["markdown"]
+        .as_array()
+        .filter(|sources| !sources.is_empty())
+        .and_then(|sources| {
+            sources
+                .iter()
+                .map(|source| source.as_str().map(str::to_owned))
+                .collect::<Option<Vec<String>>>()
+        })
+    else {
         return invalid("markdown is required");
     };
-    let converting = app.clone();
-    let converted = tokio::task::spawn_blocking(move || {
-        converting
-            .markdown
-            .as_ref()
-            .map(|converter| converter.convert(&source))
-    })
-    .await;
-    match converted {
-        Ok(Some(Ok(converted))) => json_response(
+    match app.markdown.convert(&sources).await {
+        crate::markdown::Outcome::Converted(json) => (
             StatusCode::OK,
-            serde_json::to_value(converted).unwrap_or(Value::Null),
-        ),
-        Ok(Some(Err(error))) => invalid(&error.to_string()),
-        Ok(None) => json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({ "message": "markdown conversion is not configured" }),
-        ),
-        Err(error) => {
-            crate::observe::capture(&error.to_string(), None, &[("stage", "markdown_convert")]);
+            [(header::CONTENT_TYPE, "application/json")],
+            json,
+        )
+            .into_response(),
+        crate::markdown::Outcome::Refused(message) => invalid(&message),
+        crate::markdown::Outcome::Busy => {
+            crate::observe::log(
+                crate::observe::Level::Info,
+                "markdown conversion refused: busy",
+                json!({}),
+            );
+            let (status, body) =
+                crate::edits::DocumentError::Unavailable(crate::edits::MEMORY_BUSY)
+                    .status_and_body();
+            json_response(
+                StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                body,
+            )
+        }
+        crate::markdown::Outcome::Failed(error) => {
+            crate::observe::capture(&error, None, &[("stage", "markdown_convert")]);
             json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 json!({ "message": "markdown conversion failed" }),
@@ -747,6 +818,9 @@ pub(crate) mod tests {
         assert_eq!(events[0].tags.get("trace_id"), Some(&trace));
     }
 
+    /// [offline_app]'s metrics-only secret.
+    const METRICS_SECRET: &str = "offline-metrics-secret-0123456789";
+
     /// An app whose database, Redis and gateway are never reached (lazy
     /// connections), for requests answered by their checks alone.
     pub(crate) fn offline_app() -> Shared {
@@ -761,9 +835,17 @@ pub(crate) mod tests {
                 ("COLLABORATION_ENGINE_SAVE_PROCESSES", "1"),
                 ("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "1"),
                 ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "1"),
+                ("COLLABORATION_MARKDOWN_PROCESSES", "1"),
+                ("COLLABORATION_MARKDOWN_WAIT_MS", "1"),
+                ("COLLABORATION_MARKDOWN_DEADLINE_MS", "1"),
+                ("COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES", "1"),
                 ("COLLABORATION_SOURCE_DISK_DIR", disk.to_str().unwrap()),
                 ("COLLABORATION_SOURCE_DISK_BYTES", "1"),
                 ("COLLABORATION_PICTURE_FONTS", "unused"),
+                // The admission below's 8 GiB share and 1 GiB reserve.
+                ("COLLABORATION_MEMORY_SHARE_BYTES", "8589934592"),
+                ("COLLABORATION_MEMORY_RESERVE_BYTES", "1073741824"),
+                ("COLLABORATION_METRICS_SECRET", METRICS_SECRET),
             ]
             .map(|(key, value)| (key.to_owned(), value.to_owned()))
             .into(),
@@ -835,17 +917,157 @@ pub(crate) mod tests {
             sources,
             handoff: Default::default(),
             source_joins: Default::default(),
-            markdown: None,
             quiz_bounds: Default::default(),
             group_slots: Default::default(),
             board_work: crate::work::WorkLimit::new(
                 crate::work::BOARD_WORK,
                 crate::trim::give_back,
             ),
-            // This checkout's faces (`pnpm run fonts:picture` fetches the
-            // server's).
-            picture_fonts: std::sync::Mutex::new(picture::Fonts::load().unwrap()),
+            // An 8 GiB share with a 1 GiB reserve, read as empty: nothing
+            // a unit test does is refused for memory.
+            memory: std::sync::Arc::new(crate::memory::Memory::new(
+                8 << 30,
+                1 << 30,
+                Box::new(|| Ok(crate::memory::Reading::default())),
+                std::sync::Arc::new(|| {}),
+            )),
+            // A stand-in child (unit tests have no server binary;
+            // tests/picture_child.rs runs the real one): every board draws
+            // as a 1568 × 980 picture of four bytes.
+            pictures: crate::pictures::Drawer::new(
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    r"cat >/dev/null; printf 'P\040\006\000\000\324\003\000\000RIFF'".into(),
+                ],
+                "fonts".into(),
+                1,
+                std::time::Duration::from_secs(5),
+                std::time::Duration::from_secs(10),
+                1 << 30,
+            ),
+            // A stand-in child (unit tests have no server binary;
+            // tests/markdown_child.rs runs the real one): an edit with a
+            // quiz fence has it refused, a panic fails, anything else
+            // converts to nothing.
+            markdown: crate::markdown::Converter::new(
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    r#"input=$(cat); case "$input" in
+                        *quiz*) printf '[{"refused":"fence 1 (quiz) is not YAML: x"}]' ;;
+                        *panic*) echo 'thread main panicked' >&2; exit 101 ;;
+                        *) printf '[{"document":{"schemaVersion":1,"value":[]},"embedded":[]}]' ;;
+                    esac"#
+                        .into(),
+                ],
+                1,
+                std::time::Duration::from_secs(5),
+                std::time::Duration::from_secs(10),
+                1 << 30,
+            ),
         })
+    }
+
+    fn question_request(app: &Shared, body: Body) -> Request<Body> {
+        Request::post("/internal/boards/question")
+            .header("x-collaboration-secret", &app.config.secret)
+            .body(body)
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_question_reserves_its_buffers_before_reading() {
+        let app = offline_app();
+        let _held = app
+            .memory
+            .transient(
+                crate::memory::Path::Edit,
+                "busy",
+                (8 << 30) - crate::board_agent::MAX_QUESTION_BODY as u64,
+            )
+            .await
+            .unwrap();
+        // One copy fits, two don't. The chunked body has no upper bound.
+        let stream = futures::stream::poll_fn::<Result<Bytes, std::io::Error>, _>(|_| {
+            panic!("read an unadmitted body")
+        });
+        let request = question_request(&app, Body::from_stream(stream));
+        let response = router(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["code"],
+            "collaboration_busy"
+        );
+
+        // A known, small request still fits.
+        let request = question_request(&app, Body::from("{}"));
+        let response = router(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+    }
+
+    #[tokio::test]
+    async fn cancelled_questions_release_their_buffers_and_running_child() {
+        use crate::pictures::{Drawer, MEMORY_LIMIT_BYTES};
+        use std::time::Duration;
+
+        let mut app = offline_app();
+        let drawer = Drawer::new(
+            "/bin/sleep".into(),
+            vec!["30".into()],
+            "fonts".into(),
+            1,
+            Duration::from_secs(10),
+            Duration::from_secs(10),
+            MEMORY_LIMIT_BYTES,
+        )
+        .admitted(app.memory.clone());
+        std::sync::Arc::get_mut(&mut app).unwrap().pictures = drawer;
+        let body = json!({"picture": true, "images": {"p": "AAAA".repeat(65536)}}).to_string();
+        let buffers = body.len() as u64 * 2;
+        let start = || {
+            let request = question_request(&app, Body::from(body.clone()));
+            tokio::spawn(router(app.clone()).oneshot(request))
+        };
+        let wait_for = |bytes| {
+            let memory = app.memory.clone();
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                while memory.in_flight() != bytes {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+        };
+        let running = start();
+        wait_for(MEMORY_LIMIT_BYTES + buffers).await.unwrap();
+        let waiting = start();
+        wait_for(MEMORY_LIMIT_BYTES + 2 * buffers).await.unwrap();
+        waiting.abort();
+        assert!(waiting.await.unwrap_err().is_cancelled());
+        assert_eq!(app.memory.in_flight(), MEMORY_LIMIT_BYTES + buffers);
+        running.abort();
+        assert!(running.await.unwrap_err().is_cancelled());
+        assert_eq!(app.memory.in_flight(), 0);
+        let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+    }
+
+    /// The unit tests' stand-in drawer starts and answers a 1568 × 980
+    /// picture.
+    #[tokio::test]
+    async fn the_stand_in_drawer_draws() {
+        let app = offline_app();
+        assert_eq!(
+            app.pictures.draw(b"board", &Default::default()).await,
+            crate::pictures::Outcome::Drawn(picture::Picture {
+                webp: b"RIFF".to_vec(),
+                width: 1568,
+                height: 980,
+            })
+        );
+        let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
     }
 
     /// A room being reset (a discard, a rejected lineage) refuses an agent
@@ -912,6 +1134,70 @@ pub(crate) mod tests {
         assert_eq!(*command_body, *edit_body);
     }
 
+    /// Security regression (Epo 2026-12-11): the metrics-only secret the ops
+    /// service holds opens `/metrics`, as the service secret still does, and
+    /// no other route: every internal route answers it 401, and a room token
+    /// it signs (a JOIN's or a draft send's) does not verify. Fails if it
+    /// opens anything but the counters.
+    #[test]
+    fn the_metrics_secret_opens_the_metrics_alone() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let app = offline_app();
+            let status = |method: &str, path: &str, secret: &str| {
+                let request = Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("x-collaboration-secret", secret)
+                    .body(Body::from("{}"))
+                    .unwrap();
+                let router = router(app.clone());
+                async move { router.oneshot(request).await.unwrap().status() }
+            };
+            let secret = app.config.secret.clone();
+            assert_eq!(
+                status("GET", "/metrics", METRICS_SECRET).await,
+                StatusCode::OK
+            );
+            assert_eq!(status("GET", "/metrics", &secret).await, StatusCode::OK);
+            assert_eq!(
+                status("GET", "/metrics", "wrong").await,
+                StatusCode::UNAUTHORIZED
+            );
+            for path in [
+                "/internal/materials/m1/project",
+                "/internal/source-changes",
+                "/internal/source-changes/resolve",
+                "/internal/source-refresh/publish",
+                "/internal/documents/inspect",
+                "/internal/documents/edit",
+                "/internal/documents/undo",
+                "/internal/documents/create",
+                "/internal/boards/read",
+                "/internal/boards/edit",
+                "/internal/boards/question",
+                "/internal/materials/live",
+                "/internal/commands",
+                "/internal/markdown/convert",
+            ] {
+                assert_eq!(
+                    status("POST", path, METRICS_SECRET).await,
+                    StatusCode::UNAUTHORIZED,
+                    "{path}"
+                );
+            }
+            let room = "material:m1:schema:1";
+            let now = auth::now_seconds();
+            let claims = auth::claims_for(room, "u1", auth::Access::Write, now, 60);
+            let token = auth::mint(METRICS_SECRET, &claims);
+            assert!(auth::verify(&token, &app.config.secret, room, now).is_err());
+            let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+        });
+    }
+
     /// Sockets read through 8 KiB (REVIEW5 final N4): the upgrade sets the
     /// buffer, so an idle connection costs about the runbook's 30 KiB, not
     /// tungstenite's default 128 KiB on top.
@@ -954,6 +1240,64 @@ pub(crate) mod tests {
         assert_eq!(
             first,
             address(&[("cf-connecting-ip", "2001:db8:1:2:bbbb::9")])
+        );
+    }
+
+    /// The route answers what the conversion's child says: its answers as
+    /// is (a refused command among them), a failure as unavailable (and a
+    /// report); a command past 1 MiB is invalid input.
+    #[cfg(unix)]
+    #[test]
+    fn markdown_answers_what_the_child_says() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let answers = runtime.block_on(async {
+            let app = offline_app();
+            let secret = app.config.secret.clone();
+            let mut answers = Vec::new();
+            let past_the_limit = "a".repeat((1 << 20) + 1);
+            for markdown in [
+                vec!["# Notes"],
+                vec!["```quiz\nquestions: [\n```"],
+                vec!["panic"],
+                vec!["a", past_the_limit.as_str()],
+            ] {
+                let request = Request::post("/internal/markdown/convert")
+                    .header("x-collaboration-secret", &secret)
+                    .body(Body::from(json!({ "markdown": markdown }).to_string()))
+                    .unwrap();
+                let response = router(app.clone()).oneshot(request).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                answers.push((status, serde_json::from_slice::<Value>(&bytes).unwrap()));
+            }
+            let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+            answers
+        });
+        assert_eq!(
+            answers,
+            [
+                (
+                    StatusCode::OK,
+                    json!([{"document": {"schemaVersion": 1, "value": []}, "embedded": []}])
+                ),
+                (
+                    StatusCode::OK,
+                    json!([{"refused": "fence 1 (quiz) is not YAML: x"}])
+                ),
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    json!({"message": "markdown conversion failed"})
+                ),
+                (
+                    StatusCode::BAD_REQUEST,
+                    json!({"code": "invalid_input", "message": "markdown is 1048577 bytes, over the 1048576-byte limit"})
+                ),
+            ]
         );
     }
 }

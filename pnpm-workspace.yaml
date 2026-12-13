@@ -1,6 +1,5 @@
 packages:
   - .
-  - collaboration-rs/crates/notes/markdown
   - ops
   # BlockSuite, copied in as plain files (vendor/blocksuite/README.md). Linked,
   # not injected: Vite then treats it as source (no dep pre-bundling) and edits
@@ -68,9 +67,9 @@ patchedDependencies:
   # guard, so every KaTeX in the app refuses what the collab renderer refuses
   # ("Maximum nesting depth (32) exceeded"): parseExpression, parseFunction and
   # each buildGroup take a level, stacked combining accents count against what
-  # is left. In dist/katex.mjs (the app, Vitest, collab's Markdown bundle) and
-  # dist/katex.js (require). KaTeX's version moves only with katex-rs's
-  # (todo-canvas-picture-renderer.md §5).
+  # is left. In dist/katex.mjs (the app, Vitest) and dist/katex.js (require).
+  # KaTeX's version moves only with katex-rs's (todo-canvas-picture-renderer.md
+  # §5).
   "katex@0.19.1": patches/katex@0.19.1.patch
 
 # Security overrides, only where no parent release carries the fix:

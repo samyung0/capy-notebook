@@ -39,9 +39,8 @@ yrs.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rlimit = "0.10"
-
-# glibc's `malloc_trim` after a room unloads (`trim.rs`).
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+# glibc's `malloc_trim` after a room unloads (`trim.rs`), and the markdown
+# child's `setpriority` (`markdown.rs`).
 libc = "0.2"
 
 [dev-dependencies]

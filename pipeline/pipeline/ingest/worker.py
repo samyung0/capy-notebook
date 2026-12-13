@@ -72,7 +72,7 @@ from ..retrieval.chunking import (
     chunk_transcript,
 )
 from ..retrieval.confidence import VLM_RECOVERY, score_chunks, vlm_pages
-from ..retrieval.headings import retain_headings
+from ..retrieval.headings import heading_slots, retain_headings
 from ..retrieval.packing import pack_blocks
 from ..store import blobstore, db
 from . import (
@@ -2009,12 +2009,16 @@ async def _read_vlm_pages(
 
     async def read(path: Path) -> tuple[int, str]:
         page = int(path.stem)
-        jpeg = await asyncio.to_thread(path.read_bytes)
-        url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+        # Queued pages stay on disk while the provider is busy.
         async with limit:
+            jpeg = await asyncio.to_thread(path.read_bytes)
+            digest = hashlib.sha256(b"vlm-page\0" + salt)
+            digest.update(jpeg)
+            url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+            del jpeg
             text, *_ = await caption_cache.caption(
                 file_id=file_id,
-                image_sha256=hashlib.sha256(b"vlm-page\0" + salt + jpeg).hexdigest(),
+                image_sha256=digest.hexdigest(),
                 data_url=url,
                 read=lambda data_url: read_page(page, data_url),
                 exclusive=False,
@@ -2030,27 +2034,30 @@ async def _read_vlm_pages(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
-    blocks = list(content_list)
+    # Merge from the end so even out-of-order native blocks stay in place.
+    # Each read follows the last original block on its page or an earlier one.
+    blocks = []
     unread = []
-    for page_idx, text in results:
+    end = len(content_list)
+    for page_idx, text in reversed(results):
         if not text:
             unread.append(page_idx + 1)
             continue
-        after = max(
-            (i for i, b in enumerate(blocks) if int(b.get("page_idx", -1)) <= page_idx),
-            default=-1,
-        )
-        blocks.insert(
-            after + 1,
+        while end and int(content_list[end - 1].get("page_idx", -1)) > page_idx:
+            end -= 1
+            blocks.append(content_list[end])
+        blocks.append(
             {
                 "type": "text",
                 "text": text,
                 "page_idx": page_idx,
-                # No line boxes: the whole page, so a citation opens this page.
                 "bbox": [0, 0, 1000, 1000],
                 "_recovery": VLM_RECOVERY,
-            },
+            }
         )
+    blocks.extend(content_list[i] for i in range(end - 1, -1, -1))
+    blocks.reverse()
+    unread.reverse()
     return blocks, unread
 
 
@@ -2070,17 +2077,28 @@ def _page_chunks(
     ):
         raise TerminalError("parse artifact refinement.json has no furniture list")
     chunks = pack_blocks(content_list, frozenset(furniture))
-    evidence = refinement.get("page_evidence")
-    if evidence is None:
+    slots = heading_slots(content_list, chunks)
+    vlm = vlm_pages(content_list)
+    frozen = refinement.get("page_evidence")
+    if frozen is None:
         repaired = raw_dir / "parsed.pdf"
         page_pdf = repaired if repaired.is_file() else source_pdf
         if not page_pdf.is_file():
             raise RetryableError("page-model PDF for the parsed document is missing")
-        evidence = decode.page_evidence(page_pdf, content_list)
-    chunks = retain_headings(
-        content_list, chunks, verified=set(evidence["visible_headings"])
-    )
-    score_chunks(chunks, vlm=vlm_pages(content_list), page_texts=evidence["page_texts"])
+        evidence = decode.page_evidence(page_pdf, content_list, indices=slots)
+    else:
+        evidence = frozen
+    proofs = set(evidence["visible_headings"])
+    if frozen is not None and vlm and proofs:
+        # Office proofs refer to the original bundle, before page reads.
+        native = (
+            i for i, b in enumerate(content_list) if b.get("_recovery") != VLM_RECOVERY
+        )
+        verified = {i for original, i in enumerate(native) if original in proofs}
+    else:
+        verified = proofs
+    chunks = retain_headings(content_list, chunks, verified=verified, slots=slots)
+    score_chunks(chunks, vlm=vlm, page_texts=evidence["page_texts"])
     return chunks
 
 

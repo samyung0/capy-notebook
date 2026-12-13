@@ -10,12 +10,12 @@
 //! (`getLineIntersections`, `getRelativePointLocation` of each model).
 
 use super::astar::AStar;
-use super::gfx::{
+use crate::Refusal;
+use crate::geometry::turned_bound;
+use crate::gfx::{
     self, Bound, Point, V, add, almost_equal, dist, is_vec_zero, line_intersects, mul, per, pry,
     rot, sign, sub, to_radian, uni,
 };
-use crate::Refusal;
-use crate::geometry::turned_bound;
 use crate::kinds::js;
 
 /// `ConnectorMode`.

@@ -29,8 +29,8 @@ import {
   ToolbarPopoverContent,
   ToolbarPopoverItem,
 } from '@/components/ui/ToolbarPopover';
-import { refusedIn } from '@/features/blocksuite/boardCharacters';
 import { EraserTrail } from '@/features/blocksuite/boardEraser';
+import { formulaRefusal } from '@/features/blocksuite/serverDrawn';
 import type { UndoTarget } from '@/features/collaboration/undo';
 import { drawGraph } from '@/features/graph/draw';
 import { fitPressed, fitWindow } from '@/features/graph/fit';
@@ -154,6 +154,8 @@ export type PlaneMode = {
   history: UndoTarget;
   /** The rows' list: workspace canvases only (Epo 2026-11-13, L2). */
   list: boolean;
+  /** A board the server may draw (`PlaneEditing`'s `drawn`). */
+  drawn: boolean;
   /** Set by the editor: writes what it holds (a row typed, a label, an open
    * mark, the camera), for the host to run before the board closes. */
   leaving: { current: (() => void) | null };
@@ -1487,7 +1489,7 @@ function GraphStage({
               onOpenAutoFocus={(event) => event.preventDefault()}
             >
               <FormulaCard
-                checked={!!plane && !plane.list}
+                checked={!!plane?.drawn}
                 latex={formula.latex}
                 onCancel={() => setFormula(null)}
                 onSave={(latex) => {
@@ -1668,7 +1670,8 @@ function FormulaCard({
   onCancel,
   onSave,
 }: {
-  /** A question canvas's plane: what its picture can't draw is refused. */
+  /** A plane on a board the server may draw (a question's canvas or a drawn
+   * sample, Epo 2026-12-11): what its picture can't draw is refused. */
   checked: boolean;
   latex: string;
   onCancel: () => void;
@@ -1682,19 +1685,13 @@ function FormulaCard({
       onSave('');
       return;
     }
-    if ([...value].length > limits.QUESTION_GRAPH_LATEX_MAX) {
-      setError(m.drawing_board_formula_too_long());
-      return;
-    }
-    const char = checked ? refusedIn(value) : null;
-    if (char) {
-      setError(m.drawing_board_character_refused({ char }));
-      return;
-    }
-    try {
-      await drawing(value);
-    } catch {
-      setError(m.drawing_board_formula_error());
+    // The rule of a board the server may draw (serverDrawn.ts).
+    const refusal = await formulaRefusal(value, {
+      characters: checked,
+      read: drawing,
+    });
+    if (refusal) {
+      setError(refusal);
       return;
     }
     onSave(value);

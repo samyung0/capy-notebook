@@ -1,19 +1,21 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { getLocale, m } from '@/i18n';
-import { LATEX_MAX } from './boardData';
 
 /* Inline formulas' node and KaTeX load only once a board holds a formula. */
 
-getLocale();
 const spies = vi.hoisted(() => ({
   defined: new Set<string>(),
   effect: vi.fn(),
+  /** How many KaTeX loads fail next. */
+  failing: 0,
   katex: vi.fn(),
+  /** What a formula rendering before its node is defined runs. */
+  rendering: vi.fn((_load: () => void) => undefined),
   view: vi.fn(),
 }));
 
 vi.mock('@blocksuite/affine/inlines/latex', () => ({
+  setLatexNodeLoader: spies.rendering,
   setLatexOptions: vi.fn(),
 }));
 vi.mock('@blocksuite/affine/inlines/latex/view', () => {
@@ -30,6 +32,10 @@ vi.mock('@blocksuite/affine/inlines/latex/view', () => {
 vi.mock('./boardFormulaDraw', () => ({
   loadKatex: async () => {
     spies.katex();
+    if (spies.failing > 0) {
+      spies.failing--;
+      throw new Error('chunk');
+    }
     return (await import('katex')).default;
   },
 }));
@@ -106,23 +112,11 @@ it('a board opened holding a formula loads it at once', async () => {
   await vi.waitFor(() => expect(spies.effect).toHaveBeenCalledOnce());
 });
 
-it("Done refuses an inline formula as it refuses a formula card's", async () => {
-  const { formulaRefusal, inlineFormulas } = await import('./boardLatex');
+it("a block's inline formulas are its text's formula runs", async () => {
+  const { inlineFormulas } = await import('./boardLatex');
   const blocks = board();
   add(blocks, 'p', [['Area '], [' ', { latex: 'x^2' }], [' and more']]);
   expect(inlineFormulas(blocks.get('p'))).toEqual(['x^2']);
-  expect(await formulaRefusal('\\frac{1}{2}bh')).toBeNull();
-  // An empty one draws nothing and passes (Epo 2026-12-11).
-  expect(await formulaRefusal('')).toBeNull();
-  expect(await formulaRefusal('\\frac{1}{')).toBe(
-    m.drawing_board_formula_error()
-  );
-  expect(await formulaRefusal('x'.repeat(LATEX_MAX + 1))).toBe(
-    m.drawing_board_formula_too_long()
-  );
-  expect(await formulaRefusal('\\text{שלום}')).toBe(
-    m.drawing_board_character_refused({ char: 'ש' })
-  );
 });
 
 it("an empty inline formula is left out of Done's copy of its note", async () => {
@@ -134,4 +128,54 @@ it("an empty inline formula is left out of Done's copy of its note", async () =>
   expect(leftOutOfCopy({ deltaLatex: '', localName: 'span' } as never)).toBe(
     false
   );
+});
+
+// Review nit 10: a board whose formula code failed to load shows none, so Done
+// loads it before its picture, and fails while it can't.
+it("Done loads the formula code a failed load left out, and fails while it can't", async () => {
+  const { inlineFormulasDrawn, watchInlineFormulas } = await import(
+    './boardLatex'
+  );
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  spies.failing = 2;
+  const blocks = board();
+  add(blocks, 'p', [['Area '], [' ', { latex: 'x^2' }]]);
+  watchInlineFormulas(blocks);
+  await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+  expect(spies.effect).not.toHaveBeenCalled();
+
+  const node = {
+    getBoundingClientRect: vi.fn(),
+    updateComplete: Promise.resolve(true),
+  };
+  const notes = (held: object | null) =>
+    ({
+      querySelector: () => held,
+      querySelectorAll: () => (held ? [held] : []),
+    }) as unknown as HTMLElement;
+  await expect(inlineFormulasDrawn(notes(node))).rejects.toThrow('chunk');
+  await inlineFormulasDrawn(notes(node));
+  expect(spies.effect).toHaveBeenCalledOnce();
+  expect(node.getBoundingClientRect).toHaveBeenCalledOnce();
+  // Notes holding none wait for nothing.
+  spies.katex.mockClear();
+  await inlineFormulasDrawn(notes(null));
+  expect(spies.katex).not.toHaveBeenCalled();
+  error.mockRestore();
+});
+
+// Recheck of nit 10: a failed load isn't remembered, so the board shows its
+// formulas once one renders again, with no timer.
+it('a formula rendering after a failed load loads the node again', async () => {
+  await import('./boardLatex');
+  const render = spies.rendering.mock.lastCall?.[0];
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  spies.failing = 1;
+  render?.();
+  await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+  expect(spies.effect).not.toHaveBeenCalled();
+  render?.();
+  await vi.waitFor(() => expect(spies.effect).toHaveBeenCalledOnce());
+  expect(spies.katex).toHaveBeenCalledTimes(2);
+  error.mockRestore();
 });

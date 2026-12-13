@@ -246,6 +246,10 @@ async fn launch(env: &Env, api: Option<&str>, extra: &[(&str, &str)], stdout: St
         .env("COLLABORATION_ENGINE_SAVE_PROCESSES", "1")
         .env("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "1")
         .env("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "3221225472")
+        .env("COLLABORATION_MARKDOWN_PROCESSES", "2")
+        .env("COLLABORATION_MARKDOWN_WAIT_MS", "1000")
+        .env("COLLABORATION_MARKDOWN_DEADLINE_MS", "5000")
+        .env("COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES", "268435456")
         // A disk store per server (it wipes its folder at start), UAT's cap.
         .env("COLLABORATION_SOURCE_DISK_DIR", disk_dir(port))
         .env("COLLABORATION_SOURCE_DISK_BYTES", "5368709120")
@@ -260,6 +264,15 @@ async fn launch(env: &Env, api: Option<&str>, extra: &[(&str, &str)], stdout: St
         // debug build this only scales that bound. Nothing beats at it; the
         // clients here that beat send one every 1 s themselves.
         .env("COLLABORATION_IT_HEARTBEAT_MS", "100")
+        // Memory admission (no default in the server): a share no test here
+        // fills; the memory tests set their own and what used reads.
+        .env("COLLABORATION_MEMORY_SHARE_BYTES", "68719476736")
+        .env("COLLABORATION_MEMORY_RESERVE_BYTES", "1073741824")
+        // The metrics-only secret (no default in the server).
+        .env(
+            "COLLABORATION_METRICS_SECRET",
+            "it-collaboration-metrics-secret-0123",
+        )
         .envs(extra.iter().copied())
         .stdout(stdout)
         .spawn()
@@ -607,7 +620,11 @@ struct Client {
 
 impl Client {
     async fn open(port: u16) -> Self {
-        let mut request = format!("ws://127.0.0.1:{port}/")
+        Self::open_at("127.0.0.1", port).await
+    }
+
+    async fn open_at(host: &str, port: u16) -> Self {
+        let mut request = format!("ws://{host}:{port}/")
             .into_client_request()
             .expect("request");
         request
@@ -747,10 +764,12 @@ impl Client {
     async fn settle(&mut self, check: impl Fn(&Self) -> bool) -> bool {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while !check(self) {
-            let Ok(Some(Ok(Ws::Binary(bytes)))) =
-                tokio::time::timeout_at(deadline, self.ws.next()).await
-            else {
-                return check(self);
+            // A long setup can leave a control frame ahead of the sync.
+            // Keep the original deadline while tungstenite answers pings.
+            let bytes = match tokio::time::timeout_at(deadline, self.ws.next()).await {
+                Ok(Some(Ok(Ws::Binary(bytes)))) => bytes,
+                Ok(Some(Ok(Ws::Ping(_) | Ws::Pong(_)))) => continue,
+                _ => return check(self),
             };
             self.received.extend_from_slice(&bytes);
             let mut at = 0;
@@ -14257,6 +14276,494 @@ async fn a_room_load_asks_for_a_trim() {
     assert!(trim_requests(server.port).await > before);
 }
 
+/// todo-collab-memory.md step 2: a no-room agent edit asks for a trim once
+/// its document is built and dropped. Fails if the edit's freed memory is
+/// left resident.
+#[tokio::test]
+async fn a_no_room_edit_asks_for_a_trim() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, material) = note(&env, "base").await;
+    let before = trim_requests(server.port).await;
+    let edit = note_edit(
+        &user,
+        &material,
+        &format!("op_{material}"),
+        serde_json::json!([{ "type": "replace_text", "blockId": "b1", "expectedText": "base", "text": "based" }]),
+    );
+    let (status, receipt) = internal(server.port, "/internal/documents/edit", &edit).await;
+    assert_eq!(status, 200, "{receipt}");
+    assert!(trim_requests(server.port).await > before);
+}
+
+/// The line of `/metrics` named `name` (with its labels), as a number.
+async fn metric(port: u16, name: &str) -> u64 {
+    metrics_text(port)
+        .await
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')?.parse().ok())
+        .unwrap_or_else(|| panic!("{name} in /metrics"))
+}
+
+/// todo-collab-memory.md admission (rules 1-4, decision 6 A): with used at
+/// the share less the reserve, a JOIN that would load a room is refused
+/// `collaboration-busy` while another client still joins a room already
+/// loaded; a draft send that would load one answers 409 `busy` and a no-room
+/// agent edit (it builds the stored document, review N4) 503
+/// `collaboration_busy`; a question board's picture is admitted into the
+/// reserve and refused past the share, as a markdown conversion's child
+/// (charged at its cap), an agent's read and a replace-block command are
+/// (short-lived builds, Epo 2026-12-11); once used falls,
+/// the next load is admitted. Each refusal is counted by its path. Used is
+/// the debug builds' `COLLABORATION_IT_MEMORY_USED_FILE`; a reading stands
+/// 100 ms. (A fold asks no admission at all.) Fails if a full share loads a
+/// room or refuses a loaded room's join, or a refusal answers otherwise.
+#[tokio::test]
+async fn a_full_memory_share_refuses_loads_but_not_loaded_rooms() {
+    let Some(env) = env() else { return };
+    let used = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("memory-used-{}", uuid_like()));
+    let set_used = |mib: u64| std::fs::write(&used, (mib << 20).to_string()).expect("used");
+    set_used(0);
+    let server = start_configured(
+        &env,
+        env.api.as_deref(),
+        &[
+            ("COLLABORATION_MEMORY_SHARE_BYTES", "1073741824"),
+            ("COLLABORATION_MEMORY_RESERVE_BYTES", "268435456"),
+            (
+                "COLLABORATION_IT_MEMORY_USED_FILE",
+                used.to_str().expect("path"),
+            ),
+        ],
+    )
+    .await;
+    let (user, loaded) = note(&env, "base").await;
+    let loaded_room = format!("material:{loaded}:schema:1");
+    let first = synced(server.port, &loaded_room, &user, "base").await;
+
+    // 1 GiB less 256 MiB: no load fits beside 768 MiB used.
+    set_used(768);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let other = note_for(&env, &user, "other").await;
+    let other_room = format!("material:{other}:schema:1");
+    let mut refused = Client::open(server.port).await;
+    refused
+        .join(&other_room, &token(&other_room, &user, "write"))
+        .await;
+    let reason = text_payload(&refused.until(2).await.expect("refused"));
+    assert_eq!(reason, "collaboration-busy");
+    let second = synced(server.port, &loaded_room, &user, "base").await;
+    let (status, answer) = send_drafts(
+        server.port,
+        &other_room,
+        Some(&token(&other_room, &user, "write")),
+        Some(ORIGIN),
+        // Refused at its room's load, before its update is read.
+        drafted(&first.doc, typed_into_note(" x")),
+    )
+    .await;
+    assert_eq!(
+        (status, answer["class"].as_str()),
+        (409, Some("busy")),
+        "{answer}"
+    );
+    let edit = note_edit(
+        &user,
+        &other,
+        &format!("op_{other}"),
+        serde_json::json!([{ "type": "replace_text", "blockId": "b1", "expectedText": "other", "text": "others" }]),
+    );
+    let (status, answer) = internal(server.port, "/internal/documents/edit", &edit).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("collaboration_busy")),
+        "{answer}"
+    );
+    assert_eq!(receipts_now(&env, &format!("op_{other}")).await, 0);
+
+    // A picture's child, charged its 100 MiB cap, fits the reserve beside
+    // 700 MiB used; past the share it is refused.
+    set_used(700);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let draw = serde_json::json!({ "picture": true });
+    let (status, answer) = internal(server.port, "/internal/boards/question", &draw).await;
+    assert_eq!(status, 200, "{answer}");
+    set_used(1000);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let (status, answer) = internal(server.port, "/internal/boards/question", &draw).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("collaboration_busy")),
+        "{answer}"
+    );
+    // The launch's markdown cap, 256 MiB, does not fit beside 1000 MiB.
+    let markdown = serde_json::json!({ "markdown": ["# a"] });
+    let (status, answer) = internal(server.port, "/internal/markdown/convert", &markdown).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("collaboration_busy")),
+        "{answer}"
+    );
+    // A small note's read or replace-block (0.5 MiB and a little) fits
+    // beside 1000 MiB; with the whole share used, it does not.
+    set_used(1024);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let inspect = serde_json::json!({
+        "actorUserId": user,
+        "room": other_room,
+        "target": { "id": other, "kind": "material" },
+    });
+    let (status, answer) = internal(server.port, "/internal/documents/inspect", &inspect).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("collaboration_busy")),
+        "{answer}"
+    );
+    let command = serde_json::json!({
+        "actorUserId": user,
+        "expectedBlock": { "type": "p", "id": "b1", "children": [{ "text": "other" }] },
+        "materialId": other,
+        "replacementBlock": { "type": "p", "id": "b1", "children": [{ "text": "replaced" }] },
+        "room": other_room,
+        "type": "replace-block",
+    });
+    let (status, answer) = internal(server.port, "/internal/commands", &command).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("collaboration_busy")),
+        "{answer}"
+    );
+
+    for (path, count) in [
+        ("join", 1),
+        ("drafts", 1),
+        ("edit", 3),
+        ("picture", 1),
+        ("markdown", 1),
+    ] {
+        let name = format!("capy_collaboration_memory_refusals_total{{path=\"{path}\"}}");
+        assert_eq!(metric(server.port, &name).await, count, "{path}");
+    }
+    assert_eq!(
+        metric(server.port, "capy_collaboration_memory_used_bytes").await,
+        1024 << 20
+    );
+
+    // Used falls: the next load is admitted.
+    set_used(0);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let _other = synced(server.port, &other_room, &user, "other").await;
+    drop((first, second));
+    let _ = std::fs::remove_file(&used);
+}
+
+/// A server whose memory share is 1 GiB with a 256 MiB reserve, its used
+/// read from the returned file (bytes; the debug builds'
+/// `COLLABORATION_IT_MEMORY_USED_FILE`), 0 to start.
+async fn memory_server(env: &Env) -> (Server, std::path::PathBuf) {
+    memory_server_at(env, env.api.as_deref()).await
+}
+
+/// [memory_server] asking the API at `api`.
+async fn memory_server_at(env: &Env, api: Option<&str>) -> (Server, std::path::PathBuf) {
+    let used = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("memory-used-{}", uuid_like()));
+    std::fs::write(&used, "0").expect("used");
+    let server = start_configured(
+        env,
+        api,
+        &[
+            ("COLLABORATION_MEMORY_SHARE_BYTES", "1073741824"),
+            ("COLLABORATION_MEMORY_RESERVE_BYTES", "268435456"),
+            (
+                "COLLABORATION_IT_MEMORY_USED_FILE",
+                used.to_str().expect("path"),
+            ),
+        ],
+    )
+    .await;
+    (server, used)
+}
+
+/// A stand-in for the API's children route: it records each call's body and
+/// answers every asset as the note's own (out of the trash), no sets.
+async fn recording_children() -> (
+    String,
+    std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+) {
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listen");
+    let url = format!("http://{}", listener.local_addr().expect("address"));
+    let app = axum::Router::new().route(
+        "/internal/collaboration/materials/{id}/children",
+        axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+            let recorded = recorded.clone();
+            async move {
+                let assets: Vec<serde_json::Value> = body["assetIds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|id| serde_json::json!({ "id": id, "sourceId": id }))
+                    .collect();
+                recorded.lock().expect("calls").push(body);
+                axum::Json(serde_json::json!({
+                    "assets": assets,
+                    "materials": [],
+                    "storageRefused": false,
+                }))
+            }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (url, calls)
+}
+
+/// Whether the children route was asked about `asset` within `within`.
+async fn asked_about(
+    calls: &std::sync::Mutex<Vec<serde_json::Value>>,
+    asset: &str,
+    within: Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        let asked = calls.lock().expect("calls").iter().any(|body| {
+            body["assetIds"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id == asset))
+        });
+        if asked || tokio::time::Instant::now() >= deadline {
+            return asked;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// A note holding an image of its own whose block a no-room agent edit
+/// removed: (user, material, asset, the edit's receipt), no room loaded.
+async fn removed_image(env: &Env, server: &Server) -> (String, String, String, serde_json::Value) {
+    let (user, material) = note(env, "intro").await;
+    let client = db(env).await;
+    let asset = format!("asset_it_pass_{}", uuid_like());
+    image_asset(&client, &user, &asset, &material).await;
+    client
+        .execute(
+            "UPDATE materials SET content=$2 WHERE id=$1",
+            &[
+                &material,
+                &serde_json::json!({ "schemaVersion": 1, "value": [
+                    { "type": "p", "id": "b1", "children": [{ "text": "intro" }] },
+                    image_block("img1", &asset),
+                ] }),
+            ],
+        )
+        .await
+        .expect("content");
+    let edit = note_edit(
+        &user,
+        &material,
+        &format!("e_{material}"),
+        serde_json::json!([{ "type": "remove_block", "blockId": "img1", "expectedText": "" }]),
+    );
+    let (status, receipt) = internal(server.port, "/internal/documents/edit", &edit).await;
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(
+        receipt["effect"]["undo"]["status"], "available",
+        "{receipt}"
+    );
+    (user, material, asset, receipt)
+}
+
+/// Final review I1: a no-room Undo that brings an image back queues a
+/// children pass, whose room load is short-lived work as the Undo's replay
+/// is: with room loads full (used at the share less the reserve) the pass
+/// still loads its room and asks the API about the image. Fails if the
+/// pass's load is a room load (refused there and the pass dropped).
+#[tokio::test]
+async fn a_restore_pass_runs_while_room_loads_are_full() {
+    let Some(env) = env() else { return };
+    let (api, calls) = recording_children().await;
+    let (server, used) = memory_server_at(&env, Some(&api)).await;
+    let (user, material, asset, receipt) = removed_image(&env, &server).await;
+    std::fs::write(&used, (768u64 << 20).to_string()).expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let undo = undo_step(&user, &format!("u_{material}"), &material, &receipt);
+    let (status, answer) = internal(server.port, "/internal/documents/undo", &undo).await;
+    assert_eq!(status, 200, "{answer}");
+    assert!(
+        asked_about(&calls, &asset, Duration::from_secs(10)).await,
+        "the pass never ran"
+    );
+    let _ = std::fs::remove_file(&used);
+}
+
+/// Final review I1: a children pass whose room load memory refuses even at
+/// the whole share is kept and runs once memory frees. The Undo's replay
+/// fits the share; the pass's load, its estimate grown by the Undo's row,
+/// does not, and is counted; once used falls the pass loads its room and
+/// asks the API about the image. Fails if a refused pass is dropped.
+#[tokio::test]
+async fn a_restore_pass_refused_at_the_full_share_runs_once_memory_frees() {
+    let Some(env) = env() else { return };
+    let (api, calls) = recording_children().await;
+    let (server, used) = memory_server_at(&env, Some(&api)).await;
+    let (user, material, asset, receipt) = removed_image(&env, &server).await;
+    let stored: i64 = db(&env)
+        .await
+        .query_one(
+            "SELECT octet_length(state)::bigint + log_bytes FROM material_yjs_documents WHERE material_id=$1",
+            &[&material],
+        )
+        .await
+        .expect("stored")
+        .get(0);
+    // The share less the Undo's estimate (0.5 MiB plus 26 times the stored
+    // bytes), with 8 stored bytes to spare: the Undo's row is far larger.
+    let undo_estimate = (1u64 << 20) / 2 + 26 * (stored as u64 + 8);
+    std::fs::write(&used, ((1u64 << 30) - undo_estimate).to_string()).expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let undo = undo_step(&user, &format!("u_{material}"), &material, &receipt);
+    let (status, answer) = internal(server.port, "/internal/documents/undo", &undo).await;
+    assert_eq!(status, 200, "{answer}");
+    let refusals = "capy_collaboration_memory_refusals_total{path=\"edit\"}";
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while metric(server.port, refusals).await != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the pass's load was not refused"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!asked_about(&calls, &asset, Duration::ZERO).await);
+    std::fs::write(&used, "0").expect("used");
+    assert!(
+        asked_about(&calls, &asset, Duration::from_secs(15)).await,
+        "the refused pass never ran"
+    );
+    let _ = std::fs::remove_file(&used);
+}
+
+/// Epo 2026-12-11 (N9): the document an agent's read builds is short-lived
+/// work, so with room loads full (used at the share less the reserve) an
+/// agent still reads a note someone has open; past the whole share it is
+/// refused 503 `collaboration_busy`. Fails if the read is admitted as a room
+/// load (refused at the share less the reserve) or past the share.
+#[tokio::test]
+async fn an_agent_reads_an_open_note_while_room_loads_are_full() {
+    let Some(env) = env() else { return };
+    let (server, used) = memory_server(&env).await;
+    let (user, material) = note(&env, "base").await;
+    let room = format!("material:{material}:schema:1");
+    let _editor = synced(server.port, &room, &user, "base").await;
+    let inspect = serde_json::json!({
+        "actorUserId": user,
+        "room": room,
+        "target": { "id": material, "kind": "material" },
+    });
+    std::fs::write(&used, (768u64 << 20).to_string()).expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let (status, view) = internal(server.port, "/internal/documents/inspect", &inspect).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["blocks"][0]["text"], "base", "{view}");
+    std::fs::write(&used, (1024u64 << 20).to_string()).expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let (status, answer) = internal(server.port, "/internal/documents/inspect", &inspect).await;
+    assert_eq!(
+        (status, answer["code"].as_str()),
+        (503, Some("collaboration_busy")),
+        "{answer}"
+    );
+    let _ = std::fs::remove_file(&used);
+}
+
+/// Review N5: a room's load is admitted on its stored size before any row
+/// is read, so a refused one takes no material lock and reads no rows:
+/// with the stored note's row locked elsewhere, its JOIN is refused busy at
+/// once. Fails if a refused load waits on the lock (it read its rows
+/// before it asked).
+#[tokio::test]
+async fn a_refused_load_reads_no_rows_first() {
+    let Some(env) = env() else { return };
+    let (server, used) = memory_server(&env).await;
+    let (user, material) = note(&env, "base").await;
+    // Stored with no room loaded: a no-room agent edit writes it.
+    let edit = note_edit(
+        &user,
+        &material,
+        &format!("op_{material}"),
+        serde_json::json!([{ "type": "replace_text", "blockId": "b1", "expectedText": "base", "text": "based" }]),
+    );
+    let (status, receipt) = internal(server.port, "/internal/documents/edit", &edit).await;
+    assert_eq!(status, 200, "{receipt}");
+    let mut holder = db(&env).await;
+    let lock = holder.transaction().await.expect("transaction");
+    lock.execute(
+        "SELECT 1 FROM material_yjs_documents WHERE material_id=$1 FOR UPDATE",
+        &[&material],
+    )
+    .await
+    .expect("lock");
+    std::fs::write(&used, (768u64 << 20).to_string()).expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let room = format!("material:{material}:schema:1");
+    let mut refused = Client::open(server.port).await;
+    refused.join(&room, &token(&room, &user, "write")).await;
+    let reason = text_payload(&refused.until(2).await.expect("refused at once"));
+    assert_eq!(reason, "collaboration-busy");
+    lock.rollback().await.expect("unlock");
+    std::fs::write(&used, "0").expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let _editor = synced(server.port, &room, &user, "based").await;
+    let _ = std::fs::remove_file(&used);
+}
+
+/// Review N4: a quiz room's load replays its other document too, so its
+/// estimate holds both documents' stored bytes. With room beside used for
+/// the keys document's estimate alone, the keys room's load is refused
+/// busy. Fails if the content document is left out of the estimate.
+#[tokio::test]
+async fn a_quiz_rooms_load_counts_both_its_documents() {
+    let Some(env) = env() else { return };
+    let (server, used) = memory_server(&env).await;
+    let owner = user(&env).await;
+    let quiz = quiz_material(&env, &owner, "private").await;
+    let room = format!("material:{quiz}:schema:1");
+    // Its first load stores both documents; the open room keeps them as
+    // they are.
+    let mut content = Client::open(server.port).await;
+    content.joined(&room, &token(&room, &owner, "write")).await;
+    assert!(
+        content
+            .settle(|c| map_at(&c.doc, &["questions", "q2"]).is_some())
+            .await
+    );
+    let keys_bytes: i64 = db(&env)
+        .await
+        .query_one(
+            "SELECT octet_length(state)::bigint + log_bytes FROM material_yjs_keys WHERE material_id=$1",
+            &[&quiz],
+        )
+        .await
+        .expect("keys")
+        .get(0);
+    // 1 GiB less the 256 MiB reserve, less the keys document's estimate
+    // (0.5 MiB plus 26 times its bytes).
+    let keys_estimate = (1u64 << 20) / 2 + 26 * keys_bytes as u64;
+    std::fs::write(&used, ((768u64 << 20) - keys_estimate).to_string()).expect("used");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let keys_room = format!("keys:{quiz}:schema:1");
+    let mut keys = Client::open(server.port).await;
+    keys.join(&keys_room, &token(&keys_room, &owner, "write"))
+        .await;
+    let reason = text_payload(&keys.until(2).await.expect("refused"));
+    assert_eq!(reason, "collaboration-busy");
+    drop(content);
+    let _ = std::fs::remove_file(&used);
+}
+
 /// Security regression (Q236, r2 N3): a draft send writes under an id bound
 /// to a live channel of its user (the tab, still joined, never wrote), and
 /// its write records the id. Fails if such a send is refused or records
@@ -17075,6 +17582,131 @@ fn observe_iso(time: std::time::SystemTime) -> String {
     )
 }
 
+/// Each log keeps exactly the last delta, including its byte charge.
+async fn one_delta(env: &Env, material: &str, keys: bool) -> i64 {
+    let (state, log) = if keys {
+        ("material_yjs_keys", "material_yjs_key_updates")
+    } else {
+        ("material_yjs_documents", "material_yjs_updates")
+    };
+    let row = db(env)
+        .await
+        .query_one(
+            &format!(
+                "SELECT u.seq, d.log_rows=1 AND d.log_bytes=octet_length(u.update)
+                  FROM {state} d JOIN {log} u USING (material_id) WHERE material_id=$1"
+            ),
+            &[&material],
+        )
+        .await
+        .expect("one durable delta");
+    assert!(row.get::<_, bool>(1));
+    row.get(0)
+}
+
+#[tokio::test]
+async fn roomless_folds_keep_undo_receipts_and_older_offline_edits() {
+    let Some(env) = env() else { return };
+    let server = start_configured(
+        &env,
+        env.api.as_deref(),
+        &[("COLLABORATION_FOLD_MIN_BYTES", "1")],
+    )
+    .await;
+    let (user, material) = note(&env, "old").await;
+    let room = format!("material:{material}:schema:1");
+    let mut editor = synced(server.port, &room, &user, "old").await;
+    // The server records the draft writer's client ID on the first save.
+    editor.type_text(" note.").await;
+    editor.until(6).await.expect("ack");
+    persisted(&mut editor, "online").await;
+    let draft = drafted(&editor.doc, typed_into_note(" offline"));
+    drop(editor);
+    unloaded(server.port).await;
+    assert!(log_folded(&env, &material).await);
+    let edit = |id: &str, before: &str, after: &str| {
+        note_edit(
+            &user,
+            &material,
+            &format!("{id}_{material}"),
+            serde_json::json!([{ "type":"replace_text", "blockId":"b1", "expectedText":before, "text":after }]),
+        )
+    };
+    let send = |body| async move {
+        let (status, receipt) = internal(server.port, "/internal/documents/edit", &body).await;
+        assert_eq!(status, 200, "{receipt}");
+        receipt
+    };
+    let first = edit("first", "old", &"a".repeat(400));
+    let receipt = send(first.clone()).await;
+    let seq = one_delta(&env, &material, false).await;
+    send(edit("second", "note", "page")).await;
+    assert_eq!(one_delta(&env, &material, false).await, seq + 1);
+    assert_eq!(send(first).await["operationId"], receipt["operationId"]);
+    let (status, undo) = internal(
+        server.port,
+        "/internal/documents/undo",
+        &undo_step(&user, &format!("u_{material}"), &material, &receipt),
+    )
+    .await;
+    assert_eq!(status, 200, "{undo}");
+    // The small second edit stayed below the new base's byte threshold.
+    // Retrying the first operation wrote nothing, then Undo appended once.
+    assert_eq!(log_rows(&env, &material).await, 2);
+    let (status, result) = send_drafts(
+        server.port,
+        &room,
+        Some(&token(&room, &user, "write")),
+        Some(ORIGIN),
+        draft,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    drop(synced(server.port, &room, &user, "old page. offline").await);
+}
+
+#[tokio::test]
+async fn roomless_quiz_folds_keep_both_logs_at_their_own_sequences() {
+    let Some(env) = env() else { return };
+    let server = start_configured(
+        &env,
+        env.api.as_deref(),
+        &[("COLLABORATION_FOLD_MAX_ROWS", "1")],
+    )
+    .await;
+    let owner = user(&env).await;
+    let quiz = quiz_material(&env, &owner, "private").await;
+    let edit = note_edit(
+        &owner,
+        &quiz,
+        &format!("e_{quiz}"),
+        serde_json::json!([{ "type": "remove_child", "parentType": "quiz", "nodeId": "q2" }]),
+    );
+    let (status, receipt) = internal(server.port, "/internal/documents/edit", &edit).await;
+    assert_eq!(status, 200, "{receipt}");
+    let seq = one_delta(&env, &quiz, false).await;
+    assert_eq!(one_delta(&env, &quiz, true).await, seq + 1);
+    let (status, undo) = internal(
+        server.port,
+        "/internal/documents/undo",
+        &undo_step(&owner, &format!("u_{quiz}"), &quiz, &receipt),
+    )
+    .await;
+    assert_eq!(status, 200, "{undo}");
+    assert_eq!(one_delta(&env, &quiz, false).await, seq + 2);
+    assert_eq!(one_delta(&env, &quiz, true).await, seq + 3);
+    for (kind, root, id) in [("material", "questions", "q2"), ("keys", "keys", "q2-p")] {
+        let room = format!("{kind}:{quiz}:schema:1");
+        let mut reader = Client::open(server.port).await;
+        reader.joined(&room, &token(&room, &owner, "write")).await;
+        assert!(
+            reader
+                .settle(|c| map_at(&c.doc, &[root, id]).is_some())
+                .await
+        );
+    }
+}
+
 /// The no-room line (Epo 2026-10-22, Q165): an agent edit of plain text in
 /// a note nobody has open, and its Undo, write the stored note and load no
 /// room (a children pass, which loads it, runs only for a write naming
@@ -18620,6 +19252,15 @@ async fn a_no_room_source_retry_refused_stale_answers_the_stored_receipt() {
 /// once it reported it, so later folds read none. Fails if the record stays.
 #[tokio::test]
 async fn a_fold_drops_an_unreadable_agent_holds_record() {
+    check_unreadable_holds(true).await;
+}
+
+#[tokio::test]
+async fn a_clean_close_drops_unreadable_holds_without_a_log() {
+    check_unreadable_holds(false).await;
+}
+
+async fn check_unreadable_holds(edit: bool) {
     let Some(env) = env() else { return };
     let (server, logs) = start_logged(&env).await;
     let (_, room, mut writer) = writer(&env, server.port, "hello").await;
@@ -18632,8 +19273,12 @@ async fn a_fold_drops_an_unreadable_agent_holds_record() {
         )
         .await
         .expect("damaged agent holds");
-    writer.type_text("!").await;
-    writer.until(6).await.expect("ack");
+    if edit {
+        writer.type_text("!").await;
+        writer.until(6).await.expect("ack");
+    } else {
+        assert_eq!(log_rows(&env, &material).await, 0);
+    }
     drop(writer);
     wait_unloaded(server.port).await;
     assert!(
@@ -19576,8 +20221,9 @@ async fn board_work(port: u16, check: impl Fn((u64, u64)) -> bool) -> (u64, u64)
     gauges
 }
 
-/// A board joined whose load keeps the board work permit 3 s (the debug
-/// hook `capy-it-hold-work`), once the server logged its `count`-th hold.
+/// A board joined whose load takes the whole board work pool and keeps it 3 s
+/// (the debug hook `capy-it-hold-work`), once the server logged its
+/// `count`-th hold.
 async fn hold_board_work(env: &Env, port: u16, logs: &Logs, count: usize) -> Client {
     let (holder, _, room) = canvas_named(env, "capy-it-hold-work").await;
     let mut held = Client::open(port).await;
@@ -19620,19 +20266,41 @@ impl Client {
     }
 }
 
-/// Bytes-room step 1 (Epo 2026-11-24): one whole-board operation at a time
-/// in the process. While a board's load holds the board work permit (a debug
-/// hook keeps it 3 s), a second board's load waits for it, and a note still
-/// loads and acknowledges an edit meanwhile; the second board loads once the
-/// permit is back. The pending projection scan may take the permit a moment
-/// too (boards other tests left unprojected), so a waiter more is allowed.
-/// Fails if two boards load side by side, or a note waits behind a board.
+/// Two board loads fill both material slots while one waits for the board
+/// pool. A warm note stays editable. A cold note can leave the queue and
+/// rejoin, and only that last attempt should load it.
 #[tokio::test]
 async fn a_boards_load_waits_for_another_boards_while_a_note_answers() {
+    async fn queue(port: u16, waiting: u64, abandoned: u64) {
+        for _ in 0..40 {
+            let metrics = metrics_text(port).await;
+            if metrics.contains(&format!("capy_collaboration_load_waiting {waiting}\n"))
+                && metrics.contains(&format!(
+                    "capy_collaboration_load_abandoned_total {abandoned}\n"
+                ))
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("expected {waiting} waiting and {abandoned} abandoned");
+    }
     let Some(env) = env() else { return };
     let (server, logs) = start_logged(&env).await;
     let (waiter, _, waiting_room) = canvas(&env).await;
-    let (writer, note) = note(&env, "still answered").await;
+    let (writer, warm) = note(&env, "still answered").await;
+    let note_room = format!("material:{warm}:schema:1");
+    let mut tab = Client::open(server.port).await;
+    assert_eq!(
+        tab.joined(&note_room, &token(&note_room, &writer, "write"))
+            .await,
+        1
+    );
+    assert!(tab.settle(|c| c.block_text() == "still answered").await);
+    let (other, cold) = note(&env, "cold").await;
+    let cold_room = format!("material:{cold}:schema:1");
+    let mut leaving = Client::open(server.port).await;
+    let mut retry = Client::open(server.port).await;
     let mut held = hold_board_work(&env, server.port, &logs, 1).await;
     let mut waiting = Client::open(server.port).await;
     let asked = std::time::Instant::now();
@@ -19643,14 +20311,22 @@ async fn a_boards_load_waits_for_another_boards_while_a_note_answers() {
     let gauges = board_work(server.port, waits).await;
     assert!(waits(gauges), "the second board waits: {gauges:?}");
 
-    let note_room = format!("material:{note}:schema:1");
-    let mut tab = Client::open(server.port).await;
-    assert_eq!(
-        tab.joined(&note_room, &token(&note_room, &writer, "write"))
-            .await,
-        1
-    );
-    assert!(tab.settle(|c| c.block_text() == "still answered").await);
+    leaving
+        .join(&cold_room, &token(&cold_room, &other, "write"))
+        .await;
+    queue(server.port, 1, 0).await;
+    leaving.leave(true).await;
+    queue(server.port, 0, 1).await;
+    leaving
+        .join(&cold_room, &token(&cold_room, &other, "write"))
+        .await;
+    queue(server.port, 1, 1).await;
+    drop(leaving);
+    queue(server.port, 0, 2).await;
+    retry
+        .join(&cold_room, &token(&cold_room, &other, "write"))
+        .await;
+    queue(server.port, 1, 2).await;
     tab.type_text("!").await;
     assert!(
         tab.until(6).await.is_some(),
@@ -19667,6 +20343,9 @@ async fn a_boards_load_waits_for_another_boards_while_a_note_answers() {
         "{:?}",
         asked.elapsed()
     );
+    assert_eq!(retry.until(1).await.expect("joined")[0], 1);
+    assert_eq!(logs.count(&["room_load", &cold_room]), 1);
+    queue(server.port, 0, 2).await;
     board_synced(&mut held).await;
     let gauges = board_work(server.port, |gauges| gauges == (0, 0)).await;
     assert_eq!(gauges, (0, 0), "every permit given back");

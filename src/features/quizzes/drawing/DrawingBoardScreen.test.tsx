@@ -2,8 +2,17 @@ import { parseHTML } from 'linkedom';
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { toBase64 } from '@/features/blocksuite/base64';
 import { getLocale, m } from '@/i18n';
 import type { DrawingValue } from './drawingValue';
+
+/** A saved board: a block map, as a check sends it as board JSON. */
+const SAVED = (() => {
+  const doc = new Y.Doc();
+  doc.getMap('blocks').set('page', new Y.Map());
+  return toBase64(Y.encodeStateAsUpdate(doc));
+})();
 
 /* Done with something outside the area the pictures show asks first (Epo
    2026-11-23), and Done anyway goes on to the image. */
@@ -39,6 +48,7 @@ type MountOptions = {
   onChange?: () => void;
   question?: { board: string; tip: string };
   saved?: string;
+  serverDrawn?: boolean;
 };
 const toImage = vi.hoisted(() =>
   vi.fn(() => Promise.resolve(new Blob(['x'], { type: 'image/webp' })))
@@ -72,6 +82,8 @@ vi.mock('@/lib/fitImageOffThread', () => ({ fitImageOffThread }));
 const boardImages = vi.hoisted(() =>
   vi.fn((): { file?: Blob; id: string }[] => [])
 );
+// The board's picture blocks, which its count reads (Epo 2026-12-11).
+const pictureCount = vi.hoisted(() => vi.fn(() => 0));
 const handle = {
   closeNoteSizes(_sizes: 'save' | 'drop') {},
   fit,
@@ -81,9 +93,10 @@ const handle = {
     ),
   images: boardImages,
   outside: () => true,
+  pictureCount,
   putAway,
   refused,
-  save: () => ({ bytes: 100, doc: 'AA==' }),
+  save: () => ({ bytes: 100, doc: SAVED }),
   snapshot: () => 'AA==',
   stats: () => ({
     blocks: [],
@@ -144,9 +157,9 @@ vi.mock('@/components/ui/Dialog', () => ({
 
 const { createRoot } = await import('react-dom/client');
 const { default: DrawingBoardScreen } = await import('./DrawingBoardScreen');
+const { PICTURE_BYTES_MAX } = await import('@/features/blocksuite/serverDrawn');
+const { PICTURES_MAX } = await import('@/features/blocksuite/picturesMax');
 const {
-  BOARD_IMAGE_MAX,
-  BOARD_IMAGES_MAX,
   drawingUpload,
   finishOpenDrawing,
   heldDrawingPictures,
@@ -217,8 +230,8 @@ it("Done on a question canvas with a character the server can't draw names it an
 
 // E3 (Epo 2026-11-23): the teacher's canvas board moves its area and asks in
 // the teacher's words. It takes pictures under the answer board's rule (Epo
-// 2026-12-10, P8): each fitted within BOARD_IMAGE_MAX, at most
-// BOARD_IMAGES_MAX.
+// 2026-12-10, P8): each fitted within PICTURE_BYTES_MAX, at most
+// PICTURES_MAX.
 it("Done on a drawn sample with a character the server can't draw names it too", async () => {
   refused.mockResolvedValueOnce(
     m.drawing_board_character_refused({ char: '\u05D0' })
@@ -236,6 +249,7 @@ it("Done on a drawn sample with a character the server can't draw names it too",
       />
     )
   );
+  expect(mountDrawingBoard.mock.calls.at(-1)?.[1].serverDrawn).toBe(true);
   const done = [...document.querySelectorAll('button')].filter(
     (b) => b.textContent === m.drawing_board_done()
   );
@@ -268,16 +282,16 @@ it("a teacher's canvas moves its area, takes pictures as an answer board does, a
     movable: true,
   });
   expect(options?.images?.none).toBe(false);
+  expect(options?.serverDrawn).toBe(true);
   const picture = new File(['x'], 'photo.png', { type: 'image/png' });
   await options?.images?.shrink?.(picture);
-  expect(fitImageOffThread).toHaveBeenCalledWith(picture, BOARD_IMAGE_MAX);
-  boardImages.mockReturnValue(
-    Array.from({ length: BOARD_IMAGES_MAX }, (_, i) => ({ id: `p${i}` }))
-  );
+  expect(fitImageOffThread).toHaveBeenCalledWith(picture, PICTURE_BYTES_MAX);
+  pictureCount.mockReturnValue(PICTURES_MAX);
+  // A canvas, which the server draws, counts pictures and films together.
   expect(() => options?.images?.shrink?.(picture)).toThrow(
-    m.drawing_pictures_too_many({ max: BOARD_IMAGES_MAX })
+    m.drawing_pictures_and_films_too_many({ max: PICTURES_MAX })
   );
-  boardImages.mockReturnValue([]);
+  pictureCount.mockReturnValue(0);
   const done = [...host.ownerDocument.querySelectorAll('button')].filter(
     (b) => b.textContent === m.drawing_board_done()
   );
@@ -350,7 +364,7 @@ it('a time limit pressing Done during a Done waits for its upload', async () => 
   expect(submitted).toBe(false);
   // Done makes the picture under any marking (Epo 2026-12-02).
   expect(store.mock.calls[0][0]).toEqual({
-    board: 'AA==',
+    board: SAVED,
     image: 'data:image/webp;base64,eA==',
   });
 
@@ -360,7 +374,7 @@ it('a time limit pressing Done during a Done waits for its upload', async () => 
   });
   expect(submitted).toBe(true);
   expect(onDone).toHaveBeenCalledWith({
-    board: 'AA==',
+    board: SAVED,
     drawing: 'dr_1',
     image: 'data:image/webp;base64,eA==',
   });
@@ -435,15 +449,27 @@ it("Done hands the board's pictures on with its value, and the device keeps them
 
 // A save never fails on a picture it cannot load (Epo 2026-12-10): a
 // canvas's Done with one whose file could not be read stores the board, the
-// picture named as missing for its block to keep naming.
-it("a canvas's Done with a picture it could not read keeps it as missing", async () => {
+// picture named as missing for its block to keep naming. Stored, the page
+// lets its pictures go (review nit 1).
+it("a canvas's Done with a picture it could not read keeps it as missing, and lets its pictures go once stored", async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host as never);
   const file = new Blob(['abc'], { type: 'image/webp' });
   boardImages.mockReturnValue([{ file, id: 'hash1' }, { id: 'hash2' }]);
   userToast.mockClear();
-  const store = vi.fn((_value: DrawingValue | null) => Promise.resolve(null));
+  let key: string | undefined;
+  let held: { missing: string[]; pictures: unknown[] } | undefined;
+  const store = vi.fn((value: DrawingValue | null) => {
+    key = value?.pictures;
+    held = value
+      ? {
+          missing: missingDrawingPictures(value),
+          pictures: heldDrawingPictures(value),
+        }
+      : undefined;
+    return Promise.resolve(null);
+  });
   await act(async () =>
     root.render(
       <DrawingBoardScreen
@@ -456,10 +482,19 @@ it("a canvas's Done with a picture it could not read keeps it as missing", async
     )
   );
   await act(async () => finishOpenDrawing());
-  const [value] = store.mock.calls[0];
-  expect(value && missingDrawingPictures(value)).toEqual(['hash2']);
-  expect(value && heldDrawingPictures(value)).toEqual([{ file, id: 'hash1' }]);
+  expect(held).toEqual({
+    missing: ['hash2'],
+    pictures: [{ file, id: 'hash1' }],
+  });
   expect(userToast).not.toHaveBeenCalled();
+  const named = { board: '', image: '', pictures: key };
+  expect(key).toBeDefined();
+  expect(heldDrawingPictures(named)).toEqual([]);
+  expect(missingDrawingPictures(named)).toEqual([]);
+  // A store that fails lets them go too: the next Done holds them again.
+  store.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => finishOpenDrawing());
+  expect(heldDrawingPictures(named)).toEqual([]);
   boardImages.mockReturnValue([]);
   await act(async () => root.unmount());
 });
@@ -488,23 +523,27 @@ it("an answer's Done sends none of the question's pictures", async () => {
       />
     )
   );
+  expect(mountDrawingBoard.mock.calls.at(-1)?.[1].serverDrawn).toBe(false);
   await act(async () => finishOpenDrawing());
   const [value] = onDone.mock.calls[0];
   expect(heldDrawingPictures(value)).toEqual([{ file: own, id: 'hash_own' }]);
   expect(missingDrawingPictures(value)).toEqual([]);
-  boardImages.mockReturnValue(
-    Array.from({ length: 11 }, (_, i) => ({ file: own, id: `hash_${i}` }))
-  );
+  // Eleven picture blocks, though they show one file, are one too many: the
+  // board counts its blocks (Epo 2026-12-11).
+  boardImages.mockReturnValue([{ file: own, id: 'hash_own' }]);
+  pictureCount.mockReturnValue(11);
   onDone.mockClear();
   userToast.mockClear();
   await act(async () => finishOpenDrawing());
   expect(onDone).not.toHaveBeenCalled();
   expect(userToast).toHaveBeenCalledWith(
     expect.objectContaining({
-      title: m.drawing_pictures_too_many({ max: BOARD_IMAGES_MAX }),
+      // An answer, which never holds a film, says pictures.
+      title: m.drawing_pictures_too_many({ max: PICTURES_MAX }),
     })
   );
   boardImages.mockReturnValue([]);
+  pictureCount.mockReturnValue(0);
   await act(async () => root.unmount());
 });
 

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Health } from '@/api';
 import { useOpsApp } from '@/app-context';
+import { collaborationMemoryCard } from '@/collaboration-memory';
 import {
   ErrorState,
   FreshnessNote,
@@ -113,6 +114,7 @@ export function HealthPage() {
 
   const reservationTotal =
     data.reservationRatio24h.settled + data.reservationRatio24h.released;
+  const collaborationMemory = collaborationMemoryCard(data.collaboration);
 
   return (
     <>
@@ -186,6 +188,12 @@ export function HealthPage() {
               : 'neutral'
           }
           value={`${percent(data.reservationRatio24h.settled, reservationTotal)} / ${percent(data.reservationRatio24h.released, reservationTotal)}`}
+        />
+        <MetricCard
+          detail={collaborationMemory.detail}
+          label="Collaboration memory"
+          tone={collaborationMemory.tone}
+          value={collaborationMemory.value}
         />
         <MetricCard
           detail="Streaming turns outside a healthy active lifecycle"

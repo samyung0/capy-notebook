@@ -22,7 +22,6 @@ import {
 import { alongDrag, ERASER_SIZE } from '@/features/graph/tools';
 import { m } from '@/i18n';
 import {
-  AXIS_LINES_MAX,
   appended,
   axisAbove,
   type ChartChange,
@@ -38,6 +37,7 @@ import {
   typedLabels,
 } from './boardChart';
 import {
+  AXIS_LINES_MAX,
   AXIS_MAX,
   BAR_SHARE,
   BARS_MAX,

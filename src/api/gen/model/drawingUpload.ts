@@ -9,11 +9,8 @@ import type { DrawingPicture } from './drawingPicture.ts';
 export interface DrawingUpload {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /**
-     * The board's saved document, base64
-     * @maxLength 400000
-     */
-  board: string;
+  /** The board as board JSON (boardJson.ts), at most 525 KiB compact */
+  board: unknown;
   /**
      * The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt
      * @maxLength 420000

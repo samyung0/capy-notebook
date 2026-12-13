@@ -1,79 +1,68 @@
+import { anonymousBoardUrl } from '@/api/anonymous';
 import {
   AssetGone,
+  boardUpload,
   holdAsset,
   type LoadedAsset,
   loadAsset,
 } from '@/features/materials/assetLoader';
-import { fromBase64, toBase64 } from './base64';
+import { toBase64 } from './base64';
 import type { BoardImages } from './boardImages';
+import type { BoardJson } from './boardJson';
 
-/** A board kept as a material's `board` editor asset: its saved document gzipped
- * (a drawn sample answer, Q3; a quiz's drawn canvas, Epo 2026-11-23). Fetched
- * and inflated in the browser. */
+/** A board kept as a material's `board` editor asset (a drawn sample answer,
+ * Q3; a quiz's drawn canvas, Epo 2026-11-23): board JSON in the asset's row
+ * (Epo 2026-12-12), read as the saved document the board mounts from. */
 
-export const gzipBoard = (doc: string) =>
-  new Response(
-    new Blob([fromBase64(doc) as Uint8Array<ArrayBuffer>])
-      .stream()
-      .pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer();
+// Only concurrent readers of the same shared URL share a download.
+const pending = new Map<string, Promise<string>>();
 
-export const boardFile = (packed: ArrayBuffer, name: string) =>
-  new File([packed], name, { type: 'application/gzip' });
+// A held file needs converting only once. Load Yjs only when opening a board.
+const built = new WeakMap<Blob, Promise<string>>();
+export function beginBoardUpload() {
+  const saved = boardUpload();
+  return (id: string, json: BoardJson, doc: string) => {
+    const blob = new Blob([JSON.stringify(json)], { type: 'application/json' });
+    built.set(blob, Promise.resolve(doc));
+    saved(id, blob);
+  };
+}
 
-/** Boards this tab holds apart from the loader, by asset id, base64: one
- * uploaded here (shown from the document in hand), and a shared page's, read
- * from its own asset route. */
-const fetched = new Map<string, Promise<string>>();
+async function build(json: BoardJson) {
+  const { boardFromJson } = await import('./boardJson');
+  return toBase64(boardFromJson(json));
+}
 
-/** A board just uploaded as `assetId`: shown from the document in hand. */
-export const rememberBoardAsset = (assetId: string, doc: string) =>
-  fetched.set(assetId, Promise.resolve(doc));
+async function fromFile(blob: Blob) {
+  return build(JSON.parse(await blob.text()));
+}
 
-/** Boards read through the loader, by the file it gave: the file is the same
- * object while a view holds it, so it is inflated once, and checked each time. */
-const inflated = new WeakMap<Blob, Promise<string>>();
-
-const inflate = async (packed: Blob) =>
-  toBase64(
-    new Uint8Array(
-      await new Response(
-        packed.stream().pipeThrough(new DecompressionStream('gzip'))
-      ).arrayBuffer()
-    )
-  );
-
-/** A board asset's document, base64, as `mountDrawingBoard` takes it: from
- * `url` where the page names one (a shared page's asset route), else through
- * the loader (assetLoader.ts), checked as any asset is. A failure is fetched
- * again on the next ask, not retried here. */
 export function boardFromAsset(assetId: string, url?: string): Promise<string> {
-  const held = fetched.get(assetId);
-  if (held) return held;
   if (!url)
     return loadAsset(assetId).then(({ blob }) => {
       if (!blob) throw new Error('board asset without a file');
-      let doc = inflated.get(blob);
+      let doc = built.get(blob);
       if (!doc) {
-        doc = inflate(blob);
-        inflated.set(blob, doc);
+        doc = fromFile(blob);
+        built.set(blob, doc);
       }
       return doc;
     });
-  const board = fetch(url).then(async (response) => {
-    if (!response.ok)
-      throw new Error(`board asset fetch failed: ${response.status}`);
-    return inflate(await response.blob());
-  });
-  board.catch(() => fetched.delete(assetId));
-  fetched.set(assetId, board);
+  const route = anonymousBoardUrl(url);
+  const held = pending.get(route);
+  if (held) return held;
+  const board = fetch(route)
+    .then(async (response) => {
+      if (!response.ok)
+        throw new Error(`board asset fetch failed: ${response.status}`);
+      return build(await response.json());
+    })
+    .finally(() => pending.delete(route));
+  pending.set(route, board);
   return board;
 }
 
-/** A picture on a question's canvas (Epo 2026-12-10, P8): its image asset's
- * file, from `url` where the page names one (a shared page's asset route),
- * else through the loader (assetLoader.ts). A failure is fetched again on the
- * board's next ask, not retried here. */
+/** A shared page supplies its own URL. A signed-in picture uses the device cache. */
 export async function pictureFromAsset(
   assetId: string,
   url?: string

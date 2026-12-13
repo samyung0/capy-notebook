@@ -260,6 +260,29 @@ pub(crate) async fn doc_rows(
         .collect())
 }
 
+/// A material's stored document bytes, read without its rows (memory
+/// admission, review N5): the content's base and log and its keys' (a
+/// quiz's load replays its other document too), with its kind. None before
+/// a first load stored it.
+pub async fn stored_bytes(
+    pool: &Pool,
+    material_id: &str,
+) -> Result<Option<(String, u64)>, StoreError> {
+    let client = pool.get().await?;
+    let found = client
+        .query_opt(
+            "SELECT m.kind, octet_length(d.state)::bigint + d.log_bytes
+                    + coalesce((SELECT octet_length(k.state)::bigint + k.log_bytes
+                                FROM material_yjs_keys k WHERE k.material_id=d.material_id), 0)
+                    AS bytes
+             FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
+             WHERE d.material_id=$1",
+            &[&material_id],
+        )
+        .await?;
+    Ok(found.map(|row| (row.get("kind"), row.get::<_, i64>("bytes").max(0) as u64)))
+}
+
 /// Loads a room's base and log, bootstrapping the row on first open.
 pub async fn load(
     pool: &Pool,
@@ -768,6 +791,28 @@ pub async fn save_sessions_now(
     Ok(())
 }
 
+/// The caller holds the material lock and replayed the entire prior log.
+/// Leave the version, agent holds and collection windows untouched. The
+/// next row is appended in this same transaction.
+pub(crate) async fn fold_before_append(
+    tx: &Transaction<'_>,
+    doc: Doc,
+    material_id: &str,
+    through: i64,
+    base: &[u8],
+) -> Result<(), StoreError> {
+    let (state_table, log) = doc.tables();
+    tx.execute(
+        &format!(
+            "WITH folded AS (DELETE FROM {log} WHERE material_id=$1 AND seq <= $2)
+                  UPDATE {state_table} SET state=$3, log_rows=0, log_bytes=0 WHERE material_id=$1"
+        ),
+        &[&material_id, &through, &base],
+    )
+    .await?;
+    Ok(())
+}
+
 /// Appends `row` as version `version` of `doc` under the caller's lock: the
 /// material's version moves for either document, the log counters are the
 /// document's own.
@@ -885,6 +930,53 @@ const IT_STORE_LATER: &str = "capy-it-store-later";
 /// this: its open room still holds what the stored copy collected meanwhile.
 const IT_FOLDED_LATER: &str = "capy-it-folded-later";
 
+/// A room can reopen before its unload runs. Check the durable log under
+/// the same lock as a writer, even when the closing board saw no rows.
+/// Release both the lock and the connection before waiting for memory.
+/// A dirty board goes through the regular locked fold, which reads the
+/// current rows and rechecks the schema after the wait.
+pub async fn fold_unloaded_board(
+    pool: &Pool,
+    material_id: &str,
+    schema: i64,
+    work: &crate::work::WorkLimit,
+) -> Result<(), StoreError> {
+    let pending = {
+        let mut client = pool.get().await?;
+        let tx = client.transaction().await?;
+        access::lock_material(&tx, material_id).await?;
+        let row = tx
+            .query_opt(
+                "SELECT octet_length(d.state)::bigint + d.log_bytes
+                 FROM material_yjs_documents d
+                 WHERE d.material_id=$1 AND d.room_schema::bigint=$2 AND EXISTS (
+                     SELECT 1 FROM material_yjs_updates WHERE material_id=$1
+                 ) FOR UPDATE OF d",
+                &[&material_id, &schema],
+            )
+            .await?;
+        tx.commit().await?;
+        row
+    };
+    let Some(row) = pending else {
+        return Ok(());
+    };
+    let kind = crate::work::WorkKind::UnloadFold;
+    let bytes = row.get::<_, i64>(0).max(0) as u64;
+    let permit = work.acquire(kind, material_id, kind.charge(bytes)).await;
+    fold(
+        pool,
+        material_id,
+        schema,
+        Doc::Content,
+        None,
+        None,
+        Some(permit),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Merges the base and the rows up to `through` (all when `None`) into a new
 /// base after the load check (DESIGN.md 3.5). Rows appended meanwhile stay.
 /// With `holds` (the collection's switch on, notes only) the new base is
@@ -917,27 +1009,33 @@ pub async fn fold(
     let tx = client.transaction().await?;
     access::lock_material(&tx, material_id).await?;
     let (state_table, log) = doc.tables();
+    // A clean close still checks the schema and releases damaged holds.
+    // Keep the (possibly multi-MiB) base in Postgres when no row qualifies.
     let current = tx
-        .query(
+        .query_opt(
             &format!(
-                "SELECT s.state, d.room_schema, d.agent_held, m.kind
+                "SELECT CASE WHEN EXISTS (
+                     SELECT 1 FROM {log} WHERE material_id=$1 AND ($2::bigint IS NULL OR seq <= $2)
+                 ) THEN s.state END AS state, d.room_schema, d.agent_held, m.kind
                  FROM {state_table} s
                  JOIN material_yjs_documents d ON d.material_id=s.material_id
                  JOIN materials m ON m.id=s.material_id
                  WHERE s.material_id=$1 FOR UPDATE OF d"
             ),
-            &[&material_id],
+            &[&material_id, &through],
         )
         .await?;
-    let Some(current) = current.first() else {
+    let Some(current) = current else {
         return Ok(None);
     };
-    largest.note(current.get::<_, &[u8]>("state").len());
+    let base: Option<&[u8]> = current.get("state");
+    if let Some(base) = base {
+        largest.note(base.len());
+    }
     if i64::from(current.get::<_, i32>("room_schema")) != schema {
         let _ = tx.rollback().await;
         return Ok(None);
     }
-    let base: Vec<u8> = current.get("state");
     let model = match doc {
         Doc::Content => Model::of(current.get("kind")),
         Doc::Keys => Model::Item(items::Kind::QuizKeys),
@@ -964,6 +1062,10 @@ pub async fn fold(
         if let Some(holds) = holds.as_mut() {
             holds.held.merge_with(held);
         }
+    }
+    if base.is_none() {
+        tx.commit().await?;
+        return Ok(None);
     }
     let rows = doc_rows(&tx, doc, material_id, through).await?;
     for (_, row) in &rows {
@@ -998,9 +1100,10 @@ pub async fn fold(
         tokio::task::spawn_blocking(move || -> Result<Built, StoreError> {
             let scratch = ydoc::scratch_doc();
             let updates: Vec<Vec<u8>> = rows.into_iter().map(|(_, row)| row).collect();
-            ydoc::replay(&scratch, &base, &updates)
+            let base: &[u8] = current.get("state");
+            ydoc::replay(&scratch, base, &updates)
                 .map_err(|error| StoreError::Other(error.to_string()))?;
-            drop((base, updates));
+            drop((current, updates));
             let txn = scratch.transact();
             model.assert_roots(&txn).map_err(StoreError::Invalid)?;
             // A board keeps no sessions, so it never collects: its base is
@@ -1194,7 +1297,11 @@ fn loaded(state: &[u8], before: &yrs::Doc, model: Model, client: u64) -> Result<
     {
         let (before, after) = (before.transact(), loaded.transact());
         model.assert_roots(&after)?;
-        if model.document_value(&before)? != model.document_value(&after)? {
+        let equal = match model {
+            Model::Note => notes::plate::same_value(&before, &after).map_err(|e| e.to_string())?,
+            _ => model.document_value(&before)? == model.document_value(&after)?,
+        };
+        if !equal {
             return Err("the collected state holds another value".into());
         }
         if before.state_vector() != after.state_vector() {
@@ -1462,6 +1569,8 @@ pub struct Held {
 
 /// What a projection reads of a material's durable state.
 pub enum Stored {
+    /// A background quiz projection already covered by another writer.
+    Current(i64),
     /// A board whose base was stored with its projection.
     Board(BoardRows),
     /// Every other material, and a board whose base was stored before its
@@ -1472,7 +1581,11 @@ pub enum Stored {
 /// What a projection from the durable rows reads: a board's base projection
 /// and log, or else the base and the whole log. `None` when the material
 /// has no Yjs row.
-pub async fn durable(pool: &Pool, material_id: &str) -> Result<Option<Stored>, StoreError> {
+pub async fn durable(
+    pool: &Pool,
+    material_id: &str,
+    skip_current_quiz: bool,
+) -> Result<Option<Stored>, StoreError> {
     let mut pooled = Pooled::new(pool.get().await?);
     let (client, largest) = pooled.parts();
     // One snapshot: a fold committing between the base and the rows would
@@ -1487,12 +1600,13 @@ pub async fn durable(pool: &Pool, material_id: &str) -> Result<Option<Stored>, S
     let found = tx
         .query(
             "SELECT d.stored_version, d.projected_version, m.kind, d.base_projection,
-                    CASE WHEN m.kind='canvas' AND d.base_projection IS NOT NULL
+                    CASE WHEN ($2 AND m.kind='quiz' AND d.stored_version=d.projected_version)
+                           OR (m.kind='canvas' AND d.base_projection IS NOT NULL)
                          THEN NULL ELSE d.state END AS state,
                     CASE WHEN m.kind='canvas' THEN m.content->'value'->0->'images' END AS images
              FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
              WHERE d.material_id=$1",
-            &[&material_id],
+            &[&material_id, &skip_current_quiz],
         )
         .await?;
     let Some(row) = found.first() else {
@@ -1500,6 +1614,10 @@ pub async fn durable(pool: &Pool, material_id: &str) -> Result<Option<Stored>, S
     };
     let version: i64 = row.get("stored_version");
     let kind: String = row.get("kind");
+    if skip_current_quiz && kind == "quiz" && row.get::<_, i64>("projected_version") == version {
+        tx.commit().await?;
+        return Ok(Some(Stored::Current(version)));
+    }
     let log = rows(&tx, material_id, Some(version)).await?;
     let first = log.first().map(|(seq, _)| *seq);
     let log: Vec<Vec<u8>> = log.into_iter().map(|(_, update)| update).collect();
@@ -1798,6 +1916,34 @@ mod tests {
         material
     }
 
+    #[tokio::test]
+    async fn only_a_current_background_quiz_skips_both_replays() {
+        let Some(pool) = it_pool() else { return };
+        let block = serde_json::json!({"type":"quiz","id":"quiz","children":[]});
+        let quiz = it_material(&pool, "quiz", block).await;
+        let loaded = load(&pool, &quiz, 1, Doc::Content).await.unwrap();
+        assert!(
+            matches!(durable(&pool, &quiz, true).await.unwrap(), Some(Stored::Current(v)) if v == loaded.stored_version)
+        );
+        assert!(matches!(
+            durable(&pool, &quiz, false).await.unwrap(),
+            Some(Stored::Replay(Durable { keys: Some(_), .. }))
+        ));
+        let client = pool.get().await.unwrap();
+        client.execute(
+            "UPDATE material_yjs_documents SET stored_version=stored_version+1 WHERE material_id=$1",
+            &[&quiz],
+        ).await.unwrap();
+        assert!(matches!(
+            durable(&pool, &quiz, true).await.unwrap(),
+            Some(Stored::Replay(Durable { keys: Some(_), .. }))
+        ));
+        client.execute(
+            "UPDATE material_yjs_documents SET projected_version=stored_version WHERE material_id=$1",
+            &[&quiz],
+        ).await.unwrap();
+    }
+
     /// A board's stored base and its stored indexes, checked against the
     /// state: they read back as the indexes of the document the state
     /// decodes to (`board::Indexes::of_doc`), its state vector and delete
@@ -1829,6 +1975,85 @@ mod tests {
         ydoc::replay(&doc, &state, &[] as &[&[u8]]).unwrap();
         assert_eq!(indexes, Indexes::of_doc(&doc.transact()));
         (state, indexes)
+    }
+
+    #[tokio::test]
+    async fn board_unload_skips_clean_work_and_folds_writes_during_the_wait() {
+        use crate::work::{WorkKind, WorkLimit};
+        use tokio::time::{Duration, timeout};
+        use yrs::Map as _;
+
+        let Some(pool) = it_pool() else { return };
+        let block = serde_json::json!({
+            "type": "canvas_board", "id": "board", "children": [{ "text": "" }],
+            "version": 0, "images": [],
+        });
+        let board = it_material(&pool, "canvas", block).await;
+        let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();
+        let work = WorkLimit::new(1024, || {});
+        let held = work.acquire(WorkKind::Fold, "other", 1024).await;
+        let limit = Duration::from_secs(5);
+        timeout(limit, fold_unloaded_board(&pool, &board, 1, &work))
+            .await
+            .expect("a clean unload does not need the pool")
+            .unwrap();
+
+        let writer = yrs::Doc::with_options(ydoc::doc_options(7));
+        ydoc::replay(&writer, &loaded.base, &loaded.rows).unwrap();
+        let blocks = writer.get_or_insert_map("blocks");
+        let draw = |id: &'static str| {
+            let before = writer.transact().state_vector();
+            blocks.insert(&mut writer.transact_mut(), id, yrs::MapPrelim::default());
+            writer.transact().encode_state_as_update_v1(&before)
+        };
+        let none = sessions::Unsaved::default();
+        append(
+            &pool,
+            &board,
+            1,
+            Doc::Content,
+            &draw("first"),
+            &[],
+            &none,
+            &[],
+        )
+        .await
+        .unwrap();
+        let closing = fold_unloaded_board(&pool, &board, 1, &work);
+        let concurrent_write = async {
+            while work.queue() == 0 {
+                tokio::task::yield_now().await;
+            }
+            // This append needs the same material lock. It must commit
+            // while the unload is queued for memory.
+            append(
+                &pool,
+                &board,
+                1,
+                Doc::Content,
+                &draw("second"),
+                &[],
+                &none,
+                &[],
+            )
+            .await
+            .unwrap();
+            drop(held);
+        };
+        timeout(limit, async {
+            let (folded, ()) = tokio::join!(closing, concurrent_write);
+            folded.unwrap();
+        })
+        .await
+        .expect("the memory wait leaves the material unlocked");
+        let loaded = load(&pool, &board, 1, Doc::Content).await.unwrap();
+        assert!(loaded.rows.is_empty());
+        let reopened = ydoc::scratch_doc();
+        ydoc::replay(&reopened, &loaded.base, &loaded.rows).unwrap();
+        let blocks = reopened.get_or_insert_map("blocks");
+        for id in ["first", "second"] {
+            assert!(blocks.contains_key(&reopened.transact(), id));
+        }
     }
 
     /// Bytes-room steps 1b and 2: a board's base is stored with all its
@@ -1947,7 +2172,7 @@ mod tests {
         let version = append(&pool, &board, 1, Doc::Content, &row, &[], &none, &[])
             .await
             .unwrap();
-        let Some(Stored::Board(between)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Board(between)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a board with its projection reads it");
         };
         assert_eq!(
@@ -1976,7 +2201,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let Some(Stored::Replay(replay)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Replay(replay)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a board without its projection is replayed");
         };
         assert_eq!(replay.base, stored_indexes_match(&pool, &board).await.0);
@@ -2042,12 +2267,12 @@ mod tests {
             }
         };
         // The fold took the first row: the second is left, right after it.
-        let Some(Stored::Board(between)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Board(between)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a board with its own projection reads it");
         };
         assert_eq!(between.rows.len(), 1);
         stale(stored[0] - 1).await;
-        let Some(Stored::Replay(replay)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Replay(replay)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a stale projection before the rows left is replayed");
         };
         assert_eq!(replay.base, stored_indexes_match(&pool, &board).await.0);
@@ -2058,11 +2283,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(matches!(
-            durable(&pool, &board).await.unwrap(),
+            durable(&pool, &board, true).await.unwrap(),
             Some(Stored::Board(_))
         ));
         stale(stored[0]).await;
-        let Some(Stored::Replay(replay)) = durable(&pool, &board).await.unwrap() else {
+        let Some(Stored::Replay(replay)) = durable(&pool, &board, true).await.unwrap() else {
             panic!("a stale projection with no rows left is replayed");
         };
         assert!(replay.rows.is_empty());

@@ -9,13 +9,12 @@ import type { DrawingPictureLink } from './drawingPictureLink.ts';
 export interface DrawingOutputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The board's saved document, gzipped; the link is the same all hour and lasts two */
-  boardUrl: string;
+  /** The board's stored size, as charged */
   bytes: number;
   id: string;
-  /** The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one */
+  /** The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that is the same all hour and lasts two, absent for a drawing kept without one */
   imageUrl?: string;
   partId: string;
-  /** The pictures on the board, each by the id its image block names, as links that last as the board's does: its own, and its question's canvas's it points to */
+  /** The pictures on the board, each by the id its image block names, as links that last as the picture's does: its own, and its question's canvas's it points to */
   pictures: DrawingPictureLink[];
 }

@@ -133,6 +133,7 @@ export type {
   LocaleInputBody,
   MarkedDrawing,
   MarkedDrawings,
+  MaterialCollaborationState,
   MaterialRef,
   MaterialUpdateResult,
   // Agent activity's Member and App options; MCPCallFilters below is the
@@ -411,6 +412,7 @@ export type {
   AssignmentMine,
   AssignmentPartMark,
   AssignmentPartReport,
+  AssignmentPublishError,
   AssignmentWrongAnswer,
   BankMarksOutputBody as BankTopicMarks,
   BankProgressOutputBody as BankProgress,

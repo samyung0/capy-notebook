@@ -7,15 +7,13 @@ import unicodedata
 
 import pymupdf
 
+from .source_text import center_inside
+
 
 def _canonical(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).replace("\xad", "")
     text = re.sub(r"(?<=[^\W\d_])-[ \t]*\n\s*(?=[a-zäöüß])", "", text)
     return "".join(text.split())
-
-
-def _inside(box, area: pymupdf.Rect) -> bool:
-    return area.contains(pymupdf.Point((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
 
 
 def _disjoint(box, area: pymupdf.Rect) -> bool:
@@ -71,7 +69,7 @@ def page_evidence(data: bytes, blocks: list[dict]) -> dict:
                     for span in line["spans"]
                     if not _disjoint(span["bbox"], area)
                     for char in span["chars"]
-                    if _inside(char["bbox"], area)
+                    if center_inside(char["bbox"], area)
                 )
                 for group in groups
                 if not _disjoint(group["bbox"], area)
@@ -87,7 +85,7 @@ def page_evidence(data: bytes, blocks: list[dict]) -> dict:
                 and span["type"] != 3
                 and span["dir"][0] > 0.99
                 for char in span["chars"]
-                if chr(char[0]).isalpha() and _inside(char[3], area)
+                if chr(char[0]).isalpha() and center_inside(char[3], area)
             )
             if visible >= sum(c.isalpha() for c in text):
                 headings.append(index)

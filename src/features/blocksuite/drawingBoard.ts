@@ -147,7 +147,6 @@ import { fitImageOffThread } from '@/lib/fitImageOffThread';
 import { fromBase64, toBase64 } from './base64';
 import { anyOutside, mountAnswerArea, storedArea } from './boardArea';
 import { BoardBlobSource } from './boardBlobs';
-import { refusedValue } from './boardCharacters';
 import { ChartElementModel, chartExtensions, openChart } from './boardChart';
 import { asImage } from './boardData';
 import {
@@ -169,6 +168,7 @@ import {
 import { gateBoardWrites } from './boardGates';
 import { IMAGE_SIDE_MAX, type Vec } from './boardGeometry';
 import type { BoardImages } from './boardImages';
+import { boardJsonBytes, boardToJson } from './boardJson';
 import { watchNoteLinks } from './boardNoteLinks';
 import {
   addPlane,
@@ -186,11 +186,10 @@ import {
   refreshMaterialCards,
   type WorkspaceLinks,
 } from './boardCards';
-import { inPicture, remeasureOnFonts } from './boardDone';
+import { decodePicture, inPicture, remeasureOnFonts } from './boardDone';
 import { closeBoardEditor, watchBoardEditor } from './boardEditorShell';
 import { keepToCatalog, savedCopy } from './boardKeep';
 import {
-  formulaRefusal,
   inlineFormulas,
   inlineFormulasDrawn,
   leftOutOfCopy,
@@ -230,6 +229,12 @@ import {
   questionCopy,
 } from './questionLock';
 import { followTextEditors, openRoomStore } from './roomStore';
+import {
+  boardItems,
+  COUNTED_KINDS,
+  PICTURE_KINDS,
+  refusal,
+} from './serverDrawn';
 
 // BlockSuite's notices show in the app's own toast (local change 33), in the
 // app's language (chromeLabels.ts). They come as bare English strings, a refusal
@@ -433,6 +438,10 @@ export type DrawingBoardOptions = {
   /** A student's answer (Epo 2026-12-05, L1): its planes offer no measured
    * angle sizes or lengths, which would answer the question. */
   answering?: boolean;
+  /** A board the server may draw (serverDrawn.ts `isServerDrawn`): a
+   * question's canvas or a drawn sample answer. Its formula cards and its
+   * planes' refuse a character its picture can't draw (Epo 2026-12-11). */
+  serverDrawn?: boolean;
   /** A fresh board starts with a plane card: the dev pages. Every answer starts on the
    * same plain board (Epo 2026-11-06). */
   plane?: boolean;
@@ -506,25 +515,6 @@ function missingImage(
   ctx.textBaseline = 'middle';
   ctx.fillText(m.drawing_board_image_unavailable(), x + w / 2, y + h / 2, w);
   ctx.restore();
-}
-
-/** A pasted image to draw: its first frame, an animated GIF's or WebP's too,
- * whatever frame the page shows (Epo 2026-12-10, plan §5a), as the picture
- * renderer draws it, turned upright by its EXIF orientation as an `<img>` is.
- * An SVG, which createImageBitmap can't decode from a file and which has no
- * frames, as the page draws it. */
-async function decodeImage(file: Blob): Promise<CanvasImageSource> {
-  if (file.type !== 'image/svg+xml')
-    return createImageBitmap(file, { imageOrientation: 'from-image' });
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    return image;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 /** A copied image pasted on a canvas (in place of BlockSuite's own config):
@@ -704,8 +694,11 @@ export function mountDrawingBoard(
   );
   const { onChange } = options;
   if (onChange) store.spaceDoc.on('update', onChange);
+  // The blocks naming a picture file, by their catalog rows (serverDrawn.ts).
   const imageBlocks = () =>
-    store.getModelsByFlavour('affine:image') as ImageBlockModel[];
+    PICTURE_KINDS.flatMap((kind) =>
+      store.getModelsByFlavour(kind)
+    ) as ImageBlockModel[];
   // A new image is stored before BlockSuite adds its block (boardBlobs.ts),
   // which lands under BlockSuite's hash of the file: this tab's own block takes
   // the stored id as it lands, which is no step to undo. Another person's block
@@ -784,7 +777,7 @@ export function mountDrawingBoard(
       block?.refreshData?.();
     }
   };
-  markBoard(std, options.board, !options.images?.none);
+  markBoard(std, options.board, !options.images?.none, !!options.serverDrawn);
   if (options.workspace) lendWorkspace(std, options.workspace);
   // The board is one element of its own in the container, which goes with it:
   // whatever else its page keeps there (a loader, its cards) is never touched.
@@ -1196,14 +1189,14 @@ export function mountDrawingBoard(
     shown();
   });
 
-  /** A pasted image from its file, none when it cannot load; a note card by
+  /** A pasted image from its file, none when it cannot load or decode; a note card by
    * html2canvas, as it's DOM, less an empty inline formula (`leftOutOfCopy`). */
   const blockImage = async (block: GfxBlockElementModel) => {
     if (block instanceof ImageBlockModel) {
       const { sourceId } = block.props;
       const blob =
         sourceId && (await store.blobSync.get(sourceId).catch(() => null));
-      return blob ? decodeImage(blob) : null;
+      return blob ? decodePicture(blob) : null;
     }
     const view = std.view.getBlock(block.id);
     if (!view) return null;
@@ -1237,6 +1230,11 @@ export function mountDrawingBoard(
   const drawImage = async (use: 'download' | 'marking') => {
     await formulasDrawn(gfx);
     await inlineFormulasDrawn(board);
+    // Every face the board shows has loaded (one opened a moment ago, a
+    // script's subset loading at its first letter): one still loading draws
+    // the fallback's, and the picture differs from the server's. A load
+    // measures text again (`remeasureOnFonts`) before this goes on.
+    await document.fonts.ready;
     const renderer = surfaceOf(gfx)?.renderer;
     if (!(renderer instanceof CanvasRenderer))
       throw new Error('drawing board: no canvas renderer');
@@ -1433,6 +1431,14 @@ export function mountDrawingBoard(
         ...gfx.layer.canvasElements.filter(own),
         ...gfx.layer.blocks.filter(own),
       ]),
+    /** How many of the board's PICTURES_MAX it holds: its blocks whose rows
+     * count, two showing one file counted twice (serverDrawn.ts, Epo
+     * 2026-12-11). */
+    pictureCount: () =>
+      COUNTED_KINDS.reduce(
+        (count, kind) => count + store.getModelsByFlavour(kind).length,
+        0
+      ),
     /** What a canvas's presence reads of the board (boardPresenceView.ts): its
      * viewport, selection and text caret, and where others' marks go. */
     presence: boardPresenceView(std, gfx, board, uploads),
@@ -1453,36 +1459,22 @@ export function mountDrawingBoard(
       refreshMaterialCards();
       refreshMiscLists();
     },
-    /** Why Done refuses the board, the question's own parts left out, as the
-     * toast says it: the first character its picture cannot draw, as the
-     * server refuses an agent's (`picture::refused`), or the first inline
-     * formula the formula card would refuse; null when it holds neither. */
-    refused: async () => {
-      const blocks = store.spaceDoc.getMap<unknown>('blocks');
-      // A block with the blocks under it: a note's paragraphs.
-      const tree = (id: string): unknown[] => {
-        const block = blocks.get(id);
-        if (!(block instanceof Y.Map)) return [];
-        const children = block.get('sys:children');
-        return [
-          block,
-          ...(children instanceof Y.Array
-            ? children.toArray().flatMap((child) => tree(String(child)))
-            : []),
-        ];
-      };
-      const held = gfx.layer.blocks.filter(own).flatMap(({ id }) => tree(id));
-      const char = refusedValue([
-        ...gfx.layer.canvasElements.filter(own).map(({ yMap }) => yMap),
-        ...held,
-      ]);
-      if (char) return m.drawing_board_character_refused({ char });
-      for (const latex of held.flatMap(inlineFormulas)) {
-        const refusal = await formulaRefusal(latex);
-        if (refusal) return refusal;
-      }
-      return null;
-    },
+    /** Why Done refuses a board the server may draw, the question's own
+     * parts left out, as the toast says it (serverDrawn.ts `refusal`): the
+     * first character its picture cannot draw, as the server refuses an
+     * agent's (`picture::refused`), or the first inline formula the formula
+     * card would refuse; null when it holds neither. */
+    refused: () =>
+      refusal(
+        boardItems(
+          {
+            blocks: gfx.layer.blocks.filter(own),
+            elements: gfx.layer.canvasElements.filter(own),
+          },
+          store.spaceDoc.getMap<unknown>('blocks'),
+          inlineFormulas
+        )
+      ),
     /** Brings `id` into view when it is out of it, so a card's runner mounts. */
     reveal: (id: string) => {
       const element = gfx.getElementById(id);
@@ -1491,13 +1483,18 @@ export function mountDrawingBoard(
       if (!gfx.viewport.viewportBounds.contains(bound))
         gfx.viewport.setCenter(bound.center[0], bound.center[1]);
     },
-    /** The board to store, with no undo history and rounded (savedCopy). */
+    /** The board to store, with no undo history and rounded (savedCopy),
+     * and its size as the cap counts it: its board JSON's (Epo 2026-12-12),
+     * what the server keeps. */
     save: () => {
       finishPlot();
       // A note's size waiting on a pause in typing goes in (local change 75).
       saveNoteSizes(store);
       const update = savedCopy(store.spaceDoc, options.board);
-      return { bytes: update.byteLength, doc: toBase64(update) };
+      return {
+        bytes: boardJsonBytes(boardToJson(update)),
+        doc: toBase64(update),
+      };
     },
     /** Stops an editor's board taking edits, or lets it take them again, in
      * place: its view, its history and its tools stay mounted (a room that is

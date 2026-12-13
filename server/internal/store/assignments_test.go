@@ -287,6 +287,10 @@ type assignmentFixture struct {
 	quiz                  Quiz
 }
 
+func (f assignmentFixture) snapshot(qs []map[string]any) AssignmentQuiz {
+	return AssignmentQuiz{Questions: qs, Revision: f.quiz.Revision}
+}
+
 func newAssignmentFixture(t *testing.T, label string) assignmentFixture {
 	t.Helper()
 	f := newStudyFixture(t, label)
@@ -1213,7 +1217,7 @@ func TestAssignmentFrozenCopyAndDelete(t *testing.T) {
 	if _, err := f.s.GetAssignment(ctx, f.viewer, draft.ID, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a member read a draft: %v", err)
 	}
-	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now.Add(time.Minute))
+	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, f.snapshot(frozenFixture(t)), now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1724,7 +1728,7 @@ func TestAssignmentLockedPublisherLeavesStaffWritesOpen(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, `UPDATE users SET suspended_at=now(), suspended_reason='test' WHERE id=$1`, f.editor); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.RepublishAssignment(ctx, f.user, republished.ID, frozenFixture(t)[:1], now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, republished.ID, f.snapshot(frozenFixture(t)[:1]), now); err != nil {
 		t.Fatalf("republish err=%v", err)
 	}
 	var payer string
@@ -1750,7 +1754,7 @@ func TestFrozenStaffDeleteAnAssignment(t *testing.T) {
 		t.Fatal(err)
 	}
 	pushFrozen(t, f.s, f.editor, f.ws.ID)
-	_, err = f.s.RepublishAssignment(ctx, f.editor, created.ID, frozenFixture(t)[:1], now)
+	_, err = f.s.RepublishAssignment(ctx, f.editor, created.ID, f.snapshot(frozenFixture(t)[:1]), now)
 	wantOverQuotaLock(t, "frozen republish", err)
 	if err := f.s.DeleteAssignment(ctx, f.editor, created.ID); err != nil {
 		t.Fatalf("frozen delete err=%v", err)
@@ -2115,7 +2119,7 @@ func TestAssignmentChargesItsFrozenQuestions(t *testing.T) {
 	if used(f.user) != owner || used(f.editor) != editor {
 		t.Fatal("a draft was charged")
 	}
-	if _, err := f.s.PublishAssignment(ctx, f.editor, draft.ID, frozenFixture(t), now); err != nil {
+	if _, err := f.s.PublishAssignment(ctx, f.editor, draft.ID, f.snapshot(frozenFixture(t)), now); err != nil {
 		t.Fatal(err)
 	}
 	var size int64
@@ -2341,11 +2345,11 @@ func TestRepublishReplacesTheFrozenCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.s.RepublishAssignment(ctx, f.viewer, created.ID, frozenFixture(t)[:1], now); !errors.Is(err, ErrForbidden) {
+	if _, err := f.s.RepublishAssignment(ctx, f.viewer, created.ID, f.snapshot(frozenFixture(t)[:1]), now); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("a member republished: %v", err)
 	}
 	later := now.Add(time.Minute)
-	got, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, frozenFixture(t)[:1], later)
+	got, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, f.snapshot(frozenFixture(t)[:1]), later)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2395,13 +2399,13 @@ func TestRepublishReplacesTheFrozenCopy(t *testing.T) {
 		t.Fatalf("marked = %+v", marked)
 	}
 
-	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, nil, later); !errors.Is(err, ErrAssignmentQuizGone) {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, AssignmentQuiz{}, later); !errors.Is(err, ErrAssignmentQuizGone) {
 		t.Fatalf("no quiz = %v", err)
 	}
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, created.ID, true, later); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, frozenFixture(t), later); !errors.Is(err, ErrAssignmentClosed) {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(frozenFixture(t)), later); !errors.Is(err, ErrAssignmentClosed) {
 		t.Fatalf("closed = %v", err)
 	}
 }
@@ -2454,7 +2458,7 @@ func TestRepublishPaysOnlyForWhatItAdds(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := used(f.user)
-	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, decoded(), now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(decoded()), now); err != nil {
 		t.Fatal(err)
 	}
 	var rows int
@@ -2470,7 +2474,7 @@ func TestRepublishPaysOnlyForWhatItAdds(t *testing.T) {
 		t.Fatal(err)
 	}
 	editor := used(f.editor)
-	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, decoded(), now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, f.snapshot(decoded()), now); err != nil {
 		t.Fatal(err)
 	}
 	if used(f.editor) != editor+size || used(f.user) != owner-size {
@@ -2482,13 +2486,13 @@ func TestRepublishPaysOnlyForWhatItAdds(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, `UPDATE user_storage SET used_bytes=used_bytes+$2 WHERE user_id=$1`, f.editor, room); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, decoded(), now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, f.snapshot(decoded()), now); err != nil {
 		t.Fatalf("no bigger, at the limit: %v", err)
 	}
 	longer := decoded()
 	longer[0]["title"] = strings.Repeat("x", 500)
 	var quota *QuotaExceededError
-	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, longer, now); !errors.As(err, &quota) {
+	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, f.snapshot(longer), now); !errors.As(err, &quota) {
 		t.Fatalf("bigger, at the limit = %v", err)
 	}
 	if _, err := f.s.pool.Exec(ctx, `UPDATE user_storage SET used_bytes=used_bytes-$2 WHERE user_id=$1`, f.editor, room); err != nil {
@@ -2506,7 +2510,7 @@ func TestRepublishPaysOnlyForWhatItAdds(t *testing.T) {
 	}
 	both := decoded()
 	both[0]["stem"] = append(both[0]["stem"].([]any), map[string]any{"type": "image", "image": map[string]any{"assetId": secondID}, "width": 10.0, "height": 10.0, "description": "Second"})
-	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, both, now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.editor, created.ID, f.snapshot(both), now); err != nil {
 		t.Fatal(err)
 	}
 	var grown int64
@@ -2549,7 +2553,7 @@ func TestCountedAttemptComparesShares(t *testing.T) {
 	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, first.ID, map[string]any{"p2": "osmosis"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, frozenFixture(t)[:1], now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(frozenFixture(t)[:1]), now); err != nil {
 		t.Fatal(err)
 	}
 	second, err := f.s.StartAssignment(ctx, f.viewer, created.ID, false, now.Add(time.Second))
@@ -2591,7 +2595,7 @@ func TestRepublishDropsAnswersThatNoLongerFit(t *testing.T) {
 	first := keyed[0]["parts"].([]any)[0].(map[string]any)
 	first["answer"].(map[string]any)["correct"] = []any{float64(0)}
 	first["blocks"] = []any{map[string]any{"type": "text", "text": "Pick one"}}
-	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, keyed, now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(keyed), now); err != nil {
 		t.Fatal(err)
 	}
 	view, err := f.s.GetAssignmentAttempt(ctx, f.viewer, run.ID, now)
@@ -2604,7 +2608,7 @@ func TestRepublishDropsAnswersThatNoLongerFit(t *testing.T) {
 	// The chosen option moved: its answer goes, the other stays.
 	moved := frozenFixture(t)
 	moved[0]["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)["options"] = []any{"b", "a"}
-	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, moved, now); err != nil {
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(moved), now); err != nil {
 		t.Fatal(err)
 	}
 	if view, err = f.s.GetAssignmentAttempt(ctx, f.viewer, run.ID, now); err != nil {
@@ -2711,7 +2715,7 @@ func TestAssignmentSaysItsQuizChanged(t *testing.T) {
 	if got.Manage.QuizUpdatedAt == nil || !got.Manage.QuizUpdatedAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("quizUpdatedAt = %v, want %v", got.Manage.QuizUpdatedAt, now.Add(time.Minute))
 	}
-	republished, err := f.s.RepublishAssignment(ctx, f.user, created.ID, frozenFixture(t), now.Add(2*time.Minute))
+	republished, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(frozenFixture(t)), now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

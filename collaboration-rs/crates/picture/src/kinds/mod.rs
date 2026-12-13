@@ -12,7 +12,9 @@ mod chart;
 mod connector;
 mod formula;
 pub(crate) mod image;
-mod js;
+pub(crate) mod js;
+
+pub(crate) use plane::number::js_string;
 mod marks;
 mod note;
 mod plane;
@@ -22,6 +24,9 @@ mod solid;
 mod stroke;
 mod text;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use tiny_skia::Color;
 use yrs::Any;
 
@@ -29,7 +34,7 @@ use crate::board::{AREA_H, AREA_W, Item, Layer, Read, Value};
 use crate::display::{self, DisplayList, GlyphRun, PlacedGlyph};
 use crate::geometry::{Matrix, intersects, overlaps, turned_bound};
 use crate::text::Font;
-use crate::{Fonts, ImageSource, Refusal};
+use crate::{Fonts, ImageSource, Refusal, catalog};
 
 /// The longest side of Done's picture (`IMAGE_SIDE_MAX`).
 const IMAGE_SIDE_MAX: f64 = 1568.0;
@@ -69,22 +74,44 @@ pub struct Ctx<'a> {
     pub frame: Frame,
     pub fonts: &'a Fonts,
     pub images: &'a dyn ImageSource,
-    /// The whole board, for what one item reads of others (a connector's
-    /// ends).
-    pub read: &'a Read,
+    /// Each note laid out once a draw ([note::measured]), taken when drawn.
+    notes: RefCell<HashMap<String, note::Laid>>,
+    /// Each connector's route, made once a draw from the whole board (its
+    /// ends are other items).
+    routes: connector::Routes,
+}
+
+impl<'a> Ctx<'a> {
+    /// The board's context, its notes laid out already (`notes`) and its
+    /// connectors routed now.
+    pub fn new(
+        read: &Read,
+        fonts: &'a Fonts,
+        images: &'a dyn ImageSource,
+        notes: HashMap<String, note::Laid>,
+    ) -> Result<Ctx<'a>, Refusal> {
+        Ok(Ctx {
+            frame: Frame::of(read.area),
+            fonts,
+            images,
+            notes: RefCell::new(notes),
+            routes: connector::routes(read)?,
+        })
+    }
 }
 
 /// The board's display list.
 pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<DisplayList, Refusal> {
+    // Nothing is laid out of a board past its bounds.
+    for item in &read.items {
+        if let Err(bound) = crate::bounds::check(item)? {
+            return Err(bound.refusal(item));
+        }
+    }
     // Notes at the size they lay out to, as the tab shows them.
-    let measured = note::measured(read, images, fonts)?;
+    let (measured, notes) = note::measured(read, images, fonts)?;
     let read = measured.as_ref().unwrap_or(read);
-    let ctx = Ctx {
-        frame: Frame::of(read.area),
-        fonts,
-        images,
-        read,
-    };
+    let ctx = Ctx::new(read, fonts, images, notes)?;
     // The parts' sheet; an empty one changes no pixel, so it is left out.
     let parts = layers(read, &ctx, |item| item.locked)?;
     let mut items = Vec::new();
@@ -110,27 +137,24 @@ fn layers(
     ctx: &Ctx,
     draws: impl Fn(&Item) -> bool,
 ) -> Result<Vec<display::Item>, Refusal> {
-    let seen = |item: &Item| -> Result<bool, Refusal> {
-        Ok(match bound(item, read)? {
-            Some(bound) => overlaps(ctx.frame.bound, bound),
-            None => false,
-        })
-    };
     let mut out = Vec::new();
     for layer in &read.layers {
         match layer {
             Layer::Canvas(ids) => {
                 let mut sheet = Vec::new();
                 for item in ids.iter().map(|&i| &read.items[i]) {
-                    if !draws(item) || !seen(item)? {
+                    if !draws(item) {
+                        continue;
+                    }
+                    let Some(bound) = bound(item, ctx)? else {
+                        continue;
+                    };
+                    if !overlaps(ctx.frame.bound, bound) {
                         continue;
                     }
                     // The renderer's own checks: shown, and in its cull.
                     let props = Props(item);
-                    if props.boolean("hidden", false)? {
-                        continue;
-                    }
-                    if !bound(item, read)?.is_some_and(|bound| intersects(bound, ctx.frame.bound)) {
+                    if props.boolean("hidden", false)? || !intersects(bound, ctx.frame.bound) {
                         continue;
                     }
                     sheet.extend(element(item, ctx)?);
@@ -144,7 +168,9 @@ fn layers(
             }
             Layer::Blocks(ids) => {
                 for item in ids.iter().map(|&i| &read.items[i]) {
-                    if draws(item) && seen(item)? {
+                    if draws(item)
+                        && bound(item, ctx)?.is_some_and(|bound| overlaps(ctx.frame.bound, bound))
+                    {
                         out.extend(block(item, ctx)?);
                     }
                 }
@@ -157,12 +183,12 @@ fn layers(
 /// An item's `elementBound`: its box turned with it. A group's comes from
 /// what it holds and draws nothing, so it has none here; a connector's is
 /// its route's with its label, none without a route.
-fn bound(item: &Item, read: &Read) -> Result<Option<[f64; 4]>, Refusal> {
+fn bound(item: &Item, ctx: &Ctx) -> Result<Option<[f64; 4]>, Refusal> {
     if item.kind == "group" {
         return Ok(None);
     }
-    if item.kind == "connector" {
-        return connector::element_bound(item, read);
+    if item.kind == "connector" && !item.block {
+        return connector::element_bound(item, ctx);
     }
     let props = Props(item);
     // A shape's figure reaches as far as its marks (`figureOf`).
@@ -174,18 +200,35 @@ fn bound(item: &Item, read: &Read) -> Result<Option<[f64; 4]>, Refusal> {
     Ok(Some(turned_bound(figure, props.number("rotate", 0.0)?)))
 }
 
+/// How the board catalog's row says a kind draws in the picture
+/// (todo-canvas-picture-renderer.md §12): an element's type or a block's
+/// flavour; none for a kind it does not list.
+fn picture_of(kind: &str, block: bool) -> Option<&'static str> {
+    if block {
+        catalog::BLOCKS
+            .iter()
+            .find(|row| row.flavour == kind)
+            .map(|row| row.picture)
+    } else {
+        catalog::ELEMENTS
+            .iter()
+            .find(|row| row.kind == kind)
+            .map(|row| row.picture)
+    }
+}
+
 fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
-    match item.kind.as_str() {
-        "shape" => shape::draw(item, ctx),
-        "brush" | "highlighter" => stroke::draw(item, ctx),
-        "text" => text::draw(item, ctx),
-        "group" => Ok(Vec::new()),
-        "connector" => connector::draw(item, ctx),
-        "plane" => plane::draw(item, ctx),
-        "chart" => chart::draw(item, ctx),
-        "formula" => formula::draw(item, ctx),
-        "solid" => solid::draw(item, ctx),
-        other => Err(Refusal::Unsupported(format!("{other} elements"))),
+    match (picture_of(&item.kind, false), item.kind.as_str()) {
+        (Some("nothing"), _) => Ok(Vec::new()),
+        (Some("itself"), "shape") => shape::draw(item, ctx),
+        (Some("itself"), "brush" | "highlighter") => stroke::draw(item, ctx),
+        (Some("itself"), "text") => text::draw(item, ctx),
+        (Some("itself"), "connector") => connector::draw(item, ctx),
+        (Some("itself"), "plane") => plane::draw(item, ctx),
+        (Some("itself"), "chart") => chart::draw(item, ctx),
+        (Some("itself"), "formula") => formula::draw(item, ctx),
+        (Some("itself"), "solid") => solid::draw(item, ctx),
+        (_, other) => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
 }
 
@@ -197,10 +240,16 @@ pub fn joined_bound(item: &Item) -> Result<([f64; 4], f64), Refusal> {
 }
 
 fn block(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
-    match item.kind.as_str() {
-        "affine:image" => image::draw(item, ctx),
-        "affine:note" => note::draw(item, ctx),
-        other => Err(Refusal::Unsupported(format!("{other} blocks"))),
+    match (picture_of(&item.kind, true), item.kind.as_str()) {
+        // The board's own page and surface are no items: a second one met
+        // here is refused, as before the rows (review 2026-12-11).
+        (_, other @ ("affine:page" | "affine:surface")) => {
+            Err(Refusal::Unsupported(format!("{other} blocks")))
+        }
+        (Some("nothing"), _) => Ok(Vec::new()),
+        (Some("itself"), "affine:image") => image::draw(item, ctx),
+        (Some("itself"), "affine:note") => note::draw(item, ctx),
+        (_, other) => Err(Refusal::Unsupported(format!("{other} blocks"))),
     }
 }
 
@@ -359,5 +408,59 @@ mod tests {
         assert_eq!((x, y), (0.0, 0.0));
         let (x, y) = frame.origin(2020.0, 1150.0).apply(0.0, 0.0);
         assert!((x - 1568.0).abs() < 1e-9 && (y - 980.0).abs() < 1e-9);
+    }
+
+    /// Every kind a question's board holds draws itself, or nothing (a
+    /// group), as its catalog row says (plan §12); a mind map, whose row is
+    /// `refused`, is refused as a kind the renderer does not draw, and so is
+    /// a stray second surface, though its row is `nothing`.
+    #[test]
+    fn kinds_draw_as_their_catalog_rows_say() {
+        for row in catalog::ELEMENTS {
+            let want = match (row.boards.contains(&"question"), row.kind) {
+                (true, "group") => "nothing",
+                (true, _) => "itself",
+                (false, _) => "refused",
+            };
+            assert_eq!(picture_of(row.kind, false), Some(want), "{}", row.kind);
+        }
+        assert_eq!(picture_of("affine:image", true), Some("itself"));
+        assert_eq!(picture_of("affine:note", true), Some("itself"));
+        assert_eq!(
+            picture_of("affine:embed-capy-material", true),
+            Some("refused")
+        );
+        assert_eq!(picture_of("unicorn", false), None);
+
+        let fonts = Fonts::load().unwrap();
+        let read = Read {
+            area: [0.0, 0.0],
+            items: Vec::new(),
+            layers: Vec::new(),
+        };
+        let images = std::collections::HashMap::<String, Vec<u8>>::new();
+        let ctx = Ctx::new(&read, &fonts, &images, HashMap::new()).unwrap();
+        let item = |kind: &str| Item {
+            id: "x".into(),
+            kind: kind.into(),
+            block: false,
+            props: Default::default(),
+            locked: false,
+            index: "a0".into(),
+            groups: Vec::new(),
+        };
+        assert!(element(&item("group"), &ctx).unwrap().is_empty());
+        let block = Item {
+            block: true,
+            ..item("affine:surface")
+        };
+        assert!(matches!(
+            super::block(&block, &ctx),
+            Err(Refusal::Unsupported(what)) if what == "affine:surface blocks"
+        ));
+        assert!(matches!(
+            element(&item("mindmap"), &ctx),
+            Err(Refusal::Unsupported(what)) if what == "mindmap elements"
+        ));
     }
 }

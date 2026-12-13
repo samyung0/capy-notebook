@@ -1,20 +1,6 @@
 # The Rust collaboration server (collaboration-rs). Context: the repository
 # root, for the BetterOffice fork (vendor/betteroffice: the patched yrs and
-# the Office engines the server runs in child processes of itself) and the
-# frontend sources the agent markdown bundle is built from.
-
-# The editor's markdown import as one script for the notes crate's V8
-# (crates/notes/markdown); its dependencies are that package's own.
-FROM node:22-alpine AS markdown
-RUN corepack enable
-WORKDIR /workspace
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
-COPY collaboration-rs/crates/notes/markdown/package.json ./collaboration-rs/crates/notes/markdown/
-RUN pnpm install --frozen-lockfile --filter @capy-notebook/notes-markdown...
-COPY src ./src
-COPY collaboration-rs/crates/notes/markdown ./collaboration-rs/crates/notes/markdown
-RUN pnpm --filter @capy-notebook/notes-markdown build
+# the Office engines the server runs in child processes of itself).
 
 # The picture renderer's server faces (Noto Sans TC, SC, JP and KR, Noto
 # Color Emoji): fetched from pinned commits, checked against their SHA-256s
@@ -26,8 +12,6 @@ WORKDIR /repo
 COPY collaboration-rs/crates/picture/scripts/fonts.py ./collaboration-rs/crates/picture/scripts/fonts.py
 RUN python -I collaboration-rs/crates/picture/scripts/fonts.py server /fonts
 
-# The V8 crate downloads its prebuilt static library here (network, or
-# RUSTY_V8_ARCHIVE pointing at a local copy).
 FROM rust:1.98-bookworm AS build
 WORKDIR /workspace
 COPY vendor/betteroffice vendor/betteroffice
@@ -53,8 +37,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates wget \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/capy-collaboration /usr/local/bin/capy-collaboration
-COPY --from=markdown /workspace/collaboration-rs/crates/notes/markdown/markdown.bundle.js /usr/local/share/capy/markdown.bundle.js
-ENV COLLABORATION_MARKDOWN_BUNDLE=/usr/local/share/capy/markdown.bundle.js
 COPY --from=fonts /fonts /usr/local/share/capy/fonts
 ENV COLLABORATION_PICTURE_FONTS=/usr/local/share/capy/fonts
 # The source rooms' disk store: a named volume mounted here takes this

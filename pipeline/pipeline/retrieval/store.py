@@ -145,7 +145,7 @@ async def workspace_embedding_pin(workspace_id: str) -> dict[str, Any]:
 
 async def existing_file_vectors(
     *, workspace_id: str | None, file_id: str, spec, inputs: list[str]
-) -> dict[str, list[float]]:
+) -> dict[str, str]:
     """Reuse only exact embedding input in this file's immutable model space."""
     table = vector_table(spec.provider_slug, spec.model_slug, spec.version)
     db = await pool()
@@ -171,15 +171,12 @@ async def existing_file_vectors(
                 inputs,
             ),
         )
-        return {
-            row["indexed_text"]: json.loads(row["embedding"])
-            for row in await cur.fetchall()
-        }
+        return {row["indexed_text"]: row["embedding"] for row in await cur.fetchall()}
 
 
 async def existing_content_vectors(
     *, workspace_id: str, content_id: str, spec, inputs: list[str]
-) -> dict[str, list[float]]:
+) -> dict[str, str]:
     """Reuse exact embedding input from one ready content row: a note's
     previous index, read before the alias moves and the orphan trigger drops it."""
     table = vector_table(spec.provider_slug, spec.model_slug, spec.version)
@@ -205,10 +202,7 @@ async def existing_content_vectors(
                 inputs,
             ),
         )
-        return {
-            row["indexed_text"]: json.loads(row["embedding"])
-            for row in await cur.fetchall()
-        }
+        return {row["indexed_text"]: row["embedding"] for row in await cur.fetchall()}
 
 
 async def attach_material_content(
@@ -1015,8 +1009,10 @@ async def replace_content_chunks(
         await conn.execute(
             "DELETE FROM rag_chunks WHERE content_id = %s", (content_id,)
         )
-        for row in rows:
-            await conn.execute(
+        # Pipeline each set of inserts in order, keeping both in the claim's
+        # transaction. Generate parameters as the driver consumes them.
+        async with conn.cursor() as cursor:
+            await cursor.executemany(
                 """
                     INSERT INTO rag_chunks (
                         id, content_id, chunk_idx, section_path, text,
@@ -1030,29 +1026,35 @@ async def replace_content_chunks(
                         %(confidence)s, %(confidence_reasons)s
                     )
                     """,
-                {
-                    **row,
-                    "ts_config": TS_CONFIG[row["lang"]],
-                    "content_id": content_id,
-                    "regions": Jsonb(row["regions"]),
-                    "confidence": row.get("confidence"),
-                    "confidence_reasons": list(row.get("confidence_reasons") or []),
-                },
+                (
+                    {
+                        **row,
+                        "ts_config": TS_CONFIG[row["lang"]],
+                        "content_id": content_id,
+                        "regions": Jsonb(row["regions"]),
+                        "confidence": row.get("confidence"),
+                        "confidence_reasons": list(row.get("confidence_reasons") or []),
+                    }
+                    for row in rows
+                ),
             )
             # A vector of the wrong width is rejected by the column type, which
             # is the point of splitting these tables: a same-width model from a
             # different space is not detectable here, and is prevented instead by
             # the workspace pin being immutable.
-            await conn.execute(
+            await cursor.executemany(
                 f"""
                     INSERT INTO {table} (chunk_id, content_id, embedding)
                     VALUES (%(id)s, %(content_id)s, %(embedding)s::halfvec)
                     """,
-                {
-                    "id": row["id"],
-                    "content_id": content_id,
-                    "embedding": row["embedding"],
-                },
+                (
+                    {
+                        "id": row["id"],
+                        "content_id": content_id,
+                        "embedding": row["embedding"],
+                    }
+                    for row in rows
+                ),
             )
         await conn.execute(
             """

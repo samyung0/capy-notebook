@@ -9,14 +9,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
-// A drawing answer's stored objects (migration 0156): the board the member
-// drew, always, and its picture, the marking image the browser makes from the
-// board, kept for good: an assignment's with the attempt like a paper's files
-// (Epo 2026-12-02), a practice check's too, charged to the person attempting
-// (Epo 2026-12-10), as every thumbnail of a drawing shows it.
+// A drawing answer (migration 0156): the board the member drew, always, as
+// board JSON in its row (Epo 2026-12-12, migration 0215), and in the bucket
+// its picture, the marking image the browser makes from the board, kept for
+// good: an assignment's with the attempt like a paper's files (Epo
+// 2026-12-02), a practice check's too, charged to the person attempting (Epo
+// 2026-12-10), as every thumbnail of a drawing shows it.
 
 // DrawingObject is one object a handler put in the bucket for a drawing.
 type DrawingObject struct {
@@ -38,7 +40,6 @@ type Drawing struct {
 	UserID     string
 	AttemptID  string
 	PartID     string
-	BoardKey   string
 	BoardBytes int64
 	ImageKey   string
 	ImageType  string
@@ -52,12 +53,12 @@ type Drawing struct {
 // the attempt's questions.
 var ErrNotDrawingPart = errors.New("not a drawing part")
 
-const drawingCols = `id, user_id, attempt_id, part_id, board_key, board_bytes,
+const drawingCols = `id, user_id, attempt_id, part_id, board_bytes,
 	COALESCE(image_key, ''), COALESCE(image_type, ''), image_bytes, picture_bytes, created_at`
 
 func scanDrawing(row pgx.Row) (Drawing, error) {
 	var d Drawing
-	err := row.Scan(&d.ID, &d.UserID, &d.AttemptID, &d.PartID, &d.BoardKey, &d.BoardBytes,
+	err := row.Scan(&d.ID, &d.UserID, &d.AttemptID, &d.PartID, &d.BoardBytes,
 		&d.ImageKey, &d.ImageType, &d.ImageBytes, &d.PictureBytes, &d.CreatedAt)
 	return d, err
 }
@@ -160,10 +161,10 @@ func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, p
 // for staff, Regrade with AI and a teacher's agent (Epo 2026-12-02). The
 // picture is charged to no one (Epo 2026-12-02, "not billed for now"); the
 // board and pasted pictures are free until the assignment is billed, then on
-// its maker's bill (Epo 2026-12-01). The objects are already in the bucket,
+// its maker's bill (Epo 2026-12-01). The pictures are already in the bucket,
 // after CheckAssignmentDrawing; a refusal here (a race) leaves them to the
 // orphan sweep.
-func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, now time.Time) (Drawing, error) {
+func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, board boardjson.Board, image *DrawingObject, pictures []DrawingPicture, now time.Time) (Drawing, error) {
 	var saved Drawing
 	err := s.inDrawingAttempt(ctx, userID, attemptID, now, true, func(tx pgx.Tx, d drawingAttempt) error {
 		if !drawingPartIn(d.frozen, partID) {
@@ -203,7 +204,7 @@ func (s *Store) AssertStorageRoom(ctx context.Context, userID string, requested 
 // the ones sent. pastLimit (an assignment's, free until its submission is
 // billed to the assignment's maker) checks the account alone, not the storage
 // limit.
-func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, pastLimit bool) (Drawing, error) {
+func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, partID string, board boardjson.Board, image *DrawingObject, pictures []DrawingPicture, pastLimit bool) (Drawing, error) {
 	var held int64
 	err := tx.QueryRow(ctx, `SELECT board_bytes + image_bytes + picture_bytes FROM drawings
 		WHERE attempt_id=$1 AND part_id=$2 FOR UPDATE`, attemptID, partID).Scan(&held)
@@ -235,15 +236,15 @@ func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, 
 	// 2026-12-01, migration 0202), its kept picture never (Epo 2026-12-02,
 	// migration 0207).
 	saved, err := scanDrawing(tx.QueryRow(ctx, `INSERT INTO drawings
-		(id, user_id, attempt_id, part_id, board_key, board_bytes, image_key, image_type, image_bytes, picture_bytes, assignment)
+		(id, user_id, attempt_id, part_id, board, board_bytes, image_key, image_type, image_bytes, picture_bytes, assignment)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
 			(SELECT assignment_id IS NOT NULL FROM attempts WHERE id=$3))
 		ON CONFLICT (attempt_id, part_id) DO UPDATE SET
-			board_key=EXCLUDED.board_key, board_bytes=EXCLUDED.board_bytes,
+			board=EXCLUDED.board, board_bytes=EXCLUDED.board_bytes,
 			image_key=EXCLUDED.image_key, image_type=EXCLUDED.image_type,
 			image_bytes=EXCLUDED.image_bytes, picture_bytes=EXCLUDED.picture_bytes, updated_at=now()
 		RETURNING `+drawingCols,
-		uid("dr"), userID, attemptID, partID, board.Key, board.Bytes, imageKey, imageType, imageBytes, pictureBytes))
+		uid("dr"), userID, attemptID, partID, string(board.JSON), board.Bytes, imageKey, imageType, imageBytes, pictureBytes))
 	if err != nil {
 		return Drawing{}, err
 	}
@@ -258,6 +259,17 @@ func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, 
 		}
 	}
 	return saved, nil
+}
+
+// DrawingBoard is a stored drawing's board JSON, for a reader ReadableDrawing
+// admitted.
+func (s *Store) DrawingBoard(ctx context.Context, drawingID string) (json.RawMessage, error) {
+	var board json.RawMessage
+	err := s.pool.QueryRow(ctx, `SELECT board FROM drawings WHERE id=$1`, drawingID).Scan(&board)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return board, err
 }
 
 // DrawingPictures are the pictures on a stored drawing's board, for a reader
@@ -278,13 +290,13 @@ func (s *Store) DrawingPictures(ctx context.Context, drawingID string) ([]Drawin
 // on, by their ids on its board (Epo 2026-12-10, "im fine with pointing to
 // teachers photos"): an answer's board points to its question's pictures
 // instead of holding copies, so whoever reads the drawing loads them from the
-// question, uncharged to the drawer. An assignment's come from its frozen
-// questions, a practice drawing's from its attempt's copy of the question.
+// question, uncharged to the drawer. A running assignment reads its current
+// questions. Submitted work and practice read the attempt's own copy.
 // One whose asset is gone is left out: the board shows it as missing.
 func (s *Store) DrawingQuestionPictures(ctx context.Context, d Drawing) ([]DrawingPicture, error) {
 	var raw []byte
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(a.questions, t.questions) FROM attempts t
-		LEFT JOIN assignments a ON a.id=t.assignment_id WHERE t.id=$1`, d.AttemptID).Scan(&raw)
+		LEFT JOIN assignments a ON a.id=t.assignment_id AND t.submitted_at IS NULL WHERE t.id=$1`, d.AttemptID).Scan(&raw)
 	if isNoRows(err) {
 		return nil, nil
 	}

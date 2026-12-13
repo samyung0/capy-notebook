@@ -8,14 +8,33 @@ import (
 
 func validOpsConfig(env string) Config {
 	return Config{
-		AppEnv:                 env,
-		ClerkSecretKey:         "clerk",
-		Origin:                 "https://ops.example.test",
-		CloudflareAccessIssuer: "https://team.cloudflareaccess.com",
-		CloudflareAccessAUD:    "audience",
-		CloudflareAccessJWKS:   "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
-		DatabaseURL:            "postgres://capy_ops@db/capy",
-		AdminDatabaseURL:       "postgres://capy_ops_admin@db/capy",
+		AppEnv:                     env,
+		ClerkSecretKey:             "clerk",
+		Origin:                     "https://ops.example.test",
+		CloudflareAccessIssuer:     "https://team.cloudflareaccess.com",
+		CloudflareAccessAUD:        "audience",
+		CloudflareAccessJWKS:       "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
+		DatabaseURL:                "postgres://capy_ops@db/capy",
+		AdminDatabaseURL:           "postgres://capy_ops_admin@db/capy",
+		CollaborationURL:           "http://collaboration:1234",
+		CollaborationMetricsSecret: "metrics-secret",
+	}
+}
+
+// todo-collab-memory.md step 6: the Health page's memory card reads the
+// collaboration server, so Ops starts only knowing where it is.
+func TestConfigRequiresTheCollaborationServer(t *testing.T) {
+	t.Parallel()
+	for _, change := range []func(*Config){
+		func(c *Config) { c.CollaborationURL = "" },
+		func(c *Config) { c.CollaborationURL = "collaboration:1234" },
+		func(c *Config) { c.CollaborationMetricsSecret = " " },
+	} {
+		config := validOpsConfig("production")
+		change(&config)
+		if config.Validate() == nil {
+			t.Errorf("accepted %q with secret %q", config.CollaborationURL, config.CollaborationMetricsSecret)
+		}
 	}
 }
 
@@ -248,6 +267,8 @@ func TestConfigFromEnvReadsDocumentedNames(t *testing.T) {
 	t.Setenv("OPS_INGEST_PRIMARY_ENVIRONMENT", "production")
 	t.Setenv("OPS_INGEST_UAT_DATABASE_URL", "postgres://capy@uat-db/capy")
 	t.Setenv("OPS_INGEST_LOCAL_DATABASE_URL", "postgres://capy@local-db/capy")
+	t.Setenv("OPS_COLLABORATION_URL", "http://collaboration:1234")
+	t.Setenv("OPS_COLLABORATION_METRICS_SECRET", "metrics-secret")
 
 	config := ConfigFromEnv()
 	if err := config.Validate(); err != nil {
@@ -260,6 +281,9 @@ func TestConfigFromEnvReadsDocumentedNames(t *testing.T) {
 		config.IngestUATDatabaseURL != "postgres://capy@uat-db/capy" ||
 		config.IngestLocalDatabaseURL != "postgres://capy@local-db/capy" {
 		t.Fatalf("ingest database config = %+v", config)
+	}
+	if config.CollaborationURL != "http://collaboration:1234" || config.CollaborationMetricsSecret != "metrics-secret" {
+		t.Fatalf("collaboration config = %q", config.CollaborationURL)
 	}
 	if config.DevUserID != "dev-operator" || !config.AllowOwnerDSN() {
 		t.Fatalf("config = %+v", config)

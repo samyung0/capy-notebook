@@ -91,8 +91,8 @@ export type ImageBlock = {
  * picture of it (an ordinary quiz image), both the quiz's editor assets and
  * always together. A drawn one may hold pictures (Epo 2026-12-10, P8):
  * `pictures` names each picture's id on the board (its image block's
- * `sourceId`) to the image asset holding its file, at most
- * CANVAS_PICTURES_MAX, so a copy changes only the assets. A canvas part answers
+ * `sourceId`) to the image asset holding its file, at most `PICTURES_MAX`
+ * (serverDrawn.ts), so a copy changes only the assets. A canvas part answers
  * on its own canvas or the one above it (`partAnswerCanvas`); any other
  * canvas is only looked at. The bank holds none. */
 export type CanvasBlock =

@@ -1,4 +1,4 @@
-import { isApiError } from '@/api/client';
+import { api, isApiError } from '@/api/client';
 import type {
   CheckedEditorAsset,
   ResolvedEditorAsset,
@@ -88,12 +88,14 @@ function record(id: string): Known {
   return entry;
 }
 
+type ReadableAsset = Extract<CheckedEditorAsset, { readable: true }>;
+
 const infoOf = ({
   expiresAt: _at,
   readable: _readable,
   url: _url,
   ...info
-}: ResolvedEditorAsset & { readable?: true }): AssetInfo => info;
+}: ReadableAsset): AssetInfo => info;
 
 // ----- one check for the ids asked together -----
 
@@ -165,6 +167,16 @@ function unanswered(error: unknown) {
 
 // ----- loading -----
 
+/** Start a checked read while the uploaded JSON is in hand, so a later
+ * offline open can use the device copy. A failed check leaves the save
+ * intact. Ignore uploads that finished after the account changed. */
+export function boardUpload() {
+  const at = era;
+  return (id: string, blob: Blob) => {
+    if (at === era) void load(id, false, blob).catch(() => undefined);
+  };
+}
+
 /** Takes an asset off this tab and device, and tells its views. */
 function gone(id: string) {
   const entry = known.get(id);
@@ -174,11 +186,14 @@ function gone(id: string) {
   for (const tell of entry?.holders.keys() ?? []) tell();
 }
 
-function confirm(id: string, asset: ResolvedEditorAsset) {
+function confirm(id: string, asset: ReadableAsset) {
   const entry = record(id);
   entry.info = infoOf(asset);
   entry.confirmed = Date.now();
-  entry.link = { expires: Date.parse(asset.expiresAt), url: asset.url };
+  entry.link =
+    asset.purpose === 'board'
+      ? undefined
+      : { expires: Date.parse(asset.expiresAt), url: asset.url };
   return entry;
 }
 
@@ -206,10 +221,18 @@ export function loadAsset(
   id: string,
   { fresh = false }: { fresh?: boolean } = {}
 ): Promise<LoadedAsset> {
+  return load(id, fresh);
+}
+
+function load(
+  id: string,
+  fresh: boolean,
+  uploadedBoard?: Blob
+): Promise<LoadedAsset> {
   const key = fresh ? `${id} fresh` : id;
   let load = loading.get(key);
   if (!load) {
-    const started = loadOnce(id, fresh).finally(() => {
+    const started = loadOnce(id, fresh, uploadedBoard).finally(() => {
       // A load from before a sign-out leaves the next account's be.
       if (loading.get(key) === started) loading.delete(key);
     });
@@ -219,7 +242,11 @@ export function loadAsset(
   return load;
 }
 
-async function loadOnce(id: string, fresh: boolean): Promise<LoadedAsset> {
+async function loadOnce(
+  id: string,
+  fresh: boolean,
+  uploadedBoard?: Blob
+): Promise<LoadedAsset> {
   const at = era;
   const held = fresh ? undefined : peekAsset(id);
   if (held) return held;
@@ -249,10 +276,23 @@ async function loadOnce(id: string, fresh: boolean): Promise<LoadedAsset> {
   }
   const entry = confirm(id, answer);
   const info = infoOf(answer);
-  if (info.purpose === 'audio') return { ...info, link: answer.url };
+  if (answer.purpose === 'audio') return { ...info, link: answer.url };
   // A fresh load downloads again: the file in hand just failed to show.
   const copy = (fresh ? undefined : entry.blob) ?? (await device)?.blob;
   if (copy) return keep(id, at, info, copy);
+  if (answer.purpose === 'board') {
+    let board = uploadedBoard;
+    if (!board) {
+      const json = await api.get<unknown>(
+        `/editor-assets/${encodeURIComponent(id)}/board`
+      );
+      board = new Blob([JSON.stringify(json)], {
+        type: 'application/json',
+      });
+    }
+    if (at === era) void storeAsset(board, info);
+    return keep(id, at, info, board);
+  }
   const response = await fetch(answer.url);
   if (!response.ok)
     throw new Error(`editor asset fetch failed: ${response.status}`);
@@ -381,7 +421,10 @@ export async function checkAssets(
       signal
     );
     for (const asset of assets)
-      answers.set(asset.assetId, asset.readable ? asset : null);
+      answers.set(
+        asset.assetId,
+        asset.readable && asset.purpose !== 'board' ? asset : null
+      );
   }
   return answers;
 }

@@ -37,6 +37,9 @@ export type DrawingBoardOptions = {
   openPlane?: import('@/features/graph/planeEditing').PlaneOpener;
   /** A student's answer: its planes offer no measured sizes or lengths. */
   answering?: boolean;
+  /** A board the server may draw: its formula cards refuse what its picture
+   * can't draw. */
+  serverDrawn?: boolean;
   plane?: boolean;
   readOnly?: boolean;
   locked?: boolean;
@@ -95,6 +98,8 @@ export function mountDrawingBoard(
   reveal: (id: string) => void;
   images: () => { file?: Blob; id: string }[];
   imageFiles: () => Promise<{ file: Blob; id: string }[]>;
+  /** Its picture blocks, which its PICTURES_MAX counts. */
+  pictureCount: () => number;
   /** `toImage`'s picture as PNG, before the compressor (/dev/drawing). */
   markingImage: () => Promise<Blob>;
   save: () => { bytes: number; doc: string };

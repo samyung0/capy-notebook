@@ -126,6 +126,7 @@ import type {
   LibraryFigure,
   MarkedDrawings,
   Material,
+  MaterialCollaborationState,
   MaterialCollaborationToken,
   MaterialComment,
   MaterialDiscussion,
@@ -3440,6 +3441,17 @@ export const getMaterialCollaborationToken = (
       return token;
     });
 
+/** A quiz's or set's stored Yjs state (or a quiz's keys), for a writer whose
+ * room the collaboration server refused for memory with no device copy to
+ * edit on (todo-collab-memory.md decision 5 B). */
+export const getMaterialCollaborationState = (
+  materialId: string,
+  document?: 'keys'
+) =>
+  api.get<MaterialCollaborationState>(
+    `/materials/${materialId}/collaboration-state${document ? `?document=${document}` : ''}`
+  );
+
 /** A material's room token, as its editor asks for it. */
 export const materialTokenQuery = (materialId: string) =>
   queryOptions({
@@ -3747,6 +3759,10 @@ export const assignmentQuery = (id: string) =>
     enabled: !!id,
     queryFn: () => api.get<Assignment>(`/assignments/${id}`),
     queryKey: qk.assignment(id),
+    // A draft publishing while its canvas pictures are drawn shows its count,
+    // and turns live after the last (Epo 2026-12-12).
+    refetchInterval: (query) =>
+      query.state.data?.manage?.publishing ? 3000 : false,
   });
 export const useAssignment = (id: string, options?: QueryUiOptions) =>
   useQuery({ ...assignmentQuery(id), meta: queryMeta(options) });
@@ -3944,6 +3960,16 @@ export function usePublishAssignment(workspaceId: string, id: string) {
     // Publish says its own error (PublishButton).
     meta: { errorToast: false },
     mutationFn: () => api.post<Assignment>(`/assignments/${id}/publish`, {}),
+    onSuccess: () => refreshAssignment(qc, workspaceId, id),
+  });
+}
+
+/** Stops a draft's publish while its canvas pictures are drawn: the draws
+ * running finish, the rest are dropped, and it stays a draft. */
+export function useCancelAssignmentPublishing(workspaceId: string, id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.del<Assignment>(`/assignments/${id}/publishing`),
     onSuccess: () => refreshAssignment(qc, workspaceId, id),
   });
 }

@@ -41,6 +41,7 @@ pub mod plate;
 pub mod prescan;
 pub mod questions;
 pub mod repair;
+pub mod server_drawn;
 pub mod slate;
 pub mod slate_yjs;
 pub mod table_view;

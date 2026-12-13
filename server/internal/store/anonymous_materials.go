@@ -254,20 +254,40 @@ func (s *Store) AnonymousNoteQuiz(ctx context.Context, noteID, quizID string) (j
 // card of the note shows (owned by that quiz or set), can be read through its
 // link.
 func (s *Store) AnonymousNoteAssetPath(ctx context.Context, noteID, assetID string) (objectPath, contentType string, err error) {
-	mt, err := s.anonymousMaterial(ctx, noteID, "note")
+	owner, err := s.anonymousNoteAssetOwner(ctx, noteID, assetID)
 	if err != nil {
 		return "", "", err
+	}
+	return s.anonymousAssetPath(ctx, owner, assetID)
+}
+
+// AnonymousNoteBoard is the board of a board asset a visible note's embedded
+// quiz shows, as AnonymousNoteAssetPath admits it.
+func (s *Store) AnonymousNoteBoard(ctx context.Context, noteID, assetID string) (json.RawMessage, error) {
+	owner, err := s.anonymousNoteAssetOwner(ctx, noteID, assetID)
+	if err != nil {
+		return nil, err
+	}
+	return s.anonymousBoard(ctx, owner, assetID)
+}
+
+// anonymousNoteAssetOwner is the material whose asset a visible note shows:
+// the note's own, or an embedded quiz's or written card's.
+func (s *Store) anonymousNoteAssetOwner(ctx context.Context, noteID, assetID string) (string, error) {
+	mt, err := s.anonymousMaterial(ctx, noteID, "note")
+	if err != nil {
+		return "", err
 	}
 	ids, err := materialdoc.EditorAssetIDs(mt.Content)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	if slices.Contains(ids, assetID) {
-		return s.anonymousAssetPath(ctx, noteID, assetID)
+		return noteID, nil
 	}
 	embeds, err := s.anonymousEmbeds(ctx, mt.ID, mt.Content)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	for _, embed := range embeds {
 		shown := slices.ContainsFunc(embed.Cards, func(c materialdoc.Card) bool {
@@ -275,14 +295,14 @@ func (s *Store) AnonymousNoteAssetPath(ctx context.Context, noteID, assetID stri
 		})
 		if embed.Kind == "quiz" {
 			if shown, err = questionsShowAsset(embed.Questions, assetID); err != nil {
-				return "", "", err
+				return "", err
 			}
 		}
 		if shown {
-			return s.anonymousAssetPath(ctx, embed.ID, assetID)
+			return embed.ID, nil
 		}
 	}
-	return "", "", ErrNotFound
+	return "", ErrNotFound
 }
 
 // questionsShowAsset reports whether any of the full questions shows assetID,
@@ -304,18 +324,35 @@ func questionsShowAsset(raw json.RawMessage, assetID string) (bool, error) {
 // images. The asset must belong to the quiz and appear in its current content,
 // so a signed quiz link cannot be used to read any other editor asset.
 func (s *Store) AnonymousQuizAssetPath(ctx context.Context, quizID, assetID string) (objectPath, contentType string, err error) {
+	if err := s.anonymousQuizShows(ctx, quizID, assetID); err != nil {
+		return "", "", err
+	}
+	return s.anonymousAssetPath(ctx, quizID, assetID)
+}
+
+// AnonymousQuizBoard is the board of a board asset a visible quiz shows (a
+// canvas's or a drawn sample answer's), as AnonymousQuizAssetPath admits it.
+func (s *Store) AnonymousQuizBoard(ctx context.Context, quizID, assetID string) (json.RawMessage, error) {
+	if err := s.anonymousQuizShows(ctx, quizID, assetID); err != nil {
+		return nil, err
+	}
+	return s.anonymousBoard(ctx, quizID, assetID)
+}
+
+// anonymousQuizShows refuses an asset a visible quiz's questions do not show.
+func (s *Store) anonymousQuizShows(ctx context.Context, quizID, assetID string) error {
 	quiz, err := s.AnonymousQuiz(ctx, quizID)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	shown, err := questionsShowAsset(quiz.Questions, assetID)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if !shown {
-		return "", "", ErrNotFound
+		return ErrNotFound
 	}
-	return s.anonymousAssetPath(ctx, quizID, assetID)
+	return nil
 }
 
 // AnonymousFlashcardAssetPath is AnonymousQuizAssetPath for a visible set's
@@ -333,9 +370,20 @@ func (s *Store) AnonymousFlashcardAssetPath(ctx context.Context, setID, assetID 
 	return s.anonymousAssetPath(ctx, setID, assetID)
 }
 
+func (s *Store) anonymousBoard(ctx context.Context, materialID, assetID string) (json.RawMessage, error) {
+	var board json.RawMessage
+	err := s.pool.QueryRow(ctx, `SELECT board FROM editor_assets
+		WHERE id=$1 AND material_id=$2 AND purpose='board' AND status='ready' AND trashed_at IS NULL`,
+		assetID, materialID).Scan(&board)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return board, err
+}
+
 func (s *Store) anonymousAssetPath(ctx context.Context, materialID, assetID string) (objectPath, contentType string, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT object_path, content_type FROM editor_assets
-		WHERE id=$1 AND material_id=$2 AND status='ready' AND trashed_at IS NULL`, assetID, materialID).Scan(&objectPath, &contentType)
+		WHERE id=$1 AND material_id=$2 AND purpose <> 'board' AND status='ready' AND trashed_at IS NULL`, assetID, materialID).Scan(&objectPath, &contentType)
 	if isNoRows(err) {
 		return "", "", ErrNotFound
 	}

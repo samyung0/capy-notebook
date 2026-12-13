@@ -488,7 +488,11 @@ func topBlockIDs(content string) []string {
 func (a *api) convertAgentNote(
 	w http.ResponseWriter, r *http.Request, req internalMaterialReq, actor writeActor, figures *agentFigures,
 ) (string, []store.EmbeddedDraft, bool) {
-	converted, err := a.s.ConvertAgentMarkdown(r.Context(), req.Content)
+	conversions, err := a.s.ConvertAgentMarkdown(r.Context(), []string{req.Content})
+	var converted store.ConvertedMarkdown
+	if err == nil {
+		converted, err = conversions[0].Converted, conversions[0].Err
+	}
 	var refusal *store.EditRefusal
 	if errors.As(err, &refusal) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_input", "message": refusal.Message})

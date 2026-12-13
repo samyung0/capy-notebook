@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError } from '@/api/client';
+import { ApiError, api } from '@/api/client';
 import type { CheckedEditorAsset } from '@/api/editorAssets';
 
 /* todo-asset-loader.md (Epo 2026-12-10): checked per file before it shows,
@@ -25,7 +25,7 @@ vi.mock('@/lib/assetStore', () => ({
   },
 }));
 
-const { AssetGone, assetUrl, forgetAssets, holdAsset, loadAsset } =
+const { AssetGone, assetUrl, boardUpload, forgetAssets, holdAsset, loadAsset } =
   await import('./assetLoader');
 
 const readable = (assetId: string, purpose = 'image'): CheckedEditorAsset => ({
@@ -166,4 +166,71 @@ it('rechecks held files every 5 minutes and tells the views of one gone', async 
   expect(gone).toHaveBeenCalledTimes(1);
   expect(device.dropped).toContain('ea_held');
   release();
+});
+
+it('checks a saved board and caches its JSON from the dedicated board route', async () => {
+  const json = { blocks: { page: { 'sys:flavour': 'affine:page' } } };
+  const get = vi.spyOn(api, 'get').mockResolvedValue(json);
+  try {
+    checkEditorAssets.mockResolvedValueOnce({
+      assets: [
+        {
+          assetId: 'ea_canvas',
+          contentType: 'application/json',
+          purpose: 'board',
+          readable: true,
+        },
+      ],
+    });
+    for (let i = 0; i < 2; i++) {
+      const board = await loadAsset('ea_canvas');
+      expect(await board.blob?.text()).toBe(JSON.stringify(json));
+    }
+    expect(get).toHaveBeenCalledExactlyOnceWith(
+      '/editor-assets/ea_canvas/board'
+    );
+  } finally {
+    get.mockRestore();
+  }
+});
+
+it('checks a just-saved board before reusing its JSON and forgets it when gone', async () => {
+  vi.useFakeTimers();
+  const id = 'ea_uploaded';
+  const blob = new Blob(['{}']);
+  const checked = { assets: [readable(id, 'board')] };
+  checkEditorAssets.mockResolvedValueOnce(checked);
+  boardUpload()(id, blob);
+  const gone = vi.fn();
+  const release = holdAsset(id, undefined, gone);
+  const loading = loadAsset(id);
+  await vi.advanceTimersByTimeAsync(10);
+  expect((await loading).blob).toBe(blob);
+  expect(device.stored.get(id)?.blob).toBe(blob);
+  goneIds.add(id);
+  await vi.advanceTimersByTimeAsync(5 * 60_000 + 10);
+  expect(gone).toHaveBeenCalledOnce();
+  release();
+  const refused = expect(loadAsset(id)).rejects.toBeInstanceOf(AssetGone);
+  await vi.advanceTimersByTimeAsync(10);
+  await refused;
+});
+
+it('prefills the device for offline reopening and ignores uploads from a previous sign-in', async () => {
+  const late = boardUpload();
+  forgetAssets();
+  late('ea_late', new Blob(['old']));
+  const id = 'ea_saved';
+  const blob = new Blob(['{}']);
+  checkEditorAssets.mockResolvedValueOnce({ assets: [readable(id, 'board')] });
+  vi.useFakeTimers();
+  boardUpload()(id, blob);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(checkEditorAssets).toHaveBeenCalledExactlyOnceWith([id]);
+  expect(device.stored.get(id)?.blob).toBe(blob);
+  await vi.advanceTimersByTimeAsync(5 * 60_000 + 1);
+  checkEditorAssets.mockRejectedValueOnce(new Error('offline'));
+  const opened = loadAsset(id);
+  await vi.advanceTimersByTimeAsync(10);
+  expect((await opened).blob).toBe(blob);
 });

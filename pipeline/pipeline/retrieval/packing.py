@@ -21,7 +21,6 @@ Two behaviours differ from :func:`chunking.chunk_content_list` alone:
 
 from __future__ import annotations
 
-import copy
 import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -205,7 +204,7 @@ def native_spans(parser: Table) -> tuple[list[list[str]], list[dict]]:
 
 def contextualize(blocks: list[dict]) -> list[dict]:
     """Attach adjacent explicit captions and units to native tables."""
-    result = copy.deepcopy(blocks)
+    result = list(blocks)
     for index, block in enumerate(result):
         if block.get("type") != "table":
             continue
@@ -218,6 +217,7 @@ def contextualize(blocks: list[dict]) -> list[dict]:
                 raise ValueError("no explicit native column headers")
         except ValueError:
             continue
+        block = result[index] = block.copy()
         block["_native_table_supported"] = True
         if spans and not block.get("_table_spans"):
             block.update(_table_rows=rows, _table_spans=spans)

@@ -108,13 +108,14 @@ it('uploads at most three editor assets at once, the rest in turn', async () => 
   await expect(Promise.all(pasted)).resolves.toHaveLength(5);
 });
 
-// A bank question's board and picture go up through its bank (Epo
-// 2026-12-08), a picture under the 2 MiB image cap every plan has.
+// A bank question's picture goes up through its bank (Epo 2026-12-08), under
+// the 2 MiB image cap every plan has.
 it("uploads a bank question's image through its bank", async () => {
   const picture = sized(2 * MiB, 'canvas.png', 'image/png');
-  await expect(
-    uploadBankQuestionAsset('ib_1', picture, 'image')
-  ).resolves.toEqual({ assetId: 'asset_1', name: 'canvas.png' });
+  await expect(uploadBankQuestionAsset('ib_1', picture)).resolves.toEqual({
+    assetId: 'asset_1',
+    name: 'canvas.png',
+  });
   expect(uploadDirect).toHaveBeenCalledWith(
     '/item-banks/ib_1/question-uploads',
     {

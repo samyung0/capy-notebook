@@ -204,6 +204,10 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	// its time read or restarted) starts its read as a submit does (finding 2).
 	if s != nil {
 		s.OnPaperHandedIn(a.markAnswersSoon)
+		// A queued publish going live tells its members' To do, as Publish does.
+		s.OnCanvasPublished(func(ctx context.Context, id string) {
+			a.publishTodo(ctx, a.todoAudience(ctx, id, false)...)
+		})
 	}
 	// Provisioning, from the first request or the Clerk webhook, also adds the
 	// starter workspace's sample content.

@@ -22,7 +22,7 @@ use yrs::{
 };
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
-use super::{area, rules, settle, shape_marks, solid};
+use super::{area, rules, server_drawn, settle, shape_marks, solid};
 use crate::board_catalog::{self, Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
@@ -265,8 +265,12 @@ pub fn apply<R: rand::Rng + ?Sized>(
         rng,
     };
     apply.check(ops)?;
-    if board == rules::Board::Question {
-        drawable(ops)?;
+    // Every text an op writes on a board the server draws holds only
+    // characters its picture draws, as the browser's Done checks the board.
+    if server_drawn::drawn(board)
+        && let Some((n, refused)) = server_drawn::characters(ops)
+    {
+        return Err(at_op(n, Refusal::invalid(refused.message())));
     }
     let update = {
         let mut txn = doc.transact_mut();
@@ -280,6 +284,8 @@ pub fn apply<R: rand::Rng + ?Sized>(
         apply.references(&txn, &layout)?;
         ydoc::committed_update(txn)
     };
+    // On every canvas, the numbers stay within the editor's (Epo 2026-12-12).
+    apply.in_range(doc)?;
     let answered =
         |id: &str, kind: &str, seen: &str| json!({ "id": id, "type": kind, "seen": seen });
     let (version, touched): (String, Vec<Value>) = match board {
@@ -287,6 +293,7 @@ pub fn apply<R: rand::Rng + ?Sized>(
             let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
             apply.inside_area(doc, &after)?;
             apply.images_within(doc, &pictured)?;
+            apply.bounded(doc)?;
             let touched = apply
                 .touched
                 .iter()
@@ -315,36 +322,6 @@ pub fn apply<R: rand::Rng + ?Sized>(
             "removed": apply.removed,
         }),
     })
-}
-
-/// Every text an op writes on a question's canvas holds only characters
-/// its picture draws, as the browser's Done checks the board
-/// (`picture::refused`: right-to-left and complex scripts, and what no face
-/// has). Refused at the first op with one, naming it.
-fn drawable(ops: &[Op]) -> Result<(), Refusal> {
-    fn first(value: &Value) -> Option<char> {
-        match value {
-            Value::String(text) => picture::refused(text),
-            Value::Array(items) => items.iter().find_map(first),
-            Value::Object(map) => map.values().find_map(first),
-            _ => None,
-        }
-    }
-    for (n, op) in ops.iter().enumerate() {
-        let written = match op {
-            Op::Add { record } | Op::Replace { record, .. } => record,
-            Op::Edit { set, .. } => set,
-            Op::Remove { .. } => continue,
-        };
-        if let Some(c) = written.values().find_map(first) {
-            return Err(Refusal::invalid(format!(
-                "op {}: Capy can't draw {c} (U+{:04X}) on a canvas yet",
-                n + 1,
-                u32::from(c)
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// `refusal` naming the op it came from, `n` counted from 0 (ops are
@@ -498,7 +475,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
     fn not_held(&self, kind: &str) -> Refusal {
         match (self.board, kind) {
             (rules::Board::Question, _) if target(rules::Board::Workspace, kind).is_some() => {
-                Refusal::invalid(format!("a question's canvas holds no {kind}"))
+                Refusal::invalid(server_drawn::Refused::Kind(kind.to_owned()).message())
             }
             _ => Refusal::invalid(format!("{kind} is not a record type")),
         }
@@ -525,27 +502,86 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         }
     }
 
-    /// A question's canvas holds at most BOARD_IMAGES_MAX pictures, on the
-    /// canvas and in notes together (Epo 2026-12-10, P8, the answer board's
-    /// rule), or the call is refused at the op that first wrote a picture it
-    /// added (or the note holding it).
+    /// A question's canvas holds at most its pictures
+    /// ([notes::server_drawn::PICTURES_MAX]), on the canvas and in notes together
+    /// (Epo 2026-12-10, P8, the answer board's rule), or the call is refused
+    /// at the op that first wrote a picture it added (or the note holding
+    /// it).
     fn images_within(&self, doc: &Doc, before: &HashSet<String>) -> Result<(), Refusal> {
         let txn = doc.transact();
         let layout = records::layout(&txn).map_err(Refusal::broken)?;
         let held = images(&txn, &layout);
-        let max = board_catalog::limits::BOARD_IMAGES_MAX;
-        if i64::try_from(held.len()).unwrap_or(i64::MAX) <= max {
+        let Err(refused) = server_drawn::pictures(held.len()) else {
             return Ok(());
-        }
+        };
         let added: Vec<String> = held
             .into_iter()
             .filter(|(id, _)| !before.contains(id))
             .flat_map(|(_, holders)| holders)
             .collect();
-        Err(self.by_op(
-            &added,
-            Refusal::invalid(format!("a question's canvas holds at most {max} images")),
-        ))
+        Err(self.by_op(&added, Refusal::invalid(refused.message())))
+    }
+
+    /// Every record the call wrote within the editor's ranges (the board
+    /// catalog's `RANGES`, `picture::bounds`) and its other numbers within
+    /// the overflow guard (`NUMBER_MAX`; Epo 2026-12-12, every canvas), or
+    /// the call is refused at the op that first wrote the one past them.
+    fn in_range(&self, doc: &Doc) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        let layout = records::layout(&txn).map_err(Refusal::broken)?;
+        for id in &self.touched {
+            let found = match (layout.elements.get(&txn, id), layout.blocks.get(&txn, id)) {
+                (Some(Out::YMap(map)), _) => {
+                    text_at(&txn, &map, "type").map(|kind| (map, kind, ""))
+                }
+                (_, Some(Out::YMap(map))) => {
+                    text_at(&txn, &map, "sys:flavour").map(|kind| (map, kind, "prop:"))
+                }
+                _ => None,
+            };
+            let Some((map, kind, prefix)) = found else {
+                continue;
+            };
+            if let Some(bound) = range_outside(&txn, &map, &kind, prefix) {
+                let picture::bounds::Bound::Number {
+                    what,
+                    value,
+                    min,
+                    max,
+                } = bound
+                else {
+                    continue;
+                };
+                let js = picture::bounds::js_number;
+                let refused = server_drawn::Refused::Number {
+                    id: id.clone(),
+                    what: what.to_owned(),
+                    value: js(value),
+                    min: js(min),
+                    max: js(max),
+                };
+                return Err(self.by_op(
+                    std::slice::from_ref(id),
+                    Refusal::invalid(refused.message()),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Every record the call wrote on a question's canvas within the limits
+    /// that hold because the server draws it ([server_drawn::bounds]), or the
+    /// call is refused at the op that first wrote the one past them.
+    fn bounded(&self, doc: &Doc) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        match server_drawn::bounds(&txn, &self.touched) {
+            Ok(None) => Ok(()),
+            Ok(Some((id, refused))) => Err(self.by_op(
+                std::slice::from_ref(&id),
+                Refusal::invalid(refused.message()),
+            )),
+            Err(refusal) => Err(Refusal::invalid(refusal.to_string())),
+        }
     }
 
     /// `refusal` of the board after the call, naming the first op that
@@ -1753,9 +1789,10 @@ fn parent_of(block: &Block, layout: &records::Layout) -> String {
     }
 }
 
-/// The board's pictures (`affine:image` blocks, on the canvas or in notes),
-/// each by its id with the blocks holding it, itself first, then its parent
-/// and theirs.
+/// The board's pictures (blocks whose catalog row counts them,
+/// [server_drawn::counts]: `affine:image`, on the canvas or in notes), each
+/// by its id with the blocks holding it, itself first, then its parent and
+/// theirs.
 fn images<T: ReadTxn>(txn: &T, layout: &records::Layout) -> BTreeMap<String, Vec<String>> {
     let mut parents: HashMap<String, String> = HashMap::new();
     let mut found = Vec::new();
@@ -1766,7 +1803,7 @@ fn images<T: ReadTxn>(txn: &T, layout: &records::Layout) -> BTreeMap<String, Vec
         for child in records::child_ids(txn, &block) {
             parents.insert(child, id.to_owned());
         }
-        if matches!(block.get(txn, "sys:flavour"), Some(Out::Any(Any::String(flavour))) if &*flavour == "affine:image")
+        if matches!(block.get(txn, "sys:flavour"), Some(Out::Any(Any::String(flavour))) if server_drawn::counts(&flavour))
         {
             found.push(id.to_owned());
         }
@@ -1940,9 +1977,83 @@ fn write_runs(txn: &mut TransactionMut, text: &yrs::TextRef, runs: &Texts) {
     }
 }
 
+/// A stored element's or block's (`prop:` its keys' `prefix`) first number
+/// outside the editor's ranges (`picture::bounds::outside`), then past the
+/// overflow guard.
+fn range_outside<T: ReadTxn>(
+    txn: &T,
+    map: &MapRef,
+    kind: &str,
+    prefix: &str,
+) -> Option<picture::bounds::Bound> {
+    let at = |key: &str| map.get(txn, &format!("{prefix}{key}"));
+    let number = |key: &str| match at(key) {
+        Some(Out::Any(Any::Number(n))) => Some(n),
+        Some(Out::Any(Any::BigInt(n))) => Some(n as f64),
+        _ => None,
+    };
+    let xywh = match at("xywh") {
+        Some(Out::Any(Any::String(text))) => serde_json::from_str::<[f64; 4]>(&text).ok(),
+        _ => None,
+    };
+    let rows = match at("elements") {
+        Some(Out::YMap(rows)) => Some(rows.len(txn) as usize),
+        Some(Out::Any(Any::Map(rows))) => Some(rows.len()),
+        _ => None,
+    };
+    picture::bounds::outside(&picture::bounds::Numbers {
+        kind,
+        number: &number,
+        xywh,
+        rows,
+    })
+    .or_else(|| past_guard(txn, map, ""))
+}
+
+/// The first number a stored map holds past the overflow guard
+/// (`picture::bounds::NUMBER_MAX`, Epo 2026-12-12), at its dotted path (a
+/// block's keys without `prop:`); BlockSuite's `sys:*` keys and a block's
+/// bookkeeping (`meta:*`) are left out.
+fn past_guard<T: ReadTxn>(txn: &T, map: &MapRef, path: &str) -> Option<picture::bounds::Bound> {
+    use picture::bounds;
+    map.iter(txn).find_map(|(key, value)| {
+        let key = key.strip_prefix("prop:").unwrap_or(key);
+        if key.starts_with("sys:") || bounds::bookkeeping(key) {
+            return None;
+        }
+        let at = if path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{path}.{key}")
+        };
+        match value {
+            Out::Any(Any::String(text)) if key == "xywh" => bounds::past_guard_in_box(&at, &text),
+            Out::Any(Any::Buffer(bytes)) if key == "points" => {
+                bounds::past_guard_in_points(&at, &bytes)
+            }
+            Out::Any(value) => bounds::past_guard_in(&at, &value),
+            Out::YMap(inner) => past_guard(txn, &inner, &at),
+            Out::YArray(items) => items.iter(txn).find_map(|item| match item {
+                Out::Any(value) => bounds::past_guard_in(&at, &value),
+                Out::YMap(inner) => past_guard(txn, &inner, &at),
+                _ => None,
+            }),
+            _ => None,
+        }
+    })
+}
+
+/// A plain string a map holds at `key`.
+fn text_at<T: ReadTxn>(txn: &T, map: &MapRef, key: &str) -> Option<String> {
+    match map.get(txn, key) {
+        Some(Out::Any(Any::String(text))) => Some(text.to_string()),
+        _ => None,
+    }
+}
+
 /// An agent's inline formula in a note within the formula card's length
 /// (`LATEX_MAX`, in UTF-16 units), refused with the renderer's words; its
-/// characters are checked with the op's ([drawable]) and KaTeX reads it
+/// characters are checked with the op's ([server_drawn::characters]) and KaTeX reads it
 /// where its picture is drawn, as a formula card's.
 fn formula_fits(latex: &str) -> Result<(), Refusal> {
     let max = board_catalog::limits::LATEX_MAX;
@@ -2095,14 +2206,8 @@ mod note_formula_tests {
             "op 1: the board can't be read: a formula in a note: LaTeX past 2000 characters"
         );
         let ops = parse_ops(json!([note(r"Half $\frac{1}{$")]).as_array().unwrap()).unwrap();
-        let images = HashMap::new();
-        let fonts = std::sync::Mutex::new(picture::Fonts::load().unwrap());
-        let painter = super::super::Painter {
-            images: &images,
-            fonts: &fonts,
-        };
         let state = crate::model::BOARD_FIRST_STATE.to_vec();
-        match super::super::question_board(state, false, Some(&ops), Some(&painter)) {
+        match super::super::tests::drawn_board(state, Some(&ops), &HashMap::new()) {
             Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
                 assert_eq!(code, super::super::PICTURE_REFUSED);
                 assert!(

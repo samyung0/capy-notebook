@@ -9,9 +9,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 )
 
 const drawingQuestion = `{"id":"q4","stem":[],"layout":"paper","labels":"letters","parts":[{"id":"p4","blocks":[{"type":"text","text":"Draw it"},{"type":"canvas"}],"answer":{"type":"canvas"},"marks":2,"markscheme":[{"text":"Shape","marks":1},{"text":"Labels","marks":1}],"solution":[]}]}`
+
+// testBoard is a drawing's board as Done sends it, charged `bytes` (its
+// gzipped size).
+func testBoard(bytes int64) boardjson.Board {
+	return boardjson.Board{JSON: json.RawMessage(`{"blocks":{}}`), Bytes: bytes}
+}
 
 func drawingFrozen(t *testing.T) []map[string]any {
 	t.Helper()
@@ -84,7 +92,7 @@ func TestAssignmentDrawingIsFreeAndGoesWithTheAssignment(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, owner := used(f.viewer), used(f.user)
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board_1.ydoc", Bytes: 1000, Type: "application/octet-stream"}
+	board := testBoard(1000)
 	image := &DrawingObject{Key: "drawings/" + run.ID + "/image_1.webp", Bytes: 500, Type: "image/webp"}
 	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p2", board, image, nil, now); !errors.Is(err, ErrNotDrawingPart) {
 		t.Fatalf("a short-answer part took a drawing: %v", err)
@@ -100,7 +108,7 @@ func TestAssignmentDrawingIsFreeAndGoesWithTheAssignment(t *testing.T) {
 		t.Fatal("the owner was charged for a member's drawing")
 	}
 	// Done again replaces it, still charging nothing.
-	board.Key, board.Bytes = "drawings/"+run.ID+"/board_2.ydoc", 800
+	board = testBoard(800)
 	again, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p4", board, nil, nil, now)
 	if err != nil || again.ID != saved.ID {
 		t.Fatalf("the second Done = %+v, err %v", again, err)
@@ -143,7 +151,7 @@ func TestAssignmentDrawingIsFreeAndGoesWithTheAssignment(t *testing.T) {
 	graded, given := gradeAttempt(frozenFixture(t), map[string]any{})
 	if _, err := f.s.CheckQuizQuestion(ctx, f.viewer, f.quiz.ID, QuizCheck{
 		Answers: given, Question: graded[0], Order: []string{"q1", "q2", "q3"}, Marks: map[string]float64{"q1": 1, "q2": 2, "q3": 3},
-		Drawings: map[string]QuizDrawing{"p1": {Board: DrawingObject{Key: "drawings/" + f.viewer + "/practice.ydoc.gz", Bytes: 100, Type: "application/gzip"}}},
+		Drawings: map[string]QuizDrawing{"p1": {Board: testBoard(100)}},
 	}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +190,7 @@ func TestMarkedDrawingsListAndDeleteForTheirPayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board_1.ydoc", Bytes: 1000, Type: "application/octet-stream"}
+	board := testBoard(1000)
 	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p4", board, nil, nil, now); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +213,7 @@ func TestMarkedDrawingsListAndDeleteForTheirPayer(t *testing.T) {
 	practice, err := f.s.CheckQuizQuestion(ctx, f.viewer, f.quiz.ID, QuizCheck{
 		Answers: given, Question: graded[0], Order: []string{"q1", "q2", "q3"}, Marks: map[string]float64{"q1": 1, "q2": 2, "q3": 3},
 		Drawings: map[string]QuizDrawing{"p1": {
-			Board: DrawingObject{Key: "drawings/" + f.viewer + "/practice.ydoc.gz", Bytes: 100, Type: "application/gzip"},
+			Board: testBoard(100),
 			Image: &DrawingObject{Key: "drawings/" + f.viewer + "/practice.webp", Bytes: 50, Type: "image/webp"},
 		}},
 	}, now)
@@ -257,7 +265,7 @@ func TestAnEmptiedDrawingIsForgotten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board_1.ydoc.gz", Bytes: 1000, Type: "application/gzip"}
+	board := testBoard(1000)
 	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p4", board, nil, nil, now); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +308,7 @@ func TestASharedCanvasIsOneDrawingForItsParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board.ydoc.gz", Bytes: 1000, Type: "application/gzip"}
+	board := testBoard(1000)
 	image := &DrawingObject{Key: "drawings/" + run.ID + "/image.webp", Bytes: 500, Type: "image/webp"}
 	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "s2", board, image, nil, now); !errors.Is(err, ErrNotDrawingPart) {
 		t.Fatalf("the second sharing part took a drawing: %v", err)
@@ -378,7 +386,7 @@ func TestRepublishMovesADrawingWithItsCanvas(t *testing.T) {
 	before := storageUsed(t, f, f.viewer)
 	draw := func(part, name string) Drawing {
 		t.Helper()
-		board := DrawingObject{Key: "drawings/" + run.ID + "/" + name + ".ydoc.gz", Bytes: 1000, Type: "application/gzip"}
+		board := testBoard(1000)
 		image := &DrawingObject{Key: "drawings/" + run.ID + "/" + name + ".webp", Bytes: 500, Type: "image/webp"}
 		saved, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, part, board, image, nil, now)
 		if err != nil {
@@ -409,7 +417,7 @@ func TestRepublishMovesADrawingWithItsCanvas(t *testing.T) {
 	}
 	republish := func(qs []map[string]any) {
 		t.Helper()
-		if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, qs, now); err != nil {
+		if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(qs), now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -494,7 +502,7 @@ func drawIn(t *testing.T, f assignmentFixture, created Assignment, member string
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board.ydoc.gz", Bytes: 1000, Type: "application/gzip"}
+	board := testBoard(1000)
 	image := &DrawingObject{Key: "drawings/" + run.ID + "/image.webp", Bytes: 500, Type: "image/webp"}
 	if _, err := f.s.SaveAssignmentDrawing(ctx, member, run.ID, "p4", board, image, nil, now); err != nil {
 		t.Fatal(err)
@@ -685,7 +693,7 @@ func TestReadableDrawingFollowsTheAssignmentStaff(t *testing.T) {
 	graded, given := gradeAttempt(frozenFixture(t), map[string]any{})
 	practice, err := f.s.CheckQuizQuestion(ctx, f.viewer, f.quiz.ID, QuizCheck{
 		Answers: given, Question: graded[0], Order: []string{"q1", "q2", "q3"}, Marks: map[string]float64{"q1": 1, "q2": 2, "q3": 3},
-		Drawings: map[string]QuizDrawing{"p1": {Board: DrawingObject{Key: "drawings/" + f.viewer + "/practice.ydoc.gz", Bytes: 100, Type: "application/gzip"}}},
+		Drawings: map[string]QuizDrawing{"p1": {Board: testBoard(100)}},
 	}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -724,5 +732,47 @@ func TestReadableDrawingFollowsTheAssignmentStaff(t *testing.T) {
 	}
 	if reads(f.editor, drawing) {
 		t.Fatal("an editor who left still reads a member's drawing")
+	}
+}
+
+func TestRepublishKeepsSubmittedDrawingPictures(t *testing.T) {
+	f := newAssignmentFixture(t, "drawing-quiz-submission")
+	ctx := context.Background()
+	now := time.Now().UTC()
+	form := f.form(t, now.Add(time.Hour))
+	board := readyAsset(t, f.s, f.quiz.ID, f.user, "board")
+	image := readyAsset(t, f.s, f.quiz.ID, f.user, "image")
+	photo := picture(t, f.s, f.quiz.ID, f.user, "image/png", 100)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE editor_assets SET workspace_id=$2 WHERE material_id=$1`, f.quiz.ID, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	var q map[string]any
+	if err := json.Unmarshal([]byte(sharedDrawingQuestion), &q); err != nil {
+		t.Fatal(err)
+	}
+	q["stem"].([]any)[1] = map[string]any{"type": "canvas", "board": board, "image": image,
+		"pictures": map[string]any{"hash": photo}}
+	form.Questions = append(form.Questions, q)
+	created, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.s.StartAssignment(ctx, f.viewer, created.ID, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawing, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "s1", testBoard(100), nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.RepublishAssignment(ctx, f.user, created.ID, f.snapshot(frozenFixture(t)), now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.DrawingQuestionPictures(ctx, drawing)
+	if err != nil || len(got) != 1 || got[0].SourceID != "hash" || got[0].Object.Bytes != 100 {
+		t.Fatalf("submitted question picture after republish: %+v, %v", got, err)
 	}
 }

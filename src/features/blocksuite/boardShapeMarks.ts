@@ -50,6 +50,7 @@ import { m } from '@/i18n';
 import { cardPaper } from './boardData';
 import { boardEditorSession } from './boardEditorShell';
 import { planeOpenerOf } from './boardPlaneEditor';
+import { serverDrawnBoard } from './boardTools';
 import {
   isMarkedShape,
   isMarksFrame,
@@ -856,6 +857,7 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
       binding.flush();
       session.close();
     },
+    drawn: serverDrawnBoard(gfx.std),
     history: session.history,
     list: false,
     measures: opener.measures,

@@ -2295,7 +2295,7 @@ async def _post_material(
         ctx,
         failure=f"create the {content['kind']}",
         # Go stores each figure in the bucket before the note.
-        timeout=60 if images else 10,
+        timeout=60 if images else _MARKDOWN_POST_TIMEOUT,
     )
     if result.effects:
         # A same-turn read of the new id finds it (Q536), as after an edit.
@@ -2747,6 +2747,12 @@ def landed(ctx: ToolContext, excerpt_ids: list[str]) -> None:
 # Agent write POSTs make at most this many attempts before the receipt read
 # (parts design Q12, 2026-10-15).
 _POST_ATTEMPTS = 3
+# A note create, or a note edit's insert_markdown and replace_block commands
+# all together, wait on one collab markdown conversion: up to 5 s for a slot,
+# then 10 s running, inside Go's 20 s wait on it (Epo 2026-12-11: one child an
+# edit). 25 s outlasts it. Quiz edits and quiz or flashcards creates use it
+# too but convert nothing.
+_MARKDOWN_POST_TIMEOUT = 25
 
 
 async def _post_operation(
@@ -3571,7 +3577,7 @@ async def _edit_document(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         operation_id(ctx.assistant_message_id, call_id),
         ctx,
         failure="edit the document",
-        timeout=60 if images else 10,
+        timeout=60 if images else _MARKDOWN_POST_TIMEOUT,
         explain=explain,
         not_found=_not_found(ctx, kind, rid),
     )
@@ -4295,7 +4301,7 @@ def _gateway_quizzes(ctx: ToolContext, call_id: str) -> QuizStore:
             ctx,
             failure="edit the quiz",
             # Go stores each figure in the bucket before the edit.
-            timeout=60 if images else 10,
+            timeout=60 if images else _MARKDOWN_POST_TIMEOUT,
             not_found=_not_found(ctx, "material", quiz_id),
         )
 

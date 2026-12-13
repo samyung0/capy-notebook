@@ -15,8 +15,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 )
 
@@ -672,8 +674,8 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 // image) together, both the quiz's editor assets. A drawn one may hold
 // pictures (Epo 2026-12-10, P8): `pictures` names, for each picture's id on
 // the board (its image block's `sourceId`), the image asset holding its file,
-// at most BoardPictures of them. The ids stay with the board, so a copy only
-// changes the assets they name.
+// at most boardcatalog.PicturesMax of them (the server-drawn board's). The ids
+// stay with the board, so a copy only changes the assets they name.
 func canvas(b map[string]any) error {
 	if err := keys(b, "type", "board image pictures"); err != nil {
 		return err
@@ -697,8 +699,8 @@ func canvas(b map[string]any) error {
 	if !ok || len(pictures) == 0 {
 		return fail("invalid canvas pictures")
 	}
-	if len(pictures) > fieldlimits.BoardPictures {
-		return fail(fmt.Sprintf("a canvas holds at most %d pictures", fieldlimits.BoardPictures))
+	if len(pictures) > boardcatalog.PicturesMax {
+		return fail(boardcatalog.CanvasPicturesOver())
 	}
 	for id, asset := range pictures {
 		if !PictureID.MatchString(id) || !str(asset, fieldlimits.QuestionID, true) {
@@ -1273,7 +1275,9 @@ func graph(b map[string]any, policy Policy) error {
 			if _, ok := tuple(e["coords"], 2); !ok {
 				return fail("invalid coordinates")
 			}
-			if !str(e["latex"], fieldlimits.QuestionGraphLatex, true) {
+			// In UTF-16 units, as the server's picture counts a formula
+			// (Epo 2026-12-11, todo-canvas-picture-renderer.md §12).
+			if latex, ok := e["latex"].(string); !ok || len(utf16.Encode([]rune(latex))) > fieldlimits.QuestionGraphLatex || strings.TrimSpace(latex) == "" {
 				return fail("invalid formula")
 			}
 		}

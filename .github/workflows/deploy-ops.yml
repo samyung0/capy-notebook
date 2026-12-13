@@ -170,6 +170,7 @@ jobs:
           # Exactly the secrets this render reads; test_config.py checks the list.
           CAPY_SECRET_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CAPY_SECRET_CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CAPY_SECRET_COLLABORATION_METRICS_SECRET: ${{ secrets.COLLABORATION_METRICS_SECRET }}
           CAPY_SECRET_DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
           CAPY_SECRET_DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           CAPY_SECRET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

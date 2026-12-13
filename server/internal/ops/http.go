@@ -27,6 +27,8 @@ type HandlerConfig struct {
 	// ClerkFrontendAPI is the https origin Clerk serves its browser bundle
 	// from. The dashboard cannot sign anyone in when the policy omits it.
 	ClerkFrontendAPI string
+	// Collaboration reads the collaboration server's memory for Health.
+	Collaboration CollaborationMetrics
 }
 
 func NewHandler(
@@ -58,6 +60,9 @@ func NewHandler(
 				return
 			}
 			value, err := read.Health(r.Context(), config.StuckJobMinutes)
+			if err == nil {
+				value.Collaboration = config.Collaboration.Health(r.Context())
+			}
 			respond(w, value, err)
 		})
 		api.Get("/ingest-host", func(w http.ResponseWriter, r *http.Request) {

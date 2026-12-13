@@ -552,6 +552,42 @@ pub fn value<T: ReadTxn>(txn: &T) -> Result<Vec<Value>, ProjectionError> {
     }
 }
 
+/// Project the same nodes as [value], one at a time. Keep the normalized
+/// root delta so formatted runs and the empty root behave as in [children].
+pub(crate) fn root_nodes(
+    txn: &impl ReadTxn,
+) -> Result<impl ExactSizeIterator<Item = Result<Value, ProjectionError>>, ProjectionError> {
+    let mut ops = match content_root(txn) {
+        Some(root) => insert_delta(&root)?,
+        None => Vec::new(),
+    };
+    if ops.is_empty() {
+        ops.push(DeltaOp {
+            insert: Insert::Text(String::new()),
+            attributes: Vec::new(),
+        });
+    }
+    Ok(ops.into_iter().map(|op| match op.insert {
+        Insert::Text(text) => leaf(&text, &op.attributes),
+        Insert::Element(branch) => element(&branch),
+    }))
+}
+
+/// Compare the same Plate values as [value], materializing only one pair
+/// of top-level nodes at a time during a collection guard.
+pub fn same_value(a: &impl ReadTxn, b: &impl ReadTxn) -> Result<bool, ProjectionError> {
+    let (left, right) = (root_nodes(a)?, root_nodes(b)?);
+    if left.len() != right.len() {
+        return Ok(false);
+    }
+    for (x, y) in left.zip(right) {
+        if x? != y? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether `visit` holds for some element of the document (a Y.XmlText),
 /// walked with an explicit stack.
 fn any_element<T: ReadTxn>(txn: &T, visit: impl FnMut(BranchPtr) -> bool) -> bool {

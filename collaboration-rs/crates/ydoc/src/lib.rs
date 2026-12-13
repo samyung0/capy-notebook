@@ -999,27 +999,25 @@ fn tried<T: ReadTxn>(
     })
 }
 
-/// The room copied with the update applied, as [inspect_bounded] tries one
-/// past a small edit: for a caller that reads a small edit's result too (a
-/// board measured at its cap). A small edit's walks are too few to count.
-pub fn placed<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Doc, UpdateError> {
-    let splits = placing(txn, &txn.state_vector(), incoming, MAX_WORK)?.splits;
-    trial(txn, incoming, (MAX_WORK - splits) / YRS_STEP).map(|(doc, _)| doc)
-}
-
 /// The room copied and the update applied to the copy, with yrs counting its
 /// work (returned with it): past `budget` ([tried]), or with
 /// structs of the update the copy still leaves pending (the references
 /// [inspect] checked are all held by the room or the update, so they wait on
 /// each other in a cycle), the update is refused.
 fn trial<T: ReadTxn>(txn: &T, incoming: &Incoming, budget: u64) -> Result<(Doc, u64), UpdateError> {
-    use yrs::error::UpdateError as Refused;
-    let update = incoming.update();
     let doc = scratch_doc();
     let state = txn.encode_state_as_update_v1(&StateVector::default());
     doc.transact_mut()
         .apply_update(decode(&state)?)
         .map_err(|error| UpdateError::Decode(error.to_string()))?;
+    let work = apply_trial(&doc, incoming, budget)?;
+    Ok((doc, work))
+}
+
+/// Only for a disposable replica. A refusal can leave it partially changed.
+fn apply_trial(doc: &Doc, incoming: &Incoming, budget: u64) -> Result<u64, UpdateError> {
+    use yrs::error::UpdateError as Refused;
+    let update = incoming.update();
     let mut copy = doc.transact_mut();
     // A room never holds pending structs (it drops what it cannot place), but
     // what one holds stays its own.
@@ -1044,8 +1042,7 @@ fn trial<T: ReadTxn>(txn: &T, incoming: &Incoming, budget: u64) -> Result<(Doc, 
             "structs of the update wait on each other in a cycle".into(),
         ));
     }
-    drop(copy);
-    Ok((doc, work))
+    Ok(work)
 }
 
 /// Decodes a v1 update once, for every check that reads it.
@@ -1330,6 +1327,56 @@ fn inspected<T: ReadTxn>(
     incoming: &Incoming,
     bound: Bound,
 ) -> Result<Inspection, UpdateError> {
+    inspect_with_trial(txn, incoming, bound, |budget| {
+        let (doc, steps) = trial(txn, incoming, budget)?;
+        Ok((Some(doc), steps))
+    })
+}
+
+/// Like [inspect_bounded] on a disposable board replica. Release the read
+/// transaction before applying the counted update to that same document.
+/// Discard the replica on any refusal. Near the cap or with unnamed deletions,
+/// return its original byte size and place even a small edit for measurement.
+pub fn inspect_replica(
+    replica: &mut Doc,
+    incoming: &Incoming,
+    near_cap: bool,
+) -> Result<(Inspection, Option<u64>), UpdateError> {
+    let mut deferred = None;
+    let mut inspection =
+        inspect_with_trial(&replica.transact(), incoming, Bound::Board, |budget| {
+            deferred = Some(budget);
+            Ok((None, 0))
+        })?;
+    let measure = !inspection.unheld && (near_cap || inspection.unnamed);
+    let before = measure.then(|| {
+        replica
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default())
+            .len() as u64
+    });
+    if measure && deferred.is_none() {
+        let txn = replica.transact();
+        let splits = placing(&txn, &txn.state_vector(), incoming, MAX_WORK)?.splits;
+        deferred = Some((MAX_WORK - splits) / YRS_STEP);
+    }
+    if let Some(budget) = deferred {
+        // A trial still rejects cycles when a container was unresolved.
+        inspection.work += apply_trial(replica, incoming, budget)? * YRS_STEP;
+        if !inspection.unheld {
+            // Doc::clone shares the same store.
+            inspection.trial = Some(replica.clone());
+        }
+    }
+    Ok((inspection, before))
+}
+
+fn inspect_with_trial<T: ReadTxn>(
+    txn: &T,
+    incoming: &Incoming,
+    bound: Bound,
+    run: impl FnOnce(u64) -> Result<(Option<Doc>, u64), UpdateError>,
+) -> Result<Inspection, UpdateError> {
     // First, so no sum below of a clock and a length of the update wraps.
     within_clocks(incoming.update())?;
     let mut ends: HashMap<ClientID, u32> = HashMap::new();
@@ -1511,8 +1558,8 @@ fn inspected<T: ReadTxn>(
             }
         }
     }
-    // The trial before the containers: a costly update is refused before
-    // that pass. One the pass then finds unheld drops its trial.
+    // A copied trial runs before the container pass. On a disposable replica
+    // the pass must read the original state before the trial can write it.
     let (mut unnamed, mut work) = (false, 0);
     let mut trial = if unheld {
         None
@@ -1522,9 +1569,9 @@ fn inspected<T: ReadTxn>(
         work = tried.spent;
         match tried.budget {
             Some(budget) => {
-                let (doc, steps) = trial(txn, incoming, budget)?;
+                let (doc, steps) = run(budget)?;
                 work += steps * YRS_STEP;
-                Some(doc)
+                doc
             }
             None => None,
         }

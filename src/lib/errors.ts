@@ -224,18 +224,19 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_nothing_to_process_body(),
         title: m.error_nothing_to_process_title(),
       };
+    // The collaboration server busy (its memory share full, or a publish's
+    // picture redraw finding no draw slot in time): nothing was changed, and
+    // trying again later works (Epo 2026-12-12, the agents' words).
+    case 'collaboration_busy':
+      return {
+        description: m.error_collaboration_busy(),
+        title: m.error_collaboration_busy(),
+      };
     // Staff deleting a paper's files while the read still needs them.
     case 'paper_reading':
       return {
         description: m.error_paper_reading_body(),
         title: m.error_paper_reading_title(),
-      };
-    // Publishing waits on the canvas pictures it draws (Epo 2026-12-10): past
-    // its wait they are still drawing, and publishing again finds them done.
-    case 'canvas_pictures_drawing':
-      return {
-        description: m.error_canvas_pictures_drawing(),
-        title: m.error_canvas_pictures_drawing(),
       };
     case 'processing_started':
       return {
@@ -533,10 +534,15 @@ export function describeError(error: unknown): ErrorDescription {
 }
 
 /** The 5xx codes with their own copy; the gateway keeps the same list
- * (`typedServerCodes`). Any other 5xx is unexpected, whatever it carries. */
+ * (`typedServerCodes`). Any other 5xx is unexpected, whatever it carries. A
+ * publish whose lost canvas picture could not be drawn again
+ * (`canvas_picture_failed`, Epo 2026-12-12) reads as any server failure, its
+ * words being an MCP agent's and its trace in Sentry. */
 const TYPED_SERVER_CODES = new Set([
   'ai_unavailable',
   'bank_unavailable',
+  'canvas_picture_failed',
+  'collaboration_busy',
   'generate_empty',
   'provider_busy',
   'rate_limit_unavailable',

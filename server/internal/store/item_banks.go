@@ -1354,10 +1354,11 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		newID := uid("asset")
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, bank_question_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
 			VALUES ($1,$2,$3,$3,$4,$5,$6,$7,$8,'ready',$9,now(),
 			 (SELECT thumbnail_key FROM editor_assets WHERE id=$10),
-			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$10))`,
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$10),
+			 (SELECT board FROM editor_assets WHERE id=$10))`,
 			newID, questionID, actorID, asset.Name, asset.Purpose, asset.ObjectPath,
 			asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return nil, err
@@ -1409,8 +1410,10 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 	if err != nil {
 		return Material{}, nil, err
 	}
+	var lost []LostCanvas
 	if in.GradedQuiz != nil && !in.GradedQuiz.Draft {
-		if err := s.drawMissingPictures(ctx, picked.sources); err != nil {
+		owns := func(i int, asset EditorAsset) bool { return asset.BankQuestionID == in.QuestionIDs[i] }
+		if lost, err = s.drawCopiedPictures(ctx, picked.sources, owns); err != nil {
 			return Material{}, nil, err
 		}
 	}
@@ -1419,7 +1422,7 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 		id, _, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
 			Title: in.Title, GradedQuiz: in.GradedQuiz, Hidden: in.Hidden, TopicID: in.TopicID,
-		}, picked, time.Now())
+		}, picked, lost, time.Now())
 		return err
 	})
 	if err != nil {
@@ -1449,8 +1452,10 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	if err := checkGradedQuizForm(in.Form); err != nil {
 		return Assignment{}, err
 	}
+	var lost []LostCanvas
 	if !in.Form.Draft {
-		if err := s.drawMissingPictures(ctx, in.Questions); err != nil {
+		var err error
+		if lost, err = s.drawCopiedPictures(ctx, in.Questions, materialOwns(in.SourceID)); err != nil {
 			return Assignment{}, err
 		}
 	}
@@ -1480,13 +1485,12 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 	if err != nil {
 		return Assignment{}, err
 	}
-	form := in.Form
 	var assignmentID string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		_, assignmentID, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
-			Title: in.Title, GradedQuiz: &form, Hidden: true,
-		}, picked, now)
+			Title: in.Title, GradedQuiz: &in.Form, Hidden: true,
+		}, picked, lost, now)
 		return err
 	})
 	if err != nil {
@@ -1497,7 +1501,7 @@ func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.
 
 // createQuizCopyTx writes copied questions as a new quiz mt with their images,
 // and its graded quiz when mt carries one (makeGradedQuizTx).
-func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, picked quizCopies, now time.Time) (quizID, assignmentID string, err error) {
+func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, picked quizCopies, lost []LostCanvas, now time.Time) (quizID, assignmentID string, err error) {
 	encoded, err := json.Marshal(picked.questions)
 	if err != nil {
 		return "", "", err
@@ -1514,8 +1518,39 @@ func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, pi
 	if err := s.copyQuizAssetsTx(ctx, tx, mt.CreatedBy, mt.WorkspaceID, mt.ID, picked); err != nil {
 		return "", "", err
 	}
+	if len(lost) > 0 {
+		draft := *mt.GradedQuiz
+		draft.Draft = true
+		mt.GradedQuiz = &draft
+	}
 	assignmentID, err = s.makeGradedQuizTx(ctx, tx, mt, now)
-	return mt.ID, assignmentID, err
+	if err != nil || len(lost) == 0 {
+		return mt.ID, assignmentID, err
+	}
+
+	// Queue against the new quiz's immutable assets. No second bucket
+	// check, and a refusal rolls back the material and all its charges.
+	quiz := AssignmentQuiz{Questions: picked.questions}
+	if err := tx.QueryRow(ctx, `SELECT revision FROM materials WHERE id=$1`, mt.ID).Scan(&quiz.Revision); err != nil {
+		return "", "", err
+	}
+	if _, _, _, err := s.publishChecksTx(ctx, tx, assignmentID, mt.WorkspaceID, mt.CreatedBy, "", quiz, now); err != nil {
+		return "", "", err
+	}
+	for i, c := range lost {
+		c.Board, c.Image = picked.assets[c.Board], picked.assets[c.Image]
+		if c.Board == "" || c.Image == "" {
+			return "", "", ErrBankQuestionAssets
+		}
+		for hash, sourceID := range c.Pictures {
+			if picked.assets[sourceID] == "" {
+				return "", "", ErrBankQuestionAssets
+			}
+			c.Pictures[hash] = picked.assets[sourceID]
+		}
+		lost[i] = c
+	}
+	return mt.ID, assignmentID, queueCanvasPublishTx(ctx, tx, mt.CreatedBy, assignmentID, quiz, lost)
 }
 
 // CopyBankQuestionsToQuiz copies the picked questions, in the order given, for
@@ -1757,10 +1792,11 @@ func (s *Store) copyQuizAssetsTx(ctx context.Context, tx pgx.Tx, actorID, worksp
 	for _, asset := range sources {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,now(),
 			 (SELECT thumbnail_key FROM editor_assets WHERE id=$11),
-			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$11))`,
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$11),
+			 (SELECT board FROM editor_assets WHERE id=$11))`,
 			picked.assets[asset.ID], nullStr(workspaceID), materialID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return err

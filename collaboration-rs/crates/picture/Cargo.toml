@@ -30,6 +30,9 @@ icu_segmenter = { version = "2.3", default-features = false, features = ["compil
 # KaTeX 0.19.1 (src/kinds/formula/tests.rs holds the pair).
 katex = { package = "katex-rs", path = "../../vendor/katex-rs" }
 thiserror.workspace = true
+# The deepest a room nests (`ydoc::MAX_DEPTH`): a note's blocks are read no
+# deeper.
+ydoc.workspace = true
 yrs.workspace = true
 
 [dev-dependencies]

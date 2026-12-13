@@ -1910,7 +1910,10 @@ so the file ends partial rather than failing `provider_busy` (parts design
 §6). One job reads at most `CAPY_VLM_PAGES_PER_JOB` pages at once
 (production 40, a production input in the env manifest; UAT and local 10,
 fixed in their Compose files and the code's fallback; at least 1 or the worker
-refuses to start). Across jobs, page reads have no gate of their own (Epo
+refuses to start). The worker takes a slot before reading a JPEG or encoding
+it as a data URL. Queued pages remain on disk. Successful reads merge into
+the block list in page order after the last native block on or before their
+page. Across jobs, page reads have no gate of their own (Epo
 2026-11-04): they lease the captioning model's `model_capacities` row like its
 other calls and, past its total, wait in its one line, round-robin by job and
 user ([observability-metering.md](observability-metering.md)). A scan's reads
@@ -2071,7 +2074,13 @@ Pillow:
   vanished from the index. Each such heading becomes its own small chunk when
   the page's glyphs prove it is real visible text, including short English and
   CJK labels. Numeric-only labels, invisible text and repeated margin furniture
-  remain excluded. Existing chunks are not changed. Ported from
+  remain excluded. The worker determines insertion positions after packing.
+  For PDFs it sends only those candidates to the decoder for glyph checks,
+  still collecting every page's text for confidence. For Office the parser
+  has already verified all candidates before discarding its conversion.
+  Chunker v13 counts only native blocks when matching these saved positions
+  after scan reads, so a scan cannot shift proof to another heading.
+  Existing chunks are unchanged. Ported from
   `bench/parsers/scripts/experiment_odl_heading_retention.py`.
 - **Extraction confidence** (`retrieval/confidence.py`, stored as
   `rag_chunks.confidence` / `confidence_reasons`): agreement of the chunk's
@@ -2192,6 +2201,8 @@ whole book) and the old prose stays usable. Neither slot is user selectable
 so nobody's choice is being overridden.
 
 A parser or chunker version bump invalidates every donor and re-parses.
+The v13 change applies to all routes on the next upload. It schedules no
+background reindex of published files.
 Delete-and-re-upload with identical parse params re-parses unless a donor row
 exists; the local bundle is gone once the first ingest finished.
 
@@ -2207,10 +2218,13 @@ exists; the local bundle is gone once the first ingest finished.
   vectors and descriptor to steps 2 and 4, until step 5 publishes, and a
   failed re-ingest leaves it in place (parts design R5, 2026-10-15). A first
   ingest's alias points at its processing content at once.
-2. Embed all canonical `indexed_text` values in provider-sized batches. These
-  use heading breadcrumbs but not a mutable logical file name.
-3. Replace that content's `rag_chunks` (delete-then-insert so a shorter
-  re-ingest does not leave a stale tail).
+2. Reuse exact `indexed_text` matches under the same model pin as pgvector
+  text. Embed distinct missing inputs in provider-sized batches. Inputs use
+  heading breadcrumbs and exclude the mutable file name. The worker converts
+  each batch to SQL literals and frees the floats before its next request.
+3. Replace that content's `rag_chunks` and vectors in the same transaction.
+  After deleting the old rows, two `executemany` calls insert chunks and
+  then their vectors. Release those rows before waiting for the descriptor.
 4. The file descriptor (~50 words, one call on the ingest pin, DeepSeek V4
   Flash 0731 through OpenRouter on Reka, then DigitalOcean, then StreamLake); upsert
   `rag_content_summaries`. Like compaction's summary, the call asks for plain
@@ -4457,7 +4471,7 @@ switch on.
 | `search_images` | full | As `search_library` (Epo 2026-10-30). Images by what they show: the library's excerpt search (ten excerpts deep) runs underneath and lists the shown, described figures of those excerpts in rank order, at most eight, each with its id, label, description, book, page and credit. The result names no excerpt or library tool: the model learns only that it can place one by id in its answer, a note or a quiz question. A listed figure may be placed this turn without a `read_library`, credited with the excerpt that lists it (`ToolContext.shown_figures`). A chat answer's `![caption](figure:<id>)` line draws it through `GET /api/library/figures/{id}` (Go → pipeline `POST /library/figure`, `tools.answer_figure`): the stored crop of its box as base64 with its label and printed credit, 404 for a figure the library does not show, 503 when the crop is missing; any signed-in user may read it. The learner's own images join as a second group once their pictures carry descriptions |
 | `capture_library_page` | none | As `search_library`, and only with the knowledge-base bucket configured. Renders one printed page of the excerpt's book (or a 0-1000 `bbox` on it) as a JPEG, excluded figures painted white; refused for a page the excerpt and its figures do not cover. Shares the message's 16 images with `capture_page` and `resolve_source_change`. Adds no citation. Retains nothing |
 | `capture_page` | none | Renders a cited page (or a 0-1000 `bbox` on it) of a parsed PDF, or an uploaded image as its single page 1, as a JPEG for the model; a Word, Excel or PowerPoint file is refused first, naming `inspect_office_document` (`unsupported_format`; Q283); refused unless a shown passage cites that page, and for text or store-only sources (`unsupported_format`); at most 16 images per message with `capture_library_page` and `resolve_source_change`; adds no citation |
-| `create_material` | yes | Scoped POST/GET Go `/api/internal/materials` with a deterministic operation id; notes and flashcard sets (a quiz is created by `add_questions`; the agent makes no mindmap or diagram since 2026-10-25, Epo, though it can still rewrite a Mermaid block a learner added). Optional `topic_id` files the material in that topic (Go refuses a topic of another workspace). Optional `excerpt_ids` (max 32) resolve through `library.provenance` into the material's durable attribution record, and omitted ones are the excerpts read since the last write (see Write guard). Optional `sources` is its made-from line, stored as names (Chat agent workflow, `generate_material` above); nothing is refused for its sources but their bounds. The note fence format (mermaid, chart and plot JSON, quiz, flashcards and `html-embed` fences; `noteMarkdownDescription` in `agenttools.go`) is in the materials skill, which must be read first (see Skills). A quiz fence lists its questions in the question tools' small shapes (Question tools, below), which the pipeline expands into the question format before the write leaves it. Go converts a note's markdown through the collaboration service's `/internal/markdown/convert` (the editor's own markdown import, bundled by `collaboration-rs/crates/notes/markdown/build.mjs` from `src/features/notes/markdownConvert.ts` and run in the server's V8), so it gets the nodes a paste would, except that it reads plain Markdown without MDX: Plate's MDX pass rewrote HTML inside fences (`class` to `className`, script text quoted), dropped `{…}` from prose, and on a parse error kept only the text before the note's first `<`, which lost every block after it and refused notes as "An html-embed fence needs html"; without MDX, HTML in prose stays text and a line indented four spaces is a code block. Each quiz or flashcards fence becomes an embedded row created in the note's transaction, its id derived from the tool call (`ChatMaterialID(message, call/embedded/n)`), and the reference points at it (`materialdoc.ResolvePendingRefs`); a fence that does not parse is refused as `invalid_input` naming it, and a converter outage refuses the write. Blank `content` (empty or whitespace) is not converted: Go stores the blank note a user's new note starts as (`materialdoc.Empty`, one empty paragraph; `MaterialDraft.Blank` lets it past the store's no-text check) and answers with the receipt plus a `notice` the result prints, "The note was created blank because content was empty; add its content with edit_document." (Epo 2026-10-29). Any other note of nothing but empty text is still refused "The material has no content." A note of only fences or figures (a table view, a graph, an equation, a diagram, an embedded quiz or set) is content though it holds no text, and is created (`materialdoc.NoteIsBlank`, Epo 2026-12-06). `html-embed` fences become interactive `html_embed` blocks (64 KB, at most 10 per note; see [plate-editor.md](frontend/plate-editor.md)). `![caption](figure:<id>)` images become the note's own editor assets (Figures in notes, above) |
+| `create_material` | yes | Scoped POST/GET Go `/api/internal/materials` with a deterministic operation id; notes and flashcard sets (a quiz is created by `add_questions`; the agent makes no mindmap or diagram since 2026-10-25, Epo, though it can still rewrite a Mermaid block a learner added). Optional `topic_id` files the material in that topic (Go refuses a topic of another workspace). Optional `excerpt_ids` (max 32) resolve through `library.provenance` into the material's durable attribution record, and omitted ones are the excerpts read since the last write (see Write guard). Optional `sources` is its made-from line, stored as names (Chat agent workflow, `generate_material` above); nothing is refused for its sources but their bounds. The note fence format (mermaid, chart and plot JSON, quiz, flashcards and `html-embed` fences; `noteMarkdownDescription` in `agenttools.go`) is in the materials skill, which must be read first (see Skills). A quiz fence lists its questions in the question tools' small shapes (Question tools, below), which the pipeline expands into the question format before the write leaves it. Go converts a note's markdown through the collaboration service's `/internal/markdown/convert` (the editor's own markdown import, `src/features/notes/markdownConvert.ts`, ported to Rust in `collaboration-rs/crates/notes/src/markdown.rs` and held to it by a parity corpus, Epo 2026-12-11; see [plate-editor.md](frontend/plate-editor.md) for the corpus and the cost bounds that replaced V8's deadline), so it gets the nodes a paste would, except that it reads plain Markdown without MDX: Plate's MDX pass rewrote HTML inside fences (`class` to `className`, script text quoted), dropped `{…}` from prose, and on a parse error kept only the text before the note's first `<`, which lost every block after it and refused notes as "An html-embed fence needs html"; without MDX, HTML in prose stays text and a line indented four spaces is a code block. Each quiz or flashcards fence becomes an embedded row created in the note's transaction, its id derived from the tool call (`ChatMaterialID(message, call/embedded/n)`), and the reference points at it (`materialdoc.ResolvePendingRefs`); a fence that does not parse is refused as `invalid_input` naming it, and a converter outage refuses the write. Blank `content` (empty or whitespace) is not converted: Go stores the blank note a user's new note starts as (`materialdoc.Empty`, one empty paragraph; `MaterialDraft.Blank` lets it past the store's no-text check) and answers with the receipt plus a `notice` the result prints, "The note was created blank because content was empty; add its content with edit_document." (Epo 2026-10-29). Any other note of nothing but empty text is still refused "The material has no content." A note of only fences or figures (a table view, a graph, an equation, a diagram, an embedded quiz or set) is content though it holds no text, and is created (`materialdoc.NoteIsBlank`, Epo 2026-12-06). `html-embed` fences become interactive `html_embed` blocks (64 KB, at most 10 per note; see [plate-editor.md](frontend/plate-editor.md)). `![caption](figure:<id>)` images become the note's own editor assets (Figures in notes, above) |
 | `inspect_document` | none | Plate blocks with stable ids and their text with inline math as `$tex$` and display math as `$$tex$$` (the text expected texts match), or text-source lines, paged by `start`/`count`; an Office source is refused (`unsupported_operation`) with one sentence naming `inspect_office_document`, `edit_office_document` and `read_skill("office_building")`; a note's `material_ref` block carries the embedded quiz/flashcards `materialId` and `refKind` (a pending reference with no id yet is shown as not yet created), and that id inspects and edits like any material (it stays out of `list_sources` and the index, and `trash_file` refuses it); a chart, plot or graph prints its block as compact JSON (a graph stores only its elements), summed up past 5,000 characters (`FIGURE_JSON_CHARS`; 1,500 until 2026-11-12, raised so a table view's rows fit) as its type, kind, title, first 12 labels and series names (`tools._figure_view`), an interactive block its caption, a Mermaid block its source as its text and its caption apart (Epo 2026-10-22), and a flashcard its sides as `{"back":…,"front":…}` (`edit::card_text`; Epo 2026-10-21) |
 | `add_questions` | yes | Multiple-choice (one correct option), short-answer and open questions (`marks`, `markscheme` items adding up to `marks`, optional `model_answer`), told apart by their fields, up to 20 a call, into a quiz by `quiz_id` (a note's embedded quiz too) after `after_question_id` or at the end, or into a new quiz they create (`title`, optional `topic_id` and `sources`); an item with `replaces` rewrites that question in place. Valid questions are saved and the rest named for resending (Question tools, below). `excerpt_ids` as `create_material` |
 | `add_question_media` | yes | A chart, a plot or a library figure (`{"type": "figure", "id", "caption"?}`, as notes place one) after one question's text (`quiz_id`, `question_id`, `media`); a figure becomes an image block whose asset is the quiz's own (Question tools, below) |
@@ -4890,6 +4904,15 @@ result naming the fence and the slip, so the model stops repeating it; a body
 that cannot be repaired stays as written for the converter's error. The
 playground's write stubs run the same code.
 
+**Grouping related edits.** The editing skill for workspace and account chat
+asks for related changes to one inspected material in one `edit_document`
+call, up to the schema's 20 commands. They run in order on the same working
+copy. One stale expectation refuses the group. A successful call gets one
+receipt and, when offered, one Undo for the group. Keep independent work
+and edits that require a fresh inspection separate. The runner still sends
+separately issued calls one by one, so each keeps its own operation ID,
+failure, source attribution and cancellation point.
+
 **Direct edits.** `edit_document` commands are normalized by Go
 (`replace_text`, `replace_block`, `insert_markdown`, `remove_block`,
 `replace_card`, `add_card`, `remove_card`, `replace_question`, `add_question`,
@@ -4949,6 +4972,25 @@ rows that edit created and no projection has referenced
 answer keeps them, since the edit may have committed. A discarded row that a
 retry of the same call references after all is restored by the note's
 projection (`reconcileEmbeddedTx`).
+
+For a material edit, Undo or Redo, the server picks a client ID outside
+the stored updates, live snapshot and reserved IDs. It replays the base and
+log directly into one working document per edited document. Replay must be
+complete before the server takes its durable snapshot and merges any live
+changes. A direct note write reuses the validated content for projection.
+A set still filters blank cards, and a quiz projects questions with their
+keys and tracks assets separately. Loaded rooms perform their own projection
+after admission, so their working copies only produce the changes and edit
+metadata. A direct edit can also [fold the prior log](backend-storage-quota.md#agent-writes-while-the-room-is-closed)
+from that replay.
+
+Projections move their JSON into one request and release it before waiting
+for Go. On unload only a dirty note or set needs to retain its live document
+for projection. Quiz rooms share one stored version. After obtaining the
+projection slot, background work checks that version against the gateway's
+watermark in the same snapshot as the documents. If already current it skips
+both documents. On-demand projections still read both, and a board can still
+correct its images at the same version.
 
 **A loaded room admits the edit** (Q402, Q403, Epo 2026-10-26). When the
 material's or source's room is loaded (a quiz's either room), the edit, Undo

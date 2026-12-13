@@ -103,8 +103,11 @@ pub struct Element {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    /// A formula row: LaTeX read as a function or an implicit curve.
-    Expression,
+    /// A formula row: LaTeX read as a function or an implicit curve
+    /// (`super::expression`).
+    Expression {
+        latex: String,
+    },
     Point {
         name: Option<String>,
         coords: Vec2,
@@ -273,7 +276,9 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
     let f = Fields { map, what };
     let id = f.text("id")?.ok_or_else(|| f.wrong("id"))?;
     let kind = match f.text("type")?.as_deref() {
-        Some("expression") => Kind::Expression,
+        Some("expression") => Kind::Expression {
+            latex: f.text("latex")?.ok_or_else(|| f.wrong("latex"))?,
+        },
         Some("formula") => Kind::Formula {
             latex: f.text("latex")?.ok_or_else(|| f.wrong("latex"))?,
             coords: f.vec2("coords")?,

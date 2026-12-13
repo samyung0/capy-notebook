@@ -647,10 +647,36 @@ test('a drawn sample put away in the quiz editor shows none of its note card, an
   await expect.poll(async () => (await boardSeen(page)).cardsShown).toBe(1);
 });
 
-/** The strokes the answer's drawing shows: one path each. */
-const paths = async (image: Locator) =>
-  decodeURIComponent((await image.getAttribute('src')) ?? '').split('<path ')
-    .length - 1;
+/** Done renders a raster image on white. Our parallel strokes cross the
+ * same columns at different heights, regardless of the board's zoom. */
+const strokesInImage = (image: Locator) =>
+  image.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no context');
+    ctx.drawImage(img, 0, 0);
+    const { data, width, height } = ctx.getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+    let most = 0;
+    for (let x = 0; x < width; x++) {
+      let strokes = 0;
+      let ink = false;
+      for (let y = 0; y < height; y++) {
+        const dark = data[4 * (y * width + x)] < 128;
+        if (dark && !ink) strokes++;
+        ink = dark;
+      }
+      most = Math.max(most, strokes);
+    }
+    return most;
+  });
 
 const brushes = (page: Page) =>
   page.evaluate(
@@ -705,7 +731,7 @@ test('a board put away takes strokes when shown again, and the last stroke befor
   await pressDone(page);
   await putAway(page);
   const drawing = question.getByRole('img', { name: m.drawing_answer_image() });
-  await expect.poll(() => paths(drawing)).toBe(2);
+  await expect.poll(() => strokesInImage(drawing)).toBe(2);
 
   // Answer has both, and the next Done keeps them with a third.
   await showBoard(
@@ -719,5 +745,5 @@ test('a board put away takes strokes when shown again, and the last stroke befor
   await stroke(page, 0.2);
   await pressDone(page);
   await putAway(page);
-  await expect.poll(() => paths(drawing)).toBe(3);
+  await expect.poll(() => strokesInImage(drawing)).toBe(3);
 });

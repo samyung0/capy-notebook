@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { toBase64 } from './base64';
-import { keyedMap, withElements } from './boardFixture';
+import { keyedMap, withCanvasBlock, withElements } from './boardFixture';
 import { drawBoardPreview } from './boardPreview';
 
 // KaTeX lays formulas out in a DOM and text is measured on a canvas; neither is here.
@@ -126,4 +126,28 @@ it("draws link cards, emoji and mind maps' lines with detail", () => {
   expect(svg).toContain('>www.youtube.com/watch?v=dQw4w9WgXcQ<');
   expect(svg).toMatch(EMOJI);
   expect(svg).toMatch(BRANCH_CURVE);
+});
+
+// Commit 08a857dd9 (Epo 2026-12-10): a KLIPY GIF draws nothing, not even a grey
+// box. The list card never places a picture card (its row's `card`); the MCP
+// viewer places it and draws an emoji only. A pasted picture stays a grey box.
+it('draws nothing for a KLIPY GIF, in the list card or the viewer', () => {
+  const GREY_BOX = 'fill="#f1f1ef"';
+  const preview = (flavour: string, props: Record<string, unknown>) => {
+    const saved = toBase64(withCanvasBlock(flavour, props));
+    return [
+      drawBoardPreview(saved, SIZE, 'workspace', true),
+      drawBoardPreview(saved, SIZE, 'workspace', true, {
+        refresh: () => undefined,
+      }),
+    ];
+  };
+  for (const svg of preview('affine:embed-capy-picture', {
+    kind: 'klipy',
+    label: 'Hello',
+    ref: 'https://static.klipy.com/ii/a/b.webp',
+  }))
+    expect(svg).not.toContain(GREY_BOX);
+  for (const svg of preview('affine:image', { sourceId: 'hash1' }))
+    expect(svg).toContain(GREY_BOX);
 });

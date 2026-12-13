@@ -1,0 +1,36 @@
+# Vendored from the crates.io package `markdown` 1.0.0 with local changes:
+# see README.md. Not a workspace member (the workspace excludes it), so its
+# lints and tests stay out of the workspace's runs.
+[package]
+edition = "2018"
+rust-version = "1.56"
+name = "markdown"
+version = "1.0.0"
+authors = ["Titus Wormer <tituswormer@gmail.com>"]
+description = "CommonMark compliant markdown parser in Rust with ASTs and extensions"
+license = "MIT"
+repository = "https://github.com/wooorm/markdown-rs"
+publish = false
+
+[features]
+default = []
+json = ["serde"]
+log = ["dep:log"]
+serde = ["dep:serde"]
+
+[lib]
+name = "markdown"
+path = "src/lib.rs"
+
+[dependencies.log]
+version = "0.4"
+optional = true
+
+[dependencies.serde]
+version = "1"
+features = ["derive"]
+optional = true
+
+[dependencies.unicode-id]
+version = "0.3"
+features = ["no_std"]

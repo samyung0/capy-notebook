@@ -290,8 +290,6 @@ export const SaveAssignmentDrawingParams = zod.object({
   "partId": zod.string().min(1).max(saveAssignmentDrawingPathPartIdMax).regex(saveAssignmentDrawingPathPartIdRegExp)
 })
 
-export const saveAssignmentDrawingBodyBoardMax = 400000;
-
 export const saveAssignmentDrawingBodyImageMax = 420000;
 
 export const saveAssignmentDrawingBodyPicturesItemDataMax = 1400000;
@@ -305,7 +303,7 @@ export const saveAssignmentDrawingBodyPicturesMax = 10;
 
 
 export const SaveAssignmentDrawingBody = zod.object({
-  "board": zod.string().max(saveAssignmentDrawingBodyBoardMax).describe('The board\'s saved document, base64'),
+  "board": zod.unknown().describe('The board as board JSON (boardJson.ts), at most 525 KiB compact'),
   "image": zod.string().max(saveAssignmentDrawingBodyImageMax).optional().describe('The drawing\'s picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt'),
   "pictures": zod.array(zod.object({
   "data": zod.string().max(saveAssignmentDrawingBodyPicturesItemDataMax).describe('The picture as the browser compressed it (WebP, JPEG, PNG or GIF), base64'),
@@ -589,6 +587,16 @@ export const GetAssignmentResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -729,6 +737,16 @@ export const UpdateAssignmentResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -845,6 +863,16 @@ export const SetAssignmentClosedResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -1045,6 +1073,16 @@ export const ChangeAssignmentPaperFileResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -1099,7 +1137,7 @@ export const ChangeAssignmentPaperFileResponse = zod.object({
 
 
 /**
- * @summary Give a draft to its members
+ * @summary Give a draft to its members; with 5 or more lost canvas pictures it is publishing while they are drawn
  */
 export const PublishAssignmentParams = zod.object({
   "id": zod.string()
@@ -1140,6 +1178,121 @@ export const PublishAssignmentResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
+  "quizChanged": zod.boolean().optional(),
+  "quizId": zod.string().optional(),
+  "quizTitle": zod.string().optional(),
+  "quizUpdatedAt": zod.iso.datetime({"offset":true}).optional(),
+  "showAnswers": zod.enum(['closed', 'submitted', 'never']),
+  "showGrades": zod.enum(['automatic', 'manual']),
+  "shuffle": zod.boolean(),
+  "toApprove": zod.int(),
+  "toGrade": zod.int(),
+  "toRelease": zod.boolean()
+}).optional(),
+  "marks": zod.number(),
+  "mine": zod.object({
+  "attemptsUsed": zod.int(),
+  "checkedAt": zod.iso.datetime({"offset":true}).optional(),
+  "checkedOff": zod.boolean(),
+  "correct": zod.number().optional(),
+  "countedAttemptId": zod.string().optional(),
+  "done": zod.boolean(),
+  "doneAt": zod.iso.datetime({"offset":true}).optional(),
+  "handIn": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.string(),
+  "marked": zod.boolean(),
+  "name": zod.string(),
+  "revision": zod.int(),
+  "sizeBytes": zod.int(),
+  "status": zod.string()
+})).nullish(),
+  "late": zod.boolean(),
+  "latePenaltyPct": zod.int(),
+  "mark": zod.number().optional(),
+  "missing": zod.boolean(),
+  "paperHandedIn": zod.boolean(),
+  "runningAttemptId": zod.string().optional(),
+  "total": zod.number().optional(),
+  "waitingAnswers": zod.int(),
+  "waitingMarks": zod.number()
+}).optional(),
+  "noLate": zod.boolean(),
+  "paperFile": zod.boolean(),
+  "points": zod.int().optional(),
+  "postedAt": zod.iso.datetime({"offset":true}),
+  "postedBy": zod.string(),
+  "questions": zod.int(),
+  "timeLimitMin": zod.int().optional(),
+  "title": zod.string(),
+  "topicIds": zod.array(zod.string()),
+  "uploadOnly": zod.boolean(),
+  "workspaceId": zod.string()
+})
+
+
+/**
+ * @summary Stop a draft's publish while its canvas pictures are drawn, leaving it a draft
+ */
+export const CancelAssignmentPublishingParams = zod.object({
+  "id": zod.string()
+})
+
+export const CancelAssignmentPublishingResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "allowUploads": zod.boolean(),
+  "attempts": zod.int(),
+  "closed": zod.boolean(),
+  "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
+  "draft": zod.boolean(),
+  "dueAt": zod.iso.datetime({"offset":true}).optional(),
+  "files": zod.array(zod.object({
+  "fileId": zod.string().optional(),
+  "kind": zod.string(),
+  "materialId": zod.string().optional(),
+  "name": zod.string(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional().describe('A text file\'s opening characters or a material\'s list-card preview (openwiki/thumbnails.md)'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of a file\'s page-1 thumbnail; the assignment\'s own read only'),
+  "workspaceId": zod.string().optional(),
+  "workspaceName": zod.string().optional()
+})),
+  "gradesHidden": zod.boolean(),
+  "id": zod.string(),
+  "kind": zod.enum(['marked', 'unmarked']),
+  "latePenaltyPct": zod.int(),
+  "manage": zod.object({
+  "approvalsCheckedOff": zod.boolean(),
+  "assignAll": zod.boolean(),
+  "assigned": zod.int(),
+  "assignees": zod.array(zod.string()),
+  "average": zod.number().optional(),
+  "billedToMe": zod.boolean(),
+  "done": zod.int(),
+  "graded": zod.int(),
+  "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
+  "marking": zod.enum(['ai_approve', 'ai', 'manual']),
+  "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -1235,6 +1388,16 @@ export const ReleaseAssignmentGradesResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -1407,6 +1570,16 @@ export const RepublishAssignmentResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -3057,7 +3230,7 @@ export const DeleteDrawingResponse = zod.object({
 
 
 /**
- * @summary A drawing answer's board and picture, as links that last the hour
+ * @summary A drawing answer's picture and the pictures on its board, as links that last the hour
  */
 export const getDrawingPathIdMax = 64;
 
@@ -3069,16 +3242,29 @@ export const GetDrawingParams = zod.object({
 
 export const GetDrawingResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "boardUrl": zod.string().describe('The board\'s saved document, gzipped; the link is the same all hour and lasts two'),
-  "bytes": zod.int(),
+  "bytes": zod.int().describe('The board\'s stored size, as charged'),
   "id": zod.string(),
-  "imageUrl": zod.string().optional().describe('The drawing\'s picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board\'s does, absent for a drawing kept without one'),
+  "imageUrl": zod.string().optional().describe('The drawing\'s picture, the marking image its Done made, which every thumbnail of it shows; a link that is the same all hour and lasts two, absent for a drawing kept without one'),
   "partId": zod.string(),
   "pictures": zod.array(zod.object({
   "sourceId": zod.string(),
   "url": zod.string()
-})).describe('The pictures on the board, each by the id its image block names, as links that last as the board\'s does: its own, and its question\'s canvas\'s it points to')
+})).describe('The pictures on the board, each by the id its image block names, as links that last as the picture\'s does: its own, and its question\'s canvas\'s it points to')
 })
+
+
+/**
+ * @summary A drawing answer's board, as board JSON
+ */
+export const getDrawingBoardPathIdMax = 64;
+
+
+
+export const GetDrawingBoardParams = zod.object({
+  "id": zod.string().max(getDrawingBoardPathIdMax)
+})
+
+export const GetDrawingBoardResponse = zod.unknown().describe('The board as board JSON (boardJson.ts)')
 
 
 /**
@@ -3112,6 +3298,16 @@ export const DeleteEditorAssetParams = zod.object({
 })
 
 export const DeleteEditorAssetResponse = zod.void()
+
+
+/**
+ * @summary A board asset's board, as board JSON, to whoever may open the asset
+ */
+export const GetEditorAssetBoardParams = zod.object({
+  "assetId": zod.string()
+})
+
+export const GetEditorAssetBoardResponse = zod.unknown().describe('The board as board JSON (boardJson.ts)')
 
 
 /**
@@ -4360,6 +4556,16 @@ export const MakeFileGradedQuizResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -6029,6 +6235,24 @@ export const ListItemBankTagsResponse = zod.object({
 
 
 /**
+ * @summary Store a bank question's board, which waits for the question's save to name it
+ */
+export const CreateBankQuestionBoardParams = zod.object({
+  "id": zod.string()
+})
+
+export const CreateBankQuestionBoardBody = zod.object({
+  "board": zod.unknown().describe('The board as board JSON (boardJson.ts), at most 525 KiB compact')
+})
+
+export const CreateBankQuestionBoardResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "assetId": zod.string().describe('The board asset the question\'s canvas block or drawn sample answer names'),
+  "sizeBytes": zod.int().describe('The board\'s stored size, as charged')
+})
+
+
+/**
  * @summary List the caller's files, handed-in submissions it may delete, notes, quizzes, flashcard sets and embedded images and audio as one list (the Files page)
  */
 export const listItemsQueryQMax = 120;
@@ -6982,6 +7206,24 @@ export const GetMaterialResponse = zod.object({
 
 
 /**
+ * @summary Store a quiz's board (a canvas block's or a drawn sample answer's) as an asset of the quiz
+ */
+export const CreateMaterialBoardParams = zod.object({
+  "id": zod.string()
+})
+
+export const CreateMaterialBoardBody = zod.object({
+  "board": zod.unknown().describe('The board as board JSON (boardJson.ts), at most 525 KiB compact')
+})
+
+export const CreateMaterialBoardResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "assetId": zod.string().describe('The board asset the question\'s canvas block or drawn sample answer names'),
+  "sizeBytes": zod.int().describe('The board\'s stored size, as charged')
+})
+
+
+/**
  * @summary Clone a material into a workspace or standalone
  */
 export const CloneMaterialParams = zod.object({
@@ -7173,6 +7415,29 @@ export const CloneMaterialResponse = zod.object({
   "updatedAt": zod.iso.datetime({"offset":true}),
   "workspaceId": zod.string(),
   "workspaceName": zod.string()
+})
+
+
+/**
+ * @summary A quiz's or flashcard set's stored Yjs state, for a writer whose room the collaboration server refused for memory
+ */
+export const getMaterialCollaborationStatePathIdMax = 64;
+
+
+
+export const GetMaterialCollaborationStateParams = zod.object({
+  "id": zod.string().max(getMaterialCollaborationStatePathIdMax)
+})
+
+export const GetMaterialCollaborationStateQueryParams = zod.object({
+  "document": zod.enum(['keys']).optional().describe('A quiz\'s keys document instead of its content')
+})
+
+export const GetMaterialCollaborationStateResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "room": zod.string(),
+  "updates": zod.array(zod.string()),
+  "version": zod.int()
 })
 
 
@@ -8560,6 +8825,17 @@ export const GetAnonymousNoteAssetResponse = zod.object({
 
 
 /**
+ * @summary Get a board a shared note's embedded quiz shows, as board JSON
+ */
+export const GetAnonymousNoteBoardParams = zod.object({
+  "token": zod.string(),
+  "assetId": zod.string()
+})
+
+export const GetAnonymousNoteBoardResponse = zod.unknown().describe('The board as board JSON (boardJson.ts)')
+
+
+/**
  * @summary Get a film linked and owned by a shared note’s owner
  */
 export const GetAnonymousNoteFilmParams = zod.object({
@@ -8683,6 +8959,17 @@ export const GetAnonymousQuizAssetResponse = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "url": zod.string()
 })
+
+
+/**
+ * @summary Get a board a shared quiz shows, as board JSON
+ */
+export const GetAnonymousQuizBoardParams = zod.object({
+  "token": zod.string(),
+  "assetId": zod.string()
+})
+
+export const GetAnonymousQuizBoardResponse = zod.unknown().describe('The board as board JSON (boardJson.ts)')
 
 
 /**
@@ -9287,6 +9574,16 @@ export const CopyQuizToGradedQuizResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -10255,6 +10552,16 @@ export const GetTodoResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -10364,6 +10671,16 @@ export const GetTodoDoneResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -11247,6 +11564,16 @@ export const ListAssignmentsResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),
@@ -11390,6 +11717,16 @@ export const CreateAssignmentResponse = zod.object({
   "gradesReleasedAt": zod.iso.datetime({"offset":true}).optional(),
   "marking": zod.enum(['ai_approve', 'ai', 'manual']),
   "notGraded": zod.int(),
+  "publishError": zod.object({
+  "code": zod.enum(['picture_refused', 'quiz_gone', 'failed']),
+  "detail": zod.string(),
+  "question": zod.int().optional(),
+  "sample": zod.boolean().optional()
+}).optional(),
+  "publishing": zod.object({
+  "done": zod.int(),
+  "total": zod.int()
+}).optional(),
   "quizChanged": zod.boolean().optional(),
   "quizId": zod.string().optional(),
   "quizTitle": zod.string().optional(),

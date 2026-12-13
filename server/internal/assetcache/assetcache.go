@@ -6,8 +6,8 @@
 // takes, such as a film's first frame. Entries are keyed by object path and
 // the least recently used go once the files pass a byte cap
 // (BOARD_ASSET_CACHE_BYTES, no default). An object is never overwritten (a
-// copy shares its source's path), so an entry never goes stale; one whose
-// object was deleted is only read again by a caller that still names it.
+// copy shares its source's path), so an entry never goes stale; the blob
+// reaper drops one when it deletes its object (Drop).
 //
 // The folder outlives the process (a volume): Open takes the files it finds,
 // oldest use first by their modification time, which every read refreshes.
@@ -48,7 +48,10 @@ type Cache struct {
 	used   int64
 	order  *list.List // of *entry, the most recently used first
 	byName map[string]*list.Element
+	fills  map[string]*fill // each Drop invalidates the active fill for its path
 }
+
+type fill struct{ readers int }
 
 type entry struct {
 	name string
@@ -67,7 +70,7 @@ func Open(dir string, maxBytes int64, source Source) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	c := &Cache{dir: dir, max: maxBytes, source: source, order: list.New(), byName: map[string]*list.Element{}}
+	c := &Cache{dir: dir, max: maxBytes, source: source, order: list.New(), byName: map[string]*list.Element{}, fills: map[string]*fill{}}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -118,6 +121,24 @@ func (c *Cache) Read(ctx context.Context, path string, limit int64) ([]byte, err
 	if data, ok := c.held(file, limit); ok {
 		return data, nil
 	}
+	// A drop during the bucket read invalidates every reader of this
+	// generation. The last reader releases the entry even on failure.
+	c.mu.Lock()
+	pending := c.fills[file]
+	if pending == nil {
+		pending = &fill{}
+		c.fills[file] = pending
+	}
+	pending.readers++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		pending.readers--
+		if pending.readers == 0 && c.fills[file] == pending {
+			delete(c.fills, file)
+		}
+	}()
 	r, err := c.source.Open(ctx, path)
 	if err != nil {
 		return nil, err
@@ -130,7 +151,7 @@ func (c *Cache) Read(ctx context.Context, path string, limit int64) ([]byte, err
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("%w: %s is over %d bytes", ErrTooLarge, path, limit)
 	}
-	if err := c.keep(file, data); err != nil {
+	if err := c.keep(file, data, pending); err != nil {
 		// The read stands; only the next one goes to the source again.
 		log.Printf("assetcache: keep %s: %v", path, err)
 	}
@@ -162,7 +183,7 @@ func (c *Cache) held(file string, limit int64) ([]byte, bool) {
 
 // keep writes a fetched object to the folder and drops the least recently
 // used past the cap. One larger than the whole cap is not kept.
-func (c *Cache) keep(file string, data []byte) error {
+func (c *Cache) keep(file string, data []byte, pending *fill) error {
 	size := int64(len(data))
 	if size > c.max {
 		return nil
@@ -175,15 +196,17 @@ func (c *Cache) keep(file string, data []byte) error {
 	if closeErr := temp.Close(); err == nil {
 		err = closeErr
 	}
-	if err == nil {
-		err = os.Rename(temp.Name(), filepath.Join(c.dir, file))
-	}
-	if err != nil {
+	// Installing the file and registering it are one operation with Drop.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil || c.fills[file] != pending {
 		_ = os.Remove(temp.Name())
 		return err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := os.Rename(temp.Name(), filepath.Join(c.dir, file)); err != nil {
+		_ = os.Remove(temp.Name())
+		return err
+	}
 	if element, ok := c.byName[file]; ok {
 		// Two reads fetched it at once; the file is the same object.
 		c.order.MoveToFront(element)
@@ -202,13 +225,32 @@ func (c *Cache) evictLocked() {
 		if oldest == nil {
 			return
 		}
-		e := oldest.Value.(*entry)
-		if err := os.Remove(filepath.Join(c.dir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("assetcache: drop %s: %v", e.name, err)
+		c.removeLocked(oldest)
+	}
+}
+
+// removeLocked deletes an entry's file and forgets it.
+func (c *Cache) removeLocked(element *list.Element) {
+	e := element.Value.(*entry)
+	if err := os.Remove(filepath.Join(c.dir, e.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("assetcache: drop %s: %v", e.name, err)
+	}
+	c.order.Remove(element)
+	delete(c.byName, e.name)
+	c.used -= e.size
+}
+
+// Drop removes the files of objects the bucket no longer holds (the blob
+// reaper's deletions), so a deleted picture leaves the disk with it.
+func (c *Cache) Drop(paths ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, path := range paths {
+		file := name(path)
+		delete(c.fills, file)
+		if element, ok := c.byName[file]; ok {
+			c.removeLocked(element)
 		}
-		c.order.Remove(oldest)
-		delete(c.byName, e.name)
-		c.used -= e.size
 	}
 }
 

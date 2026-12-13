@@ -12,31 +12,64 @@ use serde_json::json;
 
 use crate::app::Shared;
 use crate::auth::RoomName;
+use crate::observe::{Level, log};
 use crate::room::{self, ChildPass, RoomCmd};
 
 const ASSETS_PER_CALL: usize = 50;
 const BLOCKS_PER_CALL: usize = 20;
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
+/// A pass memory refused waits this long before its room loads again,
+/// doubling up to [DEFER_MOST] (final review I1).
+const DEFER_FIRST: Duration = Duration::from_secs(5);
+const DEFER_MOST: Duration = Duration::from_secs(60);
 
 /// Queues a pass on `room`, loading the room as `actor` when it is not
-/// loaded here (an agent edit's change).
+/// loaded here (an agent edit's change, or its Undo's), as short-lived work
+/// ([room::spawn_for_pass]).
 pub fn queue(app: &Shared, room: &str, actor: &str, update: Vec<u8>) {
-    let Some(name) = RoomName::parse(room) else {
-        return;
-    };
     let pass = ChildPass {
         actor: actor.to_owned(),
         update,
         notify: None,
+        deferred: 0,
     };
-    let (app, room, actor) = (app.clone(), room.to_owned(), actor.to_owned());
+    send(app, room, pass);
+}
+
+/// A pass whose room's load memory refused (the whole share full): its
+/// write is committed, so it is never dropped (a restore it missed would
+/// leave the note pointing at items in Trash). It is logged and queued
+/// again after its wait, 5 s doubling to a minute, until a load is
+/// admitted. Kept in this process only.
+pub fn defer(app: &Shared, room: &str, mut pass: ChildPass) {
+    pass.deferred += 1;
+    let wait = DEFER_FIRST
+        .saturating_mul(1 << (pass.deferred - 1).min(4))
+        .min(DEFER_MOST);
+    log(
+        Level::Info,
+        "children pass deferred: memory full",
+        json!({ "deferred": pass.deferred, "room": room, "wait_ms": wait.as_millis() as u64 }),
+    );
+    let (app, room) = (app.clone(), room.to_owned());
+    tokio::spawn(async move {
+        tokio::time::sleep(wait).await;
+        send(&app, &room, pass);
+    });
+}
+
+fn send(app: &Shared, room: &str, pass: ChildPass) {
+    let Some(name) = RoomName::parse(room) else {
+        return;
+    };
+    let (app, room, actor) = (app.clone(), room.to_owned(), pass.actor.clone());
     tokio::spawn(async move {
         // A room that unloads between the lookup and the send is spawned again.
         let mut pass = Box::new(pass);
         for _ in 0..2 {
             let handle = app
                 .rooms
-                .get_or_spawn(&room, |id| room::spawn(&app, &name, id, &actor));
+                .get_or_spawn(&room, |id| room::spawn_for_pass(&app, &name, id, &actor));
             match handle.tx.send(RoomCmd::ChildPass(pass)).await {
                 Ok(()) => return,
                 Err(error) => match error.0 {

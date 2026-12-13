@@ -7,6 +7,8 @@
 import type { AssignmentManageMarking } from './assignmentManageMarking.ts';
 import type { AssignmentManageShowAnswers } from './assignmentManageShowAnswers.ts';
 import type { AssignmentManageShowGrades } from './assignmentManageShowGrades.ts';
+import type { AssignmentPublishError } from './assignmentPublishError.ts';
+import type { AssignmentPublishing } from './assignmentPublishing.ts';
 
 export interface AssignmentManage {
   approvalsCheckedOff: boolean;
@@ -20,6 +22,8 @@ export interface AssignmentManage {
   gradesReleasedAt?: string;
   marking: AssignmentManageMarking;
   notGraded: number;
+  publishError?: AssignmentPublishError;
+  publishing?: AssignmentPublishing;
   quizChanged?: boolean;
   quizId?: string;
   quizTitle?: string;

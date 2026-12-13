@@ -30,6 +30,12 @@ type Config struct {
 	// LibraryDatabaseURL reaches the shared knowledge library on the ingest
 	// host. Optional: without it the Library section answers 404.
 	LibraryDatabaseURL string
+	// CollaborationURL and CollaborationMetricsSecret read the
+	// collaboration server's /metrics for the Health page's memory card
+	// (todo-collab-memory.md step 6), with the secret that opens /metrics
+	// and nothing else (Epo 2026-12-11). Required.
+	CollaborationURL           string
+	CollaborationMetricsSecret string
 	// Origin is the Ops page's own origin, the only azp its Clerk session
 	// tokens may carry (Epo 2026-10-21). Required with Clerk outside
 	// development.
@@ -62,23 +68,25 @@ func (c Config) ClerkFrontendAPI() string {
 
 func ConfigFromEnv() Config {
 	return Config{
-		AppEnv:                 strings.TrimSpace(os.Getenv("APP_ENV")),
-		UnsafeDevelopment:      envEnabled("OPS_UNSAFE_DEVELOPMENT"),
-		AccessDisabled:         envEnabled("OPS_ACCESS_DISABLED"),
-		AuthDisabled:           envEnabled("OPS_AUTH_DISABLED"),
-		DevUserID:              envOr("OPS_DEV_USER_ID", "u_1"),
-		ClerkSecretKey:         os.Getenv("CLERK_SECRET_KEY"),
-		ClerkPublishableKey:    os.Getenv("VITE_CLERK_PUBLISHABLE_KEY"),
-		Origin:                 strings.TrimSpace(os.Getenv("OPS_ORIGIN")),
-		CloudflareAccessIssuer: os.Getenv("OPS_CF_ACCESS_ISSUER"),
-		CloudflareAccessAUD:    os.Getenv("OPS_CF_ACCESS_AUDIENCE"),
-		CloudflareAccessJWKS:   os.Getenv("OPS_CF_ACCESS_JWKS_URL"),
-		DatabaseURL:            os.Getenv("OPS_DATABASE_URL"),
-		AdminDatabaseURL:       os.Getenv("OPS_ADMIN_DATABASE_URL"),
-		IngestPrimaryEnv:       envOr("OPS_INGEST_PRIMARY_ENVIRONMENT", "production"),
-		IngestUATDatabaseURL:   os.Getenv("OPS_INGEST_UAT_DATABASE_URL"),
-		IngestLocalDatabaseURL: os.Getenv("OPS_INGEST_LOCAL_DATABASE_URL"),
-		LibraryDatabaseURL:     os.Getenv("OPS_LIBRARY_DATABASE_URL"),
+		AppEnv:                     strings.TrimSpace(os.Getenv("APP_ENV")),
+		UnsafeDevelopment:          envEnabled("OPS_UNSAFE_DEVELOPMENT"),
+		AccessDisabled:             envEnabled("OPS_ACCESS_DISABLED"),
+		AuthDisabled:               envEnabled("OPS_AUTH_DISABLED"),
+		DevUserID:                  envOr("OPS_DEV_USER_ID", "u_1"),
+		ClerkSecretKey:             os.Getenv("CLERK_SECRET_KEY"),
+		ClerkPublishableKey:        os.Getenv("VITE_CLERK_PUBLISHABLE_KEY"),
+		Origin:                     strings.TrimSpace(os.Getenv("OPS_ORIGIN")),
+		CloudflareAccessIssuer:     os.Getenv("OPS_CF_ACCESS_ISSUER"),
+		CloudflareAccessAUD:        os.Getenv("OPS_CF_ACCESS_AUDIENCE"),
+		CloudflareAccessJWKS:       os.Getenv("OPS_CF_ACCESS_JWKS_URL"),
+		DatabaseURL:                os.Getenv("OPS_DATABASE_URL"),
+		AdminDatabaseURL:           os.Getenv("OPS_ADMIN_DATABASE_URL"),
+		IngestPrimaryEnv:           envOr("OPS_INGEST_PRIMARY_ENVIRONMENT", "production"),
+		IngestUATDatabaseURL:       os.Getenv("OPS_INGEST_UAT_DATABASE_URL"),
+		IngestLocalDatabaseURL:     os.Getenv("OPS_INGEST_LOCAL_DATABASE_URL"),
+		LibraryDatabaseURL:         os.Getenv("OPS_LIBRARY_DATABASE_URL"),
+		CollaborationURL:           strings.TrimSpace(os.Getenv("OPS_COLLABORATION_URL")),
+		CollaborationMetricsSecret: os.Getenv("OPS_COLLABORATION_METRICS_SECRET"),
 	}
 }
 
@@ -156,6 +164,13 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.AdminDatabaseURL) == "" {
 		return errors.New("OPS_ADMIN_DATABASE_URL is required")
+	}
+	if parsed, err := url.Parse(c.CollaborationURL); err != nil || parsed.Host == "" ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return errors.New("OPS_COLLABORATION_URL is required: the collaboration server's base URL")
+	}
+	if strings.TrimSpace(c.CollaborationMetricsSecret) == "" {
+		return errors.New("OPS_COLLABORATION_METRICS_SECRET is required")
 	}
 	primaryEnvironment := strings.TrimSpace(c.IngestPrimaryEnv)
 	if primaryEnvironment != "" && primaryEnvironment != "production" &&

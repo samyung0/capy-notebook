@@ -75,8 +75,20 @@ func drawingDone(t *testing.T) map[string]any {
 		t.Fatal(err)
 	}
 	return map[string]any{
-		"board": base64.StdEncoding.EncodeToString([]byte("a saved board")),
+		"board": map[string]any{"blocks": map[string]any{}},
 		"image": base64.StdEncoding.EncodeToString(png.Bytes()),
+	}
+}
+
+// sampleBoard inserts a drawn sample answer's board asset of material: board
+// JSON in its row, no object (Epo 2026-12-12).
+func sampleBoard(t *testing.T, st *store.Store, id, material string) {
+	t.Helper()
+	if _, err := st.Pool().Exec(context.Background(), `INSERT INTO editor_assets
+		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at, board)
+		VALUES ($1,$2,'u_owner','u_owner','board.json','board','','application/json',20,'ready',now(),'{"blocks":{}}')`,
+		id, material); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -96,7 +108,8 @@ func bucketKeys(t *testing.T, mem *blob.Memory, prefix string) []string {
 // TestADrawingReachesTheBucketOnlyForItsOwnRunningAttempt (security regression,
 // Epo 2026-11-07, Q693): a board and image sent for another member's attempt, an
 // unknown one, or a malformed id are refused before anything is written under
-// drawings/; the member's own Done writes its board and image, and only they
+// drawings/; the member's own Done writes its image, its board kept as JSON
+// in its row (Epo 2026-12-12) and read back by them alone, and only they
 // forget it.
 func TestADrawingReachesTheBucketOnlyForItsOwnRunningAttempt(t *testing.T) {
 	h, st, _, mem := openGradingAPIWithBlob(t, "full")
@@ -127,9 +140,19 @@ func TestADrawingReachesTheBucketOnlyForItsOwnRunningAttempt(t *testing.T) {
 	}
 
 	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", done), http.StatusOK, "the member's Done")
-	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 2 {
-		t.Fatalf("the member's Done wrote %v, want a board and an image", keys)
+	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 1 {
+		t.Fatalf("the member's Done wrote %v, want its image", keys)
 	}
+	held, err := st.AttemptDrawings(ctx, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := "/api/drawings/" + held["draw-a"].ID + "/board"
+	if rec := doReq(t, h, http.MethodGet, board, "u_viewer", nil); rec.Code != http.StatusOK ||
+		strings.TrimSpace(rec.Body.String()) != `{"blocks":{}}` {
+		t.Fatalf("the member reads its board = %d %s", rec.Code, rec.Body.String())
+	}
+	expectStatus(t, doReq(t, h, http.MethodGet, board, "u_other", nil), http.StatusNotFound, "another member's read")
 	expectStatus(t, doReq(t, h, http.MethodDelete, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_other", nil), http.StatusNotFound, "another member's delete")
 	expectStatus(t, doReq(t, h, http.MethodDelete, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", nil), http.StatusNoContent, "the member's delete")
 }
@@ -147,8 +170,8 @@ func TestManualGradingKeepsTheDrawingsPicture(t *testing.T) {
 		t.Fatalf("a Done without its picture wrote %v", keys)
 	}
 	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", drawingDone(t)), http.StatusOK, "Done")
-	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 2 {
-		t.Fatalf("manual grading wrote %v, want the board and its picture", keys)
+	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 1 {
+		t.Fatalf("manual grading wrote %v, want its picture", keys)
 	}
 	held, err := st.AttemptDrawings(context.Background(), attempt)
 	if err != nil || held["draw-a"].ImageKey == "" {
@@ -191,19 +214,16 @@ func TestDrawnSampleOfAnotherMaterialIsNeverSent(t *testing.T) {
 	if err := pngEncode(&png); err != nil {
 		t.Fatal(err)
 	}
-	for _, asset := range []struct{ id, purpose, contentType string }{
-		{board, "board", "application/gzip"}, {image, "image", "image/png"},
-	} {
-		path := "editor-assets/" + asset.id + "/blob"
-		if _, _, err := mem.Put(path, bytes.NewReader(png.Bytes())); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
-			(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
-			VALUES ($1,$2,'u_owner','u_owner','sample',$3,$4,$5,$6,'ready',now())`,
-			asset.id, other, asset.purpose, path, asset.contentType, png.Len()); err != nil {
-			t.Fatal(err)
-		}
+	sampleBoard(t, st, board, other)
+	path := "editor-assets/" + image + "/blob"
+	if _, _, err := mem.Put(path, bytes.NewReader(png.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
+		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
+		VALUES ($1,$2,'u_owner','u_owner','sample','image',$3,'image/png',$4,'ready',now())`,
+		image, other, path, png.Len()); err != nil {
+		t.Fatal(err)
 	}
 	quiz := drawingQuiz(t, h, map[string]any{"board": board, "image": image})
 	check := func() map[string]any {
@@ -247,15 +267,12 @@ func TestDrawnSampleTakesAServerDrawnPicture(t *testing.T) {
 	other := drawingQuiz(t, h, nil)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	board, image := "asset_sb_"+suffix, "asset_si_"+suffix
-	for _, asset := range []struct{ id, purpose, contentType string }{
-		{board, "board", "application/gzip"}, {image, "image", "image/webp"},
-	} {
-		if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
-			(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
-			VALUES ($1,$2,'u_owner','u_owner','sample',$3,$4,$5,1,'ready',now())`,
-			asset.id, other, asset.purpose, "editor-assets/"+asset.id+"/blob", asset.contentType); err != nil {
-			t.Fatal(err)
-		}
+	sampleBoard(t, st, board, other)
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
+		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
+		VALUES ($1,$2,'u_owner','u_owner','sample','image',$3,'image/webp',1,'ready',now())`,
+		image, other, "editor-assets/"+image+"/blob"); err != nil {
+		t.Fatal(err)
 	}
 	quiz := drawingQuiz(t, h, map[string]any{"board": board, "image": image})
 	if _, err := st.Pool().Exec(ctx, `UPDATE editor_assets SET material_id=$1 WHERE id = ANY($2)`, quiz, []string{board, image}); err != nil {
@@ -420,8 +437,12 @@ func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 		t.Fatalf("grading calls with the drawing = %d, want 2", sent)
 	}
 	held, err := st.AttemptDrawings(context.Background(), detail.ID)
-	if err != nil || len(held) != 1 || held["s1"].BoardKey == "" || held["s1"].ImageKey == "" {
+	if err != nil || len(held) != 1 || held["s1"].ImageKey == "" {
 		t.Fatalf("stored drawings = %+v, err %v", held, err)
+	}
+	// Kept as the compact text it was checked as (Postgres json).
+	if board, err := st.DrawingBoard(context.Background(), held["s1"].ID); err != nil || string(board) != `{"blocks":{}}` {
+		t.Fatalf("stored board = %s, err %v", board, err)
 	}
 	if _, named := detail.Answers["s2"]; named {
 		t.Fatalf("answers = %v", detail.Answers)
@@ -547,8 +568,8 @@ func TestABoardsPicturesAreStoredWithItAndReadByItsLinks(t *testing.T) {
 	expectStatus(t, rec, http.StatusOK, "Done with two pictures")
 	var saved struct{ ID string }
 	_ = json.Unmarshal(rec.Body.Bytes(), &saved)
-	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 4 {
-		t.Fatalf("Done wrote %v, want a board, an image and two pictures", keys)
+	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 3 {
+		t.Fatalf("Done wrote %v, want an image and two pictures", keys)
 	}
 	read := doReq(t, h, http.MethodGet, "/api/drawings/"+saved.ID, "u_viewer", nil)
 	expectStatus(t, read, http.StatusOK, "the drawer's read")

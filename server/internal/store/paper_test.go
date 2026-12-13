@@ -498,7 +498,7 @@ func TestFileGradedQuiz(t *testing.T) {
 	if err != nil || !draft.Draft || draft.Marks != 20 {
 		t.Fatalf("draft = %+v, err %v", draft, err)
 	}
-	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, nil, now)
+	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, AssignmentQuiz{}, now)
 	if err != nil || published.Draft || published.Marks != 20 || published.Questions != 1 {
 		t.Fatalf("published = %+v, err %v", published, err)
 	}

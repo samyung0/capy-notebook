@@ -32,9 +32,6 @@ var editorAssetRules = map[string]map[string][]string{
 		".png": {"image/png"}, ".jpg": {"image/jpeg"}, ".jpeg": {"image/jpeg"},
 		".gif": {"image/gif"}, ".webp": {"image/webp"},
 	},
-	// A quiz's drawn board, gzipped: a drawn sample answer's (Q3) or a canvas
-	// block's (Epo 2026-11-23), the quiz's own asset.
-	"board": {".gz": {"application/gzip"}},
 	"audio": {
 		".mp3": {"audio/mpeg"}, ".wav": {"audio/wav", "audio/x-wav"},
 		".ogg": {"audio/ogg"}, ".flac": {"audio/flac"}, ".m4a": {"audio/mp4", "audio/x-m4a"},
@@ -83,7 +80,7 @@ func validateEditorAssetMetadata(
 	}
 	rule, ok := editorAssetRules[in.Purpose]
 	if !ok {
-		return "", "", "", errors.New("purpose must be image, audio, board or cover")
+		return "", "", "", errors.New("purpose must be image, audio or cover")
 	}
 	// The uploader's plan cap (the browser shrinks larger images first), never
 	// above the storage ceiling.
@@ -208,7 +205,7 @@ func (a *api) bankCoverScope(w http.ResponseWriter, r *http.Request) (editorAsse
 }
 
 // bankQuestionScope admits the route's bank's editors to its questions'
-// images and boards (Epo 2026-12-08), which they upload before the question's
+// images (Epo 2026-12-08), which they upload before the question's
 // Save names them (store.adoptBankAssetsTx); the store rechecks. The uploader
 // pays, as for a material's.
 func (a *api) bankQuestionScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
@@ -228,7 +225,7 @@ func (a *api) bankQuestionScope(w http.ResponseWriter, r *http.Request) (editorA
 	return editorAssetScope{bankID: bank.ID, limits: limits}, true
 }
 
-// createAssetUpload opens one image, audio clip or board upload for a
+// createAssetUpload opens one image or audio clip upload for a
 // material, or a cover image for an item (Epo 2026-12-02; see uploads.go):
 // it checks the metadata, reserves the uploader's storage (M16) and answers
 // the presigned PUT to the upload's pending key. An upload past the upload
@@ -335,13 +332,10 @@ func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetSc
 	if scope.cover != (in.Purpose == "cover") {
 		return "", "", "", huma.Error400BadRequest("a cover image goes through its item's cover-uploads route, and only there")
 	}
-	if scope.bankID != "" && !scope.cover && in.Purpose != "image" && in.Purpose != "board" {
-		return "", "", "", huma.Error400BadRequest("a bank question's upload is an image or a board")
-	}
-	// A canvas's board lives in its room (Epo 2026-11-18); a board asset is a
-	// quiz's: a drawn canvas block's or a drawn sample answer's.
-	if in.Purpose == "board" && scope.kind == store.MaterialCanvas {
-		return "", "", "", huma.Error400BadRequest("a canvas takes no board asset")
+	// A board is no upload: it is posted as board JSON (createMaterialBoard,
+	// createBankQuestionBoard).
+	if scope.bankID != "" && !scope.cover && in.Purpose != "image" {
+		return "", "", "", huma.Error400BadRequest("a bank question's upload is an image")
 	}
 	name, ext, contentType, err = validateEditorAssetMetadata(in, freeLimits.StorageBytes, scope.limits)
 	if err != nil {
@@ -497,8 +491,8 @@ const maxEditorAssetCheck = 200
 // editorAssetLink is a readable asset's answer: a fresh signed link and what
 // the asset is.
 type editorAssetLink struct {
-	URL         string    `json:"url"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	URL         string    `json:"url,omitempty"`
+	ExpiresAt   time.Time `json:"expiresAt,omitzero"`
 	Name        string    `json:"name"`
 	Purpose     string    `json:"purpose"`
 	ContentType string    `json:"contentType"`
@@ -605,16 +599,19 @@ func (a *api) checkEditorAssets(ctx context.Context, userID string, ids []string
 			}
 		}
 		if answer.Readable {
-			if a.blob == nil {
-				return nil, errors.New("blob store not configured")
-			}
-			signed, err := a.blob.PresignGetWithExpiry(ctx, asset.ObjectPath)
-			if err != nil {
-				return nil, err
-			}
 			answer.editorAssetLink = &editorAssetLink{
-				URL: signed.URL, ExpiresAt: signed.ExpiresAt, Name: asset.Name, Purpose: asset.Purpose,
-				ContentType: asset.ContentType, SizeBytes: asset.SizeBytes, MaterialID: asset.MaterialID,
+				Name: asset.Name, Purpose: asset.Purpose, ContentType: asset.ContentType, SizeBytes: asset.SizeBytes, MaterialID: asset.MaterialID,
+			}
+			// A board is JSON in its own row, read through /board.
+			if asset.Purpose != "board" {
+				if a.blob == nil {
+					return nil, errors.New("blob store not configured")
+				}
+				signed, err := a.blob.PresignGetWithExpiry(ctx, asset.ObjectPath)
+				if err != nil {
+					return nil, err
+				}
+				answer.URL, answer.ExpiresAt = signed.URL, signed.ExpiresAt
 			}
 		}
 		checked = append(checked, answer)
@@ -634,6 +631,10 @@ type materialAnswers struct {
 
 // remembered answers ask for materialID once per check.
 func remembered(answers map[string]bool, materialID string, ask func() (bool, error)) (bool, error) {
+	// Bank uploads have no material. Each has its own uploader.
+	if materialID == "" {
+		return ask()
+	}
 	if answer, ok := answers[materialID]; ok {
 		return answer, nil
 	}
@@ -658,15 +659,9 @@ func (a *api) editorAssetReadable(
 	// 2026-11-24): a canvas their tab kept comes back after a reload. A bank
 	// question's upload shows its uploader before the question's save.
 	if asset.Trashed {
-		var editor bool
-		var err error
-		if asset.MaterialID != "" {
-			editor, err = remembered(known.quizEditor, asset.MaterialID, func() (bool, error) {
-				return a.s.SeesTrashedAsset(ctx, userID, asset)
-			})
-		} else {
-			editor, err = a.s.SeesTrashedAsset(ctx, userID, asset)
-		}
+		editor, err := remembered(known.quizEditor, asset.MaterialID, func() (bool, error) {
+			return a.s.SeesTrashedAsset(ctx, userID, asset)
+		})
 		if err != nil || !editor {
 			return false, err
 		}

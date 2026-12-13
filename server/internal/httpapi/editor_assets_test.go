@@ -27,17 +27,6 @@ func TestValidateEditorAssetMetadata(t *testing.T) {
 		}
 	})
 
-	t.Run("accepts a drawn sample answer's gzipped board", func(t *testing.T) {
-		if _, _, _, err := validateEditorAssetMetadata(reserveEditorAssetRequest{
-			Name: "sample.ydoc.gz", Purpose: "board", SizeBytes: 4096, ContentType: "application/gzip",
-		}, 100_000_000, freeAssetLimits); err != nil {
-			t.Fatalf("validateEditorAssetMetadata: %v", err)
-		}
-		if !editorAssetSignatureAllowed("board", ".gz", []byte{0x1f, 0x8b, 0x08}) {
-			t.Fatal("a gzip stream was refused")
-		}
-	})
-
 	tests := []struct {
 		name string
 		in   reserveEditorAssetRequest
@@ -55,6 +44,10 @@ func TestValidateEditorAssetMetadata(t *testing.T) {
 		// Notes embed images and audio only (Epo 2026-10-15).
 		{"rejects the pdf purpose", reserveEditorAssetRequest{
 			Name: "paper.pdf", Purpose: "pdf", SizeBytes: 20, ContentType: "application/pdf",
+		}},
+		// A board is board JSON in its row, never an upload (Epo 2026-12-12).
+		{"rejects the board purpose", reserveEditorAssetRequest{
+			Name: "sample.ydoc.gz", Purpose: "board", SizeBytes: 4096, ContentType: "application/gzip",
 		}},
 		{"rejects the file purpose", reserveEditorAssetRequest{
 			Name: "notes.txt", Purpose: "file", SizeBytes: 20, ContentType: "text/plain",

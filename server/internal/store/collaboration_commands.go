@@ -171,6 +171,12 @@ func (s *Store) applyAuthoritativeContentCommand(
 		if inTrashRefusal(response, refusal.Code, refusal.Message) {
 			return true, nil
 		}
+		// Memory admission refused the command's build: nothing applied, an
+		// expected outcome answered as the authority unavailable
+		// (todo-collab-memory.md).
+		if response.StatusCode == http.StatusServiceUnavailable && refusal.Code == "collaboration_busy" {
+			return true, obs.ExpectedError(fmt.Errorf("%w: %s", ErrAuthorityUnavailable, refusal.Message))
+		}
 		return true, authorityFailure(response, refusal.Code, message)
 	}
 }
