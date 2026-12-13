@@ -3149,3 +3149,96 @@ html.dark:not([data-board-light]) .capy-board {
   width: 18px;
   height: 18px;
 }
+
+.capy-solid-panel.capy-reshape {
+  gap: 9px;
+  width: min(272px, calc(100% - 16px));
+  max-height: calc(100% - 124px);
+  overflow: auto;
+}
+.capy-reshape-head,
+.capy-reshape-value,
+.capy-reshape-step,
+.capy-reshape-switches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.capy-reshape-head strong {
+  font-size: 15px;
+}
+.capy-reshape-head button,
+.capy-reshape-step button,
+.capy-reshape-switches button {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--affine-text-primary-color);
+  border: 1px solid var(--affine-border-color);
+}
+.capy-reshape-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.capy-reshape-fields > div {
+  overflow: hidden;
+  border: 1px solid var(--affine-border-color);
+  border-radius: 8px;
+}
+.capy-reshape-value {
+  gap: 4px;
+  justify-content: center;
+  height: 29px;
+  font-size: 12px;
+}
+.capy-reshape-value b {
+  color: #cf4253;
+}
+.capy-reshape-fields > div:nth-child(2) b {
+  color: #138860;
+}
+.capy-reshape-fields > div:nth-child(3) b {
+  color: #276ad6;
+}
+.capy-reshape-step button {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+.capy-reshape-step button + button {
+  border-left-width: 1px;
+}
+.capy-reshape .capy-reshape-step button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+.capy-reshape-switches {
+  gap: 6px;
+}
+.capy-reshape-switches button {
+  flex: 1;
+}
+.capy-reshape-switches button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--affine-primary-color) 10%, transparent);
+  border-color: var(--affine-primary-color);
+}
+.capy-reshape-hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--affine-text-secondary-color);
+}
+.capy-reshape-hint[data-blocked] {
+  font-weight: 600;
+  color: var(--affine-text-primary-color);
+}
+@container viewport (width < 420px) {
+  .capy-solid-panel.capy-reshape {
+    top: 56px;
+    gap: 7px;
+    width: calc(100% - 16px);
+    padding: 10px;
+  }
+}

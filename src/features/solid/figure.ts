@@ -146,7 +146,10 @@ export function project(
   frame: Box,
   fit: Fit,
   /** Room left round it, for names and lengths. */
-  pad: number
+  pad: number,
+  // Hold one stationary vertex and the scale during a reshape. Refitting
+  // the bounding ball on every move would pull the point off the pointer.
+  hold?: { vertex: number; at: Vec; scale: number }
 ): Projection {
   const solid = solidOf(form);
   const { faces, parts, vertices } = solid;
@@ -155,7 +158,10 @@ export function project(
   const roomH = frame.h - 2 * pad;
   let scale: number;
   let middle: Vec = [0, 0];
-  if (fit === 'box') {
+  if (hold) {
+    scale = hold.scale;
+    middle = [seen[hold.vertex][0], seen[hold.vertex][1]];
+  } else if (fit === 'box') {
     const reach = [...seen];
     for (const { ball, dome } of parts) {
       if (ball) {
@@ -186,8 +192,8 @@ export function project(
     scale = Math.min(roomW, roomH) / (2 * radius);
   }
   scale = Math.max(scale, 0);
-  const cx = frame.x + frame.w / 2;
-  const cy = frame.y + frame.h / 2;
+  const cx = hold?.at[0] ?? frame.x + frame.w / 2;
+  const cy = hold?.at[1] ?? frame.y + frame.h / 2;
   const toScreen = ([x, y]: Vec3): Vec => [
     cx + scale * (x - middle[0]),
     cy - scale * (y - middle[1]),
@@ -600,7 +606,7 @@ function isCentre(solid: Solid, ref: PointRef) {
 
 // A segment misses the name box if separated on X, Y or its normal.
 // Work in screen pixels, so the clearance tracks the 14 px font at any zoom.
-function clearOfEdges(runs: Vec[][], x: number, y: number, w: number) {
+export function clearOfEdges(runs: Vec[][], x: number, y: number, w: number) {
   const h = 9;
   for (const run of runs)
     for (let i = 1; i < run.length; i++) {

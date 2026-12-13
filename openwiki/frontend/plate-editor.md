@@ -6394,8 +6394,17 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `form`, its turn (`yaw`, and `pitch` within ±89.9°; −34° and 24° to start),
   `hiddenEdges` (dashed, hidden or shown) and `marks`.
   - **Custom solid** (`SurfaceEditor.tsx`, `solid/surface.ts`, Rust `solid/surface.rs`) stores
-    one `surface` part. Edit vertices and faces accepts one coordinate triple per
-    labelled line and one face per line. A local preview in the standard turn
+    one `surface` part. **Edit vertices and faces** switches the solid pane to
+    direct editing. Tap a vertex or a visible face, or pick it from the list
+    (including a hidden one). Drag its dot or the face centre. A corner on
+    a flat polygon slides in its plane, or along the intersection of two planes.
+    A moving face carries all its vertices. Coloured X, Y and Z handles and
+    the panel buttons move in half units. Fixed directions are grey. The axes
+    and coordinate labels are local guides. Drag elsewhere to rotate. Back
+    returns to marking. A drag previews locally at the original scale, commits
+    one valid form on release and cancels on Escape or a concurrent form edit.
+    **Edit as text** accepts one coordinate triple per labelled line and one
+    face per line. A local preview in the standard turn
     highlights the cursor's vertex or face, reads out the X Y Z directions or
     traces the closing edge. Invalid rows report their line on Apply. The draft
     stays local until Apply. Letters identify vertex slots even after a

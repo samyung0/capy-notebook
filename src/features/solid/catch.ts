@@ -255,8 +255,25 @@ export function catchAt(
   }
   if (line) return line;
 
-  // Then the face nearest the viewer under the pointer.
-  let face: Caught | null = null;
+  const front = frontFace(p, at);
+  if (!front) return null;
+  const { flat, spot, place } = front;
+  const name = faceName(p, figure, flat);
+  return {
+    at,
+    named: false,
+    of: 'point',
+    p: spot,
+    ref: { ...faceRef(p, flat), ...place },
+    tag: name ? { of: name, type: 'on' } : { type: 'face' },
+  };
+}
+
+/** The visible face beneath the pointer, ignoring catches on its edges. */
+export function frontFace(p: Projection, at: Vec) {
+  const { solid } = p;
+  let face: { flat: Flat; spot: Vec3; place: { u: number; v: number } } | null =
+    null;
   let depth = Number.NEGATIVE_INFINITY;
   for (const flat of solid.flats) {
     if (!p.shown[flat.face] && p.form[0].kind !== 'surface') continue;
@@ -267,15 +284,7 @@ export function catchAt(
     const z = turned(spot, p.turn)[2];
     if (z <= depth) continue;
     depth = z;
-    const name = faceName(p, figure, flat);
-    face = {
-      at,
-      named: false,
-      of: 'point',
-      p: spot,
-      ref: { ...faceRef(p, flat), ...place },
-      tag: name ? { of: name, type: 'on' } : { type: 'face' },
-    };
+    face = { flat, place, spot };
   }
   return face;
 }

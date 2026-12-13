@@ -4312,6 +4312,8 @@ test('a custom solid saves a folded sheet as one editable part', async ({
   await page.mouse.dblclick(...at(0.5, 0.4));
   const edit = page.getByRole('button', { name: 'Edit vertices and faces' });
   await edit.click();
+  const data = page.getByRole('button', { name: 'Edit as text' });
+  await data.click();
   const dialog = page.getByRole('dialog', { name: 'Edit vertices and faces' });
   const vertices = dialog.getByRole('textbox', { name: /Vertices/ });
   const faces = dialog.getByRole('textbox', { name: /Faces/ });
@@ -4335,8 +4337,32 @@ test('a custom solid saves a folded sheet as one editable part', async ({
   await faces.fill('ABCD\nBCFE');
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect(dialog).toBeHidden();
+  const pane = page.getByRole('group', { exact: true, name: 'Edit shape' });
+  const select = pane.getByRole('combobox');
+  const outputs = pane.locator('output');
+  await expect(outputs).toHaveText(['-4', '0', '2']);
+  await pane
+    .getByRole('button', { name: 'Move Vertex A by 0.5 along X' })
+    .click();
+  await expect(outputs).toHaveText(['-3.5', '0', '2']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(outputs).toHaveText(['-4', '0', '2']);
   await page.setViewportSize({ height: 740, width: 360 });
-  await edit.click();
+  await select.selectOption({ label: 'Face BCFE' });
+  await expect(outputs).toHaveText(['-1', '1.5', '0']);
+  await pane
+    .getByRole('button', { name: 'Move Face BCFE by 0.5 along Y' })
+    .click();
+  await expect(outputs).toHaveText(['-1', '2', '0']);
+  await pane.getByRole('button', { name: 'Coordinates' }).click();
+  await expect(
+    pane.getByRole('button', { name: 'Coordinates' })
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { exact: true, name: 'Side' }).click();
+  await data.click();
+  await expect(vertices).toHaveValue(
+    'A -4 0 2\nB 0 0.5 2\nC 0 0.5 -2\nD -4 0 -2\nE -2 3.5 2\nF -2 3.5 -2'
+  );
   await expect(faces).toHaveValue('ABCD\nBCFE');
   await expect(dialog.getByRole('button', { name: 'Apply' })).toBeInViewport();
 });
