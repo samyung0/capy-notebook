@@ -13,6 +13,7 @@ import {
 import type { UndoTarget } from '@/features/collaboration/undo';
 import { useBoundText } from '@/features/collaboration/yText';
 import { m } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
 import { textLength } from '@/lib/textLength';
@@ -139,7 +140,7 @@ export function CardDialog({
           {setTitle}
         </p>
       )}
-      <div className="grid gap-5 md:grid-cols-2 md:items-center md:gap-x-14">
+      <div className="grid gap-3 sm:gap-5 md:grid-cols-2 md:items-center md:gap-x-14">
         <div className="flex min-w-0 flex-col gap-4 md:self-stretch">
           <div className="flex flex-col gap-1.5">
             <div className="flex min-h-7 items-center justify-between gap-2">
@@ -175,31 +176,33 @@ export function CardDialog({
               />
             </div>
             {card.image && (
-              <div className="flex flex-wrap items-center gap-1 rounded-card border border-line p-2">
+              <div className="overflow-hidden rounded-input border border-line">
                 <CardImage
                   assetId={card.image.assetId}
-                  className="mr-auto size-14 rounded-input"
+                  className="max-h-36 w-full p-2 sm:max-h-44"
                 />
-                <Button
-                  disabled={picking}
-                  iconLeft="upload"
-                  onClick={() => fileInput.current?.click()}
-                  size="sm"
-                  type="button"
-                  variant="ghost-hover"
-                >
-                  {m.question_ui_replace()}
-                </Button>
-                <Button
-                  disabled={picking}
-                  iconLeft="trash"
-                  onClick={() => setCardImage(doc, cardId, undefined)}
-                  size="sm"
-                  type="button"
-                  variant="danger-light"
-                >
-                  {m.action_remove()}
-                </Button>
+                <div className="flex flex-wrap items-center justify-end gap-1 border-divider border-t bg-page p-1">
+                  <Button
+                    disabled={picking}
+                    iconLeft="upload"
+                    onClick={() => fileInput.current?.click()}
+                    size="sm"
+                    type="button"
+                    variant="ghost-hover"
+                  >
+                    {m.question_ui_replace()}
+                  </Button>
+                  <Button
+                    disabled={picking}
+                    iconLeft="trash"
+                    onClick={() => setCardImage(doc, cardId, undefined)}
+                    size="sm"
+                    type="button"
+                    variant="danger-light"
+                  >
+                    {m.action_remove()}
+                  </Button>
+                </div>
               </div>
             )}
             <input
@@ -223,7 +226,10 @@ export function CardDialog({
               {m.editor_card_back()}
             </InputTitle>
             <Textarea
-              className="max-h-[10lh] min-h-32 rounded-input md:grow"
+              className={cn(
+                'max-h-[10lh] min-h-32 rounded-input md:grow',
+                card.image && 'min-h-20 sm:min-h-32'
+              )}
               data-content-surface="flashcards"
               id="card-back"
               maxLength={MAX_BACK}
@@ -240,7 +246,7 @@ export function CardDialog({
               {m.flashcards_click_to_flip()}
             </span>
           </div>
-          <CardPreview card={card} />
+          <CardPreview card={card} key={card.image?.assetId} />
         </div>
       </div>
     </SimpleDialog>

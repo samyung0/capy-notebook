@@ -24,20 +24,22 @@ export function CardFront({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center',
+        'flex w-full min-w-0 flex-col items-center justify-center text-center',
         size === 'tile' ? 'gap-2' : 'gap-3',
         className
       )}
     >
-      <p className="t-card-title whitespace-pre-line break-words">
-        {card.front}
-      </p>
+      {card.front.trim() && (
+        <p className="t-card-title max-w-full whitespace-pre-line break-words">
+          {card.front}
+        </p>
+      )}
       {card.image && (
         <CardImage
           assetId={card.image.assetId}
           className={cn(
-            size === 'tile' && 'max-h-[58%]',
-            size === 'compact' && 'h-20'
+            'w-full shrink-0',
+            size === 'tile' ? 'max-h-[58%]' : 'max-h-36'
           )}
         />
       )}
@@ -107,18 +109,15 @@ export function CardBack({ card }: { card: Pick<FlashcardContent, 'back'> }) {
 
 /** A turned card: the front's text as a centred header pinned to the top, so
  * a long front never moves the answer, which is centred in the rest. The
- * image stays on the front; `image` (the edit grid) shows it small under the
- * header's text. A tile caps the front's and the back's heights, each
+ * image stays on the front. A tile caps the front's and back's heights, each
  * scrolling without a scrollbar, edges fading. */
 export function CardBackFace({
   card,
   className,
-  image,
   size,
 }: {
   card: Pick<FlashcardContent, 'back' | 'front'>;
   className?: string;
-  image?: FlashcardContent['image'];
   size: 'compact' | 'tile';
 }) {
   return (
@@ -128,20 +127,16 @@ export function CardBackFace({
           'shrink-0 border-divider border-b text-center font-content-strong text-fg-secondary',
           size === 'compact' && 'px-5 pt-3.5 pb-2.5 text-sm',
           size === 'tile' &&
-            'scroll-fade-y overflow-y-auto px-4.5 pt-4 pb-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-          size === 'tile' && (image ? 'max-h-36' : 'max-h-22')
+            'scroll-fade-y max-h-22 overflow-y-auto px-4.5 pt-4 pb-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
         )}
       >
         {/* An image-only front says so where its image is left out. */}
-        {card.front.trim() || image ? (
+        {card.front.trim() ? (
           <p className="whitespace-pre-line break-words">{card.front}</p>
         ) : (
           <p className="font-content-body text-fg-muted">
             {m.flashcards_no_text()}
           </p>
-        )}
-        {image && (
-          <CardImage assetId={image.assetId} className="mx-auto mt-2 h-12" />
         )}
       </div>
       <div
@@ -167,19 +162,16 @@ export function CardBackFace({
 export function CardTile({
   card,
   n,
-  face = 'turned',
+  face,
   aside,
-  headerImage,
   label,
   onOpen,
   ref,
 }: {
   card: Pick<FlashcardContent, 'back' | 'front' | 'image'>;
   n: number;
-  face?: 'turned' | 'front';
+  face: 'turned' | 'front';
   aside?: ReactNode;
-  /** Turned, the front's image shows small in the header (the edit grid). */
-  headerImage?: boolean;
   label?: string;
   onOpen?: () => void;
   ref?: Ref<HTMLLIElement>;
@@ -201,12 +193,7 @@ export function CardTile({
           className="scroll-fade-y justify-center-safe h-32 overflow-y-auto px-5 pt-5 [scrollbar-width:none] sm:h-43 [&::-webkit-scrollbar]:hidden"
         />
       ) : (
-        <CardBackFace
-          card={card}
-          className="flex-1"
-          image={headerImage ? card.image : undefined}
-          size="tile"
-        />
+        <CardBackFace card={card} className="flex-1" size="tile" />
       )}
       <span className="flex h-9 shrink-0 items-center px-3.5 pb-3 font-content-strong text-[13px] text-fg-muted">
         {n}
@@ -225,7 +212,7 @@ export function CardTile({
         {onOpen ? (
           <button
             aria-label={label}
-            className="flex flex-1 flex-col rounded-flashcard focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
+            className="flex w-full min-w-0 flex-1 flex-col rounded-flashcard focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
             onClick={onOpen}
             type="button"
           >

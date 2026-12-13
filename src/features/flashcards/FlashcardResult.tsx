@@ -154,6 +154,7 @@ export function ResultCardTile({
         </span>
       ))}
       card={card}
+      face="turned"
       n={n}
     />
   );

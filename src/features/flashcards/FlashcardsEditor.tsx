@@ -35,7 +35,7 @@ import {
 } from './liveSet';
 import { NoteCardDeck } from './NoteCardDeck';
 
-/** Edits a live flashcard set as a grid of turned cards (Epo 2026-10-10): adding, editing
+/** Edits a live flashcard set as a grid of card fronts (Epo 2026-10-10): adding, editing
  * and removing a card change the set at once for everyone in it; there is
  * no Save, Reset or Done. A card added and left blank goes away when its
  * dialog closes, as the old save left blank cards out. */
@@ -68,7 +68,7 @@ export function PaintedCards({
         {cards.map((card, index) => (
           <CardTile
             card={card}
-            headerImage
+            face="front"
             key={card.id}
             n={index + 1}
             ref={card.id === openCardId ? scrollToCard : undefined}
@@ -256,7 +256,7 @@ export function FlashcardsEditor({
             <CardTile
               aside={toolbar(card.id)}
               card={card}
-              headerImage
+              face="front"
               key={card.id}
               label={m.flashcards_edit_card()}
               n={index + 1}

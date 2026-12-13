@@ -279,3 +279,30 @@ test('quiz settings save a new name and banner together from Files', async ({
       .filter({ hasText: 'Cell transport' })
   ).toBeVisible();
 });
+
+test('the flashcard grid and editor preview show the illustrated front before practice', async ({
+  page,
+}) => {
+  await page.goto('/materials/dk_1');
+  const tile = page
+    .getByRole('button', { exact: true, name: m.flashcards_edit_card() })
+    .filter({ hasText: 'Nucleus' });
+  await expect(tile).toBeVisible({ timeout: 30_000 });
+  await expect(tile).not.toContainText('Stores DNA');
+  await expect(tile.locator('img')).toBeVisible();
+  await tile.click();
+  const dialog = page.getByRole('dialog');
+  const front = dialog.getByRole('button', {
+    name: m.flashcards_show_answer(),
+  });
+  await expect(front.locator('img')).toBeVisible();
+  await front.click();
+  await expect(
+    dialog.getByRole('button', { exact: true, name: m.flashcards_answer() })
+  ).toContainText('Stores DNA');
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles('e2e/fixtures/files/images/flat.png');
+  await expect(front.locator('img')).toBeVisible();
+  await expect(dialog.locator('img')).toHaveCount(2);
+});

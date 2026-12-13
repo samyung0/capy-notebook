@@ -99,10 +99,9 @@ export function CardStack({
   );
 }
 
-/** The card dialog's preview: the study card turned to the answer, front
- * pinned on top, until a click flips it to the front (Epo 2026-10-25). */
+/** The editor previews the same front as practice and flips without ratings. */
 export function CardPreview({ card }: { card: FlashcardContent }) {
-  const [flipped, setFlipped] = useState(true);
+  const [flipped, setFlipped] = useState(false);
   return (
     <StudyCard
       card={card}

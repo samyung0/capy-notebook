@@ -12,7 +12,7 @@ import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
 import { CardImage } from './CardView';
 
-/** A note keeps one front and back in flow. The picker mounts its list only
+/** A note shows one card front at a time. The picker mounts its list only
  * while open, and selecting by id keeps the same card through peer edits. */
 export function NoteCardDeck({
   cards,
@@ -112,19 +112,13 @@ export function NoteCardDeck({
         <button
           aria-describedby={description}
           aria-label={m.flashcards_edit_card()}
-          className="flex w-full cursor-pointer items-start gap-3 border-divider border-t px-4 py-3.5 text-left hover:bg-surface-hover-bg focus-visible:outline-2 focus-visible:outline-action focus-visible:-outline-offset-2"
+          className="flex w-full cursor-pointer items-center gap-3 border-divider border-t px-4 py-3.5 text-left hover:bg-surface-hover-bg focus-visible:outline-2 focus-visible:outline-action focus-visible:-outline-offset-2"
           data-content-surface="flashcards"
           onClick={() => onEdit(card.id)}
           type="button"
         >
-          {card.image && (
-            <CardImage
-              assetId={card.image.assetId}
-              className="size-16 shrink-0 rounded-input"
-            />
-          )}
           <span
-            className="flex min-w-0 flex-1 flex-col gap-1 break-words"
+            className="flex min-w-0 flex-1 flex-col gap-2 break-words"
             id={description}
           >
             {(card.front.trim() || !card.image) && (
@@ -132,10 +126,11 @@ export function NoteCardDeck({
                 {card.front.trim() || m.flashcards_no_text()}
               </span>
             )}
-            {card.back && (
-              <span className="line-clamp-3 whitespace-pre-line text-fg-secondary text-sm leading-relaxed">
-                {card.back}
-              </span>
+            {card.image && (
+              <CardImage
+                assetId={card.image.assetId}
+                className="max-h-36 w-full object-left"
+              />
             )}
           </span>
           <Icon
@@ -158,22 +153,23 @@ function CardChoices({
   current: string;
   onSelect: (id: string) => void;
 }) {
-  return cards.map((card, index) => (
-    <DropdownMenuItem
-      aria-current={card.id === current}
-      key={card.id}
-      onSelect={() => onSelect(card.id)}
-      textValue={card.front.trim() || card.back}
-    >
-      <span className="min-w-4 text-fg-muted text-xs">{index + 1}</span>
-      <span className="truncate">
-        {card.front.trim() ||
-          card.back.trim() ||
-          (card.image ? m.editor_image() : m.flashcards_no_text())}
-      </span>
-      {card.id === current && (
-        <Icon className="ml-auto text-action-accent" name="check" />
-      )}
-    </DropdownMenuItem>
-  ));
+  return cards.map((card, index) => {
+    const label =
+      card.front.trim() ||
+      (card.image ? m.editor_image() : m.flashcards_no_text());
+    return (
+      <DropdownMenuItem
+        aria-current={card.id === current}
+        key={card.id}
+        onSelect={() => onSelect(card.id)}
+        textValue={label}
+      >
+        <span className="min-w-4 text-fg-muted text-xs">{index + 1}</span>
+        <span className="truncate">{label}</span>
+        {card.id === current && (
+          <Icon className="ml-auto text-action-accent" name="check" />
+        )}
+      </DropdownMenuItem>
+    );
+  });
 }

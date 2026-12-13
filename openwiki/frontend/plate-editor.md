@@ -769,9 +769,9 @@ the back (the image left out, an image-only front reading "No text", as on the
 study card's back), fading the new face in like the study card, and another turns it
 back; a link to a card opens with that tile turned and scrolled to), each under
 the material title, and flashcard edit mode is the
-live card grid described under authoring below, its tiles turned like the
-result pages' (front header over the back, the image small in the header,
-Edit/Remove beside the number) (`src/features/materials/CenterContent.tsx`).
+live card grid described under authoring below. The editor shows the front
+and its image, with Edit and Remove beside the number. Result tiles
+keep the answer visible (`src/features/materials/CenterContent.tsx`).
 Every flashcard grid (View, edit, flashcard and review results) is
 `CardGrid` and `CardTile` in `src/features/flashcards/CardView.tsx`, except a
 canvas dialog on the account page, which uses small front-only tiles
@@ -800,7 +800,8 @@ embedded mode: Submit grades in place, a flashcard flips when clicked), Edit sho
 Remove per question and Add question, editing the quiz's content and keys
 rooms). For flashcards, `FlashcardsEditor` shows `NoteCardDeck` (2026-12-13).
 Its arrows step through the set and its position menu jumps to a card by
-number or text. The front, optional image and back share one edit button.
+number or front text. The edit button shows only the front and its optional
+image. The picker labels image-only fronts as Image, keeping answers hidden.
 The dialog edits the set's live room. Add card opens the same dialog. Closing
 it shows the new card, or keeps the previous selection if the new card was
 left blank. An embed joins its rooms only while within about a viewport
@@ -3506,8 +3507,8 @@ A quiz, a set or a diagram opens like a note (Epo 2026-11-04): painted at once f
 its device copy or its read, as the editor lays it out and taking no input, its
 status the same spinner, until its room synced. A quiz is its questions in one
 column; at the sync the editor's page (the question list and the open question)
-replaces them, opening at a link's question. A set is the editor's
-turned tiles. A diagram is the split, source left and preview right, read-only.
+replaces them, opening at a link's question. A set shows the same fronts as
+the live editor. A diagram is the split, source left and preview right, read-only.
 An item room has no saved-copy path: it stays read-only until it joined, and at
 its 30 s goes offline under its banner, still showing what it painted. Only a note,
 or an open whose kind the list does not know, loads the static renderer ahead
@@ -5226,10 +5227,11 @@ cards left out (a set keeps one card). `FlashcardsEditor` edits it in the
 workspace file's editor (a standalone set at `/materials/$id`; the
 old `/flashcards/$id/edit` page is gone) and inside a note. The card dialog
 (`CardDialog.tsx`) pairs Front and Back fields with a live study card preview.
-Add image sits beside Front. A chosen image appears below the field with
-Replace and Remove. The preview (`CardPreview` in `CardStack.tsx`) sits
-beside the fields from `md` and below them on narrow screens. It opens on
-the answer and flips on click. The dialog writes as you type through
+Add image sits beside Front. A chosen image uses the field width with
+Replace and Remove underneath. The preview (`CardPreview` in `CardStack.tsx`)
+sits beside the fields from `md` and below them on narrow screens. It opens
+on the front with its image, flips on click and returns to the front when
+the image changes. The dialog writes as you type through
 `useBoundText` (`src/features/collaboration/yText.ts`: the fewest changes to the
 `Y.Text`, the caret carried through remote changes) and uploads a picked image
 at once. There is no Save, Reset or Done: the dialog closes with its X or Esc,

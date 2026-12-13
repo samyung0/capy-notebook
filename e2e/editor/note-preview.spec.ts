@@ -603,7 +603,7 @@ test('a note browses and edits one embedded card at a time on a phone', async ({
   const deck = block.getByRole('group', { name: m.generate_flashcards() });
   const action = (name: string) =>
     deck.getByRole('button', { exact: true, name });
-  await expect(deck).toContainText('Stores DNA and controls the cell');
+  await expect(action(m.flashcards_edit_card())).toHaveText('Nucleus');
   await expect(action(m.flashcards_edit_card())).toHaveCount(1);
   await action(m.action_next()).click();
   await expect(deck).toContainText('Mitochondria');
@@ -625,18 +625,16 @@ test('a note browses and edits one embedded card at a time on a phone', async ({
   await action(m.flashcards_add_card()).click();
   await front.fill('Lysosome');
   await dialog.locator('#card-back').fill('Digests cell waste');
-  const answer = dialog.getByRole('button', {
-    exact: true,
-    name: m.flashcards_answer(),
+  const previewFront = dialog.getByRole('button', {
+    name: m.flashcards_show_answer(),
   });
-  await expect(answer).toContainText('Digests cell waste');
-  await answer.click();
+  await expect(previewFront).toHaveText('Lysosome');
+  await previewFront.click();
   await expect(
-    dialog.getByRole('button', { name: m.flashcards_show_answer() })
-  ).toContainText('Lysosome');
+    dialog.getByRole('button', { exact: true, name: m.flashcards_answer() })
+  ).toContainText('Digests cell waste');
   await page.keyboard.press('Escape');
-  await expect(deck).toContainText('Lysosome');
-  await expect(deck).toContainText('Digests cell waste');
+  await expect(action(m.flashcards_edit_card())).toHaveText('Lysosome');
   await action(m.flashcards_add_card()).click();
   await expect(front).toHaveValue('');
   await page.keyboard.press('Escape');
