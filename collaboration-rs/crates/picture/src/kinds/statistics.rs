@@ -468,24 +468,52 @@ fn exam_bars(
     x_label: &str,
     y_label: &str,
 ) -> Result<(), Refusal> {
-    let pitch = 512.0 / bars.len() as f64;
-    let width = (pitch * 0.6).min(88.0);
     let font = arial(c, 15.0)?;
+    let mut longest = 0.0_f64;
+    for bar in bars {
+        longest = longest.max(font.width(bar.category)?);
+    }
+    let angled = longest > 512.0 / bars.len() as f64 - 3.0;
+    let (left, bottom) = if angled { (74.0, 230.0) } else { (44.0, 270.0) };
+    let plot_width = 556.0 - left;
+    let pitch = plot_width / bars.len() as f64;
+    let width = (pitch * 0.6).min(88.0);
+    let category_font = if angled {
+        let size = 15.0_f64
+            .min(pitch * std::f64::consts::FRAC_1_SQRT_2 - 2.0)
+            .min(15.0 * 96.0 / longest)
+            .floor();
+        Some(arial(c, size)?)
+    } else {
+        None
+    };
     c.pen.fill = Some(paper.text);
     c.pen.stroke = paper.ink;
     c.set_line_width(1.5);
     c.begin_path();
     for (i, bar) in bars.iter().enumerate() {
-        let x = 44.0 + (i as f64 + 0.5) * pitch;
-        let h = 196.0 * bar.height / 100.0;
+        let x = left + (i as f64 + 0.5) * pitch;
+        let h = (bottom - 74.0) * bar.height / 100.0;
         if h > 0.0 {
-            c.rect(x - width / 2.0, 270.0 - h, width, h);
+            c.rect(x - width / 2.0, bottom - h, width, h);
         }
-        for (label, y) in [(bar.category, 291.0), (bar.label, 255.0 - h)] {
-            if label.is_empty() {
-                continue;
-            }
-            let measured = font.width(label)?;
+        if let Some(face) = &category_font {
+            let matrix = c.matrix;
+            c.matrix = matrix.translate(x + 3.0, bottom + 12.0).rotate(-45.);
+            c.fill_text(face, bar.category, 0., 0., Align::Right, Baseline::Middle)?;
+            c.matrix = matrix;
+        } else {
+            c.fill_text(
+                &font,
+                bar.category,
+                x,
+                291.,
+                Align::Center,
+                Baseline::Middle,
+            )?;
+        }
+        if !bar.label.is_empty() {
+            let measured = font.width(bar.label)?;
             let small;
             let face = if measured > pitch - 3.0 {
                 small = arial(c, (15.0 * (pitch - 3.0) / measured).floor())?;
@@ -493,12 +521,19 @@ fn exam_bars(
             } else {
                 &font
             };
-            c.fill_text(face, label, x, y, Align::Center, Baseline::Middle)?;
+            c.fill_text(
+                face,
+                bar.label,
+                x,
+                bottom - 15.0 - h,
+                Align::Center,
+                Baseline::Middle,
+            )?;
         }
     }
     c.stroke();
-    c.hatch([44.0, 74.0, 512.0, 196.0]);
-    c.stroke_rect(44.0, 42.0, 512.0, 228.0);
+    c.hatch([left, 74.0, plot_width, bottom - 74.0]);
+    c.stroke_rect(left, 42.0, plot_width, bottom - 42.0);
     axis_labels(c, x_label, y_label)
 }
 

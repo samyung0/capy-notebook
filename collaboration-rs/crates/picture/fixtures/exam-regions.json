@@ -1,5 +1,5 @@
 {
-  "budget": 235,
+  "budget": 1798,
   "elements": [
     {
       "id": "stat0",
@@ -182,6 +182,141 @@
       "hideGrid": true,
       "hideXAxis": true,
       "hideYAxis": true
+    },
+    {
+      "id": "crowded",
+      "type": "statistics",
+      "index": "a5",
+      "xywh": "[1270,690,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examBars",
+        "bars": [
+          {
+            "category": "香港第一中學",
+            "height": 30,
+            "label": "15"
+          },
+          {
+            "category": "香港第二中學",
+            "height": 44,
+            "label": "22"
+          },
+          {
+            "category": "香港第三中學",
+            "height": 58,
+            "label": "29"
+          },
+          {
+            "category": "九龍第一中學",
+            "height": 78,
+            "label": "39"
+          },
+          {
+            "category": "九龍第二中學",
+            "height": 92,
+            "label": "46"
+          },
+          {
+            "category": "九龍第三中學",
+            "height": 38,
+            "label": "k"
+          },
+          {
+            "category": "新界第一中學",
+            "height": 58,
+            "label": "29"
+          },
+          {
+            "category": "新界第二中學",
+            "height": 72,
+            "label": "36"
+          },
+          {
+            "category": "新界第三中學",
+            "height": 86,
+            "label": "43"
+          },
+          {
+            "category": "沙田第一中學",
+            "height": 38,
+            "label": "19"
+          },
+          {
+            "category": "沙田第二中學",
+            "height": 52,
+            "label": "26"
+          },
+          {
+            "category": "沙田第三中學",
+            "height": 66,
+            "label": "33"
+          },
+          {
+            "category": "灣仔第一中學",
+            "height": 86,
+            "label": "43"
+          },
+          {
+            "category": "灣仔第二中學",
+            "height": 32,
+            "label": "16"
+          },
+          {
+            "category": "灣仔第三中學",
+            "height": 46,
+            "label": "23"
+          },
+          {
+            "category": "大埔第一中學",
+            "height": 66,
+            "label": "33"
+          },
+          {
+            "category": "大埔第二中學",
+            "height": 80,
+            "label": "40"
+          },
+          {
+            "category": "大埔第三中學",
+            "height": 94,
+            "label": "47"
+          },
+          {
+            "category": "荃灣第一中學",
+            "height": 46,
+            "label": "23"
+          },
+          {
+            "category": "荃灣第二中學",
+            "height": 60,
+            "label": "30"
+          },
+          {
+            "category": "荃灣第三中學",
+            "height": 74,
+            "label": "37"
+          },
+          {
+            "category": "觀塘第一中學",
+            "height": 94,
+            "label": "47"
+          },
+          {
+            "category": "觀塘第二中學",
+            "height": 40,
+            "label": "20"
+          },
+          {
+            "category": "觀塘第三中學",
+            "height": 54,
+            "label": "27"
+          }
+        ],
+        "xLabel": "Schools",
+        "yLabel": "Books"
+      }
     }
   ]
 }

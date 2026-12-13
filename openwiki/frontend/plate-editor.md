@@ -7039,7 +7039,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   The values are still in the board. For unknowns choose Custom labels or
   Shape only. These save schematic positions and only the requested text.
   Exam bar charts likewise use heights in percent and separate printed
-  labels, leaving unknown quantities out of the data.
+  labels, leaving unknown quantities out of the data. If any category would
+  run into its neighbour, all names tilt 45° with space reserved below the
+  bars. Amounts stay horizontal. The author sees this in the live preview.
   **Blank exam grid** creates a fresh `examGrid` with only X and Y axis
   definitions. The teacher sets each range, tick spacing, subdivisions and
   optional title. A partial last interval ends at the requested maximum.

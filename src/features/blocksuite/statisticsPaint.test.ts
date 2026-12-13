@@ -242,3 +242,25 @@ it('hatches all exam bars together and prints only the supplied labels', () => {
   expect(svg.match(/<clipPath /g)).toHaveLength(2);
   expect(svg).toContain('<text x="300" y="59"');
 });
+
+const angledCategory =
+  /font-size="12"[^>]*>香港第一中學<\/text><\/g><text [^>]*>k<\/text>/;
+
+it('turns only crowded category names, leaving the amounts and titles level', () => {
+  const chart = (category: string) =>
+    draw({
+      bars: Array.from({ length: 24 }, () => ({
+        category,
+        height: 65,
+        label: 'k',
+      })),
+      kind: 'examBars',
+      xLabel: 'Schools',
+      yLabel: 'Books',
+    });
+  expect(chart('A')).not.toContain('rotate(');
+  const dense = chart('香港第一中學');
+  expect(dense.match(/rotate\(-45 /g)).toHaveLength(24);
+  expect(dense).toMatch(angledCategory);
+  expect(printed(dense).slice(-2)).toEqual(['Books', 'Schools']);
+});

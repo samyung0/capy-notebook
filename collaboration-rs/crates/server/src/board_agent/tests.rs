@@ -2670,6 +2670,33 @@ fn preview_filters_cards_before_loading_files_and_keeps_the_live_version() {
 }
 
 #[test]
+fn preview_keeps_a_dense_exam_chart_and_draws_its_names() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../picture/fixtures/exam-regions.json")).unwrap();
+    let data = &fixture["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "crowded")
+        .unwrap()["data"];
+    let doc = first_state();
+    run(
+        &doc,
+        json!([add(
+            json!({"type":"statistics","id":"bars","x":150,"y":110,"w":1600,"h":960,"data":data})
+        )]),
+    )
+    .unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(crop["omitted"], json!([]));
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    assert_eq!(record(&copy, "bars")["data"], *data);
+    let state = super::board_json::update_of(&crop["board"]).unwrap();
+    let drawn = drawn_board(state, None, &Default::default()).unwrap();
+    webp_of(&drawn);
+}
+
+#[test]
 fn plane_axis_controls_survive_records_and_drawing_limits() {
     let doc = first_state();
     let plane = |id: &str, y: f64| {

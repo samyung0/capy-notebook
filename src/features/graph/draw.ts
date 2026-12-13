@@ -40,6 +40,7 @@ export type DrawContext = ReplayContext &
     | 'lineTo'
     | 'measureText'
     | 'moveTo'
+    | 'rotate'
     | 'scale'
     | 'setLineDash'
     | 'stroke'

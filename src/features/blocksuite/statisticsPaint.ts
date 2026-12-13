@@ -112,32 +112,51 @@ function examBars(
   paper: Paper,
   { bars, xLabel, yLabel }: Extract<Statistics, { kind: 'examBars' }>
 ) {
-  const pitch = 512 / bars.length;
+  ctx.font = font(15);
+  const longest = Math.max(
+    ...bars.map((bar) => ctx.measureText(bar.category).width)
+  );
+  const angled = longest > 512 / bars.length - 3;
+  // Reserve a strip below the bars and a left margin for the first name.
+  // At 45 degrees adjacent baselines are pitch/sqrt(2) apart.
+  const left = angled ? 74 : 44;
+  const bottom = angled ? 230 : 270;
+  const plotWidth = 556 - left;
+  const pitch = plotWidth / bars.length;
+  const size = angled
+    ? Math.floor(Math.min(15, pitch * Math.SQRT1_2 - 2, (15 * 96) / longest))
+    : 15;
   const width = Math.min(88, pitch * 0.6);
   ctx.textAlign = 'center';
   ctx.fillStyle = paper.text;
   ctx.strokeStyle = paper.ink;
   ctx.lineWidth = 1.5;
-  const label = (text: string, x: number, y: number) => {
-    if (!text) return;
-    ctx.font = font(15);
-    const measured = ctx.measureText(text).width;
-    if (measured > pitch - 3)
-      ctx.font = font(Math.floor((15 * (pitch - 3)) / measured));
-    ctx.fillText(literal(text), x, y);
-  };
   // Use one compound clip for all the bars, even at the row limit.
   ctx.beginPath();
   for (const [i, bar] of bars.entries()) {
-    const x = 44 + (i + 0.5) * pitch;
-    const h = (196 * bar.height) / 100;
-    if (h > 0) ctx.rect(x - width / 2, 270 - h, width, h);
-    label(bar.category, x, 291);
-    label(bar.label, x, 255 - h);
+    const x = left + (i + 0.5) * pitch;
+    const h = ((bottom - 74) * bar.height) / 100;
+    if (h > 0) ctx.rect(x - width / 2, bottom - h, width, h);
+    ctx.font = font(size);
+    if (angled) {
+      ctx.save();
+      ctx.translate(x + 3, bottom + 12);
+      ctx.rotate(-Math.PI / 4);
+      ctx.textAlign = 'right';
+      ctx.fillText(literal(bar.category), 0, 0);
+      ctx.restore();
+    } else ctx.fillText(literal(bar.category), x, 291);
+    if (bar.label) {
+      ctx.font = font(15);
+      const measured = ctx.measureText(bar.label).width;
+      if (measured > pitch - 3)
+        ctx.font = font(Math.floor((15 * (pitch - 3)) / measured));
+      ctx.fillText(literal(bar.label), x, bottom - 15 - h);
+    }
   }
   ctx.stroke();
-  hatchRegion(ctx, { h: 196, w: 512, x: 44, y: 74 });
-  ctx.strokeRect(44, 42, 512, 228);
+  hatchRegion(ctx, { h: bottom - 74, w: plotWidth, x: left, y: 74 });
+  ctx.strokeRect(left, 42, plotWidth, bottom - 42);
   axisLabels(ctx, paper, xLabel, yLabel);
 }
 

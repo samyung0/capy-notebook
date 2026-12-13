@@ -119,7 +119,7 @@ For unknowns use five schematic `positions` from 0 to 100 in increasing order (t
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","positions":[0,12,32,65,100],"labels":["a","4","9","b","23"],"axisLabel":"Length"}}
 ```
 
-For hatched bars with unknowns use `examBars`. Give 1 to {{.Limit.STATS_BINS_MAX}} bars. Each needs a category, height from 0 to 100 and a printed label (may be empty). Category and label each take up to {{.Limit.STATS_STEM_MAX}} characters. At least one bar must have positive height. Positions and heights take up to three decimal places. Axis titles take up to {{.Limit.STATS_LABEL_MAX}} characters or an empty string.
+For hatched bars with unknowns use `examBars`. Crowded category names automatically tilt 45°. Keep the labels above bars short. On workspace canvases, check the image with `fetch` using the canvas id and `preview` as in the canvas guide. Give 1 to {{.Limit.STATS_BINS_MAX}} bars. Each needs a category, height from 0 to 100 and a printed label (may be empty). Category and label each take up to {{.Limit.STATS_STEM_MAX}} characters. At least one bar must have positive height. Positions and heights take up to three decimal places. Axis titles take up to {{.Limit.STATS_LABEL_MAX}} characters or an empty string.
 
 ```json
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"examBars","bars":[{"category":"A","height":40,"label":"8"},{"category":"B","height":86,"label":"k"}],"xLabel":"Group","yLabel":"Count"}}
