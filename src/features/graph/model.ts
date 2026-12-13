@@ -22,6 +22,15 @@ type Fill<T = string> = {
   hatch?: boolean;
 };
 
+/** Built from the directed pair AB and either a point P or a ratio AX:XB. */
+export type ConstructionRule =
+  | {
+      kind: 'parallel' | 'perpendicular' | 'foot' | 'bisector';
+      of: [string, string];
+      from: string;
+    }
+  | { kind: 'divide'; of: [string, string]; ratio: Vec };
+
 /** What keeps a point where it was caught (Epo 2026-12-06, P3–P5); its
  * `coords` are written where the rule puts it, so a reader that knows no rule
  * still draws it there.
@@ -36,6 +45,7 @@ type Fill<T = string> = {
  * - `angle`: at vertex `at`, turned from point `from` by angle `of`'s size
  *   (clockwise or not), `far` from the vertex. */
 export type PointRule =
+  | ConstructionRule
   | { kind: 'on'; of: string; t: number }
   | { kind: 'cross'; of: [string, string] }
   | { kind: 'touch'; of: string; from: string; pick: number }
@@ -50,7 +60,7 @@ export type PointRule =
     };
 
 /** The constructions: a formula row, points, and what is built on points
- * named by id. A segment may take an arrowhead at its second point and a
+ * named by id. A segment may take arrowheads at one or both ends and a
  * label a text size in pixels, as the plane's vector and label do. A formula
  * row is its LaTeX as typed (Epo 2026-11-18): `y=2x`, `x^2+y^2=4`, a
  * restriction `\left\lbrace a\le x\le b\right\rbrace` inside it; what
@@ -83,7 +93,9 @@ type Construction =
       /** 1 to 3 hatch marks; segments with the same count are equal in length. */
       ticks?: number;
       parallel?: Count;
-      arrow?: boolean;
+      arrow?: boolean | 'both';
+      /** Join its midpoint to the displaced label. */
+      leader?: boolean;
       /** Typed text by its middle, or with `measure` its length. */
       label?: string;
       labelOffset?: Vec;

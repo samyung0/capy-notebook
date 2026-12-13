@@ -104,6 +104,13 @@ pub struct Element {
     pub kind: Kind,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Arrow {
+    None,
+    End,
+    Both,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// A formula row: LaTeX read as a function or an implicit curve
@@ -125,7 +132,8 @@ pub enum Kind {
         points: [String; 2],
         ticks: u32,
         parallel: u32,
-        arrow: bool,
+        arrow: Arrow,
+        leader: bool,
         label: Option<String>,
         measure: bool,
     },
@@ -319,7 +327,13 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
             points: f.id_array("points")?,
             ticks: f.number("ticks")?.map_or(0, |n| n.max(0.0) as u32),
             parallel: f.one_to_three("parallel")?.unwrap_or(0),
-            arrow: f.flag("arrow")?,
+            arrow: match f.get("arrow") {
+                None | Some(Any::Bool(false)) => Arrow::None,
+                Some(Any::Bool(true)) => Arrow::End,
+                Some(Any::String(value)) if value.as_ref() == "both" => Arrow::Both,
+                _ => return Err(f.wrong("arrow")),
+            },
+            leader: f.flag("leader")?,
             label: f.text("label")?,
             measure: f.flag("measure")?,
         },

@@ -1026,3 +1026,122 @@ it("catches the foot of a line dropped square onto a face from the line's first 
     type: 'centre',
   });
 });
+
+it('splits an edge exactly behind a two-sided face and recomputes on rotation', () => {
+  const form = stack({
+    faces: [
+      [0, 1, 2],
+      [3, 4, 5, 6],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-3, 0, 0],
+      [3, 0, 0],
+      [0, -3, 0],
+      [-1, -1, 1],
+      [1, -1, 1],
+      [1, 1, 1],
+      [-1, 1, 1],
+    ],
+  });
+  expect(isSolidForm(form, isId)).toBe(true);
+  const front = draw(form, VIEWS.front);
+  expect(front.hidden).toHaveLength(1);
+  const [a, b] = front.hidden[0];
+  expect(b[0] - a[0]).toBeCloseTo(164, 3);
+  expect(pieces(front.edges)).toBe(8);
+  const covered = draw(form, VIEWS.front, 'hidden', [
+    {
+      from: corner(0, 0),
+      id: 'm',
+      on: made('surface'),
+      parallel: 2,
+      to: corner(0, 1),
+      type: 'segment',
+    },
+  ]);
+  const arrows = marked(covered, 'm')?.chevrons;
+  expect(arrows).toHaveLength(2);
+  expect(arrows?.flat().every(([x]) => x < a[0] || x > b[0])).toBe(true);
+  expect(draw(form, { pitch: 0, yaw: 180 }).hidden).toHaveLength(3);
+  expect(draw(form, VIEWS.front, 'hidden').hidden).toHaveLength(0);
+  expect(pieces(draw(form, VIEWS.front, 'shown').edges)).toBe(7);
+});
+
+it('keeps all eight names distinct when four pairs of corners coincide', () => {
+  const names = draw(cuboid, VIEWS.front).names;
+  expect(new Set(names.map((n) => n.at.join(','))).size).toBe(8);
+});
+
+it('accepts only flat convex faces in boundary order and checks references', () => {
+  const vertices = [
+    [-2, 0, 1],
+    [2, 0, 1],
+    [1, 0, -1],
+    [-1, 0, -1],
+  ];
+  const form = (faces: number[][]) =>
+    stack({ faces, kind: 'surface', vertices });
+  expect(isSolidForm(form([[0, 1, 2, 3]]), isId)).toBe(true);
+  expect(
+    pointOf(solidOf(form([[0, 1, 2, 3]])), { face: 0, part: 0, u: 0.5, v: 0.5 })
+  ).toEqual([0, 0, 0]);
+  expect(
+    pointOf(solidOf(form([[0, 1, 2, 3]])), { face: 0, part: 0, u: 0, v: 1 })
+  ).toBeNull();
+  for (const faces of [
+    [[0, 2, 1, 3]],
+    [[0, 1, 2, 4]],
+    [
+      [0, 1, 2, 3],
+      [3, 2, 1, 0],
+    ],
+  ])
+    expect(isSolidForm(form(faces), isId)).toBe(false);
+  vertices[3][1] = 1;
+  expect(isSolidForm(form([[0, 1, 2, 3]]), isId)).toBe(false);
+});
+
+it('keeps a folded sheet’s face marks attached and D clear of AD at two scales', () => {
+  const form = stack({
+    faces: [
+      [0, 1, 2, 3],
+      [1, 2, 5, 4],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-4, 0, 2],
+      [0, 0, 2],
+      [0, 0, -2],
+      [-4, 0, -2],
+      [-2, 3, 2],
+      [-2, 3, -2],
+    ],
+  });
+  const s = solidOf(form);
+  const m = pointOf(s, { face: 0, part: 0, u: 0.5, v: 0.5 });
+  expect(m).toEqual([0, -1.5, 0]);
+  if (m) expect(placeOn(s, s.flats[0], m)).toEqual({ u: 0.5, v: 0.5 });
+  for (const w of [360, 930]) {
+    const p = project(
+      form,
+      DEFAULT_TURN,
+      { h: 560, w, x: 0, y: 0 },
+      'ball',
+      44
+    );
+    const d = figureOf(p, 'dashed', []).names.find((n) => n.text === 'D');
+    if (!d) throw new Error('D is missing');
+    const [[x, y], , , [u, v]] = p.points;
+    const [a, b] = d.at;
+    const t = Math.min(
+      1,
+      Math.max(
+        0,
+        ((a - x) * (u - x) + (b - y) * (v - y)) / ((u - x) ** 2 + (v - y) ** 2)
+      )
+    );
+    const distance = Math.hypot(a - x - t * (u - x), b - y - t * (v - y));
+    expect(distance).toBeGreaterThan(8);
+  }
+});

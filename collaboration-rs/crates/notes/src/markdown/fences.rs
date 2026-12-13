@@ -247,6 +247,11 @@ const PLOT: Shape = Shape {
 const RULES: &[(&str, &Shape)] = &[
     ("on", &shape(&["kind", "of", "t"])),
     ("cross", &shape(&["kind", "of"])),
+    ("parallel", &shape(&["from", "kind", "of"])),
+    ("perpendicular", &shape(&["from", "kind", "of"])),
+    ("foot", &shape(&["from", "kind", "of"])),
+    ("bisector", &shape(&["from", "kind", "of"])),
+    ("divide", &shape(&["kind", "of", "ratio"])),
     ("touch", &shape(&["from", "kind", "of", "pick"])),
     ("equal", &shape(&["from", "kind", "of", "turn"])),
     (
@@ -299,6 +304,7 @@ const ELEMENTS: &[(&str, &Shape)] = &[
             "arrow",
             "id",
             "label",
+            "leader",
             "measure",
             "points",
             "ticks",

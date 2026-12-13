@@ -7,9 +7,14 @@ export type { Vec } from '@/features/graph/model';
 export { minorStep, ticks } from '@/features/graph/view';
 
 /** Degrees clockwise from 12 o'clock, to the nearest degree, as a protractor reads. */
-export function clockAngle([cx, cy]: Vec, [x, y]: Vec) {
+export function clockAngle(centre: Vec, point: Vec) {
+  return Math.round(pointerAngle(centre, point));
+}
+
+/** Keep the fractional position when picking a slice between spokes. */
+export function pointerAngle([cx, cy]: Vec, [x, y]: Vec) {
   const degrees = (Math.atan2(x - cx, y - cy) * 180) / Math.PI;
-  return Math.round((degrees + 360) % 360);
+  return (degrees + 360) % 360;
 }
 
 export type Box = { h: number; w: number; x: number; y: number };

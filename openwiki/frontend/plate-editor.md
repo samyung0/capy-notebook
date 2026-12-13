@@ -6387,12 +6387,27 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
 - **Solid cards** (Epo 2026-12-05, canvas XcdhqFbj25p9TYRrsEA3xg, B1, R1, P1 and K1;
   2026-12-06 round 3, S1, C1 and H1 on board 12; `boardSolid.ts`, stored values in
   `src/features/solid/form.ts`, geometry in `mesh.ts`, drawing in `figure.ts` and
-  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds eleven stamps
+  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds twelve stamps
   (cube, cuboid, triangular prism, square, triangular and rectangular pyramids,
-  cylinder, cone, sphere, hemisphere and frustum). A pick follows the pointer as the real figure; a click places a 300 × 250
+  cylinder, cone, sphere, hemisphere, frustum and Custom solid). A pick follows the pointer as the real figure; a click places a 300 × 250
   card (`SOLID_CARD`) and a drag one of the dragged size. A `solid` element stores its
   `form`, its turn (`yaw`, and `pitch` within ±89.9°; −34° and 24° to start),
   `hiddenEdges` (dashed, hidden or shown) and `marks`.
+  - **Custom solid** (`SurfaceEditor.tsx`, `solid/surface.ts`, Rust `solid/surface.rs`) stores
+    one `surface` part. Edit vertices and faces accepts one coordinate triple per
+    labelled line and one face per line. Letters identify vertex slots even after a
+    corner is renamed. Keep the order of marked vertices and faces. Apply checks
+    that the same editable part is still there and writes the complete shape in
+    one undo step. Coordinates run from −20 to 20. Use up to 16 points, 24 flat
+    convex faces of 3–8 vertices, 48 edges and two faces per edge. A sheet
+    may be open. For a cut, enter the remaining faces and the section explicitly.
+    Each face blocks sight from either side. The painter clips each edge and
+    automatic segment against the faces in the current projection and merges
+    occluded intervals. Explicit segment styles still cover the entire segment.
+    Presets retain the cheaper face-direction test. Corner and point labels try
+    nearby positions to avoid other names and drawn edges at any screen width.
+    Face points use the centred mesh coordinates. For automatic segments on
+    custom shapes, parallel marks use the longest visible span that fits them.
   - The standalone triangular and rectangular pyramids have independent width,
     depth and perpendicular height. AB spans the front. C is centred behind AB
     on a triangular base. V is above the base centroid in both cases. The square
@@ -6947,6 +6962,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   leaving (`useCommitted`); Escape puts it back without closing the editor. Which
   editors measure is the host's (`GraphEditor`'s required `measures`: a teacher's figure
   dialog passes true, the board's plane its `answering` flag's opposite).
+- **Exam constructions and marks** (2026-12-13). With measurements enabled,
+  select a point, line, segment or angle and choose Construct. The two
+  endpoints and a third point specify a parallel, perpendicular, projected
+  foot or internal angle bisector. Two positive parts divide a segment in a
+  ratio. Changing the source points updates the construction. On shape figures,
+  the editor and MCP reject a construction or move that would put a foot
+  outside the storable area and distort the perpendicular. In Line style
+  select both arrowheads for a dimension. Label leader joins the midpoint
+  to a displaced label. The pie editor marks a clockwise slice at its starting
+  spoke. Slice selection uses the exact pointer angle. New spokes snap to
+  whole degrees. Repeated clicks cycle through one, two or three arcs and clear.
+  A right angle toggles a square. No data pane is needed to mark a slice.
 - **Regions** (2026-12-13, `graph/regions.ts`, `GraphStyleFields.tsx` and Rust
   `picture/src/kinds/plane`). Shading can be a tint or clipped diagonal hatching.
   Polygons and sectors use their outlines. Two arcs enclosing a region name the

@@ -410,32 +410,41 @@ function lineInFrame(a: Vec, b: Vec, frame: Frame): [Vec, Vec] | null {
 /** A stroke through screen points; with `arrow` it stops halfway into the
  * arrowhead at its end, so its round end doesn't show past the point (Epo
  * 2026-11-13), and the head is filled there. */
-function strokeLine(ctx: DrawContext, points: Vec[], arrow: boolean) {
+function strokeLine(ctx: DrawContext, points: Vec[], arrow?: boolean | 'both') {
+  let start = points[0];
+  let head = ARROW_LENGTH;
   const rest = points.slice(1);
   const tip = rest.at(-1);
   const from = rest.at(-2) ?? points[0];
   if (arrow && tip) {
     const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]);
-    const back = Math.min(length, (ARROW_LENGTH * Math.cos(ARROW_SPREAD)) / 2);
-    if (length)
-      rest[rest.length - 1] = [
-        tip[0] - ((tip[0] - from[0]) / length) * back,
-        tip[1] - ((tip[1] - from[1]) / length) * back,
-      ];
+    if (arrow === 'both') head = Math.min(head, length * 0.4);
+    const back = Math.min(length, (head * Math.cos(ARROW_SPREAD)) / 2);
+    if (length) {
+      const dx = ((tip[0] - from[0]) / length) * back;
+      const dy = ((tip[1] - from[1]) / length) * back;
+      rest[rest.length - 1] = [tip[0] - dx, tip[1] - dy];
+      if (arrow === 'both') start = [from[0] + dx, from[1] + dy];
+    }
   }
   ctx.beginPath();
-  ctx.moveTo(points[0][0], points[0][1]);
+  ctx.moveTo(...start);
   for (const [x, y] of rest) ctx.lineTo(x, y);
   ctx.stroke();
-  if (!(arrow && tip)) return;
-  const turn = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
+  if (!(arrow && tip && head)) return;
   ctx.setLineDash([]);
+  arrowHead(ctx, from, tip, head);
+  if (arrow === 'both') arrowHead(ctx, tip, from, head);
+}
+
+function arrowHead(ctx: DrawContext, from: Vec, tip: Vec, head: number) {
+  const turn = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
   ctx.beginPath();
   ctx.moveTo(tip[0], tip[1]);
   for (const side of [-1, 1])
     ctx.lineTo(
-      tip[0] - ARROW_LENGTH * Math.cos(turn + side * ARROW_SPREAD),
-      tip[1] - ARROW_LENGTH * Math.sin(turn + side * ARROW_SPREAD)
+      tip[0] - head * Math.cos(turn + side * ARROW_SPREAD),
+      tip[1] - head * Math.sin(turn + side * ARROW_SPREAD)
     );
   ctx.closePath();
   ctx.fill();
@@ -751,7 +760,7 @@ function drawElement(
     case 'segment': {
       const [a, b] = element.points.map(pointAt);
       if (!(a && b)) break;
-      strokeLine(ctx, [a, b], Boolean(element.arrow));
+      strokeLine(ctx, [a, b], element.arrow);
       if (element.parallel)
         parallels(ctx, a, b, element.parallel, Boolean(element.ticks));
       if (element.ticks) hatch(ctx, a, b, element.ticks);
@@ -763,16 +772,28 @@ function drawElement(
       const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       const centre = S(middleOf(points));
       const side = uy * (mx - centre[0]) - ux * (my - centre[1]) >= 0 ? 1 : -1;
-      labels.push({
-        align: 'center',
-        baseline: 'middle',
-        text,
-        ...offsetLabel(
-          element,
-          mx + uy * SEGMENT_LABEL_GAP * side,
-          my - ux * SEGMENT_LABEL_GAP * side
-        ),
-      });
+      const { x, y } = offsetLabel(
+        element,
+        mx + uy * SEGMENT_LABEL_GAP * side,
+        my - ux * SEGMENT_LABEL_GAP * side
+      );
+      if (element.leader && element.labelOffset?.some(Boolean)) {
+        // End at the label's padded box, leaving the lettering clear.
+        ctx.font = labelFont();
+        const scale = Math.max(
+          Math.abs(x - mx) / (ctx.measureText(text).width / 2 + 3),
+          Math.abs(y - my) / (LABEL_SIZE / 2 + 3)
+        );
+        if (scale > 1) {
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(mx, my);
+          ctx.lineTo(x - (x - mx) / scale, y - (y - my) / scale);
+          ctx.stroke();
+        }
+      }
+      labels.push({ align: 'center', baseline: 'middle', text, x, y });
       break;
     }
     case 'polyline':

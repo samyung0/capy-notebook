@@ -131,6 +131,7 @@ const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
   pyramid: { h: m.drawing_board_solid_height, w: m.drawing_board_solid_base },
   rectangularPyramid: BOX_SIZES,
   sphere: { r: m.drawing_board_solid_radius },
+  surface: {},
   triangularPyramid: BOX_SIZES,
 };
 
@@ -392,6 +393,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     typing = null;
   };
 
+  let closeSurface: (() => void) | undefined;
   const shell = openBoardEditor(gfx, model.id, {
     // The marks in view and those of removed parts: those of a part's other
     // kinds stay for a change back.
@@ -425,6 +427,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return true;
     },
     onLeave: () => {
+      closeSurface?.();
       cancelAnimationFrame(frame);
       resizes.disconnect();
       removed?.unsubscribe();
@@ -1255,6 +1258,31 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ];
   };
 
+  const editFaces = async () => {
+    const part = model.form[0];
+    if (part.kind !== 'surface') return;
+    const before = JSON.stringify(part);
+    const { editSurface } = await import('./SurfaceEditor');
+    const current = () =>
+      root.isConnected &&
+      !gfx.doc.readonly &&
+      gfx.getElementById(model.id) === model &&
+      !model.isLocked() &&
+      JSON.stringify(model.form[0]) === before;
+    if (!current() || closeSurface) return;
+    closeSurface = editSurface(
+      root,
+      part,
+      (next) => {
+        if (!current()) return false;
+        writeForm([{ ...next, id: part.id }]);
+        return true;
+      },
+      () => {
+        closeSurface = undefined;
+      }
+    );
+  };
   const formRows = (form: SolidForm) => html`
     <label>
       <span>${m.drawing_board_solid_kind()}</span>
@@ -1269,7 +1297,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     </label>
     ${sizeRows(form, 0)}
     ${form.slice(1).map((_, i) => topRow(form, i + 1))}
-    <div class="capy-solid-add">
+    ${
+      form[0].kind === 'surface'
+        ? html`<button type="button" class="capy-solid-add-button" @click=${editFaces}>${m.drawing_board_solid_surface_edit()}</button>`
+        : html`<div class="capy-solid-add">
       <button
         class="capy-solid-add-button"
         type="button"
@@ -1278,7 +1309,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       >
         ${m.drawing_board_solid_add()}
       </button>
-    </div>
+    </div>`
+    }
   `;
 
   const drawControls = () => {

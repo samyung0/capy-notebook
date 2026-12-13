@@ -1067,3 +1067,78 @@ describe('Shapes on a side (Epo 2026-12-06, K1)', () => {
     );
   });
 });
+
+it('adds a construction as one author step and keeps its helper dotless', () => {
+  const points: GraphElement[] = [
+    { coords: [0, 0], id: 'A', type: 'point' },
+    { coords: [4, 0], id: 'B', type: 'point' },
+    { coords: [1, 2], id: 'P', type: 'point' },
+  ];
+  const { tools, state } = setup(points);
+  const of: [string, string] = ['A', 'B'];
+  expect(tools.construct({ from: 'P', kind: 'parallel', of })).toBe(true);
+  const helper = state.elements[3];
+  expect(helper).toMatchObject({
+    coords: [5, 2],
+    dotless: true,
+    rule: { from: 'P', kind: 'parallel', of },
+  });
+  expect(state.elements[4]).toMatchObject({
+    points: ['P', helper.id],
+    type: 'line',
+  });
+  expect(state.writes).toBe(1);
+  expect(tools.construct({ from: 'P', kind: 'foot', of })).toBe(true);
+  expect(state.elements[5]).toMatchObject({ coords: [1, 0] });
+  expect(state.elements[6]).toMatchObject({
+    points: ['P', state.elements[5].id],
+    type: 'segment',
+  });
+  expect(tools.construct({ kind: 'divide', of, ratio: [1, 3] })).toBe(true);
+  expect(state.elements).toHaveLength(8);
+  expect(
+    setup(points, { measures: false }).tools.construct({
+      kind: 'divide',
+      of,
+      ratio: [1, 3],
+    })
+  ).toBe(false);
+});
+
+it('rejects the entire shape edit if a perpendicular foot would be clipped', () => {
+  const initial = (x: number): GraphElement[] => [
+    { coords: [0, 0], id: 'A', type: 'point' },
+    { coords: [4, 4], id: 'B', type: 'point' },
+    { coords: [x, 0], id: 'P', type: 'point' },
+  ];
+  const shape: ShapeHold = { ...anyShape, reach: () => [400, 20] };
+  const rule = {
+    from: 'P',
+    kind: 'foot' as const,
+    of: ['A', 'B'] as [string, string],
+  };
+  const outside = setup(initial(90), { shape });
+  expect(outside.tools.canConstruct(rule)).toBe(false);
+  expect(outside.tools.construct(rule)).toBe(false);
+  expect(outside.state.writes).toBe(0);
+  const { state, tools } = setup(initial(40), { shape });
+  expect(tools.construct(rule)).toBe(true);
+  expect(state.elements[3]).toMatchObject({ coords: [20, 20] });
+  tools.select('P');
+  tools.nudge(40, 0);
+  expect(state.writes).toBe(1);
+  expect(state.elements[2]).toMatchObject({ coords: [40, 0] });
+  tools.nudge(-40, 0);
+  expect(state.elements[3]).toMatchObject({ coords: [19.5, 19.5] });
+  // P=(65,-30) would project inside the frame until storage clamps it to
+  // (65,-20), moving the foot from (17.5,17.5) to (22.5,22.5).
+  const points = initial(40);
+  points[2] = { coords: [40, -10], id: 'P', type: 'point' };
+  const clipped = setup(points, { shape });
+  expect(clipped.tools.construct(rule)).toBe(true);
+  clipped.tools.select('P');
+  clipped.tools.nudge(25 * 40, 20 * 40);
+  expect(clipped.state.writes).toBe(1);
+  expect(clipped.state.elements[2]).toMatchObject({ coords: [40, -10] });
+  expect(setup(initial(90)).tools.construct(rule)).toBe(true);
+});

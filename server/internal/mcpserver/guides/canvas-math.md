@@ -18,7 +18,7 @@ A coordinate plane card with axes and a grid, drawing a graph:
 - elements: up to {{.Limit.ELEMENTS_MAX}}, each with an id unique in the plane (up to {{.GraphID}} characters). `"hidden": true` keeps one undrawn. No other keys than these:
   - expression: latex, a formula row as typed in Capy, up to {{.GraphFormula}} characters: `y=` a function of x (`y=0.5x^{2}-3`) or an equation in x and y (`x^{2}+y^{2}=4`), a restriction inside it (`"latex": "y=x^{2}\\left\\lbrace 0\\le x\\le 2\\right\\rbrace"`, each backslash doubled in JSON). Capy does not check it: a row it cannot read draws nothing.
   - point: coords `[x, y]`; name optional, up to {{.GraphName}} characters, its label; dotless: true shows the name without the dot, as exam figures print vertices; rule keeps it on a line, at a crossing, where a tangent touches, at an equal length or at an equal angle, and Capy then places it (canvas-geometry).
-  - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length), arrow (an arrowhead at its second point), label (text by its middle, up to {{.GraphName}} characters) and measure (true shows its length instead) are optional.
+  - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length), arrow (true for its second point, "both" for a dimension line), label (text by its middle, up to {{.GraphName}} characters) and measure (true shows its length instead) are optional.
   - polygon: points, 3 to {{.GraphPolygon}} point ids; shade fills it.
   - circle: center, a point id, and radius, a number above 0.
   - angle: points, three point ids with the vertex in the middle, marked the way under 180° (a square at 90°); arcs (1 to 3, equal counts marking equal angles), label (text, up to {{.GraphName}} characters), measure (true shows its size in degrees) and reflex (true marks the rest of the turn) are optional.
@@ -27,7 +27,7 @@ A coordinate plane card with axes and a grid, drawing a graph:
   - polyline and curve: coords, 1 to {{.GraphPath}} points `[x, y]`; a curve's handles, optional, give each point a pair of Bézier handles `[[x, y], [x, y]]`. ellipse: center `[x, y]` and radii `[rx, ry]`.
   - dash: true draws an expression, line, segment, polygon, circle, arc, sector, polyline, curve or ellipse dashed; arrow: true puts an arrowhead at a polyline's last point.
   - The same strokes take `"dash": "dotted"` for dots and `weight` 1 (thin), 2 (normal) or 3 (bold). A segment's `parallel` 1 to 3 adds chevrons. Match counts on parallel sides. Ticks still mark equal lengths.
-  - Move a point name, segment label or angle label with `"labelOffset": [12, -8]` for 12 drawing pixels right and 8 up from automatic placement. Each coordinate runs from −512 to 512.
+  - Move a point name, segment label or angle label with `"labelOffset": [12, -8]` for 12 drawing pixels right and 8 up from automatic placement. Each coordinate runs from −512 to 512. On a segment, add `"leader": true` to connect the midpoint to a displaced label. For example, `{"type":"segment","id":"width","points":["A","B"],"arrow":"both","label":"14 cm","labelOffset":[20,-28],"leader":true}` draws a labelled dimension line.
   - Use `"hatch": true` on a polygon or sector for diagonal lines in place of a tint. To fill a crescent or lens, give one arc `"fillTo": "otherArcId"`. Both arcs must pass through the same two point ids. Choose each direction independently. No chord is drawn.
   - For a mixed boundary, start on an arc. Its `fillTo` takes one id or an ordered list of edge ids (up to {{.GraphPolygon}} edges including the starting arc). Walk from the arc's **second named point back to its first** along existing segments and arcs. Either orientation of each edge works. Set `clockwise` on each arc for the sweep it should draw. Share point ids at each join, visit each vertex once and put both endpoints on each arc's circle. A hidden, disconnected or missing edge suppresses the fill. A single segment can close an arc along its chord.
   - To shade under a function use `{"id":"f","type":"expression","latex":"y=x^2","fillRange":[0,1]}`. Give it `"fillTo":"g"` to shade to a second function with id g instead of the X axis. Give an increasing interval within ±10¹². Both functions must give y from x. The fill respects their domains. Either curved fill takes `"hatch":true`. A missing or hidden boundary leaves a region empty.
@@ -76,14 +76,15 @@ A bar chart or a pie:
 ```
 
 - A bar chart's bars: up to {{.Limit.BARS_MAX}}, each its id, value, label (up to {{.Limit.LABEL_LENGTH_MAX}} characters) and fill (a colour; without one the bar is not filled). axisMax is the axis's top, up to {{.Limit.AXIS_MAX}}, a taller bar stopping there, and axisStep the gap between its gridlines. The editor makes one 420 × 300.
-- A pie's spokes: up to {{.Limit.SPOKES_MAX}}, each its id, angle and fill. Angles are degrees clockwise from 12 o'clock. Each slice runs clockwise from one spoke to the next, filled with its first spoke's fill (none leaves it empty); one spoke makes the whole circle one slice. Its radius is half of the smaller of w and h, less 14; the editor makes one 300 × 300.
+- A pie takes up to {{.Limit.SPOKES_MAX}} spokes. Give each an id and angle in degrees clockwise from 12 o'clock. A slice runs clockwise to the next spoke, or the whole way round for a single spoke. Set fill on its starting spoke to colour the slice. The radius is half the smaller of w and h, less 14. The editor starts at 300 × 300.
+- To mark a slice's central angle, set `"arcs": 1`, `2` or `3` on its starting spoke. A marked 90° slice gets a square. A whole circle or a zero-width slice gets no mark. Omit arcs for no mark. Use a separate label for any text.
 - A pie's labels: up to {{.Limit.LABELS_MAX}}, each its id, text (up to {{.Limit.LABEL_LENGTH_MAX}} characters), angle and reach, its distance from the centre as a share of the radius (0.6 sits inside a slice), and size, {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} pixels (12 unless set).
 - On `add`, send just the lists for the kind you draw. The key list below describes a stored chart. Capy supplies the other required lists empty (`spokes` and `labels` on a bar chart, `bars` on a pie).
 - For a title, place a separate `text` record above the chart (canvas-shapes) and group the two so they move together.
 
 ```
 {"type": "chart", "kind": "pie", "x": 0, "y": 0, "w": 300, "h": 300,
- "spokes": [{"id": "s1", "angle": 0, "fill": "#84cfff"}, {"id": "s2", "angle": 216, "fill": "#fcd34d"}],
+ "spokes": [{"id": "s1", "angle": 0, "arcs": 2, "fill": "#84cfff"}, {"id": "s2", "angle": 216, "fill": "#fcd34d"}],
  "labels": [{"id": "l1", "text": "60%", "angle": 108, "reach": 0.6}, {"id": "l2", "text": "40%", "angle": 288, "reach": 0.6}]}
 ```
 

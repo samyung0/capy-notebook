@@ -2,8 +2,8 @@
 
 A geometry figure is drawn one of two ways:
 
-- **On a plane** (canvas-math): with axes and a grid, in coordinates.
-- **As a shape's figure**: marks stored on a shape (a circle, a triangle, any polygon) and drawn over it with no grid or axes, as a question paper draws one. A figure with no axes is always a shape's figure: a plane always shows its axes and grid.
+- **On a plane** (canvas-math) in coordinates. A Cartesian plane can hide its grid and either axis independently. Keep equal scales to preserve lengths and angles.
+- **As a shape's figure**: marks stored on a shape (a circle, a triangle, any polygon) and drawn over it with no grid or axes, as a question paper draws one.
 
 Solids are 3D cards (Solids, below).
 
@@ -117,6 +117,16 @@ On a plane or in a shape's figure, a point's `rule` keeps it on what it was put 
 - `{"kind": "equal", "of": [<point id>, <point id>], "from": <point id>, "turn": <degrees>}`: as far from `from` as the two points are apart, in the direction `turn` (degrees anticlockwise from the right).
 - `{"kind": "angle", "of": <angle id>, "at": <vertex point id>, "from": <point id>, "far": <number>, "clockwise"?: true}`: turned from the ray at→from by that angle mark's size (anticlockwise unless clockwise), `far` from the vertex.
 
+For constructions, give `of` two distinct **point** ids in order A, B. These rules place a new point X. Add the indicated line or segment separately if wanted.
+
+- `{"kind":"parallel","of":["A","B"],"from":"P"}` puts X at P + AB. For a parallel through P, give X `dotless:true` and no name, then add a `line` on P and X.
+- `{"kind":"perpendicular","of":["A","B"],"from":"P"}` uses AB rotated 90° anticlockwise. A line through P and X is perpendicular to AB.
+- `{"kind":"foot","of":["A","B"],"from":"P"}` projects P on the full line AB, possibly past A or B. Join P to X with a segment for the altitude.
+- `{"kind":"bisector","of":["A","B"],"from":"P"}` meets AB where PX bisects the internal angle APB. Use three non-collinear points. Add a segment PX.
+- `{"kind":"divide","of":["A","B"],"ratio":[2,3]}` gives AX to XB in the ratio 2 to 3. Both parts must be positive.
+
+In a shape's figure the direction point for a parallel or perpendicular can move closer to P, or to its other side when P is on the edge of the allowed area, to keep the slope within the stored frame. Use the resulting line for its direction. For a perpendicular foot the exact projection must fit. Creating the foot or moving its source points outside that limit fails. Enlarge the figure or adjust the points.
+
 The ids are elements of the same plane or figure, ready-made points included. A figure's outline is the element `<shape>-outline` (`triangle-outline`, `ellipse-outline`): `cross` may name any, and `touch` a circle's. To put a point on the outline itself, give it a number `at` and no rule.
 
 Units are the plane's, or in a figure the figure's own: board pixels from the shape's middle, y up (a circle's figure is round, with its radius the mean of the box's half width and half height).
@@ -171,6 +181,15 @@ The bottom part holds its kind and exactly its sizes:
 | cylinder, cone | `r`, `h` |
 | frustum | `r` (bottom radius), `t` (top), `h` |
 | sphere, hemisphere (dome up) | `r` |
+| surface (standalone) | `vertices`, `faces` |
+
+**Custom solid or open sheet.** Supply one `surface` part. Each vertex is [x, y, z], right, up, towards you at yaw and pitch zero. Give 3 to {{.Limit.SOLID_VERTICES_MAX}} distinct points with coordinates from −{{.Limit.SOLID_SIZE_MAX}} to {{.Limit.SOLID_SIZE_MAX}}. Each of 1 to {{.Limit.SOLID_FACES_MAX}} faces lists 3 to {{.Limit.SOLID_FACE_CORNERS_MAX}} vertex indices starting at zero, in boundary order without repeating the start. Faces must be flat and strictly convex. Use each vertex, each face once, up to {{.Limit.SOLID_EDGES_MAX}} distinct edges, each on at most two faces. Both sides block the view. To draw a cut, specify just the surviving vertices and faces, including the section. To model a fold, share its edge. This sheet folds along BC.
+
+```json
+{"type":"solid","x":80,"y":80,"w":480,"h":400,"form":[{"id":"s","kind":"surface","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]}
+```
+
+Corner and face numbers follow the input order. Keep their order and the part id when editing marked geometry. For triangular faces the usual shares apply. On a larger custom face take the enclosing rectangle in the plane of the face, U along its first edge and V perpendicular towards the interior. Use fractions across that rectangle and keep the point inside the polygon. For short labels check the actual projection with `fetch`.
 
 Each part above stands on the one below's top face and takes its size from that face:
 
@@ -225,7 +244,7 @@ Mark types:
 - `point`: `{"at": <place>, "text"}`, a dot and its name (`""` for none).
 - `segment`: `{"from": <place>, "to": <place>}`, dashed where it runs behind a face or through the inside (a height, a space diagonal) while hidden edges are dashed; with `hidden` one behind a face is not drawn and one through the inside is drawn whole. Its ends need no point marks.
   - This is `"style": "auto"`. Set `style` to `"solid"`, `"dashed"` or `"dotted"` to draw the entire added segment that way, independently of the solid's hidden edges. For a dotted space diagonal keep `hiddenEdges` dashed and set `"style": "dotted"` on the diagonal alone.
-  - Optional `weight` is 1 (thin), 2 (normal) or 3 (bold). Use `parallel` 1 to 3 for matching chevrons. A projection too short for them omits them.
+  - Optional `weight` is 1 (thin), 2 (normal) or 3 (bold). Use `parallel` 1 to 3 for matching chevrons. On an automatic segment of a custom solid, they sit on its longest visible span. A projection too short for them omits them.
 - `angle`: `{"at": [<place>, <vertex place>, <place>], "text"}`.
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.

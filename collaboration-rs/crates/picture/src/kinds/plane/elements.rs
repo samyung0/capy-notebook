@@ -13,7 +13,7 @@ use tiny_skia::{Color, LineCap, LineJoin};
 
 use super::super::{Align, formula};
 use super::canvas::{Baseline, Canvas};
-use super::graph::{Element, Kind, LABEL_SIZE, Screen, ShapeLine, Vec2, arial, halo_text};
+use super::graph::{Arrow, Element, Kind, LABEL_SIZE, Screen, ShapeLine, Vec2, arial, halo_text};
 use super::number::{fixed, js_string};
 use super::{curves, expression};
 use crate::Refusal;
@@ -184,7 +184,9 @@ fn line_in_frame(a: Vec2, b: Vec2, [fx, fy, fw, fh]: [f64; 4]) -> Option<[Vec2; 
 
 /// `strokeLine`: a stroke through screen points; with `arrow` it stops
 /// halfway into the head at its end, and the head is filled there.
-fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: bool) {
+fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: Arrow) {
+    let mut start = points[0];
+    let mut head = ARROW_LENGTH;
     let mut rest = points[1..].to_vec();
     let tip = rest.last().copied();
     let from = if rest.len() >= 2 {
@@ -192,34 +194,46 @@ fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: bool) {
     } else {
         points[0]
     };
-    if let (true, Some(tip)) = (arrow, tip) {
+    if let Some(tip) = tip.filter(|_| arrow != Arrow::None) {
         let length = (tip[0] - from[0]).hypot(tip[1] - from[1]);
-        let back = length.min(ARROW_LENGTH * ARROW_SPREAD.cos() / 2.0);
+        if arrow == Arrow::Both {
+            head = head.min(length * 0.4);
+        }
+        let back = length.min(head * ARROW_SPREAD.cos() / 2.0);
         if length != 0.0 {
             let last = rest.len() - 1;
-            rest[last] = [
-                tip[0] - (tip[0] - from[0]) / length * back,
-                tip[1] - (tip[1] - from[1]) / length * back,
-            ];
+            let dx = (tip[0] - from[0]) / length * back;
+            let dy = (tip[1] - from[1]) / length * back;
+            rest[last] = [tip[0] - dx, tip[1] - dy];
+            if arrow == Arrow::Both {
+                start = [from[0] + dx, from[1] + dy];
+            }
         }
     }
     canvas.begin_path();
-    canvas.move_to(points[0][0], points[0][1]);
+    canvas.move_to(start[0], start[1]);
     for [x, y] in &rest {
         canvas.line_to(*x, *y);
     }
     canvas.stroke();
-    let (true, Some(tip)) = (arrow, tip) else {
+    let Some(tip) = tip.filter(|_| arrow != Arrow::None && head > 0.0) else {
         return;
     };
-    let turn = (tip[1] - from[1]).atan2(tip[0] - from[0]);
     canvas.set_line_dash(&[]);
+    arrow_head(canvas, from, tip, head);
+    if arrow == Arrow::Both {
+        arrow_head(canvas, tip, from, head);
+    }
+}
+
+fn arrow_head(canvas: &mut Canvas, from: Vec2, tip: Vec2, head: f64) {
+    let turn = (tip[1] - from[1]).atan2(tip[0] - from[0]);
     canvas.begin_path();
     canvas.move_to(tip[0], tip[1]);
     for side in [-1.0, 1.0] {
         canvas.line_to(
-            tip[0] - ARROW_LENGTH * (turn + side * ARROW_SPREAD).cos(),
-            tip[1] - ARROW_LENGTH * (turn + side * ARROW_SPREAD).sin(),
+            tip[0] - head * (turn + side * ARROW_SPREAD).cos(),
+            tip[1] - head * (turn + side * ARROW_SPREAD).sin(),
         );
     }
     canvas.close_path();
@@ -624,7 +638,7 @@ fn draw_element(
             if let (Some(a), Some(b)) = (point_at(a), point_at(b))
                 && let Some(span) = line_in_frame(a, b, at.frame)
             {
-                stroke_line(canvas, &span, false);
+                stroke_line(canvas, &span, Arrow::None);
             }
         }
         Kind::Segment {
@@ -632,6 +646,7 @@ fn draw_element(
             ticks,
             parallel,
             arrow,
+            leader,
             label,
             measure,
         } => {
@@ -666,19 +681,38 @@ fn draw_element(
             } else {
                 -1.0
             };
+            let x = mx + uy * SEGMENT_LABEL_GAP * side + offset_x;
+            let y = my - ux * SEGMENT_LABEL_GAP * side + offset_y;
+            if *leader && element.label_offset != [0.0, 0.0] {
+                let w = arial(canvas, LABEL_SIZE)?.width(&text)?;
+                let scale = ((x - mx).abs() / (w / 2.0 + 3.0))
+                    .max((y - my).abs() / (LABEL_SIZE / 2.0 + 3.0));
+                if scale > 1.0 {
+                    canvas.set_line_dash(&[]);
+                    canvas.set_line_width(1.0);
+                    canvas.begin_path();
+                    canvas.move_to(mx, my);
+                    canvas.line_to(x - (x - mx) / scale, y - (y - my) / scale);
+                    canvas.stroke();
+                }
+            }
             labels.push(Label {
                 align: Align::Center,
                 baseline: Baseline::Middle,
                 size: None,
                 text,
-                x: mx + uy * SEGMENT_LABEL_GAP * side + offset_x,
-                y: my - ux * SEGMENT_LABEL_GAP * side + offset_y,
+                x,
+                y,
             });
         }
         Kind::Polyline { coords, arrow } => {
             if coords.len() > 1 {
                 let screen: Vec<Vec2> = coords.iter().map(|p| at.s(*p)).collect();
-                stroke_line(canvas, &screen, *arrow);
+                stroke_line(
+                    canvas,
+                    &screen,
+                    if *arrow { Arrow::End } else { Arrow::None },
+                );
             }
         }
         Kind::Curve { coords, handles } => {
@@ -1009,6 +1043,30 @@ mod tests {
         };
         draw(&mut canvas, &at, &elements, None).unwrap();
         canvas.items
+    }
+
+    #[test]
+    fn dimension_heads_and_leader_stop_before_the_label() {
+        let items = paint(&json!([
+            {"id":"a","type":"point","coords":[0,0],"hidden":true},
+            {"id":"b","type":"point","coords":[2,0],"hidden":true},
+            {"id":"s","type":"segment","points":["a","b"],"arrow":"both",
+             "label":"14 cm","labelOffset":[0,-20],"leader":true}
+        ]));
+        let [
+            Item::Stroke { .. },
+            Item::Fill { path: end, .. },
+            Item::Fill { path: start, .. },
+            Item::Stroke { path: leader, .. },
+            ..,
+        ] = items.as_slice()
+        else {
+            panic!("shaft, two arrowheads and leader")
+        };
+        assert_eq!(end.points()[0].x, 160.);
+        assert_eq!(start.points()[0].x, 80.);
+        let path: Vec<_> = leader.points().iter().map(|p| [p.x, p.y]).collect();
+        assert_eq!(path, [[120., 60.], [120., 36.5]]);
     }
 
     #[test]

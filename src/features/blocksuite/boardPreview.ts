@@ -24,6 +24,7 @@ import {
   barPlot,
   CARD_PADS,
   type ChartBar,
+  drawPieAngles,
   filledSlices,
   INK,
   NUMBER,
@@ -675,6 +676,15 @@ function drawChart(box: Box, fields: Fields, pen: Pen) {
     out += `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" stroke="${INK}" stroke-width="${num(ink)}"/>`;
     if (lines)
       out += `<path d="${lines}" stroke="${INK}" stroke-width="${num(ink)}"/>`;
+    if (spokes.some((spoke) => spoke.arcs)) {
+      const marks = new SvgRecorder(box.w, box.h, canvasMeasure);
+      marks.strokeStyle = INK;
+      marks.lineWidth = ink;
+      marks.lineJoin = 'round';
+      marks.lineCap = 'round';
+      drawPieAngles(marks, spokes, cx - box.x, cy - box.y, r);
+      out += marks.nested(box.x, box.y, box.w, box.h);
+    }
   }
   return out;
 }

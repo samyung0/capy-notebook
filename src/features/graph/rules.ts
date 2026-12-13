@@ -5,7 +5,7 @@
  * anything moved, and the tools write what it returns, so stored coordinates
  * always agree with the rules. */
 import { angleDegrees, arcSweep } from './measure';
-import type { GraphElement, PointRule, Vec } from './model';
+import type { ConstructionRule, GraphElement, PointRule, Vec } from './model';
 
 type Point = Extract<GraphElement, { type: 'point' }>;
 /** Something a point can stand on, as straight pieces and circles: `t` runs
@@ -313,10 +313,83 @@ export function touchPoints(
 /** The ids a rule stands on. */
 export function ruleRefs(rule: PointRule): string[] {
   if (rule.kind === 'on') return [rule.of];
-  if (rule.kind === 'cross') return rule.of;
+  if (rule.kind === 'cross' || rule.kind === 'divide') return rule.of;
   if (rule.kind === 'touch') return [rule.of, rule.from];
-  if (rule.kind === 'equal') return [...rule.of, rule.from];
-  return [rule.of, rule.at, rule.from];
+  if (rule.kind === 'angle') return [rule.of, rule.at, rule.from];
+  return [...rule.of, rule.from];
+}
+
+// Divide in the stated ratio without overflowing the sum of two large parts.
+function share(m: number, n: number) {
+  return m > n ? 1 / (1 + n / m) : m / n / (1 + m / n);
+}
+
+// A shape stores marks inside its reach. Shorten a direction along its
+// line before storage, since clamping X and Y separately changes the slope.
+function directionPoint(
+  p: Vec,
+  dx: number,
+  dy: number,
+  reach?: Vec
+): Vec | null {
+  const room = (position: number, step: number, edge: number) =>
+    step === 0 ? 1 : (Math.sign(step) * edge - position) / step;
+  const extent = (sign: number) =>
+    reach
+      ? Math.min(
+          1,
+          room(p[0], dx * sign, reach[0]),
+          room(p[1], dy * sign, reach[1])
+        )
+      : 1;
+  const forward = extent(1);
+  const t = forward > 0 ? forward : -Math.max(0, extent(-1));
+  return t === 0 ? null : [p[0] + dx * t, p[1] + dy * t];
+}
+
+/** A directed pair AB, plus either the ratio AX:XB or the point P to build
+ * from. A bisector meets AB where AX:XB = PA:PB. A foot may be beyond AB. */
+function constructionPoint(
+  rule: ConstructionRule,
+  at: ReadonlyMap<string, Vec>,
+  reach?: Vec
+): Vec | null {
+  const a = at.get(rule.of[0]);
+  const b = at.get(rule.of[1]);
+  if (!a || !b || same(a, b)) return null;
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1];
+  const along = (t: number): Vec => [a[0] + dx * t, a[1] + dy * t];
+  if (rule.kind === 'divide') return along(share(...rule.ratio));
+  const p = at.get(rule.from);
+  if (!p) return null;
+  if (rule.kind === 'parallel') return directionPoint(p, dx, dy, reach);
+  if (rule.kind === 'perpendicular') return directionPoint(p, -dy, dx, reach);
+  const x = p[0] - a[0],
+    y = p[1] - a[1];
+  if (rule.kind === 'foot')
+    return along((x * dx + y * dy) / (dx * dx + dy * dy));
+  if (x * dy === y * dx) return null;
+  return along(share(Math.hypot(x, y), Math.hypot(p[0] - b[0], p[1] - b[1])));
+}
+
+export const outsideReach = ([x, y]: Vec, [w, h]: Vec) =>
+  Math.abs(x) > w || Math.abs(y) > h;
+
+// The browser adds a line or segment with its new point. Check its rounded
+// endpoint before committing the pair so an invalid choice writes nothing.
+export function newConstructionPoint(
+  rule: ConstructionRule,
+  at: ReadonlyMap<string, Vec>,
+  reach?: Vec
+): Vec | null {
+  const target = constructionPoint(rule, at, reach);
+  if (!target) return null;
+  const coords = roundVec(target);
+  if (!coords.every(Number.isFinite)) return null;
+  if (rule.kind === 'foot' && reach && outsideReach(coords, reach)) return null;
+  const from = rule.kind === 'divide' ? null : at.get(rule.from);
+  return from && same(coords, from) ? null : coords;
 }
 
 /** The size in degrees of angle mark `angle`. */
@@ -337,7 +410,8 @@ export function placeByRule(
   rule: PointRule,
   byId: ReadonlyMap<string, GraphElement>,
   at: ReadonlyMap<string, Vec>,
-  now: Vec
+  now: Vec,
+  reach?: Vec
 ): Vec | null {
   if (rule.kind === 'on') {
     const element = byId.get(rule.of);
@@ -369,6 +443,7 @@ export function placeByRule(
       from[1] + length * Math.sin(rule.turn * DEGREE),
     ];
   }
+  if (rule.kind !== 'angle') return constructionPoint(rule, at, reach);
   const [vertex, from] = [at.get(rule.at), at.get(rule.from)];
   const size = angleSize(byId.get(rule.of), at);
   if (!(vertex && from && size !== null) || same(vertex, from)) return null;
@@ -385,7 +460,7 @@ export function placeByRule(
  * point on a side whose corner is itself ruled follows that corner). A rule
  * whose element or point is gone is dropped and its point stays where it is,
  * free. The same array when nothing changed. */
-export function settle(elements: GraphElement[]): GraphElement[] {
+export function settle(elements: GraphElement[], reach?: Vec): GraphElement[] {
   const ruled = elements.filter(
     (element): element is Point => element.type === 'point' && !!element.rule
   );
@@ -406,7 +481,7 @@ export function settle(elements: GraphElement[]): GraphElement[] {
       const rule = (out.get(point.id) ?? point).rule;
       const now = at.get(point.id);
       if (!(rule && now)) continue;
-      const coords = placeByRule(rule, byId, at, now);
+      const coords = placeByRule(rule, byId, at, now, reach);
       if (!coords) continue;
       const next = roundVec(coords);
       if (same(now, next)) continue;
@@ -471,7 +546,9 @@ export function slid(
   };
 }
 
-/** Whether a dragged point can move at all: a crossing or touching point is
- * where its lines put it. */
+/** Only a free point or a rule with a draggable parameter can move. */
 export const movable = (point: Point) =>
-  !(point.rule?.kind === 'cross' || point.rule?.kind === 'touch');
+  !point.rule ||
+  point.rule.kind === 'on' ||
+  point.rule.kind === 'equal' ||
+  point.rule.kind === 'angle';

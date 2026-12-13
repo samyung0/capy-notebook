@@ -64,6 +64,7 @@ import {
   type Outline,
   outlineElement,
   outlineOf,
+  PLACE_REACH,
   placeAt,
   readyPlaces,
   SHAPE_MARKS_MAX,
@@ -817,6 +818,10 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
       keep: (id) => binding.keep(id),
       outline: () => editing.catching,
       own: (id) => isReady(model, id),
+      reach: () => {
+        const [w, h] = outlineOfModel(model).span;
+        return [w * PLACE_REACH, h * PLACE_REACH];
+      },
       // A circle's centre stays where it is; a corner drags (F1).
       still: (id) => held.markType === 'ellipse' && isReady(model, id),
       tools: SHAPE_TOOLS,

@@ -2777,6 +2777,12 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
         )
     ]);
     let mut diagrams = diagrams;
+    diagrams.as_array_mut().unwrap().extend([
+        add(json!({"type":"solid","id":"folded","x":1220,"y":480,"w":300,"h":350,
+            "form":[{"id":"s","kind":"surface","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]})),
+        add(json!({"type":"chart","id":"angles","kind":"pie","x":1550,"y":480,"w":320,"h":320,
+            "spokes":[{"id":"a","angle":0,"arcs":1},{"id":"b","angle":90,"arcs":2},{"id":"c","angle":200}],"labels":[]})),
+    ]);
     for (i, data) in [
         json!({"kind":"box","values":[7,15,23,37,49],"axis":{"min":0,"max":60,"step":10,"divisions":2,"label":"Time"}}),
         json!({"kind":"box","positions":[0,12,32,65,100],"labels":["a","4","9","b","23"]}),
@@ -2790,6 +2796,13 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
     webp_of(&picture);
     let saved = super::board_json::update_of(&picture["board"]).unwrap();
     let reopened = question_board(saved, None, false).unwrap().0;
-    assert_eq!(reopened["count"], 10);
+    assert_eq!(reopened["count"], 12);
+    let pie = reopened["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "angles")
+        .unwrap();
+    assert_eq!(pie["spokes"][1]["arcs"], 2);
     assert_eq!(reopened["records"], picture["records"]);
 }

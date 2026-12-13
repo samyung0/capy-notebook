@@ -57,9 +57,14 @@ export type PieLabel = {
   size?: number;
   text: string;
 };
-/** A pie's line, clockwise from 12 o'clock, with the fill of the slice that starts
- * at it (clockwise to the next line): erasing the line takes its fill along. */
-export type PieSpoke = { angle: number; fill?: Color; id: string };
+/** A pie's line, clockwise from 12 o'clock. Its slice runs to the next line.
+ * Erasing the starting line removes the fill and angle mark with it. */
+export type PieSpoke = {
+  angle: number;
+  arcs?: 1 | 2 | 3;
+  fill?: Color;
+  id: string;
+};
 
 /** A chart as it's drawn: its bars, pie labels and pie lines in order. The card
  * holds each list keyed by id (Epo 2026-11-22, as the plane's elements), so two
@@ -179,3 +184,47 @@ export const onScreen = (
   const turn = (degrees * Math.PI) / 180;
   return [cx + r * Math.sin(turn), cy - r * Math.cos(turn)] as const;
 };
+
+export const isPieArcs = (value: unknown) =>
+  value === 1 || value === 2 || value === 3;
+
+/** Shares typed as percentages can leave rounding noise at a quarter turn. */
+export const rightSlice = (size: number) => Math.abs(size - 90) < 1e-8;
+
+/** A marked slice starts at its spoke, just like a fill. */
+export function drawPieAngles(
+  ctx: Pick<
+    CanvasRenderingContext2D,
+    'arc' | 'beginPath' | 'lineTo' | 'moveTo' | 'stroke'
+  >,
+  spokes: PieSpoke[],
+  cx: number,
+  cy: number,
+  r: number
+) {
+  if (!spokes.some((spoke) => spoke.arcs)) return;
+  for (const {
+    from,
+    size,
+    spoke: { arcs },
+  } of slicesOf(spokes)) {
+    if (!isPieArcs(arcs) || size <= 0 || size >= 360) continue;
+    if (rightSlice(size)) {
+      const [ax, ay] = onScreen(cx, cy, r * 0.14, from);
+      const [bx, by] = onScreen(cx, cy, r * 0.14, from + size);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax + bx - cx, ay + by - cy);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      continue;
+    }
+    const start = ((from - 90) * Math.PI) / 180;
+    const end = ((from + size - 90) * Math.PI) / 180;
+    for (let i = 0; i < arcs; i++) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * (0.2 + i * 0.045), start, end);
+      ctx.stroke();
+    }
+  }
+}

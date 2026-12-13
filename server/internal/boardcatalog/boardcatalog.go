@@ -628,11 +628,15 @@ func Get() Catalog {
 			// 256 marks of about 0.2 KB, 0.45 KB at most as the editor makes them, so
 			// about 110 KB a card; with 128-character ids the rules allow 0.9 KB a
 			// mark, about 240 KB a card.
-			"SOLID_SIZE_MIN":  1,
-			"SOLID_SIZE_MAX":  20,
-			"SOLID_PARTS_MAX": 4,
-			"SOLID_MARKS_MAX": 32,
-			"SOLID_TEXT_MAX":  16,
+			"SOLID_SIZE_MIN":         1,
+			"SOLID_SIZE_MAX":         20,
+			"SOLID_PARTS_MAX":        4,
+			"SOLID_VERTICES_MAX":     16,
+			"SOLID_FACES_MAX":        24,
+			"SOLID_FACE_CORNERS_MAX": 8,
+			"SOLID_EDGES_MAX":        48,
+			"SOLID_MARKS_MAX":        32,
+			"SOLID_TEXT_MAX":         16,
 			// SOLID_PARTS_MAX × SOLID_MARKS_MAX (form.ts SOLID_MARKS_KEPT_MAX).
 			"SOLID_MARKS_KEPT_MAX": 4 * 32,
 			// A Shapes polygon with its own corners (a regular polygon, a shape whose

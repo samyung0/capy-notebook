@@ -195,6 +195,11 @@ func pointRule(v any) error {
 		err, valid = keys(r, "kind of t", ""), id("of") && finite("t")
 	case "cross":
 		err, valid = keys(r, "kind of", ""), pair("of")
+	case "parallel", "perpendicular", "foot", "bisector":
+		err, valid = keys(r, "kind of from", ""), pair("of") && id("from")
+	case "divide":
+		ratio, ok := tuple(r["ratio"], 2)
+		err, valid = keys(r, "kind of ratio", ""), pair("of") && ok && ratio[0] > 0 && ratio[1] > 0
 	case "touch":
 		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick()
 	case "equal":
@@ -1110,11 +1115,9 @@ func graph(b map[string]any, policy Policy) error {
 			required += " points"
 			optional += " dash weight"
 		case "segment":
-			// ticks: 1 to 3 hatch marks showing equal lengths; arrow: an
-			// arrowhead at the second point; label: typed text by its middle,
-			// or with measure its length.
+			// With arrow="both", the segment is a dimension line.
 			required += " points"
-			optional += " dash weight ticks arrow label measure parallel labelOffset"
+			optional += " dash weight ticks arrow label measure parallel labelOffset leader"
 		case "circle":
 			required += " center radius"
 			optional += " dash weight"
@@ -1157,7 +1160,8 @@ func graph(b map[string]any, policy Policy) error {
 		if err := keys(e, required, optional); err != nil {
 			return err
 		}
-		if !optionalBool(e, "hidden") || (!optionalBool(e, "dash") && e["dash"] != "dotted") || !optionalBool(e, "hatch") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") ||
+		if !optionalBool(e, "hidden") || (!optionalBool(e, "dash") && e["dash"] != "dotted") || !optionalBool(e, "hatch") || !optionalBool(e, "shade") ||
+			(!optionalBool(e, "arrow") && !(e["type"] == "segment" && e["arrow"] == "both")) || !optionalBool(e, "leader") ||
 			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") ||
 			!optionalBool(e, "clockwise") {
 			return fail("invalid graph flag")

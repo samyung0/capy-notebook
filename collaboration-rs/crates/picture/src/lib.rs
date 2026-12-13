@@ -38,6 +38,7 @@ mod text;
 use std::collections::HashMap;
 
 pub use fonts::{Face, FaceId, Fonts};
+pub use kinds::solid::valid_surface;
 pub use kinds::statistics::valid_statistics;
 pub use paint::Copies;
 pub use tiny_skia::Pixmap;

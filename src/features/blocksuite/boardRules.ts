@@ -5,7 +5,13 @@ import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
 import { PITCH_MAX } from '@/features/solid/figure';
 import { isSolidForm, isSolidMark } from '@/features/solid/form';
-import { AXIS_MAX, isColour, isTextSize, LABEL_LENGTH_MAX } from './boardData';
+import {
+  AXIS_MAX,
+  isColour,
+  isPieArcs,
+  isTextSize,
+  LABEL_LENGTH_MAX,
+} from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
 import { isPolygonCorners } from './polygonShape';
 import { isMarksFrame, isShapeMark } from './shapeMarks';
@@ -325,7 +331,9 @@ const pieLabelFits = (label: Fields) =>
   isTextSize(label.size);
 /** A pie line, with the fill of the slice it starts. */
 const spokeFits = (spoke: Fields) =>
-  finite(spoke.angle) && (spoke.fill === undefined || isColour(spoke.fill));
+  finite(spoke.angle) &&
+  (spoke.arcs === undefined || isPieArcs(spoke.arcs)) &&
+  (spoke.fill === undefined || isColour(spoke.fill));
 
 const colour = plain(isColour);
 const number = plain(finite);

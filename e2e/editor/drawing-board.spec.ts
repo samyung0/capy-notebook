@@ -1743,7 +1743,7 @@ test('bar and pie charts are their own cards, with no coordinates', async ({
               axisMax: number;
               barList: { label: string; value: number }[];
               labelList: { reach: number; text: string }[];
-              spokeList: unknown[];
+              spokeList: { arcs?: number }[];
               type: string;
             }[];
           };
@@ -1754,6 +1754,7 @@ test('bar and pie charts are their own cards, with no coordinates', async ({
           ({ type }) => type === 'chart'
         ) ?? {};
       return {
+        arcs: spokeList?.[0]?.arcs,
         axisMax,
         labels: labelList?.map(({ text }) => text),
         reaches: labelList?.map(({ reach }) => reach),
@@ -1819,6 +1820,11 @@ test('bar and pie charts are their own cards, with no coordinates', async ({
   await toolbar.getByLabel('Edit the chart').click();
   await page.mouse.click(...at(0.7, 0.5));
   await expect.poll(async () => (await chart()).spokes).toBe(2);
+  await page.getByRole('button', { name: /Mark a slice angle/ }).click();
+  for (const arcs of [1, 2, 3, undefined]) {
+    await page.mouse.click(...at(0.55, 0.3));
+    await expect.poll(async () => (await chart()).arcs).toBe(arcs);
+  }
   await page.getByRole('button', { name: 'Type a label' }).click();
   await page.mouse.click(...at(0.55, 0.3));
   await page.locator('.capy-chart-label').fill('Science');
@@ -3690,6 +3696,7 @@ for (const width of [360, 1280]) {
       ['Line', 'Dotted'],
       ['Line weight', 'Bold'],
       ['Parallel marks', '2'],
+      ['Arrowheads', 'Both ends (dimension)'],
     ]) {
       await expect(field(name)).toBeInViewport();
       await field(name).click();
@@ -3703,6 +3710,16 @@ for (const width of [360, 1280]) {
     await expect(field('Parallel marks')).toHaveText('2');
     await expect(field('Line')).toHaveText('Dotted');
     await expect(field('Line weight')).toHaveText('Bold');
+    await expect(field('Arrowheads')).toHaveText('Both ends (dimension)');
+    await page.keyboard.press('Escape');
+    const before = await marks(page);
+    await button('Construct').click();
+    await field('Construction').click();
+    await page.getByRole('option', { name: 'Divide in a ratio' }).click();
+    await page.getByLabel('First part', { exact: true }).fill('2');
+    await page.getByLabel('Second part', { exact: true }).fill('3');
+    await button('Add construction').click();
+    await expect.poll(() => marks(page)).toBe(before + 1);
   });
 }
 
@@ -4238,4 +4255,35 @@ test('a teacher closes an arc with two connected sides and hatches it', async ({
   await expect
     .poll(() => page.evaluate(`${plane}.elementList.find(e=>e.id==='arc')`))
     .toMatchObject({ fillTo: ['bc', 'ca'], hatch: true });
+});
+
+test('a custom solid saves a folded sheet as one editable part', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  await page.locator('capy-shape-button').first().click();
+  await page.getByRole('button', { exact: true, name: 'Custom solid' }).click();
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const edit = page.getByRole('button', { name: 'Edit vertices and faces' });
+  await edit.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit vertices and faces' });
+  const vertices = dialog.getByRole('textbox', { name: /Vertices/ });
+  const faces = dialog.getByRole('textbox', { name: /Faces/ });
+  await vertices.fill(
+    'A -4 0 2\nB 0 0 2\nC 0 0 -2\nD -4 0 -2\nE -2 3 2\nF -2 3 -2'
+  );
+  await faces.fill('ABCD\nBCFE');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ height: 740, width: 360 });
+  await edit.click();
+  await expect(faces).toHaveValue('ABCD\nBCFE');
+  await expect(dialog.getByRole('button', { name: 'Apply' })).toBeInViewport();
 });

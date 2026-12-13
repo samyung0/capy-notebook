@@ -194,12 +194,24 @@ const fillRange = z
 // A stroke's or curve's points: one while a stroke is drawn on the plane.
 const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
 
+export const graphRatio = z.tuple([finite.positive(), finite.positive()]);
+
 /** What keeps a point where it was caught (`PointRule`, Epo 2026-12-06):
  * its shape only. A rule naming an element that is gone is dropped where it
  * is read (`settle`), the point kept where it stands, so a merge that removes
  * the element is never refused for it. */
 const pointRule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('on'), of: identifier, t: finite }),
+  z.strictObject({
+    from: identifier,
+    kind: z.literal(['parallel', 'perpendicular', 'foot', 'bisector']),
+    of: z.tuple([identifier, identifier]),
+  }),
+  z.strictObject({
+    kind: z.literal('divide'),
+    of: z.tuple([identifier, identifier]),
+    ratio: graphRatio,
+  }),
   z.strictObject({
     kind: z.literal('cross'),
     of: z.tuple([identifier, identifier]),
@@ -262,10 +274,11 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     ...style,
   }),
   z.strictObject({
-    arrow: z.boolean().optional(),
+    arrow: z.union([z.boolean(), z.literal('both')]).optional(),
     id: identifier,
     label: graphName.optional(),
     labelOffset,
+    leader: z.boolean().optional(),
     measure: z.boolean().optional(),
     parallel: count.optional(),
     points: z.tuple([identifier, identifier]),

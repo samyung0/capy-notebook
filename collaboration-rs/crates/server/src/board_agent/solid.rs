@@ -45,7 +45,7 @@ fn fits_on(below: &str, kind: &str) -> bool {
 }
 
 fn is_solid_kind(kind: &str) -> bool {
-    size_keys(kind).is_some()
+    kind == "surface" || size_keys(kind).is_some()
 }
 
 type Fields = HashMap<String, Any>;
@@ -110,6 +110,9 @@ pub fn is_solid_form(value: &Any) -> bool {
     if !(stack && are_ids(parts.iter().map(|part| text(part.get("id"))))) {
         return false;
     }
+    if kinds[0] == Some("surface") {
+        return picture::valid_surface(parts[0]);
+    }
     let base = kinds[0].and_then(size_keys).unwrap_or_default();
     holds(parts[0], base)
         && parts[1..]
@@ -120,9 +123,8 @@ pub fn is_solid_form(value: &Any) -> bool {
 
 /// The most parts a mark stands on: an angle's three points.
 const MARK_PARTS_MAX: usize = 3;
-/// The most corners and flat faces a part has (a cuboid's).
-const CORNERS_MAX: f64 = 8.0;
-const FACES_MAX: f64 = 6.0;
+const CORNERS_MAX: f64 = board_catalog::limits::SOLID_VERTICES_MAX as f64;
+const FACES_MAX: f64 = board_catalog::limits::SOLID_FACES_MAX as f64;
 
 /// A whole number from 0 up to `below` (`isIndex`).
 fn index(value: Option<&Any>, below: f64) -> Option<f64> {
@@ -141,13 +143,11 @@ fn is_share(value: Option<&Any>, least: f64) -> bool {
         .is_some_and(|n| (least..=1.0).contains(&n))
 }
 
-fn is_corner_pair(value: Option<&Any>) -> bool {
+fn is_corner_pair(value: Option<&Any>, max: f64) -> bool {
     match value {
         Some(Any::Array(pair)) => {
-            let corners: Vec<Option<f64>> = pair
-                .iter()
-                .map(|corner| index(Some(corner), CORNERS_MAX))
-                .collect();
+            let corners: Vec<Option<f64>> =
+                pair.iter().map(|corner| index(Some(corner), max)).collect();
             matches!(corners.as_slice(), [Some(a), Some(b)] if a != b)
         }
         _ => false,
@@ -160,6 +160,8 @@ fn is_text(value: Option<&Any>) -> bool {
 
 /// The ref checks of a mark whose `on` holds `parts` parts (`refChecks`).
 struct Refs {
+    corners: f64,
+    faces: f64,
     parts: f64,
 }
 
@@ -171,14 +173,14 @@ impl Refs {
     fn corner_at(&self, value: &Fields) -> bool {
         keys_are(value, &["corner", "part"])
             && self.part(value)
-            && is_index(value.get("corner"), CORNERS_MAX)
+            && is_index(value.get("corner"), self.corners)
     }
 
     fn face(&self, value: Option<&Any>) -> bool {
         value.and_then(object).is_some_and(|value| {
             keys_are(value, &["face", "part"])
                 && self.part(value)
-                && is_index(value.get("face"), FACES_MAX)
+                && is_index(value.get("face"), self.faces)
         })
     }
 
@@ -192,12 +194,12 @@ impl Refs {
         if value.contains_key("edge") {
             return keys_are(value, &["edge", "part", "t"])
                 && self.part(value)
-                && is_corner_pair(value.get("edge"))
+                && is_corner_pair(value.get("edge"), self.corners)
                 && is_share(value.get("t"), 0.0);
         }
         keys_are(value, &["face", "part", "u", "v"])
             && self.part(value)
-            && is_index(value.get("face"), FACES_MAX)
+            && is_index(value.get("face"), self.faces)
             && is_share(value.get("u"), -1.0)
             && is_share(value.get("v"), -1.0)
     }
@@ -214,7 +216,9 @@ impl Refs {
                 && self.part(value)
                 && matches!(text(value.get("side")), Some("left" | "right"));
         }
-        keys_are(value, &["edge", "part"]) && self.part(value) && is_corner_pair(value.get("edge"))
+        keys_are(value, &["edge", "part"])
+            && self.part(value)
+            && is_corner_pair(value.get("edge"), self.corners)
     }
 
     fn list(value: Option<&Any>, n: usize, fits: impl Fn(Option<&Any>) -> bool) -> bool {
@@ -246,7 +250,10 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
     {
         return Err(format!("on must list 1 to {MARK_PARTS_MAX} distinct parts"));
     }
+    let custom = matches!(parts.as_slice(), [(_, "surface")]);
     let refs = Refs {
+        corners: if custom { CORNERS_MAX } else { 8.0 },
+        faces: if custom { FACES_MAX } else { 6.0 },
         parts: parts.len() as f64,
     };
     let keys = |rest: &[&str]| {

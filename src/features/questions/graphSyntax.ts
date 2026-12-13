@@ -774,8 +774,8 @@ export type RowStyle = LineStyle & {
   fillRange?: Vec;
   labelOffset?: Vec;
   ticks?: number;
-  /** A segment's arrowhead, kept: no row writes one yet. */
-  arrow?: boolean;
+  arrow?: boolean | 'both';
+  leader?: boolean;
   shade?: boolean;
   label?: string;
   dotless?: boolean;
@@ -826,6 +826,7 @@ const STYLE_KEYS: Record<RowElement['type'], (keyof RowStyle)[]> = {
     'ticks',
     'parallel',
     'arrow',
+    'leader',
     'hidden',
     'label',
     'labelOffset',

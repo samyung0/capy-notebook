@@ -40,6 +40,7 @@ import {
 } from '@/features/graph/tools';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { GraphConstruction } from './GraphConstruction';
 import { GraphStyleFields, LabelPosition, restyled } from './GraphStyleFields';
 import { useCommitted } from './useCommitted';
 
@@ -544,6 +545,8 @@ export function GraphMarkBar({
   elements,
   mark,
   measures,
+  canConstruct,
+  onConstruct,
   onDelete,
   onUpdate,
   points,
@@ -552,6 +555,8 @@ export function GraphMarkBar({
   elements: GraphElement[];
   mark: GraphElement;
   measures: boolean;
+  canConstruct: GraphTools['canConstruct'];
+  onConstruct: GraphTools['construct'];
   /** None where Delete would change nothing (a nameless point that stays). */
   onDelete?: () => void;
   onUpdate: (mark: GraphElement) => void;
@@ -765,6 +770,27 @@ export function GraphMarkBar({
       ref={barRef}
     >
       {body}
+      {measures &&
+        (mark.type === 'point' ||
+          mark.type === 'segment' ||
+          mark.type === 'line' ||
+          mark.type === 'angle') && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <WordButton dropdown label={m.graph_construct()}>
+                {m.graph_construct()}
+              </WordButton>
+            </PopoverTrigger>
+            <ToolbarPopoverContent className="max-h-(--radix-popover-content-available-height) w-64 overflow-y-auto p-3">
+              <GraphConstruction
+                canConstruct={canConstruct}
+                elements={elements}
+                mark={mark}
+                onConstruct={onConstruct}
+              />
+            </ToolbarPopoverContent>
+          </Popover>
+        )}
       {position}
       {remove}
     </BlockToolbar>

@@ -288,7 +288,12 @@ pub fn item_fits(item: &str, key: &str, entry: &Any) -> bool {
             "shapeMark" => shape_marks::is_shape_mark(element),
             // A solid's marks, naming parts and segments by id.
             "solidMark" => solid::check_solid_mark(element).is_ok(),
-            "spoke" => number("angle") && optional_colour(field(element, "fill")),
+            "spoke" => {
+                number("angle")
+                    && optional_colour(field(element, "fill"))
+                    && field(element, "arcs")
+                        .is_none_or(|value| matches!(finite(value), Some(1.0 | 2.0 | 3.0)))
+            }
             _ => false,
         }
 }

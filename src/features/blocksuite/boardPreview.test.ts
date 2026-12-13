@@ -124,11 +124,15 @@ it("draws a chart's bars and a pie's filled slice from their keyed lists", () =>
   const pie = chart({
     kind: 'pie',
     spokes: keyedMap([
-      { angle: 0, id: 's' },
-      { angle: 90, fill: '#e03131', id: 't' },
+      { angle: 0, arcs: 2, id: 's' },
+      { angle: 90, arcs: 2, fill: '#e03131', id: 't' },
     ]),
   });
   expect(pie).toMatch(RED_SLICE);
+  // A right angle in the first quarter, two arcs round the other three.
+  expect(pie).toContain('M150 88L162 88 162 100');
+  expect(pie).toContain('A17.2 17.2 0 1 1 150 82.8');
+  expect(pie).toContain('A21.1 21.1 0 1 1 150 78.9');
 });
 
 it('keeps a long stroke to what the preview can show', () => {

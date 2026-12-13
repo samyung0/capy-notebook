@@ -54,6 +54,7 @@ export const SOLID_KIND_NAMES: Record<SolidKind, () => string> = {
   pyramid: m.drawing_board_solid_pyramid,
   rectangularPyramid: m.drawing_board_solid_rectangular_pyramid,
   sphere: m.drawing_board_solid_sphere,
+  surface: m.drawing_board_solid_surface,
   triangularPyramid: m.drawing_board_solid_triangular_pyramid,
 };
 export const HIDDEN_EDGE_NAMES: Record<HiddenEdges, () => string> = {

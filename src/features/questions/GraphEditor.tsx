@@ -1738,10 +1738,12 @@ function GraphStage({
             markBar.current = bar;
             if (bar) placeBar();
           }}
+          canConstruct={tools.canConstruct}
           elements={graph.elements}
           key={chosen.id}
           mark={chosen}
           measures={measures}
+          onConstruct={tools.construct}
           onDelete={
             tools.deletable(chosen.id)
               ? () => tools.deleteSelected()

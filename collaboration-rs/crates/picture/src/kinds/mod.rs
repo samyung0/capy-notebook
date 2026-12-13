@@ -20,7 +20,7 @@ mod note;
 mod plane;
 mod rough;
 mod shape;
-mod solid;
+pub(crate) mod solid;
 pub(crate) mod statistics;
 mod stroke;
 mod text;

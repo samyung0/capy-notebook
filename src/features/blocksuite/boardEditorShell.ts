@@ -239,6 +239,7 @@ export function openBoardEditor(
       !root.contains(target)
     )
       return;
+    if (target instanceof Element && target.closest('dialog')) return;
     const key = event.key.toLowerCase();
     // A field gets its keys (a MathLive one too: its keys arrive from the math-field,
     // and a list's, a solid's kind); root stops them on their way out to the board.

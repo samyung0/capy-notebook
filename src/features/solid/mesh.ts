@@ -61,6 +61,7 @@ type MeshFace = {
 
 /** A flat face marks may stand on: a polygon, or a disc (`radius`). */
 export type Flat = {
+  frame?: { first: Vec3; u: Vec3; v: Vec3; centre: { u: number; v: number } };
   /** A vertex at its middle. */
   centre: number;
   corners: number[];
@@ -107,7 +108,7 @@ export const edgeKey = (a: number, b: number) =>
   a < b ? `${a}-${b}` : `${b}-${a}`;
 
 /** Corner letters, O and V kept for centres and apexes. */
-const LETTERS = 'ABCDEFGHIJKLMNPQRSTUWXYZ';
+export const LETTERS = 'ABCDEFGHIJKLMNPQRSTUWXYZ';
 
 const SOLIDS = new WeakMap<SolidForm, Solid>();
 /** The solid a form builds, kept while the form is the same value. */
@@ -218,6 +219,13 @@ function build(form: SolidForm): Solid {
         }
         const top = box(bottom, h);
         next = { face: 1, ids: top, r: 0, y: y0 + h };
+        break;
+      }
+      case 'surface': {
+        const centre = mean(part.vertices);
+        shape.corners = part.vertices.map((p) => at(sub(p, centre)));
+        for (const face of part.faces)
+          polygons.push(face.map((i) => shape.corners[i]));
         break;
       }
       case 'prism': {
@@ -349,6 +357,13 @@ function build(form: SolidForm): Solid {
         centre: at(centre),
         corners,
         face: faces.length - 1,
+        frame:
+          part.kind === 'surface' && corners.length > 3
+            ? surfaceFrame(
+                corners.map((i) => vertices[i]),
+                centre
+              )
+            : undefined,
         part: index,
         radius,
       });
@@ -393,6 +408,8 @@ function build(form: SolidForm): Solid {
   const ys = reach.map((p) => p[1]);
   const shift = (Math.min(...ys) + Math.max(...ys)) / 2;
   for (const p of vertices) p[1] -= shift;
+  // Custom polygon origins are independent of the vertex array.
+  for (const { frame } of flats) if (frame) frame.first[1] -= shift;
   for (const { side } of parts)
     if (side) {
       side.y0 -= shift;
@@ -464,8 +481,39 @@ export const planeOf = (solid: Solid, flat: Flat) => ({
   point: solid.vertices[flat.centre],
 });
 
+// A custom polygon need not be a parallelogram. Its unit box uses the
+// first edge for U and the in-plane perpendicular towards the centre for V.
+function surfaceFrame(ps: Vec3[], centre: Vec3) {
+  const a = ps[0];
+  const x = unit(sub(ps[1], a));
+  const y = unit(cross(cross(x, sub(ps[2], a)), x));
+  const us = ps.map((p) => dot(x, sub(p, a)));
+  const lo = Math.min(...us);
+  const width = Math.max(...us) - lo;
+  const height = Math.max(...ps.map((p) => dot(y, sub(p, a))));
+  const first = add(a, mul(x, lo));
+  const d = sub(centre, first);
+  return {
+    centre: { u: dot(d, x) / width, v: dot(d, y) / height },
+    first,
+    u: mul(x, width),
+    v: mul(y, height),
+  };
+}
+
+function contains(solid: Solid, flat: Flat, p: Vec3) {
+  if (!flat.frame) return true;
+  const normal = cross(flat.frame.u, flat.frame.v);
+  return flat.corners.every((id, i) => {
+    const a = solid.vertices[id];
+    const b = solid.vertices[flat.corners[(i + 1) % flat.corners.length]];
+    return dot(cross(sub(b, a), sub(p, a)), normal) >= -SLACK;
+  });
+}
+
 /** A polygon's two sides from its first corner, which its places are shares of. */
 function sides(solid: Solid, flat: Flat) {
+  if (flat.frame) return flat.frame;
   const c = flat.corners.map((id) => solid.vertices[id]);
   const [last] = c.slice(-1);
   return { first: c[0], u: sub(c[1], c[0]), v: sub(last, c[0]) };
@@ -494,7 +542,8 @@ export function onFlat(solid: Solid, flat: Flat, u: number, v: number) {
       v * flat.radius,
     ]);
   const side = sides(solid, flat);
-  return add(side.first, add(mul(side.u, u), mul(side.v, v)));
+  const point = add(side.first, add(mul(side.u, u), mul(side.v, v)));
+  return contains(solid, flat, point) ? point : null;
 }
 
 /** A point on a flat face's plane as its place there, or null off the face;
@@ -519,7 +568,7 @@ export function placeOn(solid: Solid, flat: Flat, p: Vec3) {
     const d = sub(p, solid.vertices[flat.centre]);
     [u, v] = [d[0] / flat.radius, d[2] / flat.radius];
   }
-  if (!inside(flat, u, v)) return null;
+  if (!inside(flat, u, v) || !contains(solid, flat, p)) return null;
   const least = flat.radius === null ? 0 : -1;
   const kept = (share: number) => Math.max(least, Math.min(1, share));
   return { u: kept(u), v: kept(v) };
@@ -527,11 +576,13 @@ export function placeOn(solid: Solid, flat: Flat, p: Vec3) {
 
 /** A flat face's centre as a place there. */
 export const centreOf = (flat: Flat) =>
-  flat.radius === null
-    ? flat.corners.length === 3
-      ? { u: 1 / 3, v: 1 / 3 }
-      : { u: 0.5, v: 0.5 }
-    : { u: 0, v: 0 };
+  flat.frame
+    ? flat.frame.centre
+    : flat.radius === null
+      ? flat.corners.length === 3
+        ? { u: 1 / 3, v: 1 / 3 }
+        : { u: 0.5, v: 0.5 }
+      : { u: 0, v: 0 };
 
 /** A stored point in the solid, or null where its part has no such place. */
 export function pointOf(solid: Solid, ref: PointRef): Vec3 | null {

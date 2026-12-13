@@ -53,6 +53,7 @@ import {
   type PieLabel,
   type PieSpoke,
   pieCircle,
+  rightSlice,
   type Slice,
   SPOKES_MAX,
   setsBar,
@@ -62,10 +63,16 @@ import {
 } from './boardData';
 import { openBoardEditor, toolTip } from './boardEditorShell';
 import { EraserTrail } from './boardEraser';
-import { clockAngle, snapTo, tidy, type Vec } from './boardGeometry';
+import {
+  clockAngle,
+  pointerAngle,
+  snapTo,
+  tidy,
+  type Vec,
+} from './boardGeometry';
 import { boardKindOf, fillRow, hugeIcon, mathsIcon } from './boardTools';
 
-type Tool = 'select' | 'draw' | 'fill' | 'label' | 'erase';
+type Tool = 'select' | 'draw' | 'fill' | 'angle' | 'label' | 'erase';
 /** What Select picked (Epo 2026-11-09): a bar, a pie's line or a pie's label, by
  * id, so it stays picked while a peer adds, removes or turns others. */
 type Picked = { id: string; kind: 'bar' | 'label' | 'spoke' };
@@ -94,8 +101,8 @@ const changed = <T extends { id: string }>(
   change: Partial<T>
 ) => list.map((one) => (one.id === id ? { ...one, ...change } : one));
 /** A pie line with its slice's fill set, or cleared by No fill. */
-const filled = ({ angle, id }: PieSpoke, fill: Color): PieSpoke =>
-  fill === 'transparent' ? { angle, id } : { angle, fill, id };
+const filled = ({ fill: _old, ...spoke }: PieSpoke, fill: Color): PieSpoke =>
+  fill === 'transparent' ? spoke : { ...spoke, fill };
 /** Whether a clockwise angle falls in a slice. */
 const inSlice = ({ from, size }: Slice, angle: number) =>
   (((angle - from) % 360) + 360) % 360 < size;
@@ -292,9 +299,9 @@ function openChartEditor(gfx: GfxController, model: ChartElementModel) {
     const value = ((base - y) / height) * axisMax;
     return Math.max(0, Math.min(axisMax, snapTo(value, axisStep / 2)));
   };
-  const angleAt = ([x, y]: Vec) => {
+  const angleAt = ([x, y]: Vec, measure = clockAngle) => {
     const { cx, cy } = pieCircle(screen(), pads());
-    return clockAngle([cx, -cy], [x, -y]);
+    return measure([cx, -cy], [x, -y]);
   };
   /** The line before an angle, clockwise: where its slice starts. */
   const lineBefore = (angle: number) => {
@@ -793,8 +800,26 @@ function openChartEditor(gfx: GfxController, model: ChartElementModel) {
     });
   /** The pie slice under a point takes the picked fill. */
   const fillAt = (at: Vec) => {
-    const line = lineBefore(angleAt(at));
+    const line = lineBefore(angleAt(at, pointerAngle));
     if (line) fillSlice(line.id);
+  };
+  const markAngle = (at: Vec) => {
+    const { cx, cy, r } = pieCircle(screen(), pads());
+    if (Math.hypot(at[0] - cx, at[1] - cy) > r) return;
+    const angle = angleAt(at, pointerAngle);
+    const slice = slicesOf(model.spokeList).find(
+      (one) => one.size < 360 && inSlice(one, angle)
+    );
+    if (!slice) return;
+    const next = { ...slice.spoke };
+    if (!next.arcs) next.arcs = 1;
+    else if (rightSlice(slice.size) || next.arcs === 3) delete next.arcs;
+    else next.arcs = next.arcs === 1 ? 2 : 3;
+    update({
+      spokes: model.spokeList.map((spoke) =>
+        spoke.id === next.id ? next : spoke
+      ),
+    });
   };
 
   const setAxis = (event: Event, which: 'axisMax' | 'axisStep') => {
@@ -1045,6 +1070,7 @@ function openChartEditor(gfx: GfxController, model: ChartElementModel) {
       commitLabel();
       openLabel(at);
     } else if (tool === 'fill') fillAt(at);
+    else if (tool === 'angle') markAngle(at);
     else if (tool === 'draw' && !isBar && model.spokeList.length < SPOKES_MAX) {
       const angle = angleAt(at);
       if (!model.spokeList.some((spoke) => spoke.angle === angle))
@@ -1104,6 +1130,12 @@ function openChartEditor(gfx: GfxController, model: ChartElementModel) {
               id: 'fill' as const,
               key: 'F',
               label: m.drawing_board_fill_slice,
+            },
+            {
+              icon: 'angle',
+              id: 'angle' as const,
+              key: 'A',
+              label: m.drawing_board_pie_angle,
             },
           ]),
       {

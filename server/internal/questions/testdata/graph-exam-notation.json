@@ -51,6 +51,8 @@
             "id": "AB",
             "points": ["A", "B"],
             "measure": true,
+            "arrow": "both",
+            "leader": true,
             "parallel": 2,
             "dash": "dotted",
             "weight": 3,

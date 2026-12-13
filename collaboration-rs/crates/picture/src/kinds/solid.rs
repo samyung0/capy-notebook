@@ -14,6 +14,12 @@
 mod figure;
 mod form;
 mod mesh;
+mod surface;
+
+/// Use the same face validation at write time and when drawing a saved board.
+pub fn valid_surface(fields: &std::collections::HashMap<String, yrs::Any>) -> bool {
+    surface::read(fields).is_some()
+}
 
 use std::f64::consts::PI;
 

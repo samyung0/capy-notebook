@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import { QUESTION_GRAPH_POLYGON_MAX } from '@/api/limits.generated';
 import { Icon } from '@/components/ui/Icon';
+import { Switch } from '@/components/ui/Switch';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { markFunction } from '@/features/graph/curves';
 import { nudgedLabel } from '@/features/graph/measure';
@@ -374,19 +375,45 @@ export function GraphStyleFields({
         value={String(mark.weight ?? 2)}
       />
       {mark.type === 'segment' && (
-        <SelectField
-          label={m.graph_mark_parallel()}
-          onChange={(next) =>
-            change({
-              parallel: next === '0' ? undefined : (Number(next) as Count),
-            })
-          }
-          options={[
-            { label: m.question_ui_graph_none(), value: '0' },
-            ...[1, 2, 3].map((n) => ({ label: String(n), value: String(n) })),
-          ]}
-          value={String(mark.parallel ?? 0)}
-        />
+        <>
+          <SelectField
+            label={m.graph_mark_arrows()}
+            onChange={(next) =>
+              change({
+                arrow: next === 'both' ? 'both' : next === 'end' || undefined,
+              })
+            }
+            options={[
+              { label: m.question_ui_graph_none(), value: 'none' },
+              { label: m.graph_mark_arrow_end(), value: 'end' },
+              { label: m.graph_mark_dimension(), value: 'both' },
+            ]}
+            value={mark.arrow === 'both' ? 'both' : mark.arrow ? 'end' : 'none'}
+          />
+          <SelectField
+            label={m.graph_mark_parallel()}
+            onChange={(next) =>
+              change({
+                parallel: next === '0' ? undefined : (Number(next) as Count),
+              })
+            }
+            options={[
+              { label: m.question_ui_graph_none(), value: '0' },
+              ...[1, 2, 3].map((n) => ({ label: String(n), value: String(n) })),
+            ]}
+            value={String(mark.parallel ?? 0)}
+          />
+          {(mark.label || mark.measure) && (
+            <label className="flex items-center justify-between gap-3">
+              <span className="t-label">{m.graph_mark_leader()}</span>
+              <Switch
+                checked={Boolean(mark.leader)}
+                onCheckedChange={(on) => change({ leader: on || undefined })}
+                size="sm"
+              />
+            </label>
+          )}
+        </>
       )}
       {(mark.type === 'polygon' || mark.type === 'sector') && (
         <Shading

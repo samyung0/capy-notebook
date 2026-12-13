@@ -1,4 +1,5 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
+import { type Surface, validSurface } from './surface';
 
 /* A solid card's stored value (Epo 2026-12-05, B1/R1/P1; 2026-12-06 round 3,
  * S1/C1/H1, and parts by id): its parts stacked face to face, each with an id
@@ -19,12 +20,14 @@ export const SOLID_KINDS = [
   'sphere',
   'hemisphere',
   'frustum',
+  'surface',
 ] as const;
 export type SolidKind = (typeof SOLID_KINDS)[number];
 
 /** A solid on its own, or the bottom part of a stack: its kind and sizes. A
  * frustum's `r` is its bottom radius, `t` its top. */
 type BaseSizes =
+  | Surface
   | { a: number; kind: 'cube' }
   | {
       d: number;
@@ -69,6 +72,7 @@ const SIZE_KEYS = {
   pyramid: ['w', 'h'],
   rectangularPyramid: ['w', 'd', 'h'],
   sphere: ['r'],
+  surface: [],
   triangularPyramid: ['w', 'd', 'h'],
 } as const satisfies Record<SolidKind, readonly SizeKey[]>;
 
@@ -124,6 +128,21 @@ export const NEW_PARTS: Record<SolidKind, BaseSizes> = {
   pyramid: { h: 6, kind: 'pyramid', w: 5 },
   rectangularPyramid: { d: 4, h: 6, kind: 'rectangularPyramid', w: 6 },
   sphere: { kind: 'sphere', r: 3 },
+  surface: {
+    faces: [
+      [0, 1, 2],
+      [0, 1, 3],
+      [1, 2, 3],
+      [2, 0, 3],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-3, 0, 2],
+      [3, 0, 2],
+      [-1, 0, -3],
+      [-2, 5, 1],
+    ],
+  },
   triangularPyramid: { d: 5, h: 6, kind: 'triangularPyramid', w: 6 },
 };
 
@@ -394,9 +413,8 @@ export function clearedMarks(form: SolidForm, marks: readonly SolidMark[]) {
   );
 }
 
-/** The most corners and flat faces a part has (a cuboid's). */
-const CORNERS_MAX = 8;
-const FACES_MAX = 6;
+const { SOLID_VERTICES_MAX: CORNERS_MAX, SOLID_FACES_MAX: FACES_MAX } =
+  BOARD_CATALOG.limits;
 
 /** The name a placed point gets: a centre O, O′, O″; a midpoint M; an apex V;
  * any other point the first free letter. */
@@ -479,6 +497,11 @@ export function isSolidForm(
   )
     return false;
   const [base, ...tops] = value;
+  if (base.kind === 'surface')
+    return (
+      keysAre(base, ['id', 'kind', 'vertices', 'faces']) &&
+      validSurface(base.vertices, base.faces)
+    );
   return (
     holds(base, SIZE_KEYS[kinds[0]]) &&
     tops.every((top, i) => holds(top, TOP_SIZE_KEYS[kinds[i + 1] as TopKind]))
@@ -494,28 +517,34 @@ const isShare = (value: unknown, least: number) =>
   Number.isFinite(value) &&
   value >= least &&
   value <= 1;
-const isCornerPair = (value: unknown) =>
+const isCornerPair = (value: unknown, max: number) =>
   Array.isArray(value) &&
   value.length === 2 &&
-  value.every((corner) => isIndex(corner, CORNERS_MAX)) &&
+  value.every((corner) => isIndex(corner, max)) &&
   value[0] !== value[1];
 const isText = (value: unknown) =>
   typeof value === 'string' && value.length <= SOLID_TEXT_MAX;
 
 /** The mark checks, given how many parts its `on` holds and the board's id
  * format. */
-function refChecks(parts: number, isId: (value: unknown) => boolean) {
+function refChecks(
+  parts: number,
+  isId: (value: unknown) => boolean,
+  custom: boolean
+) {
+  const corners = custom ? CORNERS_MAX : 8;
+  const faces = custom ? FACES_MAX : 6;
   const isPart = (value: unknown) => isIndex(value, parts);
   const isCorner = (value: unknown): value is CornerRef =>
     isObject(value) &&
     keysAre(value, ['corner', 'part']) &&
     isPart(value.part) &&
-    isIndex(value.corner, CORNERS_MAX);
+    isIndex(value.corner, corners);
   const isFace = (value: unknown) =>
     isObject(value) &&
     keysAre(value, ['face', 'part']) &&
     isPart(value.part) &&
-    isIndex(value.face, FACES_MAX);
+    isIndex(value.face, faces);
   const isPoint = (value: unknown) => {
     if (!isObject(value)) return false;
     if ('corner' in value) return isCorner(value);
@@ -523,13 +552,13 @@ function refChecks(parts: number, isId: (value: unknown) => boolean) {
       return (
         keysAre(value, ['edge', 'part', 't']) &&
         isPart(value.part) &&
-        isCornerPair(value.edge) &&
+        isCornerPair(value.edge, corners) &&
         isShare(value.t, 0)
       );
     return (
       keysAre(value, ['face', 'part', 'u', 'v']) &&
       isPart(value.part) &&
-      isIndex(value.face, FACES_MAX) &&
+      isIndex(value.face, faces) &&
       isShare(value.u, -1) &&
       isShare(value.v, -1)
     );
@@ -547,7 +576,7 @@ function refChecks(parts: number, isId: (value: unknown) => boolean) {
     return (
       keysAre(value, ['edge', 'part']) &&
       isPart(value.part) &&
-      isCornerPair(value.edge)
+      isCornerPair(value.edge, corners)
     );
   };
   const isTriple = (
@@ -589,7 +618,8 @@ export function isSolidMark(
     return false;
   const { isCorner, isFace, isLengthAt, isPoint, isTriple } = refChecks(
     on.length,
-    isId
+    isId,
+    on.length === 1 && on[0].kind === 'surface'
   );
   const keys = (...rest: string[]) => keysAre(mark, ['id', 'on', ...rest]);
   switch (mark.type) {

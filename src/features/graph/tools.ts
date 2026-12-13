@@ -39,7 +39,13 @@ import {
   withDependents,
 } from './marks';
 import { degreesText } from './measure';
-import { FORMULA_SIZE, type GraphElement, LABEL_SIZE, type Vec } from './model';
+import {
+  type ConstructionRule,
+  FORMULA_SIZE,
+  type GraphElement,
+  LABEL_SIZE,
+  type Vec,
+} from './model';
 import {
   CORNER_CURSOR,
   draggedSize,
@@ -49,7 +55,14 @@ import {
   drawTextFrame,
   frameCornerAt,
 } from './overlay';
-import { movable, ruleRefs, settle, slid } from './rules';
+import {
+  movable,
+  newConstructionPoint,
+  outsideReach,
+  ruleRefs,
+  settle,
+  slid,
+} from './rules';
 import { cornersOnSide, type ShapePick } from './shapeKinds';
 import {
   axisNumber,
@@ -260,6 +273,8 @@ export type ShapeHold = {
   /** The shape's outline as hidden elements on its ready-made points, which
    * points catch on and stand on (`on` it). */
   outline(): GraphElement[];
+  /** How far from the origin a shape can store a mark on each axis. */
+  reach?(): Vec;
   /** Whether a point stays where it is however it is dragged: a circle's
    * centre (a corner drags, F1). */
   still(id: string): boolean;
@@ -683,13 +698,37 @@ export function graphTools(host: ToolHost) {
    * what they may stand on (P3); every write goes through it. */
   const settled = (list: GraphElement[]) => {
     const extra = outline();
-    return extra.length
-      ? settle([...extra, ...list]).slice(extra.length)
-      : settle(list);
+    const reach = shape()?.reach?.();
+    const after = extra.length
+      ? settle([...extra, ...list], reach).slice(extra.length)
+      : settle(list, reach);
+    // Clamping a source (even indirectly) also invalidates the projection.
+    if (
+      reach &&
+      after.some((m) => m.type === 'point' && m.rule?.kind === 'foot')
+    ) {
+      const clipped = after
+        .filter((m) => m.type === 'point' && outsideReach(m.coords, reach))
+        .map((m) => m.id);
+      if (clipped.length) {
+        const affected = movingWith(after, clipped);
+        if (
+          after.some(
+            (m) =>
+              m.type === 'point' &&
+              m.rule?.kind === 'foot' &&
+              affected.has(m.id)
+          )
+        )
+          return elements();
+      }
+    }
+    return after;
   };
   const write = (next: GraphElement[]) => {
     nudging = null;
-    host.write(settled(next));
+    const result = settled(next);
+    if (result !== elements()) host.write(result);
   };
   const add = (mark: GraphElement) => {
     if (host.full()) {
@@ -2181,6 +2220,14 @@ export function graphTools(host: ToolHost) {
         canvas.removeEventListener('dblclick', doubleClick);
       };
     },
+    /** Use the current points even if a peer moved one while the menu was open.
+     * The auxiliary point and its line are one undo step. */
+    canConstruct(rule: ConstructionRule) {
+      return (
+        host.measures() &&
+        !!newConstructionPoint(rule, points(), shape()?.reach?.())
+      );
+    },
     /** The one point or construction Select has picked, for the bar over it
      * (Epo 2026-12-05, D1); null while anything else is going on. */
     chosen() {
@@ -2200,6 +2247,31 @@ export function graphTools(host: ToolHost) {
       hot = null;
     },
     commitLabel,
+    construct(rule: ConstructionRule) {
+      if (!host.measures()) return false;
+      const at = points();
+      const coords = newConstructionPoint(rule, at, shape()?.reach?.());
+      if (!coords) return false;
+      const direction =
+        rule.kind === 'parallel' || rule.kind === 'perpendicular';
+      const point: Point = {
+        coords,
+        id: newId(),
+        rule,
+        type: 'point',
+        ...(direction
+          ? { dotless: true }
+          : { name: freePointName(elements()) }),
+      };
+      if (rule.kind === 'divide') return addAll([point]);
+      const pair: [string, string] = [rule.from, point.id];
+      return addAll([
+        point,
+        direction
+          ? { id: newId(), points: pair, type: 'line' }
+          : { id: newId(), points: pair, type: 'segment' },
+      ]);
+    },
     /** Whether Delete changes this mark: not a point that stays with no name
      * left, nor a shape's own not stored. */
     deletable(id: string) {

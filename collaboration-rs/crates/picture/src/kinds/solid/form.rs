@@ -24,11 +24,13 @@ pub enum Kind {
     Sphere,
     Hemisphere,
     Frustum,
+    Surface,
 }
 
 impl Kind {
     pub fn of(name: &str) -> Option<Kind> {
         Some(match name {
+            "surface" => Kind::Surface,
             "cube" => Kind::Cube,
             "cuboid" => Kind::Cuboid,
             "prism" => Kind::Prism,
@@ -48,6 +50,7 @@ impl Kind {
     fn sizes(self) -> &'static [&'static str] {
         match self {
             Kind::Cone | Kind::Cylinder => &["r", "h"],
+            Kind::Surface => &[],
             Kind::Cube => &["a"],
             Kind::Cuboid | Kind::TriangularPyramid | Kind::RectangularPyramid => &["w", "d", "h"],
             Kind::Frustum => &["r", "t", "h"],
@@ -97,6 +100,7 @@ fn fits_on(below: Kind, kind: Kind) -> bool {
 pub struct Part {
     pub id: String,
     pub kind: Kind,
+    pub surface: Option<super::surface::Surface>,
     pub a: Option<f64>,
     pub d: Option<f64>,
     pub h: Option<f64>,
@@ -134,12 +138,18 @@ pub fn read_form(value: Option<&Any>, what: &str) -> Result<Vec<Part>, Refusal> 
             Some(below) if fits_on(below.kind, kind) => kind.top_sizes(),
             Some(_) => return Err(wrong()),
         };
-        if fields.len() != sizes.len() + 2 {
+        let surface = if kind == Kind::Surface {
+            Some(super::surface::read(fields).ok_or_else(wrong)?)
+        } else {
+            None
+        };
+        if surface.is_none() && fields.len() != sizes.len() + 2 {
             return Err(wrong());
         }
         let mut read = Part {
             id,
             kind,
+            surface,
             a: None,
             d: None,
             h: None,

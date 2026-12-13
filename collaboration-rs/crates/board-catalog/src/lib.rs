@@ -2476,12 +2476,16 @@ pub mod limits {
     pub const SHAPE_CORNERS_MAX: i64 = 12;
     pub const SHAPE_CORNERS_MIN: i64 = 3;
     pub const SHAPE_MARKS_MAX: i64 = 100;
+    pub const SOLID_EDGES_MAX: i64 = 48;
+    pub const SOLID_FACES_MAX: i64 = 24;
+    pub const SOLID_FACE_CORNERS_MAX: i64 = 8;
     pub const SOLID_MARKS_KEPT_MAX: i64 = 128;
     pub const SOLID_MARKS_MAX: i64 = 32;
     pub const SOLID_PARTS_MAX: i64 = 4;
     pub const SOLID_SIZE_MAX: i64 = 20;
     pub const SOLID_SIZE_MIN: i64 = 1;
     pub const SOLID_TEXT_MAX: i64 = 16;
+    pub const SOLID_VERTICES_MAX: i64 = 16;
     pub const SPOKES_MAX: i64 = 60;
     pub const STATS_BINS_MAX: i64 = 24;
     pub const STATS_KEY_MAX: i64 = 48;

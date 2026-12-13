@@ -379,6 +379,24 @@ it('wraps labels at word breaks, splitting words wider than a line', () => {
 describe('exam notation', () => {
   const a = point('A', [-1, 0]);
   const b = point('B', [1, 0]);
+  it('ends a dimension at both points and its leader just before the label', () => {
+    const svg = drawn(a, b, {
+      arrow: 'both',
+      id: 's',
+      label: '14 cm',
+      labelOffset: [0, -20],
+      leader: true,
+      points: ['A', 'B'],
+      type: 'segment',
+    });
+    expect(ink(svg)).toEqual([
+      'M65.4 100L134.6 100',
+      'M140 100L129.2 105.2 129.2 94.8Z',
+      'M60 100L70.8 94.8 70.8 105.2Z',
+      'M100 100L100 76.5',
+    ]);
+  });
+
   it('keeps parallel chevrons aligned when the endpoints are reversed', () => {
     const side = (points: [string, string]) =>
       drawn(a, b, {

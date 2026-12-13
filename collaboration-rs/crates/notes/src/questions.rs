@@ -527,6 +527,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                     "parallel",
                     "labelOffset",
                     "arrow",
+                    "leader",
                     "label",
                     "measure",
                     "dash",
@@ -543,7 +544,10 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             if segment {
                 optional(map, "parallel", |v| one_to_three(v, what, "parallel"))?;
                 optional(map, "ticks", |v| one_to_three(v, what, "ticks"))?;
-                optional(map, "arrow", |v| boolean(v, what))?;
+                if map.get("arrow").and_then(Value::as_str) != Some("both") {
+                    optional(map, "arrow", |v| boolean(v, what))?;
+                }
+                optional(map, "leader", |v| boolean(v, what))?;
                 optional(map, "label", |v| graph_name(v, what))?;
                 optional(map, "measure", |v| boolean(v, what))?;
             }
@@ -737,6 +741,20 @@ fn point_rule(value: &Value) -> Check {
         "cross" => {
             strict(map, what, &["kind", "of"], &[])?;
             pair("of")?;
+        }
+        "parallel" | "perpendicular" | "foot" | "bisector" => {
+            strict(map, what, &["from", "kind", "of"], &[])?;
+            pair("of")?;
+            identifier(&map["from"], what)?;
+        }
+        "divide" => {
+            strict(map, what, &["kind", "of", "ratio"], &[])?;
+            pair("of")?;
+            for n in array(&map["ratio"], what, 2, 2)? {
+                if number(n, what)? <= 0.0 {
+                    return fail(format!("{what}: positive ratio expected"));
+                }
+            }
         }
         "touch" => {
             strict(map, what, &["from", "kind", "of", "pick"], &[])?;

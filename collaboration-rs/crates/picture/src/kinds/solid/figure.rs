@@ -651,6 +651,62 @@ fn shown_text(text: &Option<String>) -> Option<&String> {
     text.as_ref().filter(|text| !text.is_empty())
 }
 
+// Same candidates and UTF-16 width estimate as namePlace.
+fn name_place(names: &[Label], runs: [&[Vec<V2>]; 2], at: V2, anchor: V2, text: &str) -> V2 {
+    let w = 2.0 + 5.0 * text.encode_utf16().count() as f64;
+    let h = 9.0;
+    let free = |[x, y]: V2| {
+        for run in runs.into_iter().flatten() {
+            for pair in run.windows(2) {
+                let [ax, ay] = pair[0];
+                let [bx, by] = pair[1];
+                if ax.min(bx) > x + w
+                    || ax.max(bx) < x - w
+                    || ay.min(by) > y + h
+                    || ay.max(by) < y - h
+                {
+                    continue;
+                }
+                let dx = bx - ax;
+                let dy = by - ay;
+                if ((x - ax) * dy - (y - ay) * dx).abs() <= w * dy.abs() + h * dx.abs() {
+                    return false;
+                }
+            }
+        }
+        names.iter().all(|other| {
+            (y - other.at[1]).abs() >= 16.0
+                || (x - other.at[0]).abs()
+                    >= 4.0
+                        + 5.0
+                            * (text.encode_utf16().count() + other.text.encode_utf16().count())
+                                as f64
+        })
+    };
+    if free(at) {
+        return at;
+    }
+    for (dx, dy) in [
+        (1, -1),
+        (-1, -1),
+        (1, 1),
+        (-1, 1),
+        (0, -1),
+        (0, 1),
+        (1, 0),
+        (-1, 0),
+    ] {
+        let next = [
+            anchor[0] + f64::from(dx) * NAME_OUT,
+            anchor[1] + f64::from(dy) * NAME_OUT,
+        ];
+        if free(next) {
+            return next;
+        }
+    }
+    at
+}
+
 /// `figureOf`: the solid and the marks made on its parts as they are.
 pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> Figure {
     let solid = p.solid;
@@ -660,10 +716,38 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     let mut circle = None;
     let mut dots: Vec<V2> = Vec::new();
 
+    let masks = (form[0].kind == super::form::Kind::Surface && look != Look::Shown)
+        .then(|| super::surface::occluders(solid, unturned([0.0, 0.0, 1.0], p.turn)));
+    let split = |a, b, weight| {
+        let at = |t| p.on_screen(super::mesh::lerp(a, b, t));
+        super::surface::spans(masks.as_deref().unwrap_or_default(), a, b)
+            .into_iter()
+            .filter_map(|(lo, hi, back)| {
+                if back && look == Look::Hidden {
+                    return None;
+                }
+                Some(FigureLine {
+                    line: [at(lo), at(hi)],
+                    style: if back { Style::Dashed } else { Style::Solid },
+                    weight,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
     let mut ahead: Vec<[usize; 2]> = Vec::new();
     let mut behind: Vec<[usize; 2]> = Vec::new();
     for edge in &solid.edges {
         if edge.faces.is_empty() {
+            continue;
+        }
+        if masks.is_some() {
+            for part in split(solid.vertices[edge.a], solid.vertices[edge.b], 2) {
+                if part.style == Style::Dashed {
+                    hidden.push(part.line.to_vec())
+                } else {
+                    edges.push(part.line.to_vec())
+                }
+            }
             continue;
         }
         if solid.smooth.contains(&edge_key(edge.a, edge.b)) {
@@ -759,7 +843,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         } else {
             away(p.centre, [x, y], NAME_OUT)
         };
-        names.push(Label { at, text });
+        names.push(Label {
+            at: name_place(&names, [&edges, &hidden], at, [x, y], &text),
+            text,
+        });
     }
 
     // Ready-made centres the marks stand on, as dots (a placed point has
@@ -867,7 +954,13 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 let screen = p.on_screen(at);
                 if let Some(text) = shown_text(text) {
                     names.push(Label {
-                        at: away(p.centre, screen, NAME_OUT),
+                        at: name_place(
+                            &names,
+                            [&edges, &hidden],
+                            away(p.centre, screen, NAME_OUT),
+                            screen,
+                            text,
+                        ),
                         text: text.clone(),
                     });
                 }
@@ -878,25 +971,44 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
             }
             Body::Segment { pen, .. } => {
                 let Some(line) = segment(id) else { continue };
-                let style = pen.style.or_else(|| line_look(p, look, line[0], line[1]));
                 let screen = line.map(|q| p.on_screen(q));
-                if style.is_some() && (pen.style.is_some() || pen.weight != 2) {
-                    cuts.push(screen);
-                }
-                drawn.push(FigureMark {
-                    lines: style
+                let lines = if masks.is_some() && pen.style.is_none() {
+                    split(line[0], line[1], pen.weight)
+                } else {
+                    pen.style
+                        .or_else(|| line_look(p, look, line[0], line[1]))
                         .into_iter()
                         .map(|style| FigureLine {
                             style,
                             weight: pen.weight,
                             line: screen,
                         })
-                        .collect(),
-                    chevrons: if style.is_some() {
-                        parallel_marks(screen, pen.parallel)
-                    } else {
-                        Vec::new()
-                    },
+                        .collect()
+                };
+                let visible = !lines.is_empty();
+                if visible && (pen.style.is_some() || pen.weight != 2) {
+                    cuts.push(screen);
+                }
+                let mut span = None;
+                let mut longest = 0.0;
+                if pen.parallel > 0 {
+                    for piece in &lines {
+                        if masks.is_some() && pen.style.is_none() && piece.style != Style::Solid {
+                            continue;
+                        }
+                        let [[x, y], [u, v]] = piece.line;
+                        let size = (x - u).powi(2) + (y - v).powi(2);
+                        if size > longest + EPS {
+                            longest = size;
+                            span = Some(piece.line);
+                        }
+                    }
+                }
+                drawn.push(FigureMark {
+                    lines,
+                    chevrons: span
+                        .map(|line| parallel_marks(line, pen.parallel))
+                        .unwrap_or_default(),
                     squares: right_angles(id, line),
                     ..FigureMark::new(id, MarkKind::Segment)
                 });
@@ -1141,6 +1253,61 @@ mod tests {
     const CARD: [f64; 2] = [300.0, 250.0];
 
     #[test]
+    fn custom_face_shares_follow_the_centred_sheet() {
+        let raw=Any::from_json(r#"[{"kind":"surface","id":"s","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]"#).unwrap();
+        let form = read_form(Some(&raw), "solid").unwrap();
+        let s = build(&form);
+        let base = &s.flats[0];
+        let m = crate::kinds::solid::mesh::on_flat(&s, base, 0.5, 0.5).unwrap();
+        assert_eq!(m[1], -1.5);
+        assert_eq!(place_on(&s, base, m), Some((0.5, 0.5)));
+    }
+    #[test]
+    fn custom_sheet_hides_only_the_covered_span() {
+        let form = r#"[{"kind":"surface","id":"p","vertices":[[-3,0,0],[3,0,0],[0,-3,0],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],"faces":[[0,1,2],[3,4,5,6]]}]"#;
+        let front = drawn(
+            form,
+            "[]",
+            Turn {
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+            Look::Dashed,
+            [600.0, 400.0],
+        );
+        assert_eq!(front.hidden.len(), 1);
+        let [a, b] = front.hidden[0][..] else {
+            panic!("split edge")
+        };
+        assert!((b[0] - a[0] - 164.0).abs() < 0.001);
+        assert_eq!(pieces(&front.edges), 8);
+        let marked = drawn(
+            form,
+            r#"[{"type":"segment","id":"m","on":[{"id":"p","kind":"surface"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"parallel":2}]"#,
+            Turn {
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+            Look::Hidden,
+            [600.0, 400.0],
+        );
+        let arrows = &mark(&marked, "m").chevrons;
+        assert_eq!(arrows.len(), 2);
+        assert!(arrows.iter().flatten().all(|p| p[0] < a[0] || p[0] > b[0]));
+        let back = drawn(
+            form,
+            "[]",
+            Turn {
+                yaw: 180.0,
+                pitch: 0.0,
+            },
+            Look::Dashed,
+            [600.0, 400.0],
+        );
+        assert_eq!(back.hidden.len(), 3);
+    }
+
+    #[test]
     fn edges_join_end_to_end_into_runs() {
         assert_eq!(
             chain(&[[0, 1], [3, 4], [1, 2], [2, 5]]),
@@ -1301,7 +1468,7 @@ mod tests {
         assert_eq!(
             sphere.names,
             [Label {
-                at: [162.0, 115.0],
+                at: [165.0, 125.0],
                 text: "C".into()
             }]
         );
@@ -1406,7 +1573,7 @@ mod tests {
         ));
         assert!(near(
             figure.names[4].at,
-            [193.43885064926417, 159.07771953701362]
+            [198.8553709696389, 132.53835572308483]
         ));
         assert!(figure.marks.iter().all(|mark| mark.id != "gone"));
         // The base's centre the height stands on.
@@ -1459,7 +1626,7 @@ mod tests {
         assert_eq!(names, "ABCDE′FGHV");
         assert!(near(
             stack.names[4].at,
-            [102.29449735760723, 159.21995803400398]
+            [97.97704142243565, 163.68984633929728]
         ));
     }
 

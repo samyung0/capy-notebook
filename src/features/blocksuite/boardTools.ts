@@ -652,6 +652,10 @@ const PANEL: { items: PanelItem[]; label: () => string }[] = [
           '<path d="M3.5 16a8.5 8.5 0 0 1 17 0c0 1.4-3.8 2.5-8.5 2.5S3.5 17.4 3.5 16"/><path stroke-dasharray="3 2.5" d="M3.5 16c0-1.4 3.8-2.5 8.5-2.5s8.5 1.1 8.5 2.5"/>',
         ],
         [
+          'surface',
+          '<path d="m2 18 5-14 14 5-4 12zM7 4l10 17"/><path stroke-dasharray="3 2" d="m2 18 19-9"/>',
+        ],
+        [
           'frustum',
           '<ellipse cx="12" cy="5" rx="4" ry="1.5"/><path d="M8 5 4.5 18.5c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5L16 5"/><path stroke-dasharray="3 2.5" d="M4.5 18.5c0-1.4 3.4-2.5 7.5-2.5s7.5 1.1 7.5 2.5"/>',
         ],

@@ -21,7 +21,7 @@ const DEGREE: f64 = std::f64::consts::PI / 180.0;
 
 /// How far past the shape's box the editor places a point or label, in
 /// boxes from its middle.
-const PLACE_REACH: f64 = 2.0;
+pub(super) const PLACE_REACH: f64 = 2.0;
 /// The sides a marks frame may have, as shares of the shape's box.
 const FRAME_SIDE_MIN: f64 = 1.0 / 4.0;
 const FRAME_SIDE_MAX: f64 = 4.0;

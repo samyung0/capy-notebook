@@ -33,6 +33,7 @@ import {
   type Vec,
   type Vec3,
 } from './mesh';
+import { occluders, splitVisibility } from './surface';
 
 /* A solid card's drawing (Epo 2026-12-05, B1/R1/P1; 2026-12-06, S1/C1/H1): its
  * parts at the stored turn, in parallel projection. Faces face the viewer by
@@ -597,6 +598,66 @@ function isCentre(solid: Solid, ref: PointRef) {
   return Math.abs(ref.u - u) < EPS && Math.abs(ref.v - v) < EPS;
 }
 
+// A segment misses the name box if separated on X, Y or its normal.
+// Work in screen pixels, so the clearance tracks the 14 px font at any zoom.
+function clearOfEdges(runs: Vec[][], x: number, y: number, w: number) {
+  const h = 9;
+  for (const run of runs)
+    for (let i = 1; i < run.length; i++) {
+      const [ax, ay] = run[i - 1],
+        [bx, by] = run[i];
+      if (
+        Math.min(ax, bx) > x + w ||
+        Math.max(ax, bx) < x - w ||
+        Math.min(ay, by) > y + h ||
+        Math.max(ay, by) < y - h
+      )
+        continue;
+      const dx = bx - ax,
+        dy = by - ay;
+      if (
+        Math.abs((x - ax) * dy - (y - ay) * dx) <=
+        w * Math.abs(dy) + h * Math.abs(dx)
+      )
+        return false;
+    }
+  return true;
+}
+
+// In a front or side view two corners can project onto one point. Try
+// nearby positions in a fixed order so editing and marking agree.
+function namePlace(
+  names: Figure['names'],
+  runs: Vec[][],
+  at: Vec,
+  anchor: Vec,
+  text: string
+): Vec {
+  const halfWidth = 2 + 5 * text.length;
+  const free = ([x, y]: Vec) =>
+    clearOfEdges(runs, x, y, halfWidth) &&
+    names.every(
+      (other) =>
+        Math.abs(y - other.at[1]) >= 16 ||
+        Math.abs(x - other.at[0]) >= 4 + 5 * (text.length + other.text.length)
+    );
+  if (free(at)) return at;
+  for (const [dx, dy] of [
+    [1, -1],
+    [-1, -1],
+    [1, 1],
+    [-1, 1],
+    [0, -1],
+    [0, 1],
+    [1, 0],
+    [-1, 0],
+  ]) {
+    const next: Vec = [anchor[0] + dx * NAME_OUT, anchor[1] + dy * NAME_OUT];
+    if (free(next)) return next;
+  }
+  return at;
+}
+
 /** The solid and the marks made on its parts as they are. */
 export function figureOf(
   p: Projection,
@@ -611,10 +672,38 @@ export function figureOf(
   let circle: Figure['circle'] = null;
   const dots: Vec[] = [];
 
+  const masks =
+    p.form[0].kind === 'surface' && look !== 'shown'
+      ? occluders(solid, unturned([0, 0, 1], p.turn))
+      : null;
+  const split = (
+    a: Vec3,
+    b: Vec3,
+    weight: FigureLine['weight']
+  ): FigureLine[] => {
+    const at = (t: number) => p.onScreen(add(a, mul(sub(b, a), t)));
+    return splitVisibility(masks ?? [], a, b).flatMap(
+      ({ start, end, hidden }) =>
+        hidden && look === 'hidden'
+          ? []
+          : [
+              {
+                line: [at(start), at(end)],
+                style: hidden ? 'dashed' : 'solid',
+                weight,
+              },
+            ]
+    );
+  };
   const ahead: [number, number][] = [];
   const behind: [number, number][] = [];
   for (const [key, { a, b, faces }] of meshEdges) {
     if (!faces.length) continue;
+    if (masks) {
+      for (const { style, line } of split(vertices[a], vertices[b], 2))
+        (style === 'dashed' ? hidden : edges).push(line);
+      continue;
+    }
     if (smooth.has(key)) {
       if (faces.length === 2 && p.shown[faces[0]] !== p.shown[faces[1]])
         ahead.push([a, b]);
@@ -668,18 +757,23 @@ export function figureOf(
   const renamed = new Map<string, { id: string; text: string }>();
   for (const mark of marks)
     if (mark.type === 'name') renamed.set(refKey(mark.at), mark);
-  const names: Figure['names'] = solid.corners.flatMap(
-    ({ letter, ref, vertex }) => {
-      const name = renamed.get(refKey(ref));
-      const text = name?.text ?? letter;
-      if (!text) return [];
-      const at: Vec =
-        parts[ref.part].kind === 'sphere'
-          ? [p.points[vertex][0] + 12, p.points[vertex][1] - 10]
-          : away(p.centre, p.points[vertex], NAME_OUT);
-      return [{ at, corner: ref, mark: name?.id, text }];
-    }
-  );
+  const runs = edges.concat(hidden);
+  const names: Figure['names'] = [];
+  for (const { letter, ref, vertex } of solid.corners) {
+    const name = renamed.get(refKey(ref));
+    const text = name?.text ?? letter;
+    if (!text) continue;
+    const at: Vec =
+      parts[ref.part].kind === 'sphere'
+        ? [p.points[vertex][0] + 12, p.points[vertex][1] - 10]
+        : away(p.centre, p.points[vertex], NAME_OUT);
+    names.push({
+      at: namePlace(names, runs, at, p.points[vertex], text),
+      corner: ref,
+      mark: name?.id,
+      text,
+    });
+  }
 
   // Ready-made centres the marks stand on, as dots (a placed point has its own).
   const placed = marks.flatMap((mark) =>
@@ -746,7 +840,13 @@ export function figureOf(
         const screen = p.onScreen(at);
         if (mark.text)
           names.push({
-            at: away(p.centre, screen, NAME_OUT),
+            at: namePlace(
+              names,
+              runs,
+              away(p.centre, screen, NAME_OUT),
+              screen,
+              mark.text
+            ),
             mark: mark.id,
             text: mark.text,
           });
@@ -757,18 +857,38 @@ export function figureOf(
         if (!line) return [];
         const manual =
           mark.style && mark.style !== 'auto' ? mark.style : undefined;
-        const style = manual ?? lineLook(p, look, ...line);
+        const style = manual ?? (masks ? 'solid' : lineLook(p, look, ...line));
         const screen: [Vec, Vec] = [p.onScreen(line[0]), p.onScreen(line[1])];
         const weight = mark.weight ?? 2;
-        if (style !== 'none' && (manual || weight !== 2)) cuts.push(screen);
+        const lines: FigureLine[] =
+          masks && !manual
+            ? split(...line, weight)
+            : style === 'none'
+              ? []
+              : [{ line: screen, style, weight }];
+        if (lines.length && (manual || weight !== 2)) cuts.push(screen);
+        // A foreground face may hide the midpoint. Use the longest visible
+        // span, breaking ties by the segment's stored direction.
+        let span: FigureLine['line'] | undefined;
+        let longest = 0;
+        if (mark.parallel)
+          for (const { line: piece, style: ink } of lines) {
+            if (masks && !manual && ink !== 'solid') continue;
+            const [[x, y], [u, v]] = piece;
+            const size = (x - u) ** 2 + (y - v) ** 2;
+            if (size > longest + EPS) {
+              longest = size;
+              span = piece;
+            }
+          }
         return [
           {
             chevrons:
-              mark.parallel && style !== 'none'
-                ? parallelMarks(screen, mark.parallel)
+              mark.parallel && span
+                ? parallelMarks(span, mark.parallel)
                 : undefined,
             id: mark.id,
-            lines: style === 'none' ? [] : [{ line: screen, style, weight }],
+            lines,
             squares: rightAngles(mark.id, line),
             type: 'segment',
           },

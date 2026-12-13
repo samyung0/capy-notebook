@@ -611,10 +611,12 @@ it('keeps offsets, line notation and curved fill boundaries when tools restyle t
     before[1],
     before[2],
     {
+      arrow: 'both',
       dash: 'dotted',
       id: 's',
       label: 's',
       labelOffset: [6, 4],
+      leader: true,
       parallel: 2,
       points: ['a', 'b'],
       type: 'segment',

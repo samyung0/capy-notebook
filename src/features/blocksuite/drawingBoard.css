@@ -2159,7 +2159,7 @@ html.dark:not([data-board-light]) .capy-board {
   cursor: var(--capy-eraser-cursor);
 }
 
-.capy-plane-editor button {
+.capy-plane-editor button:not(:where(.capy-surface-dialog *)) {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
@@ -2172,7 +2172,7 @@ html.dark:not([data-board-light]) .capy-board {
   border-radius: var(--radius-toolbar-button);
 }
 
-.capy-plane-editor button:hover {
+.capy-plane-editor button:not(:where(.capy-surface-dialog *)):hover {
   background: var(--affine-hover-color);
 }
 
@@ -2943,6 +2943,21 @@ html.dark:not([data-board-light]) .capy-board {
   cursor: grabbing;
 }
 
+.capy-surface-dialog {
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 18px;
+  margin: auto;
+  color: var(--affine-text-primary-color);
+  background: var(--affine-background-overlay-panel-color);
+  border-radius: var(--radius-toolbar);
+  box-shadow: var(--shadow-pop);
+}
+
+.capy-surface-dialog::backdrop {
+  background: rgb(0 0 0 / 28%);
+}
+
 .capy-solid-panel {
   position: absolute;
   top: 8px;
@@ -3002,7 +3017,7 @@ html.dark:not([data-board-light]) .capy-board {
   justify-content: flex-end;
 }
 
-.capy-solid-add-button {
+.capy-solid-panel .capy-solid-add-button {
   box-sizing: border-box;
   width: 76px;
   height: 28px;
@@ -3013,6 +3028,10 @@ html.dark:not([data-board-light]) .capy-board {
   background: var(--affine-background-primary-color);
   border: 1px solid var(--affine-border-color);
   border-radius: 6px;
+}
+
+.capy-solid-panel > .capy-solid-add-button {
+  width: 100%;
 }
 
 .capy-solid-add-button:disabled {

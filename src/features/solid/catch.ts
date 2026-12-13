@@ -259,7 +259,7 @@ export function catchAt(
   let face: Caught | null = null;
   let depth = Number.NEGATIVE_INFINITY;
   for (const flat of solid.flats) {
-    if (!p.shown[flat.face]) continue;
+    if (!p.shown[flat.face] && p.form[0].kind !== 'surface') continue;
     const { normal, point: on } = planeOf(solid, flat);
     const spot = p.toPlane(at, on, normal);
     const place = spot && placeOn(solid, flat, spot);

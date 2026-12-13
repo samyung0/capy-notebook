@@ -196,3 +196,42 @@ describe('slid (P3)', () => {
     });
   });
 });
+
+it('settles constructions on moved points and extends the perpendicular foot past an endpoint', () => {
+  const of: [string, string] = ['A', 'B'];
+  const points = settle([
+    point('A', [0, 0]),
+    point('B', [4, 0]),
+    point('P', [0, 3]),
+    ...(['parallel', 'perpendicular', 'foot', 'bisector'] as const).map(
+      (kind) => point(kind, [1, 1], { rule: { from: 'P', kind, of } })
+    ),
+    point('R', [0, 0], { rule: { kind: 'divide', of, ratio: [1, 3] } }),
+  ]);
+  const placed = at(points);
+  expect(placed.get('parallel')).toEqual([4, 3]);
+  expect(placed.get('perpendicular')).toEqual([0, 7]);
+  expect(placed.get('foot')).toEqual([0, 0]);
+  expect(placed.get('bisector')).toEqual([1.5, 0]);
+  expect(placed.get('R')).toEqual([1, 0]);
+  const moved = at(
+    settle(points.map((p) => (p.id === 'P' ? point('P', [5, 3]) : p)))
+  );
+  expect(moved.get('foot')).toEqual([5, 0]);
+  expect(moved.get('parallel')).toEqual([9, 3]);
+});
+
+it('shortens a perpendicular on a wide shape without changing its slope', () => {
+  const next = settle(
+    [
+      point('A', [-100, -5]),
+      point('B', [100, 5]),
+      point('P', [12, 0]),
+      point('X', [0, 0], {
+        rule: { from: 'P', kind: 'perpendicular', of: ['A', 'B'] },
+      }),
+    ],
+    [400, 20]
+  );
+  expect(at(next).get('X')).toEqual([11, 20]);
+});
