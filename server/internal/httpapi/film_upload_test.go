@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
 // A film is stored as uploaded and ready at once, with no ingest job; one
@@ -28,16 +29,26 @@ func TestFilmUploadsAreCheckedAndStoredReady(t *testing.T) {
 		t.Fatalf("cut film refused as %q", code)
 	}
 
-	rec = postUpload(t, th.h, sourceUploads(ws), "u_owner", sourceMeta("circle.cmv", octet, len(film)), octet, film)
+	meta := sourceMeta("circle.cmv", octet, len(film))
+	display := store.FilmDisplay{Transparent: true, HideControls: true}
+	meta["filmDisplay"] = display
+	rec = postUpload(t, th.h, sourceUploads(ws), "u_owner", meta, octet, film)
 	expectStatus(t, rec, http.StatusCreated, "upload a film")
-	var file struct {
-		Kind   string `json:"kind"`
-		Status string `json:"status"`
-	}
+	var file store.File
 	if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil {
 		t.Fatal(err)
 	}
-	if file.Kind != "film" || file.Status != "ready" {
+	if file.Kind != "film" || file.Status != "ready" || file.FilmDisplay == nil || *file.FilmDisplay != display {
 		t.Fatalf("film stored as %+v", file)
+	}
+	path := "/api/files/" + file.ID
+	display.HideControls = false
+	rec = sendJSON(t, th.h, http.MethodPatch, path, "u_owner", map[string]any{"filmDisplay": display})
+	expectStatus(t, rec, http.StatusOK, "change film display")
+	rec = sendJSON(t, th.h, http.MethodGet, path, "u_owner", nil)
+	expectStatus(t, rec, http.StatusOK, "read film display")
+	var read store.File
+	if err := json.Unmarshal(rec.Body.Bytes(), &read); err != nil || read.FilmDisplay == nil || *read.FilmDisplay != display {
+		t.Fatalf("film settings read: %s (%v)", rec.Body, err)
 	}
 }

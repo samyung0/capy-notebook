@@ -123,8 +123,9 @@ type ReorderContentReq struct {
 // UpdateFileReq is the (partial) body for PATCH /api/files/{id} — rename and/or
 // move to a topic.
 type UpdateFileReq struct {
-	Name    *FileName `json:"name,omitempty" minLength:"1"`
-	TopicID *string   `json:"topicId,omitempty"`
+	FilmDisplay *store.FilmDisplay `json:"filmDisplay,omitempty"`
+	Name        *FileName          `json:"name,omitempty" minLength:"1"`
+	TopicID     *string            `json:"topicId,omitempty"`
 }
 
 // TrashActionReq identifies one restore of one trash episode. The request id
@@ -368,13 +369,14 @@ type ExtractionFile struct {
 // uploadSource); the schema bounds are checked there. Empty kind and parseMode
 // are inferred from name, then validated. That inference is not a product default.
 type CreateSourceUploadReq struct {
-	Name        FileName  `json:"name" minLength:"1"`
-	Kind        string    `json:"kind,omitempty"`
-	TopicID     *string   `json:"topicId,omitempty"`
-	TopicName   TopicName `json:"topicName,omitempty"`
-	ParseMode   string    `json:"parseMode,omitempty"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	ContentType string    `json:"contentType,omitempty"`
+	FilmDisplay *store.FilmDisplay `json:"filmDisplay,omitempty"`
+	Name        FileName           `json:"name" minLength:"1"`
+	Kind        string             `json:"kind,omitempty"`
+	TopicID     *string            `json:"topicId,omitempty"`
+	TopicName   TopicName          `json:"topicName,omitempty"`
+	ParseMode   string             `json:"parseMode,omitempty"`
+	SizeBytes   int64              `json:"sizeBytes"`
+	ContentType string             `json:"contentType,omitempty"`
 	// EstimatedCreditMicros is the browser's page/duration estimate at the
 	// upload policy rates. It only gates admission headroom; the parser
 	// receipt bills the measured pages.

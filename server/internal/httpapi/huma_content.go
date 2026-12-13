@@ -384,7 +384,7 @@ func (a *api) updateFile(ctx context.Context, in *updateFileInput) (*fileOutput,
 	if err := a.assertFileEditor(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
-	patch := store.FilePatch{Name: apimodel.Str(in.Body.Name)}
+	patch := store.FilePatch{Name: apimodel.Str(in.Body.Name), FilmDisplay: in.Body.FilmDisplay}
 	// The upload's name rule (Q346); the store keeps the extension.
 	if patch.Name != nil && !fieldlimits.ValidFileName(*patch.Name) {
 		return nil, invalidFileName()

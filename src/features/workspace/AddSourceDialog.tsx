@@ -56,6 +56,7 @@ import { outOfCredits } from '@/features/billing/credits';
 import { AddFileDestination } from '@/features/files/AddFileDestination';
 import { useFileDrop } from '@/features/files/fileDrop';
 import { UploadDropZone } from '@/features/files/UploadDropZone';
+import { UploadFilmSettings } from '@/features/films/FilmSettings';
 import { markGettingStarted } from '@/features/guide/gettingStarted';
 import type { OpenItem } from '@/features/materials/openItem';
 import { getLocale, m } from '@/i18n';
@@ -654,6 +655,15 @@ function UploadList({
                   {m.source_name_too_long({ max: fileNameMax })}
                 </p>
               )}
+              {source.kind === 'film' && source.file && (
+                <UploadFilmSettings
+                  file={source.file}
+                  onChange={(filmDisplay) =>
+                    batch.patchSource(source.key, { filmDisplay })
+                  }
+                  value={source.filmDisplay}
+                />
+              )}
               {unparsed && !noCredits && (
                 <p className="t-meta text-fg-muted">
                   {m.source_upload_unparsed()}
@@ -963,6 +973,7 @@ export function AddSourceDialog({
                 uploadPolicy
               ),
               file: source.file,
+              filmDisplay: source.filmDisplay,
               hidden,
               key: source.key,
               kind: source.kind,

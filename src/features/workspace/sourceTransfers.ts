@@ -89,6 +89,7 @@ export interface LocalTransferRequest extends TransferRequest {
   durationSeconds?: number;
   estimatedCreditMicros: number;
   file: File;
+  filmDisplay?: SourceFile['filmDisplay'];
   pageCount?: number;
 }
 
@@ -483,6 +484,7 @@ export function startSourceTransfer(start: StartTransfer) {
               durationSeconds: request.durationSeconds,
               estimatedCreditMicros: request.estimatedCreditMicros,
               file: picked,
+              filmDisplay: request.filmDisplay,
               hidden: request.hidden,
               kind: request.kind,
               onStarted: () => {

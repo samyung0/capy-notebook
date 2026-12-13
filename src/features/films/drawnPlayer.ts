@@ -301,6 +301,11 @@ export class DrawnPlayer implements FilmControl {
     this.after();
   }
 
+  set transparent(on: boolean) {
+    this.player.transparent(on);
+    this.after();
+  }
+
   get duration() {
     return this.player.duration;
   }

@@ -4055,6 +4055,8 @@ components:
           type: string
         errorId:
           type: string
+        filmDisplay:
+          $ref: "#/components/schemas/FilmDisplay"
         hasBytes:
           type: boolean
         hidden:
@@ -4272,6 +4274,17 @@ components:
         - ready
         - failed
       type: string
+    FilmDisplay:
+      additionalProperties: false
+      properties:
+        hideControls:
+          type: boolean
+        transparent:
+          type: boolean
+      required:
+        - transparent
+        - hideControls
+      type: object
     Flashcard:
       additionalProperties: false
       properties:
@@ -10180,6 +10193,8 @@ components:
           format: uri
           readOnly: true
           type: string
+        filmDisplay:
+          $ref: "#/components/schemas/FilmDisplay"
         name:
           maxLength: 120
           minLength: 1

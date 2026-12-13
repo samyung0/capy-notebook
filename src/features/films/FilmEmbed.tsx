@@ -53,6 +53,7 @@ export function FilmEmbed({
         <Suspense fallback={loading}>
           <FilmView
             contain={contain}
+            display={file?.filmDisplay}
             embedded
             id={fileId}
             key={links.url}

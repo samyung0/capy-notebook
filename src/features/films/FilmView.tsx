@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -6,12 +7,14 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { FilmDisplay } from '@/api/types';
 import { Skeleton } from '@/components/ui/feedback';
 import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
 import { cacheSource, hashesTo, readCachedSource } from '@/lib/sourceCache';
+import { ThemeContext } from '@/theme/theme';
 import type { FilmMeta } from './cmv';
 import { type Chapter, type FilmControl, videoControl } from './control';
 import { DrawnPlayer } from './drawnPlayer';
@@ -61,6 +64,7 @@ type State =
  * slide's picture) fills the box with the bar over the film and a ×. */
 export default function FilmView({
   contain = false,
+  display,
   embedded = false,
   fresh = false,
   id,
@@ -68,10 +72,12 @@ export default function FilmView({
   onClose,
   onPlayer,
   onRetry,
+  onSettings,
   sha,
   url,
 }: {
   contain?: boolean;
+  display?: FilmDisplay;
   embedded?: boolean;
   /** Open on its first frame, not where it rests elsewhere on the page
    * (Insert › Manim film's still; Epo 2026-11-30, "use first frame"). */
@@ -84,6 +90,7 @@ export default function FilmView({
    * films preview's inspect hook (bench/manim/scripts/preview). */
   onPlayer?: (player: DrawnPlayer | null) => void;
   onRetry: () => void;
+  onSettings?: (drawn: boolean) => void;
   /** The file's SHA-256, which its device copy is kept under
    * (sourceCache.ts); a film without one is only downloaded. */
   sha?: string;
@@ -210,6 +217,19 @@ export default function FilmView({
   const drawn = state.phase === 'drawn';
   const meta = drawn ? state.meta : null;
   const filmWidth = meta?.width ?? 0;
+  const transparent = drawn && !!display?.transparent;
+  const theme = useContext(ThemeContext);
+  const light = transparent && !theme?.isDark;
+  // Transparent scenes follow the page's ink. Keep the viewer's own choice
+  // when leaving the preview, including across a resting player's wake.
+  const applyDisplay = useEffectEvent((p: DrawnPlayer) => {
+    p.transparent = transparent;
+    p.theme = transparent ? light : paper.current;
+  });
+  useEffect(() => {
+    if (player.current) applyDisplay(player.current);
+    setResting(false);
+  }, [transparent, light]);
   useEffect(() => {
     if (!meta || resting) return;
     let cancelled = false;
@@ -242,7 +262,7 @@ export default function FilmView({
           );
           player.current.setLive(meta.sliders ?? [], meta.live ?? []);
           player.current.rate = rate.current;
-          if (paper.current) player.current.theme = true;
+          applyDisplay(player.current);
         } catch {
           setState({ phase: 'failed' });
           return;
@@ -266,7 +286,6 @@ export default function FilmView({
       cancelled = true;
       if (player.current) {
         playerChanged(null);
-        paper.current = player.current.theme;
         resume.set(id, player.current.destroy());
       }
       player.current = null;
@@ -390,9 +409,15 @@ export default function FilmView({
       control={control ?? STILL}
       drawn={drawnFilm}
       fit={fit}
+      hideControls={display?.hideControls}
       name={name}
       onClose={onClose}
+      onSettings={onSettings ? () => onSettings(drawn) : undefined}
+      onTheme={(value) => {
+        paper.current = value;
+      }}
       toggleRef={toggle}
+      transparent={transparent}
     >
       {surface}
     </FilmPlayer>

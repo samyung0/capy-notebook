@@ -706,6 +706,7 @@ function advanceChanges<T extends { id: string }>(
 }
 
 type SourceUploadMetadata = {
+  filmDisplay?: SourceFile['filmDisplay'];
   attemptId?: string;
   contentType: string;
   sizeBytes: number;
@@ -2716,8 +2717,9 @@ export const handlers = [
     const f = db.files.find((x) => x.id === params.id);
     if (!f) return new HttpResponse(null, { status: 404 });
     const body = (await request.json()) as Partial<
-      Pick<SourceFile, 'name' | 'topicId'>
+      Pick<SourceFile, 'name' | 'topicId' | 'filmDisplay'>
     >;
+    if (body.filmDisplay && f.kind === 'film') f.filmDisplay = body.filmDisplay;
     if (body.name !== undefined) f.name = body.name;
     if (body.topicId !== undefined) {
       // Empty-string sentinel unfiles (mirrors the Go gateway).
@@ -3369,7 +3371,7 @@ export const handlers = [
             );
       }
       const name = body.name;
-      const kind = body.kind as SourceKindFix;
+      const kind = body.kind as SourceFile['kind'];
       let topicId = body.topicId ?? null;
       const topicName = body.topicName ?? null;
       if (!topicId && topicName?.trim()) {
@@ -3401,6 +3403,7 @@ export const handlers = [
       }
       const f: (typeof db.files)[number] = {
         addedAt: new Date().toISOString(),
+        filmDisplay: body.filmDisplay,
         // Mirror the real backend: uploads start 'pending' until a worker
         // claims the ingest job, then the client animates progress.
         hasBytes: true,
@@ -4249,8 +4252,6 @@ export const handlers = [
     })
   ),
 ];
-
-type SourceKindFix = 'pdf' | 'doc' | 'md' | 'image' | 'txt';
 
 /** Signed-out reads reach standalone, non-embedded link/public materials. */
 /** The quizzes and sets a note embeds and references, in reference order. */

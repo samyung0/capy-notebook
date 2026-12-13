@@ -176,6 +176,7 @@ export interface EnginePlayer {
   toCanvas(x: number, y: number, z?: number): Float32Array | undefined;
   /** Canvas pixels → scene point on the plane at height `z`. */
   toScene(x: number, y: number, z?: number): Float32Array | undefined;
+  transparent(on: boolean): void;
   /** Turns a tagged object about the world's x, y or z axis (0, 1, 2). */
   turn(id: number, axis: 0 | 1 | 2, angle: number): boolean;
   wake(): number;
@@ -184,7 +185,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.8';
+export const MANIMGX_VERSION = '0.1.1-capy.9';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {

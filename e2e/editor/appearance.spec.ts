@@ -337,3 +337,31 @@ test('film controls keep the selected slide and playback speed in the phone layo
   await expect(button(m.film_slides())).toHaveText('1/7');
   await expect(button(m.film_full_screen())).toBeInViewport();
 });
+
+test('film embed settings preview and save a bar-free video without removing the file controls', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 760, width: 360 });
+  await page.goto('/files/f_bio_film_shapes_video');
+  const button = (name: string) =>
+    page.getByRole('button', { exact: true, name });
+  const more = button(m.film_more());
+  const open = async () => {
+    await more.click();
+    await page.getByRole('menuitem', { name: m.film_embed_settings() }).click();
+  };
+  await expect(more).toBeVisible({ timeout: 30_000 });
+  await open();
+  const hide = page.getByRole('switch', { name: m.film_hide_controls() });
+  await hide.click();
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  const video = page.getByRole('application').locator('video');
+  await video.click();
+  await expect
+    .poll(() => video.evaluate((v) => v.currentTime))
+    .toBeGreaterThan(0);
+  await button(m.action_save()).click();
+  await expect(button(m.film_full_screen())).toBeInViewport();
+  await open();
+  await expect(hide).toBeChecked();
+});

@@ -1169,18 +1169,18 @@ func (s *Store) DeleteTopic(ctx context.Context, actorID, id string) error {
 const fileCols = `id, COALESCE(workspace_id, ''), topic_id, position, name, kind, size_bytes, added_at, status, indexed, COALESCE(blob_path, '') <> '',
 	CASE WHEN status='ready' AND (kind='pdf' AND blob_path IS NOT NULL)
 		THEN '/api/files/' || id || '/preview' END,
-	revision, provenance, index_limit, COALESCE(thumbnail_key, ''), preview, user_id, hidden`
+	revision, provenance, index_limit, COALESCE(thumbnail_key, ''), preview, user_id, hidden, film_display`
 
 // fileListCols is fileCols qualified for joins.
 const fileListCols = `f.id, COALESCE(f.workspace_id, ''), f.topic_id, f.position, f.name, f.kind, f.size_bytes, f.added_at, f.status, f.indexed, COALESCE(f.blob_path, '') <> '',
 	CASE WHEN f.status='ready' AND (f.kind='pdf' AND f.blob_path IS NOT NULL)
 		THEN '/api/files/' || f.id || '/preview' END,
-	f.revision, f.provenance, f.index_limit, COALESCE(f.thumbnail_key, ''), f.preview, f.user_id, f.hidden`
+	f.revision, f.provenance, f.index_limit, COALESCE(f.thumbnail_key, ''), f.preview, f.user_id, f.hidden, f.film_display`
 
 func scanFile(row pgx.Row) (File, error) {
 	var f File
 	var provenance []byte
-	err := row.Scan(&f.ID, &f.WorkspaceID, &f.TopicID, &f.Position, &f.Name, &f.Kind, &f.SizeBytes, &f.AddedAt, &f.Status, &f.Indexed, &f.HasBytes, &f.PreviewURL, &f.Revision, &provenance, &f.IndexLimit, &f.ThumbnailKey, &f.Preview, &f.PayerID, &f.Hidden)
+	err := row.Scan(&f.ID, &f.WorkspaceID, &f.TopicID, &f.Position, &f.Name, &f.Kind, &f.SizeBytes, &f.AddedAt, &f.Status, &f.Indexed, &f.HasBytes, &f.PreviewURL, &f.Revision, &provenance, &f.IndexLimit, &f.ThumbnailKey, &f.Preview, &f.PayerID, &f.Hidden, &f.FilmDisplay)
 	if err == nil {
 		f.Provenance, err = decodeProvenance(provenance)
 	}
@@ -1315,8 +1315,9 @@ func (s *Store) GetFile(ctx context.Context, id string) (File, error) {
 
 // FilePatch carries the mutable fields for a file rename / re-file.
 type FilePatch struct {
-	Name    *string
-	TopicID **string // double pointer: nil = leave, &nil = clear, &&v = set
+	FilmDisplay *FilmDisplay
+	Name        *string
+	TopicID     **string // double pointer: nil = leave, &nil = clear, &&v = set
 }
 
 func nextContentPosition(ctx context.Context, q rowQueryer, wsID string, topicID *string) (int64, error) {
@@ -1360,6 +1361,16 @@ func (s *Store) UpdateFile(ctx context.Context, actorID, id string, p FilePatch)
 	// A standalone file has no topics to be filed in.
 	if wsID == "" && p.TopicID != nil {
 		return File{}, ErrNotFound
+	}
+	if p.FilmDisplay != nil {
+		result, err := tx.Exec(ctx, `UPDATE files SET film_display=$3
+ WHERE id=$1 AND workspace_id IS NOT DISTINCT FROM NULLIF($2,'') AND trashed_at IS NULL AND kind='film'`, id, wsID, p.FilmDisplay)
+		if err != nil {
+			return File{}, err
+		}
+		if result.RowsAffected() == 0 {
+			return File{}, ErrNotFound
+		}
 	}
 	if p.Name != nil {
 		// A rename keeps the file's extension, which names its kind and the

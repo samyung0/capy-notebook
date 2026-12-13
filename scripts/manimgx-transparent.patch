@@ -1,0 +1,109 @@
+diff --git a/rust/engine/src/player.rs b/rust/engine/src/player.rs
+index 91d46e8..3165d27 100644
+--- a/rust/engine/src/player.rs
++++ b/rust/engine/src/player.rs
+@@ -236,4 +236,5 @@ pub(crate) struct Screen {
+     layout: wgpu::BindGroupLayout,
+     place: wgpu::Buffer,
++    transparent: bool,
+     blank: wgpu::TextureView, // no film yet, no face: a texture bound, never read
+ }
+@@ -263,13 +264,13 @@ const COMPOSITE: &str = r"
+     let xy = vec2<i32>(floor(p.xy));
+     let film_at = place[0];
+-    var color = vec3<f32>(0.0);
++    var color = vec4<f32>(0.0);
+     if (p.x >= film_at.x && p.x < film_at.z && p.y >= film_at.y && p.y < film_at.w) {
+-        color = textureLoad(film, xy - vec2<i32>(film_at.xy), 0).rgb;
++        color = textureLoad(film, xy - vec2<i32>(film_at.xy), 0);
+     }
+     if (place[1].x > 0.5) {
+         let over = textureLoad(face, xy, 0);
+-        color = over.rgb + (1.0 - over.a) * color;
++        color = over + (1.0 - over.a) * color;
+     }
+-    return vec4<f32>(color, 1.0);
++    return select(vec4<f32>(color.rgb, 1.0), color, place[1].y > 0.5);
+ }
+ ";
+@@ -288,5 +289,5 @@ impl Screen {
+             present_mode: wgpu::PresentMode::Fifo,
+             desired_maximum_frame_latency: 2,
+-            alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Opaque),
++            alpha_mode: if cfg!(target_arch = "wasm32") { wgpu::CompositeAlphaMode::PreMultiplied } else { caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Opaque) },
+             view_formats: vec![],
+             color_space: wgpu::SurfaceColorSpace::Auto,
+@@ -314,5 +315,5 @@ impl Screen {
+             .create_texture(&wgpu::TextureDescriptor { label: Some("blank"), size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: crate::render::COLOR, usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] })
+             .create_view(&Default::default());
+-        Ok(Self { surface, config, pipeline, layout, place, blank })
++        Ok(Self { surface, config, pipeline, layout, place, blank, transparent: false })
+     }
+
+@@ -328,5 +329,5 @@ impl Screen {
+     /// The commands that put the film (at `place`, pixels) and the face over it into `view`.
+     fn composite(&self, gpu: &Gpu, view: &wgpu::TextureView, film: Option<&wgpu::TextureView>, face: Option<&wgpu::TextureView>, place: [f32; 4]) -> wgpu::CommandEncoder {
+-        let flags = [f32::from(u8::from(face.is_some())), 0.0, 0.0, 0.0];
++        let flags = [f32::from(u8::from(face.is_some())), f32::from(u8::from(self.transparent)), 0.0, 0.0];
+         gpu.queue.write_buffer(&self.place, 0, bytemuck::cast_slice(&[place, flags]));
+         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+@@ -1283,4 +1284,11 @@ impl Player {
+     }
+
++    #[cfg(feature = "web")]
++    pub(crate) fn transparent(&mut self, on: bool) {
++        self.screen.transparent = on;
++        self.takes.transparent(on);
++        self.due = true;
++    }
++
+     /// While playing, stop the clock at `t` seconds (see `held_frame`: a slide's end shows its
+     /// last frame), paused there; none: no hold. A play from the hold, or past it, runs on.
+diff --git a/rust/engine/src/project.rs b/rust/engine/src/project.rs
+index 759e9f7..a5105f6 100644
+--- a/rust/engine/src/project.rs
++++ b/rust/engine/src/project.rs
+@@ -364,4 +364,5 @@ pub(crate) struct Projector {
+     seen: Option<(Vec<f32>, u32)>,   // the view last drawn (as drawn), and the film's frame then
+     pub(crate) three_d: bool,        // the frame last drawn is a 3D view's
++    transparent: bool,
+     paper: bool,                     // its colors shown as on paper (`theme`)
+     live: Live,                      // the page's, by object part, until `reset`
+@@ -623,5 +624,9 @@ impl Projector {
+         }
+         t.player.paper(self.paper);
+-        let views = t.views(at)?;
++        let mut views = t.views(at)?;
++        // Clear the outer shot only. Camera textures keep their own backgrounds.
++        if self.transparent && let Some(frame) = views.last_mut() {
++            frame.view[crate::render::VIEW_FLOATS + 3] = 0.0;
++        }
+         let owners = t.at(at).expect("drawn").owners.clone();
+         let mut views = resized(&views, t.size, size);
+@@ -854,4 +859,12 @@ impl Projector {
+     }
+
++    #[cfg(feature = "web")]
++    pub(crate) fn transparent(&mut self, on: bool) {
++        if self.transparent != on {
++            self.transparent = on;
++            self.drawn = None;
++        }
++    }
++
+     /// Show the takes' colors as on paper, or as made (see `render::Player::paper`).
+     #[cfg(feature = "web")]
+diff --git a/rust/engine/src/web.rs b/rust/engine/src/web.rs
+index add4972..87b56ae 100644
+--- a/rust/engine/src/web.rs
++++ b/rust/engine/src/web.rs
+@@ -441,4 +441,9 @@ impl Player {
+     }
+
++    /// Let the page show through the scene's background.
++    pub fn transparent(&mut self, on: bool) {
++        self.player.transparent(on);
++    }
++
+     /// While playing, stop the clock at `t` seconds: paused there, at the last frame that begins
+     /// before `t` (for a slide's end, its own last frame, not the next slide's first; `time` then

@@ -1649,7 +1649,13 @@ export const filesQuery = (wsId: string) =>
         // new file still to come: the open file reads its new name now.
         const converted =
           !!legacyOfficeTarget(cached.name) && cached.name !== file.name;
-        if (finished) void client.invalidateQueries({ queryKey });
+        const displayChanged =
+          file.kind === 'film' &&
+          (cached.filmDisplay?.transparent !== file.filmDisplay?.transparent ||
+            cached.filmDisplay?.hideControls !==
+              file.filmDisplay?.hideControls);
+        if (finished || displayChanged)
+          void client.invalidateQueries({ queryKey });
         // The ingest event that follows the swap may be rereading it already.
         else if (converted)
           void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
@@ -1875,7 +1881,14 @@ export function useUpdateFile(wsId: string) {
   return useMutation({
     mutationFn: ({ id, ...body }: UpdateFileReq & { id: string }) =>
       api.patch<SourceFile>(`/files/${id}`, body),
-    onSuccess: (file) => {
+    onSuccess: (file, changes) => {
+      if (changes.filmDisplay) {
+        // A quickly reopened preview needs the saved options before refetch.
+        qc.setQueryData<SourceFile>(
+          qk.file(file.id),
+          (cached) => cached && { ...cached, filmDisplay: file.filmDisplay }
+        );
+      }
       qc.invalidateQueries({ queryKey: qk.files(wsId) });
       qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
       qc.invalidateQueries({ queryKey: qk.file(file.id) });
@@ -2412,6 +2425,7 @@ export function useUploadSource(wsId: string | null) {
     meta: { errorToast: false },
     mutationFn: async ({
       file,
+      filmDisplay,
       kind,
       topicId,
       topicName,
@@ -2436,6 +2450,7 @@ export function useUploadSource(wsId: string | null) {
        * time name the upload, so adding it again after a lost answer finds
        * the first upload (Epo 2026-12-02). */
       picked: File;
+      filmDisplay?: SourceFile['filmDisplay'];
       kind: SourceFile['kind'];
       /** The submission this file belongs to and its file count; the server
        * sends one notification once every file of the batch settles. */
@@ -2487,6 +2502,7 @@ export function useUploadSource(wsId: string | null) {
           [wsId, attemptId, handInId, topic?.topicId, topic?.topicName?.trim()],
           picked
         ),
+        filmDisplay,
         handInId,
         ...(wsId ? { hidden: hidden || undefined, ...topic } : {}),
         contentType: file.type || 'application/octet-stream',

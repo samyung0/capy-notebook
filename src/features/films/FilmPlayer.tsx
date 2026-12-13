@@ -103,6 +103,10 @@ export function FilmPlayer({
   control,
   drawn,
   fit,
+  hideControls = false,
+  transparent = false,
+  onSettings,
+  onTheme,
   name,
   onClose,
   toggleRef,
@@ -115,6 +119,10 @@ export function FilmPlayer({
   control: FilmControl;
   drawn?: DrawnPlayer | null;
   fit: FilmFit;
+  hideControls?: boolean;
+  transparent?: boolean;
+  onSettings?: () => void;
+  onTheme?: (paper: boolean) => void;
   name: string;
   /** A × over the film's corner (a slide's film). */
   onClose?: () => void;
@@ -283,14 +291,18 @@ export function FilmPlayer({
   // full screen gives a slide's film the usual bar under it
   const overlay = fit === 'overlay' && !full;
   const canWide =
-    steps && fit !== 'width' && fit !== 'overlay' && availW >= WIDE;
+    !hideControls &&
+    steps &&
+    fit !== 'width' &&
+    fit !== 'overlay' &&
+    availW >= WIDE;
   const wide = canWide && (full ? fullList : !listHidden);
   const showList = (shown: boolean) =>
     full ? setFullList(shown) : setListHidden(!shown);
   let filmW = availW - (wide ? SIDE : 0);
   if (overlay) filmW = Math.min(filmW, availH * aspect);
   else if (fit !== 'width' || full)
-    filmW = Math.min(filmW, (availH - BAR) * aspect);
+    filmW = Math.min(filmW, (availH - (hideControls ? 0 : BAR)) * aspect);
   filmW = Math.max(0, Math.floor(filmW));
   const narrow = overlay || filmW <= NARROW;
   // A slide's clock and seek bar both start at its first frame.
@@ -313,7 +325,7 @@ export function FilmPlayer({
           },
         ]
       : []),
-    ...(drawn
+    ...(drawn && !transparent
       ? [
           {
             checked: !drawn.theme,
@@ -321,6 +333,7 @@ export function FilmPlayer({
             label: m.film_theme_dark(),
             onClick: () => {
               drawn.theme = false;
+              onTheme?.(false);
               refresh();
             },
             // a line only under the captions switch, never atop the menu
@@ -331,6 +344,7 @@ export function FilmPlayer({
             label: m.film_theme_light(),
             onClick: () => {
               drawn.theme = true;
+              onTheme?.(true);
               refresh();
             },
           },
@@ -347,6 +361,14 @@ export function FilmPlayer({
         ]
       : []),
   ];
+
+  if (onSettings && !full)
+    more.push({
+      icon: 'settings',
+      label: m.film_embed_settings(),
+      onClick: onSettings,
+      separated: more.length > 0,
+    });
 
   const cue = drawn && !drawn.playing && !drawn.touched && !drawn.grabbing;
   // a drawn film's sliders for this slide, once it has stopped at its end:
@@ -382,7 +404,7 @@ export function FilmPlayer({
 
   // the progress line, the bar and a task's Check: under the film, or over
   // its bottom (a slide's film)
-  const controls = (
+  const controls = !hideControls && (
     <>
       <div
         // Inset the hit area with the track, so the knob stays inside the
@@ -609,46 +631,48 @@ export function FilmPlayer({
           variant="ghost-hover"
         />
       </div>
-      {task && (
-        <div className="flex min-w-0 items-center gap-2.5 pt-3">
-          <span
-            className={cn(
-              'min-w-0 flex-1 truncate',
-              said?.hit && 'font-semibold text-tint-success-fg',
-              said && !said.hit && 'font-semibold text-tint-warning-fg'
-            )}
-          >
-            {said
-              ? said.hit
-                ? m.film_correct()
-                : m.film_not_yet({ distance: said.distance.toFixed(1) })
-              : task.label}
-          </span>
-          <Button
-            onClick={() => {
-              const result = drawn?.check(task.id);
-              if (result && drawn)
-                setVerdict({
-                  ...result,
-                  id: task.id,
-                  version: drawn.version,
-                });
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {m.film_check()}
-          </Button>
-        </div>
-      )}
     </>
+  );
+  const check = task && (
+    <div className="flex min-w-0 items-center gap-2.5 pt-3">
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate',
+          said?.hit && 'font-semibold text-tint-success-fg',
+          said && !said.hit && 'font-semibold text-tint-warning-fg'
+        )}
+      >
+        {said
+          ? said.hit
+            ? m.film_correct()
+            : m.film_not_yet({ distance: said.distance.toFixed(1) })
+          : task.label}
+      </span>
+      <Button
+        onClick={() => {
+          const result = drawn?.check(task.id);
+          if (result && drawn)
+            setVerdict({
+              ...result,
+              id: task.id,
+              version: drawn.version,
+            });
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {m.film_check()}
+      </Button>
+    </div>
   );
 
   return (
     <div
       className={cn(
         'flex min-w-0 text-fg',
-        !overlay && 'bg-surface frosted:bg-(--frost-fill)',
+        !overlay &&
+          (!transparent || full) &&
+          'bg-surface frosted:bg-(--frost-fill)',
         full && 'h-full w-full frosted:bg-surface'
       )}
       ref={root}
@@ -661,14 +685,18 @@ export function FilmPlayer({
         {/* full screen: the film centred on black down to the bar, no gaps */}
         <div
           className={cn(
-            full && 'flex min-h-0 flex-1 items-center justify-center bg-black'
+            full && 'flex min-h-0 flex-1 items-center justify-center',
+            full && !transparent && 'bg-black'
           )}
           // its own size, for the film's width below: whatever sits under it
           style={full ? { containerType: 'size' } : undefined}
         >
           <div
             aria-label={name}
-            className="relative overflow-hidden bg-black outline-none"
+            className={cn(
+              'relative overflow-hidden outline-none',
+              !transparent && 'bg-black'
+            )}
             onKeyDown={(event) => {
               // its buttons (Reset, X/Y/Z) take their own keys
               if (event.target !== event.currentTarget) return;
@@ -885,11 +913,13 @@ export function FilmPlayer({
             {overlay && (
               <div className="absolute inset-x-0 bottom-0 bg-linear-to-b from-transparent to-black/72 px-1.5 pt-4.5 pb-1 text-white">
                 {controls}
+                {check}
               </div>
             )}
           </div>
         </div>
         {!overlay && controls}
+        {!overlay && check}
       </div>
       {wide && (
         <aside

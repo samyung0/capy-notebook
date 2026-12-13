@@ -752,7 +752,12 @@ export type Material = Omit<GenMaterial, 'content'> & {
 };
 
 /* Owner-scoped, paginated listings behind the Files page. */
-export type { EditorAssetItem, FileKind, ItemType } from './gen/model';
+export type {
+  EditorAssetItem,
+  FileKind,
+  FilmDisplay,
+  ItemType,
+} from './gen/model';
 /** Pages whose rows carry the narrowed preview types above. */
 export type FilePage = Omit<GenFilePage, 'items'> & { items: SourceFile[] };
 export type TrashPage = Omit<GenTrashPage, 'items'> & { items: TrashItem[] };

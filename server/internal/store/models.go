@@ -176,16 +176,23 @@ type Topic struct {
 	FileIDs     []string `json:"fileIds" nullable:"false"`
 }
 
+// FilmDisplay is a film's presentation in notes and on the canvas.
+type FilmDisplay struct {
+	Transparent  bool `json:"transparent"`
+	HideControls bool `json:"hideControls"`
+}
+
 type File struct {
-	ID          string     `json:"id"`
-	WorkspaceID string     `json:"workspaceId"`
-	TopicID     *string    `json:"topicId"` // null = unfiled (not omitempty)
-	Position    int64      `json:"position"`
-	Name        string     `json:"name"`
-	Kind        FileKind   `json:"kind"`
-	SizeBytes   int64      `json:"sizeBytes"`
-	AddedAt     time.Time  `json:"addedAt"`
-	Status      FileStatus `json:"status,omitempty"`
+	FilmDisplay *FilmDisplay `json:"filmDisplay,omitempty"`
+	ID          string       `json:"id"`
+	WorkspaceID string       `json:"workspaceId"`
+	TopicID     *string      `json:"topicId"` // null = unfiled (not omitempty)
+	Position    int64        `json:"position"`
+	Name        string       `json:"name"`
+	Kind        FileKind     `json:"kind"`
+	SizeBytes   int64        `json:"sizeBytes"`
+	AddedAt     time.Time    `json:"addedAt"`
+	Status      FileStatus   `json:"status,omitempty"`
 	// Indexed is true after ingest has written retrieval chunks. Ready files
 	// stored without parsing stay false: they are viewable but invisible to
 	// chat and generate.

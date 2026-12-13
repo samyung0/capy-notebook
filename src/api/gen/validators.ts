@@ -3484,6 +3484,10 @@ export const ListOwnedFilesResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -3585,6 +3589,10 @@ export const CreateStandaloneBlankFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -3688,6 +3696,10 @@ export const MoveFilesResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -3800,6 +3812,10 @@ export const GetFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -3894,6 +3910,10 @@ export const updateFileBodyNameMax = 120;
 
 
 export const UpdateFileBody = zod.object({
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "name": zod.string().min(1).max(updateFileBodyNameMax).optional(),
   "topicId": zod.string().optional()
 })
@@ -3902,6 +3922,10 @@ export const UpdateFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -4130,6 +4154,10 @@ export const CloneFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -6068,6 +6096,10 @@ export const ListItemsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -9581,6 +9613,10 @@ export const ListRecentResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -11798,6 +11834,10 @@ export const ListWorkspaceFilesResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -11902,6 +11942,10 @@ export const CreateBlankFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -12686,6 +12730,10 @@ export const ListWorkspaceRecentResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),

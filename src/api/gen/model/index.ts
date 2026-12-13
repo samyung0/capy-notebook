@@ -211,6 +211,7 @@ export * from './filePage.ts';
 export * from './filePreview.ts';
 export * from './fileRights.ts';
 export * from './fileStatus.ts';
+export * from './filmDisplay.ts';
 export * from './flashcard.ts';
 export * from './flashcardAttemptRef.ts';
 export * from './flashcardSet.ts';
