@@ -1033,6 +1033,25 @@ fn people_s_merged_figures_are_kept_as_the_editor_keeps_them() {
         .unwrap();
 }
 
+#[test]
+fn resizing_a_marked_shape_reprojects_its_altitude() {
+    let doc = first_state();
+    run(&doc, json!([add(json!({"id":"q","type":"shape","shapeType":"rect","x":0,"y":0,"w":102,"h":102,"strokeWidth":2,
+        "marks":[{"id":"H","type":"point","at":[0,0],"shape":"rect","rule":{"kind":"foot","of":["rect-0","rect-2"],"from":"rect-3"}}]
+    }))])).unwrap();
+    let resize = |set: Value| {
+        run(
+            &doc,
+            json!([{"op":"edit","id":"q","seen":seen(&doc,"q"),"set":set}]),
+        )
+        .unwrap()
+    };
+    resize(json!({"w":202}));
+    assert_eq!(record(&doc, "q")["marks"][0]["at"], json!([-0.3, -0.3]));
+    resize(json!({"h":202}));
+    assert_eq!(record(&doc, "q")["marks"][0]["at"], json!([0, 0]));
+}
+
 /// An edit of a polygon's corners settles its ruled marks again, as the
 /// editor's corner drag does.
 #[test]

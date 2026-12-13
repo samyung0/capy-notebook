@@ -2,6 +2,7 @@ import {
   ConnectorElementModel,
   GroupElementModel,
   MindmapElementModel,
+  ShapeElementModel,
 } from '@blocksuite/affine/model';
 import { boardWrites } from '@blocksuite/affine/shared/utils';
 import type { CommandManager, PointerEventState } from '@blocksuite/affine/std';
@@ -16,7 +17,9 @@ import {
 import type { Store } from '@blocksuite/affine/store';
 import * as Y from 'yjs';
 import { userToast } from '@/components/ui/userToast';
+import { type ElementEntry, isElementEntry } from '@/features/graph/keyed';
 import { m } from '@/i18n';
+import type { ShapeMark } from './shapeMarks';
 
 /** The stores of boards at their room's cap (`setRoomSize`). */
 const full = new WeakSet<Store>();
@@ -494,19 +497,36 @@ export function writesOf(
   const each = branch ? 'style' : gesture;
   let values = 0;
   let grows = 0;
+  let linked = 0;
   const labels = new Set<ConnectorElementModel>();
   for (const model of written) {
     values += valuesWritten(model, each);
     grows += growthOf(model, each);
+    // Resizing can replace each ruled point's pair of stored coordinates.
+    // Count those map entries even on a single shape.
+    if (
+      (each === 'resize' || each === 'place') &&
+      model instanceof ShapeElementModel &&
+      model.marksCount
+    ) {
+      for (const [id, value] of model.marks?.entries() ?? []) {
+        if (!isElementEntry(value, id)) continue;
+        const mark = (value as ElementEntry<ShapeMark>).element;
+        if (mark.type !== 'point' || !mark.rule || !Array.isArray(mark.at))
+          continue;
+        linked++;
+        grows += numberGrowth(mark.at[0]) + numberGrowth(mark.at[1]);
+      }
+    }
     for (const connector of connectorsOf(model.id))
       if (!written.has(connector) && connector.hasLabel())
         labels.add(connector);
   }
   for (const connector of labels) grows += labelGrowth(connector);
   return {
-    elements: written.size + labels.size,
+    elements: written.size + labels.size + linked,
     grows,
-    values: values + labels.size,
+    values: values + labels.size + linked,
   };
 }
 

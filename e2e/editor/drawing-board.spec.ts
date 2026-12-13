@@ -4257,6 +4257,45 @@ test('a teacher closes an arc with two connected sides and hatches it', async ({
     .toMatchObject({ fillTo: ['bc', 'ca'], hatch: true });
 });
 
+test('stretching a marked square keeps the altitude perpendicular in the saved drawing', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  const gfx = "document.querySelector('affine-edgeless-root').gfx";
+  await page.evaluate(`{
+    const g=${gfx};
+    const plane=g.layer.canvasElements.find(e=>e.type==='plane');
+    const id=g.surface.addElement({type:'shape',shapeType:'rect',strokeWidth:0,
+      xywh:JSON.stringify([plane.x+plane.w/2-100,plane.y+plane.h/2-100,200,200]),
+      marks:{H:{order:'a0',element:{at:[0,0],id:'H',type:'point',shape:'rect',
+        rule:{kind:'foot',of:['rect-0','rect-2'],from:'rect-3'}}}}});
+    g.selection.set({editing:false,elements:[id]});
+  }`);
+  const right = page.locator(
+    'edgeless-selected-rect .handle[aria-label="right"]'
+  );
+  await expect(right).toBeVisible();
+  const [x, y] = await centreOf(right);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 110, y, { steps: 6 });
+  await page.mouse.up();
+  const result = await page.evaluate<{
+    w: number;
+    h: number;
+    at: number[];
+  }>(`(()=>{
+    const s=${gfx}.layer.canvasElements.find(e=>e.type==='shape');
+    return {w:s.w,h:s.h,at:s.marks.get('H').element.at};
+  })()`);
+  expect(result.w).toBeGreaterThan(result.h);
+  // Project the upper-left vertex onto the diagonal in units of the box.
+  const { w, h } = result;
+  const share = (h * h) / (w * w + h * h) - 0.5;
+  for (const coordinate of result.at) expect(coordinate).toBeCloseTo(share, 5);
+});
+
 test('a custom solid saves a folded sheet as one editable part', async ({
   page,
 }) => {
@@ -4279,6 +4318,20 @@ test('a custom solid saves a folded sheet as one editable part', async ({
   await vertices.fill(
     'A -4 0 2\nB 0 0 2\nC 0 0 -2\nD -4 0 -2\nE -2 3 2\nF -2 3 -2'
   );
+  await faces.fill('ABCD\nBCFE');
+  const preview = dialog.getByRole('img', {
+    name: 'Preview of your vertices and faces',
+  });
+  await expect(preview).toBeVisible();
+  await vertices.click({ position: { x: 18, y: 16 } });
+  await expect(dialog.getByText('4 left, 0 up, 2 towards you.')).toBeVisible();
+  await expect(preview.locator('circle')).toHaveCount(1);
+  await faces.click({ position: { x: 18, y: 16 } });
+  await expect(dialog.getByText('A → B → C → D → A')).toBeVisible();
+  await expect(preview.locator('polygon')).toHaveCount(1);
+  await faces.fill('ABCD\nBCFEZ');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog.getByText(/Check face 2/)).toBeVisible();
   await faces.fill('ABCD\nBCFE');
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect(dialog).toBeHidden();

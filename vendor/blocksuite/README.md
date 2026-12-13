@@ -1448,6 +1448,11 @@ Outside this directory, for BlockSuite:
     "Equation" placeholder shows on the canvas only, is left out of Done's copy
     of its note.
 
+98. During a shape resize the host previews its linked constructions and can
+    reject a size before the shape changes. On release it writes changed points
+    alongside the dimensions. Automatic text sizing and resize to one size use
+    the same hook, including grouped shapes (`shapeMarksReach.resize`, local change 98, 2026-12-13).
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

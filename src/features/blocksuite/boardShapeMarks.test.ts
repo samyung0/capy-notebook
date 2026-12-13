@@ -4,7 +4,8 @@ import { SurfaceStoreExtension } from '@blocksuite/affine/blocks/surface/store';
 import { StoreExtensionManager } from '@blocksuite/affine/ext-loader';
 import { shapeMarksPainter } from '@blocksuite/affine/gfx/shape';
 import { ShapeStoreExtension } from '@blocksuite/affine/gfx/shape/store';
-import { ShapeElementModel } from '@blocksuite/affine/model';
+import { Bound } from '@blocksuite/affine/global/gfx';
+import { ShapeElementModel, shapeMarksReach } from '@blocksuite/affine/model';
 import type { GfxController } from '@blocksuite/affine/std/gfx';
 import type { Store } from '@blocksuite/affine/store';
 import { MemoryBlobSource } from '@blocksuite/affine/sync';
@@ -17,6 +18,7 @@ import type { Vec } from '@/features/graph/model';
 import { m } from '@/i18n';
 import { boardEditorSession } from './boardEditorShell';
 import { boardFirstState } from './boardFirstState';
+import { writesOf } from './boardFull';
 import { draggedCorners, markListOf, shapeBinding } from './boardShapeMarks';
 import { unknownStore } from './boardUnknown';
 import { openRoomStore } from './roomStore';
@@ -163,6 +165,68 @@ function square(marks: ShapeMark[]) {
   );
   return { dispose, shape, store, surface };
 }
+
+it('previews a perpendicular during a stretch and shares its new foot and size as one undo step', () => {
+  const { shapes, stores, write, dispose, sync } = twoTabs({
+    shapeType: 'rect',
+    strokeWidth: 0,
+    xywh: '[0,0,100,100]',
+  });
+  const shape = shapes[0];
+  write(0, [
+    {
+      at: [0, 0],
+      id: 'H',
+      rule: { from: 'rect-3', kind: 'foot', of: ['rect-0', 'rect-2'] },
+      shape: 'rect',
+      type: 'point',
+    },
+  ]);
+  sync();
+  stores[0].captureSync();
+  const target = new Bound(0, 0, 200, 100);
+  expect(writesOf([shape], 'resize', () => [])).toMatchObject({
+    elements: 2,
+    values: 2,
+  });
+  shape.stash('xywh');
+  expect(shapeMarksReach.resize?.(shape, target, false)).toBe(true);
+  shape.xywh = target.serialize();
+  expect(shapeMarksPainter.hit?.(shape, [40, 80], 1)).toBe(true);
+  expect(markListOf(shape)[0]).toMatchObject({ at: [0, 0] });
+  stores[0].transact(() => {
+    expect(shapeMarksReach.resize?.(shape, target, true)).toBe(true);
+    shape.pop('xywh');
+  });
+  sync();
+  expect(shapes[1].xywh).toBe(target.serialize());
+  expect(markListOf(shapes[1])[0]).toMatchObject({ at: [-0.3, -0.3] });
+  stores[0].undo();
+  sync();
+  expect(shapes[1].xywh).toBe('[0,0,100,100]');
+  expect(markListOf(shapes[1])[0]).toMatchObject({ at: [0, 0] });
+  dispose();
+});
+
+it('stops a stretch before the projected foot would be clipped', () => {
+  const { shape, dispose } = square([
+    { at: [0, 0], id: 'A', shape: 'rect', type: 'point' },
+    { at: [0.04, 0.4], id: 'B', shape: 'rect', type: 'point' },
+    { at: [0.9, 0], id: 'P', shape: 'rect', type: 'point' },
+    {
+      at: [0.008_911, 0.089_109],
+      id: 'H',
+      rule: { from: 'P', kind: 'foot', of: ['A', 'B'] },
+      shape: 'rect',
+      type: 'point',
+    },
+  ]);
+  const narrow = new Bound(0, 0, 200, 10);
+  expect(shapeMarksReach.resize?.(shape, narrow, false)).toBe(false);
+  expect(shapeMarksReach.resize?.(shape, narrow, true)).toBe(false);
+  expect(markListOf(shape)[3]).toMatchObject({ at: [0.008_911, 0.089_109] });
+  dispose();
+});
 
 const ids = (shape: ShapeElementModel) => markListOf(shape).map(({ id }) => id);
 /** Every microtask run: a step's end. */

@@ -712,7 +712,8 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 fill_element(&kind, &mut stored);
             }
             // A figure written is settled as the editor settles its own.
-            if replace || FIGURES.iter().any(|key| set.contains_key(*key)) {
+            let resize = kind == "shape" && (set.contains_key("w") || set.contains_key("h"));
+            if replace || resize || FIGURES.iter().any(|key| set.contains_key(*key)) {
                 settle::settle_element(&kind, &mut stored, Some(&current))
                     .map_err(Refusal::invalid)?;
             }

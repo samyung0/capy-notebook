@@ -239,6 +239,26 @@ function movingWith(
   return out;
 }
 
+export function feetFit(after: GraphElement[], reach: Vec) {
+  // Clamping a source (even indirectly) also invalidates the projection.
+  if (after.some((m) => m.type === 'point' && m.rule?.kind === 'foot')) {
+    const clipped = after
+      .filter((m) => m.type === 'point' && outsideReach(m.coords, reach))
+      .map((m) => m.id);
+    if (clipped.length) {
+      const affected = movingWith(after, clipped);
+      if (
+        after.some(
+          (m) =>
+            m.type === 'point' && m.rule?.kind === 'foot' && affected.has(m.id)
+        )
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
 /** Whether a pixel is inside a closed path of pixels. */
 function inside([x, y]: Vec, path: Vec[]) {
   let within = false;
@@ -702,27 +722,7 @@ export function graphTools(host: ToolHost) {
     const after = extra.length
       ? settle([...extra, ...list], reach).slice(extra.length)
       : settle(list, reach);
-    // Clamping a source (even indirectly) also invalidates the projection.
-    if (
-      reach &&
-      after.some((m) => m.type === 'point' && m.rule?.kind === 'foot')
-    ) {
-      const clipped = after
-        .filter((m) => m.type === 'point' && outsideReach(m.coords, reach))
-        .map((m) => m.id);
-      if (clipped.length) {
-        const affected = movingWith(after, clipped);
-        if (
-          after.some(
-            (m) =>
-              m.type === 'point' &&
-              m.rule?.kind === 'foot' &&
-              affected.has(m.id)
-          )
-        )
-          return elements();
-      }
-    }
+    if (reach && !feetFit(after, reach)) return elements();
     return after;
   };
   const write = (next: GraphElement[]) => {

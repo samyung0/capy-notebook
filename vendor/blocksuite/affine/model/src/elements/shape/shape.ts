@@ -87,6 +87,8 @@ function observeMarks(
  * is on a mark at the view's `zoom`: only a press on a mark takes the shape
  * by its marks. */
 export const shapeMarksReach: {
+  // Capy (local change 98): preview linked points locally, store once on drop.
+  resize?: (model: ShapeElementModel, bound: Bound, commit: boolean) => boolean;
   extent: ((model: ShapeElementModel) => XYWH | null) | null;
   hit: ((model: ShapeElementModel, point: IVec, zoom: number) => boolean) | null;
 } = { extent: null, hit: null };

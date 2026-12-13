@@ -1133,7 +1133,7 @@ none (`board_agent/write.rs`).
     of its form); people's merged marks past it stay.
   - `settle.rs` (graph/rules.ts): an add or replace of a plane or shape, and
     an edit sending `elements`, `marks`, or a shape's `corners`, `from`,
-    `marksFrame`, `radius` or `shapeType`, is settled before the rules check,
+    `marksFrame`, `radius`, `shapeType`, `w` or `h`, is settled before the rules check,
     so ruled points are stored where their rules put them. Its arithmetic is
     JavaScript's (`Math.round`, V8's `Math.hypot`); `fixtures/settle-cases.json`
     pins the answers for both sides (`settleParity.test.ts`). What settling

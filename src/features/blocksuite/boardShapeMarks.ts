@@ -11,11 +11,12 @@ import type {
   SurfaceBlockComponent,
 } from '@blocksuite/affine/blocks/surface';
 import { shapeMarksPainter } from '@blocksuite/affine/gfx/shape';
-import type { SerializedXYWH } from '@blocksuite/affine/global/gfx';
+import { Bound, type SerializedXYWH } from '@blocksuite/affine/global/gfx';
 import {
   DefaultTheme,
   MindmapElementModel,
   type ShapeElementModel,
+  shapeMarksReach,
 } from '@blocksuite/affine/model';
 import type { GfxController } from '@blocksuite/affine/std/gfx';
 import * as Y from 'yjs';
@@ -39,8 +40,8 @@ import {
   type Vec,
 } from '@/features/graph/model';
 import type { ShapeEditing } from '@/features/graph/planeEditing';
-import { ruleRefs } from '@/features/graph/rules';
-import { freePointName } from '@/features/graph/tools';
+import { outsideReach, ruleRefs, settle } from '@/features/graph/rules';
+import { feetFit, freePointName } from '@/features/graph/tools';
 import type { View } from '@/features/graph/view';
 import type {
   BoundFigure,
@@ -122,9 +123,12 @@ const isStored = (model: ShapeElementModel, id: string) =>
   markListOf(model).some((mark) => mark.id === id);
 
 /** The outline of a shape that takes marks, as BlockSuite draws it now. */
-const outlineOfModel = (model: ShapeElementModel) => {
-  const [, , w, h] = model.deserializedXYWH;
-  return outlineOf({
+const outlineOfModel = (
+  model: ShapeElementModel,
+  w = model.deserializedXYWH[2],
+  h = model.deserializedXYWH[3]
+) =>
+  outlineOf({
     corners: model.corners,
     h,
     marksFrame: model.marksFrame,
@@ -132,7 +136,6 @@ const outlineOfModel = (model: ShapeElementModel) => {
     strokeWidth: model.strokeWidth,
     w,
   });
-};
 /** Board pixels a frame unit is wide and high. */
 const scaleOf = ({ size, span }: Outline): Vec => [
   size[0] / span[0],
@@ -183,8 +186,14 @@ type Drawn = {
 };
 const drawn = new WeakMap<ShapeElementModel, Drawn>();
 function drawnMarks(model: ShapeElementModel): Drawn {
+  const stored = markListOf(model);
+  const pending = resizePreview.get(model);
+  const marks =
+    pending && pending.xywh === model.xywh && pending.stored === stored
+      ? pending.next
+      : stored;
   const from = [
-    markListOf(model),
+    marks,
     model.xywh,
     model.strokeWidth,
     model.shapeType,
@@ -196,7 +205,7 @@ function drawnMarks(model: ShapeElementModel): Drawn {
   if (known?.from.every((value, i) => value === from[i])) return known;
   const outline = outlineOfModel(model);
   const next: Drawn = {
-    elements: marksToGraph(markListOf(model), markTypeOfModel(model), outline),
+    elements: marksToGraph(marks, markTypeOfModel(model), outline),
     extent: undefined,
     from,
     outline,
@@ -370,6 +379,49 @@ function editedElements(model: ShapeElementModel, outline: Outline) {
   }
   return [...ready, ...marks];
 }
+
+// The resize gesture stashes xywh locally. Its preview must not rewrite the
+// shared map or feed rounded coordinates into the next drag frame.
+const resizePreview = new WeakMap<
+  ShapeElementModel,
+  { xywh: SerializedXYWH; stored: ShapeMark[]; next: ShapeMark[] }
+>();
+shapeMarksReach.resize = (model, bound, commit) => {
+  if (commit) resizePreview.delete(model);
+  if (!takesMarks(model)) return true;
+  const shape = markTypeOfModel(model);
+  const stored = markListOf(model);
+  if (!stored.some((m) => m.shape === shape && m.type === 'point' && m.rule))
+    return true;
+  const original = Bound.deserialize(model.yMap.get('xywh') as SerializedXYWH);
+  if (original.w === bound.w && original.h === bound.h) {
+    resizePreview.delete(model);
+    return true;
+  }
+  const outline = outlineOfModel(model, bound.w, bound.h);
+  const reach: Vec = [
+    outline.span[0] * PLACE_REACH,
+    outline.span[1] * PLACE_REACH,
+  ];
+  const input = [
+    outlineElement(shape, outline),
+    ...editedElements(model, outline),
+  ];
+  const after = settle(input, reach);
+  if (!feetFit(after, reach)) return false;
+  const moved = new Map<string, ShapeMark>();
+  for (const [i, point] of after.entries()) {
+    if (point === input[i] || point.type !== 'point' || !point.rule) continue;
+    if (outsideReach(point.coords, reach)) return false;
+    const mark = markOfGraph(point, shape, outline);
+    if (mark) moved.set(mark.id, mark);
+  }
+  const next = stored.map((mark) => moved.get(mark.id) ?? mark);
+  if (commit) {
+    if (moved.size) writeMarks(model, next);
+  } else resizePreview.set(model, { next, stored, xywh: bound.serialize() });
+  return true;
+};
 
 const tidy = (value: number) => Math.round(value * 1e6) / 1e6 || 0;
 /** A corner's number in a ready-made point's id. */

@@ -2944,9 +2944,9 @@ html.dark:not([data-board-light]) .capy-board {
 }
 
 .capy-surface-dialog {
-  width: min(360px, calc(100% - 24px));
+  width: min(424px, calc(100% - 24px));
   max-height: calc(100dvh - 32px);
-  padding: 18px;
+  padding: 16px;
   margin: auto;
   color: var(--affine-text-primary-color);
   background: var(--affine-background-overlay-panel-color);

@@ -6395,7 +6395,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `hiddenEdges` (dashed, hidden or shown) and `marks`.
   - **Custom solid** (`SurfaceEditor.tsx`, `solid/surface.ts`, Rust `solid/surface.rs`) stores
     one `surface` part. Edit vertices and faces accepts one coordinate triple per
-    labelled line and one face per line. Letters identify vertex slots even after a
+    labelled line and one face per line. A local preview in the standard turn
+    highlights the cursor's vertex or face, reads out the X Y Z directions or
+    traces the closing edge. Invalid rows report their line on Apply. The draft
+    stays local until Apply. Letters identify vertex slots even after a
     corner is renamed. Keep the order of marked vertices and faces. Apply checks
     that the same editable part is still there and writes the complete shape in
     one undo step. Coordinates run from −20 to 20. Use up to 16 points, 24 flat
@@ -6968,7 +6971,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   foot or internal angle bisector. Two positive parts divide a segment in a
   ratio. Changing the source points updates the construction. On shape figures,
   the editor and MCP reject a construction or move that would put a foot
-  outside the storable area and distort the perpendicular. In Line style
+  outside the storable area and distort the perpendicular. Dragging the selection
+  frame, automatic text sizing and resizing to one size recalculate linked points on the proposed
+  outline (vendored local change 98). A size that would clip the result is
+  refused. Drag previews stay local. The drop recalculates from current marks,
+  writing changed entries with the box for one Undo. Full-board accounting
+  includes the linked point entries. In Line style
   select both arrowheads for a dimension. Label leader joins the midpoint
   to a displaced label. The pie editor marks a clockwise slice at its starting
   spoke. Slice selection uses the exact pointer angle. New spokes snap to
