@@ -47,6 +47,8 @@ import {
   type ShapeMark,
   takesMarks,
 } from './shapeMarks';
+import type { Statistics } from './statisticsData';
+import { drawStatistics } from './statisticsPaint';
 import { decodeStrokePoints, type StrokePoint } from './strokePoints';
 
 /** A saved board drawn from its data as an SVG string, without the editor: what's on
@@ -308,6 +310,17 @@ function drawItem(
       return ends ? drawBranch(ends, pen) : '';
     case 'plane':
       return drawPlane(box, fields, pen, n, detail);
+    case 'statistics': {
+      const { x, y, w, h } = box;
+      const recorder = new SvgRecorder(w, h, canvasMeasure, `s${n}`);
+      drawStatistics(
+        recorder,
+        { h, w, x: 0, y: 0 },
+        fields.data as Statistics,
+        EXPORT_PAPER
+      );
+      return recorder.nested(x, y, w, h);
+    }
     case 'chart':
       return drawChart(box, fields, pen);
     case 'formula':

@@ -242,21 +242,30 @@ function build(form: SolidForm): Solid {
         );
         break;
       }
-      case 'pyramid': {
-        const w = 'w' in part ? part.w : 0;
-        const bottom = stacked ? stacked.ids : square(w, w);
+      case 'pyramid':
+      case 'triangularPyramid':
+      case 'rectangularPyramid': {
+        let bottom: number[];
+        if (stacked) bottom = stacked.ids;
+        else if (part.kind === 'triangularPyramid') {
+          const { w, d } = part;
+          bottom = [
+            at([-w / 2, y0, d / 2]),
+            at([w / 2, y0, d / 2]),
+            at([0, y0, -d / 2]),
+          ];
+        } else if ('w' in part)
+          bottom = square(part.w, 'd' in part ? part.d : part.w);
+        else break;
+        // The foot of the height is the base centroid, one third of the
+        // way back from AB on a triangular base.
         const apex = at(
           add(mean(bottom.map((id) => vertices[id])), [0, part.h, 0])
         );
         shape.corners = [...bottom, apex];
-        const c = shape.corners;
-        polygons.push(
-          [c[0], c[1], c[2], c[3]],
-          [c[0], c[1], c[4]],
-          [c[1], c[2], c[4]],
-          [c[2], c[3], c[4]],
-          [c[3], c[0], c[4]]
-        );
+        polygons.push(bottom);
+        for (const [i, a] of bottom.entries())
+          polygons.push([a, bottom[(i + 1) % bottom.length], apex]);
         bottomFlat = 0;
         break;
       }
@@ -421,13 +430,17 @@ function build(form: SolidForm): Solid {
   for (const [part, shape] of parts.entries()) {
     // A cone's apex, its only corner, takes no letter.
     if (shape.kind === 'cone') continue;
+    const pyramid =
+      shape.kind === 'pyramid' ||
+      shape.kind === 'rectangularPyramid' ||
+      shape.kind === 'triangularPyramid';
     shape.corners.forEach((vertex, corner) => {
       if (named.has(vertex)) return;
       named.add(vertex);
       const text =
         shape.kind === 'sphere'
           ? 'O'
-          : shape.kind === 'pyramid' && corner === 4
+          : pyramid && corner === shape.corners.length - 1
             ? 'V'
             : (LETTERS[letter++] ?? '');
       corners.push({ letter: text, ref: { corner, part }, vertex });

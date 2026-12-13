@@ -1025,6 +1025,78 @@ pub const ELEMENTS: &[Element] = &[
         ],
     },
     Element {
+        kind: "statistics",
+        boards: &["question", "workspace"],
+        assets: Assets {
+            file: "none",
+            counts: false,
+        },
+        picture: "itself",
+        card: "sketch",
+        keys: &[
+            Key {
+                name: "comments",
+                required: false,
+                unset: true,
+                value: "booleans",
+            },
+            Key {
+                name: "hidden",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "id",
+                required: true,
+                unset: false,
+                value: "id",
+            },
+            Key {
+                name: "index",
+                required: false,
+                unset: true,
+                value: "string",
+            },
+            Key {
+                name: "lockedBySelf",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "seed",
+                required: false,
+                unset: true,
+                value: "number",
+            },
+            Key {
+                name: "type",
+                required: true,
+                unset: false,
+                value: "string",
+            },
+            Key {
+                name: "data",
+                required: true,
+                unset: false,
+                value: "statisticsData",
+            },
+            Key {
+                name: "rotate",
+                required: false,
+                unset: true,
+                value: "number",
+            },
+            Key {
+                name: "xywh",
+                required: true,
+                unset: false,
+                value: "place",
+            },
+        ],
+    },
+    Element {
         kind: "formula",
         boards: &["question", "workspace"],
         assets: Assets {
@@ -2062,6 +2134,7 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
             ("yaw", "-34"),
         ],
     ),
+    ("statistics", &[("rotate", "0")]),
     (
         "text",
         &[
@@ -2408,6 +2481,13 @@ pub mod limits {
     pub const SOLID_SIZE_MIN: i64 = 1;
     pub const SOLID_TEXT_MAX: i64 = 16;
     pub const SPOKES_MAX: i64 = 60;
+    pub const STATS_BINS_MAX: i64 = 24;
+    pub const STATS_KEY_MAX: i64 = 48;
+    pub const STATS_LABEL_MAX: i64 = 32;
+    pub const STATS_LEAVES_MAX: i64 = 32;
+    pub const STATS_ROWS_MAX: i64 = 16;
+    pub const STATS_STEM_MAX: i64 = 6;
+    pub const STATS_VALUE_MAX: i64 = 1000000;
     pub const TEXT_SIZE_MAX: i64 = 96;
     pub const TEXT_SIZE_MIN: i64 = 8;
 }

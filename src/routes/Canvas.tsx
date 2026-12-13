@@ -6,6 +6,7 @@ import {
   useWorkspaces,
 } from '@/api/hooks';
 import { PagePanel } from '@/components/app/layout';
+import { useStatisticsEditor } from '@/features/blocksuite/useStatisticsEditor';
 import { BoardPresenceMarks } from '@/features/canvas/BoardPresenceMarks';
 import {
   CanvasBoardPanel,
@@ -107,12 +108,14 @@ function OwnCanvas({
     readAt,
   });
   const { openPlane, planeEditor } = usePlaneEditor();
+  const { openStatistics, statisticsEditor } = useStatisticsEditor();
   const state = useCanvasBoard(container, id, {
     checking,
     gone,
     link,
     onBoard,
     openPlane,
+    openStatistics,
     workspace: links,
   });
   return (
@@ -125,6 +128,7 @@ function OwnCanvas({
         <CanvasMaterialCards link={link} materials={listed} />
         <BoardPresenceMarks presence={state.presence} />
         {planeEditor}
+        {statisticsEditor}
         <CanvasMaterialDialog
           material={editing}
           onClose={() => setEditing(null)}

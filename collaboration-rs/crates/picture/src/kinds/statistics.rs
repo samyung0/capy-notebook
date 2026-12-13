@@ -1,0 +1,459 @@
+//! Exam statistics cards. Keep the layout in step with `statisticsPaint.ts`.
+//! The same bounded reader serves both the agent's writes and the picture.
+
+use super::plane::canvas::{Baseline, Canvas};
+use super::plane::graph::{Paper, arial, export_paper};
+use super::{Align, Ctx, Props, js_string};
+use crate::board::{Item, Value};
+use crate::catalog::limits;
+use crate::geometry::Matrix;
+use crate::{Refusal, display};
+use tiny_skia::{LineCap, LineJoin};
+use yrs::Any;
+
+enum Statistics<'a> {
+    Box([f64; 5]),
+    Histogram {
+        edges: Vec<f64>,
+        frequencies: Vec<f64>,
+        x_label: &'a str,
+        y_label: &'a str,
+    },
+    StemLeaf {
+        rows: Vec<(&'a str, &'a str)>,
+        key: &'a str,
+    },
+}
+
+fn text(value: &Any, max: i64, required: bool) -> Option<&str> {
+    let Any::String(s) = value else { return None };
+    // Limit the walk even when reading an oversized pasted field. As in
+    // String.trim(), the BOM counts as a space and U+0085 does not.
+    let whitespace = |c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}');
+    (s.len() <= 4 * max as usize
+        && s.chars().count() <= max as usize
+        && !s.contains(['\x7f', '\u{2028}', '\u{2029}'])
+        && !s.bytes().any(|b| b < 32)
+        && (!required || !s.trim_matches(whitespace).is_empty()))
+    .then_some(s.as_ref())
+}
+
+fn numbers(value: &Any, count: usize) -> Option<Vec<f64>> {
+    let Any::Array(items) = value else {
+        return None;
+    };
+    if items.len() != count {
+        return None;
+    }
+    items
+        .iter()
+        .map(|item| {
+            let Any::Number(n) = *item else {
+                return None;
+            };
+            let milli = n * 1000.0;
+            (n.abs() <= limits::STATS_VALUE_MAX as f64
+                && (milli.round() - milli).abs() <= 1e-6
+                && milli.round() / 1000.0 == n)
+                .then_some(n)
+        })
+        .collect()
+}
+
+fn parse(data: &Any) -> Option<Statistics<'_>> {
+    let Any::Map(map) = data else { return None };
+    let Any::String(kind) = map.get("kind")? else {
+        return None;
+    };
+    match kind.as_ref() {
+        "box" if map.len() == 2 => {
+            let values: [f64; 5] = numbers(map.get("values")?, 5)?.try_into().ok()?;
+            (values.is_sorted() && values[0] < values[4]).then_some(Statistics::Box(values))
+        }
+        "histogram" if map.len() == 5 => {
+            let bins = map.get("frequencies")?;
+            let Any::Array(items) = bins else { return None };
+            if !(1..=limits::STATS_BINS_MAX as usize).contains(&items.len()) {
+                return None;
+            }
+            let frequencies = numbers(bins, items.len())?;
+            let edges = numbers(map.get("edges")?, items.len() + 1)?;
+            if !edges.windows(2).all(|pair| pair[0] < pair[1])
+                || !frequencies.iter().all(|&n| n >= 0.0 && n.fract() == 0.0)
+                || !frequencies.iter().any(|&n| n > 0.0)
+            {
+                return None;
+            }
+            Some(Statistics::Histogram {
+                edges,
+                frequencies,
+                x_label: text(map.get("xLabel")?, limits::STATS_LABEL_MAX, true)?,
+                y_label: text(map.get("yLabel")?, limits::STATS_LABEL_MAX, true)?,
+            })
+        }
+        "stemLeaf" if map.len() == 3 => {
+            let Any::Array(rows) = map.get("rows")? else {
+                return None;
+            };
+            if !(1..=limits::STATS_ROWS_MAX as usize).contains(&rows.len()) {
+                return None;
+            }
+            let rows = rows
+                .iter()
+                .map(|row| {
+                    let Any::Map(fields) = row else { return None };
+                    if fields.len() != 2 {
+                        return None;
+                    }
+                    Some((
+                        text(fields.get("stem")?, limits::STATS_STEM_MAX, true)?,
+                        text(fields.get("leaves")?, limits::STATS_LEAVES_MAX, false)?,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(Statistics::StemLeaf {
+                rows,
+                key: text(map.get("key")?, limits::STATS_KEY_MAX, true)?,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// A plain `statistics.data` record accepted on the board.
+pub fn valid_statistics(data: &Any) -> bool {
+    parse(data).is_some()
+}
+
+pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
+    let p = Props(item);
+    let data = match p.raw("data") {
+        Some(Value::Plain(value)) => parse(value),
+        _ => None,
+    }
+    .ok_or_else(|| Refusal::Board(format!("statistics {}: data", item.id)))?;
+    let [x, y, w, h] = p.xywh()?;
+    let rotate = p.number("rotate", 0.0)?;
+    if w <= 0.0 || h <= 0.0 {
+        return Ok(Vec::new());
+    }
+    let matrix = ctx
+        .frame
+        .origin(x, y)
+        .translate(w / 2.0, h / 2.0)
+        .rotate(rotate)
+        .translate(-w / 2.0, -h / 2.0);
+    let paper = export_paper();
+    let mut card = Canvas::new(ctx.fonts, matrix);
+    card.pen.fill = Some(paper.paper);
+    card.fill_rect(0.0, 0.0, w, h);
+    card.clipped([0.0, 0.0, w, h], |card| {
+        let scale = (w / 600.0).min(h / 360.0);
+        let transform = matrix
+            .translate((w - 600.0 * scale) / 2.0, (h - 360.0 * scale) / 2.0)
+            .multiply(Matrix::scale(scale));
+        let mut c = Canvas::new(ctx.fonts, transform);
+        c.pen.cap = LineCap::Round;
+        c.pen.join = LineJoin::Round;
+        match data {
+            Statistics::Box(values) => box_plot(&mut c, &paper, values)?,
+            Statistics::Histogram {
+                edges,
+                frequencies,
+                x_label,
+                y_label,
+            } => histogram(&mut c, &paper, &edges, &frequencies, x_label, y_label)?,
+            Statistics::StemLeaf { rows, key } => stem_leaf(&mut c, &paper, &rows, key)?,
+        }
+        card.items.extend(c.items);
+        Ok(())
+    })?;
+    card.pen.stroke = Some(paper.edge);
+    card.set_line_width(1.0);
+    card.stroke_rect(0.0, 0.0, w, h);
+    Ok(card.items)
+}
+
+fn line(c: &mut Canvas, x: f64, y: f64, end_x: f64, end_y: f64) {
+    c.begin_path();
+    c.move_to(x, y);
+    c.line_to(end_x, end_y);
+    c.stroke();
+}
+
+// Width reserved per digit at 15px, halved for centered labels.
+fn half(label: &str) -> f64 {
+    label.len() as f64 * 4.25
+}
+
+fn box_plot(c: &mut Canvas, paper: &Paper, values: [f64; 5]) -> Result<(), Refusal> {
+    let x = |v: f64| 56.0 + 488.0 * (v - values[0]) / (values[4] - values[0]);
+    let [low, q1, median, q3, high] = values.map(x);
+    c.set_line_width(2.0);
+    c.pen.stroke = paper.ink;
+    line(c, low, 150.0, q1, 150.0);
+    line(c, q3, 150.0, high, 150.0);
+    for end in [low, high] {
+        line(c, end, 116.0, end, 184.0);
+    }
+    if q1 != q3 {
+        c.pen.fill = Some(paper.minor);
+        c.fill_rect(q1, 84.0, q3 - q1, 132.0);
+        c.stroke_rect(q1, 84.0, q3 - q1, 132.0);
+    }
+    c.set_line_width(3.0);
+    line(c, median, 84.0, median, 216.0);
+
+    // Spread adjacent labels from either end while retaining exact tick positions.
+    let mut ticks = Vec::new();
+    let mut edge = 8.0;
+    for (i, v) in values.into_iter().enumerate() {
+        if i > 0 && v == values[i - 1] {
+            continue;
+        }
+        let label = js_string(v);
+        let center = x(v).max(edge + half(&label));
+        edge = center + half(&label) + 8.0;
+        ticks.push((x(v), center, label));
+    }
+    edge = 592.0;
+    for (_, center, label) in ticks.iter_mut().rev() {
+        *center = center.min(edge - half(label));
+        edge = *center - half(label) - 8.0;
+    }
+    c.pen.stroke = Some(paper.axis);
+    c.set_line_width(1.5);
+    line(c, low, 252.0, high, 252.0);
+    let font = arial(c, 15.0)?;
+    c.pen.fill = Some(paper.text);
+    for (at, center, label) in ticks {
+        line(c, at, 247.0, at, 258.0);
+        if at != center {
+            line(c, at, 258.0, center, 277.0);
+        }
+        c.fill_text(
+            &font,
+            &label,
+            center,
+            292.0,
+            Align::Center,
+            Baseline::Middle,
+        )?;
+    }
+    Ok(())
+}
+
+fn histogram(
+    c: &mut Canvas,
+    paper: &Paper,
+    edges: &[f64],
+    frequencies: &[f64],
+    x_label: &str,
+    y_label: &str,
+) -> Result<(), Refusal> {
+    // Integer thousandths for edges and units of 10^-7 for density.
+    let milli: Vec<_> = edges.iter().map(|v| (v * 1000.0).round()).collect();
+    let density: Vec<_> = frequencies
+        .iter()
+        .zip(milli.windows(2))
+        .map(|(n, pair)| n * 1e10 / (pair[1] - pair[0]))
+        .collect();
+    let peak = density.iter().copied().fold(0.0, f64::max);
+    let mut unit = 1.0;
+    while unit * 60.0 < peak {
+        unit *= 10.0;
+    }
+    let step = unit
+        * if peak <= 6.0 * unit {
+            1.0
+        } else if peak <= 12.0 * unit {
+            2.0
+        } else if peak <= 30.0 * unit {
+            5.0
+        } else {
+            10.0
+        };
+    let count = (peak / step).ceil();
+    let last = frequencies.len();
+    let xs: Vec<_> = milli
+        .iter()
+        .map(|v| 108.0 + 436.0 * (v - milli[0]) / (milli[last] - milli[0]))
+        .collect();
+    let base = 270.0;
+    let font = arial(c, 15.0)?;
+    c.pen.fill = Some(paper.number);
+    c.pen.stroke = Some(paper.rule);
+    c.set_line_width(1.0);
+    for i in 0..=count as usize {
+        let y = base - 216.0 * i as f64 / count;
+        line(c, 108.0, y, 544.0, y);
+        let label = js_string(i as f64 * step / 1e7);
+        c.fill_text(&font, &label, 98.0, y, Align::Right, Baseline::Middle)?;
+    }
+    c.pen.fill = Some(paper.major);
+    c.pen.stroke = paper.ink;
+    c.set_line_width(1.75);
+    for (i, d) in density.iter().enumerate() {
+        if *d == 0.0 {
+            continue;
+        }
+        let h = 216.0 * d / (step * count);
+        let w = xs[i + 1] - xs[i];
+        c.fill_rect(xs[i], base - h, w, h);
+        c.stroke_rect(xs[i], base - h, w, h);
+    }
+    c.pen.stroke = Some(paper.axis);
+    c.set_line_width(1.5);
+    line(c, 108.0, 54.0, 108.0, base);
+    line(c, 108.0, base, 544.0, base);
+    c.pen.fill = Some(paper.number);
+    let mut next = [0.0, 0.0];
+    let stop = xs[last] - half(&js_string(edges[last])) - 6.0;
+    for (i, v) in edges.iter().enumerate() {
+        let x = xs[i];
+        line(c, x, base, x, base + 6.0);
+        let label = js_string(*v);
+        let row = if i == last || (x - half(&label) >= next[0] && x + half(&label) <= stop) {
+            0
+        } else {
+            1
+        };
+        if x - half(&label) < next[row] {
+            continue;
+        }
+        c.fill_text(
+            &font,
+            &label,
+            x,
+            289.0 + row as f64 * 18.0,
+            Align::Center,
+            Baseline::Middle,
+        )?;
+        next[row] = x + half(&label) + 6.0;
+    }
+    c.pen.fill = Some(paper.text);
+    let axis = arial(c, 17.0)?;
+    c.fill_text(&axis, y_label, 300.0, 24.0, Align::Center, Baseline::Middle)?;
+    c.fill_text(
+        &axis,
+        x_label,
+        300.0,
+        337.0,
+        Align::Center,
+        Baseline::Middle,
+    )
+}
+
+fn stem_leaf(
+    c: &mut Canvas,
+    paper: &Paper,
+    rows: &[(&str, &str)],
+    key: &str,
+) -> Result<(), Refusal> {
+    let pitch = (288.0 / rows.len() as f64).min(40.0);
+    let height = pitch * rows.len() as f64;
+    let top = (360.0 - height - 48.0) / 2.0;
+    let size = (pitch * 0.78).floor().min(24.0);
+    let font = arial(c, size)?;
+    let (mut stems, mut leaves) = (0.0f64, 0.0f64);
+    for (stem, leaf) in rows {
+        stems = stems.max(font.width(stem)?);
+        leaves = leaves.max(font.width(leaf)?);
+    }
+    let scale = (520.0 / (stems + leaves)).min(1.0);
+    let split = 300.0 + (stems - leaves) * scale / 2.0;
+    c.pen.stroke = paper.ink;
+    c.set_line_width(2.0);
+    line(c, split, top, split, top + height);
+    c.pen.fill = Some(paper.text);
+    let body = arial(c, (size * scale).floor())?;
+    for (i, (stem, leaf)) in rows.iter().enumerate() {
+        let y = top + pitch * (i as f64 + 0.5);
+        c.fill_text(&body, stem, split - 16.0, y, Align::Right, Baseline::Middle)?;
+        c.fill_text(&body, leaf, split + 16.0, y, Align::Left, Baseline::Middle)?;
+    }
+    let width = arial(c, 17.0)?.width(key)?;
+    let key_font = arial(c, (17.0 * (552.0 / width).min(1.0)).floor())?;
+    c.fill_text(
+        &key_font,
+        key,
+        300.0,
+        top + height + 32.0,
+        Align::Center,
+        Baseline::Middle,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Fonts;
+    use serde_json::json;
+
+    fn valid(record: serde_json::Value) -> bool {
+        valid_statistics(&Any::from_json(&record.to_string()).unwrap())
+    }
+
+    #[test]
+    fn summaries_allow_ties_and_thousandths_but_require_a_span() {
+        let summary = |values| json!({"kind":"box","values":values});
+        assert!(valid(summary([-1e6, 1.001, 1.001, 1.001, 1e6])));
+        assert!(!valid(summary([1.0; 5])));
+        assert!(!valid(summary([1.0, 1.0001, 2.0, 3.0, 4.0])));
+        assert!(!valid(summary([1.0, 3.0, 2.0, 3.0, 4.0])));
+    }
+
+    #[test]
+    fn histogram_requires_one_count_per_interval_and_nonblank_labels() {
+        let mut record = json!({"kind":"histogram","edges":[-2,0,4],"frequencies":[0,1_000_000],
+            "xLabel":"Age","yLabel":"Frequency density"});
+        assert!(valid(record.clone()));
+        for bins in [json!([0]), json!([0, 0]), json!([0, 1.5]), json!([1, -1])] {
+            record["frequencies"] = bins;
+            assert!(!valid(record.clone()));
+        }
+        record["frequencies"] = json!([2, 4]);
+        record["xLabel"] = json!(" \u{feff}");
+        assert!(!valid(record));
+    }
+
+    #[test]
+    fn stem_leaf_keeps_empty_rows_and_literal_leaves_and_counts_code_points() {
+        let mut record = json!({"kind":"stemLeaf","rows":[{"stem":"1","leaves":""},{"stem":"2","leaves":"2  x 4"}],
+            "key":"🟠".repeat(48)});
+        assert!(valid(record.clone()));
+        record["key"] = json!("A\u{2028}B");
+        assert!(!valid(record.clone()));
+        record["key"] = json!("1 | 3 = 13");
+        record["rows"][1]["extra"] = json!(1);
+        assert!(!valid(record));
+    }
+
+    #[test]
+    fn adjacent_bars_have_area_proportional_to_frequency() {
+        let fonts = Fonts::load().unwrap();
+        let mut c = Canvas::new(&fonts, Matrix::IDENTITY);
+        histogram(
+            &mut c,
+            &export_paper(),
+            &[2.0, 3.0, 6.0],
+            &[3.0, 3.0],
+            "Age",
+            "Frequency density",
+        )
+        .unwrap();
+        let bars: Vec<_> = c
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Fill { path, .. } => Some(path.bounds()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].right(), bars[1].left());
+        assert_eq!(bars[0].bottom(), bars[1].bottom());
+        assert_eq!(bars[1].width(), bars[0].width() * 3.0);
+        assert_eq!(bars[0].height(), bars[1].height() * 3.0);
+    }
+}

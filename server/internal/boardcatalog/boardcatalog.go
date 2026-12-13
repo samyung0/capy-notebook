@@ -71,7 +71,7 @@ var Values = []string{
 	"connection", "shadow", "labelStyle", "labelOffset", "labelConstraints",
 	"groupChildren", "mindmapChildren", "booleanMap",
 	"background", "edgeless",
-	"polygonCorners", "marksFrame", "solidForm", "pitch",
+	"polygonCorners", "marksFrame", "solidForm", "pitch", "statisticsData",
 	"card:link", "card:material", "card:picture",
 }
 
@@ -431,6 +431,13 @@ func Get() Catalog {
 				req("spokes", "keyed:SPOKES_MAX:spoke"),
 				req("xywh", "place"),
 			)},
+			// One statistics data set per card. Histogram edges and frequencies
+			// must change together, even across concurrent edits.
+			{Type: "statistics", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
+				req("data", "statisticsData"),
+				opt("rotate", "number"),
+				req("xywh", "place"),
+			)},
 			{Type: "formula", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("latex", "upTo:LATEX_MAX"),
 				opt("rotate", "number"),
@@ -527,12 +534,13 @@ func Get() Catalog {
 			{Flavour: "affine:page", Name: "area", Boards: []string{Question}},
 		},
 		Defaults: map[string]map[string]any{
-			"chart":     {"rotate": 0},
-			"connector": {"mode": 2, "roughness": 1.4, "stroke": "#929292", "strokeStyle": "solid", "strokeWidth": 4},
-			"formula":   {"rotate": 0},
-			"group":     {},
-			"mindmap":   {"layoutType": 0, "style": 1},
-			"plane":     {"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false, "polar": false, "rotate": 0},
+			"chart":      {"rotate": 0},
+			"statistics": {"rotate": 0},
+			"connector":  {"mode": 2, "roughness": 1.4, "stroke": "#929292", "strokeStyle": "solid", "strokeWidth": 4},
+			"formula":    {"rotate": 0},
+			"group":      {},
+			"mindmap":    {"layoutType": 0, "style": 1},
+			"plane":      {"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false, "polar": false, "rotate": 0},
 			"shape": {
 				"fillColor": "#fcd34d", "filled": false, "maxWidth": false, "padding": []any{10, 20},
 				"radius": 0, "rotate": 0, "roughness": 1.4, "shadow": nil, "shapeStyle": "General",
@@ -593,10 +601,19 @@ func Get() Catalog {
 			// A formula card's LaTeX, as a graph's formula.
 			"LATEX_MAX": fieldlimits.QuestionGraphLatex,
 			// A bar chart's bars and its axis top; a pie's lines and labels.
-			"BARS_MAX":   24,
-			"AXIS_MAX":   1_000_000_000,
-			"SPOKES_MAX": 60,
-			"LABELS_MAX": 60,
+			"BARS_MAX": 24,
+			// One typed statistics data set. Coordinates use up to three
+			// decimal places, frequencies are whole counts.
+			"STATS_BINS_MAX":   24,
+			"STATS_VALUE_MAX":  1_000_000,
+			"STATS_ROWS_MAX":   16,
+			"STATS_STEM_MAX":   6,
+			"STATS_LEAVES_MAX": 32,
+			"STATS_KEY_MAX":    48,
+			"STATS_LABEL_MAX":  32,
+			"AXIS_MAX":         1_000_000_000,
+			"SPOKES_MAX":       60,
+			"LABELS_MAX":       60,
 			// A pie label's text size in pixels, as its frame's corners set it, as a
 			// graph label's.
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,

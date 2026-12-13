@@ -21,6 +21,7 @@ mod plane;
 mod rough;
 mod shape;
 mod solid;
+pub(crate) mod statistics;
 mod stroke;
 mod text;
 
@@ -228,6 +229,7 @@ fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         (Some("itself"), "chart") => chart::draw(item, ctx),
         (Some("itself"), "formula") => formula::draw(item, ctx),
         (Some("itself"), "solid") => solid::draw(item, ctx),
+        (Some("itself"), "statistics") => statistics::draw(item, ctx),
         (_, other) => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
 }

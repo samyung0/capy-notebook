@@ -984,6 +984,81 @@ export const BOARD_CATALOG = {
       ]
     },
     {
+      "type": "statistics",
+      "boards": [
+        "question",
+        "workspace"
+      ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "data",
+          "required": true,
+          "unset": false,
+          "value": "statisticsData"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
+      ]
+    },
+    {
       "type": "formula",
       "boards": [
         "question",
@@ -2073,6 +2148,9 @@ export const BOARD_CATALOG = {
       "rotate": 0,
       "yaw": -34
     },
+    "statistics": {
+      "rotate": 0
+    },
     "text": {
       "color": {
         "dark": "#ffffff",
@@ -2255,6 +2333,13 @@ export const BOARD_CATALOG = {
     "SOLID_SIZE_MIN": 1,
     "SOLID_TEXT_MAX": 16,
     "SPOKES_MAX": 60,
+    "STATS_BINS_MAX": 24,
+    "STATS_KEY_MAX": 48,
+    "STATS_LABEL_MAX": 32,
+    "STATS_LEAVES_MAX": 32,
+    "STATS_ROWS_MAX": 16,
+    "STATS_STEM_MAX": 6,
+    "STATS_VALUE_MAX": 1000000,
     "TEXT_SIZE_MAX": 96,
     "TEXT_SIZE_MIN": 8
   },

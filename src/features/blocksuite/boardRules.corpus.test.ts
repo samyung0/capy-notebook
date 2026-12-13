@@ -75,6 +75,7 @@ import { PICTURE_FLAVOUR, PictureStoreExtension } from './boardPicture';
 // The plane's, formula's and solid's modules register their element types.
 import './boardFormula';
 import './boardSolid';
+import './boardStatistics';
 import { moveArea } from './boardArea';
 import { AREA_PROP } from './boardGeometry';
 import {
@@ -2018,6 +2019,10 @@ const ADD_INPUTS: Record<
   solid: {
     form: [{ d: 4, h: 3, id: 'abcd1234', kind: 'cuboid', w: 6 }],
     xywh: '[0,0,300,250]',
+  },
+  statistics: {
+    data: { kind: 'box', values: [2, 4, 6, 7, 10] },
+    xywh: '[0,0,600,360]',
   },
   text: { text: new Y.Text('x'), xywh: '[0,0,32,32]' },
 };

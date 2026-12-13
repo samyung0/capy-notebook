@@ -5,6 +5,7 @@ import {
   type DrawingBoardOptions,
   mountDrawingBoard,
 } from '@/features/blocksuite/drawingBoard';
+import { useStatisticsEditor } from '@/features/blocksuite/useStatisticsEditor';
 import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
 
 /** The drawing answer's board on its own, for building it, for its spec and for
@@ -16,6 +17,7 @@ import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
  * `?unmounted` mounts nothing until `__mount`. */
 export default function DevDrawingBoard() {
   const { openPlane, planeEditor } = usePlaneEditor();
+  const { openStatistics, statisticsEditor } = useStatisticsEditor();
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = container.current;
@@ -30,6 +32,7 @@ export default function DevDrawingBoard() {
       board = mountDrawingBoard(host, {
         board: 'question',
         openPlane,
+        openStatistics,
         plane: true,
         saved: __benchBoard,
       });
@@ -40,6 +43,7 @@ export default function DevDrawingBoard() {
       board?.unmount('save');
       board = mountDrawingBoard(host, {
         openPlane,
+        openStatistics,
         ...options,
         board: 'question',
       });
@@ -67,6 +71,7 @@ export default function DevDrawingBoard() {
   return (
     <div className="h-dvh w-full [&>div]:h-full" ref={container}>
       {planeEditor}
+      {statisticsEditor}
     </div>
   );
 }

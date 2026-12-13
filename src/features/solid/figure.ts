@@ -911,14 +911,16 @@ function bestSeen(p: Projection, flat: Flat, at: Vec3, other: Vec3): Vec3 {
   const toOther = sub2(p.onScreen(other), corner);
   let best = add(at, first);
   let most = -1;
-  for (let step = 0; step < 24; step++) {
+  // Opposite arms project to equal areas. Sample a half-turn and pick the clockwise arm.
+  for (let step = 0; step < 12; step++) {
     const t = (step / 24) * Math.PI * 2;
-    const to = add(at, add(mul(first, Math.cos(t)), mul(second, Math.sin(t))));
+    const arm = add(mul(first, Math.cos(t)), mul(second, Math.sin(t)));
+    const to = add(at, arm);
     const [dx, dy] = sub2(p.onScreen(to), corner);
-    const turn = Math.abs(toOther[0] * dy - toOther[1] * dx);
-    if (turn > most) {
-      most = turn;
-      best = to;
+    const turn = toOther[0] * dy - toOther[1] * dx;
+    if (Math.abs(turn) > most) {
+      most = Math.abs(turn);
+      best = turn < 0 ? sub(at, arm) : to;
     }
   }
   return best;

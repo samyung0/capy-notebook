@@ -97,7 +97,7 @@ fn joined(item: &Item) -> Result<Joined, Refusal> {
                     other => polygon(&rough::corners(&p, other)?, true),
                 }
             }
-            "text" | "plane" | "chart" | "formula" | "solid" => polygon(&BOX, true),
+            "text" | "plane" | "chart" | "formula" | "solid" | "statistics" => polygon(&BOX, true),
             other => {
                 return Err(Refusal::Unsupported(format!(
                     "connectors joined to {other} elements"

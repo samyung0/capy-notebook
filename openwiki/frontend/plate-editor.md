@@ -6387,12 +6387,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
 - **Solid cards** (Epo 2026-12-05, canvas XcdhqFbj25p9TYRrsEA3xg, B1, R1, P1 and K1;
   2026-12-06 round 3, S1, C1 and H1 on board 12; `boardSolid.ts`, stored values in
   `src/features/solid/form.ts`, geometry in `mesh.ts`, drawing in `figure.ts` and
-  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds nine stamps
-  (cube, cuboid, triangular prism, square pyramid, cylinder, cone, sphere, hemisphere,
-  frustum). A pick follows the pointer as the real figure; a click places a 300 × 250
+  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds eleven stamps
+  (cube, cuboid, triangular prism, square, triangular and rectangular pyramids,
+  cylinder, cone, sphere, hemisphere and frustum). A pick follows the pointer as the real figure; a click places a 300 × 250
   card (`SOLID_CARD`) and a drag one of the dragged size. A `solid` element stores its
   `form`, its turn (`yaw`, and `pitch` within ±89.9°; −34° and 24° to start),
   `hiddenEdges` (dashed, hidden or shown) and `marks`.
+  - The standalone triangular and rectangular pyramids have independent width,
+    depth and perpendicular height. AB spans the front. C is centred behind AB
+    on a triangular base. V is above the base centroid in both cases. The square
+    pyramid still takes a single base size and can also sit on a block.
   - **Parts** (C1): `form` is one value (so two people's edits never mix a kind with
     another's sizes) holding the bottom part's kind and sizes (1 to 20 units,
     `SOLID_SIZE_MIN`/`MAX`; a frustum's bottom radius `r` and top radius `t`), then up to
@@ -7021,6 +7025,19 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   focusing a label row selects only its label (Shift/⌘/Ctrl adds it), focusing any other row
   clears the selection; selected marks light their rows. The answer board has no list button and no
   functions. The shell lets a `math-field` keep its keys.
+- **Statistics diagrams** (`boardStatistics.ts`, `StatisticsEditor.tsx`) appear in
+  Misc on editable workspace, teacher question and sample-answer boards.
+  Student answer boards keep the manual bar and pie tools. They show supplied
+  diagrams locked and exclude them from the student's answer count. The
+  typed data is part of the drawing and is visible to readers of the board.
+  A box plot takes the five-number summary. A histogram takes up to 24 bins
+  with shared edges and integer counts. Bar height is frequency divided by
+  class width, so area represents frequency. Stem-and-leaf diagrams keep up to
+  16 rows in the author's order, including empty rows, and a key.
+  Save writes a single `data` field in one undo step so edges and frequencies
+  cannot merge separately. If the card changed or disappeared during editing,
+  the dialog keeps the draft for copying. Simultaneous offline writes to one
+  diagram resolve as a single value.
 - **Chart cards** (`boardChart.ts`, `boardChartEditor.ts`) are a `chart` canvas element of
   kind `bar` or `pie`, holding plain data, since a coordinate means nothing on either:
   `axisMax`, `axisStep`, `kind`, `rotate` and `xywh` as plain fields, and `bars`

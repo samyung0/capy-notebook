@@ -24,14 +24,14 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 		// The canvas pages' keys and limits come from the board catalog.
 		"canvas":          {"up to 50 ops", "up to 4 MiB of saved state", "missing_images"},
 		"canvas-shapes":   {"`shapeType` (\"rect\" | \"ellipse\"", "`source` (required, end)"},
-		"canvas-math":     {"elements: up to 100", "ppuY", "hideNumbers", "labelOffset", "fillRange", "fillTo", "hatch", "parallel", "`ppu` (required, number above 0)", "up to 24 characters", "Capy supplies the other required lists empty"},
+		"canvas-math":     {"elements: up to 100", "ppuY", "hideNumbers", "labelOffset", "fillRange", "stemLeaf", "frequencies", "box plot", "fillTo", "hatch", "parallel", "`ppu` (required, number above 0)", "up to 24 characters", "Capy supplies the other required lists empty"},
 		"canvas-cards":    {"`1f600` 😀, `1f602` 😂", "`materialId` (required, string)", "`blocks` (list of blocks)"},
 		"canvas-mindmaps": {"`nodes` (required, list of nodes)", "`layoutType` (0 | 1 | 2, default `0`)"},
-		"canvas-geometry": {"Up to 100 marks a shape type", `"style": "auto"`, `"style": "dotted"`, "`form` (required, list of parts)", "At most 4 parts",
+		"canvas-geometry": {"triangularPyramid", "rectangularPyramid", "Up to 100 marks a shape type", `"style": "auto"`, `"style": "dotted"`, "`form` (required, list of parts)", "At most 4 parts",
 			`"id": "name-p1-cuboid-3"`, `"at": {"part": 0, "corner": 3}`,
 			"`hiddenEdges` (\"dashed\" | \"hidden\" | \"shown\", default `\"dashed\"`)"},
 		// What a question's canvas holds comes from the catalog's boards.
-		"question-canvases": {"up to 50 a canvas and 6 canvases a call", "holds chart, connector, formula, group, image, note, plane, shape, solid and text records. It holds no link, material, mindmap or picture."},
+		"question-canvases": {"up to 50 a canvas and 6 canvases a call", "holds chart, connector, formula, group, image, note, plane, shape, solid, statistics and text records. It holds no link, material, mindmap or picture."},
 	} {
 		res := callTool(t, session, "get_guide", map[string]any{"topic": topic})
 		var out getGuideOut

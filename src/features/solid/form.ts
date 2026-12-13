@@ -12,6 +12,8 @@ export const SOLID_KINDS = [
   'cuboid',
   'prism',
   'pyramid',
+  'triangularPyramid',
+  'rectangularPyramid',
   'cylinder',
   'cone',
   'sphere',
@@ -24,7 +26,12 @@ export type SolidKind = (typeof SOLID_KINDS)[number];
  * frustum's `r` is its bottom radius, `t` its top. */
 type BaseSizes =
   | { a: number; kind: 'cube' }
-  | { d: number; h: number; kind: 'cuboid'; w: number }
+  | {
+      d: number;
+      h: number;
+      kind: 'cuboid' | 'rectangularPyramid' | 'triangularPyramid';
+      w: number;
+    }
   | { h: number; kind: 'prism'; l: number; w: number }
   | { h: number; kind: 'pyramid'; w: number }
   | { h: number; kind: 'cylinder' | 'cone'; r: number }
@@ -60,7 +67,9 @@ const SIZE_KEYS = {
   hemisphere: ['r'],
   prism: ['w', 'h', 'l'],
   pyramid: ['w', 'h'],
+  rectangularPyramid: ['w', 'd', 'h'],
   sphere: ['r'],
+  triangularPyramid: ['w', 'd', 'h'],
 } as const satisfies Record<SolidKind, readonly SizeKey[]>;
 
 /** A stacked part's own sizes. */
@@ -113,7 +122,9 @@ export const NEW_PARTS: Record<SolidKind, BaseSizes> = {
   hemisphere: { kind: 'hemisphere', r: 3 },
   prism: { h: 4, kind: 'prism', l: 7, w: 5 },
   pyramid: { h: 6, kind: 'pyramid', w: 5 },
+  rectangularPyramid: { d: 4, h: 6, kind: 'rectangularPyramid', w: 6 },
   sphere: { kind: 'sphere', r: 3 },
+  triangularPyramid: { d: 5, h: 6, kind: 'triangularPyramid', w: 6 },
 };
 
 /** What a new stacked part holds, but its id (the mock's cone is 4 high). */

@@ -84,7 +84,7 @@ An isosceles triangle ABC, with AB = AC ticked, the angle at B marked, and the m
   {"id": "angB", "type": "angle", "points": ["triangle-1", "triangle-0", "triangle-2"], "label": "50°", "shape": "triangle"}]}
 ```
 
-For a fixed view of a tetrahedron or irregular solid, use a polygon for the silhouette. With four vertices on the outline, join opposite corners as two segment marks and set `"dash": true` on the hidden diagonal only. With a triangular outline, place the fourth point inside and join it to all three corners. Use a solid card instead if the reader needs to turn the figure.
+For a rotatable tetrahedron with an isosceles base and its apex directly above the base centroid, use `triangularPyramid`. For a fixed view of a tetrahedron or irregular solid, use a polygon for the silhouette. With four vertices on the outline, join opposite corners as two segment marks and set `"dash": true` on the hidden diagonal only. With a triangular outline, place the fourth point inside and join it to all three corners. Use a solid card instead if the reader needs to turn the figure.
 
 For a crowded label, leave the point unnamed and add a `text` mark where the name fits, e.g. `{"id": "caption", "type": "text", "shape": "triangle", "coords": [0.6, -0.55], "text": "C"}`. That text moves with the shape, independently of the point.
 
@@ -166,6 +166,8 @@ The bottom part holds its kind and exactly its sizes:
 | cuboid | `w` (across), `d` (front to back), `h` |
 | prism (triangular, lying on its side) | `w` (its end's base), `h`, `l` (front to back) |
 | pyramid (square) | `w`, `h` |
+| triangularPyramid | `w` (front edge AB), `d` (distance from AB to C in the base), `h` (vertical) |
+| rectangularPyramid | `w` (front edge AB), `d` (side BC), `h` (vertical) |
 | cylinder, cone | `r`, `h` |
 | frustum | `r` (bottom radius), `t` (top), `h` |
 | sphere, hemisphere (dome up) | `r` |
@@ -174,7 +176,7 @@ Each part above stands on the one below's top face and takes its size from that 
 
 - A cube or cuboid takes a `pyramid` or `cuboid`, each `{"id", "kind", "h"}`.
 - A cylinder or frustum takes a `cone` (`{"id", "kind", "h"}`) or a `hemisphere` (`{"id", "kind"}`).
-- Nothing stands on a cone, pyramid, prism, sphere or hemisphere.
+- Nothing stands on a cone, any pyramid, prism, sphere or hemisphere. Use `triangularPyramid` and `rectangularPyramid` on their own.
 - At most {{.Limit.SOLID_PARTS_MAX}} parts.
 
 **The turn.**
@@ -194,7 +196,8 @@ Each part numbers its own corners and faces. At yaw 0 x runs right, y up, and th
 - **prism**:
   - corners 0 front bottom left, 1 front bottom right, 2 front ridge (A B C), then 3, 4, 5 the same at the back (D E F);
   - faces 0 front end (ABC), 1 back end (DEF), 2 bottom (ABED), 3 right slope (BCFE), 4 left slope (CADF).
-- **pyramid**: corners 0 to 3 its base as a cube's bottom (A B C D), 4 the apex (V); faces 0 base (ABCD), 1 front (ABV), 2 right (BCV), 3 back (CDV), 4 left (DAV).
+- **triangularPyramid**: corners 0 and 1 at the front left and right (A B), 2 at the back on the centre line (C), 3 at the apex (V). Faces 0 base (ABC), 1 front (ABV), 2 right (BCV), 3 left (CAV). V is directly above the centroid of the isosceles base. To draw the height, join corner 3 to face 0 at `u` and `v` both 1/3.
+- **pyramid, rectangularPyramid**: corners 0 to 3 its base as a cube's bottom (A B C D), 4 the apex (V); faces 0 base (ABCD), 1 front (ABV), 2 right (BCV), 3 back (CDV), 4 left (DAV). To draw the height, join corner 4 to face 0 at `u` and `v` both 0.5.
 - **cylinder, frustum**: no corners; faces 0 bottom disc, 1 top disc.
 - **cone**: corner 0 its apex, which has no letter and takes no `name` (mark it with a `point`); face 0 its base disc.
 - **hemisphere**: no corners; face 0 its base disc, whose centre is the sphere's.

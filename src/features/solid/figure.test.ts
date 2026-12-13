@@ -25,6 +25,7 @@ import {
   NEW_TOPS,
   nameId,
   newForm,
+  partSizes,
   restack,
   type SolidBase,
   type SolidForm,
@@ -109,6 +110,66 @@ it('draws a cube face on as its front square, the rest behind', () => {
   const figure = draw(stack(NEW_PARTS.cube), VIEWS.front);
   expect([pieces(figure.edges), pieces(figure.hidden)]).toEqual([4, 8]);
 });
+
+it.each([
+  ['triangularPyramid', 3, 'ABCV', 1 / 3, 112],
+  ['rectangularPyramid', 4, 'ABCDV', 0.5, 150],
+] as const)(
+  'draws and turns a %s with the height attached to the base centroid',
+  (kind, apex, letters, share, sideX) => {
+    const form = stack({ d: 6, h: 4, kind, w: 8 });
+    expect(partSizes(form, 0)).toEqual(['w', 'd', 'h']);
+    const solid = solidOf(form);
+    expect(solid.faces).toHaveLength(apex + 1);
+    expect(solid.markable.size).toBe(2 * apex);
+    const front = draw(form, VIEWS.front);
+    expect(front.names.map((name) => name.text).join('')).toBe(letters);
+    expect([pieces(front.edges), pieces(front.hidden)]).toEqual([
+      3,
+      2 * apex - 3,
+    ]);
+    expect(pieces(draw(form, VIEWS.top).edges)).toBe(2 * apex);
+
+    const from = corner(0, apex);
+    const to = { ...BASE, u: share, v: share };
+    const height: SolidMark = {
+      from,
+      id: 'h',
+      on: made(kind),
+      to,
+      type: 'segment',
+    };
+    const side = figureOf(
+      project(form, VIEWS.side, { h: 250, w: 300, x: 0, y: 0 }, 'box', 36),
+      'dashed',
+      [height]
+    );
+    const line = side.marks[0].lines?.[0];
+    expect(line?.style).toBe('dashed');
+    expect(line?.line[0][0]).toBeCloseTo(sideX);
+    expect(line?.line[0][1]).toBeCloseTo(49);
+    expect(line?.line[1][0]).toBeCloseTo(sideX);
+    expect(line?.line[1][1]).toBeCloseTo(201);
+
+    for (const yaw of [-34, 10]) {
+      const view = draw(form, { pitch: 24, yaw }, 'dashed', [height]);
+      const square = view.marks[0].squares?.[0];
+      if (!square)
+        throw new Error('Missing right angle at the foot of the height');
+      expect(square[1][0]).toBeGreaterThan(square[0][0]);
+    }
+
+    const resized = solidOf(stack({ d: 12, h: 7, kind, w: 10 }));
+    const z = kind === 'triangularPyramid' ? 2 : 0;
+    expect(pointOf(resized, from)).toEqual([0, 3.5, z]);
+    expect(pointOf(resized, to)).toEqual([0, -3.5, z]);
+    expect(pointOf(resized, { edge: [0, apex], part: 0, t: 0.5 })).toEqual([
+      -2.5,
+      0,
+      (6 + z) / 2,
+    ]);
+  }
+);
 
 it("draws a cylinder's side only where it is the outline", () => {
   const p = projected(cylinder);
@@ -720,6 +781,10 @@ it('takes a form with exactly its kind’s sizes, each from 1 to 20', () => {
     expect(isSolidForm(newForm(kind), isId)).toBe(true);
   for (const form of [
     stack({ kind: 'cuboid', r: 3 }),
+    stack({ h: 4, kind: 'triangularPyramid', w: 5 }),
+    stack({ d: 21, h: 4, kind: 'rectangularPyramid', w: 5 }),
+    stack(NEW_PARTS.triangularPyramid, NEW_TOPS.pyramid),
+    stack(NEW_PARTS.cuboid, { h: 4, kind: 'rectangularPyramid' }),
     stack({ a: 0.5, kind: 'cube' }),
     stack({ a: 21, kind: 'cube' }),
     stack({ a: 4, h: 4, kind: 'cube' }),

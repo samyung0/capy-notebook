@@ -158,6 +158,10 @@ fn every_kind() -> Value {
                 {"id": "len", "on": [{"id": "base1", "kind": "cuboid"}], "type": "length", "at": {"part": 0, "edge": [0, 1]}, "text": "6 cm"},
             ]})
         ),
+        add(
+            json!({"type":"statistics","id":"stats","x":400,"y":100,"w":300,"h":180,
+            "data":{"kind":"histogram","edges":[0,5,15,20],"frequencies":[15,30,5],"xLabel":"Time (min)","yLabel":"Frequency density"}})
+        ),
     ])
 }
 
@@ -206,7 +210,7 @@ fn every_kind_is_added_and_read_back() {
         ids,
         [
             "s1", "s2", "c1", "c2", "t1", "f1", "pl", "bars", "pie", "g1", "m1", "m2", "mm", "n1",
-            "i1", "q1", "yt", "p1", "tri", "hex", "so"
+            "i1", "q1", "yt", "p1", "tri", "hex", "so", "stats"
         ]
     );
     assert_eq!(edited.answer["removed"], json!([]));
@@ -218,7 +222,7 @@ fn every_kind_is_added_and_read_back() {
         .map(|record| record["id"].as_str().unwrap())
         .collect();
     assert_eq!(order, ids, "records read in the order they were added");
-    assert_eq!(answer["count"], 21);
+    assert_eq!(answer["count"], 22);
     assert_eq!(answer["version"], edited.answer["version"]);
     assert_eq!(
         answer["bounds"],
@@ -1587,7 +1591,7 @@ fn reads_come_in_pages_within_their_budget() {
     let all = super::page(&built, &request(0, None, None)).unwrap();
     assert_eq!(
         (all["count"].clone(), all["next"].clone()),
-        (json!(21), Value::Null)
+        (json!(22), Value::Null)
     );
     let ids = |page: &Value| -> Vec<String> {
         page["records"]
@@ -1628,7 +1632,7 @@ fn reads_come_in_pages_within_their_budget() {
         (record(&doc, "n1"), Value::Null)
     );
     assert!(super::page(&built, &request(0, None, Some("nope"))).is_err());
-    assert!(super::page(&built, &request(22, None, None)).is_err());
+    assert!(super::page(&built, &request(23, None, None)).is_err());
 }
 
 fn fixture_boards() -> Vec<(&'static str, Doc)> {
@@ -1647,6 +1651,7 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
             { "op": "remove", "id": "p1", "seen": seen(&edited, "p1") },
             { "op": "remove", "id": "i1", "seen": seen(&edited, "i1") },
             { "op": "edit", "id": "tri", "seen": seen(&edited, "tri"), "set": { "x": 1010 } },
+            { "op":"edit", "id":"stats","seen":seen(&edited,"stats"),"set":{"data":{"kind":"box","values":[1,2,2,5,8]}} },
             { "op": "edit", "id": "so", "seen": seen(&edited, "so"), "set": { "yaw": 20, "hiddenEdges": "hidden" } },
         ]),
     )
@@ -2703,4 +2708,30 @@ fn exam_notation_survives_an_agent_edit_and_renders() {
         .encode_state_as_update_v1(&StateVector::default());
     let answer = drawn_board(state, None, &Default::default()).unwrap();
     webp_of(&answer);
+}
+
+#[test]
+fn exam_diagrams_survive_a_question_board_round_trip() {
+    let diagrams = json!([
+        add(
+            json!({"type":"statistics","id":"stems","x":50,"y":40,"w":600,"h":360,
+            "data":{"kind":"stemLeaf","rows":[{"stem":"3","leaves":"2 3 3 6"},
+                {"stem":"4","leaves":""},{"stem":"5","leaves":"1 p"}],"key":"3 | 2 means 32"}})
+        ),
+        add(
+            json!({"type":"solid","id":"tri","x":50,"y":480,"w":480,"h":400,
+            "form":[{"id":"base","kind":"triangularPyramid","w":6,"d":5,"h":6}]})
+        ),
+        add(
+            json!({"type":"solid","id":"rect","x":700,"y":480,"w":480,"h":400,
+            "form":[{"id":"base","kind":"rectangularPyramid","w":6,"d":4,"h":6}]})
+        )
+    ]);
+    let ops = write::parse_ops(diagrams.as_array().unwrap()).unwrap();
+    let picture = drawn_board(BOARD_FIRST_STATE.to_vec(), Some(&ops), &Default::default()).unwrap();
+    webp_of(&picture);
+    let saved = super::board_json::update_of(&picture["board"]).unwrap();
+    let reopened = question_board(saved, None, false).unwrap().0;
+    assert_eq!(reopened["count"], 3);
+    assert_eq!(reopened["records"], picture["records"]);
 }

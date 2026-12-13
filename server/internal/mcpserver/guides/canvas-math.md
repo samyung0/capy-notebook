@@ -71,3 +71,29 @@ A bar chart or a pie:
 ```
 
 Keys: {{.Keys.chart}}.
+
+## statistics
+
+Use one `statistics` card for editable data. A 600 × 360 card keeps the full plot at its natural scale. Resizing preserves its proportions. On edit, send the complete `data` object together. Students can see a diagram supplied in a question without the author's input panel.
+
+A box plot takes the minimum, lower quartile, median, upper quartile and maximum, in that order. Ties are fine if the maximum exceeds the minimum. Use the five values specified by the paper, since different quartile conventions give different answers.
+
+```json
+{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","values":[2,5,8,9,16]}}
+```
+
+A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strictly increasing class boundary than frequencies. Use the actual boundaries, including any continuity correction the question calls for. Frequencies are whole counts from 0 to {{.Limit.STATS_VALUE_MAX}}, with at least one positive. Include empty classes as zero. Capy divides each count by its class width. Here the first two bars have heights 3 and 2. Both axis labels are required, each up to {{.Limit.STATS_LABEL_MAX}} characters.
+
+```json
+{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"histogram","edges":[0,5,15,20],"frequencies":[15,20,5],"xLabel":"Time (min)","yLabel":"Frequency density"}}
+```
+
+Box values and histogram boundaries have magnitude at most {{.Limit.STATS_VALUE_MAX}} and up to three decimal places.
+
+A stem-and-leaf diagram preserves the given order, repeats, gaps and unknowns. Supply 1 to {{.Limit.STATS_ROWS_MAX}} rows, each with a stem up to {{.Limit.STATS_STEM_MAX}} characters and leaves up to {{.Limit.STATS_LEAVES_MAX}} characters, including spaces. Use an empty leaves string for a gap. Include the key, up to {{.Limit.STATS_KEY_MAX}} characters. All labels are single lines.
+
+```json
+{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"stemLeaf","rows":[{"stem":"3","leaves":"2 3 3 6"},{"stem":"4","leaves":""},{"stem":"5","leaves":"1 p"}],"key":"3 | 2 means 32"}}
+```
+
+A `statistics` card accepts {{.Keys.statistics}}.

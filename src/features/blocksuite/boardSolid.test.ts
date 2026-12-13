@@ -230,6 +230,34 @@ it('keeps up to twice the marks a card keeps, whatever parts they name', () => {
   ).toThrow(BoardLoadError);
 });
 
+it.each([
+  ['triangularPyramid', 3],
+  ['rectangularPyramid', 4],
+] as const)(
+  'round trips a %s with a renamed apex into the preview',
+  (kind, apex) => {
+    const mark: SolidMark = {
+      at: corner(apex),
+      id: nameId({ id: 'base', kind }, apex),
+      on: [{ id: 'base', kind }],
+      text: 'P',
+      type: 'name',
+    };
+    const saved = savedSolid({
+      form: [{ ...NEW_PARTS[kind], id: 'base' }],
+      marks: keyedMap([mark]),
+    });
+    const svg = drawBoardPreview(
+      toBase64(saved),
+      { height: 1200, width: 1920 },
+      'question',
+      true
+    );
+    expect(svg).toContain('>P</text>');
+    expect(svg).toContain('stroke-dasharray="6 5"');
+  }
+);
+
 it('previews a solid as its card draws it: edges, dashed ones, names, points and marks', () => {
   const svg = drawBoardPreview(
     toBase64(savedSolid()),

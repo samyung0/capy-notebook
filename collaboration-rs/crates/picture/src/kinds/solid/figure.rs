@@ -1054,15 +1054,17 @@ fn best_seen(p: &Projection, flat: &Flat, at: V3, other: V3) -> V3 {
     let to_other = [o[0] - corner[0], o[1] - corner[1]];
     let mut best = add(at, first);
     let mut most = -1.0;
-    for step in 0..24 {
+    // Opposite arms project to equal areas. Sample a half-turn and pick the clockwise arm.
+    for step in 0..12 {
         let t = (step as f64 / 24.0) * PI * 2.0;
-        let to = add(at, add(mul(first, t.cos()), mul(second, t.sin())));
+        let arm = add(mul(first, t.cos()), mul(second, t.sin()));
+        let to = add(at, arm);
         let s = p.on_screen(to);
         let (dx, dy) = (s[0] - corner[0], s[1] - corner[1]);
-        let turn = (to_other[0] * dy - to_other[1] * dx).abs();
-        if turn > most {
-            most = turn;
-            best = to;
+        let turn = to_other[0] * dy - to_other[1] * dx;
+        if turn.abs() > most {
+            most = turn.abs();
+            best = if turn < 0.0 { sub(at, arm) } else { to };
         }
     }
     best
@@ -1144,6 +1146,45 @@ mod tests {
             chain(&[[0, 1], [3, 4], [1, 2], [2, 5]]),
             vec![vec![0, 1, 2, 5], vec![3, 4]]
         );
+    }
+
+    #[test]
+    fn pyramids_turn_with_their_height_attached_to_the_base_centroid() {
+        let front = Turn {
+            pitch: 0.0,
+            yaw: 0.0,
+        };
+        let side = Turn {
+            pitch: 0.0,
+            yaw: -90.0,
+        };
+        for (kind, apex, letters, share, x) in [
+            ("triangularPyramid", 3, "ABCV", 1.0 / 3.0, 112.0),
+            ("rectangularPyramid", 4, "ABCDV", 0.5, 150.0),
+        ] {
+            let form = format!(r#"[{{"id":"p","kind":"{kind}","w":8,"d":6,"h":4}}]"#);
+            let marks = format!(
+                r#"[{{"id":"h","type":"segment","on":[{{"id":"p","kind":"{kind}"}}],
+                "from":{{"part":0,"corner":{apex}}},"to":{{"part":0,"face":0,"u":{share},"v":{share}}}}}]"#
+            );
+            let figure = drawn(&form, "[]", front, Look::Dashed, CARD);
+            assert_eq!(
+                figure
+                    .names
+                    .iter()
+                    .map(|name| name.text.as_str())
+                    .collect::<String>(),
+                letters
+            );
+            assert_eq!(
+                (pieces(&figure.edges), pieces(&figure.hidden)),
+                (3, 2 * apex - 3)
+            );
+            let turned = drawn(&form, &marks, side, Look::Dashed, CARD);
+            let height = &mark(&turned, "h").lines[0];
+            assert_eq!(height.style, Style::Dashed);
+            assert!(all_near(&height.line, &[[x, 49.0], [x, 201.0]]));
+        }
     }
 
     #[test]

@@ -303,6 +303,8 @@ func valueWords(c boardcatalog.Catalog, value string) string {
 		return fmt.Sprintf("list of %d to %d [x, y] corners, each a share of the box", c.Limits["SHAPE_CORNERS_MIN"], c.Limits["SHAPE_CORNERS_MAX"])
 	case "marksFrame":
 		return "[middle x, middle y, width, height], shares of the box"
+	case "statisticsData":
+		return "a box plot, histogram or stem-and-leaf data set"
 	case "solidForm":
 		return "list of parts"
 	case "pitch":

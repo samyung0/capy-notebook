@@ -17,7 +17,7 @@ fn size_keys(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "cone" | "cylinder" => &["r", "h"],
         "cube" => &["a"],
-        "cuboid" => &["w", "d", "h"],
+        "cuboid" | "triangularPyramid" | "rectangularPyramid" => &["w", "d", "h"],
         "frustum" => &["r", "t", "h"],
         "hemisphere" | "sphere" => &["r"],
         "prism" => &["w", "h", "l"],
@@ -359,6 +359,28 @@ mod tests {
 
     fn any(value: Value) -> Any {
         notes::figure_map::json_any(&value)
+    }
+
+    #[test]
+    fn standalone_pyramids_take_width_depth_height_and_marks() {
+        for (kind, apex) in [("triangularPyramid", 3), ("rectangularPyramid", 4)] {
+            let base = json!({"id":"p","kind":kind,"w":1,"d":20,"h":6.5});
+            assert!(is_solid_form(&any(json!([base]))));
+            assert!(!is_solid_form(&any(
+                json!([{"id":"p","kind":kind,"w":5,"h":6}])
+            )));
+            assert!(!is_solid_form(&any(
+                json!([{"id":"q","kind":"cube","a":4},{"id":"p","kind":kind,"h":6}])
+            )));
+            assert!(!is_solid_form(&any(
+                json!([base,{"id":"q","kind":"pyramid","h":6}])
+            )));
+            check_solid_mark(&any(json!({
+                "id":format!("name-p-{kind}-{apex}"),"on":[{"id":"p","kind":kind}],
+                "type":"name","at":{"part":0,"corner":apex},"text":"P"
+            })))
+            .unwrap();
+        }
     }
 
     #[test]

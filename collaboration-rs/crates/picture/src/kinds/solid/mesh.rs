@@ -340,23 +340,29 @@ pub fn build(form: &[Part]) -> Solid {
                     ]);
                 }
             }
-            Kind::Pyramid => {
-                let w = part.w.unwrap_or(0.0);
-                let bottom = match &stacked {
-                    Some(s) => s.ids.clone(),
-                    None => square(&mut vertices, y0, w, w),
+            Kind::Pyramid | Kind::TriangularPyramid | Kind::RectangularPyramid => {
+                let bottom = if let Some(s) = &stacked {
+                    s.ids.clone()
+                } else {
+                    let w = size(part.w);
+                    let d = part.d.unwrap_or(w);
+                    if part.kind == Kind::TriangularPyramid {
+                        vec![
+                            at(&mut vertices, [-w / 2.0, y0, d / 2.0]),
+                            at(&mut vertices, [w / 2.0, y0, d / 2.0]),
+                            at(&mut vertices, [0.0, y0, -d / 2.0]),
+                        ]
+                    } else {
+                        square(&mut vertices, y0, w, d)
+                    }
                 };
                 let middle = mean(bottom.iter().map(|&id| vertices[id]));
                 let apex = at(&mut vertices, add(middle, [0.0, size(part.h), 0.0]));
                 shape.corners = bottom.iter().copied().chain([apex]).collect();
-                let c = &shape.corners;
-                polygons.extend([
-                    vec![c[0], c[1], c[2], c[3]],
-                    vec![c[0], c[1], c[4]],
-                    vec![c[1], c[2], c[4]],
-                    vec![c[2], c[3], c[4]],
-                    vec![c[3], c[0], c[4]],
-                ]);
+                polygons.push(bottom.clone());
+                for (i, &a) in bottom.iter().enumerate() {
+                    polygons.push(vec![a, bottom[(i + 1) % bottom.len()], apex]);
+                }
                 bottom_flat = Some(0);
             }
             Kind::Cylinder | Kind::Frustum => {
@@ -631,7 +637,11 @@ pub fn build(form: &[Part]) -> Solid {
             }
             let text = if shape.kind == Kind::Sphere {
                 "O"
-            } else if shape.kind == Kind::Pyramid && corner == 4 {
+            } else if matches!(
+                shape.kind,
+                Kind::Pyramid | Kind::TriangularPyramid | Kind::RectangularPyramid
+            ) && corner + 1 == shape.corners.len()
+            {
                 "V"
             } else {
                 letter += 1;

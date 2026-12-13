@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef } from 'react';
 import { qk } from '@/api/client';
 import { useCreateMaterial } from '@/api/hooks';
+import { useStatisticsEditor } from '@/features/blocksuite/useStatisticsEditor';
 import { BoardPresenceMarks } from '@/features/canvas/BoardPresenceMarks';
 import {
   CanvasBoardPanel,
@@ -175,12 +176,14 @@ function CanvasBoard({
     workspaceId,
   });
   const { openPlane, planeEditor } = usePlaneEditor();
+  const { openStatistics, statisticsEditor } = useStatisticsEditor();
   const state = useCanvasBoard(container, id, {
     checking,
     gone,
     link,
     onBoard,
     openPlane,
+    openStatistics,
     workspace: links,
   });
   // The placed quizzes and sets run in the page's own tree, through portals into the
@@ -196,6 +199,7 @@ function CanvasBoard({
         <CanvasMaterialCards link={link} materials={listed} />
         <BoardPresenceMarks presence={state.presence} />
         {planeEditor}
+        {statisticsEditor}
       </div>
       <CanvasBoardStrip strip={state.strip} />
     </>

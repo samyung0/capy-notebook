@@ -50,6 +50,7 @@ it('the agent boards hold every kind an agent may add', () => {
       'plane',
       'shape',
       'solid',
+      'statistics',
       'text',
     ].sort()
   );

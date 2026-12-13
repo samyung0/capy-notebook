@@ -22,6 +22,7 @@ import {
   pictureAddRefusal,
   picturesRefusal,
 } from '@/features/blocksuite/serverDrawn';
+import { useStatisticsEditor } from '@/features/blocksuite/useStatisticsEditor';
 import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -166,6 +167,7 @@ export default function DrawingBoardScreen({
   const screenRef = useRef<HTMLDivElement>(null);
   const inDialog = useContext(InDialog);
   const { openPlane, planeEditor } = usePlaneEditor();
+  const { openStatistics, statisticsEditor } = useStatisticsEditor();
   /** Names this board's pictures in the page's memory where no draft does. */
   const screen = useId();
   // The board mounts once; closing reads the latest handler.
@@ -305,6 +307,7 @@ export default function DrawingBoardScreen({
                 ? () => setCopying(board.current)
                 : undefined,
             openPlane,
+            openStatistics,
             serverDrawn: isServerDrawn({ canvas, sample }),
             ...(question && {
               question: { board: question, tip: m.question_canvas_tip() },
@@ -523,6 +526,7 @@ export default function DrawingBoardScreen({
       {inDialog && !hidden && <OverDialog area={screenRef} />}
       <div className="absolute inset-0 [&>div]:h-full" ref={host} />
       {planeEditor}
+      {statisticsEditor}
       {copying && !hidden && copying === board.current && (
         <Suspense fallback={null}>
           <CopyCanvasDialog

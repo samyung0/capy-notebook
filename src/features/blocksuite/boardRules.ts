@@ -9,6 +9,7 @@ import { AXIS_MAX, isColour, isTextSize, LABEL_LENGTH_MAX } from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
 import { isPolygonCorners } from './polygonShape';
 import { isMarksFrame, isShapeMark } from './shapeMarks';
+import { statisticsSchema } from './statisticsData';
 import { isStrokePoints } from './strokePoints';
 
 /* The board's rules (Epo 2026-11-22, "sure A then"): what each stored canvas
@@ -459,6 +460,7 @@ const NAMED: Record<Named, Rule> = {
   // A solid's parts stacked face to face, each with its id and sizes (Epo
   // 2026-12-06, C1 and parts by id).
   solidForm: plain((value) => isSolidForm(value, isId)),
+  statisticsData: plain((value) => statisticsSchema.safeParse(value).success),
   string,
   strokePoints,
   // The canvas's holder: BlockSuite's boxed map of element id to element.

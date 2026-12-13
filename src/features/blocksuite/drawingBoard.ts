@@ -206,6 +206,12 @@ import { marksOpenOn, openShapeMarks } from './boardShapeMarks';
 import { openSolid, SolidElementModel, solidExtensions } from './boardSolid';
 import { watchLookAround } from './boardSolidEditor';
 import {
+  bindStatistics,
+  editStatistics,
+  StatisticsElementModel,
+  statisticsExtensions,
+} from './boardStatistics';
+import {
   boardToolbar,
   markBoard,
   noLatexMarkdown,
@@ -235,6 +241,7 @@ import {
   PICTURE_KINDS,
   refusal,
 } from './serverDrawn';
+import type { StatisticsOpener } from './useStatisticsEditor';
 
 // BlockSuite's notices show in the app's own toast (local change 33), in the
 // app's language (chromeLabels.ts). They come as bare English strings, a refusal
@@ -431,6 +438,7 @@ export type DrawingBoardOptions = {
   /** Shows a plane card in the page's graph editor; a board that can be edited
    * needs it. */
   openPlane?: PlaneOpener;
+  openStatistics?: StatisticsOpener;
   /** A student's answer (Epo 2026-12-05, L1): its planes offer no measured
    * angle sizes or lengths, which would answer the question. */
   answering?: boolean;
@@ -721,6 +729,7 @@ export function mountDrawingBoard(
     ...planeExtensions,
     ...chartExtensions,
     ...solidExtensions,
+    ...statisticsExtensions,
     ...unknownViews,
     NoFrameOverlay,
   ];
@@ -780,7 +789,17 @@ export function mountDrawingBoard(
       block?.refreshData?.();
     }
   };
-  markBoard(std, options.board, !options.images?.none, !!options.serverDrawn);
+  const author =
+    tools &&
+    !options.answering &&
+    (options.board === 'workspace' || !!options.serverDrawn);
+  markBoard(
+    std,
+    options.board,
+    !options.images?.none,
+    !!options.serverDrawn,
+    author && !!options.openStatistics
+  );
   if (options.workspace) lendWorkspace(std, options.workspace);
   // The board is one element of its own in the container, which goes with it:
   // whatever else its page keeps there (a loader, its cards) is never touched.
@@ -801,6 +820,10 @@ export function mountDrawingBoard(
   const gfx = std.get(GfxControllerIdentifier);
   // A step stores the sizes its selected notes show (an align's), no others.
   selectNoteSizes(store, () => gfx.selection.selectedElements);
+  const dropStatistics =
+    author && options.openStatistics
+      ? bindStatistics(gfx, options.openStatistics)
+      : null;
   if (options.openPlane)
     setPlaneOpener(gfx, options.openPlane, !options.answering);
   const unguard = tools
@@ -1440,6 +1463,8 @@ export function mountDrawingBoard(
       const element = gfx.getElementById(id);
       if (element instanceof PlaneElementModel) openPlane(gfx, element);
       else if (element instanceof ChartElementModel) openChart(gfx, element);
+      else if (element instanceof StatisticsElementModel)
+        return editStatistics(gfx, element);
       else if (element instanceof SolidElementModel) openSolid(gfx, element);
       else if (element instanceof ShapeElementModel && marksOpenOn(element))
         openShapeMarks(gfx, element);
@@ -1652,6 +1677,7 @@ export function mountDrawingBoard(
       themeWatch.disconnect();
       document.fonts.removeEventListener('loadingdone', redrawOnFont);
       closeBoardEditor(gfx);
+      dropStatistics?.();
       forgetFormulas();
       const renderer = surfaceOf(gfx)?.renderer;
       if (renderer) forgetBoard(renderer);

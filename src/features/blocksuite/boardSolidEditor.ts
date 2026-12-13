@@ -103,14 +103,16 @@ const BLUE = '#1e96eb';
 /** A face lit for an angle, as the plane lights a polygon. */
 const LIT_FACE = 'rgba(30, 150, 235, 0.12)';
 
+const BOX_SIZES = {
+  d: m.drawing_board_solid_depth,
+  h: m.drawing_board_solid_height,
+  w: m.drawing_board_solid_width,
+};
+
 const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
   cone: { h: m.drawing_board_solid_height, r: m.drawing_board_solid_radius },
   cube: { a: m.drawing_board_solid_side },
-  cuboid: {
-    d: m.drawing_board_solid_depth,
-    h: m.drawing_board_solid_height,
-    w: m.drawing_board_solid_width,
-  },
+  cuboid: BOX_SIZES,
   cylinder: {
     h: m.drawing_board_solid_height,
     r: m.drawing_board_solid_radius,
@@ -127,7 +129,9 @@ const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
     w: m.drawing_board_solid_base,
   },
   pyramid: { h: m.drawing_board_solid_height, w: m.drawing_board_solid_base },
+  rectangularPyramid: BOX_SIZES,
   sphere: { r: m.drawing_board_solid_radius },
+  triangularPyramid: BOX_SIZES,
 };
 
 /** With their keys, shown in their tooltips: the mock's bar (S1). */

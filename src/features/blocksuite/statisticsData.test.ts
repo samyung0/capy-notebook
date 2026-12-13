@@ -1,0 +1,105 @@
+import { expect, it } from 'vitest';
+import { type Statistics, statisticsSchema } from './statisticsData';
+
+const summary = {
+  kind: 'box',
+  values: [-1_000_000, -0.001, 0, 0, 1_000_000],
+} satisfies Statistics;
+const histogram = {
+  edges: [-1.125, 0, 2.5],
+  frequencies: [0, 1_000_000],
+  kind: 'histogram',
+  xLabel: 'Time (min)',
+  yLabel: 'Frequency density',
+} satisfies Statistics;
+const stemLeaf = {
+  key: '3 | 2 means 32',
+  kind: 'stemLeaf',
+  rows: [
+    { leaves: '0  1 a', stem: '-1' },
+    { leaves: '', stem: '0' },
+  ],
+} satisfies Statistics;
+
+const accepts = (data: unknown) => statisticsSchema.safeParse(data).success;
+
+it('preserves tied quartiles, uneven bins, zero counts and literal leaf text', () => {
+  for (const data of [summary, histogram, stemLeaf]) {
+    expect(statisticsSchema.parse(data)).toEqual(data);
+    expect(accepts({ ...data, extra: 0 })).toBe(false);
+  }
+});
+
+it('requires an ordered five-number summary with extent and bounded precision', () => {
+  for (const values of [
+    [0, 1, 2, 3],
+    [0, 1, 2, 3, 4, 5],
+    [0, 2, 1, 3, 4],
+    [3, 3, 3, 3, 3],
+    [0, 0.0001, 1, 2, 3],
+    [0, 1, 2, 3, 1_000_001],
+    [0, 1, 2, 3, Number.POSITIVE_INFINITY],
+    [0, 1, 2, 3, '4'],
+  ])
+    expect(accepts({ kind: 'box', values })).toBe(false);
+  const error = statisticsSchema.safeParse({
+    kind: 'box',
+    values: [0, 1, 3, 2, 4],
+  }).error;
+  expect(error?.issues[0].path).toEqual(['values', 3]);
+});
+
+it('pairs every frequency with two distinct ordered edges and requires a positive total', () => {
+  for (const patch of [
+    { edges: [0, 1] },
+    { edges: [0, 0, 1] },
+    { edges: [0, 2, 1] },
+    { edges: [0, 1, 2.0001] },
+    { frequencies: [0, 0] },
+    { frequencies: [1, -1] },
+    { frequencies: [1, 2.5] },
+    { frequencies: [1, 1_000_001] },
+    { edges: [0], frequencies: [] },
+  ])
+    expect(accepts({ ...histogram, ...patch })).toBe(false);
+  const bins = (n: number) => ({
+    ...histogram,
+    edges: Array.from({ length: n + 1 }, (_, i) => i),
+    frequencies: new Array(n).fill(1),
+  });
+  expect(accepts(bins(24))).toBe(true);
+  expect(accepts(bins(25))).toBe(false);
+});
+
+it('counts code points, limits rows, and checks every field including optional empty leaves', () => {
+  const row = { leaves: '🟩'.repeat(32), stem: '🟦'.repeat(6) };
+  const many = {
+    key: '🟧'.repeat(48),
+    kind: 'stemLeaf',
+    rows: new Array(16).fill(row),
+  };
+  expect(accepts(many)).toBe(true);
+  expect(accepts({ ...many, rows: new Array(17).fill(row) })).toBe(false);
+  expect(accepts({ ...many, rows: [] })).toBe(false);
+  expect(accepts({ ...many, key: many.key + 'a' })).toBe(false);
+  for (const patch of [
+    { stem: ' ' },
+    { stem: row.stem + 'a' },
+    { leaves: row.leaves + 'a' },
+    { extra: true },
+  ])
+    expect(accepts({ ...stemLeaf, rows: [{ ...row, ...patch }] })).toBe(false);
+  expect(accepts({ ...histogram, xLabel: '🟦'.repeat(32) })).toBe(true);
+  expect(accepts({ ...histogram, xLabel: '🟦'.repeat(33) })).toBe(false);
+  for (const label of [
+    '  ',
+    'a\t',
+    'a\n',
+    'a\x00',
+    'a\x1f',
+    'a\x7f',
+    'a\u2028',
+    'a\u2029',
+  ])
+    expect(accepts({ ...histogram, yLabel: label })).toBe(false);
+});

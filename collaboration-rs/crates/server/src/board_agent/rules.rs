@@ -458,6 +458,7 @@ pub fn fits(value: &str, held: &Held, id: &str) -> bool {
         // A solid's parts stacked face to face, and its tilt (Epo
         // 2026-12-05, R1; 2026-12-06, C1).
         "solidForm" => plain(held, solid::is_solid_form),
+        "statisticsData" => plain(held, picture::valid_statistics),
         "pitch" => plain(held, |value| {
             finite(value).is_some_and(|n| n.abs() <= PITCH_MAX)
         }),

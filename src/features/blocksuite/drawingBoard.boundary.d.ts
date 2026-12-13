@@ -34,6 +34,7 @@ export type DrawingBoardOptions = {
   images?: import('./boardImages').BoardImages;
   onChange?: () => void;
   onEditor?: (cardId: string | null) => void;
+  openStatistics?: import('./useStatisticsEditor').StatisticsOpener;
   openPlane?: import('@/features/graph/planeEditing').PlaneOpener;
   /** A student's answer: its planes offer no measured sizes or lengths. */
   answering?: boolean;

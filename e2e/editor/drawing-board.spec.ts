@@ -3735,3 +3735,166 @@ test('solid segment controls keep Auto and offer explicit exam styles', async ({
   await field('Line style').selectOption('auto');
   await expect(field('Line style')).toHaveValue('auto');
 });
+
+test('the teacher authors an unequal-bin histogram while the student keeps the manual tools', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate('window.__mount({plane:true,serverDrawn:true})');
+  await placePiece(page, 'capy-misc-panel', 'histogram');
+  const dialog = page.getByRole('dialog', { name: 'Histogram' });
+  await expect(dialog).toBeVisible({ timeout: 8000 });
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  await field('X axis').fill('Time (min)');
+  await field('Y axis').fill('Frequency density');
+  await field('First lower edge').fill('0');
+  await field('Upper edge 1').fill('5');
+  await field('Frequency 1').fill('15');
+  await dialog.getByRole('button', { name: 'Add bin' }).click();
+  await field('Upper edge 2').fill('5');
+  await field('Frequency 2').fill('20');
+  const commit = dialog.getByRole('button', { name: 'Save' });
+  await expect(commit).toBeDisabled();
+  await field('Upper edge 2').fill('15');
+  await expect(commit).toBeEnabled();
+  await commit.click();
+  await expect.poll(() => canvas(page)).toContain('statistics');
+  await page
+    .locator('affine-toolbar-widget')
+    .getByLabel('Edit the chart')
+    .click({ timeout: 6000 });
+  await expect(field('Frequency 2')).toHaveValue('20');
+  await field('Frequency 2').fill('30');
+  await commit.click();
+  const saved = await save(page);
+  await page.evaluate(
+    `window.__mount({ answering:true, question:{board:${JSON.stringify(saved)},tip:'Question'} })`
+  );
+  // A supplied diagram is visible and locked, and does not count as a student's answer.
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await expect
+    .poll(() =>
+      page.evaluate(`[${card}?.isLocked(),${card}?.data.frequencies]`)
+    )
+    .toEqual([true, [15, 30]]);
+  expect(await canvas(page)).toEqual([]);
+  await page.locator('capy-misc-button').click();
+  const panel = page.locator('capy-misc-panel');
+  await expect(panel.locator('.tile[data-kind="bar"]')).toBeVisible();
+  await expect(
+    panel.locator(
+      '[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"]'
+    )
+  ).toHaveCount(0);
+});
+test('a workspace box plot saves the five entered values', async ({ page }) => {
+  test.slow();
+  await page.goto('/workspaces/ws_bio?view=canvas');
+  await page.waitForFunction(
+    () => (window as unknown as { __board?: unknown }).__board
+  );
+  await placePiece(page, 'capy-misc-panel', 'box');
+  const d = page.getByRole('dialog', { name: 'Box plot' });
+  await expect(d).toBeVisible({ timeout: 8000 });
+  for (const [name, value] of [
+    ['Minimum', '2'],
+    ['Lower quartile', '5'],
+    ['Median', '8'],
+    ['Upper quartile', '9'],
+    ['Maximum', '16'],
+  ])
+    await d.getByLabel(name, { exact: true }).fill(value);
+  await d.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => canvas(page)).toContain('statistics');
+  await page
+    .locator('affine-toolbar-widget')
+    .getByLabel('Edit the chart')
+    .click({ timeout: 6000 });
+  const median = d.getByLabel('Median', { exact: true });
+  await median.fill('7');
+  // A collaborator updates the same plot while the dialog is open.
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await page.evaluate(
+    `{const chart=${card}; chart.surface.store.transact(()=>{chart.data={kind:'box',values:[2,5,6,9,16]};});}`
+  );
+  await d.getByRole('button', { name: 'Save' }).click();
+  await expect(d.getByText(/This diagram changed/)).toBeVisible();
+  await expect(median).toHaveValue('7');
+  expect(await page.evaluate(`${card}.data.values[2]`)).toBe(6);
+});
+test.describe('phone statistics', () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { height: 760, width: 360 },
+  });
+  test('a keyed stem-and-leaf diagram keeps the gap between stems', async ({
+    page,
+  }) => {
+    test.slow();
+    await openBoard(page);
+    await page.evaluate('window.__mount({plane:true,serverDrawn:true})');
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    const next = page.locator('.senior-nav-button-wrapper.next icon-button');
+    await next.tap();
+    await next.tap();
+    await page.locator('capy-misc-button').tap();
+    const tile = page.locator('capy-misc-panel [data-kind="stemLeaf"]');
+    await expect(tile).toBeVisible();
+    await expect(tile).toBeInViewport();
+    await tile.tap();
+    const d = page.getByRole('dialog', { name: 'Stem-and-leaf diagram' });
+    await expect(d).toBeVisible({ timeout: 8000 });
+    await d.getByLabel('Key', { exact: true }).fill('3 | 2 means 32');
+    for (const [i, leaves] of ['2 3 3 6', '', '1 3'].entries()) {
+      if (i) await d.getByRole('button', { name: 'Add row' }).tap();
+      await d
+        .getByLabel('Stem ' + (i + 1), { exact: true })
+        .fill(String(i + 3));
+      await d.getByLabel('Leaves ' + (i + 1), { exact: true }).fill(leaves);
+    }
+    const commit = d.getByRole('button', { name: 'Save' });
+    await expect(commit).toBeInViewport();
+    await commit.tap();
+    await expect.poll(() => canvas(page)).toContain('statistics');
+    await page
+      .locator('affine-toolbar-widget')
+      .getByLabel('Edit the chart')
+      .tap({ timeout: 5500 });
+    await expect(d.getByLabel('Leaves 2', { exact: true })).toHaveValue('');
+    await expect(d.getByLabel('Leaves 3', { exact: true })).toHaveValue('1 3');
+  });
+});
+for (const kind of ['Triangular pyramid', 'Rectangular pyramid']) {
+  test(kind + ' has independent width, depth and height', async ({ page }) => {
+    test.slow();
+    await openBoard(page);
+    const at = await onCard(page);
+    await page.locator('capy-shape-button').first().click();
+    await page
+      .getByRole('button', { exact: true, name: kind })
+      .click({ timeout: 6000 });
+    await page.mouse.click(...at(0.5, 0.4));
+    await expect.poll(() => canvas(page)).toContain('solid');
+    await page.mouse.dblclick(...at(0.5, 0.4));
+    const panel = page.locator('.capy-solid-panel');
+    await expect(panel).toBeVisible();
+    for (const [name, n] of [
+      ['Width', '6'],
+      ['Depth', '7'],
+      ['Height', '5'],
+    ]) {
+      const field = panel.getByRole('spinbutton', { name });
+      await field.fill(n, { timeout: 5000 });
+      await field.press('Enter');
+      await expect(field).toHaveValue(n);
+    }
+    await page.setViewportSize({ height: 740, width: 360 });
+    await expect(panel).toBeInViewport();
+  });
+}

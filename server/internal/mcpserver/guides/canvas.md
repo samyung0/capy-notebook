@@ -41,7 +41,7 @@ A colour is a CSS colour string such as `"#84cfff"`, or `{"light": "#000000", "d
 Each page gives its types' keys:
 
 - canvas-shapes: shape (a rectangle, ellipse, triangle and more, with text), text, connector (a line or arrow, free or between records) and group.
-- canvas-math: plane (a coordinate plane with its graph), formula (LaTeX) and chart (bar or pie).
+- canvas-math: plane (a coordinate plane with its graph), formula (LaTeX) chart (bar or pie) and statistics (box plot, histogram or stem-and-leaf diagram).
 - canvas-cards: note (a card of paragraphs, lists and images), image, material (a quiz, flashcard set or film), link and picture (an emoji).
 - canvas-mindmaps: mindmap (shapes joined as a tree).
 - canvas-geometry: a shape's figure (points, segments, angles and labels marked on a circle or polygon with no axes, as question papers draw figures), polygons of their own corners, rules that keep points where they belong (on planes too), and solid (a 3D solid with its marks).
