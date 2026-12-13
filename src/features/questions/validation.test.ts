@@ -2,6 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exampleQuestion } from './questionFixtures';
 import {
+  CODING_CASES_MAX,
+  CODING_SOURCE_MAX,
+  CODING_TEXT_MAX,
+  type CodingAnswer,
+} from './types';
+import {
   type QuestionPolicy,
   questionBlockSchema,
   validateQuestion,
@@ -35,6 +41,60 @@ describe('shared Go, collaboration and browser question fixtures', () => {
     const two = exampleQuestion('two');
     two.parts[0].id = one.parts[0].id;
     expect(() => validateQuestions([one, two])).toThrow('Part IDs');
+  });
+});
+
+describe('coding answers', () => {
+  const answer: CodingAnswer = {
+    hidden: [{ expected: ' 42\n', input: '' }],
+    language: 'python',
+    samples: [{ expected: '', input: '🦫'.repeat(CODING_TEXT_MAX) }],
+    starter: ' '.repeat(CODING_SOURCE_MAX),
+    type: 'coding',
+  };
+  it('preserves empty values, whitespace and Unicode code points at the caps', () => {
+    expect(
+      validateQuestion(exampleQuestion('code', answer)).parts[0].answer
+    ).toEqual(answer);
+  });
+  it('requires hidden cases on authoring, while accepting stripped learner reviews', () => {
+    const { hidden, ...prompt } = answer;
+    const question = exampleQuestion('code', answer);
+    const stripped = {
+      ...question,
+      parts: [
+        {
+          ...question.parts[0],
+          answer: prompt,
+          itemResults: hidden.map(() => true),
+        },
+      ],
+    };
+    expect(() => validateQuestion(stripped)).toThrow();
+    expect(
+      validateQuestion(stripped, { snapshot: true }).parts[0].itemResults
+    ).toEqual([true]);
+  });
+  it.each([
+    { hidden: [] },
+    { language: 'other' },
+    { samples: [] },
+    {
+      samples: Array.from(
+        { length: CODING_CASES_MAX + 1 },
+        () => answer.hidden[0]
+      ),
+    },
+    { starter: `${answer.starter}x` },
+    { hidden: [{ expected: 'x'.repeat(CODING_TEXT_MAX + 1), input: '' }] },
+  ])('enforces test, language and text bounds %#', (patch) => {
+    const question = exampleQuestion('code', answer);
+    expect(() =>
+      validateQuestion({
+        ...question,
+        parts: [{ ...question.parts[0], answer: { ...answer, ...patch } }],
+      })
+    ).toThrow();
   });
 });
 

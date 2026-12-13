@@ -1,8 +1,10 @@
 import {
   cloneElement,
   isValidElement,
+  lazy,
   type ReactElement,
   type ReactNode,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -10,6 +12,7 @@ import {
 } from 'react';
 import * as limits from '@/api/limits.generated';
 import { Button } from '@/components/ui/Button';
+import { ButtonGroup } from '@/components/ui/ButtonGroup';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import {
   CharCount,
@@ -30,13 +33,17 @@ import {
 import { Textarea } from '@/components/ui/TextArea';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { ToolbarPopoverItem } from '@/components/ui/ToolbarPopover';
+import { runCode } from '@/features/quizzes/coding/run';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';
 import { ChoiceMarker } from './ChoiceMarker';
+import { CodingCases } from './CodingCases';
 import { MatchingGrid } from './MatchingGrid';
 import { CorrectTag } from './QuestionView';
 import {
+  type CodingAnswer,
+  codingLanguageNames,
   type MarkItem,
   multipleAnswers,
   type QuestionAnswer,
@@ -364,6 +371,7 @@ export function StringList({
 export const answerLabels: Record<QuestionType, () => string> = {
   boolean: m.question_ui_true_false,
   canvas: m.question_ui_canvas,
+  coding: m.question_ui_coding,
   gaps: m.question_ui_fill_in_the_gaps,
   matching: m.question_ui_matching,
   mcq: m.question_ui_multiple_choice,
@@ -371,12 +379,26 @@ export const answerLabels: Record<QuestionType, () => string> = {
   ordering: m.question_ui_ordering,
   short: m.question_ui_short_answer,
 };
+export const codingStarters = {
+  javascript: 'function solve(input) {\n  return;\n}',
+  python: 'def solve(input):\n    pass',
+};
+const emptyTest = () => ({ expected: '', input: '' });
+
 export function emptyAnswer(type: QuestionType): QuestionAnswer {
   switch (type) {
     case 'mcq':
       return { correct: [], options: defaultOptions(), type };
     case 'boolean':
       return { correct: true, type };
+    case 'coding':
+      return {
+        hidden: [emptyTest()],
+        language: 'javascript',
+        samples: [emptyTest()],
+        starter: codingStarters.javascript,
+        type,
+      };
     case 'short':
       return { accepted: [m.question_default_answer()], type };
     case 'open':
@@ -418,6 +440,7 @@ const kindLabels: Record<AnswerKind, () => string> = {
 export const kindIcons: Record<AnswerKind, IconName> = {
   boolean: 'toggle',
   canvas: 'pencil',
+  coding: 'code',
   gaps: 'blanks',
   matching: 'grid',
   mcq: 'radio',
@@ -431,7 +454,7 @@ export const kindIcons: Record<AnswerKind, IconName> = {
 const KIND_GROUPS: AnswerKind[][] = [
   ['mcq', 'multiple', 'boolean'],
   ['short', 'open', 'gaps'],
-  ['matching', 'ordering', 'canvas'],
+  ['matching', 'ordering', 'canvas', 'coding'],
 ];
 
 /** `answer` turned into `kind`: Multiple choice and Multiple answer keep the
@@ -1358,9 +1381,160 @@ export function MarkSchemeRows({
   );
 }
 
-/** A closed answer's key inside the open card, by type: choices, True /
- * False, accepted answers, matching's grid, ordering's rows and the blanks'
- * answers. Long answers and canvas parts mark against `MarkSchemeRows`. */
+const SourceEditor = lazy(
+  () => import('@/features/quizzes/coding/SourceEditor')
+);
+
+function CheckAnswer({ answer }: { answer: CodingAnswer }) {
+  const { language, reference, samples, hidden } = answer;
+  const [status, setStatus] = useState('');
+  const [running, setRunning] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  // A result describes exactly one version of the code and tests.
+  const version = JSON.stringify([language, reference, samples, hidden]);
+  useEffect(() => {
+    setStatus('');
+    setRunning(false);
+    return () => active.current?.abort();
+  }, [version]);
+
+  const check = async () => {
+    if (!reference) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    setRunning(true);
+    setStatus('');
+    const tests = [...samples, ...hidden];
+    try {
+      const rows = await runCode(
+        language,
+        reference,
+        tests.map((t) => t.input),
+        signal
+      );
+      if (signal.aborted) return;
+      const failed = rows.findIndex(
+        (row, i) => row.output !== tests[i].expected
+      );
+      setStatus(
+        failed < 0
+          ? m.question_coding_all_passed({ count: tests.length })
+          : m.question_coding_failed({
+              group:
+                failed < samples.length
+                  ? m.question_coding_samples()
+                  : m.question_coding_hidden(),
+              number:
+                1 +
+                (failed < samples.length ? failed : failed - samples.length),
+            })
+      );
+    } catch {
+      if (!signal.aborted) setStatus(m.coding_unavailable());
+    } finally {
+      if (active.current === controller) setRunning(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        disabled={!reference?.trim() || !samples.length || !hidden.length}
+        onClick={running ? () => active.current?.abort() : check}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {running ? m.coding_stop() : m.question_coding_check()}
+      </Button>
+      <span aria-live="polite" className="text-sm">
+        {status}
+      </span>
+    </div>
+  );
+}
+
+function CodingFields({
+  answer,
+  onChange,
+}: {
+  answer: CodingAnswer;
+  onChange: (answer: CodingAnswer) => void;
+}) {
+  const [field, setField] = useState<'starter' | 'reference'>('starter');
+  const labels = {
+    reference: m.question_coding_reference(),
+    starter: m.question_coding_starter(),
+  };
+  return (
+    <div className="@container grid min-w-0 gap-3">
+      <SelectField
+        className="w-44"
+        label={m.question_coding_language()}
+        onChange={(language) => {
+          if (language !== 'javascript' && language !== 'python') return;
+          const starter =
+            answer.starter === codingStarters[answer.language]
+              ? codingStarters[language]
+              : answer.starter;
+          onChange({ ...answer, language, starter });
+        }}
+        options={Object.entries(codingLanguageNames).map(([value, label]) => ({
+          label,
+          value,
+        }))}
+        value={answer.language}
+      />
+      <p className="text-fg-muted text-sm">{m.question_coding_hint()}</p>
+      <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
+        <div className="border-line border-b bg-page p-2">
+          <ButtonGroup>
+            {(['starter', 'reference'] as const).map((name) => (
+              <Button
+                aria-pressed={field === name}
+                className="px-2.5 aria-pressed:bg-tint-accent-1 aria-pressed:text-tint-accent-1-fg"
+                key={name}
+                onClick={() => setField(name)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {labels[name]}
+              </Button>
+            ))}
+          </ButtonGroup>
+        </div>
+        <Suspense
+          fallback={<div className="min-h-40 p-3">{m.common_loading()}</div>}
+        >
+          <SourceEditor
+            key={field}
+            label={labels[field]}
+            language={answer.language}
+            onChange={(value) => onChange({ ...answer, [field]: value })}
+            value={answer[field] ?? ''}
+          />
+        </Suspense>
+      </div>
+      {field === 'reference' && (
+        <>
+          <p className="text-fg-muted text-sm">
+            {m.question_coding_reference_hint()}
+          </p>
+          <CheckAnswer answer={answer} />
+        </>
+      )}
+      <CodingCases
+        hidden={answer.hidden}
+        onChange={(groups) => onChange({ ...answer, ...groups })}
+        samples={answer.samples}
+      />
+    </div>
+  );
+}
+
+/** A closed answer's key inside the open card, by type. Long answers and
+ * canvas parts mark against `MarkSchemeRows`. */
 export function AnswerEditor({
   answer,
   onChange,
@@ -1373,6 +1547,8 @@ export function AnswerEditor({
       return <ChoiceRows answer={answer} onChange={onChange} />;
     case 'boolean':
       return <BooleanRows answer={answer} onChange={onChange} />;
+    case 'coding':
+      return <CodingFields answer={answer} onChange={onChange} />;
     case 'short':
       return <ShortFields answer={answer} onChange={onChange} />;
     case 'matching':

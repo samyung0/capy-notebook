@@ -240,6 +240,22 @@ export const SaveAssignmentAnswersResponse = zod.void()
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const AssignmentCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const AssignmentCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary Forget a drawing part's stored drawing in a running attempt (Done on an emptied board)
  */
 export const deleteAssignmentDrawingPathIdMax = 64;
@@ -2070,6 +2086,22 @@ export const CheckBankQuestionResponse = zod.object({
   "correct": zod.number(),
   "question": zod.record(zod.string(), zod.unknown()),
   "total": zod.number()
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const BankCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const BankCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
 })
 
 
@@ -8781,6 +8813,27 @@ export const GetAnonymousNoteBoardResponse = zod.unknown().describe('The board a
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const EmbeddedCodingInputsParams = zod.object({
+  "token": zod.string(),
+  "quizId": zod.string()
+})
+
+export const EmbeddedCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const EmbeddedCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary Check one question of a quiz embedded in a shared note; an answered open part stays Not marked
  */
 export const GradeAnonymousNoteQuizParams = zod.object({
@@ -8897,6 +8950,26 @@ export const GetAnonymousQuizBoardParams = zod.object({
 })
 
 export const GetAnonymousQuizBoardResponse = zod.unknown().describe('The board as board JSON (boardJson.ts)')
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const SharedCodingInputsParams = zod.object({
+  "token": zod.string()
+})
+
+export const SharedCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const SharedCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
 
 
 /**
@@ -9297,6 +9370,26 @@ export const CheckQuizQuestionResponse = zod.object({
   "total": zod.number(),
   "workspaceId": zod.string().nullable(),
   "workspaceName": zod.string()
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const QuizCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const QuizCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const QuizCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
 })
 
 
@@ -10355,6 +10448,26 @@ export const GetStandaloneSourceImportResponse = zod.object({
   "name": zod.string(),
   "removedPictures": zod.int(),
   "status": zod.enum(['pending', 'running', 'succeeded', 'failed', 'cancelled'])
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const ReviewCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const ReviewCodingInputsQueryParams = zod.object({
+  "itemId": zod.string()
+})
+
+export const ReviewCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
 })
 
 

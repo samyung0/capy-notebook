@@ -1,5 +1,7 @@
 import type { BoardJson } from '@/features/blocksuite/boardJson';
 import {
+  type CodingAnswer,
+  type CodingPrompt,
   type LearnerAnswer,
   type LearnerQuestion,
   multipleAnswers,
@@ -7,6 +9,7 @@ import {
   type QuestionPart,
   shuffledOrder,
 } from '@/features/questions/types';
+import { isCodingSubmission } from '@/features/quizzes/coding/submit';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
 import {
   type Answer,
@@ -14,6 +17,39 @@ import {
   applyItemAwards,
   scorePart,
 } from '@/features/quizzes/grade';
+
+/** A run receives inputs in test order. Expected outputs stay with the grader. */
+export function codingInputs(questions: Question[]) {
+  const parts = new Map<
+    string,
+    { inputs: string[]; language: CodingPrompt['language'] }
+  >();
+  for (const { answer, id } of questions.flatMap((q) => q.parts)) {
+    if (answer.type !== 'coding') continue;
+    parts.set(id, {
+      inputs: answer.hidden.map((test) => test.input),
+      language: answer.language,
+    });
+  }
+  return { parts: Object.fromEntries(parts) };
+}
+
+function codingPrompt({
+  language,
+  samples,
+  starter,
+  type,
+}: CodingAnswer): CodingPrompt {
+  return { language, samples, starter, type };
+}
+
+/** As on the wire, graded questions keep their results but omit hidden cases.
+ * The snapshot reader supplies the empty list required by QuestionPart. */
+export function reviewPart(part: QuestionPart): QuestionPart {
+  return part.answer.type === 'coding'
+    ? { ...part, answer: codingPrompt(part.answer) as CodingAnswer }
+    : part;
+}
 
 function shuffled<T>(items: T[]): T[] {
   const copy = [...items];
@@ -34,6 +70,9 @@ export function learnerView(question: Question): LearnerQuestion {
       const answer = part.answer;
       let learner: LearnerAnswer;
       switch (answer.type) {
+        case 'coding':
+          learner = codingPrompt(answer);
+          break;
         case 'mcq':
           learner = {
             options: answer.options,
@@ -122,9 +161,29 @@ function mockDrawing(part: QuestionPart, answer: Answer | undefined) {
   );
 }
 
+/** A timed assignment can have saved source but no run to mark. */
+export function gradeClosedPart(
+  part: QuestionPart,
+  value: Answer | undefined,
+  mode: 'assignment' | 'practice'
+): QuestionPart {
+  const { type } = part.answer;
+  if (
+    mode === 'assignment' &&
+    type === 'coding' &&
+    isCodingSubmission(value) &&
+    value.source.trim() &&
+    !value.outputs
+  )
+    return { ...part, awarded: 0, pending: true };
+  const { awarded, items } = scorePart(part, value);
+  return type === 'coding' || type === 'matching' || type === 'gaps'
+    ? { ...part, awarded, itemResults: items }
+    : { ...part, awarded };
+}
+
 /** Mirrors the server's grading: each part's `awarded`, an open part's
- * `itemAwards` and a matching or gaps part's `itemResults`, on the full
- * questions, which carry the key back. */
+ * `itemAwards` and a matching, gaps or coding part's `itemResults`. */
 export function gradeQuestions(
   questions: Question[],
   answers: Answers
@@ -140,10 +199,7 @@ export function gradeQuestions(
           part,
           mockDrawing(part, partAnswer(question, answers, part))
         );
-      const { awarded, items } = scorePart(part, answers[part.id]);
-      return part.answer.type === 'matching' || part.answer.type === 'gaps'
-        ? { ...part, awarded, itemResults: items }
-        : { ...part, awarded };
+      return reviewPart(gradeClosedPart(part, answers[part.id], 'practice'));
     }),
   }));
   const parts = graded.flatMap((question) => question.parts);

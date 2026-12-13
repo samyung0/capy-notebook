@@ -10,7 +10,8 @@
 //! the author's flag is set), `shuffle` and `locked` (ticks by option id;
 //! Shuffle options, Epo 2026-11-15), a canvas part's `shared` (answered in the
 //! canvas above, Epo 2026-11-23), a short answer's `unit` and matching
-//! `left` items.
+//! `left` items. Coding parts keep language, starter and samples here and
+//! the hidden cases and optional sample answer exclusively in the keys document.
 //! A group has no order of its own: it sits where its first part sits, and a
 //! merge's leftovers read repaired (`q::repair_groups`, Epo 2026-11-04).
 //!
@@ -67,8 +68,10 @@ pub const KEYS_ROOT: &str = "keys";
 pub const BLOCK_ID: &str = "quiz";
 
 const ANSWER_TYPES: &[&str] = &[
-    "mcq", "boolean", "short", "matching", "ordering", "open", "gaps", "canvas",
+    "mcq", "boolean", "short", "matching", "ordering", "open", "gaps", "canvas", "coding",
 ];
+const CODING_PRIVATE: &[&str] = &["hidden", "reference"];
+const CODING_PUBLIC: &[&str] = &["language", "starter", "samples"];
 /// The question block kinds a live quiz holds: the embed catalog's question
 /// blocks (chart, plot, graph) and the plain ones it does not list; a canvas
 /// in any but a solution.
@@ -343,6 +346,22 @@ fn read_answer<C: ReadTxn, K: ReadTxn>(
         None => Vec::new(),
     };
     match kind.as_str() {
+        "coding" => {
+            let mut value = json!({ "type": kind });
+            if let Some(answer) = answer {
+                for &field in CODING_PUBLIC {
+                    if let Some(raw) = any_at(content, answer, field) {
+                        value[field] = any_json(&raw);
+                    }
+                }
+            }
+            for &field in CODING_PRIVATE {
+                if let Some(raw) = keys.and_then(|(txn, key)| any_at(txn, key, field)) {
+                    value[field] = any_json(&raw);
+                }
+            }
+            (value, None)
+        }
         "mcq" => {
             let options = ordered(
                 content,
@@ -1354,6 +1373,14 @@ fn sync_answer(
             let correct = answer.get("correct").and_then(Value::as_bool) == Some(true);
             sync_plain(keys, &key, "correct", Some(Any::Bool(correct)));
         }
+        "coding" => {
+            for &field in CODING_PUBLIC {
+                sync_plain(content, &answer_map, field, answer.get(field).map(json_any));
+            }
+            for &field in CODING_PRIVATE {
+                sync_plain(keys, &key, field, answer.get(field).map(json_any));
+            }
+        }
         "short" => {
             let unit = answer.get("unit").and_then(Value::as_str).map(string_any);
             sync_plain(content, &answer_map, "unit", unit);
@@ -2082,6 +2109,15 @@ fn contributor(content: &ItemContent) -> Result<(), String> {
     }
 }
 
+fn coding_value(field: &str, content: &ItemContent, tally: &mut Tally) -> Result<(), String> {
+    let Some(raw) = one_any(content) else {
+        return refuse("a coding field that is not plain");
+    };
+    q::coding_field(field, &any_json(raw), true)?;
+    tally.value(content);
+    Ok(())
+}
+
 fn content_shape(
     path: &[&str],
     key: Option<&str>,
@@ -2169,6 +2205,9 @@ fn content_shape(
             tally.value(content);
             Ok(())
         }
+        ([R, _, "parts", _, "answer"], Some(field)) if CODING_PUBLIC.contains(&field) => {
+            coding_value(field, content, tally)
+        }
         ([R, _, "parts", _, "answer"], Some("multiple" | "shuffle" | "shared"))
             if a_bool(content) =>
         {
@@ -2220,6 +2259,9 @@ fn keys_shape(
     const LISTS: &[&str] = &["accepted", "markscheme", "options", "items"];
     match (path, key) {
         ([K], Some(id)) => new_entry(content, id, full, tally),
+        ([K, _], Some(field)) if CODING_PRIVATE.contains(&field) => {
+            coding_value(field, content, tally)
+        }
         ([K, _], Some("type")) if one_of(content, ANSWER_TYPES) => {
             // Open answers hold shorter accepted texts: the exact check reads
             // them against the type the update leaves.
@@ -2856,6 +2898,11 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
             if let Some(unit) = str_at(txn, &answer, "unit") {
                 check_text(&unit, q::QUESTION_UNIT_MAX, "a unit")?;
             }
+            for &field in CODING_PUBLIC {
+                if let Some(raw) = any_at(txn, &answer, field) {
+                    q::coding_field(field, &any_json(&raw), true)?;
+                }
+            }
             for list in ["options", "left"] {
                 check_list(
                     txn,
@@ -2904,6 +2951,11 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
     )?;
     for (part, value) in root.iter(txn) {
         let Out::YMap(key) = value else { continue };
+        for &field in CODING_PRIVATE {
+            if let Some(raw) = any_at(txn, &key, field) {
+                q::coding_field(field, &any_json(&raw), true)?;
+            }
+        }
         let at = format!("part {part}");
         check_blocks(
             txn,

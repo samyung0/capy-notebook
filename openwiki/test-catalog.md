@@ -2318,3 +2318,17 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 - Local approved blank-edition rebuild: `uv run --project pipeline python data/knowledge-base/opus-intake-2026-09-23/check_chemistry_rebuild.py` checks Chemistry edition2012 insertion, unchanged remaining manifest fields, exact inverse corpus/review equality, all five scope bindings and 38 carried reviews with 124 repairs and 23 figure notes. Reads ignored operation snapshots; run before the subsequent start-page correction or import changes the canonical corpus.
 
 - Local approved source-note follow-up: `uv run --project pipeline python data/knowledge-base/opus-intake-2026-09-23/introduction-to-human-geography-2nd-edition/source-note-correction-proposal/check.py` checks unchanged default note comparison, acceptance of the hash-bound follow-up, rejection of changed hashes and paths outside the book, and the exact single-field correction with the original baseline preserved. Reads ignored snapshots and the staged or applied helper; no canonical writes.
+
+## Coding questions
+
+- `src/features/questions/CodingCases.test.tsx` covers paging, multiline edits, raw JSON validation and the locally remembered view. `QuestionCard.test.tsx` checks that editing hidden cases keeps samples intact.
+- `src/features/quizzes/coding/console.test.ts` runs both WASM interpreters and checks bounded sample logs, exceptions and silent hidden runs.
+- `src/features/quizzes/coding/intelligence/service.test.ts` checks local JavaScript and Python suggestions and diagnostic positions.
+
+- `server/internal/questions/coding_test.go` covers exact comparison, fractional credit, empty results and hiding private cases.
+- `server/internal/httpapi/coding_test.go` exercises online-only publishing, input access, student submission and staff access to the frozen key and source.
+- `server/internal/store/assignment_coding_test.go` keeps a saved program without outputs pending until staff enter a grade.
+- `server/internal/mcpserver/coding_test.go` checks staff-only case export, paging submitted source without loss and refusing running attempts. `pipeline/tests/test_mcp_writes.py` checks code and test strings survive creation.
+- `collaboration-rs/crates/items/tests/quiz.rs` and `src/features/quizzes/liveQuiz.test.ts` check coding prompt round trips, limits and hidden-only edits. `collaboration-rs/crates/server/src/protocol.rs` checks material protocol 52.
+- `src/features/quizzes/coding/submit.test.ts` checks input fetching, ordered outputs and untouched drafts. `src/mocks/answerKeys.test.ts` checks prompts, partial credit, redaction and unrun drafts.
+- QuestionCard, QuestionView, validation, PartKey and note export tests cover authoring, public previews and limits. AssignmentSettingsTab, NewAssignmentDialog and ApproveTab tests cover online-only delivery and entering a staff grade on a mixed question.

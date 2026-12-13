@@ -1099,6 +1099,56 @@ IDs are unique within the material. Note chart/plot/graph voids store their vali
 block under `block`; their Markdown fences round-trip that JSON. Old question
 nodes and old question JSON are rejected, without a compatibility converter.
 
+### Coding questions
+
+Use a regular quiz or bank part with a `coding` answer. The teacher sets
+`language` (`javascript` or `python`), `starter` and two ordered lists of
+string pairs (`input`, `expected`). Each list takes 1–20 cases. Each string
+takes up to 2,048 characters, and starter and submitted source each take
+up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
+
+Teachers edit starter code and the optional sample answer (`reference`,
+up to 16,384 characters) in separate CodeMirror tabs. The sample answer
+lives in the private key alongside hidden tests. Check all tests runs the
+sample answer locally against both lists. The collapsible case editor
+shows five rows at a time, with multiline editing in a popover. JSON edits
+apply to the selected list only, after validation. The view preference
+persists locally.
+
+The learner writes `solve(input)` returning a string. CodeMirror loads in
+the answer field. Run samples shows actual and expected strings quoted so
+spaces and line breaks are visible. It uses the public `samples` only.
+Checking or submitting fetches ordered inputs from the corresponding
+`coding-inputs` route for the quiz, shared quiz, embedded quiz, review,
+bank question or running assignment. Both runs use a dedicated browser
+worker. JavaScript runs in QuickJS, Python in CPython 3.12 on WASI, with
+a fresh interpreter context per case. Vite compresses the Python runtime
+for static hosting. QuickJS provides ECMAScript built-ins and a debug console.
+Python provides the standard library modules bundled with its WASI build.
+Neither runner installs packages. Sample runs capture `console.log`,
+`console.warn`, `console.error` and Python `print` up to 4,096 characters per
+case. Logs never enter submissions. A worker has 60 seconds to initialize
+and two seconds per case. QuickJS also limits its heap to 8 MiB, stack
+to 256 KiB and execution to 500 ms. Python has no app-set memory ceiling.
+
+Code help is opt-in. The active editor loads the TypeScript language
+service for JavaScript or Pyrefly WASM for Python on demand. Completion
+and diagnostics run in one local worker, released on disable, unmount,
+switching active editors or 60 seconds of inactivity.
+
+Assignment draft and submit requests each have a 4 MiB JSON body limit
+across all answers. Starter code, test inputs, expected outputs and
+teacher reference answers are absent from this payload.
+
+The browser submits `{source, outputs}` in hidden test order. Failed runs
+use null, distinct from an empty string. Go compares exactly and awards
+the fraction of hidden tests passed, rounded down to a half mark. Samples
+carry no marks. A checked learner sees the test results without the private
+test pairs. Hidden inputs are observable and browser outputs are claims.
+The score cannot establish that the submitted program produced them.
+Teachers can retrieve the original cases and work for independent checking
+through MCP. See [assignments](study-progress.md#assignments).
+
 ## Editing and assets
 
 A quiz is edited where it is open, like a flashcard set: for someone who may

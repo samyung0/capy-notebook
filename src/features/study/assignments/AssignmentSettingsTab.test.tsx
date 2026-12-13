@@ -72,10 +72,12 @@ const assignment = (manage: Partial<NonNullable<Assignment['manage']>>) =>
 const host = document.createElement('div');
 document.body.append(host);
 let root: ReturnType<typeof createRoot>;
-const show = (value: Assignment) => {
+const show = (value: Assignment, onlineOnly?: boolean) => {
   root = createRoot(host);
   return act(async () =>
-    root.render(<AssignmentSettingsTab assignment={value} />)
+    root.render(
+      <AssignmentSettingsTab assignment={value} onlineOnly={onlineOnly} />
+    )
   );
 };
 afterEach(() => act(() => root.unmount()));
@@ -83,6 +85,15 @@ afterEach(() => act(() => root.unmount()));
 it('offers Republish with the quiz in place', async () => {
   await show(assignment({}));
   expect(host.textContent).toContain(m.assignment_republish());
+});
+
+it('explains why adding code to an upload quiz blocks republishing', async () => {
+  await show({ ...assignment({}), allowUploads: true }, true);
+  expect(host.textContent).toContain(m.assignment_coding_settings());
+  const button = [...host.querySelectorAll('button')].find(
+    (item) => item.textContent === m.assignment_republish()
+  );
+  expect(button?.disabled).toBe(true);
 });
 
 // Epo 2026-11-15: a graded quiz's draft publishes from its header.

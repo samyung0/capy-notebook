@@ -461,6 +461,27 @@ async def _no_sleep(_seconds: float) -> None:
 # ----------------------------------------------------------- save_questions
 
 
+def test_save_questions_keeps_code_and_case_whitespace(http, monkeypatch):
+    writes = Writes(_receipt("mat_q", "quiz", "Echo"))
+    _fakes(monkeypatch, Gateway([], {}), writes)
+    question = _question("q1", "Return the input unchanged.")
+    answer = {
+        "type": "coding",
+        "language": "python",
+        "starter": "def solve(input):\n    pass\n",
+        "samples": [{"input": "hello", "expected": "hello"}],
+        "hidden": [{"input": "  雪\n", "expected": "  雪\n"}],
+    }
+    question["parts"][0]["answer"] = answer
+    status, _ = _post(
+        http,
+        "save_questions",
+        {"workspace_id": "ws_1", "title": "Echo", "questions": [question]},
+    )
+    assert status == 200
+    assert writes.posts[0][1]["questions"][0]["parts"][0]["answer"] == answer
+
+
 def test_save_questions_creates_a_quiz_with_ids_from_the_call(http, monkeypatch):
     writes = Writes(_receipt("mat_q", "quiz", "Osmosis"))
     _fakes(monkeypatch, Gateway([], {}), writes)

@@ -41,8 +41,13 @@ import {
   TextView,
 } from '@/features/questions/QuestionView';
 import { hasSample, SampleView } from '@/features/questions/SampleBlock';
-import { modelMarked, type Question } from '@/features/questions/types';
+import {
+  hasCoding,
+  modelMarked,
+  type Question,
+} from '@/features/questions/types';
 import { formatPoints } from '@/features/quizzes/grade';
+import { useQuizFileQuestions } from '@/features/quizzes/liveQuizReads';
 import { QuizReadSplit } from '@/features/quizzes/QuizEditor';
 import { QuizSplit } from '@/features/quizzes/QuizSplit';
 import { m } from '@/i18n';
@@ -145,6 +150,13 @@ export function AssignmentReport({
   const [editorStatus] = useState(createEditorStatusStore);
   const manage = assignment.manage;
   const quizId = manage?.quizId;
+  // Publish freezes the live quiz. A published assignment also has its own
+  // frozen questions, which still constrain submissions until republished.
+  const checkQuiz = tab === 'settings' || (draft && assignment.allowUploads);
+  const live = useQuizFileQuestions(checkQuiz && quizId ? quizId : '');
+  const onlineOnly =
+    live?.some(hasCoding) ||
+    data?.questions.some(({ question }) => hasCoding(question));
   const editing = marked && tab === 'questions';
   // A file's graded quiz (Epo 2026-11-20): its Questions tab is the file.
   const paper = questionPaperOf(assignment);
@@ -220,7 +232,12 @@ export function AssignmentReport({
                   variant="ghost-hover"
                 />
               )}
-              {marked && draft && <PublishButton assignment={assignment} />}
+              {marked && draft && (
+                <PublishButton
+                  assignment={assignment}
+                  onlineOnly={onlineOnly}
+                />
+              )}
               {releasable && <ReleaseGrades assignment={assignment} />}
             </>
           )
@@ -301,6 +318,7 @@ export function AssignmentReport({
         <AssignmentSettingsTab
           assignment={assignment}
           className="tab-body-mt"
+          onlineOnly={onlineOnly}
         />
       ) : editing ? (
         <div

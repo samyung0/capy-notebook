@@ -1381,6 +1381,15 @@ func (s *Store) publishAssignmentTx(ctx context.Context, tx pgx.Tx, id, wsID, ac
 	if len(qs) == 0 {
 		return assignmentInput("this quiz has no questions")
 	}
+	if len(questions.CodingInputs(qs)) > 0 {
+		var uploads bool
+		if err := tx.QueryRow(ctx, `SELECT allow_uploads FROM assignments WHERE id=$1`, id).Scan(&uploads); err != nil {
+			return err
+		}
+		if uploads {
+			return assignmentInput("coding questions require online submissions")
+		}
+	}
 	var assetIDs []string
 	for _, q := range qs {
 		assetIDs = append(assetIDs, questions.AssetIDs(q)...)
@@ -1519,6 +1528,15 @@ func (s *Store) UpdateAssignment(ctx context.Context, actorID, id string, form A
 		}
 		if err := checkAssignmentForm(ctx, tx, wsID, actorID, form); err != nil {
 			return err
+		}
+		if form.AllowUploads && !draft && !paperFile {
+			var coding bool
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(questions,'[]'::jsonb) @> '[{"parts":[{"answer":{"type":"coding"}}]}]' FROM assignments WHERE id=$1`, id).Scan(&coding); err != nil {
+				return err
+			}
+			if coding {
+				return assignmentInput("coding questions require online submissions")
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE assignments SET title=$2, due_at=$3, time_limit_min=$4, attempts_allowed=$5,
 				no_late=$6, late_penalty_pct=$7, assign_all=$8, marking=$9, answers_shown=$10, grades_shown=$11, shuffle=$12, allow_uploads=$13, points=$14, upload_only=$15 WHERE id=$1`,
@@ -1983,6 +2001,8 @@ func stillAnswers(before, after map[string]any, value any) bool {
 		return false
 	}
 	switch before["type"] {
+	case "coding":
+		return before["language"] == after["language"] && questions.ValidCodingSubmission(value)
 	case "mcq":
 		chosen, ok := value.([]any)
 		was, _ := before["options"].([]any)
@@ -2689,6 +2709,9 @@ func shuffledQuestions(attemptID string, qs []map[string]any) []map[string]any {
 // checkAssignmentAnswers bounds what a save stores; the body cap bounds the rest.
 func checkAssignmentAnswers(answers map[string]any) error {
 	for _, value := range answers {
+		if v, ok := value.(map[string]any); ok && v["source"] != nil && !questions.ValidCodingSubmission(value) {
+			return assignmentInput("invalid coding answer")
+		}
 		if text, ok := value.(string); ok && len([]rune(text)) > fieldlimits.QuizOpenAnswer {
 			return assignmentInput("an answer is too long")
 		}
@@ -2823,6 +2846,9 @@ func gradeAttempt(frozen []map[string]any, answers map[string]any) ([]map[string
 			} else if isText && a["type"] == "open" && strings.TrimSpace(text) == "" {
 				continue
 			}
+			if a["type"] == "coding" && !questions.ValidCodingSubmission(value) {
+				continue
+			}
 			// A canvas part's answer is its stored drawing (withDrawingAnswers).
 			if a["type"] == "canvas" && !isDrawingAnswer(value) {
 				continue
@@ -2839,6 +2865,16 @@ func gradeAttempt(frozen []map[string]any, answers map[string]any) ([]map[string
 			id, _ := p["id"].(string)
 			if owner, ok := owners[id]; ok {
 				id = owner
+			}
+			// A closed tab can leave saved code without a browser run. Keep
+			// it for the teacher, with no invented per-case failures.
+			if a["type"] == "coding" {
+				submission, _ := given[id].(map[string]any)
+				source, _ := submission["source"].(string)
+				if strings.TrimSpace(source) != "" && submission["outputs"] == nil {
+					p["pending"] = true
+					delete(p, "itemResults")
+				}
 			}
 			if questions.ModelMarked(a["type"]) && given[id] != nil {
 				p["pending"] = true
@@ -3125,6 +3161,9 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 	}
 	if !staff {
 		withoutAIMarks(graded)
+		for _, q := range graded {
+			questions.HideCodingCases(q)
+		}
 	}
 	if v.ShowAnswers {
 		withShownOrders(graded, r.id)
@@ -4198,4 +4237,23 @@ func (s *Store) releaseAssignment(ctx context.Context, id string, now time.Time)
 		}
 		return nil
 	})
+}
+
+// AssignmentCodingInputs uses the running attempt's paper, never the live quiz.
+func (s *Store) AssignmentCodingInputs(ctx context.Context, userID, attemptID string, now time.Time) (map[string]questions.CodingRun, error) {
+	r, err := s.readAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	if r.userID != userID || r.submitted != nil || r.paper != "" || r.expired(now) {
+		return nil, ErrNotFound
+	}
+	if _, err := s.assignmentStaff(ctx, s.pool, userID, r.wsID); err != nil {
+		return nil, err
+	}
+	qs, err := decodeFrozen(r.frozen)
+	if err != nil {
+		return nil, err
+	}
+	return questions.CodingInputs(qs), nil
 }

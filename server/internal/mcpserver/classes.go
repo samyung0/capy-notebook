@@ -436,6 +436,7 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 type getAssignmentIn struct {
 	AssignmentID string `json:"assignment_id,omitempty"`
 	AttemptID    string `json:"attempt_id,omitempty"`
+	CodingOnly   bool   `json:"coding_only,omitempty"`
 	Pages        []int  `json:"pages,omitempty"`
 	Cursor       string `json:"cursor,omitempty"`
 }
@@ -445,6 +446,7 @@ type getAssignmentOut struct {
 	Report     map[string]any    `json:"report,omitempty" jsonschema:"With assignment_id, for the class's owner and editors: members (each one's state and counted attempt), questions (each with its mark scheme and how members did) and answers (each waiting or counted answer with its attempt), paged together"`
 	Attempt    map[string]any    `json:"attempt,omitempty" jsonschema:"With attempt_id: the attempt as the app shows it to the user, its questions apart"`
 	Questions  []attemptQuestion `json:"questions,omitempty" jsonschema:"With attempt_id: its questions, each with the member's answers"`
+	Coding     []codingRow       `json:"coding,omitempty" jsonschema:"With coding_only, for staff: the code and test cases of each coding part, in order, without truncation"`
 	Pages      []paperPage       `json:"pages,omitempty" jsonschema:"With pages: the paper's pages, each an image after the JSON or, for a text or Office file, its text"`
 	Images     []shownImage      `json:"images,omitempty" jsonschema:"What each image after the JSON shows, in order"`
 	Unreadable []shownImage      `json:"images_unreadable,omitempty" jsonschema:"Images that could not be read just now, so are left out: what each would have shown"`
@@ -458,7 +460,7 @@ type attemptQuestion struct {
 	Answers   map[string]any `json:"answers" jsonschema:"The member's answers to its parts, by part id; a drawn answer is {drawing: id}, whose board and picture fetch reads"`
 	Drawings  []drawnAnswer  `json:"drawings,omitempty" jsonschema:"Its drawn answers: whether each follows as an image"`
 	ImagesCut bool           `json:"images_cut,omitempty" jsonschema:"It has more images than one page shows: its figures past them are left out, never the member's drawings"`
-	Cut       bool           `json:"cut,omitempty" jsonschema:"Too long for one result on its own: its longest texts (answers, feedback, comments or the question's own) were cut"`
+	Cut       bool           `json:"cut,omitempty" jsonschema:"Too long for one result. Coding data omitted (staff can use coding_only), other long texts shortened as needed."`
 	// images are what follows the JSON for it: the member's drawings, then
 	// the question's figures, so a cut keeps the member's work.
 	images []pendingImage
@@ -498,6 +500,8 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 	switch {
 	case (in.AssignmentID == "") == (in.AttemptID == ""):
 		return out, refusal("give assignment_id or attempt_id")
+	case len(in.Pages) > 0 && in.CodingOnly:
+		return out, refusal("coding_only takes no pages")
 	case len(in.Pages) > 0 && in.AttemptID == "":
 		return out, refusal("pages go with attempt_id")
 	case len(in.Pages) > 0 && in.Cursor != "":
@@ -516,6 +520,9 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 	ws, _ := assignment["workspaceId"].(string)
 	c.touch(ws, assignmentItem(in.AssignmentID))
 	if assignment["manage"] == nil {
+		if in.CodingOnly {
+			return out, codingStaffOnly
+		}
 		if in.Cursor != "" {
 			return out, refusal("cursor pages a report, which only the class's owner and editors read")
 		}
@@ -526,7 +533,20 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 	if err := t.get(ctx, c, pathOf("assignments", in.AssignmentID, "report"), nil, &report); err != nil {
 		return out, err
 	}
-	next, err := pageLists(report, []string{"members", "questions", "answers"}, in.Cursor, resultBudget-size(out)-512)
+	if in.CodingOnly {
+		questions, _ := report["questions"].([]any)
+		return codingPage(in, questions, nil)
+	}
+	room := resultBudget - size(out) - 512
+	next, err := pageLists(report, []string{"members", "questions", "answers"}, in.Cursor, room)
+	// pageLists always keeps the first row even when it alone exceeds the budget.
+	if rows, _ := report["questions"].([]any); len(rows) == 1 && size(report) > room {
+		row, _ := rows[0].(map[string]any)
+		q, _ := row["question"].(map[string]any)
+		if omitCodingData(q, nil) {
+			row["cut"] = true
+		}
+	}
 	out.Report, out.NextCursor = report, next
 	return out, err
 }
@@ -578,6 +598,19 @@ func (t *tools) getAttempt(ctx context.Context, c *call, in getAssignmentIn) (ge
 	}
 	questions, _ := attempt["questions"].([]any)
 	answers, _ := attempt["answers"].(map[string]any)
+	if in.CodingOnly {
+		var assignment map[string]any
+		if err := t.get(ctx, c, pathOf("assignments", assignmentID), nil, &assignment); err != nil {
+			return out, err
+		}
+		if assignment["manage"] == nil {
+			return out, codingStaffOnly
+		}
+		if attempt["status"] != "submitted" {
+			return out, refusal("coding_only needs a submitted attempt")
+		}
+		return codingPage(in, questions, answers)
+	}
 	delete(attempt, "questions")
 	delete(attempt, "answers")
 	out.Attempt = attempt
@@ -674,6 +707,10 @@ func questionWithAnswers(assignmentID string, q, answers map[string]any, drawing
 // marked cut. Ids and other short strings stay whole.
 func fitQuestion(row attemptQuestion, room int) attemptQuestion {
 	for over := size(row) - room; over > 0; over = size(row) - room {
+		if !row.Cut && omitCodingData(row.Question, row.Answers) {
+			row.Cut = true
+			continue
+		}
 		text, set := longestText(map[string]any{"q": row.Question, "a": row.Answers})
 		if len(text) <= cutFloor {
 			break

@@ -64,6 +64,7 @@ export function isDrawingValue(value: Answer): value is DrawingValue {
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
+    'board' in value &&
     typeof value.board === 'string' &&
     typeof value.image === 'string'
   );
@@ -74,6 +75,7 @@ export const storedDrawingId = (value: Answer) =>
   value !== null &&
   typeof value === 'object' &&
   !Array.isArray(value) &&
+  'drawing' in value &&
   typeof value.drawing === 'string' &&
   value.drawing !== ''
     ? value.drawing

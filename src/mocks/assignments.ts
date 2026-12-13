@@ -46,9 +46,13 @@ import {
   partAnswer,
 } from '@/features/quizzes/drawing/canvasParts';
 import type { Answers } from '@/features/quizzes/grade';
-import { scorePart } from '@/features/quizzes/grade';
 import essayDocxURL from '../../e2e/fixtures/files/basic/lesson.docx?url';
-import { learnerView } from './answerKeys';
+import {
+  codingInputs,
+  gradeClosedPart,
+  learnerView,
+  reviewPart,
+} from './answerKeys';
 import { surfaceAreaGraph } from './biologyQuiz';
 import * as db from './db';
 import { mockBoardAssets } from './editorAssets';
@@ -1083,12 +1087,8 @@ function gradePaper(
               awarded: 0,
               itemAwards: (part.markscheme ?? []).map(() => 0),
             };
-      if (part.answer.type !== 'open') {
-        const { awarded, items } = scorePart(part, answers[part.id]);
-        return part.answer.type === 'matching' || part.answer.type === 'gaps'
-          ? { ...part, awarded, itemResults: items }
-          : { ...part, awarded };
-      }
+      if (part.answer.type !== 'open')
+        return gradeClosedPart(part, answers[part.id], 'assignment');
       const text = answers[part.id];
       const items = (part.markscheme ?? []).map(() => 0);
       return typeof text === 'string' && text.trim()
@@ -2056,7 +2056,12 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
                       (sum, a) =>
                         sum +
                         a.graded.filter((q) =>
-                          q.parts.some((p) => p.pending && !p.aiAwards)
+                          q.parts.some(
+                            (p) =>
+                              p.pending &&
+                              !p.aiAwards &&
+                              p.answer.type !== 'coding'
+                          )
                         ).length,
                       0
                     ),
@@ -2190,8 +2195,9 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
       waitingAnswers: 0,
       waitingMarks: 0,
     } satisfies AssignmentAttempt;
+  const staff = runs(row, viewer);
   const show =
-    runs(row, viewer) ||
+    staff ||
     row.showAnswers === 'submitted' ||
     (row.showAnswers === 'closed' && !!closedAtOf(row));
   return {
@@ -2203,20 +2209,21 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
       totals(attempt.graded).correct,
       penaltyOf(row, attempt.submittedAt)
     ),
-    questions: attempt.graded.map((question) =>
-      show
-        ? question
-        : {
-            ...learnerView(question as Question),
-            comment: question.comment,
-            commentByName: question.commentByName,
-            parts: question.parts.map((part, i) => ({
-              ...learnerView(question as Question).parts[i],
-              awarded: part.awarded,
-              pending: part.pending,
-            })),
-          }
-    ),
+    questions: attempt.graded.map((question) => {
+      if (staff) return question;
+      if (show) return { ...question, parts: question.parts.map(reviewPart) };
+      const learner = learnerView(question);
+      return {
+        ...learner,
+        comment: question.comment,
+        commentByName: question.commentByName,
+        parts: question.parts.map((part, i) => ({
+          ...learner.parts[i],
+          awarded: part.awarded,
+          pending: part.pending,
+        })),
+      };
+    }),
     showAnswers: show,
     status: 'submitted' as const,
     submittedAt: attempt.submittedAt,
@@ -2472,6 +2479,23 @@ function freeze(row: Row) {
   const material = db.materials.find((mt) => mt.id === row.quizId);
   if (material) row.questions = db.quizFromMaterial(material).questions;
 }
+
+function hasCoding(questions?: Question[]) {
+  return questions?.some((question) =>
+    question.parts.some((part) => part.answer.type === 'coding')
+  );
+}
+
+function codingQuiz(id?: string) {
+  const quiz = db.materials.find((mt) => mt.id === id && mt.kind === 'quiz');
+  return quiz && hasCoding(db.quizFromMaterial(quiz).questions);
+}
+
+const onlineOnly = () =>
+  HttpResponse.json(
+    { detail: 'coding questions require online submissions', status: 422 },
+    { status: 422 }
+  );
 
 /** The Dashboard's "assigned" Activity rows. */
 export function assignmentActivity(workspaceId: string): WorkspaceActivity[] {
@@ -2838,6 +2862,8 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const { gradedQuiz } = (await request.json()) as {
         gradedQuiz: AssignmentFormReq;
       };
+      if (!gradedQuiz.draft && gradedQuiz.allowUploads && codingQuiz(source.id))
+        return onlineOnly();
       const copy = db.makeMaterial({
         ...source,
         assignmentId: undefined,
@@ -2862,6 +2888,8 @@ export const assignmentHandlers = (viewer: Viewer) => {
         // Only a class's staff give out work.
         if (!(viewerIn(wsId, viewer) === 'owner' && isClass(wsId)))
           return new HttpResponse(null, { status: 403 });
+        if (!body.draft && body.allowUploads && codingQuiz(body.quizId))
+          return onlineOnly();
         const row = addRow(wsId, body);
         return HttpResponse.json(toAssignment(row, viewer), { status: 201 });
       }
@@ -2876,6 +2904,8 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const row = rowOf(params.id);
       if (!row) return gone();
       const body = (await request.json()) as AssignmentFormReq;
+      if (!row.draft && body.allowUploads && hasCoding(row.questions))
+        return onlineOnly();
       // A file's graded quiz's new total: the marks given stay, none above it.
       const marks = body.totalMarks;
       if (row.paperFile && marks !== undefined) {
@@ -2930,6 +2960,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
     http.post('/api/assignments/:id/publish', ({ params }) => {
       const row = rowOf(params.id);
       if (!row) return gone();
+      if (row.allowUploads && codingQuiz(row.quizId)) return onlineOnly();
       if (row.kind === 'marked') freeze(row);
       row.draft = false;
       row.postedAt = new Date().toISOString();
@@ -2938,6 +2969,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
     http.post('/api/assignments/:id/republish', ({ params }) => {
       const row = rowOf(params.id);
       if (!row) return gone();
+      if (row.allowUploads && codingQuiz(row.quizId)) return onlineOnly();
       freeze(row);
       row.postedAt = new Date().toISOString();
       // The stream's word to whoever is taking it, as closing has it.
@@ -3131,7 +3163,8 @@ export const assignmentHandlers = (viewer: Viewer) => {
         if (attempt.assignmentId !== params.id) continue;
         for (const q of attempt.graded)
           for (const part of q.parts) {
-            if (!part.pending || part.aiAwards) continue;
+            if (!part.pending || part.aiAwards || part.answer.type === 'coding')
+              continue;
             part.aiAwards = (part.markscheme ?? []).map((item, i) =>
               i === 0 ? item.marks : 0
             );
@@ -3180,6 +3213,18 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const found = attemptOf(params.id);
       if (!found) return gone();
       return HttpResponse.json(attemptView(found.attempt, found.row, viewer));
+    }),
+    http.get('/api/assignment-attempts/:id/coding-inputs', ({ params }) => {
+      const found = attemptOf(params.id);
+      if (
+        !found ||
+        found.attempt.userId !== db.user.id ||
+        found.attempt.submittedAt ||
+        found.attempt.paper ||
+        !found.row.questions
+      )
+        return gone();
+      return HttpResponse.json(codingInputs(found.row.questions));
     }),
     http.put(
       '/api/assignment-attempts/:id/answers',

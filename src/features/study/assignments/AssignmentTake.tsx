@@ -33,6 +33,7 @@ import {
   type QuestionType,
   questionMarks,
 } from '@/features/questions/types';
+import { isCodingSubmission } from '@/features/quizzes/coding/submit';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
 import {
   copyDrawingDrafts,
@@ -67,6 +68,7 @@ type SaveState = 'saved' | 'saving' | 'failed';
 /** What a part's answer must hold to count as answered. */
 export function answered(value: Answer | undefined) {
   if (value === undefined || value === null) return false;
+  if (isCodingSubmission(value)) return !!value.source.trim();
   if (typeof value === 'string') return value.trim() !== '';
   if (Array.isArray(value))
     return value.some((v) => (typeof v === 'string' ? v.trim() !== '' : true));
@@ -328,7 +330,7 @@ export function AssignmentTake({
       setSubmitError(null);
       dirty.current = false;
       submitAttempt(
-        { answers: latest.current, id: attempt.id },
+        { answers: latest.current, id: attempt.id, runCode: fromDialog },
         {
           onError: (error) => {
             if (isApiError(error) && error.status === 409) {

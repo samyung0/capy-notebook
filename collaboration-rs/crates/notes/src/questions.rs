@@ -197,9 +197,9 @@ fn meta(value: &Value, what: &str) -> Check {
     }
 }
 
-/// A chart's or plot's title, axis title, unit, series name or label: at most
+/// Plain text, including empty strings and whitespace: at most
 /// `max` code points, as Go counts them.
-fn chart_text(value: &Value, max: usize, what: &str) -> Check {
+fn bounded_text(value: &Value, max: usize, what: &str) -> Check {
     match value.as_str() {
         Some(raw) if code_points(raw) <= max => Ok(()),
         Some(_) => fail(format!("{what}: too long")),
@@ -825,7 +825,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
             for entry in series {
                 let entry_map = object(entry, what)?;
                 strict(entry_map, what, &["name", "values"], &[])?;
-                chart_text(&entry_map["name"], QUESTION_CHART_SERIES_NAME_MAX, what)?;
+                bounded_text(&entry_map["name"], QUESTION_CHART_SERIES_NAME_MAX, what)?;
                 let values = array(
                     &entry_map["values"],
                     what,
@@ -842,9 +842,11 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                 }
                 values_of.push(numbers);
             }
-            chart_text(&map["title"], QUESTION_CHART_TITLE_MAX, what)?;
+            bounded_text(&map["title"], QUESTION_CHART_TITLE_MAX, what)?;
             for key in ["xTitle", "yTitle"] {
-                optional(map, key, |v| chart_text(v, QUESTION_CHART_TITLE_MAX, what))?;
+                optional(map, key, |v| {
+                    bounded_text(v, QUESTION_CHART_TITLE_MAX, what)
+                })?;
             }
             if values_of.iter().any(|v| v.len() != labels.len()) {
                 return fail("Each series needs a value for every label.");
@@ -888,10 +890,10 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
             let scatter = map.get("kind").and_then(Value::as_str) == Some("scatter");
             let min_points = if scatter { 1 } else { 2 };
             for key in ["title", "xTitle", "yTitle"] {
-                chart_text(&map[key], QUESTION_PLOT_TITLE_MAX, what)?;
+                bounded_text(&map[key], QUESTION_PLOT_TITLE_MAX, what)?;
             }
             optional(map, "unit", |v| {
-                chart_text(v, QUESTION_PLOT_TITLE_MAX, what)
+                bounded_text(v, QUESTION_PLOT_TITLE_MAX, what)
             })?;
             for curve in array(
                 &map["series"],
@@ -901,7 +903,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
             )? {
                 let curve = object(curve, what)?;
                 strict(curve, what, &["name", "points"], &[])?;
-                chart_text(&curve["name"], QUESTION_PLOT_LABEL_MAX, what)?;
+                bounded_text(&curve["name"], QUESTION_PLOT_LABEL_MAX, what)?;
                 for point in array(&curve["points"], what, min_points, QUESTION_PLOT_POINTS_MAX)? {
                     coords(point, what)?;
                 }
@@ -913,7 +915,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                     one_of(&line["axis"], what, &["x", "y"])?;
                     number(&line["value"], what)?;
                     optional(line, "label", |v| {
-                        chart_text(v, QUESTION_PLOT_LABEL_MAX, what)
+                        bounded_text(v, QUESTION_PLOT_LABEL_MAX, what)
                     })?;
                 }
                 Ok(())
@@ -922,7 +924,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                 for mark in array(v, what, 0, QUESTION_PLOT_MARKS_MAX)? {
                     let mark = object(mark, what)?;
                     strict(mark, what, &["label", "x", "y"], &[])?;
-                    chart_text(&mark["label"], QUESTION_PLOT_LABEL_MAX, what)?;
+                    bounded_text(&mark["label"], QUESTION_PLOT_LABEL_MAX, what)?;
                     number(&mark["x"], what)?;
                     number(&mark["y"], what)?;
                 }
@@ -1314,6 +1316,32 @@ impl Answer {
     }
 }
 
+/// Coding fields are plain values replaced whole in live rooms. Even two
+/// concurrent writes cannot merge past these limits. Empty strings, spaces
+/// and newlines in the program and cases are significant.
+pub fn coding_field(name: &str, value: &Value, live: bool) -> Check {
+    const SOURCE_MAX: usize = 16_384;
+    const CASES_MAX: usize = 20;
+    const TEXT_MAX: usize = 2048;
+    match name {
+        "language" => {
+            one_of(value, name, &["javascript", "python"])?;
+        }
+        "starter" | "reference" => bounded_text(value, SOURCE_MAX, name)?,
+        "samples" | "hidden" => {
+            let min = if live { 0 } else { 1 };
+            for case in array(value, name, min, CASES_MAX)? {
+                let fields = object(case, name)?;
+                strict(fields, name, &["input", "expected"], &[])?;
+                bounded_text(&fields["input"], TEXT_MAX, "input")?;
+                bounded_text(&fields["expected"], TEXT_MAX, "expected")?;
+            }
+        }
+        _ => return fail("unknown coding field"),
+    }
+    Ok(())
+}
+
 /// `answerSchema`.
 fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
     let what = "answer";
@@ -1321,6 +1349,19 @@ fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
     let map = object(value, what)?;
     let kind = map.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
+        "coding" => {
+            strict(
+                map,
+                what,
+                &["type", "language", "starter", "samples", "hidden"],
+                &["reference"],
+            )?;
+            optional(map, "reference", |v| coding_field("reference", v, false))?;
+            for field in ["language", "starter", "samples", "hidden"] {
+                coding_field(field, &map[field], false)?;
+            }
+            Ok(Answer::of(kind))
+        }
         "mcq" => {
             // Multiple answer (Epo 2026-11-15): checkboxes even with one correct;
             // Shuffle options with the options locked in place (Epo 2026-11-15).

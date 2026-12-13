@@ -169,10 +169,10 @@ pub fn message(channel: u64, kind: Kind, payload: &[u8]) -> Bytes {
 /// every JOIN and draft send. A change an older client would break (openwiki
 /// plate-editor "Client protocol") raises it to N+1 and sets the broken
 /// family's minimum to N+1; the other family keeps its minimum.
-pub const CLIENT_PROTOCOL: u32 = 51;
+pub const CLIENT_PROTOCOL: u32 = 52;
 /// The oldest client material rooms accept (`material:`, `keys:`: notes,
 /// mindmaps, diagrams, quizzes, quiz keys, flashcard sets, canvases).
-pub const MIN_MATERIAL: u32 = 46;
+pub const MIN_MATERIAL: u32 = 52;
 /// The oldest client source rooms accept (`source:`: Office and text); every
 /// BetterOffice pin bump and Office protocol bump raises it.
 pub const MIN_SOURCE: u32 = 51;
@@ -596,13 +596,16 @@ mod tests {
     /// caret no-op pin raised source rooms to 47, the lower View peak pin to
     /// 48, the packed View pages pin to 49, the films on slides pin to 50,
     /// and the View-open train 2 pin to 51.
+    /// Since 52 a coding answer spans both quiz documents. Older editors
+    /// would read a short answer and overwrite the program and tests.
     #[test]
     fn a_material_tab_from_before_the_board_rules_is_outdated() {
         assert!(outdated(MIN_MATERIAL, Some(36)));
         assert!(outdated(MIN_MATERIAL, Some(37)));
         assert!(outdated(MIN_MATERIAL, Some(40)));
         assert!(outdated(MIN_MATERIAL, Some(45)));
-        assert!(!outdated(MIN_MATERIAL, Some(46)));
+        assert!(outdated(MIN_MATERIAL, Some(51)));
+        assert!(!outdated(MIN_MATERIAL, Some(52)));
         assert!(outdated(MIN_SOURCE, Some(50)));
         assert!(!outdated(MIN_SOURCE, Some(51)));
     }

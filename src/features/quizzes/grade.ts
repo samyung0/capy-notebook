@@ -1,10 +1,12 @@
 import type { Question, QuestionPart } from '@/api/types';
 import { quantityValuePattern } from '@/features/questions/quantity';
 import {
+  type CodingSubmission,
   type LearnerPart,
   type LearnerQuestion,
   modelMarked,
 } from '@/features/questions/types';
+import { isCodingSubmission } from '@/features/quizzes/coding/submit';
 
 /**
  * A learner's answer per part, as the server takes it: option indices for
@@ -17,6 +19,7 @@ import {
  * and grade.test.ts runs it over the server's shared fixtures.
  */
 export type Answer =
+  | CodingSubmission
   | number[]
   | boolean
   | string
@@ -125,12 +128,21 @@ function shortCorrect(
  * accepted answers, ignoring case and spacing; there is no typo tolerance. */
 function itemResults(part: QuestionPart, value: Answer | undefined): boolean[] {
   const answer = part.answer;
+  if (answer.type === 'coding')
+    return answer.hidden.map(
+      ({ expected }, i) =>
+        isCodingSubmission(value) &&
+        !!value.source.trim() &&
+        value.outputs?.length === answer.hidden.length &&
+        value.outputs[i] === expected
+    );
   if (answer.type === 'matching')
     return answer.pairs.map(
       (pair, i) =>
         value != null &&
         typeof value === 'object' &&
         !Array.isArray(value) &&
+        !isCodingSubmission(value) &&
         value[String(i)] === answer.options[pair.right]
     );
   if (answer.type === 'gaps')
@@ -168,6 +180,7 @@ function closedCorrect(part: QuestionPart, value: Answer | undefined): boolean {
         value.length === answer.items.length &&
         value.every((item, i) => item === answer.items[i])
       );
+    case 'coding':
     case 'matching':
     case 'gaps':
       return itemResults(part, value).every(Boolean);
@@ -224,6 +237,7 @@ export function emptyAnswer(part: QuestionPart | LearnerPart): Answer {
     case 'mcq':
       return [];
     case 'boolean':
+    case 'coding':
     case 'ordering':
     case 'canvas':
       return null;

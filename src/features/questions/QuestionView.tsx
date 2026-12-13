@@ -18,6 +18,8 @@ import { TextView } from './TextView';
 export { TextView } from './TextView';
 
 import {
+  type CodingPrompt,
+  codingLanguageNames,
   type ImageBlock,
   isAuthoredPart,
   type LearnerPart,
@@ -181,6 +183,13 @@ export const BlockView = QuestionBlockView;
 
 export function AnswerView({ part }: { part: QuestionPart }) {
   const answer = part.answer;
+  if (answer.type === 'coding')
+    return part.itemResults
+      ? m.question_coding_passed({
+          count: part.itemResults.filter(Boolean).length,
+          total: part.itemResults.length,
+        })
+      : codingLanguageNames[answer.language];
   if (answer.type === 'boolean')
     return (
       <span>
@@ -312,6 +321,44 @@ export function CorrectTag({
 export const choiceRowsClass = (twoColumns = false) =>
   cn('grid', twoColumns && '@xl:grid-cols-2 @xl:gap-x-6');
 
+/** The public part of the prompt, including in an author's read-only preview. */
+export function CodingPreview({ answer }: { answer: CodingPrompt }) {
+  const value = (text: string) => (
+    <pre className="min-w-0 overflow-x-auto whitespace-pre rounded-card bg-page px-3 py-2 font-mono text-sm">
+      {text || '""'}
+    </pre>
+  );
+  return (
+    <div className="@container grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-1">
+        <span className="t-label">{codingLanguageNames[answer.language]}</span>
+        {answer.starter && value(answer.starter)}
+      </div>
+      {answer.samples.map((sample, i) => (
+        <div className="grid min-w-0 gap-1" key={i}>
+          <h4 className="font-semibold text-sm">
+            {m.question_coding_sample({ number: i + 1 })}
+          </h4>
+          <div className="grid min-w-0 @min-[28rem]:grid-cols-2 gap-2">
+            <div className="min-w-0">
+              <span className="t-meta text-fg-muted">
+                {m.question_coding_input()}
+              </span>
+              {value(sample.input)}
+            </div>
+            <div className="min-w-0">
+              <span className="t-meta text-fg-muted">
+                {m.question_coding_expected()}
+              </span>
+              {value(sample.expected)}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // Answer areas span the text and marks columns of a part row.
 function Choices({
   part,
@@ -321,6 +368,12 @@ function Choices({
   twoColumns: boolean;
 }) {
   const answer = part.answer;
+  if (answer.type === 'coding')
+    return (
+      <div className="col-[2/-1] min-w-0">
+        <CodingPreview answer={answer} />
+      </div>
+    );
   if (answer.type === 'mcq')
     return (
       <div className="@container col-[2/-1] min-w-0">

@@ -27,6 +27,7 @@ import {
   readQuestions,
   SAMPLE_KEY,
   seedQuiz,
+  withEmptyKeys,
   writeQuestion,
 } from './liveQuiz';
 
@@ -92,6 +93,42 @@ function quiz() {
 it('reads back what it was seeded with, keys and blocks included', () => {
   const { content, keys } = quiz();
   expect(readQuestions(content, keys)).toEqual(questions);
+});
+
+it('keeps hidden coding cases and their edits entirely in the keys document', () => {
+  const content = new Y.Doc();
+  const keys = new Y.Doc();
+  const prompt = {
+    language: 'python' as const,
+    samples: [{ expected: '6', input: '3\n' }],
+    starter: 'def solve(n):\n    ',
+    type: 'coding' as const,
+  };
+  const question = exampleQuestion('double', {
+    ...prompt,
+    hidden: [{ expected: '864208642', input: '432104321' }],
+    reference: 'def solve(s): return str(int(s)*2)',
+  });
+  seedQuiz(content, keys, [question]);
+  expect(readQuestions(content, keys)).toEqual([question]);
+  const [learner] = readLearnerQuestions(content);
+  expect(learner.parts[0].answer).toEqual(prompt);
+  expect(withEmptyKeys(learner).parts[0].answer).toEqual({
+    ...prompt,
+    hidden: [],
+  });
+  const state = Y.encodeStateAsUpdate(content);
+  const visible = new TextDecoder().decode(state);
+  expect(visible).not.toContain('432104321');
+  expect(visible).not.toContain('864208642');
+
+  question.parts[0].answer = {
+    ...prompt,
+    hidden: [{ expected: '12', input: '6' }],
+  };
+  writeQuestion(content, keys, question);
+  expect(Y.encodeStateAsUpdate(content)).toEqual(state);
+  expect(readQuestions(content, keys)).toEqual([question]);
 });
 
 it('gives learners no key, and matching and ordering only from the pushed lists', () => {

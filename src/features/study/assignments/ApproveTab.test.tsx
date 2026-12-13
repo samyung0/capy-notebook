@@ -12,6 +12,7 @@ const { document, window } = parseHTML(
   '<!doctype html><html><body><div id="root"></div></body></html>'
 );
 Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
+Object.assign(document, { oninput: null });
 // A phone's width: Grading's lists and pane one screen at a time.
 Object.assign(window, {
   matchMedia: () => ({ addListener() {}, matches: false, removeListener() {} }),
@@ -19,14 +20,33 @@ Object.assign(window, {
 
 const opened = vi.hoisted(() => ({ ids: [] as string[] }));
 const runAI = vi.hoisted(() => vi.fn());
+const saveMarks = vi.hoisted(() => vi.fn());
+vi.mock('@/features/quizzes/QuestionRunner', () => ({
+  QuestionRunner: ({ answers }: { answers: { code: { source: string } } }) => (
+    <pre>{answers.code.source}</pre>
+  ),
+}));
 vi.mock('@/api/hooks', () => ({
   useApproveAssignmentAIMarks: () => ({ isPending: false, mutate: vi.fn() }),
   useAssignmentAttempt: (id: string) => {
     opened.ids.push(id);
+    if (id === 'at_code')
+      return {
+        data: {
+          answers: {
+            code: { source: 'function solve(input) {}' },
+            p1: 'written answer',
+          },
+          id,
+          questions: [mixed],
+        },
+        isPending: false,
+      };
     return { data: undefined, isPending: true };
   },
-  useMarkAssignmentAnswer: () => ({ isPending: false, mutate: () => {} }),
+  useMarkAssignmentAnswer: () => ({ isPending: false, mutate: saveMarks }),
   useMarkAssignmentWithAI: () => ({ isPending: false, mutate: runAI }),
+  useRegradeAssignmentQuestion: () => ({ isPending: false, mutate: vi.fn() }),
 }));
 vi.mock('@/components/ui/Select', () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => (
@@ -46,8 +66,29 @@ const { ApproveTab } = await import('./ApproveTab');
 
 const question = {
   id: 'q1',
-  parts: [{ answer: { type: 'open' }, id: 'p1', marks: 3 }],
+  parts: [{ answer: { accepted: [], type: 'open' }, id: 'p1', marks: 3 }],
   stem: [],
+};
+const mixed = {
+  ...question,
+  parts: [
+    {
+      ...question.parts[0],
+      aiAwards: [2],
+      blocks: [],
+      markscheme: [{ marks: 3, text: 'Explain' }],
+      pending: true,
+      solution: [],
+    },
+    {
+      answer: { type: 'coding' },
+      blocks: [],
+      id: 'code',
+      marks: 2,
+      pending: true,
+      solution: [],
+    },
+  ],
 };
 const answer = (
   attemptId: string,
@@ -67,6 +108,51 @@ const report = {
   members: [{ attemptId: 'at_counted', name: 'Ada', userId: 'u1' }],
   questions: [{ parts: [], question, submitted: 1 }],
 } as unknown as AssignmentReport;
+
+it('requires a staff mark for unchecked code alongside the written answer’s item awards', async () => {
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () =>
+    root.render(
+      <ApproveTab
+        assignment={
+          { attempts: 1, id: 'as1', workspaceId: 'ws1' } as Assignment
+        }
+        onExitFullscreen={() => {}}
+        report={
+          {
+            ...report,
+            answers: [answer('at_code', 1, true)],
+            questions: [{ parts: [], question: mixed, submitted: 1 }],
+          } as unknown as AssignmentReport
+        }
+        search={{}}
+      />
+    )
+  );
+  expect(document.body.textContent).toContain('function solve(input) {}');
+  expect(document.body.textContent).toContain(m.assignment_coding_pending());
+  const submit = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent === m.assignment_approve()
+  );
+  expect(submit?.disabled).toBe(true);
+  const field = document.querySelector(
+    `input[aria-label="${m.assignment_change_mark()}"]`
+  );
+  if (!field) throw new Error('Missing code mark');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'value'
+    )?.set?.call(field, '1.5');
+    field.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  await act(async () => submit?.click());
+  expect(saveMarks.mock.calls[0]?.[0].mark.parts).toEqual([
+    { items: [2], partId: 'p1' },
+    { mark: 1.5, partId: 'code' },
+  ]);
+  act(() => root.unmount());
+});
 
 it('lists a member twice by attempt and opens the one picked', async () => {
   const root = createRoot(document.getElementById('root') as never);

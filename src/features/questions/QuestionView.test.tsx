@@ -4,6 +4,28 @@ import { AnswerView, QuestionReview, QuestionView } from './QuestionView';
 import { exampleQuestion } from './questionFixtures';
 import type { Question } from './types';
 
+it('shows a coding prompt and samples, keeping hidden tests out of its preview and key', () => {
+  const question = exampleQuestion('code', {
+    hidden: [{ expected: 'private-output', input: 'private-input' }],
+    language: 'python',
+    samples: [{ expected: 'public-output', input: 'public-input' }],
+    starter: 'def solve(input):\n    pass',
+    type: 'coding',
+  });
+  const part = question.parts[0];
+  const html = renderToStaticMarkup(
+    <>
+      <QuestionView question={question} />
+      <AnswerView part={{ ...part, itemResults: [true, false] }} />
+    </>
+  );
+  expect(html).toContain('def solve(input):\n    pass');
+  expect(html).toContain('public-input');
+  expect(html).toContain('public-output');
+  expect(html).toContain('1 of 2 hidden tests passed');
+  expect(html).not.toContain('private-');
+});
+
 it('typesets bare LaTeX answers and joins a plain degree unit to each value', () => {
   const answer = (accepted: string[], unit?: string) =>
     renderToStaticMarkup(

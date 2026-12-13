@@ -5,6 +5,8 @@ import { applyTextChange, LOCAL_EDIT } from '@/features/collaboration/yText';
 import { repairGroups } from '@/features/questions/groups';
 import type { FigureAt, FigureRoom } from '@/features/questions/questionEdits';
 import {
+  type CodingCase,
+  type CodingPrompt,
   canvasCount,
   gapNumbers,
   type LearnerAnswer,
@@ -70,9 +72,10 @@ import { roomFigureBinding } from './roomFigureBinding';
  * `multiple` (true while several are correct or the author's flag is set),
  * `shuffle` and `locked` (option id -> true; Shuffle options, Epo
  * 2026-11-15), a canvas part's `shared` (answered in the canvas above, Epo
- * 2026-11-23), a short answer's unit and matching left items. The keys document, which only
+ * 2026-11-23), a short answer's unit, matching left items, and a coding
+ * part's language, starter and samples. The keys document, which only
  * editors with write access join, holds `keys`: part id -> {type, solution,
- * correct | accepted | markscheme | gaps | options | pairs | items},
+ * correct | accepted | markscheme | gaps | options | pairs | items | hidden | reference},
  * and an mcq's author `multiple` flag (Multiple answer, Epo 2026-11-15). Editors type ordering
  * items and matching options there; readers get them outside Yjs, as the
  * shuffled lists the content room pushes (`quiz-items`, D3 as revised
@@ -226,12 +229,31 @@ function readerOrder(
   return shuffledOrder(count, locked, () => rng.next());
 }
 
+function readCoding(answer: YMap | undefined): CodingPrompt {
+  const language = plain<CodingPrompt['language']>(answer, 'language');
+  if (!language) throw new Error('Missing coding language');
+  return {
+    language,
+    samples: plain<CodingCase[]>(answer, 'samples') ?? [],
+    starter: plain<string>(answer, 'starter') ?? '',
+    type: 'coding',
+  };
+}
+
 function readAnswer(
   answer: YMap | undefined,
   key: YMap | undefined
 ): { answer: QuestionAnswer; markscheme?: MarkItem[] } {
   const type = plain<string>(answer, 'type');
   switch (type) {
+    case 'coding':
+      return {
+        answer: {
+          ...readCoding(answer),
+          hidden: plain<CodingCase[]>(key, 'hidden') ?? [],
+          reference: plain<string>(key, 'reference'),
+        },
+      };
     case 'mcq': {
       const options = ordered(mapAt(answer, 'options'));
       const correct = key?.get('correct');
@@ -426,6 +448,9 @@ export function readLearnerQuestions(
           const type = plain<string>(answer, 'type');
           let learner: LearnerAnswer;
           switch (type) {
+            case 'coding':
+              learner = readCoding(answer);
+              break;
             case 'mcq': {
               const options = ordered(mapAt(answer, 'options'));
               learner = {
@@ -791,6 +816,11 @@ function writeContentAnswer(part: YMap, answer: QuestionAnswer): PartIds {
   }
   const ids: PartIds = { left: [], options: [] };
   switch (answer.type) {
+    case 'coding':
+      setPlain(map, 'language', answer.language);
+      setPlain(map, 'starter', answer.starter);
+      setPlain(map, 'samples', answer.samples);
+      break;
     case 'mcq':
       ids.options = writeList(
         child(map, 'options'),
@@ -860,6 +890,10 @@ function writeKeys(key: YMap, part: QuestionPart, ids: PartIds) {
       prefix
     );
   switch (answer.type) {
+    case 'coding':
+      setPlain(key, 'hidden', answer.hidden);
+      setPlain(key, 'reference', answer.reference);
+      break;
     case 'mcq': {
       setPlain(key, 'multiple', answer.multiple);
       setTicks(
@@ -1261,6 +1295,8 @@ export function withEmptyKeys(question: LearnerQuestion): Question {
         solution: [],
       });
       switch (answer.type) {
+        case 'coding':
+          return full({ ...answer, hidden: [] });
         case 'mcq':
           return full({ ...answer, correct: [] });
         case 'boolean':

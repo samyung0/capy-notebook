@@ -3193,6 +3193,12 @@ design, option d), and the nudge's release file on 2026-10-17.
   View pages ride optional `load` fields, `kept` and `keep`, and new `keep`
   and `drop-kept` messages, which an older host or runtime ignores). Its deploy request names "client protocol
   50 -> 51, source 50 -> 51".
+  Coding questions raised `CLIENT_PROTOCOL` and `MIN_MATERIAL` to 52.
+  A quiz's content document holds the language, starter and sample cases.
+  Only the keys document holds hidden cases and the optional sample answer.
+  An older editor would read a coding answer as a short answer and overwrite the program and tests.
+  `MIN_SOURCE` stays 51. The deploy request names "client protocol 51 -> 52,
+  material 46 -> 52".
 
 #### When to bump
 

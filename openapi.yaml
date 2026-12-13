@@ -2530,6 +2530,36 @@ components:
         - workspace
         - skippedMaterials
       type: object
+    CodingInputsBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CodingInputsBody.json
+          format: uri
+          readOnly: true
+          type: string
+        parts:
+          additionalProperties:
+            $ref: "#/components/schemas/CodingRun"
+          type: object
+      required:
+        - parts
+      type: object
+    CodingRun:
+      additionalProperties: false
+      properties:
+        inputs:
+          items:
+            type: string
+          nullable: true
+          type: array
+        language:
+          type: string
+      required:
+        - language
+        - inputs
+      type: object
     CognitiveLevel:
       enum:
         - recall
@@ -11162,6 +11192,31 @@ paths:
       summary: Save a running attempt's answers
       tags:
         - Assignments
+  /api/assignment-attempts/{id}/coding-inputs:
+    get:
+      operationId: assignmentCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Assignments
   /api/assignment-attempts/{id}/drawings/{partId}:
     delete:
       operationId: deleteAssignmentDrawing
@@ -12104,6 +12159,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Grade and record one question's answers
+      tags:
+        - Question bank
+  /api/bank/questions/{id}/coding-inputs:
+    get:
+      operationId: bankCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
       tags:
         - Question bank
   /api/bank/questions/{id}/comments:
@@ -16470,6 +16550,42 @@ paths:
       summary: Get a board a shared note's embedded quiz shows, as board JSON
       tags:
         - Sharing
+  /api/public/notes/{token}/quizzes/{quizId}/coding-inputs:
+    get:
+      operationId: embeddedCodingInputs
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: quizId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/grade:
     post:
       operationId: gradeAnonymousNoteQuiz
@@ -16597,6 +16713,37 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a board a shared quiz shows, as board JSON
+      tags:
+        - Sharing
+  /api/public/quizzes/{token}/coding-inputs:
+    get:
+      operationId: sharedCodingInputs
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
       tags:
         - Sharing
   /api/public/quizzes/{token}/grade:
@@ -16830,6 +16977,37 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Grade one question of a quiz attempt and record it
+      tags:
+        - Quizzes
+  /api/quizzes/{id}/coding-inputs:
+    get:
+      operationId: quizCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
       tags:
         - Quizzes
   /api/quizzes/{id}/edit:
@@ -17255,6 +17433,37 @@ paths:
       summary: Get standalone source import status
       tags:
         - Content
+  /api/study/{id}/coding-inputs:
+    get:
+      operationId: reviewCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: itemId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Study
   /api/tags:
     get:
       operationId: listTags

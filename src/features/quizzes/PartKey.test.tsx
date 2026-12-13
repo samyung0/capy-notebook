@@ -18,6 +18,21 @@ const part = (answer: QuestionPart['answer'], text = ''): QuestionPart => ({
 const draw = (value: QuestionPart, pending = true) =>
   renderToStaticMarkup(<PartKey part={value} pending={pending} />);
 
+it('shows the public coding example in a closed card', () => {
+  const html = draw(
+    part({
+      hidden: [{ expected: 'private-output', input: 'private-input' }],
+      language: 'javascript',
+      samples: [{ expected: 'public-output', input: 'public-input' }],
+      starter: '',
+      type: 'coding',
+    }),
+    false
+  );
+  expect(html).toContain('public-output');
+  expect(html).not.toContain('private-');
+});
+
 it('draws choice and True / False rows unmarked while keys come', () => {
   const choice = draw(part({ correct: [], options: ['Nucleus'], type: 'mcq' }));
   expect(choice).toContain('Nucleus');

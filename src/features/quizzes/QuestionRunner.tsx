@@ -40,9 +40,11 @@ import {
   shownOptions,
   type TextBlock,
 } from '@/features/questions/types';
+import { isCodingSubmission } from '@/features/quizzes/coding/submit';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';
+import { CodingRunner } from './coding/CodingRunner';
 import { CanvasAnswer } from './drawing/CanvasAnswer';
 import { CanvasView } from './drawing/CanvasFrame';
 import {
@@ -757,6 +759,27 @@ function PartRunner({
   const missed =
     review && isAuthoredPart(part) && (part.awarded ?? 0) < part.marks;
   const asList = review && layout === 'list';
+  if (answer.type === 'coding') {
+    const submission = isCodingSubmission(value) ? value : undefined;
+    return (
+      <div>
+        <CodingRunner
+          disabled={disabled}
+          items={
+            review && results && isAuthoredPart(part)
+              ? part.itemResults
+              : undefined
+          }
+          onChange={onChange}
+          pending={review && results && isAuthoredPart(part) && part.pending}
+          prompt={answer}
+          review={review}
+          value={submission}
+        />
+        {result(!!submission?.source.trim())}
+      </div>
+    );
+  }
   // One correct option is a single choice: picking one replaces the other.
   // Several toggle like checkboxes, under a hint saying so.
   if (answer.type === 'mcq') {
@@ -1045,7 +1068,10 @@ function PartRunner({
   // 2026-11-18): always in a member's result, short of full marks otherwise.
   if (answer.type === 'matching') {
     const choices =
-      value !== null && typeof value === 'object' && !Array.isArray(value)
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      !isCodingSubmission(value)
         ? value
         : {};
     const rows =

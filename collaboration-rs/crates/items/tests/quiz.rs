@@ -216,6 +216,55 @@ fn every_fixture_round_trips_through_both_documents() {
     }
 }
 
+#[test]
+fn coding_answers_round_trip_with_hidden_cases_only_in_keys() {
+    let question = json!({
+        "id": "q", "layout": "paper", "labels": "letters", "stem": [],
+        "parts": [{
+            "id": "p", "marks": 1, "solution": [],
+            "blocks": [{"type": "text", "text": "Uppercase the input."}],
+            "answer": {
+                "type": "coding", "language": "javascript", "starter": "function solve(s) {\n  ",
+                "samples": [{"input": "x", "expected": "X"}],
+                "reference": "function solve(privateInput) { return privateInput.toUpperCase() }",
+                "hidden": [{"input": "private", "expected": "PRIVATE"}, {"input": "", "expected": ""}]
+            }
+        }]
+    });
+    let (content, keys, _, _) = rooms(&[]);
+    let (_, _, client, client_keys) = rooms(std::slice::from_ref(&question));
+    let mut check = validator(Kind::Quiz, &content);
+    let public = diff(&client, &content);
+    assert!(
+        !String::from_utf8_lossy(&public)
+            .to_lowercase()
+            .contains("private")
+    );
+    accepted(&mut check, &content, &client);
+    let mut keys_check = validator(Kind::QuizKeys, &keys);
+    accepted(&mut keys_check, &keys, &client_keys);
+    assert_eq!(projected(&content, &keys), [question]);
+
+    // An empty list can be edited live but cannot enter the graded quiz.
+    map_in(&client_keys, &["keys", "p"]).insert(
+        &mut client_keys.transact_mut(),
+        "hidden",
+        Any::Array(Arc::from([])),
+    );
+    accepted(&mut keys_check, &keys, &client_keys);
+    assert!(projected(&content, &keys).is_empty());
+
+    let answer = map_in(&client, &["questions", "q", "parts", "p", "answer"]);
+    answer.insert(&mut client.transact_mut(), "starter", "💻".repeat(16_384));
+    accepted(&mut check, &content, &client);
+    answer.insert(&mut client.transact_mut(), "starter", "💻".repeat(16_385));
+    assert!(
+        admit(&mut check, &content, &diff(&client, &content))
+            .0
+            .is_err()
+    );
+}
+
 /// The live quiz's block kinds against the embed catalog (openwiki/embeds.md):
 /// the room admits every question block the catalog lists, and the shared
 /// fixtures hold a block of every kind it admits, so the round trip above

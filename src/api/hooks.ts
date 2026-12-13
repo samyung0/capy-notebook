@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { toastAccessLost } from '@/features/collaboration/accessLostNotice';
 import { legacyOfficeTarget } from '@/features/files/fileUtils';
+import { withCodingOutputs } from '@/features/quizzes/coding/submit';
 import { forgetDrawingBoards } from '@/features/quizzes/drawing/drawingBoards';
 import {
   answersForCheck,
@@ -3642,12 +3643,18 @@ export function useCheckQuizQuestion(options?: MutationUiOptions) {
       embedded?: boolean;
       quizId: string;
     }) =>
-      answersForCheck(body.answers as Answers, !embedded).then((answers) =>
-        api.post<AttemptDetail>(`/quizzes/${quizId}/check`, {
-          ...body,
-          answers,
-        })
-      ),
+      withCodingOutputs(body.answers as Answers, () =>
+        api.get(
+          `/quizzes/${quizId}/coding-inputs?questionId=${encodeURIComponent(body.questionId)}`
+        )
+      )
+        .then((values) => answersForCheck(values, !embedded))
+        .then((answers) =>
+          api.post<AttemptDetail>(`/quizzes/${quizId}/check`, {
+            ...body,
+            answers,
+          })
+        ),
     onSuccess: (attempt) => {
       // An embedded quiz records nothing: its attempt comes back without an id.
       if (!attempt.id) return;
@@ -4339,9 +4346,23 @@ export function useSubmitAssignmentAttempt(workspaceId: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: { errorToast: false },
-    mutationFn: ({ answers, id }: { answers: Answers; id: string }) =>
+    mutationFn: async ({
+      answers,
+      id,
+      runCode,
+    }: {
+      answers: Answers;
+      id: string;
+      runCode: boolean;
+    }) =>
       api.post<AssignmentAttempt>(`/assignment-attempts/${id}/submit`, {
-        answers: answersForSave(answers),
+        answers: answersForSave(
+          runCode
+            ? await withCodingOutputs(answers, () =>
+                api.get(`/assignment-attempts/${id}/coding-inputs`)
+              )
+            : answers
+        ),
       }),
     onSuccess: (attempt) => {
       qc.setQueryData(qk.assignmentAttempt(attempt.id), attempt);

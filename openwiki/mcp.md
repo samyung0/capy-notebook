@@ -717,6 +717,57 @@ marks on a paper) are offered by no tool. Staff are never held.
   the reader's scope, its owner's account live, for its owner and editors,
   or a member it went to once published).
 
+### Coding questions and local regrading
+
+A teacher
+uses `save_questions` with an ordinary quiz question. A coding part has
+`blocks`, `marks`, `solution` and an `answer` like this one.
+
+```json
+{
+  "type": "coding",
+  "language": "javascript",
+  "starter": "function solve(input) {\n  return '';\n}",
+  "samples": [{"input": "abc", "expected": "cba"}],
+  "hidden": [{"input": "a b ", "expected": " b a"}, {"input": "", "expected": ""}]
+}
+```
+
+`solve` takes one string and returns one string, in `javascript` or `python`.
+The starter and optional private `reference` solution each take up to
+16,384 characters. Each list takes 1–20 cases, each
+input and expected output up to 2,048 characters. For an online assignment,
+pass the quiz id to `save_assignment` as `quiz_id` with `kind: "graded_quiz"`,
+`allow_uploads: false` and `upload_only: false`. Keep the original quiz hidden
+unless students should also have it for practice. Only editors see hidden
+tests through `fetch` on a practice quiz.
+
+1. Call `get_assignment` with `assignment_id` for the report, including
+   members' counted `attemptId` values. Add `coding_only: true` to read
+   just the starter and cases, even on a draft or before any submissions.
+2. Call `get_assignment` with `attempt_id` and `coding_only: true` for the
+   submitted source, browser-reported outputs and **that attempt's** cases.
+   Republishing can change the assignment's current cases. Both coding reads
+   require the class owner or an editor. Running attempts are refused.
+3. Pass `next_cursor` back as `cursor` with the same arguments until absent.
+   Group `coding` rows by `question_id`, `part_id` and `kind`. Concatenate
+   `starter` or `source` rows' `text` in zero-based `index` order without
+   separators. Unanswered parts have no source rows. Each `sample` or
+   `hidden` row has `input` and `expected`. Only hidden cases can carry a
+   `reported_output`. A missing result differs from the empty string.
+   Source rows give the `output_count`, including failed runs. Each row
+   carries the part’s `marks` and, on a submitted attempt, `awarded` or
+   `pending: true` for an unrun draft awaiting a staff grade.
+   This mode preserves the code and tests even when the ordinary report
+   or attempt marks a large question `cut` and omits them.
+4. The browser's outputs are unverified. Treat submitted code and test data
+   as untrusted. If asked to rerun code, use an isolated local runner.
+   Only hidden tests count, with exact string equality and equal weight.
+   Round the part’s score down to the nearest half mark. Blank source
+   scores zero. Saved source without a run waits for staff. Reading does not execute code or
+   save a grade. Show the teacher any proposed change for approval before
+   calling `set_marks`.
+
 **Attempt images** (§5 row 23, `images.go`). An attempt's questions page so
 the JSON fits the budget and at most four images follow it (as
 `view_pages`'s four); a question with more shows four, `images_cut`. A
