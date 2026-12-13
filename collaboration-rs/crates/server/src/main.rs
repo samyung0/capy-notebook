@@ -22,6 +22,7 @@ mod eviction;
 mod health;
 mod http;
 mod incidents;
+mod loads;
 mod markdown;
 mod markers;
 mod memory;

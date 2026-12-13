@@ -120,12 +120,7 @@ impl Model {
                 if notes::plate::holds_pending_reference(txn) {
                     return Err("a material reference carries an imported fence body".into());
                 }
-                Ok(match notes::plate::value(txn) {
-                    Ok(value) => notes::material::assert_canonical(&value, kind)
-                        .err()
-                        .map(|error| error.to_string()),
-                    Err(error) => Some(error.to_string()),
-                })
+                Ok(notes::material::assert_stored(txn, kind).err())
             }
             Model::Item(items::Kind::Quiz | items::Kind::QuizKeys) => {
                 Ok(items::quiz::holds_unknown_block(txn).then(|| UNKNOWN_QUIZ_BLOCK.to_owned()))

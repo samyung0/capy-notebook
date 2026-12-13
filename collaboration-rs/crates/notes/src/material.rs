@@ -16,6 +16,7 @@ use crate::catalog::{
     TABLE_VIEW_MAX_COUNT,
 };
 use crate::limits::merged_cap;
+use crate::plate;
 use crate::questions::{self, Policy, js_trim};
 
 pub const DEPTH_CEILING: usize = 1024;
@@ -895,35 +896,100 @@ pub fn check_written(
     Ok(())
 }
 
+#[derive(Default)]
+struct BlockCounts {
+    embeds: usize,
+    table_views: usize,
+}
+
+impl BlockCounts {
+    fn add(&mut self, node: &Node) {
+        match node.get("type").and_then(Value::as_str) {
+            Some(HTML_EMBED_TYPE) => self.embeds += 1,
+            Some(crate::table_view::TYPE) => self.table_views += 1,
+            _ => {}
+        }
+    }
+
+    fn check(self) -> Check {
+        // Two people inserting at once may pass a count's cap, up to twice it.
+        let Self {
+            embeds,
+            table_views,
+        } = self;
+        let most = merged_cap(HTML_EMBED_MAX_COUNT);
+        if embeds > most {
+            return fail(format!("{embeds} interactive blocks over {most}"));
+        }
+        let most = merged_cap(TABLE_VIEW_MAX_COUNT);
+        if table_views > most {
+            return fail(format!("{table_views} table views over {most}"));
+        }
+        Ok(())
+    }
+}
+
+fn top_level_id(node: &Node, index: usize) -> Result<&str, ValidationError> {
+    match node.get("id").and_then(Value::as_str).map(js_trim) {
+        Some(id) if !id.is_empty() => Ok(id),
+        _ => fail(format!("value[{index}].id is required")),
+    }
+}
+
+/// A note has no required element, and placement excludes quiz questions at
+/// every depth. Only block counts and trimmed IDs span its top-level nodes.
+/// Keep one projected block live alongside the Yrs tree and the root delta.
+fn valid_note(txn: &impl yrs::ReadTxn) -> Result<bool, plate::ProjectionError> {
+    let nodes = plate::root_nodes(txn)?;
+    let mut ids = HashSet::with_capacity(nodes.len());
+    let mut counts = BlockCounts::default();
+    let policy = Policy::quiz();
+    for (index, value) in nodes.enumerate() {
+        let value = value?;
+        let Some(node) = value.as_object() else {
+            return Ok(false);
+        };
+        let Ok(id) = top_level_id(node, index) else {
+            return Ok(false);
+        };
+        if !ids.insert(id.to_owned())
+            || validate_node(node, 0, &policy).is_err()
+            || placement(&[node], "note").is_err()
+        {
+            return Ok(false);
+        }
+        counts.add(node);
+    }
+    Ok(counts.check().is_ok())
+}
+
+/// Room load check after the separate imported-fence guard. On a possible
+/// refusal, use the full validator to preserve its error priority, including
+/// a projection error in a later block taking precedence over an invalid ID.
+pub fn assert_stored(txn: &impl yrs::ReadTxn, kind: &str) -> Result<(), String> {
+    if kind == "note" && valid_note(txn).map_err(|error| error.to_string())? {
+        return Ok(());
+    }
+    let value = plate::value(txn).map_err(|error| error.to_string())?;
+    assert_canonical(&value, kind).map_err(|error| error.to_string())
+}
+
 /// [assert_canonical] with the quiz figure host given.
 pub fn assert_canonical_with(value: &[Value], kind: &str, policy: &Policy) -> Check {
     if value.is_empty() {
         return fail("value must be a non-empty array");
     }
+    let mut counts = BlockCounts::default();
     let mut nodes = Vec::with_capacity(value.len());
     for (index, node) in value.iter().enumerate() {
         let Some(node) = node.as_object() else {
             return fail(format!("value[{index}] must be an object"));
         };
         validate_node(node, 0, policy)?;
+        counts.add(node);
         nodes.push(node);
     }
-    let count = |kind: &str| {
-        nodes
-            .iter()
-            .filter(|n| n.get("type").and_then(Value::as_str) == Some(kind))
-            .count()
-    };
-    // Two people inserting at once may pass a count's cap, up to twice it.
-    let (embeds, most) = (count(HTML_EMBED_TYPE), merged_cap(HTML_EMBED_MAX_COUNT));
-    if embeds > most {
-        return fail(format!("{embeds} interactive blocks over {most}"));
-    }
-    let table_views = count(crate::table_view::TYPE);
-    let most = merged_cap(TABLE_VIEW_MAX_COUNT);
-    if table_views > most {
-        return fail(format!("{table_views} table views over {most}"));
-    }
+    counts.check()?;
 
     let mut found: Vec<&Map<String, Value>> = Vec::new();
     fn collect<'a>(node: &'a Node, out: &mut Vec<&'a Map<String, Value>>) {
@@ -981,10 +1047,7 @@ pub fn assert_canonical_with(value: &[Value], kind: &str, policy: &Policy) -> Ch
 
     let mut top_level = HashSet::new();
     for (index, node) in nodes.iter().enumerate() {
-        let id = match node.get("id").and_then(Value::as_str) {
-            Some(id) if !js_trim(id).is_empty() => js_trim(id),
-            _ => return fail(format!("value[{index}].id is required")),
-        };
+        let id = top_level_id(node, index)?;
         if !top_level.insert(id) {
             return fail(format!(
                 "value[{index}].id {} is duplicated",

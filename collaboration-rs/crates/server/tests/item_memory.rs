@@ -176,7 +176,7 @@ fn row(name: &str, state: &[u8], kind: Option<Kind>, peer: &[u8]) {
     match kind {
         None => {
             assert!(!notes::plate::holds_pending_reference(&txn));
-            notes::material::assert_canonical(&notes::plate::value(&txn).unwrap(), "note").unwrap();
+            notes::material::assert_stored(&txn, "note").unwrap();
         }
         Some(Kind::Quiz | Kind::QuizKeys) => assert!(!items::quiz::holds_unknown_block(&txn)),
         Some(Kind::Flashcards) => {}

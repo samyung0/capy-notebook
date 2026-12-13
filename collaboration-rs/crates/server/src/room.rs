@@ -1254,12 +1254,12 @@ fn loaded_doc(base: Vec<u8>, rows: Vec<Vec<u8>>, assigned: &HashSet<u64>) -> Res
 /// failure (the load logged and counted it).
 pub const DISK_FULL: &str = "source disk store full";
 
-/// Why a room did not load: a failure (reported), the disk store's refusal
-/// (logged and counted where it is refused), or memory admission's (logged
-/// where it is refused, counted by what it refuses).
+/// The load queue counts rooms. Memory admission counts each refused
+/// request by path. Both send the same retryable busy response.
 enum LoadError {
     Failed(String),
     DiskFull,
+    QueueBusy,
     Busy,
 }
 
@@ -1647,11 +1647,30 @@ async fn run(
 ) {
     let room_name = name.to_string();
     let started = Instant::now();
-    let loaded = load(&app, &name, &actor, short).await;
+    // Poll the load only after admission. The slot ends before serving
+    // the first command, even if replay or validation failed.
+    let loading = || load(&app, &name, &actor, short);
+    let (waited, loaded) = if !short && matches!(name, RoomName::Material { .. }) {
+        match app.rooms.loads.acquire(&app.rooms, &room_name, id).await {
+            Ok(_slot) => (started.elapsed(), loading().await),
+            Err(crate::loads::Refused::Abandoned) => return,
+            Err(reason) => {
+                log(
+                    Level::Info,
+                    "room_load_busy",
+                    json!({"room": room_name, "reason": format!("{reason:?}")}),
+                );
+                (started.elapsed(), Err(LoadError::QueueBusy))
+            }
+        }
+    } else {
+        (Duration::ZERO, loading().await)
+    };
     let (state, kind, durable, times, client_ids, sessions) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
-            let busy = matches!(error, LoadError::Busy);
+            let memory = matches!(error, LoadError::Busy);
+            let busy = memory || matches!(error, LoadError::QueueBusy);
             let error = match error {
                 LoadError::Failed(error) => {
                     observe::capture(
@@ -1662,18 +1681,17 @@ async fn run(
                     error
                 }
                 LoadError::DiskFull => DISK_FULL.to_owned(),
-                LoadError::Busy => crate::socket::BUSY_REASON.to_owned(),
+                LoadError::Busy | LoadError::QueueBusy => crate::socket::BUSY_REASON.to_owned(),
             };
-            // Refuse every queued join and draft, and, refused for memory,
-            // every agent edit, each counted by its path; the next one loads
-            // again. A children pass refused for memory is kept and queued
-            // again later (final review I1): its write is committed.
+            // A busy queue uses the same replies as memory pressure.
+            // Count only actual memory refusals by path. A child pass
+            // must run later because its write is already committed.
             app.rooms.remove_if(&room_name, id, || true);
             rx.close();
             while let Some(command) = rx.recv().await {
                 match command {
                     RoomCmd::Join { reply, .. } => {
-                        if busy {
+                        if memory {
                             app.memory.refused(crate::memory::Path::Join);
                         }
                         let _ = reply.send(Err(error.clone()));
@@ -1681,7 +1699,9 @@ async fn run(
                     RoomCmd::Draft(draft) => {
                         let class = match busy {
                             true => {
-                                app.memory.refused(crate::memory::Path::Drafts);
+                                if memory {
+                                    app.memory.refused(crate::memory::Path::Drafts);
+                                }
                                 Class::Busy
                             }
                             false => Class::Unavailable,
@@ -1689,7 +1709,9 @@ async fn run(
                         let _ = draft.reply.send(Err(Refused::new(class, error.clone())));
                     }
                     RoomCmd::AgentEdit(edit) if busy => {
-                        app.memory.refused(crate::memory::Path::Edit);
+                        if memory {
+                            app.memory.refused(crate::memory::Path::Edit);
+                        }
                         let _ = edit
                             .reply
                             .send(Err(crate::edits::DocumentError::Unavailable(
@@ -1705,7 +1727,7 @@ async fn run(
             return;
         }
     };
-    let mut fields = json!({ "bytes": stored_bytes(&kind), "ms": started.elapsed().as_millis() as u64, "room": room_name });
+    let mut fields = json!({ "bytes": stored_bytes(&kind), "queue_ms": waited.as_millis() as u64, "ms": started.elapsed().as_millis() as u64, "room": room_name });
     if let Some(times) = times {
         // A source room's stages, so a slow open shows its cause.
         fields["stages"] = json!(times);

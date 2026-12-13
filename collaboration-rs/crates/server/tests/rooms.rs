@@ -20266,20 +20266,41 @@ impl Client {
     }
 }
 
-/// Bytes-room step 1 (Epo 2026-11-24; a weighted pool since 2026-12-11,
-/// todo-collab-memory.md decision 3 B): whole-board work waits while the
-/// pool is full. While a board's load holds all of it (a debug hook keeps it
-/// 3 s), a second board's load waits for it, and a note still
-/// loads and acknowledges an edit meanwhile; the second board loads once the
-/// permit is back. The pending projection scan may take the permit a moment
-/// too (boards other tests left unprojected), so a waiter more is allowed.
-/// Fails if two boards load side by side, or a note waits behind a board.
+/// Two board loads fill both material slots while one waits for the board
+/// pool. A warm note stays editable. A cold note can leave the queue and
+/// rejoin, and only that last attempt should load it.
 #[tokio::test]
 async fn a_boards_load_waits_for_another_boards_while_a_note_answers() {
+    async fn queue(port: u16, waiting: u64, abandoned: u64) {
+        for _ in 0..40 {
+            let metrics = metrics_text(port).await;
+            if metrics.contains(&format!("capy_collaboration_load_waiting {waiting}\n"))
+                && metrics.contains(&format!(
+                    "capy_collaboration_load_abandoned_total {abandoned}\n"
+                ))
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("expected {waiting} waiting and {abandoned} abandoned");
+    }
     let Some(env) = env() else { return };
     let (server, logs) = start_logged(&env).await;
     let (waiter, _, waiting_room) = canvas(&env).await;
-    let (writer, note) = note(&env, "still answered").await;
+    let (writer, warm) = note(&env, "still answered").await;
+    let note_room = format!("material:{warm}:schema:1");
+    let mut tab = Client::open(server.port).await;
+    assert_eq!(
+        tab.joined(&note_room, &token(&note_room, &writer, "write"))
+            .await,
+        1
+    );
+    assert!(tab.settle(|c| c.block_text() == "still answered").await);
+    let (other, cold) = note(&env, "cold").await;
+    let cold_room = format!("material:{cold}:schema:1");
+    let mut leaving = Client::open(server.port).await;
+    let mut retry = Client::open(server.port).await;
     let mut held = hold_board_work(&env, server.port, &logs, 1).await;
     let mut waiting = Client::open(server.port).await;
     let asked = std::time::Instant::now();
@@ -20290,14 +20311,22 @@ async fn a_boards_load_waits_for_another_boards_while_a_note_answers() {
     let gauges = board_work(server.port, waits).await;
     assert!(waits(gauges), "the second board waits: {gauges:?}");
 
-    let note_room = format!("material:{note}:schema:1");
-    let mut tab = Client::open(server.port).await;
-    assert_eq!(
-        tab.joined(&note_room, &token(&note_room, &writer, "write"))
-            .await,
-        1
-    );
-    assert!(tab.settle(|c| c.block_text() == "still answered").await);
+    leaving
+        .join(&cold_room, &token(&cold_room, &other, "write"))
+        .await;
+    queue(server.port, 1, 0).await;
+    leaving.leave(true).await;
+    queue(server.port, 0, 1).await;
+    leaving
+        .join(&cold_room, &token(&cold_room, &other, "write"))
+        .await;
+    queue(server.port, 1, 1).await;
+    drop(leaving);
+    queue(server.port, 0, 2).await;
+    retry
+        .join(&cold_room, &token(&cold_room, &other, "write"))
+        .await;
+    queue(server.port, 1, 2).await;
     tab.type_text("!").await;
     assert!(
         tab.until(6).await.is_some(),
@@ -20314,6 +20343,9 @@ async fn a_boards_load_waits_for_another_boards_while_a_note_answers() {
         "{:?}",
         asked.elapsed()
     );
+    assert_eq!(retry.until(1).await.expect("joined")[0], 1);
+    assert_eq!(logs.count(&["room_load", &cold_room]), 1);
+    queue(server.port, 0, 2).await;
     board_synced(&mut held).await;
     let gauges = board_work(server.port, |gauges| gauges == (0, 0)).await;
     assert_eq!(gauges, (0, 0), "every permit given back");

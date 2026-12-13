@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::config::Config;
 use crate::room::RoomCmd;
@@ -140,40 +140,100 @@ impl RoomView {
     }
 }
 
+struct Entry {
+    handle: RoomHandle,
+    // Only a material room spawned by JOIN can be abandoned. Each pending
+    // JOIN subscribes under the registry lock. Any other caller taking a
+    // handle commits the load, even before it sends its command.
+    pending: Option<watch::Sender<()>>,
+}
+
 /// Loaded rooms by name. A room removes itself once empty and clean, under
 /// the lock and only while nothing waits in its queue, so a handle taken from
 /// here either reaches the room or fails to send (the caller looks up again).
 #[derive(Default)]
 pub struct Registry {
-    rooms: Mutex<HashMap<String, RoomHandle>>,
+    rooms: Mutex<HashMap<String, Entry>>,
+    pub loads: crate::loads::Loads,
     next: AtomicU64,
 }
 
 impl Registry {
     #[allow(clippy::unwrap_used)]
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, RoomHandle>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
         self.rooms.lock().unwrap()
     }
 
     pub fn get(&self, name: &str) -> Option<RoomHandle> {
-        self.lock().get(name).cloned()
+        let mut rooms = self.lock();
+        let entry = rooms.get_mut(name)?;
+        entry.pending = None;
+        Some(entry.handle.clone())
     }
 
-    /// The room's handle, spawning the room with `spawn` when none is loaded.
     pub fn get_or_spawn(&self, name: &str, spawn: impl FnOnce(u64) -> RoomHandle) -> RoomHandle {
+        self.lookup(name, false, spawn).0
+    }
+
+    pub fn join(
+        &self,
+        name: &str,
+        spawn: impl FnOnce(u64) -> RoomHandle,
+    ) -> (RoomHandle, Option<watch::Receiver<()>>) {
+        self.lookup(name, true, spawn)
+    }
+
+    fn lookup(
+        &self,
+        name: &str,
+        joining: bool,
+        spawn: impl FnOnce(u64) -> RoomHandle,
+    ) -> (RoomHandle, Option<watch::Receiver<()>>) {
         let mut rooms = self.lock();
-        if let Some(handle) = rooms.get(name) {
-            return handle.clone();
+        let entry = rooms.entry(name.to_owned()).or_insert_with(|| Entry {
+            handle: spawn(self.next.fetch_add(1, Ordering::Relaxed)),
+            pending: joining.then(|| watch::channel(()).0),
+        });
+        if !joining {
+            entry.pending = None;
         }
-        let handle = spawn(self.next.fetch_add(1, Ordering::Relaxed));
-        rooms.insert(name.to_owned(), handle.clone());
-        handle
+        (
+            entry.handle.clone(),
+            entry.pending.as_ref().map(watch::Sender::subscribe),
+        )
+    }
+
+    pub fn pending(&self, name: &str) -> Option<watch::Sender<()>> {
+        self.lock().get(name)?.pending.clone()
+    }
+
+    /// Recheck under the same lock as lookup. A new subscriber may have
+    /// arrived after the last one left, or an edit may need this room now.
+    pub fn abandon(&self, name: &str, id: u64) -> bool {
+        let mut rooms = self.lock();
+        if rooms.get(name).is_some_and(|entry| {
+            entry.handle.id == id
+                && entry
+                    .pending
+                    .as_ref()
+                    .is_some_and(|tx| tx.receiver_count() == 0)
+        }) {
+            rooms.remove(name);
+            return true;
+        }
+        false
+    }
+
+    pub fn start_load(&self, name: &str) {
+        if let Some(entry) = self.lock().get_mut(name) {
+            entry.pending = None;
+        }
     }
 
     /// Removes the room `id` if `still_idle` holds under the lock.
     pub fn remove_if(&self, name: &str, id: u64, still_idle: impl FnOnce() -> bool) -> bool {
         let mut rooms = self.lock();
-        if rooms.get(name).is_some_and(|handle| handle.id == id) && still_idle() {
+        if rooms.get(name).is_some_and(|entry| entry.handle.id == id) && still_idle() {
             rooms.remove(name);
             return true;
         }

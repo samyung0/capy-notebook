@@ -187,6 +187,7 @@ pub async fn metrics(app: &Shared) -> String {
             app.board_work.queue(),
             crate::trim::requests(),
         )
+        + &app.rooms.loads.metrics()
         + &app.memory.metrics()
 }
 

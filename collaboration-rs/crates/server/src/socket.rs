@@ -109,11 +109,23 @@ pub const EMBED_CLOSED_REASON: &str = "collaboration-embed-closed";
 /// joins it again when its note joins.
 pub const NOTE_CLOSED_REASON: &str = "collaboration-note-closed";
 
+// Only skip a LEAVE at the head of the pre-JOIN queue. Earlier frames
+// still need processing and a clean LEAVE must expire the named session.
+fn abandons_join(message: &Message) -> bool {
+    message.kind == Kind::Leave && !protocol::decode_leave(&message.payload).0
+}
+
 enum Channel {
     /// Queued messages, the JOIN attempt (a later JOIN on the channel makes
     /// an earlier attempt's answers stale) and, for an embed, its note's
-    /// channel and that channel's attempt.
-    Authenticating(VecDeque<Message>, u64, Option<(u64, u64)>),
+    /// channel and that channel's attempt. Dropping the final field
+    /// releases this attempt's interest in a queued material load.
+    Authenticating(
+        VecDeque<Message>,
+        u64,
+        Option<(u64, u64)>,
+        Option<oneshot::Receiver<()>>,
+    ),
     Joined {
         room: RoomHandle,
         name: RoomName,
@@ -240,12 +252,18 @@ async fn join_room(
     out: Outbox,
     socket: String,
     inside: bool,
+    mut cancelled: oneshot::Sender<()>,
 ) -> Result<RoomHandle, Refusal> {
     for _ in 0..2 {
         let room_name = name.to_string();
-        let handle = app.rooms.get_or_spawn(&room_name, |id| {
-            room::spawn(app, name, id, &context.user_id)
-        });
+        if matches!(name, RoomName::Material { .. }) && cancelled.is_closed() {
+            break;
+        }
+        let spawn = |id| room::spawn(app, name, id, &context.user_id);
+        let (handle, interest) = match name {
+            RoomName::Material { .. } => app.rooms.join(&room_name, spawn),
+            RoomName::Source { .. } => (app.rooms.get_or_spawn(&room_name, spawn), None),
+        };
         let (reply, answer) = oneshot::channel();
         let join = RoomCmd::Join {
             key,
@@ -261,7 +279,18 @@ async fn join_room(
         if handle.tx.send(join).await.is_err() {
             continue;
         }
-        match answer.await {
+        // LEAVE, a new attempt or a disconnect drops the channel's
+        // receiver. Still collect a racing success so joined() or the
+        // socket's close path can send the matching Leave.
+        let mut answer = answer;
+        let result = tokio::select! {
+            result = &mut answer => result,
+            () = cancelled.closed(), if interest.is_some() => {
+                drop(interest);
+                answer.await
+            }
+        };
+        match result {
             Ok(Ok(())) => return Ok(handle),
             Ok(Err(error)) if error == "room unloaded" => continue,
             Ok(Err(error)) if error == room::DISK_FULL => {
@@ -911,7 +940,7 @@ impl Connection {
             let attempt = self.attempts;
             self.channels.insert(
                 channel,
-                Channel::Authenticating(VecDeque::new(), attempt, parent),
+                Channel::Authenticating(VecDeque::new(), attempt, parent, None),
             );
             // A source join counts as in the room until it joins or fails.
             if room.starts_with("source:") {
@@ -936,6 +965,12 @@ impl Connection {
         }
         match self.channels.get_mut(&channel) {
             None => true,
+            Some(Channel::Authenticating(queue, _, _, Some(_)))
+                if queue.is_empty() && abandons_join(&message) =>
+            {
+                self.forget(channel);
+                true
+            }
             Some(Channel::Authenticating(queue, ..)) => {
                 self.queued.0 += 1;
                 self.queued.1 += message.payload.len();
@@ -1227,7 +1262,7 @@ impl Connection {
     fn authenticating(&self, channel: u64, attempt: u64) -> bool {
         matches!(
             self.channels.get(&channel),
-            Some(Channel::Authenticating(_, current, _)) if *current == attempt
+            Some(Channel::Authenticating(_, current, ..)) if *current == attempt
         )
     }
 
@@ -1263,7 +1298,7 @@ impl Connection {
         };
         // An embed's token names its note (Go knows the material's parent):
         // it joins only inside that note's channel, of the same user.
-        if let Some(Channel::Authenticating(_, _, Some((note, note_attempt)))) =
+        if let Some(Channel::Authenticating(_, _, Some((note, note_attempt)), _)) =
             self.channels.get(&channel)
         {
             let (note, note_attempt) = (*note, *note_attempt);
@@ -1313,10 +1348,20 @@ impl Connection {
             return;
         }
         let key = (self.id, channel);
-        let inside = matches!(
-            self.channels.get(&channel),
-            Some(Channel::Authenticating(_, _, Some(_)))
-        );
+        let Some(Channel::Authenticating(queue, _, parent, signal)) =
+            self.channels.get_mut(&channel)
+        else {
+            return;
+        };
+        let inside = parent.is_some();
+        let (cancelled, cancel) = oneshot::channel();
+        if matches!(name, RoomName::Material { .. }) {
+            if queue.front().is_some_and(abandons_join) {
+                self.forget(channel);
+                return;
+            }
+            *signal = Some(cancel);
+        }
         let (app, tx, out, socket) = (
             self.app.clone(),
             self.join_tx.clone(),
@@ -1324,7 +1369,10 @@ impl Connection {
             self.socket_id.clone(),
         );
         tokio::spawn(async move {
-            let result = join_room(&app, &name, &context, session, key, out, socket, inside).await;
+            let result = join_room(
+                &app, &name, &context, session, key, out, socket, inside, cancelled,
+            )
+            .await;
             if let Err(unsent) = tx.send((channel, attempt, name, context, result)) {
                 // The socket closed meanwhile: leave the room it joined.
                 if let (.., Ok(handle)) = unsent.0 {
@@ -1368,7 +1416,7 @@ impl Connection {
         }
         // An embed's note may have left while its room loaded.
         let parent = match self.channels.get(&channel) {
-            Some(Channel::Authenticating(_, _, parent)) => *parent,
+            Some(Channel::Authenticating(_, _, parent, _)) => *parent,
             _ => None,
         };
         if let Some((note, note_attempt)) = parent

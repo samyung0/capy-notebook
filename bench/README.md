@@ -249,8 +249,12 @@ Use the final wave count for the cold check, including offline edits.
 The [load scheduling experiment](collaboration/reports/2026-12-13-load-scheduling.md)
 measures Linux process peaks with `pressure_load_peaks` and compares
 `pressure_reconnect` on the ordinary server with a benchmark-only build
-that bounds concurrent loads. The [document heap test](collaboration/reports/2026-12-13-load-shapes.md)
-breaks down the peak by load stage and document structure.
+that bounds concurrent loads. To reproduce both variants use
+`74f5b77e4`, which includes the benchmark patch and predates the
+server's built-in queue. The [document heap test](collaboration/reports/2026-12-13-load-shapes.md)
+breaks down the peak by load stage and document structure. The
+[stored note comparison](collaboration/reports/2026-12-13-note-validation.md)
+repeats it after switching to one top-level block at a time.
 
 Capacity reports live in `collaboration/reports/`: the
 [2026-10-05 production-box run](collaboration/reports/2026-10-05-prod-capacity.md)

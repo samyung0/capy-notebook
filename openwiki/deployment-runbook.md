@@ -784,6 +784,22 @@ it too, so it is set in the UAT and production GitHub environments before
 any app, ingest or Ops deploy. Change the share with the host size, in
 `scripts/env/config.py`.
 
+Each collaboration process admits two concurrent cold material room loads
+and queues up to 256 more rooms in arrival order for up to 20 seconds
+([`loads.rs`](../collaboration-rs/crates/server/src/loads.rs),
+[UAT measurements](../bench/collaboration/reports/2026-12-13-load-scheduling.md)).
+The slot covers the first query through replay and validation, including
+any wait for board work. Two boards can therefore delay a cold note.
+Joins to the same room share one load. Open rooms, source files and the
+short child pass after a committed edit bypass this queue.
+
+The queue holds no load memory charge. A full queue or expired wait
+returns the existing busy response. Track active and waiting rooms on
+`/metrics` with `capy_collaboration_load_active` and
+`capy_collaboration_load_waiting`. The `capy_collaboration_load_` counters
+`full_total`, `timeout_total` and `abandoned_total` count rooms separately
+from memory refusals. The `room_load` log's `ms` includes `queue_ms`.
+
 A new load must fit both the room allowance and the total share including
 outstanding loads and transient work. These checks and the reservation
 happen under one lock. A board trial counts stored, pending and incoming

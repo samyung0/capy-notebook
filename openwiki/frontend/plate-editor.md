@@ -1728,11 +1728,20 @@ dropped). No answer (offline, a server error) keeps everything: an item room
 joins again with its device copy, a source keeps its edits for the file's
 read.
 
+A material room waiting to load has a single queue position across all
+joining channels. Disconnecting or replacing a JOIN releases that
+attempt's interest. A LEAVE with unsent edits also releases it when
+first in the channel's queue. Earlier messages and clean LEAVEs still
+run in order so a session can end. The last departure cancels the
+queued load unless another caller has taken a room handle, for example
+to deliver a draft. Once loading starts the room finishes normally.
+
 `collaboration-outdated` stops the editor
 for the page load (see [Client protocol](#client-protocol-and-the-release-nudge)),
 `collaboration-unassigned-id` is not retried (see [client ids](#client-ids)),
-`collaboration-busy` (the room would load past collab's memory share,
-todo-collab-memory.md) is retried on the same backoff while the editor says
+`collaboration-busy` (memory admission refused the room or the
+[material load queue](../deployment-runbook.md) filled or timed out)
+is retried on the same backoff while the editor says
 "Server busy" at once, neutral, with the tooltip "Your edits are kept on
 this device and sync when the server has room" (in the header and in a
 dialog's labelled status, the Mermaid source dialog's and the assignment
@@ -4406,7 +4415,15 @@ checks again; the row it stores holds the repair. `tests/admission_parity.rs`
 (notes, from the seeded rooms and from a dirty seed holding every key the
 store tolerates) and `items/tests/flashcards_parity.rs` (sets, single writes
 and pairs) hold that no admitted update leaves a document the store refuses
-once these repairs ran. If an over-limit
+once these repairs ran.
+
+For stored notes the server projects one top-level
+Plate block at a time, retaining the trimmed IDs and block counts across
+the note. A potential validation refusal goes through the full check
+so error priority is preserved
+([heap measurements](../../bench/collaboration/reports/2026-12-13-note-validation.md)).
+
+If an over-limit
 document reaches the store hook anyway, which with every update checked takes a
 sum no single check saw whole (two updates checked against the same room before
 either applied, the later one measured exactly without the earlier), the server
