@@ -162,13 +162,13 @@ Agent, the sidebar's Agent, the chat panel's title and empty state, and Generate
 ## Styles, corners and reading type
 
 A style is the app's look on `<html data-style>`: `capy` (the default) or
-`flat` (the style picker is hidden in both Settings and `ThemeDrawer` until
-`flat` is finished, Epo 2026-12-12). Corner roundness is a separate setting on
+`flat` (flush panels). Corner roundness is a separate setting on
 `<html data-radius>`: `normal` (the default) or `pill` (`capy.radius` in
 `localStorage`, synced in `users.customization.radius`, forwarded in Office
 `set-appearance`). The theme (`data-theme`: Latte, Frappé,
 Mocha) picks its light or dark palette. Settings → Customizations and
-`ThemeDrawer` choose Mode and Corners.
+`ThemeDrawer` share the Capy and Flat picker (`StyleChooser`). Both also
+offer Corners, Mode and Page frame.
 
 - Both layouts use the palette, type scale, control sizes and Normal corners
   in `src/styles/tokens/themes/capy.css`, plus Fustat and Pill overrides in
@@ -327,11 +327,11 @@ saves the profile as Confirm does (the button shows the spinner) and opens
 the drawer only once the save succeeds; a failed save keeps the dialog.
 It slides in from the right. On phones (below 640px) it is a full-screen sheet
 laid out like a phone dialog: close on the left of the title, in the dialog's
-title style and padding. It scrolls with its scrollbar hidden. It holds Mode
-(Latte, Frappé, Mocha), Corners (Normal, Pill; the Capy/Flat style picker is
-hidden until Flat is finished) and the Page frame section
-(`PageFrameSection.tsx`). Every change applies at once and
-stays on this device (localStorage) until the user presses Sync.
+title style and padding. It scrolls with its scrollbar hidden. The drawer
+and Settings → Customizations use `PageFrameSection.tsx` below the style,
+corners and mode controls. Pick Arc, Mesh or Glow to reveal Strength,
+Frosted and Colours. Every change applies at once and stays on this device
+(localStorage) until the user presses Sync.
 
 ## Page frame
 
@@ -373,7 +373,7 @@ How it is drawn:
 - The three colours are registered (`@property … <color>`). While the Page
   frame section is open (`data-page-frame-edit`) they ease into a preset or a
   shuffle, and the dots and slider glide with them. While a dot or the slider
-  drags (`data-page-frame-live`), the drawer redraws itself on every move but
+  drags (`data-page-frame-live`), the picker redraws itself on every move but
   hands the page frame a sample every third frame (~20 a second), and the
   colours glide linearly over 50 ms between samples, so the window repaints
   from samples instead of from every pointer move. Outside the section,
@@ -382,10 +382,10 @@ How it is drawn:
 - Frosted panels (`[data-frosted]`) turn 60% white (55% ink in dark
   themes). Each panel names its place: `Panel frost="left|center|right"`,
   `PagePanel` is the centre and the shell's sidebar is the left; `useFrosted`
-  sets `data-frosted` only when the frame lists that place, so the stylesheet
-  has one rule for all three. Left is the sidebar and the workspace's left
-  panel; centre is the page panel, the workspace viewer and the bank's
-  questions; right is the bank's topics.
+  sets `data-frosted` only while a pattern is visible and the frame lists
+  that place. None keeps the selection for the next pattern. Left covers the
+  sidebar and the file or chat list. Centre covers the page panel, workspace
+  viewer, account chat and bank questions. Right covers the bank's topics.
 - Inside a frosted panel a few tokens turn translucent, the same for every
   panel: hovers, `--divider` (Tabs' line, rules), `--border-default`, and
   fields (`--surface-field-bg`, so selects and inputs). `--frost-fill` is the

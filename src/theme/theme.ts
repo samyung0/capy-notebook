@@ -62,15 +62,18 @@ export function useTheme(): ThemeState {
   return ctx;
 }
 
-/** Whether `panel` frosts over the page frame (`data-frosted`); the
- * stylesheet only draws it while a frame is shown. Shared pages and tests
- * render panels without a ThemeProvider, and have no frame to frost over. */
 /** Inside a panel frosted over the page frame. Popups portal out of the
  * panel, out of reach of the stylesheet's `[data-frosted]`, so floating
  * toolbars read this instead; dialogs reset it, being opaque. */
 export const FrostedSurface = createContext(false);
 
+/** Choosing None suspends frost without losing the selected panels. */
 export function useFrosted(panel: FrostPanel | undefined): boolean {
-  const frosted = useContext(ThemeContext)?.pageFrame.frosted;
-  return !!panel && !!frosted?.includes(panel);
+  const frame = useContext(ThemeContext)?.pageFrame;
+  return (
+    !!panel &&
+    !!frame &&
+    frame.pattern !== 'none' &&
+    frame.frosted.includes(panel)
+  );
 }

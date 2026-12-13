@@ -20,6 +20,7 @@ import { Card } from '../ui/Card';
 import { IconButton } from '../ui/IconButton';
 import { InputTitle } from '../ui/Input';
 import { PageFrameSection } from './PageFrameSection';
+import { StyleChooser } from './StyleChooser';
 
 const ThemeChooser = ({
   selected,
@@ -202,7 +203,10 @@ export function ThemeDrawer({
             )}
             <div className="mt-8 flex flex-col gap-6 px-4 max-sm:mt-2">
               <div className="flex flex-col gap-6">
-                {/* TODO: Style picker (capy vs flat) stays hidden until Flat is finished. */}
+                <div className="flex flex-col items-start gap-3">
+                  <InputTitle>{m.settings_style()}</InputTitle>
+                  <StyleChooser />
+                </div>
                 <div className="flex flex-col gap-3">
                   <InputTitle>{m.settings_corners()}</InputTitle>
                   <RadiusChooser onChange={setRadius} selected={radius} />

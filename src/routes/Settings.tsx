@@ -6,7 +6,9 @@ import {
   useSetNotificationPrefs,
 } from '@/api/hooks';
 import { PageHeader, PagePanel } from '@/components/app/layout';
+import { PageFrameSection } from '@/components/app/PageFrameSection';
 import { SettingsNav, type SettingsNavTab } from '@/components/app/SettingsNav';
+import { StyleChooser } from '@/components/app/StyleChooser';
 import {
   SettingGroup,
   SettingRow,
@@ -28,7 +30,7 @@ import { StudyPreferencesSection } from '@/features/settings/StudyPreferencesSec
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SettingsTab } from '@/lib/tabSearch';
-import { THEMES, useTheme } from '@/theme/theme';
+import { STYLES, THEMES, useTheme } from '@/theme/theme';
 
 function CustomizationsTab() {
   const { radius, theme, setRadius, setTheme } = useTheme();
@@ -38,7 +40,9 @@ function CustomizationsTab() {
       <div className="flex flex-col flat:gap-3 gap-5">
         <SettingGroup>
           <LanguageRow />
-          {/* TODO: Style picker (capy vs flat) stays hidden until Flat is finished. */}
+          <SettingRow hint={m.settings_style_hint()} title={m.settings_style()}>
+            <StyleChooser />
+          </SettingRow>
           <SettingRow
             hint={m.settings_corners_hint()}
             title={m.settings_corners()}
@@ -69,6 +73,14 @@ function CustomizationsTab() {
               value={theme}
             />
           </SettingRow>
+        </SettingGroup>
+        <SettingGroup>
+          <div
+            className="flex flex-col gap-5 flat:py-2.5"
+            data-slot="setting-row"
+          >
+            <PageFrameSection />
+          </div>
         </SettingGroup>
         <ChatSection />
         <EditorSection />
@@ -172,6 +184,11 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
       terms: [
         m.settings_language(),
         m.settings_theme(),
+        m.settings_style(),
+        ...STYLES.map((s) => s.label),
+        m.page_frame_title(),
+        m.page_frame_colours(),
+        m.page_frame_frosted(),
         m.settings_corners(),
         m.settings_mode(),
         m.settings_chat_title(),

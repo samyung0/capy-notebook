@@ -191,3 +191,54 @@ test('workspace cards fit the available width from phone to desktop', async ({
     expect(box?.width).toBeLessThanOrEqual(360);
   }
 });
+
+test('Settings and the Theme drawer share style and frame picks across pages', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 900, width: 1380 });
+  await page.goto('/settings?tab=customizations');
+  const root = page.locator('html');
+  const main = page.getByRole('main');
+  const button = (name: string) =>
+    main.getByRole('button', { exact: true, name });
+  await button('Flat').click();
+  await expect(root).toHaveAttribute('data-style', 'flat');
+  await button(m.page_frame_pattern_mesh()).click();
+  await button(m.page_frame_preset_dawn()).click();
+  await expect(button(m.page_frame_frost_left())).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await button(m.page_frame_frost_center()).click();
+  await button(m.page_frame_frost_right()).click();
+  await expect(main.locator('[data-frosted]')).toHaveCSS(
+    'background-color',
+    'rgba(255, 255, 255, 0.6)'
+  );
+
+  // The bank has a sidebar, a questions panel and a topics panel.
+  await page.goto('/qb/practice?theme=open');
+  const drawer = page.locator('[data-slot="drawer-content"]');
+  await expect(
+    drawer.getByRole('button', { exact: true, name: 'Flat' })
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    drawer.getByRole('button', { name: m.page_frame_preset_dawn() })
+  ).toHaveAttribute('aria-pressed', 'true');
+  const panels = page.locator('.page-frame [data-frosted]:visible');
+  await expect(panels).toHaveCount(3);
+  await drawer
+    .getByRole('button', { name: m.page_frame_frost_right() })
+    .click();
+  await expect(panels).toHaveCount(2);
+  await drawer.getByRole('button', { exact: true, name: 'Capy' }).click();
+  await expect(root).toHaveAttribute('data-style', 'capy');
+  await drawer
+    .getByRole('button', { exact: true, name: m.page_frame_pattern_none() })
+    .click();
+  await expect(panels).toHaveCount(0);
+  await drawer
+    .getByRole('button', { exact: true, name: m.page_frame_pattern_arc() })
+    .click();
+  await expect(panels).toHaveCount(2);
+});
