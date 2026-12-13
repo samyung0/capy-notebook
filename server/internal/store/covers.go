@@ -67,39 +67,41 @@ func (o coverOwner) where(arg string) string {
 	return `workspace_id=` + arg + ` AND material_id IS NULL AND assignment_id IS NULL`
 }
 
-// applyCoverTx makes the owner's cover images agree with its new cover c
-// (nil for none): an image cover's image must be a finished cover upload of
-// the owner's, which leaves the trash; the image the old cover showed goes.
-// Uploads never used (an editor's still in the trash) are left to the trash
-// sweep. The caller has locked the owner's row.
-func applyCoverTx(ctx context.Context, tx pgx.Tx, o coverOwner, c *cover.Cover) error {
-	keep := ""
+// A workspace may keep two independent artwork uploads. Never prune an
+// uncommitted draft, which is still in the trash until its form saves.
+func activateArtworkTx(ctx context.Context, tx pgx.Tx, o coverOwner, id string) error {
+	tag, err := tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL
+		WHERE id=$2 AND purpose='cover' AND status='ready' AND `+o.where("$1"), o.id(), id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrCoverImage
+	}
+	return nil
+}
+
+func pruneArtworkTx(ctx context.Context, tx pgx.Tx, o coverOwner, c *cover.Cover, icon string) error {
+	banner := ""
 	if c.IsImage() {
-		tag, err := tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL
-			WHERE id=$2 AND purpose='cover' AND status='ready' AND `+o.where("$1"), o.id(), c.Asset)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrCoverImage
-		}
-		keep = c.Asset
+		banner = c.Asset
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM editor_assets
-		WHERE purpose='cover' AND status='ready' AND trashed_at IS NULL AND id<>$2 AND `+o.where("$1"), o.id(), keep)
+		WHERE purpose='cover' AND status='ready' AND trashed_at IS NULL AND id NOT IN ($2,$3) AND `+o.where("$1"), o.id(), banner, icon)
 	return err
 }
 
-// syncCoverTx is applyCoverTx for a details save that read the stored cover
-// under the owner's row lock: an image cover naming the stored cover's image
-// again (a save resends the cover it read, perhaps with a new focal point or
-// colour) checks and deletes nothing, so it still saves once that image is
-// gone.
+// A metadata save can resend an unchanged image even after its payer deleted it.
 func syncCoverTx(ctx context.Context, tx pgx.Tx, o coverOwner, stored, c *cover.Cover) error {
 	if keepsImage(stored, c) {
 		return nil
 	}
-	return applyCoverTx(ctx, tx, o, c)
+	if c.IsImage() {
+		if err := activateArtworkTx(ctx, tx, o, c.Asset); err != nil {
+			return err
+		}
+	}
+	return pruneArtworkTx(ctx, tx, o, c, "")
 }
 
 // keepsImage says whether c names the image of the stored cover.

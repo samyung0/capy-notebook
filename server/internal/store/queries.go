@@ -27,6 +27,7 @@ import (
 /* ------------------------------------------------------------------ patches */
 
 type WorkspacePatch struct {
+	IconAsset   *string
 	AutoProcess *bool     `json:"autoProcess"`
 	Description *string   `json:"description"`
 	Name        *string   `json:"name"`
@@ -38,6 +39,7 @@ type WorkspacePatch struct {
 }
 
 type WorkspaceCreate struct {
+	IconAsset   string
 	Name        string
 	Tags        []TagRef
 	Description *string
@@ -318,7 +320,7 @@ const wsCols = `w.id, w.name, w.description, w.privacy, w.share_role,
 		 FROM users u WHERE u.id=w.user_id),
 	(SELECT count(*) FROM topics c WHERE c.workspace_id=w.id),
 	(SELECT count(*) FROM files f WHERE f.workspace_id=w.id AND f.trashed_at IS NULL),
-	w.created_at, w.auto_process, w.icon_id, w.cover, w.kind`
+	w.created_at, w.auto_process, w.icon_id, w.cover, w.kind, COALESCE(w.icon_asset_id,'')`
 
 // memberRoleCol resolves the requester's ($1) persisted role next to wsCols;
 // the query must LEFT JOIN workspace_members AS me on that user.
@@ -329,7 +331,7 @@ func (s *Store) scanWorkspace(row pgx.Row, extra ...any) (Workspace, error) {
 	var w Workspace
 	dest := append([]any{&w.ID, &w.Name, &w.Description, &w.Privacy, &w.ShareRole, &w.Tags,
 		&w.OwnerUserID, &w.OwnerPlanTier, &w.TopicCount,
-		&w.FileCount, &w.CreatedAt, &w.AutoProcess, &w.IconID, &w.Cover, &w.Kind}, extra...)
+		&w.FileCount, &w.CreatedAt, &w.AutoProcess, &w.IconID, &w.Cover, &w.Kind, &w.IconAsset}, extra...)
 	err := row.Scan(dest...)
 	if err != nil {
 		return w, err
@@ -512,7 +514,7 @@ func (s *Store) createWorkspaceTx(ctx context.Context, tx pgx.Tx, userID string,
 		return "", ErrNotFound
 	}
 	// A new workspace has no cover upload yet: its image cover comes after.
-	if input.Cover.IsImage() {
+	if input.Cover.IsImage() || input.IconAsset != "" {
 		return "", ErrCoverImage
 	}
 	// Workspaces themselves do not consume storage bytes, so they miss the
@@ -714,7 +716,7 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	}
 	// Removing the cover alone is a recovery action a frozen account keeps.
 	clearsCoverOnly := p.ClearCover && p.Cover == nil && p.Name == nil && p.Description == nil &&
-		p.AutoProcess == nil && p.IconID == nil && p.Tags == nil
+		p.AutoProcess == nil && p.IconID == nil && p.IconAsset == nil && p.Tags == nil
 	if !clearsCoverOnly {
 		if err := s.assertEditableTx(ctx, tx, ownerID, userID); err != nil {
 			return Workspace{}, err
@@ -722,23 +724,47 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	}
 	// The row is locked (lockWorkspaceMemberEditorTx).
 	var storedCover *cover.Cover
-	if err := tx.QueryRow(ctx, `SELECT cover FROM workspaces WHERE id=$1`, id).Scan(&storedCover); err != nil {
+	var storedIcon string
+	if err := tx.QueryRow(ctx, `SELECT cover,COALESCE(icon_asset_id,'') FROM workspaces WHERE id=$1`, id).Scan(&storedCover, &storedIcon); err != nil {
 		return Workspace{}, err
 	}
 
+	nextIcon := storedIcon
+	if p.IconAsset != nil {
+		nextIcon = *p.IconAsset
+	}
+	nextCover := storedCover
+	if p.Cover != nil || p.ClearCover {
+		nextCover = p.Cover
+	}
+	if nextCover.IsImage() && nextCover.Asset == nextIcon {
+		return Workspace{}, ErrCoverImage
+	}
+	owner := coverOwner{workspaceID: id}
+	if nextIcon != storedIcon && nextIcon != "" {
+		if err := activateArtworkTx(ctx, tx, owner, nextIcon); err != nil {
+			return Workspace{}, err
+		}
+	}
+	if nextCover.IsImage() && !keepsImage(storedCover, nextCover) {
+		if err := activateArtworkTx(ctx, tx, owner, nextCover.Asset); err != nil {
+			return Workspace{}, err
+		}
+	}
 	ct, err := tx.Exec(ctx, `UPDATE workspaces SET
+		icon_asset_id=NULLIF($8,''),
 		name=COALESCE($2,name), description=COALESCE($3,description),
 		auto_process=COALESCE($4,auto_process), icon_id=COALESCE($5,icon_id),
 		cover=CASE WHEN $7 THEN NULL ELSE COALESCE($6::jsonb,cover) END WHERE id=$1`,
-		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover.Stored(), p.ClearCover)
+		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover.Stored(), p.ClearCover, nextIcon)
 	if err != nil {
 		return Workspace{}, err
 	}
 	if ct.RowsAffected() == 0 {
 		return Workspace{}, ErrNotFound
 	}
-	if p.Cover != nil || p.ClearCover {
-		if err := syncCoverTx(ctx, tx, coverOwner{workspaceID: id}, storedCover, p.Cover); err != nil {
+	if p.Cover != nil || p.ClearCover || p.IconAsset != nil {
+		if err := pruneArtworkTx(ctx, tx, owner, nextCover, nextIcon); err != nil {
 			return Workspace{}, err
 		}
 	}

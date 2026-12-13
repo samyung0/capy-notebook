@@ -1516,6 +1516,20 @@ func (s *Store) cloneWorkspaceOnce(
 		}
 		input.Cover = copied
 	}
+	if input.IconAsset != "" {
+		if input.IconAsset != src.IconAsset {
+			return "", nil, 0, ErrCoverImage
+		}
+		icon, err := s.copyCoverTx(ctx, tx, &cover.Cover{Style: cover.StyleImage, Asset: src.IconAsset}, coverOwner{workspaceID: srcID}, coverOwner{workspaceID: newID}, userID)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		if icon != nil {
+			if _, err = tx.Exec(ctx, `UPDATE workspaces SET icon_asset_id=$2 WHERE id=$1`, newID, icon.Asset); err != nil {
+				return "", nil, 0, err
+			}
+		}
+	}
 	if err := setWorkspaceAppearanceTx(ctx, tx, newID, input); err != nil {
 		return "", nil, 0, err
 	}

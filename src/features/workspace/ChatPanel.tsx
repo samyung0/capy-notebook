@@ -44,7 +44,7 @@ import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { audioStartMs, formatClock } from '@/features/files/citationRegions';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import {
   isString,
   PREF_KEYS,
@@ -98,17 +98,17 @@ function CitationPlace({ citation }: { citation: Citation }) {
     { errorBoundary: false }
   );
   if (!citation.workspaceName) return null;
-  const iconId = workspaces?.find(
+  const currentWorkspace = workspaces?.find(
     (workspace) => workspace.id === citation.workspaceId
-  )?.iconId;
+  );
   return (
     <>
-      {iconId && (
+      {currentWorkspace && (
         <img
           alt=""
-          className="mx-0.5 size-3.5 shrink-0 -translate-y-px rounded-[4px]"
+          className="mx-0.5 size-3.5 shrink-0 -translate-y-px rounded-[4px] object-cover"
           height={14}
-          src={iconUrl(iconId)}
+          src={workspaceIconUrl(currentWorkspace)}
           width={14}
         />
       )}

@@ -61,6 +61,7 @@ type CloneMaterialReq struct {
 // POST /api/workspaces/{id}/clone, whose copy takes these values. New workspaces are
 // always private; visibility is configured later through the sharing endpoint.
 type CreateWorkspaceReq struct {
+	IconAsset   string                `json:"iconAsset,omitempty" maxLength:"64" doc:"Only on clone, the source workspace's uploaded icon to copy"`
 	Description *WorkspaceDescription `json:"description,omitempty" doc:"Optional workspace description"`
 	IconID      *IconID               `json:"iconId,omitempty" minLength:"1"`
 	Name        WorkspaceName         `json:"name" minLength:"1" doc:"Workspace name"`
@@ -73,12 +74,13 @@ type CreateWorkspaceReq struct {
 func (r CreateWorkspaceReq) ToWorkspaceCreate() store.WorkspaceCreate {
 	return store.WorkspaceCreate{
 		Name: string(r.Name), Tags: ToTagRefs(r.Tags),
-		IconID: Str(r.IconID), Description: Str(r.Description), Cover: r.Cover, Kind: r.Kind,
+		IconAsset: r.IconAsset, IconID: Str(r.IconID), Description: Str(r.Description), Cover: r.Cover, Kind: r.Kind,
 	}
 }
 
 // UpdateWorkspaceReq updates general workspace settings only.
 type UpdateWorkspaceReq struct {
+	IconAsset   *string               `json:"iconAsset,omitempty" maxLength:"64" doc:"A workspace cover upload for the icon. Empty restores the catalog icon."`
 	AutoProcess *bool                 `json:"autoProcess,omitempty"`
 	Description *WorkspaceDescription `json:"description,omitempty" doc:"Optional workspace description; empty clears it"`
 	Name        *WorkspaceName        `json:"name,omitempty" minLength:"1"`

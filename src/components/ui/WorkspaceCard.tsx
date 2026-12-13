@@ -1,13 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { qk } from '@/api/client';
 import {
   useDeleteWorkspace,
   useForgetWorkspace,
   useUpdateWorkspaceSharing,
 } from '@/api/hooks';
-import type { Workspace } from '@/api/types';
+import type { CoverConfig, Workspace } from '@/api/types';
+import { CollectionCardFace } from '@/components/app/CollectionCardFace';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Menu } from '@/components/ui/Menu';
 import {
@@ -18,13 +19,7 @@ import { CloneWorkspaceDialog } from '@/features/workspace/CloneWorkspaceDialog'
 import { ShareDialog } from '@/features/workspace/ShareDialog';
 import { WorkspaceSettingsDialog } from '@/features/workspace/WorkspaceSettingsDialog';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
-import { type CoverPaint, coverPaint, shownCover } from '@/lib/coverArt';
-import { iconUrl } from '@/lib/icon-catalog';
-import { Badge } from './Badge';
-import { Card } from './Card';
 import { CardActions } from './CardActions';
-import { CoverFill } from './CoverArt';
 import { Skeleton } from './feedback';
 
 export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
@@ -37,10 +32,6 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
-  const paint = useMemo(() => {
-    const cover = shownCover(workspace.cover);
-    return cover ? coverPaint(workspace.id, workspace.name, cover) : null;
-  }, [workspace.id, workspace.name, workspace.cover]);
   const canManage = workspace.capabilities.canManageMembers;
   const canSettings = canManageWorkspaceSettings(workspace);
   const menuItems = [
@@ -94,19 +85,21 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
       : []),
   ];
   return (
-    <div className="group/card relative h-full">
+    <div className="group/card relative rounded-card transition-[translate,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-card">
       <Link
-        className="block h-full"
+        className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action"
         key={workspace.id}
         params={{ workspaceId: workspace.id }}
         preload="intent"
         to="/workspaces/$workspaceId"
       >
-        <WorkspaceCardFace interactive paint={paint} workspace={workspace} />
+        <WorkspaceCardFace
+          cover={workspace.cover}
+          ownerId={workspace.id}
+          workspace={workspace}
+        />
       </Link>
-      {/* At the top right, on the banner from `sm` (board K3, H2). It lifts with
-          the card, which rises on hover (Card interactive). */}
-      <CardActions className="top-2 right-2 z-50 transition-[translate] duration-320 ease-(--motion-ease-bounce-strong) group-has-[[data-slot=card]:hover]/card:-translate-y-1 group-has-[[data-slot=card]:hover]/card:ease-(--motion-ease-smooth-out)">
+      <CardActions className="top-2 right-2">
         <Menu align="start" items={menuItems} />
       </CardActions>
       {editOpen && (
@@ -162,118 +155,56 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** A loading card with the face's banner, icon and line heights, so the
- * row keeps its height when cards arrive. */
-export function WorkspaceCardSkeleton({ className }: { className?: string }) {
+export function WorkspaceCardSkeleton() {
   return (
-    <Skeleton
-      className={cn('rounded-card border border-transparent', className)}
-    >
-      <div aria-hidden className="invisible h-25.5 sm:h-auto">
-        <div className="hidden sm:block">
-          <div className="flat:h-14 h-19" />
-          <div className="-mt-5 ml-3 size-9" />
-          <p className="px-3 pt-1.5 text-sm">&nbsp;</p>
-          <p className="t-meta px-3 pt-0.5 pb-3">&nbsp;</p>
-        </div>
-      </div>
-    </Skeleton>
+    <div className="@container">
+      <Skeleton className="@min-[200px]:aspect-[16/10] aspect-[3/2] min-h-26 rounded-card" />
+    </div>
   );
 }
 
-/** The fields a card shows; the settings cover picker previews them too. */
-export type WorkspaceCardFields = Pick<
-  Workspace,
-  'iconId' | 'name' | 'privacy' | 'topicCount'
-> & { tags: { value: string }[] };
-
-/** Access and tags share one look on the card: a small 22px box. */
-const CARD_BADGE = 'h-5.5 rounded-[6px] px-1.75 py-0 font-semibold';
-
-/**
- * The card itself, without its link and menu (board K3, H2): the cover as a
- * 76px banner, the icon on its bottom edge, then the name, the topic count,
- * and access and tags. `paint` comes from coverPaint; without a cover the
- * banner is plain.
- */
 export function WorkspaceCardFace({
   workspace,
-  paint,
-  interactive = false,
+  ownerId,
+  cover,
 }: {
-  workspace: WorkspaceCardFields;
-  paint: CoverPaint | null;
-  interactive?: boolean;
+  workspace: Pick<Workspace, 'name' | 'privacy' | 'topicCount'> & {
+    tags: { value: string }[];
+  };
+  ownerId: string;
+  cover?: CoverConfig | null;
 }) {
   const topics = workspace.topicCount;
+  const count =
+    topics === 1
+      ? m.workspace_card_one_topic()
+      : m.workspace_card_topics({ count: String(topics) });
+  const visibility =
+    workspace.privacy === 'public'
+      ? m.share_public()
+      : workspace.privacy === 'private'
+        ? m.share_private()
+        : m.workspace_privacy_shared();
   return (
-    <Card
-      border="solid"
-      // Phones: as tall as a card with badges, so a list of them reads even.
-      className="group h-full min-h-26 flex-row gap-0 overflow-hidden border-divider p-0 sm:min-h-0 sm:flex-col"
-      interactive={interactive}
-    >
-      <div className="relative w-10 shrink-0 bg-page-hover flat:sm:h-14 sm:h-19 sm:w-auto">
-        {paint && (
-          <CoverFill
-            className="transition-[filter] group-hover:brightness-105"
-            paint={paint}
-          />
-        )}
-      </div>
-      {/* Phones: the cover at the side and the icon before the name (canvas
-          board P1). From `sm` these wrappers dissolve into the card's column. */}
-      <div className="min-w-0 flex-1 py-3.5 pr-9 pl-3 sm:contents">
-        <div className="flex min-w-0 items-center gap-1.5 sm:contents">
-          <img
-            alt=""
-            className="size-5 shrink-0 -translate-y-px rounded-[5px] sm:relative sm:-mt-5 sm:ml-3 sm:size-9 sm:translate-y-0 sm:rounded-button sm:border-2 sm:border-surface sm:bg-surface sm:shadow-[0_1px_3px_rgba(0,0,0,0.12)]"
-            height={36}
-            src={iconUrl(workspace.iconId)}
-            width={36}
-          />
-          {/* h2: the list's page has only its h1 above the cards. */}
-          <h2 className="truncate font-bold text-sm sm:px-3 sm:pt-1.5">
-            {workspace.name}
-          </h2>
-        </div>
-        <p className="t-meta pt-1.5 text-fg-muted sm:px-3 sm:pt-0.5 sm:pb-3">
-          {topics === 1
-            ? m.workspace_card_one_topic()
-            : m.workspace_card_topics({ count: String(topics) })}
-        </p>
-        {/* One badge high: badges that do not fit wrap to a hidden second line.
-          Access comes first so it is never the one hidden. With no badges the
-          card ends under its topics; a taller neighbour still evens a row. */}
-        {(workspace.privacy !== 'private' || workspace.tags.length > 0) && (
-          <div className="mt-2 flex h-5.5 flex-wrap gap-1 overflow-hidden sm:mx-3 sm:-mt-0.5 sm:mb-3">
-            {workspace.privacy !== 'private' && (
-              <Badge
-                className={CARD_BADGE}
-                size="sm"
-                tone={workspace.privacy === 'public' ? 'success' : 'info'}
-              >
-                {workspace.privacy === 'public'
-                  ? m.share_public()
-                  : m.workspace_privacy_shared()}
-              </Badge>
+    <div className="@container w-full">
+      <CollectionCardFace
+        actions
+        cover={cover}
+        header={
+          <>
+            <span className="shrink-0">{visibility}</span>
+            {workspace.tags.length > 0 && (
+              <span className="truncate font-normal opacity-85">
+                {workspace.tags.map((tag) => '#' + tag.value).join('  ')}
+              </span>
             )}
-            {workspace.tags.map((t) => (
-              <Badge
-                className={cn(
-                  CARD_BADGE,
-                  'max-w-full bg-page-hover text-fg-secondary'
-                )}
-                key={t.value}
-                size="sm"
-              >
-                {/* A 35-character tag is wider than a phone card. */}
-                <span className="truncate"># {t.value}</span>
-              </Badge>
-            ))}
-          </div>
-        )}
-      </div>
-    </Card>
+          </>
+        }
+        id={ownerId}
+        kind="workspace"
+        line={m.explore_kind_workspace() + ' · ' + count}
+        name={workspace.name}
+      />
+    </div>
   );
 }

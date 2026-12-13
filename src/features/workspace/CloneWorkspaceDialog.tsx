@@ -35,6 +35,8 @@ export function CloneWorkspaceDialog({
     | 'cover'
     | 'description'
     | 'iconId'
+    | 'iconAsset'
+    | 'iconImageUrl'
     | 'id'
     | 'isOwner'
     | 'name'
@@ -53,7 +55,9 @@ export function CloneWorkspaceDialog({
     () => ({
       cover: shownCover(workspace.cover),
       description: workspace.description,
+      iconAsset: workspace.iconAsset,
       iconId: workspace.iconId,
+      iconImageUrl: workspace.iconImageUrl,
       // An owner's copy sits next to the source, so its name tells them apart.
       name: workspace.isOwner
         ? m.copy_name({ name: workspace.name })

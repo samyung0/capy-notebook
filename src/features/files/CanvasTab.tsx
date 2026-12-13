@@ -41,6 +41,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/errors';
 import { materialIconName } from '@/lib/fileIcons';
+import { findWorkspaceIcon, iconUrl } from '@/lib/icon-catalog';
 import { waitsForConnection } from '@/lib/online';
 
 /** A canvas's own page: its workspace's Canvas, or the account's. */
@@ -117,7 +118,7 @@ export function CanvasTab({
   const count = drawings.data?.pages[0]?.count ?? 0;
   const busy = deletingOne || deletingAll;
   const iconOf = (workspaceId?: string) =>
-    tab.workspaces.find((ws) => ws.id === workspaceId)?.iconId;
+    findWorkspaceIcon(tab.workspaces, workspaceId);
   // The canvases' pages first, then the drawings'.
   const next =
     listsCanvases && (canvases.hasNextPage || canvases.isLoading)
@@ -222,7 +223,10 @@ export function CanvasTab({
                   title={canvas.title}
                   view={view}
                   workspace={canvas.workspaceName}
-                  workspaceIconId={canvas.workspaceIconId}
+                  workspaceIconSrc={
+                    iconOf(canvas.workspaceId) ??
+                    (canvas.workspaceIconId && iconUrl(canvas.workspaceIconId))
+                  }
                 />
               ))}
               {drawingItems.map((item) =>
@@ -232,7 +236,7 @@ export function CanvasTab({
                     key={item.id}
                     onDelete={setConfirm}
                     onOpen={setOpened}
-                    workspaceIconId={iconOf(item.workspaceId)}
+                    workspaceIconSrc={iconOf(item.workspaceId)}
                   />
                 ) : (
                   <CanvasRow
@@ -240,7 +244,7 @@ export function CanvasTab({
                     key={item.id}
                     onDelete={setConfirm}
                     onOpen={setOpened}
-                    workspaceIconId={iconOf(item.workspaceId)}
+                    workspaceIconSrc={iconOf(item.workspaceId)}
                   />
                 )
               )}
@@ -378,7 +382,7 @@ type CanvasItemProps = {
   item: MarkedDrawing;
   onDelete: (item: MarkedDrawing) => void;
   onOpen: (item: MarkedDrawing) => void;
-  workspaceIconId?: string;
+  workspaceIconSrc?: string;
 };
 
 /** S3: the file card, the drawing's picture in its preview. */
@@ -386,7 +390,7 @@ const CanvasCard = memo(function CanvasCard({
   item,
   onDelete,
   onOpen,
-  workspaceIconId,
+  workspaceIconSrc,
 }: CanvasItemProps) {
   return (
     <ItemCard
@@ -399,7 +403,7 @@ const CanvasCard = memo(function CanvasCard({
       title={item.quizName}
       view="grid"
       workspace={item.workspaceName}
-      workspaceIconId={workspaceIconId}
+      workspaceIconSrc={workspaceIconSrc}
     />
   );
 });
@@ -412,7 +416,7 @@ const CanvasRow = memo(function CanvasRow({
   item,
   onDelete,
   onOpen,
-  workspaceIconId,
+  workspaceIconSrc,
 }: CanvasItemProps) {
   const size = formatFileSize(item.bytes);
   return (
@@ -458,7 +462,7 @@ const CanvasRow = memo(function CanvasRow({
       </div>
       <div className="hidden min-w-0 md:block">
         {item.workspaceName && (
-          <WorkspaceCell iconId={workspaceIconId} name={item.workspaceName} />
+          <WorkspaceCell iconSrc={workspaceIconSrc} name={item.workspaceName} />
         )}
       </div>
       <p className="hidden md:block">{size}</p>

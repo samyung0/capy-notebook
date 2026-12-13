@@ -100,6 +100,7 @@ type Workspace struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	IconID      string `json:"iconId"`
+	IconAsset   string `json:"iconAsset,omitempty"`
 	// Kind is what the workspace is used for, class or personal.
 	Kind WorkspaceKind `json:"kind"`
 	// Cover is the card's art; nil means no cover, the default.

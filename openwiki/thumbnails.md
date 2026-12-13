@@ -93,8 +93,11 @@ List rows carry `thumbnailUrl`, an hour-stable presigned GET
 (`blob.PresignStableGet`): the v4 signing time is truncated to the UTC hour and
 the link lasts two hours from it (`StableLinkTTL`), so every list fetch within
 an hour gets the byte-identical URL and the browser serves the image from its
-cache. The object is stored with `Cache-Control: public, max-age=31536000,
-immutable`; the next hour's URL is a new cache entry.
+cache. The signed GET asks for `Cache-Control: private, max-age=3600`,
+including for older objects and cover images. New thumbnails and viewer
+captures store the same policy. A new hour produces a new cache key. An
+already fetched response may remain in that browser for an hour after the
+fetch. The signature lifetime controls new requests.
 
 - Signed in the handler for every row of the owned file list
   (`GET /api/files`), the workspace file list (`GET /api/workspaces/{id}/files`,
@@ -256,8 +259,8 @@ which drew only icons before. Audio gets none.
   have written it, or a failed record) run without a deadline, so a slow put
   leaves no object behind. A process stopped between its put and its record
   can still leave one; the monthly orphan sweep reports it.
-- Stored at `thumbs/{asset id}/{sha256}.jpg` (`Cache-Control: public,
-  max-age=31536000, immutable`), named in `editor_assets.thumbnail_key`
+- Stored at `thumbs/{asset id}/{sha256}.jpg` (`Cache-Control: private,
+  max-age=3600`), named in `editor_assets.thumbnail_key`
   (migration 0133), a counted blob reference beside `object_path`. It follows
   its row: kept while the image's node is gone from its note (the row is only
   trashed, so undo and redo find it), released when the row is purged a day
@@ -318,7 +321,7 @@ note's, quiz's or set's page.
   images (WebP, JPEG on Safari), and cards show the image itself.
 - In the browser (`src/api/covers.ts`, `src/lib/coverArt.ts`): `fitCoverImage`
   shrinks a picked image in the compression worker to a 1600px long side
-  within the 2 MiB image cap, the picker samples its average colour for
+  within the 1 MiB artwork cap, the picker samples its average colour for
   `color`, and `uploadCoverImage` sends it through the item's cover-uploads
   route at Use cover. `coverPaint` gives an image cover a `photo` (its link and
   `focalPosition(x, y)` as an object-position) and `CoverFill` draws it as an
@@ -371,7 +374,7 @@ success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
   hour through the Redis limiter (`ratelimit` class `thumbnail`, Epo's number).
 - Without a bucket a capture is refused (`503`) before it claims the
   interval, so the next one, once storage is back, is not refused as too soon.
-- Then the B2 put (`Cache-Control: public, max-age=31536000, immutable`,
+- Then the B2 put (`Cache-Control: private, max-age=3600`,
   `blob.Store.PutObjectOnce`) and `SetFileThumbnail`: the key change releases the
   old key through the phase 1 triggers; a file trashed or deleted meanwhile
   takes nothing and the new key is queued for deletion at once, as it is when

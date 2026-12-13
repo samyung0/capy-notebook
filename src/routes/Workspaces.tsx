@@ -147,7 +147,7 @@ export default function Workspaces() {
         ) : isLoading ? (
           <div
             aria-label={m.a11y_loading()}
-            className="grid w-full grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
+            className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
             role="status"
           >
             {Array.from({ length: 6 }, (_, i) => (
@@ -156,7 +156,7 @@ export default function Workspaces() {
           </div>
         ) : (
           <div
-            className="grid w-full grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
+            className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-2.5 flat:sm:gap-3 sm:gap-4"
             ref={revealRef}
           >
             {sortedWorkspaces?.map((w) => (

@@ -18,7 +18,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { fileIconName } from '@/lib/fileIcons';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { useDebounced } from '@/lib/useDebounced';
 import { moveErrorMessage } from './MoveFileDialog';
 import { NewTopicInput, TopicSelect, topicByName } from './TopicSelect';
@@ -167,8 +167,8 @@ export function YourFilesPanel({
                               {ws && (
                                 <img
                                   alt=""
-                                  className="size-3.5 shrink-0 -translate-y-px rounded-[3px]"
-                                  src={iconUrl(ws.iconId)}
+                                  className="size-3.5 shrink-0 -translate-y-px rounded-[3px] object-cover"
+                                  src={workspaceIconUrl(ws)}
                                 />
                               )}
                               <span className="truncate">{wsName}</span>

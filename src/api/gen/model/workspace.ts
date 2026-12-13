@@ -28,7 +28,9 @@ export interface Workspace {
   hasFlashcards?: boolean;
   /** The workspace holds a quiz the caller may open (single read only) */
   hasQuiz?: boolean;
+  iconAsset?: string;
   iconId: string;
+  readonly iconImageUrl?: string;
   id: string;
   isOwner: boolean;
   /** What it is used for: decides who sees what in Study and how an editor is named */

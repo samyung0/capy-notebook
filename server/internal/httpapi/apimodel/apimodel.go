@@ -298,6 +298,8 @@ type (
 // IsOwner is request-scoped: false when a non-owner reads a link/public
 // workspace (the client renders it read-only with a clone action).
 type Workspace struct {
+	IconAsset    string                   `json:"iconAsset,omitempty"`
+	IconImageURL string                   `json:"iconImageUrl,omitempty" readOnly:"true"`
 	AutoProcess  bool                     `json:"autoProcess"`
 	Description  string                   `json:"description"`
 	ID           string                   `json:"id"`
@@ -334,7 +336,7 @@ func FromWorkspace(w store.Workspace) Workspace {
 	out := Workspace{
 		AutoProcess: w.AutoProcess,
 		Kind:        w.Kind,
-		ID:          w.ID, Name: w.Name, Description: w.Description, IconID: w.IconID, Cover: w.Cover, Privacy: w.Privacy, ShareRole: w.ShareRole,
+		ID:          w.ID, Name: w.Name, Description: w.Description, IconID: w.IconID, IconAsset: w.IconAsset, Cover: w.Cover, Privacy: w.Privacy, ShareRole: w.ShareRole,
 		SharePath: w.SharePath,
 		Tags:      WrapTags(w.Tags), TopicCount: w.TopicCount, FileCount: w.FileCount,
 		FilesLimit: w.FilesLimit,

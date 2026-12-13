@@ -265,7 +265,14 @@ func (s *B2) PresignStableGet(ctx context.Context, path string) (string, error) 
 	return signed, err
 }
 
-var stableExpiresQuery = "X-Amz-Expires=" + strconv.Itoa(int(StableLinkTTL/time.Second))
+// Keep a signed preview in the requesting browser for a signing interval.
+// Sign the override too, so older objects with public metadata benefit.
+const PreviewCacheControl = "private, max-age=3600"
+
+var stableExpiresQuery = url.Values{
+	"X-Amz-Expires":          {strconv.Itoa(int(StableLinkTTL / time.Second))},
+	"response-cache-control": {PreviewCacheControl},
+}.Encode()
 
 func (s *B2) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
 	if size <= 0 {

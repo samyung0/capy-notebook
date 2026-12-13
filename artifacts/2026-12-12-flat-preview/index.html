@@ -110,6 +110,9 @@
       <option value="/workspaces/ws_bio/members">Members</option>
       <option value="/workspaces/ws_bio?view=chats">Agent</option>
       <option value="/">Workspaces</option>
+      <option value="/artifacts/2026-12-12-flat-preview/cards.html">Compare icons</option>
+      <option value="/files?kind=quiz,flashcards">Quizzes and flashcards</option>
+      <option value="/explore">Explore</option>
       <option value="/settings?tab=customizations">Settings</option>
       <option value="/todo">To do</option>
     </select>
@@ -166,6 +169,7 @@
     el("full").onclick = () =>
       (el("full").href = app.contentWindow.location.href);
     app.onload = () => {
+      if (app.contentWindow.location.pathname.endsWith("/cards.html")) return;
       const controls = app.contentDocument.createElement("script");
       controls.type = "module";
       controls.src = "/artifacts/2026-12-12-flat-preview/corners.js";
@@ -183,6 +187,10 @@
         '[data-testid="mock-scenario-panel"] {display:none!important}';
       app.contentDocument.head.append(style);
     };
+    const page = new URLSearchParams(location.search).get("page");
+    if (page === "cards") el("page").value="/artifacts/2026-12-12-flat-preview/cards.html";
+    if (Array.from(el("page").options).some((option) => option.value === page))
+      el("page").value = page;
     show(el("page").value);
   </script>
 </html>

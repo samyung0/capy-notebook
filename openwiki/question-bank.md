@@ -1913,7 +1913,7 @@ settings (`CoverField`). Each opens `CoverPicker`
 mounted when opened: tabs Covers (every style, its variants, colours and
 Shuffle) and Upload (none for a workspace not made yet). Upload takes a
 dropped or chosen image, shrinks it in a worker (`fitCoverImage`: WebP, JPEG
-on Safari, long side 1600px, the 2 MiB image cap), samples its average colour
+when WebP encoding is unavailable, long side 1600px, 1 MiB after fitting), samples its average colour
 as the cover's `color`, and shows it whole in a frame with a window of the
 card's 16:10 shape over it (`FocalFrame`): dragging, or the arrow keys on its
 handle (a slider along that one axis, Home and End its ends), moves the
@@ -1933,8 +1933,7 @@ form closes), and a bank, quiz or set revokes it once the server has saved
 drop box. Workspace settings sends `cover` only when the field changed
 (`submittedValues`); a new workspace's or copy's art cover takes its preview's
 seed, an image cover none, and Clone starts from the source's shown cover
-(`shownCover`: none once its image is gone). Files' grid shows a quiz's or
-set's cover in place of its preview (`Thumbnail.cover`), its count pill kept.
+(`shownCover`: none once its image is gone). Files and Recent files use the same landscape face as Explore for quizzes and sets, including the count under the title.
 The uploader's cover images are rows of the Files list (`EmbedItem`, purpose
 `cover`): "Cover of" their item (`materialTitle`, a default bank My bank)
 with the image icon, opening the item (`materialId`,

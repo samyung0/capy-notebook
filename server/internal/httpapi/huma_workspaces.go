@@ -82,10 +82,32 @@ func (a *api) workspaceOutputFor(
 	if err != nil {
 		return nil, hErr(err)
 	}
-	if err := a.signCovers(ctx, w.Cover); err != nil {
+	out := &workspaceOutput{Body: apimodel.FromWorkspaceAccess(w, member, effective, !actor.CanEdit())}
+	if err := a.signWorkspaceArt(ctx, &out.Body); err != nil {
 		return nil, err
 	}
-	return &workspaceOutput{Body: apimodel.FromWorkspaceAccess(w, member, effective, !actor.CanEdit())}, nil
+	return out, nil
+}
+
+// Resolve banners and icons together, once per list.
+func (a *api) signWorkspaceArt(ctx context.Context, workspaces ...*apimodel.Workspace) error {
+	covers := make([]*cover.Cover, 0, len(workspaces))
+	icons := make(map[*apimodel.Workspace]*cover.Cover)
+	for _, w := range workspaces {
+		covers = append(covers, w.Cover)
+		if w.IconAsset != "" {
+			icon := &cover.Cover{Style: cover.StyleImage, Asset: w.IconAsset}
+			icons[w] = icon
+			covers = append(covers, icon)
+		}
+	}
+	if err := a.signCovers(ctx, covers...); err != nil {
+		return err
+	}
+	for w, c := range icons {
+		w.IconImageURL = c.ImageURL
+	}
+	return nil
 }
 
 func (a *api) listWorkspaces(ctx context.Context, in *listWorkspacesInput) (*workspacesOutput, error) {
@@ -99,13 +121,13 @@ func (a *api) listWorkspaces(ctx context.Context, in *listWorkspacesInput) (*wor
 	}
 	actorReadOnly := !actor.CanEdit()
 	out := make([]apimodel.Workspace, len(res))
-	covers := make([]*cover.Cover, len(res))
+	art := make([]*apimodel.Workspace, len(res))
 	for i, workspace := range res {
 		effective := store.EffectiveRole(workspace.MemberRole, workspace.Privacy, workspace.ShareRole)
 		out[i] = apimodel.FromWorkspaceAccess(workspace, workspace.MemberRole, effective, actorReadOnly)
-		covers[i] = out[i].Cover
+		art[i] = &out[i]
 	}
-	if err := a.signCovers(ctx, covers...); err != nil {
+	if err := a.signWorkspaceArt(ctx, art...); err != nil {
 		return nil, err
 	}
 	return &workspacesOutput{Body: out}, nil
@@ -161,7 +183,7 @@ func (a *api) createWorkspace(ctx context.Context, in *createWorkspaceInput) (*w
 func (a *api) updateWorkspace(ctx context.Context, in *updateWorkspaceInput) (*workspaceOutput, error) {
 	p := store.WorkspacePatch{
 		Name: apimodel.Str(in.Body.Name), IconID: apimodel.Str(in.Body.IconID), Description: apimodel.Str(in.Body.Description),
-		AutoProcess: in.Body.AutoProcess,
+		IconAsset: in.Body.IconAsset, AutoProcess: in.Body.AutoProcess,
 	}
 	var err error
 	if p.Cover, p.ClearCover, err = in.Body.CoverPatch.Check(); err != nil {

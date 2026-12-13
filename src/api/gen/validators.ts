@@ -85,7 +85,9 @@ export const GetDeletionPreflightResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -128,7 +130,9 @@ export const GetDeletionPreflightResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -10742,7 +10746,9 @@ export const ListWorkspacesResponseItem = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -10780,6 +10786,8 @@ export const createWorkspaceBodyCoverYMax = 1;
 
 export const createWorkspaceBodyDescriptionMax = 500;
 
+export const createWorkspaceBodyIconAssetMax = 64;
+
 
 
 export const createWorkspaceBodyIconIdRegExp = new RegExp('^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$');
@@ -10805,6 +10813,7 @@ export const CreateWorkspaceBody = zod.object({
   "y": zod.number().min(createWorkspaceBodyCoverYMin).max(createWorkspaceBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art'),
   "description": zod.string().max(createWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description'),
+  "iconAsset": zod.string().max(createWorkspaceBodyIconAssetMax).optional().describe('Only on clone, the source workspace\'s uploaded icon to copy'),
   "iconId": zod.string().min(1).regex(createWorkspaceBodyIconIdRegExp).optional(),
   "kind": zod.enum(['class', 'personal']).optional().describe('What it is used for, personal when omitted. A clone ignores it: an owner\'s or editor\'s keeps the source\'s, anyone else\'s is personal'),
   "name": zod.string().min(1).max(createWorkspaceBodyNameMax).describe('Workspace name'),
@@ -10861,7 +10870,9 @@ export const CreateWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -10942,7 +10953,9 @@ export const GetWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -10983,6 +10996,8 @@ export const updateWorkspaceBodyCoverYMax = 1;
 
 export const updateWorkspaceBodyDescriptionMax = 500;
 
+export const updateWorkspaceBodyIconAssetMax = 64;
+
 
 
 export const updateWorkspaceBodyIconIdRegExp = new RegExp('^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$');
@@ -11010,6 +11025,7 @@ export const UpdateWorkspaceBody = zod.object({
   "y": zod.number().min(updateWorkspaceBodyCoverYMin).max(updateWorkspaceBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
   "description": zod.string().max(updateWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description; empty clears it'),
+  "iconAsset": zod.string().max(updateWorkspaceBodyIconAssetMax).optional().describe('A workspace cover upload for the icon. Empty restores the catalog icon.'),
   "iconId": zod.string().min(1).regex(updateWorkspaceBodyIconIdRegExp).optional(),
   "name": zod.string().min(1).max(updateWorkspaceBodyNameMax).optional(),
   "tags": zod.array(zod.object({
@@ -11065,7 +11081,9 @@ export const UpdateWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -11359,6 +11377,8 @@ export const cloneWorkspaceBodyCoverYMax = 1;
 
 export const cloneWorkspaceBodyDescriptionMax = 500;
 
+export const cloneWorkspaceBodyIconAssetMax = 64;
+
 
 
 export const cloneWorkspaceBodyIconIdRegExp = new RegExp('^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$');
@@ -11384,6 +11404,7 @@ export const CloneWorkspaceBody = zod.object({
   "y": zod.number().min(cloneWorkspaceBodyCoverYMin).max(cloneWorkspaceBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art'),
   "description": zod.string().max(cloneWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description'),
+  "iconAsset": zod.string().max(cloneWorkspaceBodyIconAssetMax).optional().describe('Only on clone, the source workspace\'s uploaded icon to copy'),
   "iconId": zod.string().min(1).regex(cloneWorkspaceBodyIconIdRegExp).optional(),
   "kind": zod.enum(['class', 'personal']).optional().describe('What it is used for, personal when omitted. A clone ignores it: an owner\'s or editor\'s keeps the source\'s, anyone else\'s is personal'),
   "name": zod.string().min(1).max(cloneWorkspaceBodyNameMax).describe('Workspace name'),
@@ -11445,7 +11466,9 @@ export const CloneWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -12871,7 +12894,9 @@ export const UpdateWorkspaceSharingResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -13555,7 +13580,9 @@ export const TransferWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),

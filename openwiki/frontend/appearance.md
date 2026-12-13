@@ -296,19 +296,18 @@ to Epo as visual options, not a call made in code.
   surface (`--surface-overlay-bg` with an `--border-overlay` ring and
   `text-fg`), so it stands apart from the dark page (T2). Behaviour (one at a
   time, counts, timers) is in `error-handling.md`; motion in `motion.md`.
-- **Workspace card** (below `sm`, canvas board P1: a 40px cover at the side, the
-  icon before the name at 20px, the ⋮ at the top right; from `sm`:
-  `WorkspaceCardFace` in `src/components/ui/WorkspaceCard.tsx`,
-  board K3 row H2): the cover is a 76px banner across the top (plain
-  `--surface-page-hover` without one, N1), the 36px icon sits on its
-  bottom-left edge in a 2px card-coloured ring, and the ⋮ on the banner is
-  `CardActions`, the one button the file cards use too: a plain 24px circle in
-  the card's colour, with a larger invisible hit area. With a mouse
-  (`pointer-fine`), at any width (Epo 2026-11-19), it shows on the card's
-  hover, focus or open menu; on touch screens it always shows. Below: the name (14px bold, one line, L1), the topic
-  count (`chapterCount` until chapters become topics), then access and tags as
-  22px boxes with 6px corners. The card border is `--divider`. The settings
-  cover picker previews the same face; covers and the picker are unchanged.
+- **Collection cards** (2026-12-13). Explore, the workspace grid, the cover
+  picker, and quizzes and sets in Files and Recent files use one landscape
+  `CollectionCardFace`. A chosen banner fills the surface. Without one the
+  workspace has a tint, the quiz a question, the set a card and the bank a
+  stack of pages. Explore shows the author, personal cards show access and
+  tags or the containing workspace. The title wraps to two lines above the
+  kind and count. Personal grids keep their ⋮ and Files selection overlay.
+  Bank tables and Files list mode keep their columns.
+- Workspace settings lets an editor select a catalog icon or upload an image
+  on a saved workspace. The dashboard and workspace pickers use the signed
+  image. The card stays icon-free. Projections carrying only a catalog ID
+  (including the public summary) still use the catalog.
 - **Answer boxes** (board K5): options, True / False and ordering items; see
   `question-bank.md` § Answer keys and server grading.
 

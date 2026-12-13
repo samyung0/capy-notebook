@@ -40,7 +40,7 @@ from . import plan as ingest_plan
 log = logging.getLogger("capy.thumbnail")
 
 TEXT_PREVIEW_CHARS = 600
-CACHE_CONTROL = "public, max-age=31536000, immutable"
+CACHE_CONTROL = "private, max-age=3600"
 
 
 def capture_source(

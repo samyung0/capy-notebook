@@ -10,11 +10,13 @@ import { iconUrl } from '@/lib/icon-catalog';
 export function WorkspaceCell({
   className,
   iconId,
+  iconSrc,
   lost = false,
   name,
 }: {
   className?: string;
   iconId?: string;
+  iconSrc?: string;
   lost?: boolean;
   name: string;
 }) {
@@ -30,12 +32,12 @@ export function WorkspaceCell({
       {lost ? (
         <Icon className="size-5 shrink-0" name="error" />
       ) : (
-        iconId && (
+        (iconSrc || iconId) && (
           <img
             alt=""
-            className="size-5 shrink-0 rounded-[5px]"
+            className="size-5 shrink-0 rounded-[5px] object-cover"
             height={20}
-            src={iconUrl(iconId)}
+            src={iconSrc ?? (iconId && iconUrl(iconId))}
             width={20}
           />
         )

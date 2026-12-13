@@ -75,6 +75,8 @@ func TestUploadLinkTokens(t *testing.T) {
 // cancel. wait makes the create answer upload_wait; refuse makes the
 // "create" or the "complete" refuse, and bucketFails the bucket's PUT fail.
 type uploadApp struct {
+	patch       map[string]any
+	patched     string
 	mu          sync.Mutex
 	bucket      string
 	checks      int
@@ -112,7 +114,18 @@ func (a *uploadApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch r.URL.Path {
-	case "/api/workspaces/ws_1/sources/uploads":
+	case "/api/workspaces/ws_1", "/api/item-banks/b_1", "/api/materials/mat_1/metadata":
+		if r.Method != http.MethodPatch {
+			http.NotFound(w, r)
+			return
+		}
+		a.patched = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&a.patch)
+		w.WriteHeader(http.StatusOK)
+	case "/api/workspaces/ws_1/cover-uploads/up_1/complete", "/api/item-banks/b_1/cover-uploads/up_1/complete", "/api/materials/mat_1/cover-uploads/up_1/complete":
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]string{"assetId": "asset_1", "name": "art.webp"})
+	case "/api/workspaces/ws_1/sources/uploads", "/api/workspaces/ws_1/cover-uploads", "/api/item-banks/b_1/cover-uploads", "/api/materials/mat_1/cover-uploads":
 		if r.URL.Query().Get("check") == "1" {
 			a.checks++
 			_ = json.NewDecoder(r.Body).Decode(&a.checked)
@@ -438,5 +451,38 @@ func TestAudioClipsGoToNotes(t *testing.T) {
 		if strings.Contains(resultText(res), "only a note holds an audio clip") != refused {
 			t.Errorf("a %s's audio = %s", kind, resultText(res))
 		}
+	}
+}
+
+func TestArtworkUpload(t *testing.T) {
+	for _, tc := range []struct{ art, field, id, path string }{
+		{"cover", "workspace_id", "ws_1", "/api/workspaces/ws_1"},
+		{"icon", "workspace_id", "ws_1", "/api/workspaces/ws_1"},
+		{"cover", "material_id", "mat_1", "/api/materials/mat_1/metadata"},
+		{"cover", "bank_id", "b_1", "/api/item-banks/b_1"},
+	} {
+		t.Run(tc.field+tc.art, func(t *testing.T) {
+			app := newUploadApp(t)
+			server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "quiz"})
+			res := callTool(t, session, "create_upload_link", map[string]any{tc.field: tc.id, "artwork": tc.art, "name": "art.webp", "size_bytes": 3, "content_type": "image/webp"})
+			var out uploadOut
+			if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || out.URL == "" {
+				t.Fatalf("link = %s", resultText(res))
+			}
+			link, _ := url.Parse(out.URL)
+			code, _, body := putLink(t, server, link.Path, strings.NewReader("art"))
+			app.mu.Lock()
+			defer app.mu.Unlock()
+			if code != http.StatusCreated || app.patched != tc.path || app.metadata["purpose"] != "cover" || app.checked["purpose"] != "cover" {
+				t.Fatalf("PUT %d %s, patch %s", code, body, app.patched)
+			}
+			if tc.art == "icon" {
+				if app.patch["iconAsset"] != "asset_1" {
+					t.Fatal(app.patch)
+				}
+			} else if cover, ok := app.patch["cover"].(map[string]any); !ok || cover["asset"] != "asset_1" || cover["style"] != "image" {
+				t.Fatal(app.patch)
+			}
+		})
 	}
 }

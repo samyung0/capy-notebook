@@ -365,7 +365,7 @@ call in Go, naming the bank and what the user may do, since the routes answer
 404 to a reader without the role too. A bank sits in no workspace: its reads
 log nothing, and its writes log a row outside workspaces (item `item_bank`),
 except a create with `workspace_id`, whose row is in that workspace
-(decision 8: MCP activity only). Sharing, privacy, share links, covers and
+(decision 8: MCP activity only). Sharing, privacy, share links and
 deleting a whole bank stay in the app (D7, decisions 2 and 10).
 
 | Tool | Routes | Result |
@@ -1379,6 +1379,13 @@ and Sentry (messages, exceptions and spans as well as the URL) hash the token
 segment (`obs.LogPath`, `tokenPathPattern`).
 
 ## Upload links
+
+Artwork uses `create_upload_link` with `artwork: "cover"` and one real
+`workspace_id`, `bank_id` or `material_id` (note, quiz, set). A workspace
+also accepts `artwork: "icon"`. Send the final image up to 1 MiB. The PUT
+or attached upload runs the item's cover upload and then its metadata
+patch, immediately replacing that image. A rejected patch leaves the upload
+in the ordinary unattached artwork sweep. Sharing and privacy are unchanged.
 
 `create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,
 or `"none"` for the user's files outside workspaces) or `material_id` (an

@@ -70,6 +70,11 @@ func TestCoverUploadsAndReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	base := "/api/workspaces/" + ws.ID + "/cover-uploads"
+	for _, tc := range []struct{ size, want int }{{1 << 20, http.StatusCreated}, {1<<20 + 1, http.StatusBadRequest}} {
+		rec, _ := createUpload(t, h, base, "u_owner", map[string]any{"name": "art.webp", "sizeBytes": tc.size, "contentType": "image/webp"})
+		expectStatus(t, rec, tc.want, "cover size limit")
+	}
 	image := testPNG(200)
 	meta := map[string]any{"name": "cover.png", "sizeBytes": len(image), "contentType": "image/png"}
 	upload := func(base, user string) string {
@@ -124,6 +129,13 @@ func TestCoverUploadsAndReads(t *testing.T) {
 		})
 	}
 
+	path := "/api/workspaces/" + ws.ID
+	icon := upload(path+"/cover-uploads", "u_owner")
+	iconRec := doReq(t, h, http.MethodPatch, path, "u_owner", map[string]any{"iconAsset": icon})
+	var artwork struct{ IconAsset, IconImageURL string }
+	if iconRec.Code != http.StatusOK || json.Unmarshal(iconRec.Body.Bytes(), &artwork) != nil || artwork.IconAsset != icon || artwork.IconImageURL == "" {
+		t.Fatalf("icon: %d %s", iconRec.Code, iconRec.Body.String())
+	}
 	// The editor who uploaded the workspace's cover, once removed, still sees
 	// that charge on their Files page and deletes it; the owner's settings
 	// save then resends the cover and still saves, the cover left without a

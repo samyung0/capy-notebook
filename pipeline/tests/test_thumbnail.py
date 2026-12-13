@@ -219,6 +219,12 @@ def _capture(source: Path, route=ingest_plan.IMAGE_CAPTION, format_name="png"):
     )
 
 
+def test_preview_cache_policy(monkeypatch):
+    store = _Store(monkeypatch)
+    thumbnail._store_thumbnail("f_1", "aa" * 32, b"rendered preview")
+    assert store.puts[0][3] == "private, max-age=3600"
+
+
 def test_a_capture_stores_a_content_addressed_key_once(tmp_path, monkeypatch):
     source = tmp_path / "source-1"
     source.write_bytes(_png(400, 300))
@@ -229,7 +235,7 @@ def test_a_capture_stores_a_content_addressed_key_once(tmp_path, monkeypatch):
     [(key, data, content_type, cache_control)] = store.puts
     assert key == f"thumbs/f_1/{hashlib.sha256(data).hexdigest()}.webp"
     assert content_type == "image/webp"
-    assert cache_control == "public, max-age=31536000, immutable"
+    assert cache_control == "private, max-age=3600"
     assert store.keys == [("f_1", "aa" * 32, key)] and store.queued == []
 
     unchanged = _Store(monkeypatch, current_key=key)

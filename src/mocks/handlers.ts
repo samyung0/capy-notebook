@@ -106,6 +106,7 @@ import {
 import {
   coverUploadHandlers,
   coverWrite,
+  iconImageUrl,
   materialCover,
   signedCover,
   writeMaterialCover,
@@ -1814,6 +1815,11 @@ export const handlers = [
     if (body.name !== undefined) ws.name = body.name;
     if (body.description !== undefined) ws.description = body.description;
     if (body.iconId !== undefined) ws.iconId = body.iconId;
+    if (body.iconAsset !== undefined)
+      Object.assign(ws, {
+        iconAsset: body.iconAsset || undefined,
+        iconImageUrl: iconImageUrl(body.iconAsset),
+      });
     ws.cover = coverWrite(body, ws.cover);
     return HttpResponse.json(ws);
   }),
@@ -2179,7 +2185,9 @@ export const handlers = [
       cover: signedCover(body.cover),
       createdAt: new Date().toISOString(),
       description: body.description ?? '',
+      iconAsset: body.iconAsset,
       iconId: body.iconId ?? source.iconId,
+      iconImageUrl: iconImageUrl(body.iconAsset),
       id: newId,
       isOwner: true,
       // As the server: an owner's or editor's copy keeps its kind.

@@ -14,13 +14,14 @@ import {
   recentThumbnail,
 } from '@/features/home/RecentItemsCard';
 import { mergeRecentItems, type RecentItem } from '@/features/home/recentItems';
+import { MaterialCardFace } from '@/features/materials/MaterialListCard';
 import { TodoSection } from '@/features/study/assignments/TodoSection';
 import { ToGradeSection } from '@/features/study/assignments/ToGradeSection';
 import { ContinueCards } from '@/features/study/ContinueCards';
 import { studyView } from '@/features/study/practice/studyView';
 import { assignmentsLink } from '@/features/study/studyRoutes';
 import { getLocale, m } from '@/i18n';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
 import { isWorkspaceReadOnly } from './access';
 import { HiddenMark } from './HiddenChip';
@@ -45,7 +46,7 @@ export function WorkspaceDashboard({
   onUpload: () => void;
   workspace: Pick<
     Workspace,
-    'capabilities' | 'iconId' | 'id' | 'kind' | 'name' | 'role'
+    'capabilities' | 'iconImageUrl' | 'iconId' | 'id' | 'kind' | 'name' | 'role'
   >;
 }) {
   const { data, isPending: dashboardPending } = useWorkspaceDashboard(
@@ -87,9 +88,9 @@ export function WorkspaceDashboard({
           {/* Phones show it in the top bar already. */}
           <img
             alt=""
-            className="hidden size-12 shrink-0 rounded-[12px] md:block"
+            className="hidden size-12 shrink-0 rounded-[12px] object-cover md:block"
             height={48}
-            src={iconUrl(workspace.iconId)}
+            src={workspaceIconUrl(workspace)}
             width={48}
           />
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -182,6 +183,22 @@ export function RecentCard({
   item: RecentItem;
   workspaceId: string;
 }) {
+  if (
+    item.kind === 'material' &&
+    (item.type === 'quiz' || item.type === 'flashcards')
+  ) {
+    return (
+      <Link
+        className="@container m-1 self-start rounded-card transition-shadow hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action"
+        params={{ workspaceId }}
+        preload="intent"
+        search={recentSearch(item)}
+        to="/workspaces/$workspaceId"
+      >
+        <MaterialCardFace item={item.material} kind={item.type} />
+      </Link>
+    );
+  }
   return (
     <PreviewCard
       asChild
