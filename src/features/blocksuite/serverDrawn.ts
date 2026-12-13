@@ -340,6 +340,7 @@ export function rangeName({ kinds, what }: CatalogRange) {
     case 'radius':
       return m.drawing_board_range_corner_radius();
     case 'ppu':
+    case 'ppuY':
       return m.drawing_board_range_graph_zoom();
     case 'rows':
       return m.drawing_board_range_graph_rows();

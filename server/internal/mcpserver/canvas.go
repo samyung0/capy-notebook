@@ -84,13 +84,15 @@ func (t *tools) canvas(ctx context.Context, c *call, id string) (canvasInfo, err
 
 // fetchCanvas reads a canvas's board as records (§6.2), a page at a time, or
 // with block one record whole (canvasRecord).
-func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor string) (any, error) {
+func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor string, preview *[2]int64) (any, error) {
 	info, err := t.canvas(ctx, c, id)
 	if err != nil {
 		return nil, err
 	}
 	var out fetchOut
-	if block != "" {
+	if preview != nil {
+		out, err = t.previewCanvas(ctx, c, info.ID, *preview)
+	} else if block != "" {
 		out, err = t.canvasRecord(ctx, c, info.ID, block, cursor)
 	} else {
 		out, err = t.canvasPage(ctx, c, info.ID, cursor)

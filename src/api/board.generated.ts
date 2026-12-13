@@ -811,6 +811,30 @@ export const BOARD_CATALOG = {
           "value": "boolean"
         },
         {
+          "name": "hideGrid",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "hideNumbers",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "hideXAxis",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "hideYAxis",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
           "name": "polar",
           "required": false,
           "unset": true,
@@ -820,6 +844,12 @@ export const BOARD_CATALOG = {
           "name": "ppu",
           "required": true,
           "unset": false,
+          "value": "positive"
+        },
+        {
+          "name": "ppuY",
+          "required": false,
+          "unset": true,
           "value": "positive"
         },
         {
@@ -2011,6 +2041,10 @@ export const BOARD_CATALOG = {
     },
     "plane": {
       "fit": false,
+      "hideGrid": false,
+      "hideNumbers": false,
+      "hideXAxis": false,
+      "hideYAxis": false,
       "polar": false,
       "rotate": 0
     },
@@ -2279,6 +2313,14 @@ export const BOARD_CATALOG = {
         "plane"
       ],
       "what": "ppu",
+      "min": 0.000001,
+      "max": 1000000
+    },
+    {
+      "kinds": [
+        "plane"
+      ],
+      "what": "ppuY",
       "min": 0.000001,
       "max": 1000000
     },

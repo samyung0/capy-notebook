@@ -2,6 +2,57 @@ import type { UndoTarget } from '@/features/collaboration/undo';
 import type { FigureBinding } from '@/features/questions/figureBinding';
 import type { GraphElement, Vec } from './model';
 import type { ShapeHold } from './tools';
+import { bboxOf, type View } from './view';
+
+type PlaneOptions = {
+  polar?: boolean;
+  hideGrid?: boolean;
+  hideXAxis?: boolean;
+  hideYAxis?: boolean;
+  hideNumbers?: boolean;
+};
+
+export type PlaneView = PlaneOptions & {
+  x0: number;
+  y0: number;
+  ppu: number;
+  ppuY?: number;
+};
+
+export const planeY = (plane: PlaneView) =>
+  plane.polar ? plane.ppu : (plane.ppuY ?? plane.ppu);
+
+export const viewOfPlane = (plane: PlaneView, scale = 1): View => ({
+  left: plane.x0,
+  ppuX: plane.ppu * scale,
+  ppuY: planeY(plane) * scale,
+  top: plane.y0,
+});
+
+/** The card, editor and SVG preview share the same paper and axes. */
+export const planePaper = (plane: PlaneOptions) => {
+  const polar = Boolean(plane.polar);
+  return {
+    axis: true,
+    grid: polar || !plane.hideGrid,
+    hideNumbers: !polar && Boolean(plane.hideNumbers),
+    hideXAxis: !polar && Boolean(plane.hideXAxis),
+    hideYAxis: !polar && Boolean(plane.hideYAxis),
+    polar,
+  };
+};
+
+export const planeBoard = (
+  plane: PlaneOptions,
+  view: View,
+  width: number,
+  height: number
+) => ({
+  ...planePaper(plane),
+  bbox: bboxOf(view, width, height),
+});
+
+export type PlaneCamera = { centre: Vec; ppu: number; ppuY?: number };
 
 /** A canvas shape's figure edited as a plane (Epo 2026-12-06, N1, F1). */
 export type ShapeEditing = {
@@ -31,10 +82,10 @@ export type PlaneEditing = {
   binding: FigureBinding;
   /** The camera the card shows: the plane point at its middle and its scale,
    * the menu's 100%. */
-  camera: { centre: Vec; ppu: number };
+  camera: PlaneCamera;
   /** Ends editing: the camera as left is written, and the board takes its
    * history back. */
-  close: (camera: { centre: Vec; ppu: number }) => void;
+  close: (camera: PlaneCamera) => void;
   /** Undo and Redo while it is open: only the steps taken in it. */
   history: UndoTarget;
   /** The objects list: workspace canvases only (Epo 2026-11-13, L2). */

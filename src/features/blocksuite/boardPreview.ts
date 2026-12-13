@@ -7,9 +7,13 @@ import {
 } from '@/features/graph/keyed';
 import type { GraphElement } from '@/features/graph/model';
 import { EXPORT_PAPER } from '@/features/graph/paper';
+import {
+  type PlaneView,
+  planeBoard,
+  viewOfPlane,
+} from '@/features/graph/planeEditing';
 import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { canvasMeasure, SvgRecorder } from '@/features/graph/svg';
-import { bboxOf, type View } from '@/features/graph/view';
 import { cardFigure, type HiddenEdges } from '@/features/solid/figure';
 import type { SolidForm, SolidMark } from '@/features/solid/form';
 import { figureSvg } from '@/features/solid/paint';
@@ -585,23 +589,14 @@ function drawPlane(
     ? all
     : all.filter(({ type }) => type !== 'text' && type !== 'formula');
   const recorder = new SvgRecorder(w * k, h * k, canvasMeasure, `p${n}`);
-  const view: View = {
-    left: Number(fields.x0),
-    ppuX: Number(fields.ppu) * k,
-    ppuY: Number(fields.ppu) * k,
-    top: Number(fields.y0),
-  };
+  const plane = fields as PlaneView;
+  const view = viewOfPlane(plane, k);
   drawGraph(
     recorder,
     { h: h * k, w: w * k, x: 0, y: 0 },
     view,
     {
-      board: {
-        axis: true,
-        bbox: bboxOf(view, w * k, h * k),
-        grid: true,
-        polar: fields.polar === true,
-      },
+      board: planeBoard(plane, view, w * k, h * k),
       elements,
     },
     EXPORT_PAPER,

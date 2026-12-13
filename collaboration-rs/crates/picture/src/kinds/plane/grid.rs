@@ -78,8 +78,27 @@ pub fn axis_number(value: f64, step: f64) -> String {
     }
 }
 
-/// `drawSquareGrid` with grid and axes shown.
-pub fn square(canvas: &mut Canvas, at: &Screen) -> Result<(), Refusal> {
+pub enum Grid {
+    Polar,
+    Cartesian {
+        lines: bool,
+        x_axis: bool,
+        y_axis: bool,
+        numbers: bool,
+    },
+}
+
+/// `drawSquareGrid` or a polar plane's rings and spokes.
+pub fn draw(canvas: &mut Canvas, at: &Screen, grid: Grid) -> Result<(), Refusal> {
+    let Grid::Cartesian {
+        lines,
+        x_axis,
+        y_axis,
+        numbers,
+    } = grid
+    else {
+        return polar(canvas, at);
+    };
     let [fx, fy, fw, fh] = at.frame;
     let view = at.view;
     let paper = &at.paper;
@@ -104,62 +123,74 @@ pub fn square(canvas: &mut Canvas, at: &Screen) -> Result<(), Refusal> {
         }
         canvas.stroke();
     };
-    grid(minor_step(step_x), minor_step(step_y), paper.minor);
-    grid(step_x, step_y, paper.major);
+    if lines {
+        grid(minor_step(step_x), minor_step(step_y), paper.minor);
+        grid(step_x, step_y, paper.major);
+    }
+    if !x_axis && !y_axis {
+        return Ok(());
+    }
     // Numbers sit by their axis; one gone past an edge leaves them on that
     // edge.
-    let axis_x = at.x(0.0);
-    let axis_y = at.y(0.0);
+    let origin_x = at.x(0.0);
+    let origin_y = at.y(0.0);
     canvas.pen.stroke = Some(paper.axis);
     canvas.set_line_width(1.5);
     canvas.begin_path();
-    if axis_x >= fx && axis_x <= fx + fw {
-        canvas.move_to(axis_x, fy);
-        canvas.line_to(axis_x, fy + fh);
+    if y_axis && origin_x >= fx && origin_x <= fx + fw {
+        canvas.move_to(origin_x, fy);
+        canvas.line_to(origin_x, fy + fh);
     }
-    if axis_y >= fy && axis_y <= fy + fh {
-        canvas.move_to(fx, axis_y);
-        canvas.line_to(fx + fw, axis_y);
+    if x_axis && origin_y >= fy && origin_y <= fy + fh {
+        canvas.move_to(fx, origin_y);
+        canvas.line_to(fx + fw, origin_y);
     }
     canvas.stroke();
+    if !numbers {
+        return Ok(());
+    }
     let font = arial(canvas, NUMBER_SIZE)?;
     canvas.pen.fill = Some(paper.number);
     let (frame_right, frame_bottom) = (fx + fw, fy + fh);
-    // Under the x axis, kept between the top and bottom edges.
-    let numbers_y = (axis_y + 14.0).max(fy + 10.0).min(frame_bottom - 8.0);
-    for x in ticks(left, right, step_x) {
-        let text = axis_number(x, step_x);
-        halo_text(
-            canvas,
-            paper,
-            &font,
-            &text,
-            at.x(x),
-            numbers_y,
-            Align::Center,
-            Baseline::Middle,
-        )?;
+    if x_axis {
+        // Under the x axis, kept between the top and bottom edges.
+        let numbers_y = (origin_y + 14.0).max(fy + 10.0).min(frame_bottom - 8.0);
+        for x in ticks(left, right, step_x) {
+            let text = axis_number(x, step_x);
+            halo_text(
+                canvas,
+                paper,
+                &font,
+                &text,
+                at.x(x),
+                numbers_y,
+                Align::Center,
+                Baseline::Middle,
+            )?;
+        }
     }
-    for y in ticks(bottom, top, step_y) {
-        let text = axis_number(y, step_y);
-        let (x, align) = if axis_x > frame_right {
-            (frame_right - EDGE_GAP, Align::Right)
-        } else if axis_x - 7.0 - text.encode_utf16().count() as f64 * 7.0 < fx + EDGE_GAP {
-            // 12 px Arial digits are under 7 px wide: the app's estimate.
-            ((axis_x + 7.0).max(fx + EDGE_GAP), Align::Left)
-        } else {
-            (axis_x - 7.0, Align::Right)
-        };
-        halo_text(
-            canvas,
-            paper,
-            &font,
-            &text,
-            x,
-            at.y(y),
-            align,
-            Baseline::Middle,
-        )?;
+    if y_axis {
+        for y in ticks(bottom, top, step_y) {
+            let text = axis_number(y, step_y);
+            let (x, align) = if origin_x > frame_right {
+                (frame_right - EDGE_GAP, Align::Right)
+            } else if origin_x - 7.0 - text.encode_utf16().count() as f64 * 7.0 < fx + EDGE_GAP {
+                // 12 px Arial digits are under 7 px wide: the app's estimate.
+                ((origin_x + 7.0).max(fx + EDGE_GAP), Align::Left)
+            } else {
+                (origin_x - 7.0, Align::Right)
+            };
+            halo_text(
+                canvas,
+                paper,
+                &font,
+                &text,
+                x,
+                at.y(y),
+                align,
+                Baseline::Middle,
+            )?;
+        }
     }
     Ok(())
 }
@@ -167,7 +198,7 @@ pub fn square(canvas: &mut Canvas, at: &Screen) -> Result<(), Refusal> {
 /// `drawPolarGrid` with grid and axes shown: rings at the grid's steps
 /// round the origin, numbered along 0°, and spokes with their angles where
 /// they leave the frame.
-pub fn polar(canvas: &mut Canvas, at: &Screen) -> Result<(), Refusal> {
+fn polar(canvas: &mut Canvas, at: &Screen) -> Result<(), Refusal> {
     let [fx, fy, fw, fh] = at.frame;
     let view = at.view;
     let paper = &at.paper;

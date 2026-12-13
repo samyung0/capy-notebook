@@ -92,6 +92,8 @@ type Store interface {
 	// stores a quiz's drawn canvases under the user's caps (PayerPlanLimits)
 	// and DropAgentAssets deletes them when the write is refused (drawn.go).
 	EditQuestionBoard(ctx context.Context, board json.RawMessage, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error)
+	ReadCanvasPreview(ctx context.Context, actorID, materialID string, at [2]int64) (store.CanvasPreview, error)
+	DrawQuestionBoard(ctx context.Context, board json.RawMessage, images map[string][]byte) ([]byte, error)
 	ReadQuestionBoard(ctx context.Context, board json.RawMessage) (store.QuestionBoard, error)
 	// QuestionCanvasImage names a question canvas's picture, ReadableDrawing a
 	// drawn answer's stored objects, and EditorAssetBoard and DrawingBoard

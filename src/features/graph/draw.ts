@@ -232,15 +232,16 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
   ctx.strokeStyle = paper.axis;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  if (axisX >= frame.x && axisX <= frame.x + frame.w) {
+  if (!board.hideYAxis && axisX >= frame.x && axisX <= frame.x + frame.w) {
     ctx.moveTo(axisX, frame.y);
     ctx.lineTo(axisX, frame.y + frame.h);
   }
-  if (axisY >= frame.y && axisY <= frame.y + frame.h) {
+  if (!board.hideXAxis && axisY >= frame.y && axisY <= frame.y + frame.h) {
     ctx.moveTo(frame.x, axisY);
     ctx.lineTo(frame.x + frame.w, axisY);
   }
   ctx.stroke();
+  if (board.hideNumbers) return;
   ctx.font = '12px Arial, sans-serif';
   ctx.fillStyle = paper.number;
   ctx.textBaseline = 'middle';
@@ -250,8 +251,10 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
     Math.max(axisY + 14, frame.y + 10),
     frameBottom - 8
   );
-  for (const x of ticks(left, right, stepX))
-    haloText(at, axisNumber(x, stepX), X(x), numbersY, 'center');
+  if (!board.hideXAxis)
+    for (const x of ticks(left, right, stepX))
+      haloText(at, axisNumber(x, stepX), X(x), numbersY, 'center');
+  if (board.hideYAxis) return;
   for (const y of ticks(bottom, top, stepY)) {
     const text = axisNumber(y, stepY);
     // Left of the y axis; past the right edge, on it; with no room left of

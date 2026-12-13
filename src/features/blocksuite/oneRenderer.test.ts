@@ -151,3 +151,28 @@ it('an export differs from the screen only in its paper colour', () => {
     new Set([JSON.stringify([PAPER.light.paper, EXPORT_PAPER.paper])])
   );
 });
+
+it('draws each Cartesian axis with its own scale and switches its numbers independently of the grid', () => {
+  const plane = { hideGrid: true, ppu: 40, ppuY: 20, x0: -5, y0: 5 };
+  const paint = (options: Partial<Parameters<typeof drawPlane>[2]>) => {
+    const { calls, ctx } = recorder();
+    drawPlane(ctx, frame, { ...plane, ...options }, [], PAPER.light);
+    return calls;
+  };
+  const horizontal = paint({ hideYAxis: true });
+  expect(horizontal.filter(([op]) => op === 'moveTo')).toEqual([
+    ['moveTo', 0, 100],
+  ]);
+  expect(horizontal).toContainEqual(['fillText', '2', 280, 114]);
+  const vertical = paint({ hideXAxis: true });
+  expect(vertical.filter(([op]) => op === 'moveTo')).toEqual([
+    ['moveTo', 200, 0],
+  ]);
+  expect(vertical).toContainEqual(['fillText', '2', 193, 60]);
+  const lines = paint({ hideNumbers: true });
+  expect(lines.filter(([op]) => op === 'moveTo')).toHaveLength(2);
+  expect(lines.filter(([op]) => op === 'fillText')).toHaveLength(0);
+  expect(paint({ hideNumbers: true, hideXAxis: true, polar: true })).toEqual(
+    paint({ hideGrid: false, polar: true, ppuY: 40 })
+  );
+});

@@ -92,7 +92,7 @@ fn turned([x, y, w, h]: [f64; 4], degrees: f64, [dx, dy]: [f64; 2]) -> [f64; 2] 
 }
 
 /// A box's corners as turned.
-fn corners(record: &Value) -> Vec<[f64; 2]> {
+pub(super) fn corners(record: &Value) -> Vec<[f64; 2]> {
     let Some(place @ [_, _, w, h]) = record_box(record) else {
         return Vec::new();
     };

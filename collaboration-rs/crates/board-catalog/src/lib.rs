@@ -855,6 +855,30 @@ pub const ELEMENTS: &[Element] = &[
                 value: "boolean",
             },
             Key {
+                name: "hideGrid",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "hideNumbers",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "hideXAxis",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "hideYAxis",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
                 name: "polar",
                 required: false,
                 unset: true,
@@ -864,6 +888,12 @@ pub const ELEMENTS: &[Element] = &[
                 name: "ppu",
                 required: true,
                 unset: false,
+                value: "positive",
+            },
+            Key {
+                name: "ppuY",
+                required: false,
+                unset: true,
                 value: "positive",
             },
             Key {
@@ -1994,7 +2024,15 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     ("mindmap", &[("layoutType", "0"), ("style", "1")]),
     (
         "plane",
-        &[("fit", "false"), ("polar", "false"), ("rotate", "0")],
+        &[
+            ("fit", "false"),
+            ("hideGrid", "false"),
+            ("hideNumbers", "false"),
+            ("hideXAxis", "false"),
+            ("hideYAxis", "false"),
+            ("polar", "false"),
+            ("rotate", "0"),
+        ],
     ),
     (
         "shape",
@@ -2239,6 +2277,12 @@ pub const RANGES: &[Range] = &[
     Range {
         kinds: &["plane"],
         what: "ppu",
+        min: 1e-06,
+        max: 1e+06,
+    },
+    Range {
+        kinds: &["plane"],
+        what: "ppuY",
         min: 1e-06,
         max: 1e+06,
     },

@@ -154,6 +154,10 @@ export type Board = {
   axis: boolean;
   grid: boolean;
   polar?: boolean;
+  /** Individual axes and their labels on a Cartesian canvas plane. */
+  hideXAxis?: boolean;
+  hideYAxis?: boolean;
+  hideNumbers?: boolean;
 };
 
 export type Graph = { board: Board; elements: GraphElement[] };

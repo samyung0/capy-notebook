@@ -496,9 +496,9 @@ export function graphTools(host: ToolHost) {
     return [r * Math.cos(t), r * Math.sin(t)];
   };
   const shape = () => host.shape?.() ?? null;
-  /** Where a pixel lands with nothing caught: the grid, or on a shape's
-   * figure (N1), which has no grid or axes, where it is. */
-  const snapped = (px: Vec) => (shape() ? loose(px) : snapPlane(plane(px)));
+  /** Only a visible grid attracts marks. A shape's figure has none. */
+  const onGrid = () => !shape() && host.grid();
+  const snapped = (px: Vec) => (onGrid() ? snapPlane(plane(px)) : loose(px));
   /** Off the grid, as a label or formula is placed: to a tenth of its small step,
    * so no float dust is stored or shown in a row. */
   const loose = (px: Vec): Vec => tenths(plane(px));
@@ -800,13 +800,12 @@ export function graphTools(host: ToolHost) {
       fresh: building?.fresh ?? [],
       from: follow?.from ?? null,
       // A shape's figure has no grid (N1); a hidden one draws no points.
-      gridStep:
-        shape() || !host.grid()
-          ? 0
-          : Math.min(
-              minors()[0] * host.view().ppuX,
-              minors()[1] * host.view().ppuY
-            ),
+      gridStep: onGrid()
+        ? Math.min(
+            minors()[0] * host.view().ppuX,
+            minors()[1] * host.view().ppuY
+          )
+        : 0,
       sides: follow ? sidesBuilt() : [],
       tenths,
       typed: follow?.from ? typedAngle : null,
@@ -1970,11 +1969,12 @@ export function graphTools(host: ToolHost) {
           anchor[0] + to[0] - from[0],
           anchor[1] + to[1] - from[1],
         ];
-        let landed = snapPlane(dragged);
-        if (picked.type === 'text') landed = dragged;
-        // On a shape's figure, where it's dragged, to a tenth of a step as
-        // clicks land.
-        else if (shape()) landed = tenths(dragged);
+        const landed =
+          picked.type === 'text'
+            ? dragged
+            : onGrid()
+              ? snapPlane(dragged)
+              : tenths(dragged);
         const by: Vec = [landed[0] - anchor[0], landed[1] - anchor[1]];
         // One of several selected marks takes them all along.
         grab.preview = holdMoved(
@@ -2313,15 +2313,16 @@ export function graphTools(host: ToolHost) {
       });
       const spots = [...pointsOf(mark), ...named].map(screen);
       if (!spots.length) return null;
-      let reach = 0;
-      if (mark.type === 'circle') reach = mark.radius * host.view().ppuX;
       // An angle's arcs round its vertex, a point's name beside it.
-      else if (mark.type === 'angle' || mark.type === 'point') reach = 28;
+      const reachX =
+        mark.type === 'circle' ? mark.radius * host.view().ppuX : 28;
+      const reachY =
+        mark.type === 'circle' ? mark.radius * host.view().ppuY : 28;
       const centre = mark.type === 'circle' || mark.type === 'angle';
       const [cx, cy] = spots[mark.type === 'angle' ? 1 : 0];
-      const xs = centre ? [cx - reach, cx + reach] : spots.map(([x]) => x);
-      const ys = centre ? [cy - reach, cy + reach] : spots.map(([, y]) => y);
-      if (mark.type === 'point') ys.push(cy - reach);
+      const xs = centre ? [cx - reachX, cx + reachX] : spots.map(([x]) => x);
+      const ys = centre ? [cy - reachY, cy + reachY] : spots.map(([, y]) => y);
+      if (mark.type === 'point') ys.push(cy - reachY);
       return {
         bottom: Math.max(...ys),
         left: Math.min(...xs),

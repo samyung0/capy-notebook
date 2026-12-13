@@ -3591,3 +3591,42 @@ test('a preview draws every kind on the board from its data, framed as the image
     )
   ).toBe('BoardLoadError');
 });
+
+for (const width of [360, 1280]) {
+  test(`Cartesian paper and independent Y scale survive reopening at ${width}px`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ height: 740, width });
+    await openBoard(page);
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    const open = async () => {
+      const card = await onCard(page);
+      await page.mouse.dblclick(...card(0.5, 0.5));
+      await expect(planeEditor(page)).toBeVisible();
+      return planeMenu(page);
+    };
+    const menu = await open();
+    const toggle = (name: string) =>
+      menu.getByRole('switch', { exact: true, name });
+    const equal = menu.getByRole('button', { name: 'Use equal units' });
+    await menu.getByRole('button', { name: 'Increase Y scale' }).click();
+    await expect(equal).toHaveText('Y 2×');
+    for (const name of ['Grid', 'Y axis', 'Numbers'])
+      await toggle(name).click();
+    await expect(toggle('X axis')).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle('Numbers')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(planeEditor(page)).toHaveCount(0);
+    await open();
+    await expect(equal).toHaveText('Y 2×');
+    for (const name of ['Grid', 'Y axis', 'Numbers'])
+      await expect(toggle(name)).toHaveAttribute('aria-checked', 'false');
+    await equal.click();
+    await expect(equal).toHaveText('Y 1×');
+  });
+}

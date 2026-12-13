@@ -40,6 +40,8 @@ function setup(
   start: GraphElement[] = [],
   options: {
     full?: boolean;
+    grid?: boolean;
+    ppuY?: number;
     measures?: boolean;
     shape?: ShapeHold;
   } = {}
@@ -68,7 +70,7 @@ function setup(
       state.formula = { done, near };
     },
     full: () => Boolean(options.full),
-    grid: () => true,
+    grid: () => options.grid ?? true,
     labelText: () => state.label,
     local: (event) => [event.clientX, event.clientY],
     measures: () => options.measures ?? true,
@@ -80,7 +82,7 @@ function setup(
     shape: () => options.shape ?? null,
     size: () => ({ h: 400, w: 400 }),
     trail: { add() {}, draw() {}, end() {}, start() {} },
-    view: () => ({ left: 0, ppuX: 40, ppuY: 40, top: 10 }),
+    view: () => ({ left: 0, ppuX: 40, ppuY: options.ppuY ?? 40, top: 10 }),
     write: (next, join) => {
       state.elements = next;
       state.joins.push(Boolean(join));
@@ -141,6 +143,17 @@ describe('drawing tools', () => {
     ]);
     // Point stays on, as AFFiNE's pen does.
     expect(tools.tool()).toBe('point');
+  });
+
+  it('places points on stretched paper with and without a grid', () => {
+    const point = (grid: boolean) => {
+      const { click, state, tools } = setup([], { grid, ppuY: 20 });
+      tools.pick('point');
+      click([46, 174]);
+      return state.elements[0];
+    };
+    expect(point(true)).toMatchObject({ coords: [1, 1.5] });
+    expect(point(false)).toMatchObject({ coords: [1.15, 1.3] });
   });
 
   it('names each point it places with the next free name', () => {

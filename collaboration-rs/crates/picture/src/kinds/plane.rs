@@ -1,7 +1,7 @@
 //! Plane cards (`boardPlane.ts` `planeRenderer`, `drawPlane`): the graph
 //! engine's `drawGraph` (`graph/draw.ts`) seen through the card's stored
-//! view (`ppu`, `x0`, `y0`; Fit is the editor's and writes them), always
-//! with grid and axes, in the card's box turned about its middle. Labels in
+//! view and grid options, in the card's box turned about its middle.
+//! Cartesian scales can differ. Polar units stay square. Labels in
 //! Liberation Sans for the browser's Arial (plan §4).
 //!
 //! The submodules are the engine, shared with charts (`canvas`, `number`)
@@ -65,7 +65,20 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let p = Props(item);
     let [x, y, w, h] = p.xywh()?;
     let rotate = p.number("rotate", 0.0)?;
-    let ppu = p.number("ppu", 41.0)?;
+    let ppu_x = p.number("ppu", 41.0)?;
+    let (ppu_y, grid) = if p.boolean("polar", false)? {
+        (ppu_x, grid::Grid::Polar)
+    } else {
+        (
+            p.number("ppuY", ppu_x)?,
+            grid::Grid::Cartesian {
+                lines: !p.boolean("hideGrid", false)?,
+                x_axis: !p.boolean("hideXAxis", false)?,
+                y_axis: !p.boolean("hideYAxis", false)?,
+                numbers: !p.boolean("hideNumbers", false)?,
+            },
+        )
+    };
     let what = format!("plane {}", item.id);
     let elements = keyed(p.raw("elements"), &what, false)?
         .into_iter()
@@ -76,8 +89,8 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         view: View {
             left: p.number("x0", 0.0)?,
             top: p.number("y0", 0.0)?,
-            ppu_x: ppu,
-            ppu_y: ppu,
+            ppu_x,
+            ppu_y,
         },
         paper: export_paper(),
     };
@@ -89,7 +102,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         .rotate(rotate)
         .translate(-w / 2.0, -h / 2.0);
     let mut canvas = Canvas::new(ctx.fonts, matrix);
-    graph::draw_graph(&mut canvas, &screen, p.boolean("polar", false)?, &elements)?;
+    graph::draw_graph(&mut canvas, &screen, grid, &elements)?;
     Ok(canvas.items)
 }
 
@@ -155,6 +168,76 @@ pub(super) mod tests {
                 r#"{{"xywh":"[0,0,300,200]","ppu":40,"x0":-1,"y0":4,"rotate":{rotate},"elements":{{"$map":{elements}}}}}"#
             ),
         )
+    }
+
+    #[derive(Debug, Default, PartialEq)]
+    struct Drawing {
+        grid: usize,
+        axes: Vec<[f32; 2]>,
+        numbers: usize,
+        line: Vec<[f32; 2]>,
+    }
+
+    // A unit diagonal on the same 300 × 200 card as the row tests.
+    fn diagonal(options: &str) -> Drawing {
+        let mut card = plane(
+            r#"{"l":{"order":"a1","element":{"id":"l","type":"polyline","coords":[[0,0],[1,1]]}}}"#,
+            0.0,
+        );
+        card.props.extend(item("plane", options).props);
+        let paper = export_paper();
+        let mut drawing = Drawing::default();
+        for part in drawn(&card).unwrap() {
+            let display::Item::Clip { items, .. } = part else {
+                continue;
+            };
+            for entry in items {
+                match entry {
+                    display::Item::Stroke { color, path, .. } => {
+                        let points = path.points().iter().map(|p| [p.x, p.y]);
+                        if color == paper.axis {
+                            drawing.axes.extend(points);
+                        } else if color == paper.major || color == paper.minor {
+                            drawing.grid += 1;
+                        } else if Some(color) == paper.ink {
+                            drawing.line.extend(points);
+                        }
+                    }
+                    display::Item::Glyphs(_) => drawing.numbers += 1,
+                    _ => {}
+                }
+            }
+        }
+        drawing
+    }
+
+    #[test]
+    fn cartesian_marks_and_axis_numbers_follow_their_own_scale() {
+        let x = diagonal(r#"{"ppuY":20,"hideGrid":true,"hideYAxis":true}"#);
+        assert_eq!(x.line, [[40., 80.], [80., 60.]]);
+        assert_eq!(x.axes, [[0., 80.], [300., 80.]]);
+        assert_eq!(x.grid, 0);
+        assert_eq!(x.numbers, 3); // 2, 4, 6
+        let y = diagonal(r#"{"ppuY":20,"hideXAxis":true}"#);
+        assert_eq!(y.axes, [[40., 0.], [40., 200.]]);
+        assert_eq!(y.grid, 2);
+        assert_eq!(y.numbers, 5); // −6, −4, −2, 2, 4
+        let plain = diagonal(r#"{"hideNumbers":true}"#);
+        assert_eq!(plain.axes.len(), 4);
+        assert_eq!(plain.numbers, 0);
+        assert_eq!(plain.line, [[40., 160.], [80., 120.]]);
+    }
+
+    #[test]
+    fn polar_units_and_spokes_ignore_cartesian_options() {
+        let polar = diagonal(r#"{"polar":true}"#);
+        assert_eq!(polar.line, [[40., 160.], [80., 120.]]);
+        assert_eq!(
+            polar,
+            diagonal(
+                r#"{"polar":true,"ppuY":20,"hideGrid":true,"hideXAxis":true,"hideYAxis":true,"hideNumbers":true}"#
+            )
+        );
     }
 
     #[test]

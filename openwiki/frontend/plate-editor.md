@@ -6755,8 +6755,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`polar: true`, its origin in the middle) draws rings at the grid's steps, numbered along
   0°, and spokes every 15° (darker every 30°, the axes every 90°) labelled where they
   leave the card; its marks are stored as on any plane, and its editor snaps them to where
-  a ring crosses a spoke. A plane always shows its grid and axes (2026-11-16; the blank
-  card of 2026-12-05, A2, went in round 3, Epo 2026-12-06). Blank paper is a shape's
+  a ring crosses a spoke. Cartesian canvas planes have More switches for grid, X and Y axes and
+  numbers, and Y scale controls (Epo 2026-12-13). Each hidden axis takes its
+  values with it. The middle scale button restores equal units. The stored
+  camera uses `ppu` horizontally and `ppuY` when the vertical scale differs.
+  The graph, preview and Rust renderer read the same `hideGrid`, `hideXAxis`,
+  `hideYAxis` and `hideNumbers` fields. Polar uses equal units and its own grid. Blank paper is a shape's
   Marks editor's alone (the editor's `blank`), where marks land and drag where the
   pointer puts them, to a tenth of the small step, with no coordinate chip or crosshair;
   a quiz or note figure with its grid and axes hidden still lands on the grid.

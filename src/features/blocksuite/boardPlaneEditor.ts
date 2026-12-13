@@ -1,6 +1,12 @@
 import type { GfxController } from '@blocksuite/affine/std/gfx';
-import type { GraphElement, Vec } from '@/features/graph/model';
-import type { PlaneOpener } from '@/features/graph/planeEditing';
+import type { GraphElement } from '@/features/graph/model';
+import {
+  type PlaneOpener,
+  planePaper,
+  planeY,
+  viewOfPlane,
+} from '@/features/graph/planeEditing';
+import { bboxOf } from '@/features/graph/view';
 import type {
   BoundFigure,
   FigureBinding,
@@ -11,6 +17,7 @@ import {
   fitView,
   type PlaneElementModel,
   setPlaneEditor,
+  setPlaneScale,
 } from './boardPlane';
 import { boardKindOf, serverDrawnBoard } from './boardTools';
 
@@ -45,7 +52,10 @@ function planeBinding(
   model: PlaneElementModel,
   write: (change: () => void, join?: boolean) => void
 ): FigureBinding {
-  let seen: { list: GraphElement[]; polar: boolean } | null = null;
+  let seen: {
+    list: GraphElement[];
+    paper: ReturnType<typeof planePaper>;
+  } | null = null;
   let figure: BoundFigure | null = null;
   /** The element a row being typed in last wrote. */
   let typed: string | null = null;
@@ -69,24 +79,26 @@ function planeBinding(
       writeList(list().filter((element) => element.id !== id)),
     read: () => {
       if (!gfx.getElementById(model.id)) return null;
-      const now = { list: list(), polar: model.polar };
-      if (!figure || seen?.list !== now.list || seen.polar !== now.polar) {
-        seen = now;
+      const paper = planePaper(model);
+      const elements = list();
+      if (
+        !figure ||
+        seen?.list !== elements ||
+        seen.paper.polar !== paper.polar ||
+        seen.paper.grid !== paper.grid ||
+        seen.paper.hideXAxis !== paper.hideXAxis ||
+        seen.paper.hideYAxis !== paper.hideYAxis ||
+        seen.paper.hideNumbers !== paper.hideNumbers
+      ) {
+        seen = { list: elements, paper };
         const [, , width, height] = model.deserializedXYWH;
         figure = {
           block: {
             board: {
-              axis: true,
-              bbox: [
-                model.x0,
-                model.y0,
-                model.x0 + width / model.ppu,
-                model.y0 - height / model.ppu,
-              ],
-              grid: true,
-              polar: now.polar,
+              ...paper,
+              bbox: bboxOf(viewOfPlane(model), width, height),
             },
-            elements: now.list,
+            elements,
             height,
             type: 'graph',
             width,
@@ -100,9 +112,13 @@ function planeBinding(
     remove: none('removal'),
     removeChartItem: none('chart'),
     setBoard: (field, value) => {
-      if (field !== 'polar') throw new Error(`A canvas plane has no ${field}`);
       write(() => {
-        model.polar = Boolean(value);
+        if (field === 'grid') model.hideGrid = !value;
+        else if (field === 'polar') model.polar = Boolean(value);
+        else if (field === 'hideXAxis') model.hideXAxis = Boolean(value);
+        else if (field === 'hideYAxis') model.hideYAxis = Boolean(value);
+        else if (field === 'hideNumbers') model.hideNumbers = Boolean(value);
+        else throw new Error(`A canvas plane has no ${field}`);
       });
     },
     setChartCell: none('chart'),
@@ -162,11 +178,12 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
     camera: {
       centre: [
         model.x0 + width / 2 / model.ppu,
-        model.y0 - height / 2 / model.ppu,
+        model.y0 - height / 2 / planeY(model),
       ],
       ppu: model.ppu,
+      ppuY: planeY(model),
     },
-    close: ({ centre: [x, y], ppu }: { centre: Vec; ppu: number }) => {
+    close: ({ centre: [x, y], ppu, ppuY = ppu }) => {
       if (closed) return;
       closed = true;
       if (!gfx.getElementById(model.id)) {
@@ -175,9 +192,9 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
       }
       const [, , w, h] = model.deserializedXYWH;
       gfx.doc.withoutTransact(() => {
-        model.ppu = ppu;
+        setPlaneScale(model, ppu, ppuY);
         model.x0 = x - w / 2 / ppu;
-        model.y0 = y + h / 2 / ppu;
+        model.y0 = y + h / 2 / planeY(model);
       });
       // Fit to size sizes the card; Custom size frames the plane in it.
       if (model.fit) fitCard(model);

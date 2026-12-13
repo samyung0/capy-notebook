@@ -405,6 +405,15 @@ it("Done refuses numbers past the editor's or the guard and formulas defining co
     });
   const plane = (extra: Record<string, unknown>) =>
     element({ id: 'p', type: 'plane', xywh: '[0,0,320,240]', ...extra });
+  expect(await said(plane({ ppu: 20, ppuY: 80 }))).toBeNull();
+  expect(await said(plane({ ppu: 20, ppuY: 1_000_001 }))).toBe(
+    m.drawing_board_number_refused({
+      max: '1000000',
+      min: '0.000001',
+      value: '1000001',
+      what: m.drawing_board_range_graph_zoom(),
+    })
+  );
   expect(await said(plane({ polar: true, x0: 1e15 }))).toBe(
     guard('1000000000000000', m.drawing_board_range_position())
   );

@@ -375,3 +375,37 @@ func TestCanvasViewer(t *testing.T) {
 		t.Fatalf("a client without MCP Apps: view_canvas answered %q", resultText(res))
 	}
 }
+
+func TestFetchCanvasPreviewShowsOnlyOwnedPicturesAndReportsOmissions(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas",
+		preview: store.CanvasPreview{Board: json.RawMessage(`{"blocks":{}}`), Version: "live", Area: store.CanvasArea{X: -200, Y: 40, W: 1920, H: 1200}, Images: []string{"own", "other"}, Omitted: []string{"card"}},
+		assets: map[string]store.EditorAsset{
+			"own":   {MaterialID: "cv_1", Status: "ready", Purpose: "image"},
+			"other": {MaterialID: "cv_2", Status: "ready", Purpose: "image"},
+		}, board: store.QuestionBoard{Picture: []byte("drawn")},
+	}
+	app := &canvasApp{}
+	pictures := &fakePictures{}
+	session := drawSession(t, st, app.handler(), nil, fakeBlob{}, pictures)
+	args := map[string]any{"id": "cv_1", "preview": map[string]any{"x": -200, "y": 40}}
+	res := callTool(t, session, "fetch", args)
+	var out fetchOut
+	if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || len(res.Content) != 2 {
+		t.Fatalf("preview: %s", resultText(res))
+	}
+	img := res.Content[1].(*mcp.ImageContent)
+	if img.MIMEType != "image/webp" || string(img.Data) != "drawn" || out.Metadata["version"] != "live" ||
+		compact(out.Metadata["omitted"]) != `["card"]` || compact(out.Metadata["missing_images"]) != `["other"]` ||
+		out.Metadata["area"].(map[string]any)["x"] != float64(-200) {
+		t.Fatalf("result: %+v", out)
+	}
+	if st.previewAt != [2]int64{-200, 40} || st.previewActor != "user_mcp" || st.previewCanvas != "cv_1" ||
+		len(app.reads) != 0 || !reflect.DeepEqual(pictures.asked, []map[string]string{{"own": "own"}}) ||
+		len(st.boards) != 1 || len(st.imagesSent[0]) != 1 || len(st.opsSent) != 0 || len(st.writes) != 0 {
+		t.Fatalf("read %s %s %v, pictures %v", st.previewActor, st.previewCanvas, st.previewAt, pictures.asked)
+	}
+	args["cursor"] = "1"
+	if got := callTool(t, session, "fetch", args); !got.IsError || len(st.boards) != 1 {
+		t.Fatalf("preview with cursor: %s", resultText(got))
+	}
+}

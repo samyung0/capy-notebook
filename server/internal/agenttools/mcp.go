@@ -1,8 +1,10 @@
 package agenttools
 
 import (
+	"fmt"
 	"slices"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 )
 
@@ -233,7 +235,7 @@ func mcpSearch() *MCPTool {
 
 func mcpFetch() *MCPTool {
 	m := readOnly("Read an item")
-	m.Name, m.Pipeline = "fetch", true
+	m.Name, m.Pipeline, m.HeavyWith = "fetch", true, "preview"
 	m.Description = "Read a note, quiz, flashcard set or canvas (the only way to read them), a note's comments " +
 		"or the user's marks on a PDF, by id, a page at a time: next_cursor, when present, reads on. " +
 		"For an uploaded file, download_file comes first; fetch gives a file's text as indexed, " +
@@ -250,7 +252,8 @@ func mcpFetch() *MCPTool {
 		"edit it. A canvas, as it is now: its records as JSON in z-order, each with its id, type and " +
 		"seen, which edit_canvas names (get_guide's canvas topic explains them), a record too large for " +
 		"a page cut to its id, type, seen and box (block_id reads it whole); metadata gives the board's " +
-		"version, bounds and record count. A drawn canvas, by a question canvas's board id (a canvas block's board in a " +
+		"version, bounds and record count. For visual feedback on a canvas material, pass preview " +
+		"with the top left x and y to receive an image of that region (heavy). A drawn canvas, by a question canvas's board id (a canvas block's board in a " +
 		"quiz's or bank's question JSON) or a drawing id (a member's drawn answer, {drawing: id}): its records the same " +
 		"way, with its answer area and a link to its picture (image_url) in metadata, and the picture after the first " +
 		"page's JSON. part comments: a note's comment threads, each with the block it is anchored to, " +
@@ -267,6 +270,10 @@ func mcpFetch() *MCPTool {
 			"or flashcard set from explore. Content only.", "blocks", "plate"),
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
+		"preview": obj(map[string]any{
+			"x": intRange(fmt.Sprintf("Left edge of the %d by %d preview in canvas units.", boardcatalog.AnswerAreaWidth, boardcatalog.AnswerAreaHeight), -boardcatalog.NumberMax, boardcatalog.NumberMax),
+			"y": intRange("Top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.", -boardcatalog.NumberMax, boardcatalog.NumberMax),
+		}, "x", "y"),
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
 			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +
 			"before parsing. On a canvas or a drawn canvas, a record's id: that record whole. Content in blocks only."),

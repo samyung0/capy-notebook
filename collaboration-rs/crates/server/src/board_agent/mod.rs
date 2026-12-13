@@ -27,6 +27,7 @@
 pub mod area;
 pub mod board_json;
 mod cache;
+mod preview;
 pub mod records;
 pub mod rules;
 pub mod server_drawn;
@@ -74,6 +75,8 @@ pub struct ReadRequest {
     /// `drawBoardPreview` input).
     #[serde(default)]
     pub state: bool,
+    /// Top left of a temporary picture for MCP.
+    pub preview: Option<[i64; 2]>,
     /// The page's first record, by its place in z-order (from 0).
     #[serde(default)]
     pub from: usize,
@@ -337,6 +340,17 @@ fn replayed(state: &[Vec<u8>], client: u64) -> Result<yrs::Doc, String> {
 /// it is loaded, else the stored board: its whole state, one record, or a
 /// page of its records.
 pub async fn read(app: &Shared, request: &ReadRequest) -> Result<Value, DocumentError> {
+    if let Some(at) = request.preview
+        && (request.state
+            || request.from != 0
+            || request.budget.is_some()
+            || request.id.is_some()
+            || at
+                .iter()
+                .any(|v| v.unsigned_abs() > board_catalog::limits::NUMBER_MAX as u64))
+    {
+        return Err(DocumentError::Invalid("invalid canvas preview".into()));
+    }
     if request.state && (request.from != 0 || request.budget.is_some() || request.id.is_some()) {
         return Err(DocumentError::Invalid(
             "a state read takes no from, budget or id".into(),
@@ -360,7 +374,8 @@ pub async fn read(app: &Shared, request: &ReadRequest) -> Result<Value, Document
         )
         .await?;
     }
-    if request.state {
+    let preview_at = request.preview;
+    if request.state || preview_at.is_some() {
         let (state, _) = match live_board(app, &room).await? {
             Some(state) => state,
             None => stored_board(app, &request.material_id).await?,
@@ -368,7 +383,12 @@ pub async fn read(app: &Shared, request: &ReadRequest) -> Result<Value, Document
         let work = agent_work(app, &room, &state).await?;
         return tokio::task::spawn_blocking(move || {
             let _work = work;
-            let doc = replayed(&state, 0)?;
+            if let Some(at) = preview_at {
+                let doc = scratch(&state, &HashSet::new()).map_err(unreadable)?;
+                drop(state);
+                return preview::prepare(doc, at);
+            }
+            let doc = replayed(&state, 0).map_err(DocumentError::Unknown)?;
             drop(state);
             let txn = doc.transact();
             Ok(json!({
@@ -377,8 +397,7 @@ pub async fn read(app: &Shared, request: &ReadRequest) -> Result<Value, Document
             }))
         })
         .await
-        .map_err(|error| DocumentError::Unknown(error.to_string()))?
-        .map_err(DocumentError::Unknown);
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?;
     }
     let built = built_board(app, &request.material_id, &room).await?;
     page(&built, request)

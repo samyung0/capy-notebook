@@ -1579,6 +1579,7 @@ fn reads_come_in_pages_within_their_budget() {
         actor_user_id: "u".into(),
         material_id: "m".into(),
         state: false,
+        preview: None,
         from,
         budget,
         id: id.map(str::to_owned),
@@ -1636,6 +1637,7 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
     run(
         &edited,
         json!([
+            { "op": "edit", "id": "pl", "seen": seen(&edited, "pl"), "set": { "ppuY": 80, "hideGrid": true, "hideYAxis": true } },
             { "op": "edit", "id": "s1", "seen": seen(&edited, "s1"), "set": { "text": "Height", "x": 60, "locked": true } },
             { "op": "edit", "id": "bars", "seen": seen(&edited, "bars"), "set": { "bars": [{ "id": "b2", "label": "Tue", "value": 6 }, { "id": "b3", "label": "Wed", "value": 1 }] } },
             { "op": "edit", "id": "n1", "seen": seen(&edited, "n1"), "set": { "blocks": [{ "type": "paragraph", "text": "replaced" }], "w": 300 } },
@@ -2633,4 +2635,48 @@ fn memory_of_draws_and_edits() {
         let replica = board.replica().unwrap();
         drop(replica);
     });
+}
+
+#[test]
+fn preview_filters_cards_before_loading_files_and_keeps_the_live_version() {
+    let doc = first_state();
+    run(&doc, every_kind()).unwrap();
+    let before = read(&doc);
+    let result = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(result["version"], before["version"]);
+    assert_eq!(result["images"], json!(["asset_board", "asset_note"]));
+    assert_eq!(
+        result["omitted"],
+        json!(["m1", "m2", "mm", "p1", "q1", "yt"])
+    );
+    let state = super::board_json::update_of(&result["board"]).unwrap();
+    let drawn = drawn_board(state, None, &Default::default()).unwrap();
+    webp_of(&drawn);
+    let copy = super::board_json::doc_from_json(&result["board"]).unwrap();
+    assert_eq!(record(&copy, "pl")["type"], "plane");
+    assert_eq!(record(&copy, "q1"), Value::Null);
+    assert_eq!(record(&copy, "m1"), Value::Null);
+    let crop = super::preview::prepare(copy, [-100, -750]).unwrap();
+    assert_eq!(crop["images"], json!([]));
+    let doc = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    let txn = doc.transact();
+    let layout = records::layout(&txn).unwrap();
+    assert_eq!(super::area::Area::of(&txn, &layout).json(), crop["area"]);
+}
+
+#[test]
+fn plane_axis_controls_survive_records_and_drawing_limits() {
+    let doc = first_state();
+    let plane = |id: &str, y: f64| {
+        add(
+            json!({"type":"plane","id":id,"x":0,"y":0,"w":400,"h":240,"x0":-1,"y0":2,"ppu":20,"ppuY":y,"hideGrid":true,"hideXAxis":true,"hideYAxis":false,"hideNumbers":true,"elements":[]}),
+        )
+    };
+    run(&doc, json!([plane("pl", 80.0)])).unwrap();
+    let rec = record(&doc, "pl");
+    assert_eq!(rec["ppuY"].as_f64(), Some(80.0));
+    assert_eq!(rec["hideXAxis"], true);
+    assert_eq!(rec["hideGrid"], true);
+    assert_eq!(rec["hideNumbers"], true);
+    assert!(run(&doc, json!([plane("high", 1_000_001.0)])).is_err());
 }

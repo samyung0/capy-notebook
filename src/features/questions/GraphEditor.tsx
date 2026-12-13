@@ -45,7 +45,7 @@ import {
   type Vec,
 } from '@/features/graph/model';
 import { PAPER } from '@/features/graph/paper';
-import type { ShapeEditing } from '@/features/graph/planeEditing';
+import type { PlaneCamera, ShapeEditing } from '@/features/graph/planeEditing';
 import {
   type GraphTools,
   graphTools,
@@ -60,6 +60,7 @@ import {
   panned,
   QUESTION_ZOOM,
   revealed,
+  scalePlaneY,
   toPlane,
   toScreen,
   type View,
@@ -148,9 +149,9 @@ const sameBox = (a: number[], b: number[]) =>
  * no frame, so the plane fills the editor's room, and the board keeps its
  * camera and its undo history. */
 export type PlaneMode = {
-  camera: Camera;
+  camera: PlaneCamera;
   /** The camera after each pan or zoom, for the board to write on leaving. */
-  onCamera: (camera: Camera) => void;
+  onCamera: (camera: PlaneCamera) => void;
   history: UndoTarget;
   /** The rows' list: workspace canvases only (Epo 2026-11-13, L2). */
   list: boolean;
@@ -163,7 +164,6 @@ export type PlaneMode = {
    * its points held on it and its own tools. */
   shape?: ShapeEditing;
 };
-type Camera = { centre: Vec; ppu: number };
 
 /** The one graph editor (Epo 2026-11-17), for quiz and note graphs and the
  * canvas's plane cards, laid out as the plane's always was: the graph as
@@ -468,6 +468,7 @@ export const GraphEditor = memo(function GraphEditor({
         writer.flush();
     },
     refused: () => setCapped(true),
+    setBoard: binding.setBoard,
   };
 
   const { min: sizeMin, max: sizeMax } = {
@@ -888,6 +889,7 @@ type StageHandle = {
 };
 
 type StageHooks = {
+  setBoard: FigureBinding['setBoard'];
   /** Whether the graph holds all it can. */
   full: () => boolean;
   /** The visible area once a pan or zoom settles. */
@@ -1067,7 +1069,7 @@ function GraphStage({
     const centre = middle();
     if (!(view && centre)) return;
     if (card) {
-      card.onCamera({ centre, ppu: view.ppuX });
+      card.onCamera({ centre, ppu: view.ppuX, ppuY: view.ppuY });
       return;
     }
     const bbox = figureBox();
@@ -1086,13 +1088,20 @@ function GraphStage({
     redraw();
     report();
   };
+  const scaleY = (ppuY: number) => {
+    const { size: room, view } = live.current;
+    if (!view) return;
+    live.current.view = scalePlaneY(view, ppuY, room.h);
+    redraw();
+    report();
+  };
   const fit = () => {
     const { graph: now, plane: card, size: room, view } = live.current;
     if (!view) return;
     // As Fit to size frames, so a second press changes nothing (Epo
     // 2026-11-18), at least FIT_SPAN units each way (`fitPressed`); a
     // shape's outline with its marks.
-    live.current.view = framed(
+    const fitted = framed(
       fitPressed(
         [...(card?.shape?.outline ?? []), ...now.elements],
         { height: room.h, width: room.w },
@@ -1103,6 +1112,25 @@ function GraphStage({
       room.w,
       room.h
     );
+    if (card) {
+      // Even an extreme ratio must fit within both scale limits. Keep
+      // exactly equal units equal when the frame rounds at either edge.
+      const at: Vec = [room.w / 2, room.h / 2];
+      const [x, y] = toPlane(fitted, at);
+      if (![x, y, fitted.ppuX].every(Number.isFinite)) return;
+      const { ppuX, ppuY } = zoomedAt(
+        view,
+        fitted.ppuX / view.ppuX,
+        at,
+        PLANE_ZOOM
+      );
+      live.current.view = {
+        left: x - at[0] / ppuX,
+        ppuX,
+        ppuY,
+        top: y + at[1] / ppuY,
+      };
+    } else live.current.view = fitted;
     redraw();
     report();
   };
@@ -1161,6 +1189,16 @@ function GraphStage({
     live.current.paper = isDark ? PAPER.dark : PAPER.light;
     redraw();
   }, [isDark]);
+  // Switching paper (also by undo) keeps the point in the middle. Rings
+  // have equal units, while returning to Cartesian restores its stretch.
+  const cartesianRatio = useRef(1);
+  useEffect(() => {
+    const view = live.current.view;
+    if (!(plane && view)) return;
+    if (graph.board.polar) cartesianRatio.current = view.ppuY / view.ppuX;
+    scaleY(view.ppuX * (graph.board.polar ? 1 : cartesianRatio.current));
+    toolsChanged();
+  }, [graph.board.polar]);
   // The canvas's pixels follow the editor's size and the screen's density.
   useEffect(() => {
     const target = canvas.current;
@@ -1355,12 +1393,13 @@ function GraphStage({
         const {
           centre: [x, y],
           ppu,
+          ppuY = ppu,
         } = card.camera;
         live.current.view = {
           left: x - next.w / 2 / ppu,
           ppuX: ppu,
-          ppuY: ppu,
-          top: y + next.h / 2 / ppu,
+          ppuY,
+          top: y + next.h / 2 / ppuY,
         };
       } else live.current.view = viewOfFigure();
       live.current.opened ||= live.current.view?.ppuX ?? 0;
@@ -1526,7 +1565,10 @@ function GraphStage({
               <Icon name="menu" />
             </button>
           </PopoverTrigger>
-          <ToolbarPopoverContent align="end" className="w-48">
+          <ToolbarPopoverContent
+            align="end"
+            className="max-h-(--radix-popover-content-available-height) w-48 overflow-y-auto"
+          >
             <PopoverClose asChild>
               <ToolbarPopoverItem
                 icon={<Icon name="fitToScreen" />}
@@ -1608,6 +1650,63 @@ function GraphStage({
                 <Icon name="plus" />
               </ToolbarButton>
             </div>
+            {plane && !plane.shape && !graph.board.polar && view && (
+              <>
+                <div className="flex items-center justify-between">
+                  <ToolbarButton
+                    disabled={view.ppuY <= PLANE_ZOOM.min}
+                    label={m.drawing_board_decrease_y_scale()}
+                    onClick={step(() => scaleY(view.ppuY / 2))}
+                    type="button"
+                  >
+                    <Icon name="minus" />
+                  </ToolbarButton>
+                  <button
+                    aria-label={m.drawing_board_equal_units()}
+                    className="h-7.5 flex-1 rounded-lg border border-overlay-line text-sm hover:bg-surface-hover-bg"
+                    onClick={step(() => scaleY(view.ppuX))}
+                    title={m.drawing_board_equal_units()}
+                    type="button"
+                  >
+                    Y {numberText(view.ppuY / view.ppuX, 3)}×
+                  </button>
+                  <ToolbarButton
+                    disabled={view.ppuY >= PLANE_ZOOM.max}
+                    label={m.drawing_board_increase_y_scale()}
+                    onClick={step(() => scaleY(view.ppuY * 2))}
+                    type="button"
+                  >
+                    <Icon name="plus" />
+                  </ToolbarButton>
+                </div>
+                <div className="mt-1 border-overlay-line border-t pt-1">
+                  {(
+                    [
+                      ['grid', m.question_ui_grid()],
+                      ['hideXAxis', m.question_ui_x_axis()],
+                      ['hideYAxis', m.question_ui_y_axis()],
+                      ['hideNumbers', m.drawing_board_axis_numbers()],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      className="flex h-8 cursor-pointer items-center justify-between rounded-lg px-2 hover:bg-surface-hover-bg"
+                      key={key}
+                    >
+                      <span>{label}</span>
+                      <Switch
+                        checked={
+                          key === 'grid' ? graph.board.grid : !graph.board[key]
+                        }
+                        onCheckedChange={(shown) =>
+                          hooks.setBoard(key, key === 'grid' ? shown : !shown)
+                        }
+                        size="sm"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
           </ToolbarPopoverContent>
         </Popover>
         <button

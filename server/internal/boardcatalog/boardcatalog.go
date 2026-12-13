@@ -158,6 +158,13 @@ type Prop struct {
 	Boards  []string `json:"boards"`
 }
 
+// The picture frame and coordinate guard shared with MCP preview requests.
+const (
+	AnswerAreaWidth  = 1920
+	AnswerAreaHeight = 1200
+	NumberMax        = 1_000_000_000_000
+)
+
 // Catalog is the whole list.
 type Catalog struct {
 	Boards   []string  `json:"boards"`
@@ -225,6 +232,7 @@ func ranges(limits map[string]int64, defaults map[string]map[string]any) []Range
 		{Kinds: []string{"connector"}, What: "roughness", Max: roughness("connector")},
 		{Kinds: []string{"shape"}, What: "radius", Max: limit("RADIUS_MAX")},
 		{Kinds: []string{"plane"}, What: "ppu", Min: 1 / limit("PLANE_ZOOM_MAX"), Max: limit("PLANE_ZOOM_MAX")},
+		{Kinds: []string{"plane"}, What: "ppuY", Min: 1 / limit("PLANE_ZOOM_MAX"), Max: limit("PLANE_ZOOM_MAX")},
 		{Kinds: []string{"plane"}, What: "rows", Max: limit("ELEMENTS_MAX")},
 		{Kinds: []string{"chart"}, What: "axisMax ÷ axisStep", Max: limit("AXIS_LINES_MAX")},
 		{Kinds: []string{}, What: "xywh width", Max: side},
@@ -401,8 +409,13 @@ func Get() Catalog {
 			{Type: "plane", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("elements", "keyed:ELEMENTS_MAX:graphElement"),
 				opt("fit", "boolean"),
+				opt("hideGrid", "boolean"),
+				opt("hideNumbers", "boolean"),
+				opt("hideXAxis", "boolean"),
+				opt("hideYAxis", "boolean"),
 				opt("polar", "boolean"),
 				req("ppu", "positive"),
+				opt("ppuY", "positive"),
 				opt("rotate", "number"),
 				req("x0", "number"),
 				req("xywh", "place"),
@@ -519,7 +532,7 @@ func Get() Catalog {
 			"formula":   {"rotate": 0},
 			"group":     {},
 			"mindmap":   {"layoutType": 0, "style": 1},
-			"plane":     {"fit": false, "polar": false, "rotate": 0},
+			"plane":     {"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false, "polar": false, "rotate": 0},
 			"shape": {
 				"fillColor": "#fcd34d", "filled": false, "maxWidth": false, "padding": []any{10, 20},
 				"radius": 0, "rotate": 0, "roughness": 1.4, "shadow": nil, "shapeStyle": "General",
@@ -629,7 +642,7 @@ func Get() Catalog {
 			// makes (sides of 5e6, chart axes of AXIS_MAX). tiny-skia's fixed point
 			// panics from about 1e9 device pixels, below the guard: the renderer
 			// clips huge geometry, and the draw's child contains what it misses.
-			"NUMBER_MAX":            1_000_000_000_000,
+			"NUMBER_MAX":            NumberMax,
 			"LINE_WIDTH_MIN":        2,
 			"LINE_WIDTH_MAX":        12,
 			"HIGHLIGHTER_WIDTH_MIN": 10,
@@ -655,8 +668,8 @@ func Get() Catalog {
 			// and collab's question route parses (fieldlimits.DrawingBoardDepth).
 			"BOARD_JSON_DEPTH_MAX": fieldlimits.DrawingBoardDepth,
 			// A single frame for the editor, agent bounds and server picture.
-			"ANSWER_AREA_WIDTH":     1920,
-			"ANSWER_AREA_HEIGHT":    1200,
+			"ANSWER_AREA_WIDTH":     AnswerAreaWidth,
+			"ANSWER_AREA_HEIGHT":    AnswerAreaHeight,
 			"MARKING_IMAGE_SIDE":    1568,
 			"QUESTION_FADE_PERCENT": 25,
 			// A picture on an answer board or a question's canvas after

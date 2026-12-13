@@ -100,6 +100,9 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 // MCPConnectionUser's answer; reads collects the read log; sessions are the
 // sessions begun and settled.
 type fakeStore struct {
+	preview                     store.CanvasPreview
+	previewAt                   [2]int64
+	previewActor, previewCanvas string
 	// placeKind is the kind MCPItemPlace gives a material.
 	placeKind string
 	accounts  map[string]string
@@ -1182,4 +1185,15 @@ func TestDownloadRoute(t *testing.T) {
 	if rec := get(link); rec.Code != http.StatusGone {
 		t.Fatalf("expired: %d %s", rec.Code, rec.Body)
 	}
+}
+
+func (f *fakeStore) ReadCanvasPreview(_ context.Context, userID, id string, at [2]int64) (store.CanvasPreview, error) {
+	f.previewActor, f.previewCanvas, f.previewAt = userID, id, at
+	return f.preview, nil
+}
+
+func (f *fakeStore) DrawQuestionBoard(_ context.Context, board json.RawMessage, images map[string][]byte) ([]byte, error) {
+	f.boards = append(f.boards, board)
+	f.imagesSent = append(f.imagesSent, images)
+	return f.board.Picture, f.boardErr
 }

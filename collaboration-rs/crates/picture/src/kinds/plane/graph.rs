@@ -400,12 +400,12 @@ pub fn halo_text(
     canvas.fill_text(font, text, x, y, align, baseline)
 }
 
-/// `drawGraph` with the plane's board (axes and grid always shown): paper,
+/// `drawGraph` with the plane's board: paper,
 /// grid or rings, elements, all clipped to the frame, then its edge.
 pub fn draw_graph(
     canvas: &mut Canvas,
     screen: &Screen,
-    polar: bool,
+    grid: grid::Grid,
     elements: &[Element],
 ) -> Result<(), Refusal> {
     let [x, y, w, h] = screen.frame;
@@ -414,11 +414,7 @@ pub fn draw_graph(
     canvas.pen.fill = Some(screen.paper.paper);
     canvas.fill();
     canvas.clipped(screen.frame, |canvas| {
-        if polar {
-            grid::polar(canvas, screen)?;
-        } else {
-            grid::square(canvas, screen)?;
-        }
+        grid::draw(canvas, screen, grid)?;
         elements::draw(canvas, screen, elements, None)
     })?;
     canvas.pen.stroke = Some(screen.paper.edge);

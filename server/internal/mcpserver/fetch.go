@@ -53,6 +53,19 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 		if err := t.heldBack(ctx, c, id); err != nil {
 			return nil, err
 		}
+		if raw, ok := args["preview"]; ok {
+			if block != "" || cursor != "" || format != "" || part != "" {
+				return nil, refusal("preview takes only the canvas id and the top left corner")
+			}
+			box, _ := raw.(map[string]any)
+			x, xok := box["x"].(float64)
+			y, yok := box["y"].(float64)
+			if !xok || !yok || float64(int64(x)) != x || float64(int64(y)) != y {
+				return nil, refusal("preview needs integer x and y coordinates")
+			}
+			at := [2]int64{int64(x), int64(y)}
+			return t.fetchCanvas(ctx, c, id, "", "", &at)
+		}
 		switch {
 		case part == "comments":
 			return t.fetchComments(ctx, c, id, cursor)
@@ -79,7 +92,7 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			return nil, err
 		}
 		if canvas {
-			return t.fetchCanvas(ctx, c, id, block, cursor)
+			return t.fetchCanvas(ctx, c, id, block, cursor, nil)
 		}
 		return t.callPipeline(ctx, c, entry, args)
 	}
