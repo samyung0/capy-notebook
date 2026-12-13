@@ -2321,6 +2321,8 @@ pub const EMOJI: &[&str] = &[
 
 /// The limits the keys' checks use.
 pub mod limits {
+    pub const ANSWER_AREA_HEIGHT: i64 = 1200;
+    pub const ANSWER_AREA_WIDTH: i64 = 1920;
     pub const AXIS_LINES_MAX: i64 = 100;
     pub const AXIS_MAX: i64 = 1000000000;
     pub const BARS_MAX: i64 = 24;
@@ -2342,12 +2344,15 @@ pub mod limits {
     pub const LINE_WIDTH_MIN: i64 = 2;
     pub const LINK_URL_MAX: i64 = 2048;
     pub const LIST_ORDER_MAX: i64 = 9999;
+    pub const MARKING_IMAGE_SIDE: i64 = 1568;
     pub const MATERIAL_ID_MAX: i64 = 64;
     pub const NOTE_BLOCKS_MAX: i64 = 100;
+    pub const NOTE_DEPTH_MAX: i64 = 64;
     pub const NUMBER_MAX: i64 = 1000000000000;
     pub const PICTURE_LABEL_MAX: i64 = 120;
     pub const PICTURE_REF_MAX: i64 = 2048;
     pub const PLANE_ZOOM_MAX: i64 = 1000000;
+    pub const QUESTION_FADE_PERCENT: i64 = 25;
     pub const RADIUS_MAX: i64 = 1000;
     pub const SHAPE_CORNERS_MAX: i64 = 12;
     pub const SHAPE_CORNERS_MIN: i64 = 3;

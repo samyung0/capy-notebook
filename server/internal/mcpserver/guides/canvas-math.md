@@ -56,7 +56,8 @@ A bar chart or a pie:
 - A bar chart's bars: up to {{.Limit.BARS_MAX}}, each its id, value, label (up to {{.Limit.LABEL_LENGTH_MAX}} characters) and fill (a colour; without one the bar is not filled). axisMax is the axis's top, up to {{.Limit.AXIS_MAX}}, a taller bar stopping there, and axisStep the gap between its gridlines. The editor makes one 420 × 300.
 - A pie's spokes: up to {{.Limit.SPOKES_MAX}}, each its id, angle and fill. Angles are degrees clockwise from 12 o'clock. Each slice runs clockwise from one spoke to the next, filled with its first spoke's fill (none leaves it empty); one spoke makes the whole circle one slice. Its radius is half of the smaller of w and h, less 14; the editor makes one 300 × 300.
 - A pie's labels: up to {{.Limit.LABELS_MAX}}, each its id, text (up to {{.Limit.LABEL_LENGTH_MAX}} characters), angle and reach, its distance from the centre as a share of the radius (0.6 sits inside a slice), and size, {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} pixels (12 unless set).
-- Give the lists of the kind drawn; a bar chart's spokes and labels and a pie's bars stay empty.
+- On `add`, send just the lists for the kind you draw. The key list below describes a stored chart. Capy supplies the other required lists empty (`spokes` and `labels` on a bar chart, `bars` on a pie).
+- For a title, place a separate `text` record above the chart (canvas-shapes) and group the two so they move together.
 
 ```
 {"type": "chart", "kind": "pie", "x": 0, "y": 0, "w": 300, "h": 300,

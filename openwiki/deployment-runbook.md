@@ -1159,6 +1159,12 @@ gateway process, drops a file when it deletes its object
 it with the folder's owner (`app`) and mode 0700. The cache keeps its files
 across restarts and drops half-written ones at start.
 
+Concurrent draws share a read of the same path, including the first download.
+The row's byte count sizes the buffer. The reader still enforces its file
+limit on the actual bytes. A waiting request can leave independently. If
+the request doing the download is canceled, a remaining caller can fetch
+the object under its own deadline. Deletion invalidates any ongoing fill.
+
 The cap is `BOARD_ASSET_CACHE_BYTES`, a GitHub environment variable with no
 default (`deploy/env-manifest.json`, required for the app): the gateway
 refuses to start without it, and the host's deploy command refuses a

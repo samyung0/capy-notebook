@@ -86,7 +86,9 @@ var canvasSort = listSort{
 // route's to check. A workspace whose owner's account is no longer live is
 // left out, like every other read of that workspace, and so is a canvas whose
 // creator's is not: the list holds what GetCanvas opens.
-func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, limit int, cursor string) (CanvasPage, error) {
+// With includeShared the picker also lists readable shared canvases across
+// workspaces. Filtering before the cursor keeps shared rows on the right page.
+func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, includeShared bool, limit int, cursor string) (CanvasPage, error) {
 	if limit <= 0 || limit > listPageMax {
 		limit = listPageMax
 	}
@@ -95,6 +97,8 @@ func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, li
 	if workspaceID != "" {
 		args = append(args, workspaceID)
 		which = fmt.Sprintf(`m.canvas_workspace_id=$%d AND (m.owner_user_id=$1 OR m.canvas_shared)`, len(args))
+	} else if includeShared {
+		which = "NOT (" + lostCanvasSQL("m", "$1") + ")"
 	}
 	clause, cursorArgs, err := cursorClause(canvasSort, "m.id", false, cursor, len(args)+1)
 	if err != nil {

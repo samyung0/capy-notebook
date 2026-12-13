@@ -99,6 +99,7 @@ export type {
   BillingInfo,
   CanvasBody,
   CanvasListItem,
+  CanvasSnapshotBody,
   CloneFileReq,
   CloneMaterialReq,
   CloneWorkspaceResp as CloneWorkspaceResult,

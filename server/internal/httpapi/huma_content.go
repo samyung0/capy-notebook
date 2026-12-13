@@ -283,6 +283,13 @@ func (a *api) getFile(ctx context.Context, in *fileIDInput) (*fileOutput, error)
 		res.PreviewURL = nil
 		return &fileOutput{Body: res}, nil
 	}
+	// A drawn film embedded in a note or canvas can show its saved first
+	// frame on devices without WebGPU. Only a live file read signs it.
+	if res.Kind == store.FileFilm {
+		if res.ThumbnailURL, err = a.thumbnailURL(ctx, res.ThumbnailKey); err != nil {
+			return nil, hErr(err)
+		}
+	}
 	res.IsPayer = res.PayerID == userID(ctx)
 	if res.ThumbnailNeeded, err = a.thumbnailNeeded(ctx, res); err != nil {
 		return nil, hErr(err)

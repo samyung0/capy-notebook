@@ -909,7 +909,7 @@ fn shape_number(stored: &BTreeMap<String, Held>, key: &str) -> Option<f64> {
     match plain(stored, key) {
         Some(Any::Number(number)) => Some(*number),
         Some(_) => None,
-        None => crate::board_catalog::DEFAULTS
+        None => board_catalog::DEFAULTS
             .iter()
             .find(|(kind, _)| *kind == "shape")
             .and_then(|(_, keys)| keys.iter().find(|(name, _)| *name == key))

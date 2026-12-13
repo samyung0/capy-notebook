@@ -290,6 +290,12 @@ read call still names it `drawing` (`paperTypes` in `store/paper.go`) for the
 same reason. The stored answer value stays `{"drawing": id}`, as do the
 `drawings` table and routes, `drawingDrafts` and Files › Canvas.
 
+Teachers may paste an editable copy from a readable canvas into a question
+or drawn sample (Epo 2026-12-13). The picker lists omissions before applying
+a single undoable edit. Samples allow no new pictures. Both omit live film
+cards, including video films. Students have no picker. See **Use existing
+canvas** in [the editor guide](frontend/plate-editor.md).
+
 Canvas blocks (Epo 2026-11-23): the stem, a group's `blocks` (a part with
 sub-parts) and a part's `blocks` may each hold one canvas, empty
 `{type: 'canvas'}` or drawn `{type: 'canvas', board, image}`, its board (the

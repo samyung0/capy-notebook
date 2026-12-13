@@ -10,9 +10,7 @@ use yrs::Any;
 
 use super::records::Held;
 use super::rules::{finite, is_id, js_length};
-use crate::board_catalog::limits::{
-    SOLID_PARTS_MAX, SOLID_SIZE_MAX, SOLID_SIZE_MIN, SOLID_TEXT_MAX,
-};
+use board_catalog::limits::{SOLID_PARTS_MAX, SOLID_SIZE_MAX, SOLID_SIZE_MIN, SOLID_TEXT_MAX};
 
 /// Each kind's sizes on its own (`SIZE_KEYS`); none for a kind no solid is.
 fn size_keys(kind: &str) -> Option<&'static [&'static str]> {
@@ -170,12 +168,6 @@ impl Refs {
         is_index(value.get("part"), self.parts)
     }
 
-    fn corner(&self, value: Option<&Any>) -> bool {
-        value
-            .and_then(object)
-            .is_some_and(|value| self.corner_at(value))
-    }
-
     fn corner_at(&self, value: &Fields) -> bool {
         keys_are(value, &["corner", "part"])
             && self.part(value)
@@ -239,20 +231,20 @@ fn mark_part(value: &Any) -> Option<(&str, &str)> {
 
 /// A stored mark (`isSolidMark`), by its type's keys and its refs' ranges:
 /// `on` up to three parts, each named once.
-pub fn is_solid_mark(mark: &Any) -> bool {
-    let Some(mark) = object(mark) else {
-        return false;
-    };
+pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
+    let mark = object(mark).ok_or("expected a solid mark")?;
     let Some(Any::Array(on)) = mark.get("on") else {
-        return false;
+        return Err("on must list the parts the mark uses".into());
     };
-    let Some(parts) = on.iter().map(mark_part).collect::<Option<Vec<_>>>() else {
-        return false;
-    };
+    let parts = on
+        .iter()
+        .map(mark_part)
+        .collect::<Option<Vec<_>>>()
+        .ok_or("each part in on needs its id and kind")?;
     if !((1..=MARK_PARTS_MAX).contains(&parts.len())
         && are_ids(parts.iter().map(|(id, _)| Some(*id))))
     {
-        return false;
+        return Err(format!("on must list 1 to {MARK_PARTS_MAX} distinct parts"));
     }
     let refs = Refs {
         parts: parts.len() as f64,
@@ -265,43 +257,52 @@ pub fn is_solid_mark(mark: &Any) -> bool {
         keys_are(mark, &all)
     };
     let at = mark.get("at");
-    let named = || is_text(mark.get("text"));
-    match text(mark.get("type")) {
-        Some("name") => {
+    let kind = text(mark.get("type")).ok_or("missing solid mark type")?;
+    let fits = match kind {
+        "name" => {
+            let [(id, kind)] = parts.as_slice() else {
+                return Err("a name is on exactly one part".into());
+            };
+            let corner = at
+                .and_then(object)
+                .filter(|at| refs.corner_at(at))
+                .and_then(|at| index(at.get("corner"), CORNERS_MAX))
+                .ok_or(r#"a name needs an at object like {"part": 0, "corner": 3}"#)?;
+            let expected = format!("name-{id}-{kind}-{}", corner as i64);
+            if text(mark.get("id")) != Some(&expected) {
+                return Err(format!("this name's id must be {expected}"));
+            }
             keys(&["at", "text", "type"])
-                && refs.corner(at)
-                && parts.len() == 1
-                && at
-                    .and_then(object)
-                    .and_then(|at| index(at.get("corner"), CORNERS_MAX))
-                    .is_some_and(|corner| {
-                        let (id, kind) = parts[0];
-                        text(mark.get("id")) == Some(&format!("name-{id}-{kind}-{}", corner as i64))
-                    })
-                && named()
         }
-        Some("point") => keys(&["at", "text", "type"]) && refs.point(at) && named(),
-        Some("segment") => {
+        "point" => keys(&["at", "text", "type"]) && refs.point(at),
+        "segment" => {
             keys(&["from", "to", "type"])
                 && refs.point(mark.get("from"))
                 && refs.point(mark.get("to"))
         }
-        Some("angle") => {
-            keys(&["at", "text", "type"]) && Refs::list(at, 3, |p| refs.point(p)) && named()
-        }
-        Some("lineFace") => {
+        "angle" => keys(&["at", "text", "type"]) && Refs::list(at, 3, |p| refs.point(p)),
+        "lineFace" => {
             keys(&["face", "line", "text", "type"])
                 && Refs::list(mark.get("line"), 2, |p| refs.point(p))
                 && refs.face(mark.get("face"))
-                && named()
         }
-        Some("faceAngle") => {
-            keys(&["faces", "text", "type"])
-                && Refs::list(mark.get("faces"), 2, |f| refs.face(f))
-                && named()
+        "faceAngle" => {
+            keys(&["faces", "text", "type"]) && Refs::list(mark.get("faces"), 2, |f| refs.face(f))
         }
-        Some("length") => keys(&["at", "text", "type"]) && refs.length_at(at) && named(),
-        _ => false,
+        "length" => keys(&["at", "text", "type"]) && refs.length_at(at),
+        _ => return Err("unknown solid mark type".into()),
+    };
+    if kind != "segment" && !is_text(mark.get("text")) {
+        return Err(format!(
+            "this solid mark needs text of at most {SOLID_TEXT_MAX} characters"
+        ));
+    }
+    if fits {
+        Ok(())
+    } else {
+        Err(format!(
+            "check the {kind} mark's keys and references in canvas-geometry"
+        ))
     }
 }
 
@@ -387,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_mark_holds_its_types_keys_and_refs_in_range() {
-        let mark = |value: Value| is_solid_mark(&any(value));
+        let mark = |value: Value| check_solid_mark(&any(value)).is_ok();
         let on = json!([{ "id": "p1", "kind": "cuboid" }]);
         assert!(mark(
             json!({ "id": "name-p1-cuboid-3", "on": on, "type": "name", "at": { "part": 0, "corner": 3 }, "text": "D" })

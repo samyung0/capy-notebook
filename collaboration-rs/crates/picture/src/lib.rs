@@ -19,11 +19,7 @@
 mod bitmap;
 pub mod board;
 pub mod bounds;
-/// The board catalog, generated from Go's `boardcatalog` (the crate cannot
-/// depend on the server's copy): its limits are the app's.
-#[path = "../../server/src/board_catalog.rs"]
-#[allow(dead_code)]
-mod catalog;
+use board_catalog as catalog;
 mod characters;
 mod colour;
 mod colr;

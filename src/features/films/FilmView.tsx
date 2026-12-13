@@ -11,6 +11,7 @@ import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { cacheSource, hashesTo, readCachedSource } from '@/lib/sourceCache';
 import type { FilmMeta } from './cmv';
 import { type Chapter, type FilmControl, videoControl } from './control';
@@ -69,6 +70,7 @@ export default function FilmView({
   onPlayer,
   onRetry,
   sha,
+  still,
   url,
 }: {
   contain?: boolean;
@@ -87,6 +89,8 @@ export default function FilmView({
   /** The file's SHA-256, which its device copy is kept under
    * (sourceCache.ts); a film without one is only downloaded. */
   sha?: string;
+  /** The readable file’s saved first frame, only requested without WebGPU. */
+  still?: string;
   url: string;
 }) {
   const [state, setState] = useState<State>({ phase: 'loading' });
@@ -102,6 +106,7 @@ export default function FilmView({
   const whole = useRef(false);
   const player = useRef<DrawnPlayer | null>(null);
   // its last picture while it rests and until it is drawn again
+  const [failedStill, setFailedStill] = useState<string>();
   const [poster, setPoster] = useState<string | null>(null);
   const [resting, setResting] = useState(false);
   // a play asked for while it rested (or before its player was up)
@@ -317,8 +322,29 @@ export default function FilmView({
 
   if (embedded && state.phase === 'failed')
     return <CannotShow label={m.film_cannot_show()} />;
-  if (embedded && state.phase === 'no-webgpu')
-    return <CannotShow label={m.files_film_webgpu_title()} />;
+  if (embedded && state.phase === 'no-webgpu') {
+    if (!still || failedStill === still)
+      return <CannotShow label={m.files_film_webgpu_title()} />;
+    return (
+      <figure
+        className={cn(
+          'flex flex-col items-center justify-center',
+          contain && 'size-full'
+        )}
+      >
+        <img
+          alt={name}
+          className="min-h-0 w-full object-contain"
+          draggable={false}
+          onError={() => setFailedStill(still)}
+          src={still}
+        />
+        <figcaption className="max-w-full text-center font-sans text-fg-muted text-xs">
+          {m.files_film_webgpu_still()}
+        </figcaption>
+      </figure>
+    );
+  }
   if (embedded && state.phase === 'loading')
     return <Skeleton className="aspect-video w-full rounded-none" />;
   if (state.phase === 'failed') return <FileError onRetry={onRetry} />;

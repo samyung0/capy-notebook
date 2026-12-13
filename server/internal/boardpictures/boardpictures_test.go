@@ -136,7 +136,7 @@ func (b *bucket) PutObjectOnce(ctx context.Context, key string, body io.ReadSeek
 // cache reads straight from the bucket, counting nothing.
 type cache struct{ bucket *bucket }
 
-func (c cache) Read(ctx context.Context, path string, limit int64) ([]byte, error) {
+func (c cache) Read(ctx context.Context, path string, _ int64, limit int64) ([]byte, error) {
 	r, err := c.bucket.Open(ctx, path)
 	if err != nil {
 		return nil, err

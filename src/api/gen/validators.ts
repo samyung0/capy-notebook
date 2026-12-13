@@ -2574,6 +2574,7 @@ export const listCanvasesQueryWorkspaceIdMax = 64;
 
 
 export const ListCanvasesQueryParams = zod.object({
+  "includeShared": zod.boolean().optional().describe('Without a workspace filter, also include the shared canvases the caller can read across their workspaces'),
   "limit": zod.int().min(1).max(listCanvasesQueryLimitMax).default(listCanvasesQueryLimitDefault),
   "cursor": zod.string().optional().describe('Opaque cursor from the previous page'),
   "workspaceId": zod.string().max(listCanvasesQueryWorkspaceIdMax).optional().describe('This workspace\'s canvases, latest saved first: the caller\'s and the other members\' shared ones')
@@ -2738,6 +2739,24 @@ export const GetTrashedCanvasBoardParams = zod.object({
 export const GetTrashedCanvasBoardResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "updates": zod.array(zod.string()).describe('The board\'s stored Yjs state as V1 updates, base64, applied in order: the base state, then each update stored after it; empty for a canvas never opened')
+})
+
+
+/**
+ * @summary A one-time read of a live canvas for copying into a question or sample answer
+ */
+export const getCanvasSnapshotPathIdMax = 64;
+
+
+
+export const GetCanvasSnapshotParams = zod.object({
+  "id": zod.string().max(getCanvasSnapshotPathIdMax).describe('Canvas material id')
+})
+
+export const GetCanvasSnapshotResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "ownImageAssetIds": zod.array(zod.string()).describe('The only image assets eligible for copying from this canvas'),
+  "state": zod.string().describe('The board at the time of the read, as a base64 Yjs V1 update')
 })
 
 
@@ -3738,7 +3757,7 @@ export const ListOwnedFilesResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -3839,7 +3858,7 @@ export const CreateStandaloneBlankFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -3942,7 +3961,7 @@ export const MoveFilesResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -4054,7 +4073,7 @@ export const GetFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -4156,7 +4175,7 @@ export const UpdateFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -4384,7 +4403,7 @@ export const CloneFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -6350,7 +6369,7 @@ export const ListItemsResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -9925,7 +9944,7 @@ export const ListRecentResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -12139,7 +12158,7 @@ export const ListWorkspaceFilesResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -12243,7 +12262,7 @@ export const CreateBlankFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -13027,7 +13046,7 @@ export const ListWorkspaceRecentResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),

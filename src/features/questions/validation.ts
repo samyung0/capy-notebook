@@ -536,7 +536,7 @@ function questionSchemas(held: Held, sampleMax: number) {
           },
           // The rule of a board the server may draw (serverDrawn.ts), as a
           // question's canvas says it.
-          { error: () => tooManyPictures(true) }
+          { error: () => tooManyPictures() }
         )
         .optional(),
       type: z.literal('canvas'),

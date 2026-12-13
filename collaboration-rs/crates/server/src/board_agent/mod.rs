@@ -150,8 +150,7 @@ pub const PICTURE_REFUSED: &str = "picture_refused";
 /// cap for the board and ops, and every picture a board holds at its largest,
 /// in base64 (`BOARD_IMAGES_MAX` × `BOARD_IMAGE_MAX`).
 pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
-    + (crate::board_catalog::limits::BOARD_IMAGES_MAX
-        * crate::board_catalog::limits::BOARD_IMAGE_MAX) as usize
+    + (board_catalog::limits::BOARD_IMAGES_MAX * board_catalog::limits::BOARD_IMAGE_MAX) as usize
         * 4
         / 3
     + 64 * 1024;
@@ -736,7 +735,7 @@ async fn admitted_work(
 /// 2026-12-12), with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
 /// With ops they are applied as a canvas edit's are, under the question
-/// board's rules (no mind map or card, at most 10 pictures and films
+/// board's rules (no mind map or card, at most 10 pictures
 /// ([server_drawn::pictures]), and everything written inside the answer
 /// area, [area]), and the answer carries
 /// the whole board after them (`board`, board JSON), the edit's answer

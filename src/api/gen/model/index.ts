@@ -109,6 +109,7 @@ export * from './canvasBoardBody.ts';
 export * from './canvasBody.ts';
 export * from './canvasListItem.ts';
 export * from './canvasPage.ts';
+export * from './canvasSnapshotBody.ts';
 export * from './card.ts';
 export * from './cardContent.ts';
 export * from './cardImage.ts';

@@ -37,8 +37,8 @@ use yrs::{
     Text, TextPrelim, Transact, TransactionMut,
 };
 
-use crate::board_catalog::limits::BOARD_JSON_DEPTH_MAX;
 use crate::model::BOARD_ROOT;
+use board_catalog::limits::BOARD_JSON_DEPTH_MAX;
 
 const MAP: &str = "$map";
 const ARRAY: &str = "$array";

@@ -128,7 +128,7 @@ fn every_kind() -> Value {
             json!({"type": "link", "id": "yt", "x": 860, "y": 500, "w": 240, "h": 140, "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"})
         ),
         add(
-            json!({"type": "picture", "id": "p1", "x": 1100, "y": 500, "w": 96, "h": 96, "kind": "emoji", "ref": crate::board_catalog::EMOJI[0]})
+            json!({"type": "picture", "id": "p1", "x": 1100, "y": 500, "w": 96, "h": 96, "kind": "emoji", "ref": board_catalog::EMOJI[0]})
         ),
         add(
             json!({"type": "shape", "id": "tri", "shapeType": "triangle", "x": 1000, "y": 100, "w": 104, "h": 84, "marks": [
@@ -379,7 +379,7 @@ fn every_kind_is_added_and_read_back() {
 fn new_elements_hold_blocksuites_defaults() {
     let doc = every_kind_board();
     let added = every_kind();
-    for (kind, defaults) in crate::board_catalog::DEFAULTS {
+    for (kind, defaults) in board_catalog::DEFAULTS {
         let given = added
             .as_array()
             .unwrap()
@@ -829,6 +829,22 @@ fn geometry_is_checked_as_the_browser_checks_it() {
                 "at": { "part": 0, "edge": [0, 1], "t": i as f64 / 64.0 }, "text": "" }))
             .collect()
     };
+    let mut name = json!({ "type": "name", "id": "name-base1-cuboid-3",
+        "on": [{"id": "base1", "kind": "cuboid"}], "at": 3, "text": "X" });
+    assert!(why(solid("s", &cuboid, vec![name.clone()])).contains(
+        r#"name-base1-cuboid-3: a name needs an at object like {"part": 0, "corner": 3}"#
+    ));
+    name["at"] = json!({"part": 0, "corner": 3});
+    let mut wrong = name.clone();
+    wrong["id"] = json!("X");
+    assert!(why(solid("s", &cuboid, vec![wrong])).contains("id must be name-base1-cuboid-3"));
+    run(
+        &doc,
+        json!([add(solid("named", &cuboid, vec![name.clone()]))]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "named")["marks"][0], name);
+
     let cone_on_cube = json!([{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cone", "h": 2 }]);
     assert!(why(solid("s", &cone_on_cube, Vec::new())).contains("form does not fit"));
     let mut tilted = solid("s", &cuboid, Vec::new());
@@ -1830,8 +1846,7 @@ fn a_question_canvas_holds_up_to_ten_pictures() {
     .expect("refused");
     assert_eq!(
         refused.message,
-        // Epo's wording for pictures and films together (2026-12-11).
-        "op 2: a question's canvas holds at most 10 pictures and films together"
+        "op 2: a question's canvas holds at most 10 pictures"
     );
 }
 

@@ -14,6 +14,7 @@
 package assetcache
 
 import (
+	"bytes"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -51,7 +52,13 @@ type Cache struct {
 	fills  map[string]*fill // each Drop invalidates the active fill for its path
 }
 
-type fill struct{ readers int }
+type fill struct {
+	done     chan struct{}
+	data     []byte
+	err      error
+	limit    int64
+	canceled bool
+}
 
 type entry struct {
 	name string
@@ -112,44 +119,71 @@ func name(path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Read answers an object's bytes, at most limit of them (ErrTooLarge past
-// it): from the folder when it holds them, else from the source, kept for
-// the next read. The source's errors come back as they are (a missing object
-// is blob.ErrNotFound).
-func (c *Cache) Read(ctx context.Context, path string, limit int64) ([]byte, error) {
+// Read answers an object's immutable bytes. Concurrent draws of the same
+// path share one read. The row size is an allocation hint only: the file
+// itself must still be at most limit bytes.
+func (c *Cache) Read(ctx context.Context, path string, size, limit int64) ([]byte, error) {
 	file := name(path)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		pending := c.fills[file]
+		if pending == nil {
+			pending = &fill{done: make(chan struct{}), limit: limit}
+			c.fills[file] = pending
+			c.mu.Unlock()
+			pending.data, pending.err = c.read(ctx, path, file, pending, size)
+			pending.canceled = pending.err != nil && ctx.Err() != nil
+			c.mu.Lock()
+			if c.fills[file] == pending {
+				delete(c.fills, file)
+			}
+			close(pending.done)
+			c.mu.Unlock()
+			return pending.data, pending.err
+		}
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-pending.done:
+			// Another draw's cancellation or smaller limit doesn't
+			// settle this request. Take its own turn in those cases.
+			if pending.canceled || (limit > pending.limit && errors.Is(pending.err, ErrTooLarge)) {
+				continue
+			}
+			if int64(len(pending.data)) > limit {
+				return nil, tooLarge(path, limit)
+			}
+			return pending.data, pending.err
+		}
+	}
+}
+
+func tooLarge(path string, limit int64) error {
+	return fmt.Errorf("%w: %s is over %d bytes", ErrTooLarge, path, limit)
+}
+
+func (c *Cache) read(ctx context.Context, path, file string, pending *fill, size int64) ([]byte, error) {
+	limit := pending.limit
 	if data, ok := c.held(file, limit); ok {
 		return data, nil
 	}
-	// A drop during the bucket read invalidates every reader of this
-	// generation. The last reader releases the entry even on failure.
-	c.mu.Lock()
-	pending := c.fills[file]
-	if pending == nil {
-		pending = &fill{}
-		c.fills[file] = pending
-	}
-	pending.readers++
-	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		pending.readers--
-		if pending.readers == 0 && c.fills[file] == pending {
-			delete(c.fills, file)
-		}
-	}()
 	r, err := c.source.Open(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil {
+	// ReadFrom needs MinRead free bytes for its final EOF probe.
+	buf := bytes.NewBuffer(make([]byte, 0, max(0, min(size, limit))+bytes.MinRead))
+	if _, err := buf.ReadFrom(io.LimitReader(r, limit+1)); err != nil {
 		return nil, err
 	}
+	data := buf.Bytes()
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%w: %s is over %d bytes", ErrTooLarge, path, limit)
+		return nil, tooLarge(path, limit)
 	}
 	if err := c.keep(file, data, pending); err != nil {
 		// The read stands; only the next one goes to the source again.
@@ -208,7 +242,7 @@ func (c *Cache) keep(file string, data []byte, pending *fill) error {
 		return err
 	}
 	if element, ok := c.byName[file]; ok {
-		// Two reads fetched it at once; the file is the same object.
+		// A file lost from disk but still in the index was restored.
 		c.order.MoveToFront(element)
 		return nil
 	}

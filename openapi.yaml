@@ -2299,6 +2299,27 @@ components:
       required:
         - items
       type: object
+    CanvasSnapshotBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CanvasSnapshotBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ownImageAssetIds:
+          description: The only image assets eligible for copying from this canvas
+          items:
+            type: string
+          type: array
+        state:
+          description: The board at the time of the read, as a base64 Yjs V1 update
+          type: string
+      required:
+        - state
+        - ownImageAssetIds
+      type: object
     Card:
       additionalProperties: false
       properties:
@@ -4157,7 +4178,7 @@ components:
           description: "Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail"
           type: boolean
         thumbnailUrl:
-          description: Hour-stable presigned GET of the page-1 thumbnail; list rows only
+          description: Hour-stable presigned GET of the thumbnail on list rows and live film reads
           type: string
         topicId:
           nullable: true
@@ -12545,6 +12566,13 @@ paths:
     get:
       operationId: listCanvases
       parameters:
+        - description: Without a workspace filter, also include the shared canvases the caller can read across their workspaces
+          explode: false
+          in: query
+          name: includeShared
+          schema:
+            description: Without a workspace filter, also include the shared canvases the caller can read across their workspaces
+            type: boolean
         - explode: false
           in: query
           name: limit
@@ -12696,6 +12724,34 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: The stored board of a canvas in the caller's Trash, to show it read-only; a live canvas's board is its room's
+      tags:
+        - materials
+  /api/canvases/{id}/snapshot:
+    get:
+      operationId: getCanvasSnapshot
+      parameters:
+        - description: Canvas material id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Canvas material id
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CanvasSnapshotBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: A one-time read of a live canvas for copying into a question or sample answer
       tags:
         - materials
   /api/canvases/{id}/thumbnail:

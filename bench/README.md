@@ -196,6 +196,12 @@ and Redis and `node bench/collaboration/scripts/note-draw.mjs` with a release
 binary. They cover offline batches, peer convergence, folds, live typing,
 question pictures and refusal of a new room under memory pressure.
 
+The [board asset and picture measurements](collaboration/reports/2026-12-13-picture-assets.md)
+compare cold and warm gateway cache reads and release picture child draws at
+10, 16 and 20 images. Run `bench/collaboration/scripts/picture-assets/run.sh`
+and `node bench/collaboration/scripts/picture-assets/draw.mjs` with the
+picture fonts, ImageMagick 7 and the built server.
+
 The [UAT collaboration run](collaboration/reports/2026-12-12-agent-edits-and-swap.md)
 compares direct and live agent writes, including durable projections. Run
 `bench/collaboration/scripts/room-capacity/run.sh agent_edits --release`.

@@ -7361,7 +7361,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     2026-12-10); the server's picture renderer dispatches on
     `picture`; collab counts a board's pictures by `counts`. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
     (`BOARD_CATALOG`) and, for collab's board writer, to
-    `collaboration-rs/crates/server/src/board_catalog.rs` (canvas over MCP,
+    `collaboration-rs/crates/board-catalog/src/lib.rs` (canvas over MCP,
     todo-canvas-mcp.md §6.1); `TestGeneratedFilesAreCurrent` fails when either is
     stale. `mountDrawingBoard`,
     `checkSavedBoard` and `drawBoardPreview` take the board, and the limits in
@@ -8261,6 +8261,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     pasted or dropped picture is refused and said ("A sample answer can't hold
     pictures."); its canvas's pictures load as above. An answer board's Misc has the
     same Image tile as the canvas's.
+- **Use existing canvas** (Epo 2026-12-13). In the More menu of a question
+  canvas or a teacher's drawn sample, `CopyCanvasDialog` lists personal and
+  workspace canvases, including those other members shared. The selected
+  canvas's snapshot is a source for one undoable paste. `canvasCopy.ts`
+  checks the workspace board, keeps the question catalog kinds, runs
+  `serverDrawn.ts`'s Done checks, and lists omissions before adding anything.
+  Quiz, set, film, link and sticker cards, mind maps with their nodes, empty
+  groups and connections to missing objects stay out. Hidden document-only
+  notes are listed and skipped with their contents before centring. Closing
+  the picker or switching drawings discards a pending copy. Pictures count in
+  drawing order up to the room left on the question board, with none added to
+  a sample. Only source-owned pictures are fetched, once the teacher agrees.
+  The combined board must still fit the picture cap just before paste. Done
+  stores them as new assets. The copy has new ids and no locks. It lands
+  at its original scale in the centre of the existing area. The question
+  background stays locked on a sample. A failed read or oversized combined
+  board makes no change, and Done still asks about work outside the area.
 - **Preview (`boardPreview.ts`):** `drawBoardPreview(saved, { width, height }, board)` draws a
   saved board as an SVG string from its data, for workspace canvas cards and the MCP
   viewer (Epo 2026-11-06: what's on it, not every detail); question canvases, drawn
@@ -8518,13 +8535,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `picturesRefusal` and `tooManyPictures`, `findings` over a board's own items, and
   `cardOf` for the list card) and, in collab, one `Refused` table in
   `notes::server_drawn` (a kind the question board lacks, a character, too many
-  pictures and films, a picture too big), which agents' writes and the question
+  pictures, a picture too big), which agents' writes and the question
   route (`board_agent::server_drawn`) and the question validators read; Go's picture
   checks are `boardcatalog`'s `drawn.go`. The board counts its picture blocks
   against the 10 (`pictureCount()`), as collab counts an agent's; Go and the
   question validators count the files a canvas names (Epo 2026-12-11). Past
-  them, a board the server draws says "…10 pictures and films…", a student's
-  answer, which never holds a film, "…10 pictures…". Done on a question's canvas checks the board once (`refused()` on the
+  them, every drawing says "…10 pictures…". The catalog also supplies
+  the answer frame, marking image side, fade and the 64 nested levels and
+  100 blocks a drawn note may contain. A note's child ids form a separate
+  tree from the JSON that contains them. Done on a question's canvas checks the board once (`refused()` on the
   board, the module's `refusal` over its own items): a character outside the table,
   in text the picture draws (not a group's title or a canvas picture's caption,
   `UNDRAWN`), or written in a formula as a code (`\char"05D0`, `\@char`; KaTeX's

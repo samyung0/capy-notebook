@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use super::rules;
 use super::write::Op;
-use crate::board_catalog as catalog;
+use board_catalog as catalog;
 
 /// collab's one table of what such a board refuses and its words, with the
 /// counts and sizes the question validators share (`notes::server_drawn`).

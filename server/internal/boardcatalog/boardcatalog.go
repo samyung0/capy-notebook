@@ -637,6 +637,7 @@ func Get() Catalog {
 			"RADIUS_MAX":            1000,
 			"PLANE_ZOOM_MAX":        1_000_000,
 			"NOTE_BLOCKS_MAX":       100,
+			"NOTE_DEPTH_MAX":        64,
 			"LIST_ORDER_MAX":        9999,
 			"ELEMENT_SIDE_MAX":      5_000_000,
 			"AXIS_LINES_MAX":        100,
@@ -653,6 +654,11 @@ func Get() Catalog {
 			// The levels a stored board's JSON nests at most, which Go checks
 			// and collab's question route parses (fieldlimits.DrawingBoardDepth).
 			"BOARD_JSON_DEPTH_MAX": fieldlimits.DrawingBoardDepth,
+			// A single frame for the editor, agent bounds and server picture.
+			"ANSWER_AREA_WIDTH":     1920,
+			"ANSWER_AREA_HEIGHT":    1200,
+			"MARKING_IMAGE_SIDE":    1568,
+			"QUESTION_FADE_PERCENT": 25,
 			// A picture on an answer board or a question's canvas after
 			// compression, and how many a board holds (Epo 2026-12-10, P8; the
 			// workspace canvas's are editor assets, under the plan's image cap).

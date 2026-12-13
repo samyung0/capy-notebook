@@ -53,6 +53,7 @@ import type {
   CanvasBoardBody,
   CanvasBody,
   CanvasPage,
+  CanvasSnapshotBody,
   CheckBankQuestionReq,
   CheckQuizQuestionReq,
   CheckReviewItemReq,
@@ -3678,6 +3679,56 @@ export const getTrashedCanvasBoard = async (id: string, options?: RequestInit): 
 
   const data: getTrashedCanvasBoardResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getTrashedCanvasBoardResponse
+}
+
+
+
+export type getCanvasSnapshotResponse200 = {
+  data: CanvasSnapshotBody
+  status: 200
+}
+
+export type getCanvasSnapshotResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCanvasSnapshotResponseSuccess = (getCanvasSnapshotResponse200) & {
+  headers: Headers;
+};
+export type getCanvasSnapshotResponseError = (getCanvasSnapshotResponseDefault) & {
+  headers: Headers;
+};
+
+export type getCanvasSnapshotResponse = (getCanvasSnapshotResponseSuccess | getCanvasSnapshotResponseError)
+
+export const getGetCanvasSnapshotUrl = (id: string,) => {
+
+
+
+
+  return `/api/canvases/${id}/snapshot`
+}
+
+/**
+ * @summary A one-time read of a live canvas for copying into a question or sample answer
+ */
+export const getCanvasSnapshot = async (id: string, options?: RequestInit): Promise<getCanvasSnapshotResponse> => {
+
+  const res = await fetch(getGetCanvasSnapshotUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getCanvasSnapshotResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getCanvasSnapshotResponse
 }
 
 

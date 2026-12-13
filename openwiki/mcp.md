@@ -1117,7 +1117,9 @@ none (`board_agent/write.rs`).
     why (`shape_mark_issue`: a place the shape hasn't, a label past its box,
     or the element check's reason), as a plane element's does.
   - `solid.rs` (form.ts): a solid's `form` and marks as stored refs, and the
-    marks in view. A write that leaves more than 32 in view, and more than
+    marks in view. `check_solid_mark` names a refused mark and explains its
+    rule, including a corner name's `at` object and the exact id it needs.
+    A write that leaves more than 32 in view, and more than
     the solid showed before, is refused (checked on a write of its marks, not
     of its form); people's merged marks past it stay.
   - `settle.rs` (graph/rules.ts): an add or replace of a plane or shape, and
@@ -1220,8 +1222,7 @@ gets nothing new.
   board, `write::apply`'s area check; the kinds, characters and pictures and
   their refusals are collab's one table, `notes::server_drawn`, read through
   `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 10
-  pictures and films: "a question's canvas holds at most 10 pictures and films
-  together") and answers the whole board, the
+  pictures: "a question's canvas holds at most 10 pictures") and answers the whole board, the
   area, the version and every record. Without ops it reads.
 - **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
   before collab, the bucket or the quiz's assets see anything, every image a

@@ -82,6 +82,10 @@ An isosceles triangle ABC, with AB = AC ticked, the angle at B marked, and the m
   {"id": "angB", "type": "angle", "points": ["triangle-1", "triangle-0", "triangle-2"], "label": "50°", "shape": "triangle"}]}
 ```
 
+For a fixed view of a tetrahedron or irregular solid, use a polygon for the silhouette. With four vertices on the outline, join opposite corners as two segment marks and set `"dash": true` on the hidden diagonal only. With a triangular outline, place the fourth point inside and join it to all three corners. Use a solid card instead if the reader needs to turn the figure.
+
+For a crowded label, leave the point unnamed and add a `text` mark where the name fits, e.g. `{"id": "caption", "type": "text", "shape": "triangle", "coords": [0.6, -0.55], "text": "C"}`. That text moves with the shape, independently of the point.
+
 A segment along a side draws over the outline. An angle mark draws the angle its points make, and its label is only text: give the box the shape the label says. The triangle's base angles are atan(2h / w), so 200 by 119 makes them 50°. An angle at 90° shows a square.
 
 ## Polygons of their own corners
@@ -134,6 +138,8 @@ The tangents from E to a circle shape, touching it at T and U:
 {"id": "ET", "type": "segment", "points": ["E", "T"], "shape": "ellipse"},
 {"id": "EU", "type": "segment", "points": ["E", "U"], "shape": "ellipse"}
 ```
+
+If E would exceed the ±2 shares of a small circle, use a larger shape already in the diagram as the host. Add the circle as a `circle` mark and name its id in `touch.of`. Enlarging the same circle and the rest of the figure together leaves the shares unchanged.
 
 ## Solids
 
@@ -210,7 +216,7 @@ A place (point) is one of:
 
 Mark types:
 
-- `name`: `{"at": <corner>, "text"}`, a corner's name in place of its letter, its `id` exactly `name-<part id>-<kind>-<corner>`, on one part. A corner two parts share takes its name on either part; the later mark shows.
+- `name` replaces a corner's letter with `text`. List one part in `on`. Give `at` as **an object** with `part` 0 and the corner number. Use the same number in the id `name-<part id>-<kind>-<corner>`. For example, to rename D to X on cuboid p1, use `{"id": "name-p1-cuboid-3", "type": "name", "on": [{"id": "p1", "kind": "cuboid"}], "at": {"part": 0, "corner": 3}, "text": "X"}`. A corner shared by two parts takes its name on either part. The later mark shows.
 - `point`: `{"at": <place>, "text"}`, a dot and its name (`""` for none).
 - `segment`: `{"from": <place>, "to": <place>}`, dashed where it runs behind a face or through the inside (a height, a space diagonal) while hidden edges are dashed; with `hidden` one behind a face is not drawn and one through the inside is drawn whole. Its ends need no point marks.
 - `angle`: `{"at": [<place>, <vertex place>, <place>], "text"}`.
@@ -235,6 +241,8 @@ A cuboid's space diagonal AG with its angle to the base and its edges labelled:
  {"id": "l2", "type": "length", "on": [{"id": "p1", "kind": "cuboid"}], "at": {"part": 0, "edge": [1, 2]}, "text": "4 cm"},
  {"id": "l3", "type": "length", "on": [{"id": "p1", "kind": "cuboid"}], "at": {"part": 0, "edge": [2, 6]}, "text": "3 cm"}]
 ```
+
+For a dihedral angle involving a cross-section, use two perpendiculars to the common line from the same point on it, one in each plane. On a **cube**, for example, the angle between AFH and the top face EFGH is ∠AME where M is the midpoint of FH. Use `{"part": 0, "face": 1, "u": 0.5, "v": 0.5}` for M, draw FH, MA and ME as segments and give the `angle` mark `"at": [{"part": 0, "corner": 0}, {"part": 0, "face": 1, "u": 0.5, "v": 0.5}, {"part": 0, "corner": 4}]`. Use `faceAngle` for two of the solid's own faces.
 
 A cone on a cylinder, with the cone's apex named:
 

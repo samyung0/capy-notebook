@@ -478,6 +478,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-catalog"
+version = "0.1.0"
+
+[[package]]
 name = "bon"
 version = "3.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2031,6 +2035,7 @@ name = "notes"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "board-catalog",
  "flate2",
  "markdown",
  "regex",
@@ -2396,6 +2401,7 @@ version = "0.1.0"
 dependencies = [
  "betteroffice-ooxml-raster",
  "betteroffice-ooxml-text",
+ "board-catalog",
  "icu_segmenter",
  "image",
  "image-webp",
@@ -3193,6 +3199,7 @@ dependencies = [
  "base64 0.22.1",
  "betteroffice-docx-edit",
  "betteroffice-pptx-edit",
+ "board-catalog",
  "bytes",
  "deadpool-postgres",
  "flate2",

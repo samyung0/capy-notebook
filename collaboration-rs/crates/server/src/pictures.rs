@@ -28,7 +28,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWrite, AsyncWriteExt, BufWriter};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 
@@ -150,7 +150,6 @@ impl Drawer {
             },
             None => None,
         };
-        let input = request(board, images);
         let mut child = match Command::new(&self.program)
             .args(&self.args)
             .env_clear()
@@ -166,16 +165,12 @@ impl Drawer {
             Ok(child) => child,
             Err(error) => return Outcome::Failed(format!("picture child did not start: {error}")),
         };
-        let Some(mut stdin) = child.stdin.take() else {
+        let Some(stdin) = child.stdin.take() else {
             return Outcome::Failed("picture child has no stdin".into());
         };
         let run = async {
             // A child that stops reading fails the write; its exit says why.
-            let write = async {
-                let _ = stdin.write_all(&input).await;
-                drop(stdin);
-            };
-            let ((), output) = tokio::join!(write, child.wait_with_output());
+            let (_, output) = tokio::join!(request(stdin, board, images), child.wait_with_output());
             output
         };
         let output = match tokio::time::timeout(self.deadline, run).await {
@@ -221,30 +216,25 @@ impl Drawer {
 
 /// The child's input: the board's length (4 bytes, little-endian) and
 /// bytes, the pictures' count, and each picture's id and file the same way.
-fn request(board: &[u8], images: &HashMap<String, Vec<u8>>) -> Vec<u8> {
-    let length = |bytes: &[u8]| u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_le_bytes();
-    let mut out = Vec::with_capacity(
-        board.len()
-            + images
-                .iter()
-                .map(|(id, file)| id.len() + file.len() + 8)
-                .sum::<usize>()
-            + 8,
-    );
-    out.extend(length(board));
-    out.extend(board);
-    out.extend(
-        u32::try_from(images.len())
-            .unwrap_or(u32::MAX)
-            .to_le_bytes(),
-    );
+/// Buffer the short headers and stream the files from their existing
+/// buffers. A running draw no longer holds another copy of every picture.
+async fn request(
+    writer: impl AsyncWrite + Unpin,
+    board: &[u8],
+    images: &HashMap<String, Vec<u8>>,
+) -> std::io::Result<()> {
+    let mut out = BufWriter::new(writer);
+    let length = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    out.write_u32_le(length(board.len())).await?;
+    out.write_all(board).await?;
+    out.write_u32_le(length(images.len())).await?;
     for (id, file) in images {
-        out.extend(length(id.as_bytes()));
-        out.extend(id.as_bytes());
-        out.extend(length(file));
-        out.extend(file);
+        out.write_u32_le(length(id.len())).await?;
+        out.write_all(id.as_bytes()).await?;
+        out.write_u32_le(length(file.len())).await?;
+        out.write_all(file).await?;
     }
-    out
+    out.flush().await
 }
 
 /// A draw's request as the child reads it: the board and each picture's
@@ -479,19 +469,20 @@ mod tests {
 
     /// The board and its pictures read back as sent; anything after them,
     /// or a length past the end, does not read.
-    #[test]
-    fn a_request_reads_back() {
+    #[tokio::test]
+    async fn a_request_reads_back() {
         let images = HashMap::from([
-            ("a".to_owned(), vec![1, 2, 3]),
+            ("a".to_owned(), vec![9; 64 * 1024]),
             ("b".to_owned(), Vec::new()),
         ]);
-        let sent = request(b"board", &images);
+        let mut sent = Vec::new();
+        request(&mut sent, b"board", &images).await.unwrap();
         let (board, read) = read_request(&sent).unwrap();
         assert_eq!(board, b"board");
-        assert_eq!(
-            read,
-            HashMap::from([("a", &[1u8, 2, 3][..]), ("b", &[][..])])
-        );
+        assert_eq!(read.len(), images.len());
+        for (id, file) in &images {
+            assert_eq!(read[id.as_str()], file.as_slice());
+        }
         assert!(read_request(&[sent.as_slice(), &[0]].concat()).is_none());
         assert!(read_request(&sent[..sent.len() - 1]).is_none());
     }

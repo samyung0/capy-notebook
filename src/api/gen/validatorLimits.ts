@@ -80,6 +80,7 @@ export const createCanvasBodyWorkspaceIdMax = 64;
 export const getCanvasPathIdMax = 64;
 export const updateCanvasPathIdMax = 64;
 export const getTrashedCanvasBoardPathIdMax = 64;
+export const getCanvasSnapshotPathIdMax = 64;
 export const undoEditOperationBodyPayloadActorUserIdMax = 64;
 export const undoEditOperationBodyPayloadDocumentIdMax = 64;
 export const undoEditOperationBodyPayloadMacMax = 64;

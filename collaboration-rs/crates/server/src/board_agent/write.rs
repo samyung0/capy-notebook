@@ -23,7 +23,7 @@ use yrs::{
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
 use super::{area, rules, server_drawn, settle, shape_marks, solid};
-use crate::board_catalog::{self, Block, Element, Key};
+use board_catalog::{Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
 pub const OPS_MAX: usize = 50;
@@ -1494,11 +1494,16 @@ fn keyed_list(value: &Value, held: Option<&Held>, cap: usize, item: &str) -> Res
             notes::figure_map::check_entry("elements", id, &entry)
                 .map_err(|why| format!("{id}: {why}"))?;
         } else if !rules::item_fits(item, id, &entry) {
-            // A shape's mark says why, as a plane's element does.
-            if let (Any::Map(entry), "shapeMark") = (&entry, item)
+            // Name the failed mark and its rule, as for a plane's element.
+            if let Any::Map(entry) = &entry
                 && let Some(element) = entry.get("element")
             {
-                shape_marks::shape_mark_issue(element).map_err(|why| format!("{id}: {why}"))?;
+                match item {
+                    "shapeMark" => shape_marks::shape_mark_issue(element),
+                    "solidMark" => solid::check_solid_mark(element),
+                    _ => Ok(()),
+                }
+                .map_err(|why| format!("{id}: {why}"))?;
             }
             return Err(format!("{id} does not fit"));
         }

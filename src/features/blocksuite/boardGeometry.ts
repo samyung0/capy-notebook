@@ -1,3 +1,4 @@
+import { BOARD_CATALOG } from '@/api/board.generated';
 import type { Vec } from '@/features/graph/model';
 
 export { curvePieces } from '@/features/graph/curves';
@@ -24,7 +25,15 @@ export function unite(boxes: Box[]): Box {
 
 /** The marking image's longest side, drawn at the size the marking model reads (Epo
  * 2026-11-06, 1,568 px): 42-47% smaller than drawing at 2,400 px and shrinking later. */
-export const IMAGE_SIDE_MAX = 1568;
+export const {
+  MARKING_IMAGE_SIDE: IMAGE_SIDE_MAX,
+  ANSWER_AREA_WIDTH: AREA_W,
+  ANSWER_AREA_HEIGHT: AREA_H,
+} = BOARD_CATALOG.limits;
+/** The strength of a question's parts over white in the marking image: at 0.4
+ * the grader still credited a worked example in the student's pen colour, at
+ * 0.25 none and the teacher's text reads (Epo 2026-11-23, grading bench). */
+export const QUESTION_FADE = BOARD_CATALOG.limits.QUESTION_FADE_PERCENT / 100;
 
 /* A question board's answer area (Canvas parts, Epo 2026-11-23): a fixed 1,920 ×
  * 1,200 box whose top left the page block keeps (`prop:area`, the board catalog's
@@ -32,9 +41,6 @@ export const IMAGE_SIDE_MAX = 1568;
  * its previews and its marking image, which draw exactly what lies inside it. A
  * board that stores none has it at (0, 0). */
 
-/** The area's size in board units (W3/W4, Epo 2026-11-07). */
-export const AREA_W = 1920;
-export const AREA_H = 1200;
 /** The page block's key for the area's top left. */
 export const AREA_PROP = 'prop:area';
 

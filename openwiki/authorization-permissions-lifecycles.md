@@ -1660,6 +1660,16 @@ the person attempting in practice and to no one in an assignment (Epo
 
 ### Workspace canvases
 
+The teacher's drawing picker asks `GET /api/canvases?includeShared=true`
+for a page across workspaces. The opt-in applies the canvas role before
+pagination (`lostCanvasSQL`). The ordinary account list stays personal.
+`GET /api/canvases/{id}/snapshot` checks a live canvas read in Go and
+again in collab as that actor, including for viewers. The reply holds
+a V1 update and that canvas's own image ids. The browser copies only
+eligible images into the destination on its own ordinary write path.
+There is no continuing link or change to the source. Unsynced local edits
+are absent. A canvas in the Trash is never a source.
+
 A canvas (Epo 2026-11-09; any number per member and workspace since Epo
 2026-11-12) is a standalone material of kind `canvas`, owned and paid for by
 the person who made it. One drawn in a workspace names it in

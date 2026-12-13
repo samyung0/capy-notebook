@@ -747,3 +747,100 @@ test('a board put away takes strokes when shown again, and the last stroke befor
   await putAway(page);
   await expect.poll(() => strokesInImage(drawing)).toBe(3);
 });
+
+for (const { width, screen } of SCREENS) {
+  test(`On ${screen}, a teacher pastes a shared canvas as an editable copy with one Undo`, async ({
+    page,
+  }) => {
+    test.slow();
+    const sample = width === 1280;
+    await page.setViewportSize({ height: 800, width });
+    await page.goto('/materials/qz_2');
+    await hideMockPanel(page);
+    await page
+      .locator(`[data-question-id="${DRAWN}"]`)
+      .getByRole('button', {
+        name: m.question_ui_edit_question_number({ number: 11 }),
+      })
+      .click({ timeout: 60_000 });
+    await page
+      .getByRole('button', {
+        name: sample ? m.drawing_sample_draw() : m.question_canvas_edit(),
+      })
+      .first()
+      .click();
+    const board = page.locator('.answer-board:not([inert])');
+    await expect(board.locator('edgeless-pen-tool-button').first()).toBeVisible(
+      { timeout: 60_000 }
+    );
+    await page.evaluate(async () => {
+      const path = '/src/mocks/canvas.ts';
+      const fixture = '/src/features/blocksuite/boardFixture.ts';
+      const { mockMemberCanvas, setMockStoredBoard } = (await import(
+        path
+      )) as typeof import('../../src/mocks/canvas');
+      const { withCanvasBlock } = (await import(
+        fixture
+      )) as typeof import('../../src/features/blocksuite/boardFixture');
+      const source = mockMemberCanvas({
+        creatorName: 'Ben',
+        role: 'viewer',
+        title: 'Axes and cards',
+        workspaceId: 'ws_bio',
+      });
+      const bytes = withCanvasBlock('affine:embed-capy-material', {
+        kind: 'quiz',
+        materialId: 'qz_2',
+        title: 'Practice',
+      });
+      setMockStoredBoard((id) =>
+        id === source ? [btoa(String.fromCharCode(...bytes))] : []
+      );
+    });
+    const planes = () =>
+      board
+        .locator('affine-edgeless-root')
+        .evaluate(
+          (element) =>
+            (element as BoardRoot).gfx.layer.canvasElements.filter(
+              (item) => item.type === 'plane'
+            ).length
+        );
+    const menu = board.locator('.capy-menu-button').first();
+    const pick = async () => {
+      await menu.click();
+      await board.getByRole('menuitem', { name: m.canvas_copy_open() }).click();
+      const dialog = page.getByRole('dialog', { name: m.canvas_copy_open() });
+      await dialog.getByRole('button', { name: /Axes and cards/ }).click();
+      await expect(dialog.getByText(m.canvas_copy_warning())).toBeVisible();
+      await expect(
+        dialog.getByText(m.drawing_board_quiz(), { exact: false })
+      ).toBeVisible();
+      return dialog;
+    };
+    await pick();
+    await page.keyboard.press('Escape');
+    await expect(
+      page.getByRole('dialog', { name: m.canvas_copy_open() })
+    ).toHaveCount(0);
+    expect(await planes()).toBe(0);
+    const dialog = await pick();
+    await dialog.getByRole('button', { name: m.canvas_copy_action() }).click();
+    await expect.poll(planes).toBe(1);
+    await menu.click();
+    await board.getByRole('menuitem', { name: m.drawing_board_undo() }).click();
+    await expect.poll(planes).toBe(0);
+    await board.getByRole('menuitem', { name: m.drawing_board_redo() }).click();
+    await expect.poll(planes).toBe(1);
+    await menu.click();
+    await pressDone(page);
+    await expect(board).toHaveCount(0);
+    await page
+      .getByRole('button', {
+        name: sample ? m.drawing_sample_edit() : m.question_canvas_edit(),
+      })
+      .first()
+      .click();
+    await expect.poll(planes).toBe(1);
+  });
+}

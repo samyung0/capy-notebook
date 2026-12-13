@@ -39,7 +39,7 @@ const TEST_OR_GENERATED = /\.(test|generated)\.tsx?$/;
 // The module's messages and the character table, said anywhere but in it
 // (the picture count's in picturesMax.ts, which loads neither).
 const SAID =
-  /m\.drawing_(board_character_refused|board_formula_too_long|board_formula_error|pictures_too_many|pictures_and_films_too_many|sample_no_pictures)\b|boardCharacters\.generated/;
+  /m\.drawing_(board_character_refused|board_formula_too_long|board_formula_error|pictures_too_many|sample_no_pictures)\b|boardCharacters\.generated/;
 const IMPORTS_MODULE =
   /from '(\.\/|@\/features\/blocksuite\/)(serverDrawn|picturesMax)'/;
 const RULES = /(serverDrawn|picturesMax)\.ts$/;
@@ -129,19 +129,13 @@ it('a board holds at most 10 picture blocks, and a drawn sample none of its own'
   // The count reads the rows' `counts`, as collab's does.
   expect(COUNTED_KINDS).toEqual(['affine:image']);
   expect(pictureAddRefusal(9, canvas)).toBeNull();
-  // A board the server draws counts pictures and films together; a
-  // student's answer, which never holds a film, says pictures (Epo
-  // 2026-12-11).
-  expect(pictureAddRefusal(10, canvas)).toBe(
-    'A drawing can hold at most 10 pictures and films. Remove one to add another.'
-  );
+  expect(pictureAddRefusal(10, canvas)).toBe(tooManyPictures());
   expect(pictureAddRefusal(10, answer)).toBe(
     'A drawing can hold at most 10 pictures. Remove one to add another.'
   );
   expect(pictureAddRefusal(0, sample)).toBe(m.drawing_sample_no_pictures());
-  expect(picturesRefusal(10, canvas)).toBeNull();
-  expect(picturesRefusal(11, sample)).toBe(tooManyPictures(true));
-  expect(picturesRefusal(11, answer)).toBe(tooManyPictures(false));
+  expect(picturesRefusal(10)).toBeNull();
+  expect(picturesRefusal(11)).toBe(tooManyPictures());
 });
 
 it('the list card draws each kind as its catalog row says', () => {
@@ -575,4 +569,27 @@ it("no KaTeX command writes a character a canvas can't hold", async () => {
     }
   log.mockRestore();
   expect(refused).toEqual([]);
+});
+
+it('counts nested note blocks from the first child, as the picture reader does', async () => {
+  const doc = new Y.Doc();
+  const blocks = doc.getMap<unknown>('blocks');
+  let parent: Y.Map<unknown> | undefined;
+  for (let depth = 0; depth <= 65; depth++) {
+    const block = new Y.Map<unknown>();
+    blocks.set(String(depth), block);
+    block.set('sys:flavour', depth ? 'affine:list' : 'affine:note');
+    parent?.set('sys:children', Y.Array.from([String(depth)]));
+    parent = block;
+    if (depth < 64) continue;
+    const items = boardItems(
+      { blocks: [{ id: '0' }], elements: [] },
+      blocks,
+      () => []
+    );
+    expect(await refusal(items)).toBe(
+      depth === 64 ? null : m.drawing_board_note_depth({ max: 64 })
+    );
+  }
+  doc.destroy();
 });

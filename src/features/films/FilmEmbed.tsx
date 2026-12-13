@@ -59,6 +59,7 @@ export function FilmEmbed({
             name={file?.name ?? ''}
             onRetry={() => void refetch()}
             sha={links.sourceSHA256}
+            still={file?.thumbnailUrl}
             url={links.url}
           />
         </Suspense>

@@ -63,6 +63,12 @@ export class BoardBlobSource implements BlobSource {
     for (const [id, file] of images.held ?? []) this.files.set(id, file);
   }
 
+  /** Newly assigned image ids on a checked copy. These have already been
+   * fitted and stay local until Done, available through Undo and Redo. */
+  holdCopies(files: Map<string, Blob>) {
+    for (const [id, file] of files) this.files.set(id, file);
+  }
+
   /** The file the board holds for an id, if any. */
   held(id: string) {
     return this.files.get(id);

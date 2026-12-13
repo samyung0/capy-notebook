@@ -206,7 +206,7 @@ only sizes differing:
 
 ## 3. Element kinds and how close each gets to Done
 
-The question board holds these kinds (`board_catalog.rs`): canvas elements
+The question board holds these kinds (`board-catalog`): canvas elements
 `brush`, `highlighter`, `shape` (General or Scribbled; rect, ellipse,
 diamond, triangle, right triangle, parallelogram, trapezium, pentagon,
 hexagon, polygon of 3–12 corners; marks), `connector`, `text`, `group`, and
@@ -607,6 +607,12 @@ the epic-robinson worktree, not committed).
 
 ## 12. Canvas embed policy and films on question canvases (Epo, 2026-12-10)
 
+**Update, 2026-12-13.** Epo superseded this section's planned question
+film support and combined wording. Films remain live links in notes and
+workspace canvases only. A drawn film can show a stored first frame without
+WebGPU. Question and answer boards count pictures only. The picker now
+lists omitted items before a teacher adds a copy. The original design follows.
+
 Decided (human/question-bank.md, 2026-12-10): teachers may place ManimGX films
 on question canvases (quiz and bank questions) and workspace canvases, never on
 answer boards; a film counts as one of a board's 10 pictures; every stored
@@ -670,7 +676,7 @@ and the catalog rows and the module per side below.
 before it still is, except where Epo decided otherwise (below).
 
 - **Catalog rows** (`boardcatalog.go`, generated to `board.generated.ts` and
-  `board_catalog.rs`). Every element and block gains:
+  `board-catalog`). Every element and block gains:
   - `assets {file, counts}`: `file` is `none`, `picture` (a file it names by
     `sourceId`), `film` (no row yet), `material` (a workspace quiz, set or
     film by id) or `outside` (an emoji of the app's, a KLIPY GIF, a link's

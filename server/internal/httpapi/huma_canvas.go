@@ -71,14 +71,17 @@ func (a *api) registerCanvas(api huma.API) {
 	// (Epo 2026-11-12): from its stored state, joining no room.
 	reg(api, http.MethodGet, "/api/canvases/{id}/board", "getTrashedCanvasBoard", tag,
 		"The stored board of a canvas in the caller's Trash, to show it read-only; a live canvas's board is its room's", http.StatusOK, a.getTrashedCanvasBoard)
+	reg(api, http.MethodGet, "/api/canvases/{id}/snapshot", "getCanvasSnapshot", tag,
+		"A one-time read of a live canvas for copying into a question or sample answer", http.StatusOK, a.getCanvasSnapshot)
 	reg(api, http.MethodPatch, "/api/canvases/{id}", "updateCanvas", tag,
 		"Share a canvas with the workspace it was drawn in, or take it back", http.StatusOK, a.updateCanvas)
 }
 
 type canvasListInput struct {
-	Limit       int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
-	Cursor      string `query:"cursor" doc:"Opaque cursor from the previous page"`
-	WorkspaceID string `query:"workspaceId" maxLength:"64" doc:"This workspace's canvases, latest saved first: the caller's and the other members' shared ones"`
+	IncludeShared bool   `query:"includeShared" doc:"Without a workspace filter, also include the shared canvases the caller can read across their workspaces"`
+	Limit         int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	Cursor        string `query:"cursor" doc:"Opaque cursor from the previous page"`
+	WorkspaceID   string `query:"workspaceId" maxLength:"64" doc:"This workspace's canvases, latest saved first: the caller's and the other members' shared ones"`
 }
 
 type canvasListOutput struct {
@@ -91,7 +94,7 @@ func (a *api) listCanvases(ctx context.Context, in *canvasListInput) (*canvasLis
 			return nil, err
 		}
 	}
-	page, err := a.s.ListCanvases(ctx, userID(ctx), in.WorkspaceID, in.Limit, in.Cursor)
+	page, err := a.s.ListCanvases(ctx, userID(ctx), in.WorkspaceID, in.IncludeShared, in.Limit, in.Cursor)
 	if err != nil {
 		return nil, hErr(err)
 	}
@@ -169,6 +172,39 @@ func (a *api) getTrashedCanvasBoard(ctx context.Context, in *canvasIDInput) (*ca
 		return nil, hErr(err)
 	}
 	return &canvasBoardOutput{Body: canvasBoardBody{Updates: updates}}, nil
+}
+
+type canvasSnapshotBody struct {
+	State            string   `json:"state" doc:"The board at the time of the read, as a base64 Yjs V1 update"`
+	OwnImageAssetIDs []string `json:"ownImageAssetIds" nullable:"false" doc:"The only image assets eligible for copying from this canvas"`
+}
+
+type canvasSnapshotOutput struct {
+	Body canvasSnapshotBody
+}
+
+// Read through the room, including accepted edits newer than its projection.
+// A snapshot grants no ability to edit the source, or to read the Trash.
+func (a *api) getCanvasSnapshot(ctx context.Context, in *canvasIDInput) (*canvasSnapshotOutput, error) {
+	if _, err := a.s.GetCanvas(ctx, userID(ctx), in.ID); err != nil {
+		return nil, hErr(err)
+	}
+	board, err := a.s.ReadCanvasBoard(ctx, userID(ctx), in.ID, store.CanvasRead{State: true})
+	var refusal *store.EditRefusal
+	if errors.As(err, &refusal) {
+		if refusal.Code == agenttools.ErrUnavailableTarget {
+			return nil, boardRefusal(refusal)
+		}
+		return nil, huma.Error404NotFound("not found")
+	}
+	if err != nil {
+		return nil, hErr(err)
+	}
+	own, err := a.s.CanvasImageAssets(ctx, in.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &canvasSnapshotOutput{Body: canvasSnapshotBody{State: board.State, OwnImageAssetIDs: own}}, nil
 }
 
 type updateCanvasInput struct {

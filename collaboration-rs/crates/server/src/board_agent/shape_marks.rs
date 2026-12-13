@@ -13,7 +13,7 @@ use yrs::Any;
 use super::records::number_json;
 use super::rules::{finite, in_enum};
 use super::settle::tidy;
-use crate::board_catalog::limits::{SHAPE_CORNERS_MAX, SHAPE_CORNERS_MIN};
+use board_catalog::limits::{SHAPE_CORNERS_MAX, SHAPE_CORNERS_MIN};
 
 pub type Vec2 = [f64; 2];
 
@@ -641,7 +641,7 @@ pub fn is_shape_mark(mark: &Any) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board_catalog::ENUMS;
+    use board_catalog::ENUMS;
 
     fn any(value: Value) -> Any {
         notes::figure_map::json_any(&value)
@@ -654,7 +654,7 @@ mod tests {
             .find(|(name, _)| *name == "boardPolygon")
             .unwrap();
         for polygon in *polygons {
-            let crate::board_catalog::EnumValue::Str(kind) = polygon else {
+            let board_catalog::EnumValue::Str(kind) = polygon else {
                 panic!("a board polygon is a name");
             };
             assert!(box_corners(kind).is_some(), "{kind}");

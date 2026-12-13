@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -36,8 +38,8 @@ func newBucket(sizes map[string]int) *bucket {
 
 func read(t *testing.T, c *Cache, path string) {
 	t.Helper()
-	if _, err := c.Read(context.Background(), path, 1<<20); err != nil {
-		t.Fatalf("read %s: %v", path, err)
+	if _, err := c.Read(context.Background(), path, 0, 1<<20); err != nil {
+		t.Errorf("read %s: %v", path, err)
 	}
 }
 
@@ -75,10 +77,10 @@ func TestLimitsAndObjectsOverTheCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Read(context.Background(), "fits", 5); !errors.Is(err, ErrTooLarge) {
+	if _, err := c.Read(context.Background(), "fits", 4, 5); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over the limit: %v", err)
 	}
-	data, err := c.Read(context.Background(), "big", 1000)
+	data, err := c.Read(context.Background(), "big", 300, 1000)
 	if err != nil || len(data) != 300 || c.Used() != 0 {
 		t.Fatalf("over the cap: %d bytes, %v, used %d", len(data), err, c.Used())
 	}
@@ -172,4 +174,86 @@ func TestDropInvalidatesAReadInProgress(t *testing.T) {
 	if err != nil || len(files) != 0 || c.Used() != 0 || len(c.fills) != 0 {
 		t.Fatalf("after a drop mid-read: files %v, used %d, pending %d, err %v", files, c.Used(), len(c.fills), err)
 	}
+}
+
+type pausedBucket struct {
+	reads atomic.Int32
+	ready chan struct{}
+}
+
+func (b *pausedBucket) Open(ctx context.Context, _ string) (io.ReadCloser, error) {
+	b.reads.Add(1)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-b.ready:
+		return io.NopCloser(bytes.NewReader([]byte("image"))), nil
+	}
+}
+
+func TestConcurrentDrawsShareTheRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &pausedBucket{ready: make(chan struct{})}
+		c, err := Open(t.TempDir(), 100, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := make(chan []byte, 1)
+		go func() {
+			data, err := c.Read(t.Context(), "a", 5, 10)
+			if err != nil {
+				t.Error(err)
+			}
+			first <- data
+		}()
+		synctest.Wait()
+		go read(t, c, "a")
+		go func() {
+			if _, err := c.Read(t.Context(), "a", 1, 4); !errors.Is(err, ErrTooLarge) {
+				t.Errorf("smaller limit: %v", err)
+			}
+		}()
+		synctest.Wait()
+		close(b.ready)
+		synctest.Wait()
+		if data := <-first; string(data) != "image" || b.reads.Load() != 1 || c.Used() != 5 {
+			t.Fatalf("got %q, %d reads, %d bytes cached", data, b.reads.Load(), c.Used())
+		}
+	})
+}
+
+func TestCancelingADrawLeavesTheOthersRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &pausedBucket{ready: make(chan struct{})}
+		c, err := Open(t.TempDir(), 100, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := func() context.CancelFunc {
+			ctx, cancel := context.WithCancel(t.Context())
+			go func() {
+				if _, err := c.Read(ctx, "a", 5, 10); !errors.Is(err, context.Canceled) {
+					t.Errorf("canceled: %v", err)
+				}
+			}()
+			synctest.Wait()
+			return cancel
+		}
+		owner := start()
+		waiter := start()
+		go read(t, c, "a")
+		synctest.Wait()
+		waiter()
+		synctest.Wait()
+		if b.reads.Load() != 1 {
+			t.Fatalf("reads with the first draw active: %d", b.reads.Load())
+		}
+		owner()
+		synctest.Wait()
+		close(b.ready)
+		synctest.Wait()
+		if b.reads.Load() != 2 || c.Used() != 5 {
+			t.Fatalf("got %d reads and %d bytes cached", b.reads.Load(), c.Used())
+		}
+	})
 }

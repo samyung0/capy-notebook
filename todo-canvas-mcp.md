@@ -215,7 +215,7 @@ The branch is based on `claude/mcp-upload-image-rules`, which has `get_guide`. T
 - `Enums`: BlockSuite's enums, moved from `boardRules.ts` `ENUMS`, plus `chartKind: ["bar","pie"]`;
 - `Keys`: every element type's and block flavour's stored keys.
 
-`pnpm gen:openapi` writes them into `src/api/board.generated.ts` and into a new generated Rust file, `collaboration-rs/crates/server/src/board_catalog.rs`.
+`pnpm gen:openapi` writes them into `src/api/board.generated.ts` and into a new generated Rust file, `collaboration-rs/crates/board-catalog/src/lib.rs`.
 
 **One key** is `{name, required, unset, value}`:
 - `name`: the stored key. Blocks use their stored names (`prop:xywh`, `meta:createdAt`, `sys:id`).
