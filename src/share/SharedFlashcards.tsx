@@ -1,8 +1,8 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { anonymousFlashcardAssetUrl } from '@/api/anonymous';
 import type { AnonymousFlashcards } from '@/api/types';
 import { PublicActionMenu } from '@/components/app/PublicActionMenu';
-import { PublicByline, PublicPage } from '@/components/app/PublicHeader';
+import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
 import { useKeptFlashcardRun } from '@/features/flashcards/flashcardRun';
 import { StudyBody } from '@/features/flashcards/StudyBody';
@@ -16,21 +16,7 @@ import {
   type SrsRating,
   type SrsState,
 } from '@/lib/srs';
-
-function Frame({
-  children,
-  header,
-}: {
-  children: ReactNode;
-  header?: ReactNode;
-}) {
-  return (
-    <PublicPage>
-      {header}
-      {children}
-    </PublicPage>
-  );
-}
+import { Reader } from './Reader';
 
 /** `/share/flashcards/{token}`: the Worker renders it from the same
  * edge-cached cards for every visitor and the browser hydrates it. Nothing here
@@ -95,7 +81,7 @@ export function SharedFlashcards({
             {m.flashcards_saved_in_browser()}
           </p>
         }
-        frame={Frame}
+        frame={Reader}
         key={kept.ready && kept.resume ? 'kept' : 'server'}
         name={set.name}
         onFinished={(total) =>

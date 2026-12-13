@@ -1372,8 +1372,9 @@ where it was. The Edit toolbar shows Open (the file viewer), Embed settings
 ([per-block overrides](../films.md#embed-settings)), Replace (the dialog again, `pickFilm(editor,
 {id})`) and Delete above its top right. View draws the same through the
 static kit's `film`. A film the reader can't read, or one in the Trash, says
-"This film can't be shown" and comes back when restored; share pages always
-say so (they serve standalone notes, and a standalone file has no share link).
+"This film can't be shown" and comes back when restored. Shared notes play
+linked films owned by the note owner through a separate public read
+(`PublicFilm`), respecting the same width and per-block display overrides.
 Exports link back to the block. The agent cannot write a film block
 (`media_type` in `notes::edit`). The film and the canvas's film card raised the
 client protocol to 46 ([Client protocol](#when-to-bump)).

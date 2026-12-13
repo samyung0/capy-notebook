@@ -341,3 +341,20 @@ func (s *Store) anonymousAssetPath(ctx context.Context, materialID, assetID stri
 	}
 	return objectPath, contentType, err
 }
+
+// AnonymousNoteFilm resolves only a current top-level film link. As in a file
+// clone, a workspace file's owner is the workspace owner, not its payer.
+func (s *Store) AnonymousNoteFilm(ctx context.Context, noteID, fileID string) (path string, display *FilmDisplay, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT f.blob_path, f.film_display
+		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
+		WHERE f.id=$3 AND f.kind='film' AND f.status='ready' AND f.trashed_at IS NULL
+		AND f.submission_position IS NULL AND COALESCE(f.blob_path,'') <> ''
+		AND EXISTS (SELECT 1`+anonymousMaterialFrom+`
+			AND m.owner_user_id=COALESCE(w.user_id, f.user_id)
+			AND m.content->'value' @> jsonb_build_array(jsonb_build_object('type','film','fileId',f.id)))`,
+		noteID, "note", fileID).Scan(&path, &display)
+	if isNoRows(err) {
+		return "", nil, ErrNotFound
+	}
+	return path, display, err
+}

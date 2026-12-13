@@ -1430,6 +1430,35 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/notes/:token/films/:fileId', ({ params }) => {
+    const note = anonymousMaterial(String(params.token), 'note');
+    const file = db.files.find(
+      (row) =>
+        row.id === params.fileId &&
+        row.kind === 'film' &&
+        !row.trash &&
+        row.status === 'ready'
+    );
+    const owned = file?.workspaceId
+      ? db.workspaces.some(
+          (ws) => ws.id === file.workspaceId && ws.role === 'owner'
+        )
+      : file?.isPayer;
+    const link = file && db.fileLinks[file.id];
+    if (
+      !file ||
+      !owned ||
+      !link ||
+      !note?.content.value.some(
+        (node) => node.type === 'film' && node.fileId === file.id
+      )
+    )
+      return HttpResponse.json({ message: 'not found' }, { status: 404 });
+    return HttpResponse.json(
+      { filmDisplay: file.filmDisplay, url: link.url },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  }),
   http.get('/api/public/notes/:token', ({ params }) => {
     const mt = anonymousMaterial(String(params.token), 'note');
     if (!mt)

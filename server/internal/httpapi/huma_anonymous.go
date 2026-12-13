@@ -56,6 +56,7 @@ func (a *api) registerAnonymousMaterials(api huma.API) {
 	reg(api, http.MethodGet, "/api/public/flashcards/{token}/assets/{assetId}", "getAnonymousFlashcardAsset", "Sharing", "Get a shared flashcard image URL", http.StatusOK, a.getAnonymousFlashcardAsset)
 	reg(api, http.MethodGet, "/api/public/notes/{token}", "getAnonymousNote", "Sharing", "Get a shared note for signed-out visitors", http.StatusOK, a.getAnonymousNote)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/assets/{assetId}", "getAnonymousNoteAsset", "Sharing", "Get a shared note image URL", http.StatusOK, a.getAnonymousNoteAsset)
+	reg(api, http.MethodGet, "/api/public/notes/{token}/films/{fileId}", "getAnonymousNoteFilm", "Sharing", "Get a film linked and owned by a shared note’s owner", http.StatusOK, a.getAnonymousNoteFilm)
 	a.registerAnonymousGrading(api)
 }
 
@@ -175,4 +176,39 @@ func (a *api) signedAnonymousAsset(ctx context.Context, objectPath, contentType 
 	return &anonymousAssetOutput{CacheControl: "no-store", Body: AnonymousAsset{
 		URL: signed.URL, ContentType: contentType, ExpiresAt: signed.ExpiresAt,
 	}}, nil
+}
+
+type anonymousFilmInput struct {
+	Token  string `path:"token"`
+	FileID string `path:"fileId"`
+}
+
+type AnonymousFilm struct {
+	URL         string             `json:"url"`
+	FilmDisplay *store.FilmDisplay `json:"filmDisplay,omitempty"`
+}
+
+type anonymousFilmOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         AnonymousFilm
+}
+
+// Resolve on demand. A cached page never holds a film's temporary read URL.
+func (a *api) getAnonymousNoteFilm(ctx context.Context, in *anonymousFilmInput) (*anonymousFilmOutput, error) {
+	id, err := a.sharedMaterialID(in.Token)
+	if err != nil {
+		return nil, err
+	}
+	path, display, err := a.s.AnonymousNoteFilm(ctx, id, in.FileID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	if a.blob == nil {
+		return nil, hErr(errors.New("blob store not configured"))
+	}
+	signed, err := a.blob.PresignGetWithExpiry(ctx, path)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &anonymousFilmOutput{CacheControl: "no-store", Body: AnonymousFilm{URL: signed.URL, FilmDisplay: display}}, nil
 }

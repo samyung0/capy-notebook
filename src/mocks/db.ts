@@ -120,7 +120,12 @@ import {
 } from './nearLimits';
 import { seedNotes } from './noteContent';
 import { bioNearLimitNotes } from './noteContent/bio';
-import { embeddedSeeds, equation } from './noteContent/helpers';
+import {
+  embeddedSeeds,
+  equation,
+  figure,
+  heading,
+} from './noteContent/helpers';
 import { buildBiologyLoadTestValue } from './noteContent/loadTest';
 import {
   biologyOfficeFixtures,
@@ -3575,6 +3580,30 @@ materials.push(
       ...structuredClone(
         seedNotes.find((note) => note.id === 'mat_note_1')?.value ?? []
       ),
+      heading(2, 'Cell models'),
+      ...structuredClone(
+        seedNotes
+          .find((note) => note.id === 'mat_note_bio_feature_matrix')!
+          .value.filter((node) => ['img', 'chart', 'graph'].includes(node.type))
+      ),
+      figure('plot_shared_growth', {
+        series: [
+          {
+            name: 'Cells',
+            points: [
+              [0, 1],
+              [1, 2],
+              [2, 4],
+              [3, 8],
+              [4, 16],
+            ],
+          },
+        ],
+        title: 'Cell division over time',
+        type: 'plot',
+        xTitle: 'Hours',
+        yTitle: 'Cell count',
+      }),
       // A shared page's display equations: one wider than a phone, one short.
       equation(
         '\\mathrm{C_6H_{12}O_6} + 6\\,\\mathrm{O_2} \\rightarrow 6\\,\\mathrm{CO_2} + 6\\,\\mathrm{H_2O} + \\text{ATP}'

@@ -1341,6 +1341,7 @@
   "youtube_missing_id": "This YouTube embed is missing a video ID.",
   "youtube_dialog_title": "YouTube embed",
   "youtube_dialog_body": "Embed a YouTube video without uploading a video file or using workspace storage.",
+  "public_on_this_page": "On this page",
   "toc_title": "Table of contents",
   "toc_empty": "No headings in this document.",
   "toc_empty_create": "Create a heading to display the table of contents.",

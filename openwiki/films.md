@@ -30,9 +30,9 @@ Epo 2026-11-29), loaded only while on screen and let
 go 3 s after leaving it (a drawn film's player holds hundreds of MB); scrolled
 back, it opens where it was, paused (`resumeAt` in `FilmView`). The
 reader's own access decides: a film they can't read, or one in the Trash,
-says "This film can't be shown" and comes back when restored. Share pages
-always say so, as they serve standalone notes and a standalone file has no
-share link. A workspace clone points the note's films at the copied files and
+says "This film can't be shown" and comes back when restored. On shared notes, a visitor can play a linked film owned by the note owner.
+The player requests a short-lived URL only when the block comes into view
+([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
 drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
 note's clone keeps the link. The agent writes no film. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).

@@ -65,6 +65,7 @@ type State =
 export default function FilmView({
   contain = false,
   display,
+  dark,
   embedded = false,
   fresh = false,
   id,
@@ -79,6 +80,7 @@ export default function FilmView({
 }: {
   contain?: boolean;
   display?: FilmDisplay;
+  dark?: boolean;
   embedded?: boolean;
   /** Open on its first frame, not where it rests elsewhere on the page
    * (Insert › Manim film's still; Epo 2026-11-30, "use first frame"). */
@@ -91,7 +93,7 @@ export default function FilmView({
   /** Given a drawn film's player once it is up, and null as it goes: the
    * films preview's inspect hook (bench/manim/scripts/preview). */
   onPlayer?: (player: DrawnPlayer | null) => void;
-  onRetry: () => void;
+  onRetry?: () => void;
   onSettings?: (drawn: boolean) => void;
   /** The file's SHA-256, which its device copy is kept under
    * (sourceCache.ts); a film without one is only downloaded. */
@@ -223,7 +225,7 @@ export default function FilmView({
   const filmWidth = meta?.width ?? 0;
   const transparent = drawn && !!display?.transparent;
   const theme = useContext(ThemeContext);
-  const light = transparent && !theme?.isDark;
+  const light = transparent && !(dark ?? theme?.isDark);
   // Transparent scenes follow the page's ink. Keep the viewer's own choice
   // when leaving the preview, including across a resting player's wake.
   const applyDisplay = useEffectEvent((p: DrawnPlayer) => {

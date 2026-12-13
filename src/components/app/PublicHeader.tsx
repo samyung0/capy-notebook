@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { MaterialAuthor } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -96,24 +95,5 @@ export function PublicByline({
         })}
       </span>
     </p>
-  );
-}
-
-/** The summary page's card layout for SPA pages signed-out visitors open. */
-export function PublicPage({ children }: { children: ReactNode }) {
-  return (
-    <div className="page-frame t-body relative flex h-dvh flex-col bg-page p-1.5 text-fg sm:p-2.5">
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-card-xl bg-surface shadow-card">
-        <header className="flex min-h-16 shrink-0 items-center justify-between gap-4 px-4 sm:min-h-[98px] sm:px-7">
-          <a className="font-extrabold text-base" href="/">
-            Capy Notebook
-          </a>
-          <PublicNav />
-        </header>
-        <main className="mx-auto flex w-full max-w-[760px] flex-1 flex-col pb-6">
-          {children}
-        </main>
-      </div>
-    </div>
   );
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { anonymousNoteAssetUrl } from '@/api/anonymous';
 import type { AnonymousNote } from '@/api/types';
 import { PublicActionMenu } from '@/components/app/PublicActionMenu';
-import { PublicByline, PublicPage } from '@/components/app/PublicHeader';
+import { PublicByline } from '@/components/app/PublicHeader';
 import { IconButton } from '@/components/ui/IconButton';
 import {
   type MaterialDocument,
@@ -17,11 +17,15 @@ import {
 import { MaterialAttributionFooter } from '@/features/materials/MaterialAttributionFooter';
 import { MaterialPreview } from '@/features/materials/MaterialPreview';
 import { AssetUrlContext } from '@/features/materials/MediaAssetView';
-import { TocSourceContext } from '@/features/materials/staticNodeComponents';
+import {
+  HeadingAnchorContext,
+  TocSourceContext,
+} from '@/features/materials/staticNodeComponents';
 import { QuizPageHeader } from '@/features/quizzes/QuizPageHeader';
 import { m } from '@/i18n';
 import { PublicEmbed } from './PublicEmbed';
 import { PublicEmbedsContext } from './publicEmbeds';
+import { Reader } from './Reader';
 
 /** A node's text, as search snippets and the repeated-title check read it. */
 export const plainText = (node: unknown): string =>
@@ -47,7 +51,31 @@ export function withoutRepeatedTitle(
     : document;
 }
 
+const HEADING = /^h[1-6]$/;
+// Assign the same fragment ids before splitting a long note into streamed slices.
+export function noteOutline(value: MaterialValue) {
+  const headings = value.filter(
+    (node) => HEADING.test(node.type) && plainText(node).trim()
+  );
+  const level = headings.reduce(
+    (min, node) => Math.min(min, Number(node.type[1])),
+    6
+  );
+  const anchors = new Map<unknown, string>();
+  const sections = headings.map((node, index) => {
+    const id = 'section-' + (index + 1);
+    anchors.set(node.id, id);
+    return {
+      depth: Number(node.type[1]) - level,
+      id,
+      title: plainText(node).trim(),
+    };
+  });
+  return { anchors, sections };
+}
+
 type NoteProps = {
+  outline: ReturnType<typeof noteOutline>;
   mathMarkup: (tex: string, displayMode: boolean) => string;
   note: AnonymousNote;
   /** The whole note's blocks, for its table of contents. */
@@ -60,6 +88,7 @@ type NoteProps = {
 function NoteContexts({
   children,
   mathMarkup,
+  outline,
   note,
   toc,
   token,
@@ -78,7 +107,9 @@ function NoteContexts({
           <EmbedViewContext.Provider value={PublicEmbed}>
             <StaticMathContext.Provider value={mathMarkup}>
               <TocSourceContext.Provider value={toc}>
-                {children}
+                <HeadingAnchorContext.Provider value={outline.anchors}>
+                  {children}
+                </HeadingAnchorContext.Provider>
               </TocSourceContext.Provider>
             </StaticMathContext.Provider>
           </EmbedViewContext.Provider>
@@ -136,25 +167,29 @@ export function SharedNote({
 }: NoteProps & { document: MaterialDocument }) {
   const { note, token } = props;
   return (
-    <PublicPage>
-      <QuizPageHeader
-        actions={
-          <>
-            <NoteFontButton />
-            <PublicActionMenu kind="note" token={token} />
-          </>
-        }
-        byline={
-          <PublicByline author={note.author} updatedAt={note.updatedAt} />
-        }
-        className="px-4 pt-4 sm:px-6 sm:pt-2"
-        title={note.name}
-        trail={[]}
-      />
-      <div className="page-px pt-2 pb-8">
+    <Reader
+      header={
+        <QuizPageHeader
+          actions={
+            <>
+              <NoteFontButton />
+              <PublicActionMenu kind="note" token={token} />
+            </>
+          }
+          byline={
+            <PublicByline author={note.author} updatedAt={note.updatedAt} />
+          }
+          className="px-4 pt-4 sm:px-6 sm:pt-2"
+          title={note.name}
+          trail={[]}
+        />
+      }
+      sections={props.outline.sections}
+    >
+      <div className="px-4 pt-4 pb-8 sm:px-6 sm:pt-6">
         <NoteBlocks document={document} {...props} />
         <MaterialAttributionFooter provenance={note.provenance} />
       </div>
-    </PublicPage>
+    </Reader>
   );
 }

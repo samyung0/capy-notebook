@@ -21,6 +21,7 @@ import {
   MermaidView,
   StaticMediaAsset,
 } from '@/features/materials/staticViews';
+import { PublicFilm } from './PublicFilm';
 import { PublicEmbedsContext, usePublicEmbed } from './publicEmbeds';
 import type { ShareState } from './state';
 
@@ -53,6 +54,7 @@ function PublicEmbed({ materialId }: EmbedProps) {
 const VIEWS = {
   embed: EmbedSlot,
   figure: FigureView,
+  film: PublicFilm,
   html: HtmlEmbedView,
   media: StaticMediaAsset,
   mermaid: MermaidView,
@@ -70,7 +72,7 @@ export async function hydrateIslands(
     embeds: new Map(state.embeds.map((embed) => [embed.id, embed])),
     token: state.token,
   };
-  for (const island of islands) {
+  for (const [index, island] of islands.entries()) {
     // Each island's props are the ones the server wrote for that view.
     const View = VIEWS[
       island.dataset.island as IslandName
@@ -91,7 +93,10 @@ export async function hydrateIslands(
             </AssetUrlContext.Provider>
           </PublicPageContext.Provider>
         </TooltipProvider>
-      </StrictMode>
+      </StrictMode>,
+      // Each embed is a separate root. Its live controls (notably matching
+      // radio groups) need unique ids even for two copies of one quiz.
+      { identifierPrefix: `island-${index}-` }
     );
   }
   // Grading failures in embedded quizzes toast.

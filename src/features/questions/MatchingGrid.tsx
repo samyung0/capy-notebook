@@ -1,6 +1,7 @@
 import { type CSSProperties, useId } from 'react';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { useHydrated } from '@/lib/useHydrated';
 import { TextView } from './TextView';
 
 /** How a cell reads: picked while answering, a correct cell in the editor,
@@ -84,6 +85,9 @@ export function MatchingGrid({
   /** Each row's picked column, when picks show. */
   value?: (number | undefined)[];
 }) {
+  // A quiz inside a note hydrates in its own React root. Its useId prefix
+  // differs from the server tree, so group radios once that root is live.
+  const hydrated = useHydrated();
   const id = useId();
   const readOnly = !onPick;
   return (
@@ -148,7 +152,7 @@ export function MatchingGrid({
                       state === 'wrong' &&
                         'border-tint-error-fg bg-tint-error-fg'
                     )}
-                    name={`${id}-${r}`}
+                    name={hydrated ? `${id}-${r}` : undefined}
                     onChange={() => onPick?.(r, c)}
                     // Read-only: a click or an arrow key leaves the pick.
                     onClick={(event) => readOnly && event.preventDefault()}

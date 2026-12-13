@@ -1,7 +1,11 @@
 import { answersForCheck } from '@/features/quizzes/drawing/drawingValue';
 import type { Answers } from '@/features/quizzes/grade';
 import { ApiError, parseErrorBody } from './client';
-import type { GradeAnonymousQuizReq, GradedQuestion } from './types';
+import type {
+  AnonymousFilm,
+  GradeAnonymousQuizReq,
+  GradedQuestion,
+} from './types';
 
 /**
  * Images and checks of shared standalone quizzes, flashcard sets and notes, the
@@ -27,6 +31,17 @@ async function publicJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return (await response.json()) as T;
 }
+
+/** Read on demand. Short-lived film links must stay out of cached page HTML. */
+export const anonymousNoteFilm = (
+  token: string,
+  fileId: string,
+  signal: AbortSignal
+) =>
+  publicJson<AnonymousFilm>(
+    `/api/public/notes/${encodeURIComponent(token)}/films/${encodeURIComponent(fileId)}`,
+    { signal }
+  );
 
 /** The image URL a signed-out page renders for one of a quiz's assets. */
 export const anonymousAssetUrl = (token: string, assetId: string) =>

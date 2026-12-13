@@ -570,6 +570,7 @@ export function AttemptBody({
             />
           )}
           <QuizQuestionList
+            anchors={!embedded && !inApp}
             answers={answers}
             className={cn(embedded ? 'gap-10' : 'mt-12')}
             credits={provenance?.questions}
@@ -615,6 +616,7 @@ export function AttemptBody({
     <Shell header={header(actions, true)}>
       <Body>
         <QuizQuestionList
+          anchors={!embedded && !inApp}
           answers={answers}
           className={cn(embedded && 'gap-10')}
           credits={provenance?.questions}

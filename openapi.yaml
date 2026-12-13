@@ -262,6 +262,22 @@ components:
         - id
         - kind
       type: object
+    AnonymousFilm:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/AnonymousFilm.json
+          format: uri
+          readOnly: true
+          type: string
+        filmDisplay:
+          $ref: "#/components/schemas/FilmDisplay"
+        url:
+          type: string
+      required:
+        - url
+      type: object
     AnonymousFlashcards:
       additionalProperties: false
       properties:
@@ -16226,6 +16242,40 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a shared note image URL
+      tags:
+        - Sharing
+  /api/public/notes/{token}/films/{fileId}:
+    get:
+      operationId: getAnonymousNoteFilm
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film linked and owned by a shared note’s owner
       tags:
         - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/grade:

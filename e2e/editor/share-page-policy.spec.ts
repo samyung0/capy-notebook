@@ -42,6 +42,12 @@ test('a shared note with formulas hydrates its islands under the script policy',
   page,
 }) => {
   const blocked = await blockedOn(page);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('hydrat'))
+      errors.push(message.text());
+  });
   const response = await page.goto(NOTE);
   const sources = scriptSources(response?.headers()['content-security-policy']);
   expect(sources).toContain("'self'");
@@ -64,7 +70,49 @@ test('a shared note with formulas hydrates its islands under the script policy',
   await expect(
     page.frameLocator('[data-island="html"] iframe').locator('#snippet-ready')
   ).toBeVisible({ timeout: 30_000 });
+  const outline = page.getByRole('navigation', { name: 'On this page' });
+  await outline.getByRole('link', { name: 'Interactive films' }).click();
+  await expect(outline.locator('[aria-current]')).toHaveText(
+    'Interactive films'
+  );
+  const film = page.locator('[data-film-id="f_bio_film_shapes_video"]');
+  await film.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(film.locator('video')).toBeVisible({ timeout: 45_000 });
+  await outline.getByRole('link', { name: 'Cell models' }).click();
+  const picture = page.locator('[data-island="media"] img').first();
+  await expect(picture).toBeVisible();
+  await expect(picture).toHaveJSProperty('complete', true);
+  await expect(page.locator('[data-island="figure"] svg')).toHaveCount(2);
+  await expect(page.locator('[data-island="figure"]')).toHaveCount(3);
+  await expect(
+    page.locator('[data-island="figure"] canvas').first()
+  ).toBeAttached();
+  expect(errors).toEqual([]);
   expect(await blocked()).toEqual([]);
+});
+
+test('a narrow shared note can navigate its outline and flip embedded cards', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 780, width: 360 });
+  await page.goto(NOTE);
+  const outline = page.getByRole('navigation', { name: 'On this page' });
+  const toggle = outline.getByRole('button');
+  await toggle.click();
+  await outline.getByRole('link', { name: 'Organelle overview' }).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    page.getByRole('heading', { name: 'Organelle overview' })
+  ).toBeInViewport();
+  const cards = page
+    .locator('[data-island="embed"] [data-content-surface="flashcards"]')
+    .first();
+  await cards
+    .getByRole('button', { name: 'Show answer' })
+    .click({ timeout: 30_000 });
+  await expect(
+    cards.getByText('Stores DNA and controls the cell')
+  ).toBeVisible();
 });
 
 // Each kind loads its own page code; the quiz's first question has a formula.
@@ -81,10 +129,18 @@ for (const { kind, math, path } of [
       timeout: 30_000,
     });
     // MathLive draws the quiz's formulas.
-    if (math)
+    if (math) {
+      const nav = page.getByRole('navigation', { name: 'On this page' });
+      await nav.locator('a[href="#question-6"]').click();
+      await expect(page.locator('#question-6')).toBeInViewport();
+      await expect(nav.locator('[aria-current]')).toHaveAttribute(
+        'href',
+        '#question-6'
+      );
       await expect(
         page.locator('[data-math-preview] .ML__latex').first()
       ).toBeAttached();
+    }
     expect(await blocked()).toEqual([]);
   });
 

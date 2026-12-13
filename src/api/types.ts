@@ -354,6 +354,7 @@ export type AnonymousNote = Omit<GenAnonymousNote, 'embeds'> & {
   embeds: AnonymousEmbed[];
 };
 export type {
+  AnonymousFilm,
   AnonymousFlashcards,
   CheckBankQuestionReq,
   CheckReviewItemReq,

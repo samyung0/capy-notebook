@@ -16,6 +16,8 @@ import { afterPaint } from '@/lib/afterPaint';
 import { applyFullStyles } from '@/lib/fullStyles';
 import { SHARE_STATE_ID, type ShareState } from './state';
 import '@/styles/tailwind.css';
+import './reader.css';
+import { bindOutline } from './outline';
 
 /* Public `/share/*` pages. The site Worker renders them (src/share/server.tsx)
    and writes the data it used into `#share-state`; this script only brings
@@ -50,6 +52,7 @@ void painted.then(async () => {
 });
 
 if (state.kind === 'notes') {
+  bindOutline();
   document.addEventListener('click', (event) => {
     const target = event.target as Element;
     const toc = target.closest<HTMLElement>('[data-toc-order]');

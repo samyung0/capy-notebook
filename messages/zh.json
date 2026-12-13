@@ -1215,6 +1215,7 @@
   "youtube_missing_id": "此 YouTube 嵌入缺少视频 ID。",
   "youtube_dialog_title": "嵌入 YouTube",
   "youtube_dialog_body": "嵌入 YouTube 视频，无需上传视频或占用工作区存储。",
+  "public_on_this_page": "本页内容",
   "toc_title": "目录",
   "toc_empty": "本文档没有标题。",
   "toc_empty_create": "创建标题后即可显示目录。",

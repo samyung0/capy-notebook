@@ -270,6 +270,12 @@ flashcard reads) sits under the title with the item's `updatedAt` after a centre
 {date}", in UTC so server and browser agree), then, further down and closer to the content, the question
 count, or for flashcards Card N of M just above the card. A ⋮ beside the title offers Clone.
 
+Shared notes and quizzes have a sticky **On this page** outline beside the
+reading column. Below 1024 px it folds under the title. Notes link to the
+nonempty top-level headings in the full document, even when the Worker streams
+the blocks in slices. Quizzes link to numbered questions. Shared flashcards
+use the same reader and show one card at a time.
+
 Link and public standalone notes open at `/share/notes/{id}.{signature}` the same way. The API read returns
 the note's read projection (Plate JSON) with its owner and update time; the Worker renders it with the static
 renderer (`MaterialPreview`) to HTML for good, leaving out a first heading that repeats the title, and the
@@ -290,6 +296,15 @@ script receives. The note's asset route also serves an image one of those embeds
 Every visitor checks an embedded quiz one question at a time (`questionId` in, the graded question out) at
 `POST /api/public/notes/{token}/quizzes/{quizId}/grade`, which marks as the quiz's check does, stores nothing, and
 returns 404 for any quiz the note does not embed and reference.
+A film block on a shared note requests `GET /api/public/notes/{token}/films/{fileId}`
+when it comes into view. The note must currently be shared and reference that
+ready, untrashed film in a top-level film block. The note owner must own the
+file (workspace owner for a workspace file). Submission files are excluded.
+The response is `no-store` and contains display settings and a five-minute
+signed read URL. Unlinking the film or making the note private prevents new
+links even while the HTML is cached. A previously issued URL lasts until it
+expires. Only notes allow the same-origin film engine frame.
+
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.
 

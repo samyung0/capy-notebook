@@ -142,7 +142,9 @@ describe('anonymous material routes', () => {
     expect(at('Paragraph 399 ')).toBeGreaterThan(at('Paragraph 0 '));
     // The heading's rules arrive with its slice, after the first one.
     expect(at('<style data-css-subset>')).toBeGreaterThan(at('Paragraph 0 '));
-    expect(at('Last heading')).toBeGreaterThan(at('<style data-css-subset>'));
+    expect(at('href="#section-1"')).toBeGreaterThan(0);
+    expect(at('href="#section-1"')).toBeLessThan(at('data-block-id="p0"'));
+    expect(at('id="section-1"')).toBeGreaterThan(at('<style data-css-subset>'));
     expect(html.trimEnd().endsWith('</html>')).toBe(true);
   }, 20_000);
 

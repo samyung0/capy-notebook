@@ -4,6 +4,7 @@ import { RatingTiles } from '@/features/study/RatingTiles';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SrsRating } from '@/lib/srs';
+import { useHydrated } from '@/lib/useHydrated';
 import { CardBackFace, CardFront } from './CardView';
 
 /* The study card, shared by flashcard study (study page, shared page, note
@@ -143,6 +144,7 @@ function StudyCard({
   onFlip?: () => void;
   onRate?: (rating: SrsRating) => void;
 }) {
+  const hydrated = useHydrated();
   // Flips since this card mounted; the face before the latest one leaves.
   const [flip, setFlip] = useState({ flipped, n: 0 });
   const [leaving, setLeaving] = useState<boolean | null>(null);
@@ -191,6 +193,7 @@ function StudyCard({
           'relative flex min-h-0 w-full flex-1 flex-col overflow-auto rounded-t-flashcard [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-action focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:ring-0 [&::-webkit-scrollbar]:hidden',
           !(flipped && ratings) && 'rounded-b-flashcard'
         )}
+        disabled={!hydrated}
         onClick={onFlip}
         type="button"
       >

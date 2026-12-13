@@ -8560,6 +8560,24 @@ export const GetAnonymousNoteAssetResponse = zod.object({
 
 
 /**
+ * @summary Get a film linked and owned by a shared note’s owner
+ */
+export const GetAnonymousNoteFilmParams = zod.object({
+  "token": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetAnonymousNoteFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "url": zod.string()
+})
+
+
+/**
  * @summary Check one question of a quiz embedded in a shared note; an answered open part stays Not marked
  */
 export const GradeAnonymousNoteQuizParams = zod.object({
