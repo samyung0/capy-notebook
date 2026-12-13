@@ -369,7 +369,7 @@ const rank: Record<ItemBankRole, number> = { editor: 2, owner: 3, viewer: 1 };
 export const itemBankHandlers = (
   workspaces: () => Pick<
     Workspace,
-    'iconId' | 'id' | 'isOwner' | 'name' | 'role'
+    'iconId' | 'iconImageUrl' | 'id' | 'isOwner' | 'name' | 'role'
   >[],
   me: ExploreAuthor,
   /** A quiz material in the workspace holding these questions. */
@@ -428,6 +428,7 @@ export const itemBankHandlers = (
               ? [
                   {
                     iconId: ws.iconId,
+                    iconImageUrl: ws.iconImageUrl,
                     name: ws.name,
                     role: share.role,
                     workspaceId: ws.id,

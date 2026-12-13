@@ -2672,6 +2672,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const workspaces = db.workspaces
         .map((ws) => ({
           iconId: ws.iconId,
+          iconImageUrl: ws.iconImageUrl,
           items: [...rows.values()]
             .filter((row) => row.workspaceId === ws.id)
             .map((row) => toAssignment(row, viewer))
@@ -2722,6 +2723,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
           const source = db.workspaces.find((w) => w.id === a.workspaceId);
           ws = {
             iconId: source?.iconId ?? '',
+            iconImageUrl: source?.iconImageUrl,
             items: [],
             manages:
               !!source &&

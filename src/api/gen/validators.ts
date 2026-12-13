@@ -2602,6 +2602,7 @@ export const ListCanvasesResponse = zod.object({
   "title": zod.string(),
   "updatedAt": zod.iso.datetime({"offset":true}),
   "workspaceIconId": zod.string().optional(),
+  "workspaceIconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "workspaceId": zod.string().optional().describe('The workspace whose Canvas tab this is; none for a canvas of the caller\'s own'),
   "workspaceName": zod.string().optional()
 })),
@@ -5350,6 +5351,7 @@ export const ListItemBanksResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5424,6 +5426,7 @@ export const CreateItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5505,6 +5508,7 @@ export const GetItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5612,6 +5616,7 @@ export const UpdateItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5692,6 +5697,7 @@ export const DuplicateItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -6205,6 +6211,7 @@ export const ShareItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -6518,6 +6525,7 @@ export const ListContinueResponse = zod.object({
   "correct": zod.number(),
   "group": zod.enum(['topic', 'others', 'workspace']).optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "id": zod.string(),
   "items": zod.int(),
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
@@ -6574,6 +6582,7 @@ export const ListStudyHistoryResponse = zod.object({
   "correct": zod.number(),
   "group": zod.enum(['topic', 'others', 'workspace']).optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "id": zod.string(),
   "items": zod.int(),
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
@@ -6597,6 +6606,7 @@ export const GetLearningOverviewResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "next": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "kind": zod.enum(['start', 'review']),
   "materialId": zod.string().optional(),
   "materialKind": zod.enum(['quiz', 'flashcards', '']).optional(),
@@ -6624,12 +6634,14 @@ export const GetLearningOverviewResponse = zod.object({
 })),
   "teaches": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "members": zod.int(),
   "name": zod.string(),
   "workspaceId": zod.string()
 })),
   "workspaces": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "items": zod.int(),
   "labels": zod.array(zod.object({
   "count": zod.int(),
@@ -8546,6 +8558,7 @@ export const ListNotificationsResponse = zod.object({
   "memberAvatarUrl": zod.string().optional(),
   "readAt": zod.iso.datetime({"offset":true}).optional(),
   "workspaceIconId": zod.string().optional(),
+  "workspaceIconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "workspaceName": zod.string().optional()
 })),
   "next": zod.string().optional()
@@ -9018,6 +9031,7 @@ export const GetPublicWorkspaceSummaryResponse = zod.object({
   "sizeBytes": zod.int()
 })).describe('Unfiled files'),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
   "tags": zod.array(zod.string()),
@@ -10285,6 +10299,7 @@ export const SearchResponseItem = zod.object({
   "fileKind": zod.enum(['pdf', 'doc', 'md', 'image', 'txt', 'sheet', 'slides', 'audio', 'json', 'film', 'unknown']).optional(),
   "href": zod.string(),
   "iconId": zod.string().optional(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "id": zod.string(),
   "kind": zod.enum(['workspace', 'file', 'event', 'note', 'quiz', 'flashcards', 'mindmap', 'diagram', 'canvas']),
   "subtitle": zod.string().optional(),
@@ -10517,6 +10532,7 @@ export const GetTodoResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "workspaces": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "items": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "allowUploads": zod.boolean(),
@@ -10636,6 +10652,7 @@ export const GetTodoDoneResponse = zod.object({
   "nextCursor": zod.string().optional(),
   "workspaces": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "items": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "allowUploads": zod.boolean(),
@@ -12564,6 +12581,7 @@ export const ListWorkspaceItemBanksResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()

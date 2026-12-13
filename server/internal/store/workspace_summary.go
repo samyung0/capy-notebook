@@ -12,6 +12,8 @@ import (
 type WorkspaceSummary struct {
 	Name            string                  `json:"name"`
 	IconID          string                  `json:"iconId"`
+	IconAsset       string                  `json:"-"`
+	IconImageURL    string                  `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
 	Author          string                  `json:"author"`
 	AuthorAvatarURL string                  `json:"authorAvatarUrl,omitempty"`
 	Description     string                  `json:"description"`
@@ -40,6 +42,7 @@ var ErrSummaryTooLarge = errors.New("workspace summary exceeds public response l
 func (s *Store) PublicWorkspaceSummary(ctx context.Context, id string) (WorkspaceSummary, error) {
 	var out WorkspaceSummary
 	var body []byte
+	var icon string
 	err := s.pool.QueryRow(ctx, `
  SELECT jsonb_build_object(
    'name', w.name, 'iconId', w.icon_id, 'author', COALESCE(owner.name, ''), 'authorAvatarUrl', COALESCE('/icons/' || NULLIF(owner.avatar_icon_id,'') || '.svg', owner.avatar_url, ''), 'description', w.description, 'privacy', w.privacy,
@@ -53,11 +56,11 @@ func (s *Store) PublicWorkspaceSummary(ctx context.Context, id string) (Workspac
        ORDER BY position, id LIMIT 1001) c), '[]'::jsonb),
    'files', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', f.name, 'sizeBytes', f.size_bytes, 'addedAt', f.added_at) ORDER BY f.position, f.id)
      FROM files f WHERE f.workspace_id=w.id AND f.topic_id IS NULL AND f.trashed_at IS NULL AND NOT f.hidden), '[]'::jsonb)
- )
+ ), COALESCE(w.icon_asset_id, '')
  FROM workspaces w JOIN users owner ON owner.id=w.user_id
  WHERE w.id=$1 AND w.privacy IN ('link','public')
    AND owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL
-   AND owner.suspended_at IS NULL`, id).Scan(&body)
+   AND owner.suspended_at IS NULL`, id).Scan(&body, &icon)
 	if isNoRows(err) {
 		return out, ErrNotFound
 	}
@@ -74,5 +77,6 @@ func (s *Store) PublicWorkspaceSummary(ctx context.Context, id string) (Workspac
 	if len(out.Topics) > 1000 {
 		return WorkspaceSummary{}, ErrSummaryTooLarge
 	}
+	out.IconAsset = icon
 	return out, nil
 }

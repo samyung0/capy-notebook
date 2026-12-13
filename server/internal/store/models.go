@@ -709,9 +709,11 @@ type Notification struct {
 	// Joined at read time for the row's icon: the workspace it is about and,
 	// for an accepted invite, the member who joined. The list fills them; the
 	// stream's created events do not, so the browser refetches the list.
-	WorkspaceName   string `json:"workspaceName,omitempty"`
-	WorkspaceIconID string `json:"workspaceIconId,omitempty"`
-	MemberAvatarURL string `json:"memberAvatarUrl,omitempty"`
+	WorkspaceName         string `json:"workspaceName,omitempty"`
+	WorkspaceIconID       string `json:"workspaceIconId,omitempty"`
+	WorkspaceIconAsset    string `json:"-"`
+	WorkspaceIconImageURL string `json:"workspaceIconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	MemberAvatarURL       string `json:"memberAvatarUrl,omitempty"`
 	// These fields are used internally when publishing cache events and are not
 	// part of the public notification response.
 	UserID            string `json:"-"`
@@ -729,9 +731,12 @@ type SearchResult struct {
 	Kind     SearchKind `json:"kind"`
 	FileKind FileKind   `json:"fileKind,omitempty"`
 	IconID   string     `json:"iconId,omitempty"`
-	Title    string     `json:"title"`
-	Subtitle string     `json:"subtitle,omitempty"`
-	Href     string     `json:"href"`
+	// IconAsset is a workspace result's custom icon, signed into IconImageURL.
+	IconAsset    string `json:"-"`
+	IconImageURL string `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Title        string `json:"title"`
+	Subtitle     string `json:"subtitle,omitempty"`
+	Href         string `json:"href"`
 	// Typos is how many edits the title needed (0 when it holds the query),
 	// for Search to look further only when closer hits are few.
 	Typos int `json:"-"`

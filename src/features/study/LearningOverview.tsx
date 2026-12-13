@@ -12,7 +12,7 @@ import { InkBook } from '@/features/workspace/WorkspaceEmpty';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { materialIconName } from '@/lib/fileIcons';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { waitsForConnection } from '@/lib/online';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
 import { ContinueCards } from './ContinueCards';
@@ -111,7 +111,10 @@ export function LearningOverviewTab() {
               key={ws.workspaceId}
               onClick={() => navigate(studyLink(ws.workspaceId, 'summary'))}
             >
-              <WorkspaceIcon iconId={ws.iconId} />
+              <WorkspaceIcon
+                iconId={ws.iconId}
+                iconImageUrl={ws.iconImageUrl}
+              />
               <span className="truncate font-semibold">{ws.name}</span>
               <span className="t-meta text-fg-secondary">
                 {ws.members === 1
@@ -162,16 +165,18 @@ function RowButton({
 function WorkspaceIcon({
   className,
   iconId,
+  iconImageUrl,
 }: {
   className?: string;
   iconId: string;
+  iconImageUrl?: string;
 }) {
   return (
     <img
       alt=""
-      className={cn('size-8 rounded-button', className)}
+      className={cn('size-8 rounded-button object-cover', className)}
       height={32}
-      src={iconUrl(iconId)}
+      src={workspaceIconUrl({ iconId, iconImageUrl })}
       width={32}
     />
   );
@@ -192,9 +197,9 @@ function RowIcon({ row }: { row: LearningRow }) {
   return (
     <img
       alt=""
-      className="mt-px size-5 shrink-0 rounded-[5px]"
+      className="mt-px size-5 shrink-0 rounded-[5px] object-cover"
       height={20}
-      src={iconUrl(row.iconId)}
+      src={workspaceIconUrl(row)}
       width={20}
     />
   );
@@ -298,7 +303,11 @@ function WorkspaceRow({
     >
       {/* Phones stack name, labels and count beside it: spanning their rows,
           the 32px icon leaves the name's row its own height. */}
-      <WorkspaceIcon className="row-span-3 md:row-span-1" iconId={ws.iconId} />
+      <WorkspaceIcon
+        className="row-span-3 md:row-span-1"
+        iconId={ws.iconId}
+        iconImageUrl={ws.iconImageUrl}
+      />
       <span className="flex min-w-0 items-baseline justify-between gap-2 md:contents">
         <span className="truncate font-semibold md:self-center">{ws.name}</span>
         {when && (

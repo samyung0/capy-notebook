@@ -124,6 +124,7 @@ import {
 } from '@/features/workspace/workspacePreload';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { PREF_KEYS, readPref, removePref, writePref } from '@/lib/localPrefs';
 import { waitsForConnection } from '@/lib/online';
 import { useMediaQuery } from '@/lib/useMediaQuery';
@@ -950,7 +951,7 @@ function WorkspaceOpen() {
     ? {
         addItems,
         settingsItems,
-        workspaceIconId: ws.iconId,
+        workspaceIconSrc: workspaceIconUrl(ws),
         workspaceName: ws.name,
       }
     : undefined;

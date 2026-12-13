@@ -1461,8 +1461,17 @@ segment (`obs.LogPath`, `tokenPathPattern`).
 Artwork uses `create_upload_link` with `artwork: "cover"` and one real
 `workspace_id`, `bank_id` or `material_id` (note, quiz, set). A workspace
 also accepts `artwork: "icon"`. Send the final image up to 1 MiB. The PUT
-or attached upload runs the item's cover upload and then its metadata
-patch, immediately replacing that image. A rejected patch leaves the upload
+or attached upload reads the image whole first and refuses it, storing
+nothing and answering 422 `upload_refused`, with the app's image refusals
+(not a PNG, JPEG, GIF or WebP whose size reads, or past `imagecheck.MaxSide`).
+As the app's picker does (Epo 2026-12-14), a banner's cover takes the image's
+alpha-weighted average colour, sampled as the picker reads it off one canvas
+pixel, and the centre focal point; an icon past 256 px on a side (the app's
+icon size) is shrunk to fit it (`assetthumb.FitPNG`: CatmullRom, aspect and
+transparency kept, turned upright) and stored as that PNG, its name's
+extension and content type `.png`/`image/png`, the create charging the shrunk
+bytes; a smaller icon is stored as sent. It then runs the item's cover upload
+and its metadata patch, immediately replacing that image. A rejected patch leaves the upload
 in the ordinary unattached artwork sweep. Sharing and privacy are unchanged.
 
 `create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,

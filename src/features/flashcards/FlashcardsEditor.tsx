@@ -25,6 +25,7 @@ import {
   CompactCardGrid,
   CompactCardTile,
 } from './CardView';
+import { useDeckCard } from './deckCard';
 import {
   addCard,
   addCardIssue,
@@ -121,7 +122,9 @@ export function FlashcardsEditor({
   const [editing, setEditing] = useState<{ id: string; added: boolean } | null>(
     null
   );
-  const [shown, setShown] = useState(onEmpty ? cards[0]?.id : undefined);
+  // A note's deck keeps its card while its embed is off screen.
+  const deck = compact && !!onEmpty;
+  const [shown, setShown] = useDeckCard(setId, deck, cards[0]?.id);
   // The card waiting on the remove confirmation (main 621c3dd0).
   const [removing, setRemoving] = useState<string | null>(null);
 
@@ -141,7 +144,7 @@ export function FlashcardsEditor({
     if (editing?.added) {
       const card = readCards(doc).find((c) => c.id === editing.id);
       if (card && isBlank(card)) removeCard(doc, editing.id);
-      else if (card && onEmpty) setShown(card.id);
+      else if (card && deck) setShown(card.id);
     }
     setEditing(null);
   }
@@ -230,7 +233,7 @@ export function FlashcardsEditor({
         </div>
       )}
       {/* Only the note owns its block (onEmpty). Canvas dialogs keep the small tiles. */}
-      {compact && onEmpty ? (
+      {deck ? (
         <NoteCardDeck
           cards={cards}
           onAdd={add}

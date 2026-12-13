@@ -142,6 +142,7 @@ function BankWorkspaces({ bank }: { bank: ItemBank }) {
             <WorkspaceCell
               className="min-w-0 flex-1 font-medium text-sm"
               iconId={row.iconId}
+              iconImageUrl={row.iconImageUrl}
               name={row.name}
             />
             <RoleSelect

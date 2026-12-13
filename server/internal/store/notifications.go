@@ -101,7 +101,7 @@ func (s *Store) ListNotifications(ctx context.Context, userID string, limit int,
 
 	rows, err := s.pool.Query(ctx, `SELECT n.id, n.kind, n.data, COALESCE(n.href,''),
 			n.at, n.read_at, COALESCE(n.workspace_id,''), COALESCE(n.workspace_invite_id,''),
-			`+notificationWorkspaceSQL("w.name")+`, `+notificationWorkspaceSQL("w.icon_id")+`,
+			`+notificationWorkspaceSQL("w.name")+`, `+notificationWorkspaceSQL("w.icon_id")+`, `+notificationWorkspaceSQL("w.icon_asset_id")+`,
 			COALESCE('/icons/' || NULLIF(m.avatar_icon_id,'') || '.svg', m.avatar_url,'')
 		FROM notifications n
 		LEFT JOIN workspaces w ON w.id=n.workspace_id
@@ -139,6 +139,7 @@ func (s *Store) ListNotifications(ctx context.Context, userID string, limit int,
 			&n.WorkspaceInviteID,
 			&n.WorkspaceName,
 			&n.WorkspaceIconID,
+			&n.WorkspaceIconAsset,
 			&n.MemberAvatarURL,
 		); err != nil {
 			return NotificationPage{}, err

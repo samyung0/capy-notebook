@@ -18,7 +18,7 @@ import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { features } from '@/lib/features';
 import { fileIconName, materialIconName } from '@/lib/fileIcons';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { waitsForConnection } from '@/lib/online';
 import { useDebounced } from '@/lib/useDebounced';
 
@@ -212,9 +212,12 @@ function ResultRow({
         {r.kind === 'workspace' && r.iconId ? (
           <img
             alt=""
-            className="size-5 rounded-[4px]"
+            className="size-5 rounded-[4px] object-cover"
             height={20}
-            src={iconUrl(r.iconId)}
+            src={workspaceIconUrl({
+              iconId: r.iconId,
+              iconImageUrl: r.iconImageUrl,
+            })}
             width={20}
           />
         ) : r.kind === 'file' && r.fileKind ? (

@@ -59,12 +59,17 @@ function OwnCanvas({
   const { materials, readAt } = useCanvasMaterials();
   const { data: workspaces } = useWorkspaces();
   const linked = useMemo(() => {
-    const icons = new Map(workspaces?.map(({ id, iconId }) => [id, iconId]));
+    const icons = new Map(
+      workspaces?.map(({ id, iconId, iconImageUrl }) => [
+        id,
+        { iconId, iconImageUrl },
+      ])
+    );
     return materials?.flatMap((item) =>
       linkMaterial(
         item,
         item.workspaceId
-          ? { iconId: icons.get(item.workspaceId), name: item.workspaceName }
+          ? { ...icons.get(item.workspaceId), name: item.workspaceName }
           : undefined
       )
     );

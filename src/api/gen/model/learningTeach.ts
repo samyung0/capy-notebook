@@ -7,6 +7,8 @@
 
 export interface LearningTeach {
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   members: number;
   name: string;
   workspaceId: string;

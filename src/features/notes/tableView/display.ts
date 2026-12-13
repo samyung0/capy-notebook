@@ -85,16 +85,20 @@ export const tableWidth = (columns: TableViewColumn[]) =>
  * (a `<col>` with no width) taking the rest, so each row's line runs the
  * block's width (AFFiNE's look, Epo 2026-11-12); past the note's width the
  * columns after the title scroll sideways. */
+export const FRAME_CLASS =
+  'relative w-[max(100%,var(--w-phone))] sm:w-[max(100%,var(--w-wide))]';
+/** The table in its frame (`TableFrame`), as wide as it. */
 export const TABLE_CLASS =
-  'w-[max(100%,var(--w-phone))] table-fixed border-separate border-spacing-0 text-sm sm:w-[max(100%,var(--w-wide))]';
+  'w-full table-fixed border-separate border-spacing-0 text-sm';
 
 /** A header or body cell; its content draws the padding. */
 export const CELL_CLASS = 'h-9 border-line border-b p-0 align-middle';
 /** Each cell but a row's first has a line on its left. */
 export const DIVIDED_CLASS = 'border-l';
-/** The title column stays while the rest scroll under it (mock Phone). */
+/** The title column stays while the rest scroll under it (mock Phone). Over
+ * a frosted panel its cells are clear over `TableFrame`'s one frost. */
 export const STICKY_CLASS =
-  'sticky left-0 z-[1] bg-surface frosted:bg-transparent frosted:backdrop-blur-xl shadow-[4px_0_6px_-4px_rgb(0_0_0/0.12)] sm:shadow-none';
+  'sticky left-0 z-[1] bg-surface frosted:bg-transparent shadow-[4px_0_6px_-4px_rgb(0_0_0/0.12)] sm:shadow-none';
 /** A header cell's own look. */
 export const HEADER_CLASS = 'text-left font-medium text-fg-muted';
 /** A cell's content: one line, cut with an ellipsis. */

@@ -7,21 +7,14 @@ export type Theme = 'latte' | 'mocha' | 'frappe';
 
 export const RADII: readonly Radius[] = ['normal', 'pill'];
 
+/** Labels live with the picker (StyleChooser), so the Office runtime that
+ * reads this list does not pull in the message catalogue. */
 export const STYLES: {
   value: Style;
-  label: string;
   supportedThemes: Theme[];
 }[] = [
-  {
-    label: 'Capy',
-    supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'capy',
-  },
-  {
-    label: 'Flat',
-    supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'flat',
-  },
+  { supportedThemes: ['latte', 'frappe', 'mocha'], value: 'capy' },
+  { supportedThemes: ['latte', 'frappe', 'mocha'], value: 'flat' },
 ];
 
 export const THEMES: {

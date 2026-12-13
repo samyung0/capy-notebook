@@ -10,6 +10,8 @@ import type { ReviewSuggestion } from './reviewSuggestion.ts';
 
 export interface LearningRow {
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   kind: LearningRowKind;
   materialId?: string;
   materialKind?: LearningRowMaterialKind;

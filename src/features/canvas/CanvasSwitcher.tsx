@@ -17,7 +17,7 @@ import { relativeTime } from '@/features/materials/MaterialListCard';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { materialIconName } from '@/lib/fileIcons';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 
 /** The canvas picker at the board's top left (Epo 2026-11-10, mock
  * KNPB4pYUhSSYUJvuKN1ct7 B), on the account's Canvas page and in a workspace's
@@ -104,8 +104,11 @@ export function CanvasSwitcher({
       {canvas.workspaceIconId && !inWorkspace ? (
         <img
           alt=""
-          className="size-4.5 shrink-0 rounded-[4px]"
-          src={iconUrl(canvas.workspaceIconId)}
+          className="size-4.5 shrink-0 rounded-[4px] object-cover"
+          src={workspaceIconUrl({
+            iconId: canvas.workspaceIconId,
+            iconImageUrl: canvas.workspaceIconImageUrl,
+          })}
         />
       ) : (
         <FileIcon className="size-4.5" name={materialIconName('canvas')} />

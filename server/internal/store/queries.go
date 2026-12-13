@@ -97,7 +97,7 @@ func (s *Store) Search(ctx context.Context, userID, q string) ([]SearchResult, e
 	out := []SearchResult{}
 	like := containsPattern(q)
 
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, `+searchTypos("w.name")+`,
+	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), `+searchTypos("w.name")+`,
 			COALESCE((SELECT array_agg(t.name) FROM entity_tags et JOIN tags t ON t.id=et.tag_id
 				WHERE et.workspace_id=w.id), '{}')
 		FROM workspaces w
@@ -114,12 +114,12 @@ func (s *Store) Search(ctx context.Context, userID, q string) ([]SearchResult, e
 	}
 	for rows.Next() {
 		var typos int
-		var id, name, iconID string
+		var id, name, iconID, iconAsset string
 		var tags []string
-		if err := rows.Scan(&id, &name, &iconID, &typos, &tags); err != nil {
+		if err := rows.Scan(&id, &name, &iconID, &iconAsset, &typos, &tags); err != nil {
 			return nil, err
 		}
-		out = append(out, SearchResult{Typos: typos, ID: id, Kind: "workspace", IconID: iconID, Title: name, Subtitle: strings.Join(tags, " · "), Href: "/workspaces/" + id})
+		out = append(out, SearchResult{Typos: typos, ID: id, Kind: "workspace", IconID: iconID, IconAsset: iconAsset, Title: name, Subtitle: strings.Join(tags, " · "), Href: "/workspaces/" + id})
 	}
 	rows.Close()
 

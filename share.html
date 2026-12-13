@@ -4,12 +4,20 @@
     <meta charset="UTF-8">
     <meta content="%RELEASE_SHA%" name="capy-release">
     <link href="/favicon.svg" rel="icon" type="image/svg+xml">
-    <!-- The capy style's latin Fustat, fetched with the document instead
-         of after the CSS is parsed, so text usually paints in it at once. -->
+    <!-- Latin Fustat for the header and Google Sans Flex Soft for the note,
+         quiz or set (tailwind.css), fetched with the document instead of
+         after the CSS is parsed, so text usually paints in them at once. -->
     <link
       as="font"
       crossorigin
       href="/node_modules/@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2"
+      rel="preload"
+      type="font/woff2"
+    >
+    <link
+      as="font"
+      crossorigin
+      href="/node_modules/@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-rond-normal.woff2"
       rel="preload"
       type="font/woff2"
     >

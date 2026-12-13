@@ -8,6 +8,8 @@ import type { LearningLabelCount } from './learningLabelCount.ts';
 
 export interface LearningWorkspace {
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   items: number;
   labels: LearningLabelCount[];
   lastPractisedAt?: string;

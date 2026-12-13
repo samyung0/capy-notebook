@@ -84,6 +84,19 @@ describe('public workspace SSR', () => {
     expect(sent.headers.has('Authorization')).toBe(false);
     // The first render imports the share renderer bundle.
   }, 20_000);
+  it('draws a custom workspace icon from its signed link (Epo 2026-12-14)', async () => {
+    const response = await handleSiteRequest(
+      request(),
+      env,
+      upstream({
+        ...summary,
+        iconImageUrl: 'https://bucket.example.test/thumbs/icon.webp?a=1&b=2',
+      })
+    );
+    expect(await response.text()).toContain(
+      'class="summary-icon" src="https://bucket.example.test/thumbs/icon.webp?a=1&amp;b=2"'
+    );
+  });
   it('escapes text, attributes and JSON-LD without executing source HTML', async () => {
     const attack = '</script><script>alert("x")</script>';
     const response = await handleSiteRequest(

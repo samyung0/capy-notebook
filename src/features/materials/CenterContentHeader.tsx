@@ -119,8 +119,9 @@ export interface OneColumnChrome {
   addItems: MenuItem[];
   /** Workspace settings, before Delete in ⋮. */
   settingsItems: MenuItem[];
-  /** The title when no file is open, after the workspace's icon. */
-  workspaceIconId: string;
+  /** The title when no file is open, after the workspace's icon: its custom
+   * one or its catalog one (`workspaceIconUrl`). */
+  workspaceIconSrc: string;
   workspaceName: string;
 }
 

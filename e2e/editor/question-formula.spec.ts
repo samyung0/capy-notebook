@@ -247,6 +247,10 @@ test('one click edits a question formula and Escape selects it for Delete', asyn
   await expect(field).toHaveCount(0);
   await page.keyboard.press('Delete');
   await expect(formulas).toHaveCount(count - 1);
+  // Undo brings it back closed, its button in place (Epo 2026-12-14).
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(formulas).toHaveCount(count);
+  await expect(field).toHaveCount(0);
 });
 
 test('the quiz edits formulas with the on-screen keyboard and keeps bold at the reading weight', async ({

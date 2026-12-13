@@ -16,7 +16,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { sameJson } from '@/lib/sameJson';
 import { ColumnMenu } from './ColumnMenu';
-import { CellText, CheckboxMark, ColumnLabel } from './cells';
+import { CellText, CheckboxMark, ColumnLabel, TableFrame } from './cells';
 import { type TableViewEdit, useTableView } from './context';
 import {
   CELL_CLASS,
@@ -26,7 +26,6 @@ import {
   HEADER_CLASS,
   STICKY_CLASS,
   TABLE_CLASS,
-  tableWidth,
   WIDTH_CLASS,
   widthVars,
 } from './display';
@@ -373,73 +372,75 @@ export function EditableTable({
   return (
     <>
       <div className="overflow-x-auto">
-        <table className={TABLE_CLASS} style={widthVars(tableWidth(columns))}>
-          <colgroup>
-            {columns.map((column) => (
-              <col
-                className={WIDTH_CLASS}
-                key={column.id}
-                style={widthVars(COLUMN_WIDTH[column.kind])}
-              />
-            ))}
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              {columns.map((column, at) => (
-                <th
-                  className={cn(
-                    CELL_CLASS,
-                    HEADER_CLASS,
-                    at === 0 ? STICKY_CLASS : DIVIDED_CLASS,
-                    // The menu's trigger fills the header cell.
-                    '*:data-[slot=dropdown-menu-anchor]:flex *:data-[slot=dropdown-menu-anchor]:h-9 *:data-[slot=dropdown-menu-anchor]:w-full'
-                  )}
+        <TableFrame columns={columns}>
+          <table className={TABLE_CLASS}>
+            <colgroup>
+              {columns.map((column) => (
+                <col
+                  className={WIDTH_CLASS}
                   key={column.id}
-                  scope="col"
-                >
-                  {write ? (
-                    <ColumnMenu column={column} view={view} />
-                  ) : (
-                    <div className={CELL_CONTENT_CLASS}>
-                      <ColumnLabel column={column} />
-                    </div>
+                  style={widthVars(COLUMN_WIDTH[column.kind])}
+                />
+              ))}
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                {columns.map((column, at) => (
+                  <th
+                    className={cn(
+                      CELL_CLASS,
+                      HEADER_CLASS,
+                      at === 0 ? STICKY_CLASS : DIVIDED_CLASS,
+                      // The menu's trigger fills the header cell.
+                      '*:data-[slot=dropdown-menu-anchor]:flex *:data-[slot=dropdown-menu-anchor]:h-9 *:data-[slot=dropdown-menu-anchor]:w-full'
+                    )}
+                    key={column.id}
+                    scope="col"
+                  >
+                    {write ? (
+                      <ColumnMenu column={column} view={view} />
+                    ) : (
+                      <div className={CELL_CONTENT_CLASS}>
+                        <ColumnLabel column={column} />
+                      </div>
+                    )}
+                  </th>
+                ))}
+                <th className={cn(CELL_CLASS, DIVIDED_CLASS)}>
+                  {write && (
+                    <button
+                      aria-label={m.table_view_add_column()}
+                      className="flex h-9 w-9 items-center justify-center text-fg-muted outline-none hover:text-fg focus-visible:text-fg focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset disabled:opacity-40"
+                      disabled={!canAddColumn(block)}
+                      onClick={addColumn}
+                      title={m.table_view_add_column()}
+                      type="button"
+                    >
+                      <Icon name="plus" />
+                    </button>
                   )}
                 </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <Row
+                  columns={columns}
+                  editing={
+                    editing?.rowId === row.id ? editing.columnId : undefined
+                  }
+                  key={row.id}
+                  onEdit={onEdit}
+                  onOpen={onOpen}
+                  room={room}
+                  row={row}
+                  write={write}
+                />
               ))}
-              <th className={cn(CELL_CLASS, DIVIDED_CLASS)}>
-                {write && (
-                  <button
-                    aria-label={m.table_view_add_column()}
-                    className="flex h-9 w-9 items-center justify-center text-fg-muted outline-none hover:text-fg focus-visible:text-fg focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset disabled:opacity-40"
-                    disabled={!canAddColumn(block)}
-                    onClick={addColumn}
-                    title={m.table_view_add_column()}
-                    type="button"
-                  >
-                    <Icon name="plus" />
-                  </button>
-                )}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <Row
-                columns={columns}
-                editing={
-                  editing?.rowId === row.id ? editing.columnId : undefined
-                }
-                key={row.id}
-                onEdit={onEdit}
-                onOpen={onOpen}
-                room={room}
-                row={row}
-                write={write}
-              />
-            ))}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </TableFrame>
       </div>
       {write && (
         <button

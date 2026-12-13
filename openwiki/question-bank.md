@@ -2097,6 +2097,10 @@ In the question editor and long answers, a single click opens MathLive. Enter
 completes a LaTeX command such as \frac and leaves its first placeholder selected.
 Enter in a completed formula returns to the surrounding text. Escape selects an existing formula
 for deletion. A new vector opens with its argument selected for typing.
+A formula opens on its own only when it is blank or a template just put in with
+the caret in it; one Undo restores (its batch in Slate's `redos`) or one under a
+range selection stays closed until clicked (Epo 2026-12-14, `Equation` in
+`src/features/questions/TextEditor.tsx`).
 A marking point is edited in place as
 the Solution's text is (`BlocksColumn` with `inline`: bold, italic,
 underline and inline formulas, no display formulas), and every place that

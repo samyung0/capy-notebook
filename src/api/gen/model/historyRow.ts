@@ -14,6 +14,8 @@ export interface HistoryRow {
   correct: number;
   group?: HistoryRowGroup;
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   id: string;
   items: number;
   kind: HistoryRowKind;

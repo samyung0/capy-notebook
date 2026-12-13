@@ -185,15 +185,25 @@ offer Corners, Mode and Page frame.
   sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
   page, softer dividers and borders), accent-filled checked `Switch`, tonal
   `Select` (`layout="row"` auto-sizes `100–248px` from `sm` and `144px` on
-  phones, with a compact menu and accent-tinted bold checked item), card-track
-  `SegmentedControl`, and in Capy, grouped `SettingGroup` cards across all Settings tabs
-  at a `44rem` narrow max-width.
+  phones, with a compact menu and accent-tinted bold checked item that still
+  deepens under the pointer or keyboard highlight; a disabled one takes the
+  field's disabled fill and does not hover), card-track `SegmentedControl`
+  (full width with even segments on phones, each segment its label's width
+  from `sm`), and in Capy, grouped `SettingGroup` cards across all Settings tabs
+  at a `44rem` narrow max-width. The style names come from paraglide
+  (`STYLE_LABELS` in `StyleChooser`). Dark-theme hover fills (a row's ⋮, the
+  profile pill) are the same in both styles.
+- `index.html`'s boot loader paints each theme's page, text and card-hover
+  colours from `capy.css`, so the shell takes over without a colour change
+  (`BootLoader.test.tsx` keeps them equal).
 - Content reading surfaces in both styles default to **Google Sans Flex Soft**
   (`@fontsource-variable/google-sans-flex/rond.css` with
   `font-variation-settings: "ROND" 40`, metric-matched `"Google Sans Flex
   Fallback"`, base weight `400`): Plate notes (`.note-editor` and Markdown file
   previews), quizzes, flashcards, CSV previews (`CsvView`), and chat answers
-  (`.streamdown-body`). Content components read `--content-weight-{body,heading,
+  (`.streamdown-body`). `share.html` preloads its latin face
+  (`google-sans-flex-latin-rond-normal.woff2`) beside Fustat's, as shared
+  notes, quizzes and sets read in it. Content components read `--content-weight-{body,heading,
   strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
   (floored at `550`, where `Capy CJK` draws Semibold; inline bold in notes and in both quiz editing and reading uses `strong` at `600`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
@@ -404,7 +414,10 @@ How it is drawn:
   the note toolbar and source editor go transparent, and the Members Topics
   grid's All members row turns a light wash. The sticky header in CSVs and
   the sticky title column in a note's table view blur the content scrolling
-  beneath them. The table shares that treatment in Edit and Preview.
+  beneath them. The table shares that treatment in Edit and Preview: its
+  title cells go clear over one frost for the whole column (`TableFrame` in
+  `src/features/notes/tableView/cells.tsx`), not a blur per cell, since a
+  table holds up to 500 rows (Epo 2026-12-14).
 - Office views: `set-appearance` carries `frosted` (Office protocol 13) when
   the centre frosts over a shown frame and no show is presenting. The
   runtime then marks its `<html>` `data-frosted` and `office-runtime.css`

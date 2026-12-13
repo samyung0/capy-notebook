@@ -5,6 +5,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -454,7 +457,25 @@ func TestAudioClipsGoToNotes(t *testing.T) {
 	}
 }
 
+// pngSquare is a side × side PNG of one colour.
+func pngSquare(t *testing.T, side int, fill color.Color) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, side, side))
+	for i := 0; i < side*side; i++ {
+		img.Set(i%side, i/side, fill)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// Epo 2026-12-14: a banner takes the image's average colour, centred, as the
+// app's picker sets it; an icon past the app's 256 px icon size is shrunk to
+// fit it ("shrink ourselves, do not reject"), transparency kept.
 func TestArtworkUpload(t *testing.T) {
+	art := pngSquare(t, 8, color.RGBA{0x2a, 0x78, 0xd6, 0xff})
 	for _, tc := range []struct{ art, field, id, path string }{
 		{"cover", "workspace_id", "ws_1", "/api/workspaces/ws_1"},
 		{"icon", "workspace_id", "ws_1", "/api/workspaces/ws_1"},
@@ -464,13 +485,13 @@ func TestArtworkUpload(t *testing.T) {
 		t.Run(tc.field+tc.art, func(t *testing.T) {
 			app := newUploadApp(t)
 			server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "quiz"})
-			res := callTool(t, session, "create_upload_link", map[string]any{tc.field: tc.id, "artwork": tc.art, "name": "art.webp", "size_bytes": 3, "content_type": "image/webp"})
+			res := callTool(t, session, "create_upload_link", map[string]any{tc.field: tc.id, "artwork": tc.art, "name": "art.png", "size_bytes": len(art), "content_type": "image/png"})
 			var out uploadOut
 			if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || out.URL == "" {
 				t.Fatalf("link = %s", resultText(res))
 			}
 			link, _ := url.Parse(out.URL)
-			code, _, body := putLink(t, server, link.Path, strings.NewReader("art"))
+			code, _, body := putLink(t, server, link.Path, bytes.NewReader(art))
 			app.mu.Lock()
 			defer app.mu.Unlock()
 			if code != http.StatusCreated || app.patched != tc.path || app.metadata["purpose"] != "cover" || app.checked["purpose"] != "cover" {
@@ -480,9 +501,44 @@ func TestArtworkUpload(t *testing.T) {
 				if app.patch["iconAsset"] != "asset_1" {
 					t.Fatal(app.patch)
 				}
-			} else if cover, ok := app.patch["cover"].(map[string]any); !ok || cover["asset"] != "asset_1" || cover["style"] != "image" {
+			} else if cover, ok := app.patch["cover"].(map[string]any); !ok || cover["asset"] != "asset_1" || cover["style"] != "image" ||
+				cover["color"] != "#2a78d6" || cover["x"] != 0.5 || cover["y"] != 0.5 {
 				t.Fatal(app.patch)
 			}
 		})
 	}
+	t.Run("icon past 256 px", func(t *testing.T) {
+		// 512x256, its left half transparent.
+		wide := image.NewNRGBA(image.Rect(0, 0, 512, 256))
+		for i := range 512 * 256 {
+			if i%512 >= 256 {
+				wide.Set(i%512, i/512, color.NRGBA{0x2a, 0x78, 0xd6, 0xff})
+			}
+		}
+		var big bytes.Buffer
+		if err := png.Encode(&big, wide); err != nil {
+			t.Fatal(err)
+		}
+		app := newUploadApp(t)
+		server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
+		res := callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "artwork": "icon", "name": "logo.png", "size_bytes": big.Len(), "content_type": "image/png"})
+		var out uploadOut
+		if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil {
+			t.Fatalf("link = %s", resultText(res))
+		}
+		link, _ := url.Parse(out.URL)
+		if code, _, body := putLink(t, server, link.Path, bytes.NewReader(big.Bytes())); code != http.StatusCreated {
+			t.Fatalf("PUT %d %s", code, body)
+		}
+		app.mu.Lock()
+		defer app.mu.Unlock()
+		stored, err := png.Decode(strings.NewReader(app.file))
+		if err != nil || stored.Bounds().Dx() != 256 || stored.Bounds().Dy() != 128 || app.fileType != "image/png" ||
+			app.metadata["sizeBytes"] != float64(len(app.file)) || app.fileLength != int64(len(app.file)) || app.patch["iconAsset"] != "asset_1" {
+			t.Fatalf("stored %v %v, type %s, metadata %+v, patch %+v", err, stored, app.fileType, app.metadata, app.patch)
+		}
+		if _, _, _, a := stored.At(10, 64).RGBA(); a != 0 {
+			t.Fatalf("the transparent half has alpha %d", a)
+		}
+	})
 }

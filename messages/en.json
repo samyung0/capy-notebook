@@ -540,6 +540,8 @@
   "a11y_note_options": "Note options",
   "radius_normal": "Normal",
   "radius_pill": "Pill",
+  "theme_style_capy": "Capy",
+  "theme_style_flat": "Flat",
   "settings_style": "Style",
   "settings_style_hint": "Capy leaves space between panels. Flat joins them edge to edge.",
   "settings_corners": "Corners",

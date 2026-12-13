@@ -806,8 +806,10 @@ The dialog edits the set's live room. Add card opens the same dialog. Closing
 it shows the new card, or keeps the previous selection if the new card was
 left blank. An embed joins its rooms only while within about a viewport
 of the screen, stays joined 30 s after it leaves (`useNearScreen.ts`) and while
-it holds unacknowledged edits. Its rooms join inside the note's channel (Epo
-2026-10-20; see [Socket and channel caps](#connection-lifetime-and-refusals)):
+it holds unacknowledged edits. The deck's shown card is kept by set for the
+page's life (`useDeckCard` in `src/features/flashcards/deckCard.ts`), so a
+deck whose room was let go comes back on the same card (Epo 2026-12-14).
+Its rooms join inside the note's channel (Epo 2026-10-20; see [Socket and channel caps](#connection-lifetime-and-refusals)):
 the note editor and the live View hold the note's `NoteSeat`
 (`noteSeat.ts`, `NoteSeatContext`), and an embed's providers join only while
 the note's channel is joined, end with it and join again when it does. Removing the last question or card removes the
@@ -8586,7 +8588,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   maths symbol row while typing. Board text starts at 16 px (local change 45; the size
   menu offers 12, 16, 20, 24, 32, 40, 64 and 128). **Fonts** (local change 44, Epo
   2026-11-12; Sans swapped to Google Sans Flex Soft, Epo 2026-12-12): the font menu offers
-  Google Sans Flex Soft (BlockSuite's default `Inter` name drawn in `./fonts/gsf-soft-*.woff2`,
+  Google Sans Flex Soft, listed as "Google Sans Flex" (Epo 2026-12-14; BlockSuite's default `Inter` name drawn in `./fonts/gsf-soft-*.woff2`,
   pre-instanced at `ROND 40` and `wght 300..800` by `fonts.py board` so 2D canvas and
   html2canvas draw `ROND 40`), Comic Neue, Lora and JetBrains Mono. BlockSuite's font loader has no
   config here (AFFiNE fetches its fonts from its CDN), so `drawingBoard.css` declares a

@@ -15,5 +15,7 @@ export interface Notification {
   memberAvatarUrl?: string;
   readAt?: string;
   workspaceIconId?: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly workspaceIconImageUrl?: string;
   workspaceName?: string;
 }

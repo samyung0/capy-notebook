@@ -36,7 +36,7 @@ export function HoverActions({
       <Menu
         align={align}
         iconContainerClassName={cn(
-          'p-1.5 hover:bg-transparent active:scale-[0.8] [[data-style=capy][data-theme=frappe]_&]:hover:bg-overlay-hover [[data-style=capy][data-theme=mocha]_&]:hover:bg-overlay-hover',
+          'p-1.5 hover:bg-transparent active:scale-[0.8] dark:hover:bg-overlay-hover',
           iconContainerClassName
         )}
         items={items}

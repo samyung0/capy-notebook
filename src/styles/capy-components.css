@@ -14,9 +14,14 @@
     box-shadow 120ms ease;
 }
 
-[data-style] [data-slot="select-trigger"][data-variant="border"]:hover {
+[data-style]
+  [data-slot="select-trigger"][data-variant="border"]:hover:not(:disabled) {
   background-color: var(--control-tonal-hover);
   border-color: transparent;
+}
+
+[data-style] [data-slot="select-trigger"][data-variant="border"]:disabled {
+  background-color: var(--surface-field-disabled-bg);
 }
 
 [data-style]
@@ -65,9 +70,23 @@
   );
 }
 
-/* SegmentedControl / TwoWaySwitch: soft recessed track + elevated surface thumb */
+/* Pointer and keyboard highlight still show on the checked item. */
+[data-style]
+[data-slot="select-item"][data-state="checked"]:is(:hover, [data-highlighted]) {
+  background-color: color-mix(
+    in srgb,
+    var(--action-accent-bg) 20%,
+    transparent
+  );
+}
+
+/* SegmentedControl / TwoWaySwitch: soft recessed track + elevated surface
+   thumb. Phones split the width evenly; from sm each label takes its own
+   width (the width itself is the component's w-full sm:w-auto). */
 [data-style] [data-slot="segmented"] {
-  display: inline-flex;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   gap: 2px;
   align-items: stretch;
   height: var(--control-h);
@@ -109,12 +128,9 @@
   box-shadow: var(--segmented-thumb-shadow);
 }
 
-@media (max-width: 639.98px) {
+@media (min-width: 640px) {
   [data-style] [data-slot="segmented"] {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
-    width: 100%;
+    display: inline-flex;
   }
 }
 

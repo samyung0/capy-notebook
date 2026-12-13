@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -8,15 +9,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
@@ -439,6 +445,14 @@ var errBodyCut = refusal("the file's bytes broke off before size_bytes: send it 
 // the rest take none. stored reports whether the bytes reached the bucket
 // and the complete ran: before that, no file or asset can have been made.
 func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batch string, body io.Reader) (made uploaded, stored bool, err error) {
+	color := ""
+	if dest.artwork != "" {
+		var data []byte
+		if data, color, err = dest.readArtwork(body); err != nil {
+			return uploaded{}, false, err
+		}
+		body = bytes.NewReader(data)
+	}
 	var start struct {
 		UploadID string            `json:"uploadId"`
 		URL      string            `json:"url"`
@@ -483,7 +497,8 @@ func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batc
 		return uploaded{}, true, err
 	}
 	if dest.artwork != "" {
-		patch := map[string]any{"cover": map[string]any{"style": "image", "asset": out.AssetID, "color": "#7866cf", "x": 0.5, "y": 0.5}}
+		// The picker's default focal point, the centre.
+		patch := map[string]any{"cover": map[string]any{"style": "image", "asset": out.AssetID, "color": color, "x": 0.5, "y": 0.5}}
 		if dest.artwork == "icon" {
 			patch = map[string]any{"iconAsset": out.AssetID}
 		}
@@ -495,6 +510,65 @@ func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batc
 		return uploaded{Type: "asset", ID: out.AssetID, Name: out.Name}, true, nil
 	}
 	return uploaded{Type: "file", ID: out.ID, Name: out.Name, Status: out.Status}, true, nil
+}
+
+// iconSide is the app's workspace icon size (fitWorkspaceIcon in
+// src/api/covers.ts).
+const iconSide = 256
+
+// readArtwork reads artwork's bytes whole, at most the 1 MiB cover cap the
+// create checked, and checks them before anything is stored, with the app's
+// image refusals. As the app's picker does (Epo 2026-12-14), a banner takes
+// the image's average colour, and an icon past iconSide on a side is shrunk
+// to fit it: d then names the PNG stored, which is what its create charges.
+func (d *uploadDest) readArtwork(body io.Reader) (data []byte, color string, err error) {
+	data, err = io.ReadAll(io.LimitReader(body, d.size))
+	if err != nil || int64(len(data)) < d.size {
+		return nil, "", errBodyCut
+	}
+	if err := imagecheck.CheckEditorImage(bytes.NewReader(data)); err != nil {
+		return nil, "", refusal(err.Error())
+	}
+	if d.artwork == "icon" {
+		_, width, height, _ := imagecheck.Size(bytes.NewReader(data))
+		if width <= iconSide && height <= iconSide {
+			return data, "", nil
+		}
+		if data, err = assetthumb.FitPNG(data, iconSide); err != nil {
+			return nil, "", refusal(imagecheck.Unreadable().Error())
+		}
+		d.name = strings.TrimSuffix(d.name, path.Ext(d.name)) + ".png"
+		d.contentType, d.size = "image/png", int64(len(data))
+		return data, "", nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", refusal(imagecheck.Unreadable().Error())
+	}
+	return data, averageColor(img), nil
+}
+
+// averageColor is img's alpha-weighted average colour as #rrggbb, as the
+// picker reads it off the image drawn on one canvas pixel (averageColor in
+// CoverPicker.tsx), from at most 256 samples a side.
+func averageColor(img image.Image) string {
+	b := img.Bounds()
+	stepX, stepY := max(1, (b.Dx()+255)/256), max(1, (b.Dy()+255)/256)
+	var r, g, bl, a uint64
+	for y := b.Min.Y; y < b.Max.Y; y += stepY {
+		for x := b.Min.X; x < b.Max.X; x += stepX {
+			// RGBA is alpha-premultiplied: dividing by the alpha sum weighs
+			// each pixel by its alpha, as the canvas does.
+			pr, pg, pb, pa := img.At(x, y).RGBA()
+			r, g, bl, a = r+uint64(pr), g+uint64(pg), bl+uint64(pb), a+uint64(pa)
+		}
+	}
+	if a == 0 {
+		// A transparent image reads as the canvas's transparent black.
+		return "#000000"
+	}
+	channel := func(sum uint64) uint64 { return (sum*255 + a/2) / a }
+	return fmt.Sprintf("#%02x%02x%02x", channel(r), channel(g), channel(bl))
 }
 
 // putBucket sends size bytes of body to the bucket link a create answered,
@@ -675,6 +749,10 @@ func (u *uploadRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"Capy takes this account's uploads more slowly for now: PUT the file to this link again after Retry-After seconds.")
 	case errors.Is(err, errBodyCut):
 		writeJSON(w, http.StatusBadRequest, "body_incomplete", string(errBodyCut))
+	case errors.As(err, new(refusal)):
+		// The bytes' own refusal, before anything was stored: an artwork
+		// image the app's cover upload refuses.
+		writeJSON(w, http.StatusUnprocessableEntity, "upload_refused", err.Error())
 	case errors.As(err, &route):
 		if route.retry > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(route.retry)))

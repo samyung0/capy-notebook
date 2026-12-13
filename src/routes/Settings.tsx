@@ -8,7 +8,7 @@ import {
 import { PageHeader, PagePanel } from '@/components/app/layout';
 import { PageFrameSection } from '@/components/app/PageFrameSection';
 import { SettingsNav, type SettingsNavTab } from '@/components/app/SettingsNav';
-import { StyleChooser } from '@/components/app/StyleChooser';
+import { STYLE_LABELS, StyleChooser } from '@/components/app/StyleChooser';
 import {
   SettingGroup,
   SettingRow,
@@ -185,7 +185,7 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
         m.settings_language(),
         m.settings_theme(),
         m.settings_style(),
-        ...STYLES.map((s) => s.label),
+        ...STYLES.map((s) => STYLE_LABELS[s.value]()),
         m.page_frame_title(),
         m.page_frame_colours(),
         m.page_frame_frosted(),

@@ -80,7 +80,7 @@ function render(menuShown: boolean, standalone = false) {
         oneColumn={{
           addItems: [],
           settingsItems: [],
-          workspaceIconId: 'flask',
+          workspaceIconSrc: '/icons/flask.svg',
           workspaceName: 'Biology',
         }}
         onImageZoomChange={() => undefined}

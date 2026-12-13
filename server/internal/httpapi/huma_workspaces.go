@@ -91,23 +91,13 @@ func (a *api) workspaceOutputFor(
 
 // Resolve banners and icons together, once per list.
 func (a *api) signWorkspaceArt(ctx context.Context, workspaces ...*apimodel.Workspace) error {
-	covers := make([]*cover.Cover, 0, len(workspaces))
-	icons := make(map[*apimodel.Workspace]*cover.Cover)
-	for _, w := range workspaces {
-		covers = append(covers, w.Cover)
-		if w.IconAsset != "" {
-			icon := &cover.Cover{Style: cover.StyleImage, Asset: w.IconAsset}
-			icons[w] = icon
-			covers = append(covers, icon)
-		}
+	covers := make([]*cover.Cover, len(workspaces))
+	icons := make([]iconLink, len(workspaces))
+	for i, w := range workspaces {
+		covers[i] = w.Cover
+		icons[i] = iconLink{w.IconAsset, &w.IconImageURL}
 	}
-	if err := a.signCovers(ctx, covers...); err != nil {
-		return err
-	}
-	for w, c := range icons {
-		w.IconImageURL = c.ImageURL
-	}
-	return nil
+	return a.signIcons(ctx, icons, covers...)
 }
 
 func (a *api) listWorkspaces(ctx context.Context, in *listWorkspacesInput) (*workspacesOutput, error) {

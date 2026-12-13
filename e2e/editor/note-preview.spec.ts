@@ -586,6 +586,10 @@ test('the sticky table title column stays frosted in Edit and Preview', async ({
       .first();
     await expect(topic).toHaveCSS('position', 'sticky', { timeout: 30_000 });
     await expect(topic).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // One frost behind the whole column, not a blur per cell (Epo 2026-12-14).
+    const frost = root.locator('[data-title-frost]');
+    await expect(frost).toHaveCount(1);
+    await expect(frost).toHaveCSS('backdrop-filter', /blur/);
   };
   await checkTopic(editable(page));
   await pressPreview(page);

@@ -5,7 +5,9 @@ export interface SegmentedOption<T extends string> {
   value: T;
 }
 
-/** A recessed track with an elevated active thumb (capy-components.css). */
+/** A recessed track with an elevated active thumb (capy-components.css):
+ * full width with even segments on phones, from sm as wide as its labels,
+ * each segment its own width. As tall as an input or a select. */
 export function SegmentedControl<T extends string>({
   className,
   disabled,
@@ -48,8 +50,7 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-/** A choice of two, side by side: full width on phones, its natural width from
- * sm, both sides as wide as the wider. As tall as an input or a select. */
+/** A SegmentedControl that takes exactly two options. */
 export function TwoWaySwitch<T extends string>({
   className,
   disabled,

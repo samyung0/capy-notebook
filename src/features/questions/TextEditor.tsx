@@ -64,7 +64,16 @@ function Equation({ children, ...props }: PlateElementProps) {
   const underline = useContext(FormulaUnderline);
   const tex = String(props.element.texExpression ?? '');
   const selected = useSelected();
-  const [editing, setEditing] = useState(!tex || selected);
+  // A blank formula, or a template just inserted with the caret in it, opens
+  // at once. One Undo restores keeps its batch in `redos`, and a range over
+  // several is expanded: those stay closed (Epo 2026-12-14).
+  const [editing, setEditing] = useState(
+    () =>
+      !tex ||
+      (selected &&
+        editor.api.isCollapsed() &&
+        editor.history.redos.length === 0)
+  );
   const [draft, setDraft] = useState(tex);
   const [editingHeight, setEditingHeight] = useState<number>();
   const display = props.element.type === 'equation';

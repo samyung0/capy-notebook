@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { AnyRouter } from '@tanstack/react-router';
 import { parseHTML } from 'linkedom';
 import { act } from 'react';
@@ -50,4 +51,33 @@ it('shows nothing once the first load has resolved', async () => {
   await act(async () => root.render(<FirstLoadLoader router={router} />));
   expect(loading()).toBe(false);
   await act(async () => root.unmount());
+});
+
+// The loader sits on the page colours of the theme the head script set, so
+// the shell takes over without a colour change (Epo 2026-12-14).
+it('paints the boot loader in each theme’s page, text and hover colours', () => {
+  const html = readFileSync('index.html', 'utf8');
+  const tokens = readFileSync('src/styles/tokens/themes/capy.css', 'utf8');
+  const value = (block: string, name: string) =>
+    new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1];
+  for (const [theme, loader] of [
+    ['latte', '.boot-loader {'],
+    ['frappe', '[data-theme="frappe"] .boot-loader {'],
+    ['mocha', '[data-theme="mocha"] .boot-loader {'],
+  ]) {
+    const page = tokens
+      .split(`[data-style][data-theme="${theme}"] {`)[1]
+      ?.split('\n}')[0];
+    const boot = html.split(loader)[1]?.split('}')[0];
+    expect(page && boot).toBeTruthy();
+    expect([
+      value(boot!, 'bg'),
+      value(boot!, 'fg'),
+      value(boot!, 'hover-bg'),
+    ]).toEqual([
+      value(page!, 'surface-page'),
+      value(page!, 'text-primary'),
+      value(page!, 'surface-card-hover-bg'),
+    ]);
+  }
 });

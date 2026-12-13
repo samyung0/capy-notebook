@@ -504,6 +504,8 @@
   "a11y_note_options": "笔记选项",
   "radius_normal": "标准",
   "radius_pill": "胶囊",
+  "theme_style_capy": "Capy",
+  "theme_style_flat": "Flat",
   "settings_style": "风格",
   "settings_style_hint": "Capy 在面板之间留出间距，Flat 让面板紧密相接。",
   "settings_corners": "圆角",

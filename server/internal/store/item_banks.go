@@ -158,10 +158,13 @@ type DroppedAsset struct {
 
 // ItemBankShare is one workspace a bank is shared with.
 type ItemBankShare struct {
-	WorkspaceID string            `json:"workspaceId"`
-	Name        string            `json:"name"`
-	IconID      string            `json:"iconId"`
-	Role        ItemBankShareRole `json:"role"`
+	WorkspaceID string `json:"workspaceId"`
+	Name        string `json:"name"`
+	IconID      string `json:"iconId"`
+	// IconAsset is the workspace's custom icon, signed into IconImageURL.
+	IconAsset    string            `json:"-"`
+	IconImageURL string            `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Role         ItemBankShareRole `json:"role"`
 }
 
 // ItemBankPatch changes a bank's settings; nil leaves a field as it is.
@@ -340,7 +343,7 @@ func (s *Store) withOwnerDetails(ctx context.Context, q rowsQueryer, banks []Ite
 	if len(owned) == 0 {
 		return nil
 	}
-	rows, err := q.Query(ctx, `SELECT s.bank_id, s.workspace_id, w.name, COALESCE(w.icon_id,''), s.role
+	rows, err := q.Query(ctx, `SELECT s.bank_id, s.workspace_id, w.name, COALESCE(w.icon_id,''), COALESCE(w.icon_asset_id,''), s.role
 		FROM item_bank_shares s JOIN workspaces w ON w.id=s.workspace_id
 		WHERE s.bank_id = ANY($1::text[]) ORDER BY lower(w.name), w.id`, owned)
 	if err != nil {
@@ -350,7 +353,7 @@ func (s *Store) withOwnerDetails(ctx context.Context, q rowsQueryer, banks []Ite
 	for rows.Next() {
 		var bankID string
 		var share ItemBankShare
-		if err := rows.Scan(&bankID, &share.WorkspaceID, &share.Name, &share.IconID, &share.Role); err != nil {
+		if err := rows.Scan(&bankID, &share.WorkspaceID, &share.Name, &share.IconID, &share.IconAsset, &share.Role); err != nil {
 			return err
 		}
 		banks[at[bankID]].Shares = append(banks[at[bankID]].Shares, share)

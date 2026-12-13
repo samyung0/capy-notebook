@@ -1520,6 +1520,7 @@ export const handlers = [
         results.push({
           href: `/workspaces/${w.id}`,
           iconId: w.iconId,
+          iconImageUrl: w.iconImageUrl,
           id: w.id,
           kind: 'workspace',
           subtitle: w.tags.map((t) => t.value).join(' · '),
@@ -1591,7 +1592,19 @@ export const handlers = [
     const limit = Math.min(Number(params.get('limit') ?? 50), 100);
     const before = Number(params.get('before') ?? 0);
     const start = Number.isFinite(before) && before > 0 ? before : 0;
-    const items = db.notifications.slice(start, start + limit);
+    // A notice's workspace (its link's) lends it its custom icon, as the
+    // server joins it.
+    const items = db.notifications
+      .slice(start, start + limit)
+      .map((notification) => {
+        const id = notification.href?.match(/^\/workspaces\/([^/?]+)/)?.[1];
+        const url =
+          notification.workspaceIconId &&
+          db.workspaces.find((ws) => ws.id === id)?.iconImageUrl;
+        return url
+          ? { ...notification, workspaceIconImageUrl: url }
+          : notification;
+      });
     const next =
       start + limit < db.notifications.length
         ? String(start + limit)

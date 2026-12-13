@@ -41,7 +41,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/errors';
 import { materialIconName } from '@/lib/fileIcons';
-import { findWorkspaceIcon, iconUrl } from '@/lib/icon-catalog';
+import { findWorkspaceIcon, workspaceIconUrl } from '@/lib/icon-catalog';
 import { waitsForConnection } from '@/lib/online';
 
 /** A canvas's own page: its workspace's Canvas, or the account's. */
@@ -225,7 +225,11 @@ export function CanvasTab({
                   workspace={canvas.workspaceName}
                   workspaceIconSrc={
                     iconOf(canvas.workspaceId) ??
-                    (canvas.workspaceIconId && iconUrl(canvas.workspaceIconId))
+                    (canvas.workspaceIconId &&
+                      workspaceIconUrl({
+                        iconId: canvas.workspaceIconId,
+                        iconImageUrl: canvas.workspaceIconImageUrl,
+                      }))
                   }
                 />
               ))}

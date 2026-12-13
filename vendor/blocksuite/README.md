@@ -447,9 +447,11 @@ Outside this directory, for BlockSuite:
 44. Board fonts (`model` `consts/text.ts`, `widgets/edgeless-toolbar`
     `panel/font-family-panel.ts`, marked `Capy (local change 44)`; Epo 2026-11-12):
     `FontFamily` gains `ComicNeue` and `JetBrainsMono`, and the font menu lists
-    `BoardFontFamilyList` (Fustat for `Inter`, Comic Neue, Lora, JetBrains Mono) in place
-    of AFFiNE's seven, which load from its CDN and never drew here. The faces are in
-    `src/features/blocksuite/drawingBoard.css`.
+    `BoardFontFamilyList` (Google Sans Flex for `Inter`, Comic Neue, Lora, JetBrains
+    Mono) in place of AFFiNE's seven, which load from its CDN and never drew here. The
+    faces are in `src/features/blocksuite/drawingBoard.css`, where `Inter` draws in
+    Google Sans Flex Soft (`ROND=40`; named "Google Sans Flex" in the menu, Epo
+    2026-12-14).
 
 45. Text sizes (`shared` `utils/zod-schema.ts`, `model` `elements/shape/shape.ts`,
     `widgets/edgeless-selected-rect` `auto-complete-panel.ts`, `gfx/text`
