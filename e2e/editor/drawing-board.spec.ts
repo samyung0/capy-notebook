@@ -4366,3 +4366,70 @@ test('a custom solid saves a folded sheet as one editable part', async ({
   await expect(faces).toHaveValue('ABCD\nBCFE');
   await expect(dialog.getByRole('button', { name: 'Apply' })).toBeInViewport();
 });
+
+test('build a prism, preview a corner cut and fold a flat sheet in the solid pane', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Custom solid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await click('Edit vertices and faces');
+  await page.setViewportSize({ height: 780, width: 360 });
+  const panel = page.locator('.capy-reshape');
+  const select = panel.getByRole('combobox');
+  const drawBase = async () => {
+    await click('Draw base');
+    const bounds = await panel.boundingBox();
+    const tools = await page.locator('.capy-plane-tools').boundingBox();
+    if (!bounds || !tools) throw new Error('missing drawing tools');
+    const y = (bounds.y + bounds.height + tools.y) / 2;
+    for (const [dx, dy] of [
+      [-96, 64],
+      [96, 64],
+      [96, -64],
+      [-96, -64],
+    ])
+      await page.mouse.click(180 + dx, y + dy);
+  };
+  await drawBase();
+  await click('Prism');
+  await panel.getByRole('spinbutton').fill('4');
+  await click('Apply');
+  await select.selectOption({ label: 'Edge BF' });
+  await expect(panel.getByText('Length 4 units')).toBeVisible();
+  await select.selectOption({ label: 'Face EFGH' });
+  await click('Extrude');
+  await click('Pyramid');
+  await panel.getByRole('spinbutton').fill('2');
+  await click('Cancel');
+  await click('Cut');
+  for (const label of ['AB · 50%', 'DA · 50%', 'EA · 50%'])
+    await select.selectOption({ label });
+  await click('Preview');
+  await click('Section');
+  await click('Apply');
+  await expect(select.getByRole('option', { name: /^Vertex/ })).toHaveCount(3);
+  await page.keyboard.press('ControlOrMeta+z');
+  await click('Edit vertices and faces');
+  await expect(select.getByRole('option', { name: /^Vertex/ })).toHaveCount(8);
+  await drawBase();
+  await click('Flat sheet');
+  await click('Fold');
+  for (const label of ['AB · 50%', 'CD · 50%'])
+    await select.selectOption({ label });
+  await click('Continue');
+  await panel.getByRole('spinbutton').fill('-75');
+  await click('Apply');
+  await click('Fold');
+  await expect(panel.getByRole('spinbutton')).toHaveValue('-75');
+});

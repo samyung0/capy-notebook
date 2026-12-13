@@ -3153,8 +3153,11 @@ html.dark:not([data-board-light]) .capy-board {
 .capy-solid-panel.capy-reshape {
   gap: 9px;
   width: min(272px, calc(100% - 16px));
-  max-height: calc(100% - 124px);
+  max-height: min(52%, calc(100% - 124px));
   overflow: auto;
+}
+.capy-solid-panel.capy-reshape > * {
+  flex-shrink: 0;
 }
 .capy-reshape-head,
 .capy-reshape-value,
@@ -3168,7 +3171,8 @@ html.dark:not([data-board-light]) .capy-board {
 }
 .capy-reshape-head button,
 .capy-reshape-step button,
-.capy-reshape .capy-reshape-coordinates {
+.capy-build-actions button,
+.capy-build > button {
   height: 30px;
   padding: 0 8px;
   font-size: 13px;
@@ -3205,7 +3209,31 @@ html.dark:not([data-board-light]) .capy-board {
   cursor: default;
   opacity: 0.3;
 }
-.capy-reshape .capy-reshape-coordinates[aria-pressed="true"] {
+.capy-build-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.capy-build-actions > button,
+.capy-build-actions > select {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.capy-build-actions > button,
+.capy-build > button {
+  border-radius: 6px;
+}
+.capy-reshape .capy-build-actions > button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.capy-build .capy-fold-range {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--affine-primary-color);
+}
+.capy-build-actions button[data-primary],
+.capy-build-actions button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--affine-primary-color) 10%, transparent);
   border-color: var(--affine-primary-color);
 }

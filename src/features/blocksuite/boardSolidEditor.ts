@@ -21,6 +21,13 @@ import {
   type Tag,
 } from '@/features/solid/catch';
 import {
+  areaOf,
+  canSection,
+  edgesOf,
+  fromPreset,
+  hinges,
+} from '@/features/solid/construction';
+import {
   type Box,
   DEFAULT_TURN,
   degreesAt,
@@ -97,6 +104,7 @@ import {
   translated,
 } from '@/features/solid/moveSurface';
 import { dashOf, FONT, paintFigure, widthOf } from '@/features/solid/paint';
+import { type Snap, snapVertex } from '@/features/solid/snapSurface';
 import type { Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { PAPER } from './boardData';
@@ -110,6 +118,18 @@ import {
   solidInk,
 } from './boardSolid';
 import { hugeIcon, mathsIcon } from './boardTools';
+import {
+  beginFold,
+  beginRaise,
+  constructionPanel,
+  type Draft,
+  draftClick,
+  draftPreview,
+  drawDraft,
+  letters,
+  modelPoint,
+  type Operation,
+} from './solidConstruction';
 import { drawHandles, handleAt, rounded } from './solidHandles';
 
 type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
@@ -294,10 +314,13 @@ type Custom = Surface & { id: string };
 type Reshape = {
   selection: Selection;
   coordinates: boolean;
+  snap: boolean;
+  draft?: Draft;
   blocked: boolean;
   drag?: {
     before: Custom;
     preview?: Custom;
+    guide?: Snap['guide'];
     hold?: { vertex: number; at: Vec; scale: number };
   };
 };
@@ -480,6 +503,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           reshape.blocked = false;
           drawControls();
           redraw();
+        } else if (reshape.draft) {
+          reshape.draft = undefined;
+          drawControls();
+          redraw();
         } else exitShape();
         return true;
       }
@@ -524,12 +551,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         const part = surface();
         if (!part || stackKey() !== pickedOn) reshape = undefined;
         else {
-          const { selection, drag } = reshape;
+          const { selection, drag, draft } = reshape;
+          if (draft && JSON.stringify(part) !== JSON.stringify(draft.source))
+            reshape.draft = undefined;
           if (
             selection.index >=
             (selection.kind === 'vertex'
               ? part.vertices.length
-              : part.faces.length)
+              : selection.kind === 'edge'
+                ? edgesOf(part).length
+                : part.faces.length)
           )
             reshape.selection = firstVertex;
           if (drag && JSON.stringify(part) !== JSON.stringify(drag.before))
@@ -563,15 +594,21 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     writeMarks(next, join);
     return next;
   };
+  const room = () =>
+    roomOf(
+      root,
+      controls.querySelector('.capy-solid-panel'),
+      controls.querySelector('.capy-plane-tools')
+    );
   const projection = (): Projection =>
     project(
-      reshape?.drag?.preview ? [reshape.drag.preview] : model.form,
+      reshape?.draft
+        ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
+        : reshape?.drag?.preview
+          ? [reshape.drag.preview]
+          : model.form,
       turn,
-      roomOf(
-        root,
-        controls.querySelector('.capy-solid-panel'),
-        controls.querySelector('.capy-plane-tools')
-      ),
+      room(),
       'ball',
       reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD,
       reshape?.drag?.hold
@@ -919,7 +956,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const grabHandle = (at: Vec): Grab | undefined => {
     const state = reshape;
     const part = surface();
-    if (!state || !part || !canShape(part)) return;
+    if (!state || state.draft || !part || !canShape(part)) return;
     const p = projection();
     if (!p.scale) return;
     const selection = handleAt(part, state.selection, p, at);
@@ -951,7 +988,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           (x - at[0]) / p.scale,
           (y - at[1]) / p.scale,
         ]);
-        const next = by && translated(part, selection, by);
+        const snap =
+          by && state.snap && selection.kind === 'vertex'
+            ? snapVertex(part, selection.index, by, p.turn, p.scale)
+            : null;
+        drag.guide = snap?.guide;
+        const next = snap?.shape ?? (by && translated(part, selection, by));
         state.blocked = !next;
         drag.preview = next ? { ...next, id: part.id } : undefined;
         drag.hold =
@@ -966,6 +1008,27 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const click = (at: Vec) => {
     if (reshape) {
       const p = projection();
+      if (reshape.draft) {
+        draftClick(reshape.draft, p, room(), at);
+        drawControls();
+        redraw();
+        return;
+      }
+      const part = surface();
+      if (!part) return;
+      let edge = -1,
+        distance = 9;
+      for (const [index, [a, b]] of edgesOf(part).entries()) {
+        const { off } = offLine(at, [p.points[a], p.points[b]]);
+        if (off < distance) {
+          edge = index;
+          distance = off;
+        }
+      }
+      if (edge >= 0) {
+        selectPart(reshape, { index: edge, kind: 'edge' });
+        return;
+      }
       const flat = frontFace(p, at)?.flat;
       if (flat)
         selectPart(reshape, { index: faceRef(p, flat).face, kind: 'face' });
@@ -993,7 +1056,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
   const setTurn = (next: Turn) => {
-    if (reshape?.drag) return;
+    if (reshape?.drag || reshape?.draft?.op.mode === 'base') return;
     turn = settledTurn(next);
     turned = true;
     redraw();
@@ -1173,6 +1236,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const p = projection();
     const part = p.form[0];
     if (reshape && part.kind === 'surface') {
+      if (reshape.draft) {
+        if (reshape.draft.op.mode !== 'base')
+          paintFigure(ctx, figureOf(p, model.hiddenEdges, []), solidInk(paper));
+        drawDraft(ctx, reshape.draft, p, room(), paper.ink, paper.paper);
+        return;
+      }
       const slots = figureOf(
         p,
         model.hiddenEdges,
@@ -1193,6 +1262,26 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         paper.paper,
         paper.ink
       );
+      const guide = reshape.drag?.guide;
+      if (guide) {
+        const to = modelPoint(part, p, guide.to);
+        ctx.save();
+        ctx.strokeStyle = '#1e96eb';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]);
+        strokeLine([modelPoint(part, p, guide.from), to]);
+        if (guide.reference)
+          strokeLine(guide.reference.map((v) => modelPoint(part, p, v)));
+        ctx.setLineDash([]);
+        const hint = {
+          midpoint: m.drawing_board_build_midpoint,
+          parallel: m.drawing_board_build_parallel,
+          perpendicular: m.drawing_board_build_perpendicular,
+          vertex: m.drawing_board_build_vertex,
+        }[guide.kind];
+        drawTagChip(ctx, hint(), to[0], to[1] - 38, width);
+        ctx.restore();
+      }
       return;
     }
     const figure = figureNow(p);
@@ -1481,23 +1570,91 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       blocked: false,
       coordinates: false,
       selection: firstVertex,
+      snap: true,
     };
     drawControls();
     redraw();
   };
   const shapeControls = (state: Reshape, part: Custom) => {
+    const refresh = () => {
+      drawControls();
+      redraw();
+    };
+    const begin = (op: Operation) => {
+      if (!state.drag && canShape(part)) {
+        state.draft = { op, source: part };
+        refresh();
+      }
+    };
+    const tools = html`<div class="capy-plane-tools">
+        <div class="capy-plane-row capy-solid-row">
+          <button type="button" class="capy-solid-view" @click=${() => {
+            if (state.draft) {
+              state.draft = undefined;
+              refresh();
+            } else exitShape();
+          }}>${m.action_back()}</button>
+          ${state.draft?.op.mode === 'base' ? nothing : html`<span class="capy-solid-divider"></span>${viewButtons(() => DEFAULT_TURN, setTurn)}`}
+        </div>
+      </div>`;
+    const draft = state.draft;
+    if (draft)
+      return [
+        constructionPanel(draft, {
+          apply: (shape, keep) => {
+            if (
+              reshape !== state ||
+              state.draft !== draft ||
+              !canShape(part) ||
+              JSON.stringify(part) !== JSON.stringify(draft.source)
+            )
+              return;
+            state.draft = undefined;
+            state.selection = firstVertex;
+            const id = keep ? part.id : newPartId();
+            writeForm([{ ...shape, id }]);
+            if (!reshape) startReshape();
+            refresh();
+          },
+          cancel: () => {
+            state.draft = undefined;
+            refresh();
+          },
+          marked: shown().length > 0,
+          refresh,
+        }),
+        tools,
+      ];
     const selected = state.selection;
+    const edges = edgesOf(part);
+    const bends = hinges(part);
+    const cut = canSection(part);
+    const foldable = part.faces.length === 1 || bends.length > 0;
+    const foldHere = () => {
+      if (part.faces.length === 1) begin({ mode: 'crease', sites: [] });
+      else if (bends.length) {
+        const i = bends.findIndex((h) =>
+          selected.kind === 'edge'
+            ? letters(h.edge) === letters(edges[selected.index])
+            : selected.kind === 'face' && h.face === selected.index
+        );
+        begin(beginFold(part, Math.max(0, i)));
+      }
+    };
     const shownPart = state.drag?.preview ?? part;
     const xyz = selectedPosition(shownPart, selected);
     const title = (sel: Selection) =>
       sel.kind === 'vertex'
         ? m.drawing_board_solid_surface_vertex({ name: LETTERS[sel.index] })
-        : m.drawing_board_solid_surface_face({
-            name: part.faces[sel.index].map((i) => LETTERS[i]).join(''),
-          });
+        : sel.kind === 'edge'
+          ? m.drawing_board_build_edge({ name: letters(edges[sel.index]) })
+          : m.drawing_board_solid_surface_face({
+              name: part.faces[sel.index].map((i) => LETTERS[i]).join(''),
+            });
     const options: Selection[] = [
       ...part.vertices.map((_, index) => ({ index, kind: 'vertex' as const })),
       ...part.faces.map((_, index) => ({ index, kind: 'face' as const })),
+      ...edges.map((_, index) => ({ index, kind: 'edge' as const })),
     ];
     const axisLabels = ['X', 'Y', 'Z'];
     const step = (axis: number, amount: number) => {
@@ -1524,30 +1681,40 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           <strong>${m.drawing_board_solid_surface_move()}</strong>
           <button type="button" @click=${editFaces}>${m.drawing_board_solid_surface_data()}</button>
         </div>
+        <div class="capy-build-actions">
+          <button type="button" @click=${() => begin({ mode: 'base', points: [], spacing: 5 })}>${m.drawing_board_build_draw()}</button>
+          <button type="button" ?disabled=${!foldable} title=${foldable ? '' : m.drawing_board_build_flat()} @click=${foldHere}>${m.drawing_board_build_fold()}</button>
+          <button type="button" ?disabled=${!cut} title=${cut ? '' : m.drawing_board_build_closed()} @click=${() => begin({ mode: 'cut', sites: [] })}>${m.drawing_board_build_cut()}</button>
+        </div>
         <select aria-label=${m.drawing_board_solid_surface_pick()}
           @change=${(e: Event) => selectPart(state, options[(e.target as HTMLSelectElement).selectedIndex])}>
           ${options.map((opt) => html`<option .selected=${live(selected.kind === opt.kind && selected.index === opt.index)}>${title(opt)}</option>`)}
         </select>
-        <div class="capy-reshape-fields" role="group" aria-label=${selected.kind === 'face' ? m.drawing_board_solid_surface_centre() : title(selected)}>
+        ${selected.kind === 'face' ? html`<div class="capy-reshape-head"><span>${m.drawing_board_build_area({ value: rounded(areaOf(shownPart, part.faces[selected.index])) })}</span><button type="button" @click=${() => begin(beginRaise(part, selected.index, 'prism'))}>${m.drawing_board_build_raise()}</button></div>` : nothing}
+        ${
+          selected.kind === 'edge'
+            ? html`<strong>${m.drawing_board_build_length({ value: rounded(length3(sub(part.vertices[edges[selected.index][0]], part.vertices[edges[selected.index][1]]))) })}</strong>`
+            : html`<div class="capy-reshape-fields" role="group" aria-label=${selected.kind === 'face' ? m.drawing_board_solid_surface_centre() : title(selected)}>
           ${xyz.map(
             (n, i) => html`<div>
             <div class="capy-reshape-value"><b>${axisLabels[i]}</b><output aria-label=${axisLabels[i]} .value=${live(rounded(n))}></output></div>
             <div class="capy-reshape-step">${step(i, -SIZE_STEP)}${step(i, SIZE_STEP)}</div>
           </div>`
           )}
+        </div>`
+        }
+        <div class="capy-build-actions">
+        <button type="button" aria-pressed=${state.coordinates} @click=${toggleCoordinates}>${m.drawing_board_solid_surface_coordinates()}</button>
+        <button type="button" aria-pressed=${state.snap} @click=${() => {
+          state.snap = !state.snap;
+          refresh();
+        }}>${m.drawing_board_build_snap()}</button>
         </div>
-        <button type="button" class="capy-reshape-coordinates" aria-pressed=${state.coordinates} @click=${toggleCoordinates}>${m.drawing_board_solid_surface_coordinates()}</button>
         <div class="capy-reshape-hint" role="status" ?data-blocked=${state.blocked}>
-          ${state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
+          ${state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'edge' ? m.drawing_board_build_edge_help() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
         </div>
       </div>
-      <div class="capy-plane-tools">
-        <div class="capy-plane-row capy-solid-row">
-          <button type="button" class="capy-solid-view" @click=${exitShape}>${m.action_back()}</button>
-          <span class="capy-solid-divider"></span>
-          ${viewButtons(() => DEFAULT_TURN, setTurn)}
-        </div>
-      </div>
+      ${tools}
     `;
   };
   const formRows = (form: SolidForm) => html`
@@ -1563,6 +1730,22 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       </select>
     </label>
     ${sizeRows(form, 0)}
+    ${
+      fromPreset(form)
+        ? html`<button class="capy-solid-add-button" type="button" @click=${() => {
+            const converted = fromPreset(form);
+            if (
+              converted &&
+              JSON.stringify(form) === JSON.stringify(model.form) &&
+              !model.isLocked() &&
+              !gfx.doc.readonly
+            ) {
+              writeForm([{ ...converted, id: newPartId() }]);
+              startReshape();
+            }
+          }}>${m.drawing_board_build_convert()}</button>${shown().length ? html`<span class="capy-reshape-hint">${m.drawing_board_build_marks()}</span>` : nothing}`
+        : nothing
+    }
     ${form.slice(1).map((_, i) => topRow(form, i + 1))}
     ${
       form[0].kind === 'surface'

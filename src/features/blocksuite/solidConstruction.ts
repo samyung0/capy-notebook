@@ -1,0 +1,518 @@
+import { html, nothing } from 'lit';
+import { live } from 'lit/directives/live.js';
+import { offLine } from '@/features/solid/catch';
+import {
+  crease,
+  edgesOf,
+  extrude,
+  fold,
+  type Hinge,
+  hinges,
+  locationOf,
+  type Site,
+  sheetOf,
+  sitesOf,
+  sliceSolid,
+} from '@/features/solid/construction';
+import type { Box, Projection } from '@/features/solid/figure';
+import { LETTERS, sub, type Vec, type Vec3 } from '@/features/solid/mesh';
+import type { Surface } from '@/features/solid/surface';
+import { m } from '@/i18n';
+import { rounded } from './solidHandles';
+
+type Base = { mode: 'base'; points: Vec[]; spacing: number };
+type Pick = {
+  mode: 'crease' | 'cut';
+  sites: Site[];
+  result?: 'positive' | 'negative' | 'section';
+};
+type Bend = {
+  mode: 'fold';
+  sheet: Surface;
+  hinges: Hinge[];
+  selected: number;
+  value: string;
+  crease?: Pick;
+};
+type Raise = {
+  mode: 'raise';
+  sheet: Surface;
+  face: number;
+  kind: 'pyramid' | 'prism';
+  value: string;
+  base?: Base;
+};
+export type Operation = Base | Pick | Bend | Raise;
+export type Draft = { source: Surface; op: Operation };
+export const letters = (ids: number[]) => ids.map((i) => LETTERS[i]).join('');
+const name = (p: Site) =>
+  p.a === p.b
+    ? LETTERS[p.a]
+    : letters([p.a, p.b]) + ' · ' + rounded(p.t * 100) + '%';
+const pickCount = (p: Pick) => (p.mode === 'cut' ? 3 : 2);
+export function beginFold(sheet: Surface, index = 0, from?: Pick): Bend {
+  const options = hinges(sheet);
+  return {
+    crease: from,
+    hinges: options,
+    mode: 'fold',
+    selected: index,
+    sheet,
+    value: rounded(options[index].angle),
+  };
+}
+export const beginRaise = (
+  sheet: Surface,
+  face: number,
+  kind: Raise['kind'],
+  base?: Base
+): Raise => ({ base, face, kind, mode: 'raise', sheet, value: '' });
+export function outcome({ source, op }: Draft): Surface | null {
+  switch (op.mode) {
+    case 'base':
+      return sheetOf(op.points);
+    case 'raise':
+      return extrude(op.sheet, op.face, op.kind, Number(op.value), !!op.base);
+    case 'fold':
+      return op.value.trim()
+        ? fold(op.sheet, op.hinges[op.selected], Number(op.value))
+        : null;
+    case 'crease':
+      return crease(source, op.sites);
+    case 'cut':
+      return op.result
+        ? (sliceSolid(source, op.sites)?.[op.result] ?? null)
+        : null;
+  }
+}
+export function draftPreview(draft: Draft) {
+  const { op, source } = draft;
+  if (op.mode === 'fold' || op.mode === 'raise')
+    return outcome(draft) ?? op.sheet;
+  return op.mode === 'cut' && op.result ? (outcome(draft) ?? source) : source;
+}
+export const keepMarks = (op: Operation) => op.mode === 'fold' && !op.crease;
+const grid = (box: Box, spacing: number) => {
+  const x = box.x + box.w / 2,
+    y = box.y + box.h / 2;
+  const scale = Math.max(1, Math.min(box.w, box.h) - 24) / (spacing * 2);
+  const toScreen = ([u, v]: Vec): Vec => [x + scale * u, y - scale * v];
+  const fromScreen = ([u, v]: Vec): Vec => [
+    Math.round(((u - x) * 2) / scale) / 2,
+    Math.round(((y - v) * 2) / scale) / 2,
+  ];
+  return { fromScreen, toScreen };
+};
+function siteAt(source: Surface, p: Projection, at: Vec) {
+  let best = 16;
+  let result: Site | undefined;
+  for (const site of sitesOf(source)) {
+    const { a, b } = site;
+    const [x, y] = mid(p.points[a], p.points[b]);
+    const distance = Math.hypot(x - at[0], y - at[1]);
+    if (distance < best) {
+      best = distance;
+      result = site;
+    }
+  }
+  if (result) return result;
+  best = 10;
+  for (const [a, b] of edgesOf(source)) {
+    const { off, t } = offLine(at, [p.points[a], p.points[b]]);
+    if (off < best) {
+      best = off;
+      result = { a, b, t: Math.round(t * 100) / 100 };
+    }
+  }
+  return result;
+}
+function pickSite(op: Pick, site: Site) {
+  const found = op.sites.findIndex(
+    (p) => p.a === site.a && p.b === site.b && p.t === site.t
+  );
+  if (found >= 0) op.sites.splice(found, 1);
+  else if (op.sites.length < pickCount(op)) op.sites.push({ ...site });
+}
+export function draftClick(
+  { op, source }: Draft,
+  p: Projection,
+  box: Box,
+  at: Vec
+) {
+  if (op.mode === 'base') {
+    const q = grid(box, op.spacing).fromScreen(at);
+    if (
+      op.points.length < 8 &&
+      q.every((n) => Math.abs(n) <= op.spacing) &&
+      !op.points.some(([x, y]) => x === q[0] && y === q[1])
+    )
+      op.points.push(q);
+  } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
+    const site = siteAt(source, p, at);
+    if (site) pickSite(op, site);
+  }
+}
+
+const mid = ([x, y]: Vec, [u, v]: Vec): Vec => [(x + u) / 2, (y + v) / 2];
+export function modelPoint(s: Surface, p: Projection, q: Vec3) {
+  // Match the offset introduced by solidOf, including the vertical centring.
+  return p.onScreen(sub(q, sub(s.vertices[0], p.solid.vertices[0])));
+}
+export function drawDraft(
+  ctx: CanvasRenderingContext2D,
+  draft: Draft,
+  p: Projection,
+  box: Box,
+  ink: string,
+  paper: string
+) {
+  const { source, op } = draft;
+  ctx.save();
+  const path = (ps: Vec[], closed = false) => {
+    if (!ps.length) return;
+    ctx.beginPath();
+    ctx.moveTo(...ps[0]);
+    for (const q of ps.slice(1)) ctx.lineTo(...q);
+    if (closed) {
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(117,87,223,0.18)';
+      ctx.fill();
+    }
+    ctx.stroke();
+  };
+  const dot = ([x, y]: Vec, r: number, fill: string) => {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.stroke();
+  };
+  ctx.lineJoin = 'round';
+  ctx.font = 'bold 13px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  const accent = '#7557df';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  if (op.mode === 'base') {
+    const n = op.spacing;
+    const { toScreen } = grid(box, n);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1;
+    for (let i = -n; i <= n; i += 0.5) {
+      ctx.globalAlpha = Number.isInteger(i) ? 0.16 : 0.065;
+      path([toScreen([-n, i]), toScreen([n, i])]);
+      path([toScreen([i, -n]), toScreen([i, n])]);
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = accent;
+    const ps = op.points.map(toScreen);
+    path(ps, ps.length >= 3);
+    const sheet = sheetOf(op.points);
+    if (sheet)
+      for (const [a, b] of edgesOf(sheet))
+        if (Math.abs(a - b) !== 1 && Math.abs(a - b) !== ps.length - 1)
+          path([ps[a], ps[b]]);
+    for (const [i, q] of ps.entries()) {
+      dot(q, 5, paper);
+      ctx.fillStyle = ink;
+      ctx.fillText(LETTERS[i], q[0], q[1] - 9);
+    }
+  } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
+    const pos = (q: Vec3) => modelPoint(source, p, q);
+    const section =
+      op.mode === 'cut' ? sliceSolid(source, op.sites)?.section : null;
+    if (section) path(section.vertices.map(pos), true);
+    else path(op.sites.map((site) => pos(locationOf(source, site))));
+    for (const [a, b] of edgesOf(source))
+      dot(mid(p.points[a], p.points[b]), 4, paper);
+    for (const [i, site] of op.sites.entries()) {
+      const q = pos(locationOf(source, site));
+      dot(q, 9, accent);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(String(i + 1), q[0], q[1] + 4);
+    }
+  } else if (op.mode === 'fold') {
+    const h = op.hinges[op.selected];
+    path(
+      op.sheet.faces[h.face].map((i) => p.points[i]),
+      true
+    );
+    ctx.lineWidth = 4;
+    path(h.edge.map((i) => p.points[i]));
+  } else if (op.mode === 'cut' && op.result !== 'section') {
+    const result = p.form[0];
+    if (result.kind === 'surface')
+      path(
+        result.faces[0].map((i) => p.points[i]),
+        true
+      );
+  }
+  ctx.restore();
+}
+
+type Commands = {
+  refresh: () => void;
+  cancel: () => void;
+  apply: (shape: Surface, keep: boolean) => void;
+  marked: boolean;
+};
+export function constructionPanel(draft: Draft, cmd: Commands) {
+  const { source, op } = draft;
+  const next = outcome(draft);
+  const edit = (fn: () => void) => () => {
+    fn();
+    cmd.refresh();
+  };
+  const change = (to: Operation) => {
+    draft.op = to;
+    cmd.refresh();
+  };
+  const action = (
+    text: string,
+    run: () => void,
+    disabled = false,
+    primary = false
+  ) =>
+    html`<button type="button" ?data-primary=${primary} ?disabled=${disabled} @click=${run}>${text}</button>`;
+  const apply = () =>
+    action(
+      m.action_apply(),
+      () => {
+        if (next) cmd.apply(next, keepMarks(op));
+      },
+      !next,
+      true
+    );
+  const note = (text: string) =>
+    html`<div class="capy-reshape-hint" role="status">${text}</div>`;
+  const cancel = action(m.action_cancel(), cmd.cancel);
+  const actions = (...buttons: ReturnType<typeof action>[]) =>
+    html`<div class="capy-build-actions">${buttons}</div>`;
+  const input = (
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    min: number,
+    max: number,
+    step: number
+  ) => html`<label><span>${label}</span>
+  <input type="number" inputmode="decimal" min=${min} max=${max} step=${step} .value=${live(value)} @input=${(
+    event: Event
+  ) => {
+    set((event.target as HTMLInputElement).value);
+    cmd.refresh();
+  }}/></label>`;
+  const invalid = note(m.drawing_board_build_invalid());
+  const body = () => {
+    switch (op.mode) {
+      case 'base':
+        return html`
+    <label><span>${m.drawing_board_build_grid()}</span><select @change=${(
+      e: Event
+    ) => {
+      op.spacing = Number((e.target as HTMLSelectElement).value);
+      cmd.refresh();
+    }}>
+      ${[5, 10, 20].map((n) => html`<option .selected=${live(n === op.spacing)} ?disabled=${op.points.some((pt) => pt.some((v) => Math.abs(v) > n))} value=${n}>${2 * n} × ${2 * n}</option>`)}
+    </select></label>
+    ${note(op.points.length >= 3 && !next ? m.drawing_board_build_base_error() : next && next.faces.length > 1 ? m.drawing_board_build_panels() : m.drawing_board_build_base_help())}
+    ${actions(
+      action(
+        m.drawing_board_build_prism(),
+        () => next && change(beginRaise(next, 0, 'prism', op)),
+        !next
+      ),
+      action(
+        m.drawing_board_build_pyramid(),
+        () => next && change(beginRaise(next, 0, 'pyramid', op)),
+        !next
+      ),
+      action(
+        m.drawing_board_build_sheet(),
+        () => next && cmd.apply(next, false),
+        !next
+      )
+    )}
+    ${actions(
+      cancel,
+      action(
+        m.drawing_board_build_undo(),
+        edit(() => op.points.pop()),
+        !op.points.length
+      )
+    )}
+    ${note(m.drawing_board_build_base_warn())}`;
+      case 'raise':
+        return html`
+    ${actions(
+      action(
+        m.drawing_board_build_prism(),
+        edit(() => {
+          op.kind = 'prism';
+        }),
+        false,
+        op.kind === 'prism'
+      ),
+      action(
+        m.drawing_board_build_pyramid(),
+        edit(() => {
+          op.kind = 'pyramid';
+        }),
+        false,
+        op.kind === 'pyramid'
+      )
+    )}
+    ${input(
+      m.drawing_board_solid_height(),
+      op.value,
+      (v) => {
+        op.value = v;
+      },
+      0,
+      40,
+      0.5
+    )}
+    ${op.value && !next ? invalid : nothing}
+    ${
+      op.base
+        ? action(m.drawing_board_build_adjust(), () => {
+            if (op.base) change(op.base);
+          })
+        : nothing
+    }
+    ${actions(cancel, apply())}`;
+      case 'fold':
+        return html`
+    <select aria-label=${m.drawing_board_build_fold()} @change=${(e: Event) => change(beginFold(op.sheet, (e.target as HTMLSelectElement).selectedIndex, op.crease))}>
+    ${op.hinges.map((h, i) => html`<option .selected=${live(op.selected === i)}>${m.drawing_board_build_hinge({ edge: letters(h.edge), face: letters(op.sheet.faces[h.face]) })}</option>`)}</select>
+    ${input(
+      m.drawing_board_build_angle(),
+      op.value,
+      (v) => {
+        op.value = v;
+      },
+      -180,
+      180,
+      1
+    )}
+    <input class="capy-fold-range" aria-label=${m.drawing_board_build_angle()} type="range" min="-179" max="179" step="1" .value=${live(op.value)} @input=${(
+      e: Event
+    ) => {
+      op.value = (e.target as HTMLInputElement).value;
+      cmd.refresh();
+    }}/>
+    ${note(m.drawing_board_build_fold_help())}
+    ${op.value && !next ? invalid : nothing}
+    ${
+      op.crease
+        ? action(m.drawing_board_build_points(), () => {
+            if (op.crease) change(op.crease);
+          })
+        : nothing
+    }
+    ${actions(cancel, apply())}`;
+      case 'cut':
+      case 'crease': {
+        const cutting = op.mode === 'cut';
+        const sites = sitesOf(source);
+        const full = op.sites.length === pickCount(op);
+        const sliced = cutting && full ? sliceSolid(source, op.sites) : null;
+        if (op.result)
+          return html`
+      ${actions(
+        ...(['positive', 'negative', 'section'] as const).map((key, i) =>
+          action(
+            [
+              m.drawing_board_build_side_a(),
+              m.drawing_board_build_side_b(),
+              m.drawing_board_build_section(),
+            ][i],
+            edit(() => {
+              op.result = key;
+            }),
+            !sliced?.[key],
+            op.result === key
+          )
+        )
+      )}
+      ${action(
+        m.drawing_board_build_points(),
+        edit(() => {
+          op.result = undefined;
+        })
+      )}
+      ${actions(cancel, apply())}`;
+        return html`
+      ${note(cutting ? m.drawing_board_build_pick_cut() : m.drawing_board_build_pick_crease())}
+      <div class="capy-build-actions">${op.sites.map((p, i) =>
+        action(
+          name(p) + ' ×',
+          edit(() => op.sites.splice(i, 1))
+        )
+      )}
+      ${
+        full
+          ? nothing
+          : html`<select aria-label=${m.drawing_board_build_choose()} @change=${(
+              e: Event
+            ) => {
+              const el = e.target as HTMLSelectElement;
+              if (el.selectedIndex <= 0) return;
+              pickSite(op, sites[el.selectedIndex - 1]);
+              el.selectedIndex = 0;
+              cmd.refresh();
+            }}><option disabled selected>${m.drawing_board_build_choose()}</option>${sites.map((site) => html`<option>${name(site)}</option>`)}</select>`
+      }</div>
+      ${op.sites.map((site) =>
+        site.a === site.b
+          ? nothing
+          : input(
+              m.drawing_board_build_percent({
+                edge: letters([site.a, site.b]),
+              }),
+              site.t ? rounded(site.t * 100) : '',
+              (v) => {
+                site.t = Number(v) / 100;
+              },
+              1,
+              99,
+              1
+            )
+      )}
+      ${full && !(cutting ? sliced : next) ? note(cutting ? m.drawing_board_build_cut_error() : m.drawing_board_build_crease_error()) : nothing}
+      ${actions(
+        cancel,
+        cutting
+          ? action(
+              m.drawing_board_build_preview(),
+              edit(() => {
+                op.result = sliced?.positive
+                  ? 'positive'
+                  : sliced?.negative
+                    ? 'negative'
+                    : 'section';
+              }),
+              !sliced,
+              true
+            )
+          : action(
+              m.drawing_board_build_next(),
+              () => next && change(beginFold(next, 0, op)),
+              !next,
+              true
+            )
+      )}
+    `;
+      }
+    }
+  };
+  const title = {
+    base: m.drawing_board_build_draw,
+    crease: m.drawing_board_build_fold,
+    cut: m.drawing_board_build_cut,
+    fold: m.drawing_board_build_fold,
+    raise: m.drawing_board_build_raise,
+  }[op.mode];
+  return html`<div class="capy-solid-panel capy-reshape capy-build"><strong>${title()}</strong>${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
+}

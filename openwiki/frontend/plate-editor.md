@@ -6412,7 +6412,27 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     that the same editable part is still there and writes the complete shape in
     one undo step. Coordinates run from −20 to 20. Use up to 16 points, 24 flat
     convex faces of 3–8 vertices, 48 edges and two faces per edge. A sheet
-    may be open. For a cut, enter the remaining faces and the section explicitly.
+    may be open.
+  - **Solid construction** (`solidConstruction.ts`, `solid/construction.ts`,
+    `solid/snapSurface.ts`). A standalone flat-sided preset can be converted to
+    a custom solid. Tap an edge to see its length or a face to see its area
+    and extrude it. Snap guides align one coordinate with another corner or
+    an edge midpoint, or guide an incident edge parallel or perpendicular
+    to a reference edge. They use 3D constraints and a screen-distance threshold.
+    **Draw base** accepts 3–8 ordered grid points, with a half-unit pitch.
+    Choose Flat sheet, or enter a prism or pyramid height. An indented
+    outline is split into convex panels with visible seams. **Fold** splits
+    a flat sheet across two corners or edge points, or uses a shared edge
+    separating two groups of panels. Choose which panel moves. The signed
+    angle is measured from flat and rotates that side rigidly about the crease.
+    **Cut** intersects a closed convex solid with a plane through three
+    corners or points along edges. Midpoints are shown explicitly. Percentages
+    are measured from the first named endpoint. Preview a side with its
+    section as a new face, or the section alone. The same surface bounds
+    limit each result. A preview stays local until applied. Flat sheet commits
+    the drawn base immediately. Changes to topology use a new part id so
+    old marks are hidden and Undo restores them. Moving an existing hinge
+    retains its part id. Concurrent form changes discard the pending draft.
     Each face blocks sight from either side. The painter clips each edge and
     automatic segment against the faces in the current projection and merges
     occluded intervals. Explicit segment styles still cover the entire segment.

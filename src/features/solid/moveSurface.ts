@@ -1,3 +1,4 @@
+import { edgesOf } from './construction';
 import { type Turn, turned, unturned } from './figure';
 import {
   add,
@@ -14,7 +15,7 @@ import {
 } from './mesh';
 import { type Surface, validSurface } from './surface';
 
-export type Selection = { kind: 'vertex' | 'face'; index: number };
+export type Selection = { kind: 'vertex' | 'face' | 'edge'; index: number };
 export const firstVertex: Selection = { index: 0, kind: 'vertex' };
 export const axes: Vec3[] = [
   [1, 0, 0],
@@ -23,7 +24,11 @@ export const axes: Vec3[] = [
 ];
 
 export const selectedIndices = (s: Surface, sel: Selection) =>
-  sel.kind === 'face' ? s.faces[sel.index] : [sel.index];
+  sel.kind === 'face'
+    ? s.faces[sel.index]
+    : sel.kind === 'edge'
+      ? edgesOf(s)[sel.index]
+      : [sel.index];
 export const selectedPosition = (s: Surface, sel: Selection) =>
   mean(selectedIndices(s, sel).map((i) => s.vertices[i]));
 
@@ -46,7 +51,7 @@ export function translated(
 
 // A face constrains translation when two independent directions within
 // it stay fixed. Two parallel edges can still move apart like a hinge.
-function constraints(s: Surface, selected: number[]) {
+export function constraints(s: Surface, selected: number[]) {
   const normals: Vec3[] = [];
   for (const face of s.faces) {
     if (face.length < 4) continue;

@@ -32,7 +32,7 @@ export function handleAt(s: Surface, sel: Selection, p: Projection, at: Vec) {
       hit = selection;
     }
   };
-  test(centreOf(s, sel, p), sel);
+  if (sel.kind !== 'edge') test(centreOf(s, sel, p), sel);
   for (let i = 0; i < s.vertices.length; i++)
     test(p.points[i], { index: i, kind: 'vertex' });
   return hit;
@@ -62,6 +62,15 @@ export function drawHandles(
     ctx.strokeStyle = accent;
     ctx.stroke();
   }
+  if (sel.kind === 'edge') {
+    const [a, b] = selectedIndices(s, sel);
+    ctx.beginPath();
+    ctx.moveTo(...p.points[a]);
+    ctx.lineTo(...p.points[b]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+  }
   const disc = ([x, y]: Vec, r: number, fill: string, stroke: string) => {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -75,7 +84,7 @@ export function drawHandles(
   ctx.textBaseline = 'middle';
   for (let i = 0; i < s.vertices.length; i++)
     disc(p.points[i], 4.5, paper, accent);
-  disc(centre, 7, accent, paper);
+  if (sel.kind !== 'edge') disc(centre, 7, accent, paper);
   const placed = [{ at: centre, w: 7 }];
   const { a } = ctx.getTransform();
   const width = ctx.canvas.width / a;
