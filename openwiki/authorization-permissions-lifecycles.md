@@ -267,7 +267,8 @@ flashcard reads) sits under the title with the item's `updatedAt` after a centre
 count, or for flashcards Card N of M just above the card.
 
 Shared notes and quizzes have a sticky **On this page** outline beside the
-reading column. Below 1024 px it folds under the title. Notes link to the
+reading column. Below 1024 px the label and links share one bordered accordion under the title.
+Choosing a link closes the accordion before the browser scrolls to the destination. Notes link to the
 nonempty top-level headings in the full document, even when the Worker streams
 the blocks in slices. Quizzes link to numbered questions. Shared flashcards
 use the same reader and show one card at a time.

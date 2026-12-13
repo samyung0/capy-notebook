@@ -622,3 +622,4 @@
 - Developer Epo requested (2026-12-13) raising the shared action row’s icons by 1 px and giving Practice more emphasis than Settings. src/features/materials/ItemActions.tsx src/features/materials/MaterialBody.tsx
 - Epo 2026-12-13 wants note films in MediaFrame with resize handles and settings for this embed only. Each switch inherits its file’s setting until changed. Show examples with and without sliders in the MSW lecture note. src/features/notes/blocks/FilmElement.tsx src/features/films/FilmEmbed.tsx src/mocks/noteContent/bio.ts
 - Epo 2026-12-13: shared pages follow the reading layout of blog.zortax.de/posts/benchmarking-gui-frameworks with an On this page outline beside the article. src/share/SharedNote.tsx src/share/Reader.tsx
+- Developer Epo requested (2026-12-13) the narrow On this page outline on shared notes and quizzes encloses its heading and links in one border with the shared accordion motion. src/share/Reader.tsx src/share/outline.ts

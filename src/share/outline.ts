@@ -4,7 +4,8 @@ export function bindOutline() {
   const nav = document.querySelector<HTMLElement>('.reader-outline');
   const scroll = nav?.closest<HTMLElement>('.reader-scroll');
   const toggle = nav?.querySelector('button');
-  if (!(nav && scroll && toggle)) return;
+  const panel = nav?.querySelector<HTMLElement>('#reader-links');
+  if (!(nav && scroll && toggle && panel)) return;
   const main = scroll.querySelector('main');
   if (!main || typeof ResizeObserver === 'undefined') return;
   const entries = [...nav.querySelectorAll('a')].flatMap((link) => {
@@ -14,13 +15,22 @@ export function bindOutline() {
   if (!entries.length) return;
   const controller = new AbortController();
   const { signal } = controller;
-  nav.addEventListener(
+  const desktop = window.matchMedia('(min-width: 64rem)');
+  const setOpen = (open: boolean) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    panel.dataset.open = String(open);
+    panel.inert = !desktop.matches && !open;
+  };
+  setOpen(false);
+  desktop.addEventListener('change', () => setOpen(false), { signal });
+  toggle.addEventListener('click', () => setOpen(panel.inert), { signal });
+  panel.addEventListener(
     'click',
     (event) => {
-      const open =
-        toggle.contains(event.target as Node) &&
-        toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', String(open));
+      if (desktop.matches || !(event.target as Element).closest('a')) return;
+      setOpen(false);
+      // Resolve the fragment against the collapsed layout, even mid-transition.
+      for (const animation of panel.getAnimations()) animation.finish();
     },
     { signal }
   );

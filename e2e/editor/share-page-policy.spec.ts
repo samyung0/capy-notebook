@@ -104,9 +104,14 @@ test('a narrow shared note can navigate its outline and flip embedded cards', as
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'mocha');
   const outline = page.getByRole('navigation', { name: 'On this page' });
   const toggle = outline.getByRole('button');
-  await toggle.click();
+  const links = outline.locator('#reader-links');
+  await expect(links).toHaveJSProperty('inert', true);
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(links).toHaveJSProperty('inert', false);
   await outline.getByRole('link', { name: 'Organelle overview' }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(links).toHaveCSS('height', '0px');
   await expect(
     page.getByRole('heading', { name: 'Organelle overview' })
   ).toBeInViewport();
@@ -137,6 +142,8 @@ for (const { kind, math, path } of [
     // MathLive draws the quiz's formulas.
     if (math) {
       const nav = page.getByRole('navigation', { name: 'On this page' });
+      await page.setViewportSize({ height: 800, width: 800 });
+      await nav.getByRole('button').click();
       await nav.locator('a[href="#question-6"]').click();
       const question = page.locator('#question-6');
       await expect(question).toBeInViewport();
@@ -146,6 +153,8 @@ for (const { kind, math, path } of [
       await expect(
         question.locator('[data-matching-grid] .sticky').first()
       ).toHaveCSS('background-color', paper);
+      await page.setViewportSize({ height: 800, width: 1280 });
+      await expect(nav.getByRole('link').first()).toBeVisible();
       await expect(nav.locator('[aria-current]')).toHaveAttribute(
         'href',
         '#question-6'

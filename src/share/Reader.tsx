@@ -16,31 +16,46 @@ function Outline({ sections }: { sections: Section[] }) {
     </>
   );
   return (
-    <nav aria-label={m.public_on_this_page()} className="reader-outline">
+    <nav
+      aria-label={m.public_on_this_page()}
+      className="reader-outline rounded-button border border-line lg:rounded-none lg:border-0"
+    >
       <div className="reader-label hidden items-center gap-2 lg:flex">
         {title}
       </div>
       <button
         aria-controls="reader-links"
         aria-expanded="false"
-        className="peer flex w-full items-center gap-2 rounded-button border border-line px-3 py-2.5 hover:bg-item-hover lg:hidden"
+        className="group flex w-full items-center gap-2 rounded-[inherit] px-3 py-2.5 hover:bg-item-hover aria-expanded:rounded-b-none lg:hidden"
         type="button"
       >
         {title}
-        <Icon className="ml-auto" name="chevronDown" size={16} />
+        <Icon
+          className="motion-accordion-chevron ml-auto group-aria-expanded:rotate-180"
+          name="chevronDown"
+          size={16}
+        />
       </button>
-      <ol
-        className="mt-2 hidden border-divider border-l peer-aria-expanded:block lg:block"
+      <div
+        className="max-lg:motion-accordion"
+        data-open="false"
         id="reader-links"
       >
-        {sections.map(({ id, title, depth = 0 }) => (
-          <li key={id}>
-            <a href={`#${id}`} style={{ paddingInlineStart: 12 + depth * 12 }}>
-              {title}
-            </a>
-          </li>
-        ))}
-      </ol>
+        <div>
+          <ol className="mx-3 border-divider border-t py-1.5 lg:mx-0 lg:mt-2 lg:border-t-0 lg:border-l lg:py-0">
+            {sections.map(({ id, title, depth = 0 }) => (
+              <li key={id}>
+                <a
+                  href={`#${id}`}
+                  style={{ paddingInlineStart: 12 + depth * 12 }}
+                >
+                  {title}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
     </nav>
   );
 }
