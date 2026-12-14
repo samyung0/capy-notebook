@@ -179,10 +179,11 @@ type CardContent struct {
 // empty-string sentinel is needed because JSON null is indistinguishable from
 // an omitted field with a single pointer.
 type UpdateMaterialReq struct {
-	Title          *MaterialTitle `json:"title,omitempty" minLength:"1"`
-	TopicID        *string        `json:"topicId,omitempty" doc:"Topic to file under; empty string unfiles; omit to leave unchanged"`
-	ScopeTopics    *[]string      `json:"scopeTopics,omitempty"`
-	ScopeFileNames *[]string      `json:"scopeFileNames,omitempty"`
+	NoteFont       *store.NoteFont `json:"noteFont,omitempty"`
+	Title          *MaterialTitle  `json:"title,omitempty" minLength:"1"`
+	TopicID        *string         `json:"topicId,omitempty" doc:"Topic to file under; empty string unfiles; omit to leave unchanged"`
+	ScopeTopics    *[]string       `json:"scopeTopics,omitempty"`
+	ScopeFileNames *[]string       `json:"scopeFileNames,omitempty"`
 	// A note's, quiz's or set's banner (Epo 2026-12-08).
 	CoverPatch
 	// Tags shown on Explore and the public page; they play no part in study.

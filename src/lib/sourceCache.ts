@@ -1,4 +1,4 @@
-import type { MaterialKind } from '@/api/types';
+import type { MaterialKind, NoteFont } from '@/api/types';
 
 /**
  * What this device keeps of opened items, in the browser's Cache Storage, one
@@ -47,6 +47,7 @@ export interface DeviceCopyRow {
   /** For painting before the material read answers. */
   kind: MaterialKind;
   materialId: string;
+  noteFont?: NoteFont;
   /** The account the copy belongs to. */
   owner: string;
   /** The room whose state it holds: another name means the state was thrown

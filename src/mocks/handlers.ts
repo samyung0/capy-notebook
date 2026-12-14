@@ -11,7 +11,6 @@ import type {
   AssignmentFormReq,
   CloneFileReq,
   CloneMaterialReq,
-  CoverConfig,
   CreateBlankFileReq,
   CreateWorkspaceReq,
   CreditSettings,
@@ -41,6 +40,7 @@ import type {
   TrashItem,
   UpdateConversationReq,
   UpdateFlashcardSetReq,
+  UpdateMaterialReq,
   UpdateQuizMetadataReq,
   Workspace,
   WorkspaceActivity,
@@ -1488,6 +1488,7 @@ export const handlers = [
       ),
       id: mt.id,
       name: mt.title,
+      noteFont: mt.noteFont,
       privacy: mt.privacy,
       updatedAt: mt.updatedAt,
     });
@@ -3139,19 +3140,19 @@ export const handlers = [
   http.patch('/api/materials/:id/metadata', async ({ params, request }) => {
     const mt = db.materials.find((x) => x.id === params.id);
     if (!mt) return new HttpResponse(null, { status: 404 });
-    const body = (await request.json().catch(() => ({}))) as {
-      title?: string;
-      topicId?: string;
-      scopeTopics?: string[];
-      scopeFileNames?: string[];
-      clearCover?: boolean;
-      cover?: CoverConfig;
-      tags?: TagInput[];
-    };
+    const body = (await request.json()) as UpdateMaterialReq;
+    if (body.noteFont !== undefined) {
+      if (mt.kind !== 'note') return new HttpResponse(null, { status: 400 });
+      mt.noteFont = body.noteFont;
+    }
     if (body.title != null) mt.title = body.title;
     // Tags from the editor's own list; a rename or new tags is their edit.
     if (body.tags !== undefined) mt.tags = resolveTags('material', body.tags);
-    if (body.title != null || body.tags !== undefined)
+    if (
+      body.title != null ||
+      body.tags !== undefined ||
+      body.noteFont !== undefined
+    )
       mt.lastEditedBy = 'Kate Malone';
     // A note's, quiz's or set's banner (Edit details).
     if (body.cover || body.clearCover) writeMaterialCover(mt.id, body);

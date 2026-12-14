@@ -1430,13 +1430,13 @@ func (s *Store) UpdateFile(ctx context.Context, actorID, id string, p FilePatch)
 
 /* ------------------------------------------------------------- materials */
 
-const materialCols = `id, COALESCE(created_by,''), owner_user_id, COALESCE(workspace_id,''), workspace_name, kind, title, content, topic_id, position, scope_topics, scope_file_names, privacy, color, created_at, updated_at, revision, size_bytes, node_count, max_depth, provenance, COALESCE(parent_material_id,''), hidden, COALESCE(practice_workspace_id,''), practice_topic_id, COALESCE(canvas_workspace_id,''), COALESCE(assignment_id,''), cover`
-const materialColsM = `m.id, COALESCE(m.created_by,''), m.owner_user_id, COALESCE(m.workspace_id,''), m.workspace_name, m.kind, m.title, m.content, m.topic_id, m.position, m.scope_topics, m.scope_file_names, m.privacy, m.color, m.created_at, m.updated_at, m.revision, m.size_bytes, m.node_count, m.max_depth, m.provenance, COALESCE(m.parent_material_id,''), m.hidden, COALESCE(m.practice_workspace_id,''), m.practice_topic_id, COALESCE(m.canvas_workspace_id,''), COALESCE(m.assignment_id,''), m.cover`
+const materialCols = `id, COALESCE(created_by,''), owner_user_id, COALESCE(workspace_id,''), workspace_name, kind, title, content, topic_id, position, scope_topics, scope_file_names, privacy, color, created_at, updated_at, revision, size_bytes, node_count, max_depth, provenance, COALESCE(parent_material_id,''), hidden, COALESCE(practice_workspace_id,''), practice_topic_id, COALESCE(canvas_workspace_id,''), COALESCE(assignment_id,''), cover, note_font`
+const materialColsM = `m.id, COALESCE(m.created_by,''), m.owner_user_id, COALESCE(m.workspace_id,''), m.workspace_name, m.kind, m.title, m.content, m.topic_id, m.position, m.scope_topics, m.scope_file_names, m.privacy, m.color, m.created_at, m.updated_at, m.revision, m.size_bytes, m.node_count, m.max_depth, m.provenance, COALESCE(m.parent_material_id,''), m.hidden, COALESCE(m.practice_workspace_id,''), m.practice_topic_id, COALESCE(m.canvas_workspace_id,''), COALESCE(m.assignment_id,''), m.cover, m.note_font`
 
 func scanMaterial(row pgx.Row) (Material, error) {
 	var mt Material
 	var provenance []byte
-	err := row.Scan(&mt.ID, &mt.CreatedBy, &mt.OwnerUserID, &mt.WorkspaceID, &mt.WorkspaceName, &mt.Kind, &mt.Title, &mt.Content, &mt.TopicID, &mt.Position, &mt.ScopeTopics, &mt.ScopeFileNames, &mt.Privacy, &mt.Color, &mt.CreatedAt, &mt.UpdatedAt, &mt.Revision, &mt.SizeBytes, &mt.NodeCount, &mt.MaxDepth, &provenance, &mt.ParentMaterialID, &mt.Hidden, &mt.PracticeWorkspaceID, &mt.PracticeTopicID, &mt.CanvasWorkspaceID, &mt.AssignmentID, &mt.Cover)
+	err := row.Scan(&mt.ID, &mt.CreatedBy, &mt.OwnerUserID, &mt.WorkspaceID, &mt.WorkspaceName, &mt.Kind, &mt.Title, &mt.Content, &mt.TopicID, &mt.Position, &mt.ScopeTopics, &mt.ScopeFileNames, &mt.Privacy, &mt.Color, &mt.CreatedAt, &mt.UpdatedAt, &mt.Revision, &mt.SizeBytes, &mt.NodeCount, &mt.MaxDepth, &provenance, &mt.ParentMaterialID, &mt.Hidden, &mt.PracticeWorkspaceID, &mt.PracticeTopicID, &mt.CanvasWorkspaceID, &mt.AssignmentID, &mt.Cover, &mt.NoteFont)
 	if mt.ScopeTopics == nil {
 		mt.ScopeTopics = []string{}
 	}
@@ -1948,6 +1948,7 @@ func (s *Store) GetMaterial(ctx context.Context, id string) (Material, error) {
 type MaterialPatch struct {
 	ExpectedRevision *int64
 	Title            *string
+	NoteFont         *NoteFont
 	Color            *UserColor
 	Content          *string
 	TopicID          **string // double pointer: nil = leave, &nil = unfile, &&v = set
@@ -1979,6 +1980,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	}
 	if p.Title != nil {
 		add("title", *p.Title)
+	}
+	if p.NoteFont != nil {
+		add("note_font", *p.NoteFont)
 	}
 	if p.Color != nil {
 		add("color", *p.Color)
@@ -2109,10 +2113,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	if len(sets) == 0 && p.Tags == nil {
 		return s.GetMaterial(ctx, id)
 	}
-	// Revision counts content versions only; a title rename is last write
-	// wins, like a file rename. A rename or new tags is an edit by its
-	// author, the "Last edited by" line's.
-	if p.Content != nil || p.Title != nil || p.Tags != nil {
+	// Revision counts content versions only. Title, tag and font changes
+	// update the "Last edited by" line without advancing the document.
+	if p.Content != nil || p.Title != nil || p.Tags != nil || p.NoteFont != nil {
 		add("updated_at", time.Now().UTC())
 		if p.UpdatedBy != "" {
 			add("updated_by", p.UpdatedBy)
@@ -2146,6 +2149,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	// name stays its creator's to change (canvasAdmin).
 	if kind == MaterialCanvas && !canvasAdmin(ownerID, p.UpdatedBy) {
 		return Material{}, ErrForbidden
+	}
+	if p.NoteFont != nil && kind != MaterialNote {
+		return Material{}, fmt.Errorf("%w: only notes have a reading font", materialdoc.ErrInvalid)
 	}
 	if coverChange && !TakesCover(kind) {
 		return Material{}, ErrCoverKind

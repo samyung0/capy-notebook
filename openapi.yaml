@@ -335,6 +335,8 @@ components:
           type: string
         name:
           type: string
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         privacy:
           $ref: "#/components/schemas/Privacy"
         provenance:
@@ -1734,6 +1736,8 @@ components:
         nodeCount:
           format: int64
           type: integer
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         parentMaterialId:
           type: string
         position:
@@ -5991,6 +5995,8 @@ components:
         nodeCount:
           format: int64
           type: integer
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         parentMaterialId:
           type: string
         position:
@@ -6807,6 +6813,12 @@ components:
         - state
         - lastEditedAt
       type: object
+    NoteFont:
+      enum:
+        - gsf
+        - fustat
+        - system
+      type: string
     Notification:
       additionalProperties: false
       properties:
@@ -10422,6 +10434,8 @@ components:
         cover:
           $ref: "#/components/schemas/Cover"
           description: Replaces the card's cover art
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         scopeFileNames:
           items:
             type: string

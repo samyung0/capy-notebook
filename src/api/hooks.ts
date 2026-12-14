@@ -3134,6 +3134,9 @@ export function useUpdateMaterial(wsId: string) {
           ? {
               ...current,
               ...(patch.title === undefined ? {} : { title: patch.title }),
+              ...(patch.noteFont === undefined
+                ? {}
+                : { noteFont: patch.noteFont }),
               ...(patch.scopeTopics === undefined
                 ? {}
                 : { scopeTopics: patch.scopeTopics }),
@@ -3154,9 +3157,13 @@ export function useUpdateMaterial(wsId: string) {
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
-      // New tags and a rename change the page's tags and "Last edited by";
-      // a new tag joins the editor's tag list.
-      if (artwork || patch.tags !== undefined || patch.title !== undefined) {
+      // Refresh the page's tags, artwork and "Last edited by" line.
+      if (
+        artwork ||
+        patch.tags !== undefined ||
+        patch.title !== undefined ||
+        patch.noteFont !== undefined
+      ) {
         qc.invalidateQueries({ queryKey: qk.material(id) });
       }
       if (patch.tags !== undefined) {

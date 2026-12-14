@@ -461,6 +461,7 @@ type Material struct {
 	ScopeTopics    []string  `json:"scopeTopics" nullable:"false"`
 	ScopeFileNames []string  `json:"scopeFileNames" nullable:"false"`
 	Privacy        Privacy   `json:"privacy"`
+	NoteFont       *NoteFont `json:"noteFont,omitempty"`
 	Color          UserColor `json:"color,omitempty"` // flashcardSets only; presentation tint
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`

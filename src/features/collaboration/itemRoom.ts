@@ -1520,6 +1520,7 @@ export class ItemRoom {
     } else if (
       was.canEditContent !== keep.canEditContent ||
       was.kind !== keep.kind ||
+      was.noteFont !== keep.noteFont ||
       was.standalone !== keep.standalone ||
       was.title !== keep.title
     )
@@ -1549,7 +1550,8 @@ export class ItemRoom {
             ? this.provider.reportedVersion
             : 0,
       }),
-      seeded: !!this.options.seed,
+      seeded:
+        !!this.options.seed && this.options.seed.row.noteFont === keep.noteFont,
     });
   }
 

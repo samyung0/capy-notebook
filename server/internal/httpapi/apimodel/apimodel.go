@@ -197,6 +197,7 @@ type Material struct {
 	ScopeTopics    []string                 `json:"scopeTopics" nullable:"false"`
 	ScopeFileNames []string                 `json:"scopeFileNames" nullable:"false"`
 	Privacy        store.Privacy            `json:"privacy"`
+	NoteFont       *store.NoteFont          `json:"noteFont,omitempty"`
 	Color          store.UserColor          `json:"color,omitempty"`
 	CreatedAt      time.Time                `json:"createdAt"`
 	UpdatedAt      time.Time                `json:"updatedAt"`
@@ -282,7 +283,7 @@ func FromMaterial(m store.Material) (Material, error) {
 		Revision: m.Revision,
 		IsOwner:  m.IsOwner, Role: m.Role, Capabilities: m.Capabilities,
 		Provenance: m.Provenance, ParentMaterialID: m.ParentMaterialID, Hidden: m.Hidden,
-		AssignmentID: m.AssignmentID, Trash: m.Trash, Cover: m.Cover,
+		AssignmentID: m.AssignmentID, Trash: m.Trash, Cover: m.Cover, NoteFont: m.NoteFont,
 	}, nil
 }
 

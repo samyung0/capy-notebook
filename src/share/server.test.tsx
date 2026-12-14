@@ -124,6 +124,23 @@ describe('renderSharePage', () => {
     expect(html).toContain('href="/mathlive/mathlive-static.css"');
   });
 
+  it('uses the saved note font in the shared title and body before scripts load', () => {
+    for (const font of ['system', 'fustat', 'gsf'] as const) {
+      const page = renderSharePage({
+        canonical: 'https://app.example.test/share/notes/mat_note.sig',
+        page: {
+          kind: 'notes',
+          note: { ...note, noteFont: font },
+          token: 'mat_note.sig',
+        },
+        template: TEMPLATE,
+      });
+      expect(page).toContain(`data-note-font="${font}"`);
+      expect(page).toContain(`class="font-note-${font}">Cells</span>`);
+    }
+    expect(html).toContain('data-note-font="gsf"');
+  });
+
   it('reserves the saved film width and the playback bar unless hidden', () => {
     const film = (hideControls: boolean) =>
       renderSharePage({

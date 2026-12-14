@@ -149,6 +149,7 @@ export type {
   ModelThinking,
   MoveFilesReq,
   NoteChange,
+  NoteFont,
   Notification as AppNotification,
   NotificationCountOutputBody as NotificationCount,
   NotificationPage,

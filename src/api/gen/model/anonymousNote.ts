@@ -6,6 +6,7 @@
  */
 import type { AnonymousEmbed } from './anonymousEmbed.ts';
 import type { MaterialAuthor } from './materialAuthor.ts';
+import type { NoteFont } from './noteFont.ts';
 import type { Privacy } from './privacy.ts';
 import type { Provenance } from './provenance.ts';
 
@@ -17,6 +18,7 @@ export interface AnonymousNote {
   embeds: AnonymousEmbed[];
   id: string;
   name: string;
+  noteFont?: NoteFont;
   privacy: Privacy;
   provenance?: Provenance;
   updatedAt: string;

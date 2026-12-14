@@ -63,7 +63,7 @@ it.each(['index.html', 'share.html', 'summary.html'])(
     const values = new Map([
       ['capy.style', 'flat'],
       ['capy.radius', 'pill'],
-      ['capy.noteFont', 'gsf'],
+      ['capy.noteFont', 'system'],
     ]);
     const localStorage = {
       getItem: (key: string) => values.get(key) ?? null,
@@ -84,8 +84,7 @@ it.each(['index.html', 'share.html', 'summary.html'])(
     });
     expect(root.dataset.style).toBe('flat');
     expect(root.dataset.radius).toBe('pill');
-    // Only the app and the shared note entry render notes.
-    if (entry !== 'summary.html') expect(root.dataset.noteFont).toBe('gsf');
+    expect(root.dataset.noteFont).toBeUndefined();
 
     // ThemeProvider reads the same keys when booted without the head script.
     vi.stubGlobal('localStorage', localStorage);

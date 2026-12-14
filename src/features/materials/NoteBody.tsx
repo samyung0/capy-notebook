@@ -175,7 +175,7 @@ export function DocumentAttribution({
 }
 
 /** What a painted note says about itself before its material read answers. */
-type PaintLabel = Pick<CopyLabel, 'kind' | 'standalone' | 'title'>;
+type PaintLabel = Pick<CopyLabel, 'kind' | 'noteFont' | 'standalone' | 'title'>;
 
 const labelOf = (
   material: Material | undefined,
@@ -184,6 +184,7 @@ const labelOf = (
   material
     ? {
         kind: material.kind,
+        noteFont: material.noteFont,
         standalone: !material.workspaceId,
         title: material.title,
       }
@@ -337,7 +338,10 @@ export function NoteBody({
   }
   if (!staticNote && seed !== undefined) handed.current ??= 'reader';
   return (
-    <div className="relative h-full min-h-0 overflow-auto">
+    <div
+      className="relative h-full min-h-0 overflow-auto"
+      data-note-font={label.noteFont}
+    >
       {citation && <NoteCitation citation={citation} />}
       <Suspense fallback={<NoteSkeleton />}>
         {!staticNote && seed !== undefined ? (
@@ -859,7 +863,10 @@ function PaintedFrame({
   return (
     <AppErrorBoundary resetKeys={[materialId]}>
       <NotePreviewActionContext.Provider value={previewAction}>
-        <div className="flex h-full min-h-0 flex-col">
+        <div
+          className="flex h-full min-h-0 flex-col"
+          data-note-font={label.noteFont}
+        >
           {joinFailed && (
             <SaveBanner onRetry={joinFailed.retry} state="unreachable" />
           )}

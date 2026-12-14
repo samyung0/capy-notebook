@@ -402,6 +402,7 @@ func (a *api) updateMaterial(
 		return nil, err
 	}
 	patch := store.MaterialPatch{
+		NoteFont:       in.Body.NoteFont,
 		Title:          apimodel.Str(in.Body.Title),
 		ScopeTopics:    in.Body.ScopeTopics,
 		ScopeFileNames: in.Body.ScopeFileNames,

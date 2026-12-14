@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+import { useUpdateMaterial } from '@/api/hooks';
+import type { NoteFont } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import {
   Dialog,
@@ -24,16 +26,23 @@ import {
   MERMAID_THEMES,
 } from '@/features/materials/mermaidThemes';
 import { EditorIcon } from '@/features/notes/EditorIcon';
+import { useEditorRuntime } from '@/features/notes/EditorRuntime';
 import {
   useNoteEditorPrefs,
   WIDGET_GROUPS,
   type WidgetGroupId,
 } from '@/features/notes/noteEditorPrefs';
-import { currentNoteFont, setNoteFont } from '@/features/notes/noteFont';
+import { DEFAULT_NOTE_FONT } from '@/features/notes/noteFont';
 import { m } from '@/i18n';
 import { ToolbarButton } from './ToolbarButton';
 
-export function EditorSettingsDialog() {
+export function EditorSettingsDialog({
+  noteFont = DEFAULT_NOTE_FONT,
+}: {
+  noteFont?: NoteFont;
+}) {
+  const { canEdit, materialId, workspaceId } = useEditorRuntime();
+  const { mutate: update, isPending } = useUpdateMaterial(workspaceId);
   const enabled = useNoteEditorPrefs((state) => state.enabled);
   const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
   const setEnabled = useNoteEditorPrefs((state) => state.setEnabled);
@@ -44,12 +53,18 @@ export function EditorSettingsDialog() {
   const [tab, setTab] = useState('general');
   const formId = useId();
   const phone = useIsPhone();
-  const { control, handleSubmit, reset, setValue } = useForm({
+  const {
+    control,
+    handleSubmit,
+    reset,
+    setValue,
+    formState: { dirtyFields },
+  } = useForm({
     defaultValues: {
       displayWidth,
       enabled,
       mermaidTheme,
-      noteFont: currentNoteFont(),
+      noteFont,
     },
   });
 
@@ -59,7 +74,7 @@ export function EditorSettingsDialog() {
         displayWidth,
         enabled,
         mermaidTheme,
-        noteFont: currentNoteFont(),
+        noteFont,
       });
       setTab('general');
     }
@@ -73,7 +88,13 @@ export function EditorSettingsDialog() {
 
   // The phone header holds it outside the form's DOM.
   const applyButton = (
-    <Button form={formId} size="lg" type="submit" variant="accent">
+    <Button
+      disabled={isPending}
+      form={formId}
+      size="lg"
+      type="submit"
+      variant="accent"
+    >
       {m.action_apply()}
     </Button>
   );
@@ -93,12 +114,23 @@ export function EditorSettingsDialog() {
         <form
           id={formId}
           onSubmit={handleSubmit((draft) => {
-            setEnabled(draft.enabled);
-            setDisplayWidth(draft.displayWidth);
-            setMermaidTheme(draft.mermaidTheme);
-            if (draft.noteFont !== currentNoteFont())
-              setNoteFont(draft.noteFont);
-            setOpen(false);
+            const apply = () => {
+              setEnabled(draft.enabled);
+              setDisplayWidth(draft.displayWidth);
+              setMermaidTheme(draft.mermaidTheme);
+              setOpen(false);
+            };
+            // Applying local preferences must leave another editor's font change alone.
+            if (
+              canEdit &&
+              dirtyFields.noteFont &&
+              draft.noteFont !== noteFont
+            ) {
+              update(
+                { id: materialId, patch: { noteFont: draft.noteFont } },
+                { onSuccess: apply }
+              );
+            } else apply();
           })}
         >
           <Tabs
@@ -158,6 +190,7 @@ export function EditorSettingsDialog() {
                     name="noteFont"
                     render={({ field }) => (
                       <Select
+                        disabled={!canEdit || isPending}
                         onValueChange={field.onChange}
                         value={field.value}
                       >
@@ -171,7 +204,7 @@ export function EditorSettingsDialog() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="gsf">
-                            <span className="font-note-gsf">
+                            <span className="font-normal font-note-gsf">
                               {m.editor_prefs_font_gsf()}
                             </span>
                           </SelectItem>
@@ -181,7 +214,7 @@ export function EditorSettingsDialog() {
                             </span>
                           </SelectItem>
                           <SelectItem value="system">
-                            <span className="font-note-system">
+                            <span className="font-normal font-note-system">
                               {m.editor_prefs_font_system()}
                             </span>
                           </SelectItem>

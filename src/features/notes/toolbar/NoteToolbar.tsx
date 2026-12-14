@@ -8,6 +8,7 @@ import {
 import { KEYS } from 'platejs';
 import { useEditorRef, useEditorSelector } from 'platejs/react';
 import { useId, useMemo, useRef, useState } from 'react';
+import type { NoteFont } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import {
   Dialog,
@@ -71,7 +72,13 @@ import { useHorizontalWheelScroll } from '@/lib/useHorizontalWheelScroll';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyEditor = any;
 
-export function NoteToolbar({ className }: { className?: string }) {
+export function NoteToolbar({
+  className,
+  noteFont,
+}: {
+  className?: string;
+  noteFont?: NoteFont;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   useHorizontalWheelScroll(scrollRef);
   const editor = useEditorRef() as AnyEditor;
@@ -424,7 +431,7 @@ export function NoteToolbar({ className }: { className?: string }) {
         </div>
         <div className="ml-auto flex shrink-0 items-center pl-1 sm:pl-2">
           <ToolbarDocumentComments />
-          <EditorSettingsDialog />
+          <EditorSettingsDialog noteFont={noteFont} />
         </div>
       </Toolbar>
       <Dialog

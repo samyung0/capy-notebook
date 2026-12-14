@@ -1630,11 +1630,11 @@ func (s *Store) cloneWorkspaceOnce(
 			if _, err := tx.Exec(ctx, `INSERT INTO materials
 				(id, created_by, owner_user_id, workspace_id, workspace_name, kind, title, content,
 					 topic_id, position, scope_topics, scope_file_names, privacy, color, node_count, max_depth, updated_at, revision, updated_by, provenance,
-					 parent_material_id, preview, hidden)
-				VALUES ($1,$2,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'private',$12,$13,$14,$15,$16,$2,$17,$18,$19,$20)`,
+					 parent_material_id, preview, hidden, note_font)
+				VALUES ($1,$2,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'private',$12,$13,$14,$15,$16,$2,$17,$18,$19,$20,$21)`,
 				nid, userID, newID, input.Name, mt.Kind, title, json.RawMessage(content), topicID,
 				mt.Position, mt.ScopeTopics, mt.ScopeFileNames, mt.Color, metrics.NodeCount,
-				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, materialSnapshot.preview, mt.Hidden); err != nil {
+				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, materialSnapshot.preview, mt.Hidden, mt.NoteFont); err != nil {
 				return "", nil, 0, err
 			}
 			if err := s.cloneMaterialCoverTx(ctx, tx, mt, coverOwner{workspaceID: newID, materialID: nid}, userID); err != nil {
@@ -2410,12 +2410,12 @@ func (s *Store) cloneMaterialOnce(
 		if _, err := tx.Exec(ctx, `INSERT INTO materials
 			(id, created_by, owner_user_id, workspace_id, workspace_name, kind, title, content,
 			 topic_id, scope_topics, scope_file_names, privacy, color, node_count, max_depth, revision, updated_by,
-			 parent_material_id, provenance, preview, hidden)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'private',$12,$13,$14,$15,$2,$16,$17,$18,$19)`,
+			 parent_material_id, provenance, preview, hidden, note_font)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'private',$12,$13,$14,$15,$2,$16,$17,$18,$19,$20)`,
 			clone.newID, userID, dest.payerID, nullStr(dest.workspaceID), dest.workspaceName, clone.src.Kind,
 			title, json.RawMessage(clone.content), topicID, scopeTopics, scopeFileNames, clone.src.Color,
 			clone.metrics.NodeCount, clone.metrics.MaxDepth, clone.src.Revision, parentID, provenance,
-			clone.preview, clone.src.Hidden && dest.workspaceID != ""); err != nil {
+			clone.preview, clone.src.Hidden && dest.workspaceID != "", clone.src.NoteFont); err != nil {
 			return err
 		}
 		for _, cid := range clone.cardIDs {

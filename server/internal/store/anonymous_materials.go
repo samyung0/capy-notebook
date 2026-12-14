@@ -79,8 +79,8 @@ type anonymousRow struct {
 func (s *Store) anonymousMaterial(ctx context.Context, id, kind string) (anonymousRow, error) {
 	var row anonymousRow
 	var provenance []byte
-	err := s.pool.QueryRow(ctx, `SELECT m.id, m.title, m.privacy, m.color, m.content, m.provenance, m.updated_at, `+authorCols+anonymousMaterialFrom, id, kind).
-		Scan(&row.ID, &row.Title, &row.Privacy, &row.Color, &row.Content, &provenance, &row.UpdatedAt, &row.Author.Name, &row.Author.AvatarURL)
+	err := s.pool.QueryRow(ctx, `SELECT m.id, m.title, m.privacy, m.color, m.note_font, m.content, m.provenance, m.updated_at, `+authorCols+anonymousMaterialFrom, id, kind).
+		Scan(&row.ID, &row.Title, &row.Privacy, &row.Color, &row.NoteFont, &row.Content, &provenance, &row.UpdatedAt, &row.Author.Name, &row.Author.AvatarURL)
 	if isNoRows(err) {
 		return row, ErrNotFound
 	}
@@ -144,6 +144,7 @@ type AnonymousNote struct {
 	UpdatedAt  time.Time        `json:"updatedAt"`
 	Author     MaterialAuthor   `json:"author"`
 	Provenance *Provenance      `json:"provenance,omitempty"`
+	NoteFont   *NoteFont        `json:"noteFont,omitempty"`
 	Embeds     []AnonymousEmbed `json:"embeds" nullable:"false"`
 }
 
@@ -174,7 +175,7 @@ func (s *Store) AnonymousNote(ctx context.Context, id string) (AnonymousNote, er
 			sources = append(sources, embed.Provenance)
 		}
 	}
-	return AnonymousNote{ID: mt.ID, Name: mt.Title, Privacy: mt.Privacy, Content: json.RawMessage(mt.Content), UpdatedAt: mt.UpdatedAt, Author: mt.Author,
+	return AnonymousNote{ID: mt.ID, NoteFont: mt.NoteFont, Name: mt.Title, Privacy: mt.Privacy, Content: json.RawMessage(mt.Content), UpdatedAt: mt.UpdatedAt, Author: mt.Author,
 		Provenance: WithEmbedSources(mt.Provenance, sources), Embeds: embeds}, nil
 }
 
