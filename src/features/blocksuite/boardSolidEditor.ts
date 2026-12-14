@@ -1349,6 +1349,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
 
+  // Move focus off the previous field on touch-down, as a mouse would.
+  // A synthetic mousedown after pointerup would blur the newly opened label.
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'touch') return;
+    event.preventDefault();
+    controls.querySelector<HTMLElement>(':focus')?.blur();
+  });
+
   turnByDrag(canvas, root, {
     click,
     grab: grabHandle,

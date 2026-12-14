@@ -4454,10 +4454,7 @@ test('a solid net reopens on its saved layout, folds rigidly and cancels locally
   await expect(panel.getByRole('option', { name: /^Vertex/ })).toHaveCount(8);
 });
 
-test('solid constructions preview true measurements and save a projected line, angles and an external dimension', async ({
-  page,
-}) => {
-  test.slow();
+async function openPhonePyramid(page: Page) {
   await openBoard(page);
   await page.addStyleTag({
     content: '[data-testid="mock-scenario-panel"] {display:none;}',
@@ -4486,6 +4483,43 @@ test('solid constructions preview true measurements and save a projected line, a
         ?.markList;
     });
   await page.setViewportSize({ height: 780, width: 360 });
+  return { choose, click, marks, panel };
+}
+
+test.describe('solid touch labels', () => {
+  test.use({ hasTouch: true });
+
+  test('a tapped dimension stays editable until Enter or a tap elsewhere', async ({
+    page,
+  }) => {
+    const { choose, click, marks } = await openPhonePyramid(page);
+    await click('Label');
+    await choose('Dimension arrows', 'Medium');
+    const field = page.locator('.capy-chart-label');
+    // AB and BC on the phone-sized pyramid.
+    await page.touchscreen.tap(139, 518);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('5 cm');
+    await expect.poll(marks).toHaveLength(0);
+    await field.fill('x cm');
+    await field.press('Enter');
+    await expect.poll(marks).toMatchObject([{ dimension: 2, text: 'x cm' }]);
+    await page.touchscreen.tap(240, 510);
+    await expect(field).toBeFocused();
+    await field.fill('y cm');
+    await page.touchscreen.tap(40, 320);
+    await expect(field).toHaveCount(0);
+    await expect
+      .poll(marks)
+      .toMatchObject([{ text: 'x cm' }, { text: 'y cm' }]);
+  });
+});
+
+test('solid constructions preview true measurements and save a projected line, angles and an external dimension', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, marks, panel } = await openPhonePyramid(page);
   await click('Construct');
   await choose('Point', 'V');
   await choose('Face', 'ABCD');

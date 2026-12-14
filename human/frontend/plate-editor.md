@@ -651,3 +651,4 @@
 - Epo approved (2026-12-14) varying hinge timing to keep valid solid nets whose panels would cross when unfolding together. src/features/solid/net.ts
 - Epo approved (2026-12-14) matching net edges, optional original corner letters, decluttering near closure, layout thumbnails and play/pause. src/features/blocksuite/solidNet.ts src/features/solid/figure.ts collaboration-rs/crates/picture/src/kinds/solid/figure.rs
 - Epo approved (2026-12-14) guided perpendicular projections, line-to-plane and dihedral angles, and external dimension arrows for solids. src/features/blocksuite/boardSolidEditor.ts src/features/blocksuite/solidPlanes.ts src/features/solid/figure.ts
+- Epo approved (2026-12-14) keeping tapped solid dimension labels editable until confirmation or a tap elsewhere. src/features/blocksuite/boardSolidEditor.ts

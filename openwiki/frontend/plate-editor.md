@@ -6496,7 +6496,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     **Label → Dimension arrows** puts an editable length outside a straight
     edge, segment or round outline with extension lines and arrowheads.
     Near, Medium and Far set the spacing. **Flip side** changes the sign.
-    A selected segment also offers **Add dimension**.
+    A selected segment also offers **Add dimension**. Tapping a measurement
+    selects its suggested text for editing. Enter or a tap elsewhere saves it.
     **Cross-section** opens directly on a single flat-sided preset or a closed
     convex custom solid. **Cut** in Edit shape opens the same tool. Choose
     three corners, points along edges or places inside visible faces. Hollow
