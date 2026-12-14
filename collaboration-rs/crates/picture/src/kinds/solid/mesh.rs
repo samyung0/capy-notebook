@@ -893,7 +893,7 @@ pub fn point_of(solid: &Solid, r: &Ref<Option<usize>>) -> Option<V3> {
             let flat = flat_of(solid, r.part, face)?;
             on_flat(solid, &solid.flats[flat], u, v)
         }
-        At::Face(_) | At::LengthEdge(_) | At::Side(_) | At::Section { .. } => None,
+        At::Face(_) | At::LengthEdge(_) | At::Side(_) | At::Free(_) | At::Section { .. } => None,
     }
 }
 

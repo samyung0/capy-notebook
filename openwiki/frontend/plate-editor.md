@@ -6485,10 +6485,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     Changing the cuts or closing the solid can hide annotations, with a
     warning before Apply. Closing the solid or editing its vertices directly
     ends the saved layout. Cancel discards the draft and its rotation.
-    **Construct** works on polygon faces. Select a point and face for a
-    perpendicular, a straight edge or added segment and face for the angle
-    to its plane, or two faces sharing an edge for the inside dihedral
-    angle. The guide shows a distance or angle from model coordinates and
+    **Construct** drops a perpendicular from a selected point onto a polygon
+    face. **Angle** starts with direct picks. Its menu also guides a line
+    and face or two faces sharing an edge, when the solid has compatible
+    choices. The guide shows a distance or angle from model coordinates and
     previews the drawing before Apply. Perpendicular feet must land on the
     face. They save as segments with a face coordinate, so reconstruct them
     after a deformation that changes the perpendicular. The two angle tools
@@ -6637,8 +6637,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.
   - **Card**: a still drawing at its stored turn (R1): it moves, scales and turns flat
-    as a plane card does, resizing scales the drawing only, and its toolbar holds Edit
-    the solid and Hidden edges.
+    as a plane card does. The toolbar holds Edit the solid and Hidden edges.
+    The board, SVG and Rust painter use the same label scale, the shorter
+    side divided by 360 and clamped to 1–2.5. Layout, label offsets and
+    arrowheads use that scale. Pen widths, dash lengths and dot sizes stay
+    constant. Lengths and text use the theme's text colour.
   - **Editor** (`boardSolidEditor.ts`): a double click or Edit opens it unless the card
     is locked. The top-left panel holds Solid, its sizes in steps of 0.5,
     controls for stacked parts, and Hidden edges. **Stack on top** adds
@@ -6666,8 +6669,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     other off), else a face with straight sides (then a face sharing an edge with it);
     a face is picked among those whose outline holds the pointer by the nearest centre,
     so a face behind is picked near its middle, and lit while hovered. Each new angle's
-    label is typed at once (θ offered). Label takes a segment, an edge or a round
-    part's outline, offering `{length} cm`. An emptied name hides it (a point keeps its
+    label field opens with θ selected. Click an arc or its letter to edit
+    it again. The six Greek buttons replace the field. Clearing it keeps
+    the arc. Label takes a segment, an edge or a round part's outline,
+    offering `{length} cm`. Elsewhere it places free text. Placement also
+    offers free text over edges, attachment to an edge or circular rim, or
+    attachment to a flat face. Free text stays at fractional frame coordinates
+    while the solid turns. Attached text follows a point with a leader when
+    necessary. Select text to rename, move or attach it. An empty text
+    label is removed. An emptied name hides it (a point keeps its
     dot), Erase works by click (a drag turns) and takes a point by its dot or name, and
     Clear all clears the marks in view and those of removed parts, not those kept for a
     part's other kinds. When the parts change (here, by Undo or by a

@@ -9,9 +9,20 @@ import type { Figure, FigureLine, Vec } from './figure';
 export type SolidInk = {
   /** Lines, names and angle labels. */
   ink: string;
-  /** Length labels. */
+  /** Lengths, measurements and text. */
   quiet: string;
 };
+
+/** Lay out large cards in a smaller frame so label sizes, gaps and
+ * collision checks scale together. Keep the pen in board units. */
+export const solidCardScale = (w: number, h: number) =>
+  Math.min(2.5, Math.max(1, Math.min(w, h) / 360));
+
+const penDash = (dash: number[], scale: number) =>
+  scale === 1 || !dash.length ? dash : dash.map((n) => n / scale);
+
+const isAngle = (type: Figure['marks'][number]['type']) =>
+  type === 'angle' || type === 'lineFace' || type === 'faceAngle';
 
 const SHADE = 0.22;
 const EDGE = 2;
@@ -80,9 +91,11 @@ const dotsOf = (figure: Figure): [Vec, number][] => [
 export function paintFigure(
   ctx: CanvasRenderingContext2D,
   figure: Figure,
-  { ink, quiet }: SolidInk
+  { ink, quiet }: SolidInk,
+  scale = 1
 ) {
   ctx.save();
+  if (scale !== 1) ctx.scale(scale, scale);
   ctx.save();
   ctx.globalAlpha *= SHADE;
   ctx.fillStyle = ink;
@@ -99,8 +112,8 @@ export function paintFigure(
   ctx.lineJoin = 'round';
   const stroke = (lines: Vec[][], width: number, dash: number[] = []) => {
     if (!lines.length) return;
-    ctx.lineWidth = width;
-    ctx.setLineDash(dash);
+    ctx.lineWidth = width / scale;
+    ctx.setLineDash(penDash(dash, scale));
     ctx.beginPath();
     for (const line of lines) trace(ctx, line);
     ctx.stroke();
@@ -112,7 +125,7 @@ export function paintFigure(
   stroke(figure.edges, EDGE);
   if (figure.circle) {
     const { at, r } = figure.circle;
-    ctx.lineWidth = EDGE;
+    ctx.lineWidth = EDGE / scale;
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(at[0], at[1], r, 0, Math.PI * 2);
@@ -125,7 +138,7 @@ export function paintFigure(
   ctx.fillStyle = ink;
   for (const [[x, y], r] of dotsOf(figure)) {
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(x, y, r / scale, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.textAlign = 'center';
@@ -134,8 +147,7 @@ export function paintFigure(
   for (const { at, text } of figure.names) ctx.fillText(text, at[0], at[1]);
   for (const { label, type } of figure.marks) {
     if (!label) continue;
-    const angle =
-      type === 'angle' || type === 'lineFace' || type === 'faceAngle';
+    const angle = isAngle(type);
     ctx.font = angle ? FONT.angle : FONT.length;
     ctx.fillStyle = angle ? ink : quiet;
     ctx.fillText(label.text, label.at[0], label.at[1]);
@@ -163,12 +175,13 @@ export function figureSvg(
   figure: Figure,
   { ink, quiet }: SolidInk,
   at: Vec = [0, 0],
-  pixel = 0
+  pixel = 0,
+  scale = 1
 ) {
-  const width = (value: number) => num(Math.max(value, pixel));
+  const width = (value: number) => Math.max(num(value), pixel) / scale;
   const path = (lines: Vec[][], weight: number, dash: number[] = []) =>
     lines.length
-      ? `<path d="${pathOf(lines)}" fill="none" stroke="${ink}" stroke-width="${width(weight)}"${dash.length ? ` stroke-dasharray="${dash.join(' ')}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`
+      ? `<path d="${pathOf(lines)}" fill="none" stroke="${ink}" stroke-width="${width(weight)}"${dash.length ? ` stroke-dasharray="${penDash(dash, scale).join(' ')}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`
       : '';
   const text = (
     [x, y]: Vec,
@@ -202,7 +215,7 @@ export function figureSvg(
     path(markArcs(figure), ARC),
     ...dotsOf(figure).map(
       ([[x, y], r]) =>
-        `<circle cx="${num(x)}" cy="${num(y)}" r="${num(Math.max(r, pixel))}" fill="${ink}" stroke="none"/>`
+        `<circle cx="${num(x)}" cy="${num(y)}" r="${width(r)}" fill="${ink}" stroke="none"/>`
     ),
     ...figure.names.map(({ at: place, text: name }) =>
       text(place, name, 14, ink)
@@ -210,14 +223,15 @@ export function figureSvg(
     ...figure.marks.flatMap(({ label, type }) =>
       label
         ? [
-            type === 'length' || type === 'section' || type === 'sectionLabel'
-              ? text(label.at, label.text, 13, quiet)
-              : text(label.at, label.text, 17, ink, true),
+            isAngle(type)
+              ? text(label.at, label.text, 17, ink, true)
+              : text(label.at, label.text, 13, quiet),
           ]
         : []
     ),
   ].join('');
-  return at[0] || at[1]
-    ? `<g transform="translate(${num(at[0])} ${num(at[1])})">${parts}</g>`
-    : parts;
+  if (!at[0] && !at[1] && scale === 1) return parts;
+  const shift = `translate(${num(at[0])} ${num(at[1])})`;
+  const transform = scale === 1 ? shift : `${shift} scale(${scale})`;
+  return `<g transform="${transform}">${parts}</g>`;
 }

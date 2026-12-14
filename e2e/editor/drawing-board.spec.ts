@@ -4515,6 +4515,83 @@ test.describe('solid touch labels', () => {
   });
 });
 
+test('a three-point angle can be renamed from its arc even after clearing the letter', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, marks, panel } = await openPhonePyramid(page);
+  await page.setViewportSize({ height: 780, width: 1160 });
+  await click('Angle');
+  // A, V, B on the pyramid. The upper arc is centred on V.
+  for (const [x, y] of [
+    [504, 576],
+    [720, 219],
+    [762, 648],
+  ])
+    await page.mouse.click(x, y);
+  const field = panel.getByRole('textbox', { name: 'Angle label' });
+  await expect(field).toBeFocused();
+  await field.fill('');
+  await field.press('Enter');
+  await expect.poll(marks).toMatchObject([{ text: '', type: 'angle' }]);
+  await click('Select (drag empty paper to turn)');
+  await page.mouse.click(708, 271);
+  await expect(field).toBeFocused();
+  await click('α');
+  await expect.poll(marks).toMatchObject([{ text: 'α', type: 'angle' }]);
+});
+
+test('free labels move onto edges and face labels keep a geometric anchor', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, choose, marks, panel } = await openPhonePyramid(page);
+  const inline = page.locator('.capy-chart-label');
+  await click('Label');
+  await page.mouse.click(80, 287);
+  await inline.fill('Capy');
+  await inline.press('Enter');
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { part: 0, x: expect.any(Number), y: expect.any(Number) },
+      text: 'Capy',
+      type: 'text',
+    },
+  ]);
+  await page.mouse.click(80, 287);
+  await expect(panel.getByRole('textbox', { name: 'Label text' })).toHaveValue(
+    'Capy'
+  );
+  await click('Attach to edge');
+  await page.mouse.click(139, 518);
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { edge: [0, 1], part: 0, t: expect.any(Number) },
+      text: 'Capy',
+      type: 'text',
+    },
+  ]);
+  await click('Label');
+  await choose('Placement', 'Attach to face');
+  await page.mouse.click(155, 373);
+  await inline.fill('Slope');
+  await inline.press('Enter');
+  await expect.poll(marks).toMatchObject([
+    { text: 'Capy' },
+    {
+      at: {
+        face: expect.any(Number),
+        u: expect.any(Number),
+        v: expect.any(Number),
+      },
+      text: 'Slope',
+      type: 'text',
+    },
+  ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toHaveLength(1);
+});
+
 test('solid constructions preview true measurements and save a projected line, angles and an external dimension', async ({
   page,
 }) => {
@@ -4549,14 +4626,23 @@ test('solid constructions preview true measurements and save a projected line, a
     ['Line to plane', 'Line', 'VA', 'Face', '59.5°'],
     ['Dihedral angle', 'First face', 'ABV', 'Second face', '67.4°'],
   ]) {
-    await click('Construct');
-    await choose('Construction', mode);
+    await click('Angle');
+    await choose('Angle', mode);
     await choose(source, first);
     await choose(target, 'ABCD');
     await expect(panel.locator('output')).toHaveText(reading);
     await click('Apply');
-    await field.press('Enter');
+    const angle = panel.getByRole('textbox', { name: 'Angle label' });
+    await expect(angle).toBeFocused();
+    await expect(angle).toHaveValue('θ');
+    if (mode === 'Line to plane') {
+      await angle.fill('x');
+      await angle.press('Enter');
+    } else await click('β');
   }
+  await expect
+    .poll(async () => (await marks())?.slice(-2).map((mark) => mark.text))
+    .toEqual(['x', 'β']);
   await expect
     .poll(async () => (await marks())?.map((mark) => mark.type))
     .toEqual(['length', 'segment', 'lineFace', 'faceAngle']);

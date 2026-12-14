@@ -60,6 +60,33 @@ it('stores a section on its own part when the cone stands on a cylinder', () => 
   expect(placedMarks(form, [saved])).toEqual([cut]);
 });
 
+it('accepts bounded free and attached text on one owner, with the existing text limit', () => {
+  const label = {
+    id: 't',
+    on: [{ id: 'a', kind: 'cube' }],
+    text: 'base',
+    type: 'text',
+  };
+  const free = { part: 0, x: 0, y: 1 };
+  for (const at of [
+    free,
+    { edge: [1, 2], part: 0, t: 0.5 },
+    { face: 0, part: 0, u: 0.3, v: 0.8 },
+  ]) {
+    expect(isSolidMark({ ...label, at }, isId)).toBe(true);
+  }
+  for (const at of [
+    { ...free, x: 1.01 },
+    { ...free, part: 1 },
+    { corner: 2, part: 0 },
+    { ...free, y: Number.NaN },
+  ]) {
+    expect(isSolidMark({ ...label, at }, isId)).toBe(false);
+  }
+  for (const text of ['', 'a'.repeat(17)])
+    expect(isSolidMark({ ...label, at: free, text }, isId)).toBe(false);
+});
+
 it('checks measurement kinds against their section and bounds custom text', () => {
   const cut = {
     at: { bearing: 0, part: 0, t: 0.5, tilt: 0 },

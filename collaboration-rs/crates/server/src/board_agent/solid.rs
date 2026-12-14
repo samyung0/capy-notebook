@@ -288,6 +288,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
            if (3..=board_catalog::limits::SOLID_FACE_CORNERS_MAX as usize).contains(&points.len())
              && points.iter().all(|p| refs.point(Some(p))))
         }
+        "text" => picture::valid_solid_text(mark),
         "section" => picture::valid_section(mark),
         "sectionLabel" => {
             picture::valid_section(mark)
@@ -422,6 +423,40 @@ mod tests {
             bad[field] = value;
             assert!(check_solid_mark(&any(bad)).is_err());
         }
+    }
+
+    #[test]
+    fn solid_text_uses_one_part_and_a_free_edge_or_face_anchor() {
+        let accepts = |v: &Value| check_solid_mark(&any(v.clone())).is_ok();
+        let mut mark =
+            json!({"id":"t","type":"text","text":"Surface","on":[{"id":"b","kind":"cuboid"}]});
+        for anchor in [
+            json!({"part":0,"x":0.0,"y":1.0}),
+            json!({"part":0,"edge":[0,7],"t":0.5}),
+            json!({"part":0,"face":5,"u":-0.5,"v":1.0}),
+        ] {
+            mark["at"] = anchor;
+            assert!(accepts(&mark));
+        }
+        for bad in [
+            json!({"part":0,"x":1.01,"y":0.5}),
+            json!({"part":1,"x":0.5,"y":0.5}),
+            json!({"part":0,"x":0.5,"y":0.5,"face":1}),
+            json!({"part":0,"corner":1}),
+            json!({"part":0,"edge":[2,2],"t":0.5}),
+            json!({"part":0,"edge":[0,8],"t":0.5}),
+            json!({"part":0,"face":6,"u":0,"v":0}),
+        ] {
+            mark["at"] = bad;
+            assert!(!accepts(&mark));
+        }
+        mark["on"][0]["kind"] = json!("surface");
+        mark["text"] = json!("😀".repeat(8));
+        assert!(accepts(&mark));
+        mark["text"] = json!("😀".repeat(9));
+        assert!(!accepts(&mark));
+        mark["text"] = json!("");
+        assert!(!accepts(&mark));
     }
 
     #[test]

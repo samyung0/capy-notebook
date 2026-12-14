@@ -217,6 +217,12 @@ export type PointRef =
   | { edge: [number, number]; part: number; t: number }
   | (FaceRef & { u: number; v: number });
 
+// Free labels use a fraction of the drawing frame. Attached labels keep
+// the same geometric reference as a point, without adding a point or name.
+export type TextAt =
+  | { part: number; x: number; y: number }
+  | Exclude<PointRef, CornerRef>;
+
 export type SectionMeasure =
   | 'radius'
   | 'diameter'
@@ -261,6 +267,7 @@ export type SegmentPen = {
 type MarkBody =
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
+  | { at: TextAt; text: string; type: 'text' }
   | { at: PointRef[]; type: 'shade' }
   | {
       at: SectionAt;
@@ -313,6 +320,7 @@ export const nameId = ({ id, kind }: MarkPart, corner: number) =>
 
 /** A ref to a place on one part. */
 type PartRef =
+  | TextAt
   | PointRef
   | FaceRef
   | SectionAt
@@ -323,6 +331,7 @@ function refsOf(mark: PlacedMark): PartRef[] {
   switch (mark.type) {
     case 'name':
     case 'point':
+    case 'text':
     case 'section':
       return [mark.at];
     case 'segment':
@@ -348,6 +357,8 @@ function withRefs<M extends PlacedMark>(
   const moved: PlacedMark = (() => {
     switch (mark.type) {
       case 'name':
+        return { ...mark, at: to(mark.at) };
+      case 'text':
         return { ...mark, at: to(mark.at) };
       case 'point':
         return { ...mark, at: to(mark.at) };
@@ -739,6 +750,22 @@ export function isSolidMark(
       return (
         keys('at', 'text', 'type') && isPoint(mark.at) && isText(mark.text)
       );
+    case 'text': {
+      const { at } = mark;
+      return (
+        keys('at', 'text', 'type') &&
+        on.length === 1 &&
+        isText(mark.text) &&
+        mark.text.length > 0 &&
+        isObject(at) &&
+        ('x' in at
+          ? keysAre(at, ['part', 'x', 'y']) &&
+            at.part === 0 &&
+            isShare(at.x, 0) &&
+            isShare(at.y, 0)
+          : !('corner' in at) && isPoint(at))
+      );
+    }
     case 'section': {
       const { at } = mark;
       return (

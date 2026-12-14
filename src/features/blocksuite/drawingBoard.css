@@ -3028,6 +3028,31 @@ html.dark:not([data-board-light]) .capy-board {
   }
 }
 
+.capy-solid-panel .capy-solid-label-field input {
+  width: 58%;
+}
+.capy-angle-symbols {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+.capy-solid-panel .capy-angle-symbols button {
+  height: 32px;
+  padding: 0;
+  font:
+    italic 19px "Times New Roman",
+    serif;
+  color: inherit;
+  cursor: pointer;
+  background: var(--affine-background-primary-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+}
+.capy-solid-panel .capy-angle-symbols button:is(:hover, :focus-visible) {
+  background: var(--affine-hover-color);
+  border-color: var(--affine-primary-color);
+}
+
 .capy-solid-sizes,
 .capy-solid-actions {
   display: flex;

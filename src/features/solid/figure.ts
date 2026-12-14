@@ -684,6 +684,17 @@ function measurementSpan(
   if (line && !tilted) return [p.onScreen(line[0]), p.onScreen(line[1])];
 }
 
+function clampLabel(frame: Box, anchor: Vec, half: number): Vec {
+  const clamp = (value: number, origin: number, size: number, pad: number) =>
+    size < 2 * pad
+      ? origin + size / 2
+      : Math.max(origin + pad, Math.min(origin + size - pad, value));
+  return [
+    clamp(anchor[0], frame.x, frame.w, half),
+    clamp(anchor[1], frame.y, frame.h, 11),
+  ];
+}
+
 function measurementLabel(
   frame: Box,
   anchor: Vec,
@@ -693,14 +704,8 @@ function measurementLabel(
   span: boolean
 ) {
   const half = 2 + 4 * text.length;
-  const clamp = (value: number, origin: number, size: number, pad: number) =>
-    size < 2 * pad
-      ? origin + size / 2
-      : Math.max(origin + pad, Math.min(origin + size - pad, value));
-  const place = (dx: number, dy: number): Vec => [
-    clamp(anchor[0] + dx, frame.x, frame.w, half),
-    clamp(anchor[1] + dy, frame.y, frame.h, 11),
-  ];
+  const place = (dx: number, dy: number) =>
+    clampLabel(frame, [anchor[0] + dx, anchor[1] + dy], half);
   const clear = ([x, y]: Vec) =>
     clearOfEdges(runs, x, y, half) &&
     names.every(
@@ -751,7 +756,20 @@ function measured(
       style: kind === 'distance' ? 'dashed' : 'solid',
       weight: 1,
     });
-  const avoid = [...runs, rim];
+  return placedLabel(p, anchor, text, runs, names, lines, rim, span);
+}
+
+function placedLabel(
+  p: Projection,
+  anchor: Vec,
+  text: string,
+  runs: Vec[][],
+  names: Figure['names'],
+  lines: FigureLine[] = [],
+  rim?: Vec[],
+  span?: [Vec, Vec]
+) {
+  const avoid = rim ? [...runs, rim] : runs;
   if (span) avoid.push(span);
   const at = measurementLabel(p.frame, anchor, text, avoid, names, !!span);
   const dx = at[0] - anchor[0],
@@ -1003,6 +1021,32 @@ export function figureOf(
   }
   const drawn = marks.flatMap((mark): FigureMark[] => {
     switch (mark.type) {
+      case 'text': {
+        const { at, text, id, type } = mark;
+        if ('x' in at) {
+          const { x, y, w, h } = p.frame;
+          const label = {
+            at: clampLabel(
+              p.frame,
+              [x + at.x * w, y + at.y * h],
+              2 + 4 * text.length
+            ),
+            text,
+          };
+          occupied.push(label);
+          return [{ id, label, type }];
+        }
+        const point = pointOf(solid, at);
+        return point
+          ? [
+              {
+                id,
+                type,
+                ...placedLabel(p, p.onScreen(point), text, runs, occupied),
+              },
+            ]
+          : [];
+      }
       case 'section': {
         const rim = roundSection(solid, mark.at).map((q) => p.onScreen(q));
         if (rim.length < 3) return [];

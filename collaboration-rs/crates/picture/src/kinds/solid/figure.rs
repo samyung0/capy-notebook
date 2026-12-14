@@ -584,6 +584,7 @@ pub struct Label {
 pub enum MarkKind {
     Section,
     SectionLabel,
+    Text,
     Shade,
     Point,
     Segment,
@@ -729,6 +730,21 @@ fn name_place(
     None
 }
 
+fn within_card([fx, fy, fw, fh]: [f64; 4], [x, y]: V2, w: f64) -> V2 {
+    let within = |value: f64, origin: f64, size: f64, pad: f64| {
+        if size < 2.0 * pad {
+            origin + size / 2.0
+        } else {
+            value.clamp(origin + pad, origin + size - pad)
+        }
+    };
+    [within(x, fx, fw, w), within(y, fy, fh, 11.0)]
+}
+
+fn half_width(text: &str) -> f64 {
+    2.0 + 4.0 * text.encode_utf16().count() as f64
+}
+
 struct LabelSpace<'a> {
     p: &'a Projection<'a>,
     runs: [&'a [Vec<V2>]; 3],
@@ -780,31 +796,34 @@ impl LabelSpace<'_> {
         } else {
             p.on_screen(reading.centre)
         };
-        let [fx, fy, fw, fh] = p.frame;
-        let w = 2.0 + 4.0 * text.encode_utf16().count() as f64;
-        let within = |value: f64, origin: f64, size: f64, pad: f64| {
-            if size < 2.0 * pad {
-                origin + size / 2.0
-            } else {
-                value.clamp(origin + pad, origin + size - pad)
-            }
-        };
-        let candidate = |dx: f64, dy: f64| {
-            [
-                within(anchor[0] + dx, fx, fw, w),
-                within(anchor[1] + dy, fy, fh, 11.0),
-            ]
-        };
+        self.place(mark, anchor, text, span.is_some(), outline);
+    }
+
+    fn place(
+        &self,
+        mark: &mut FigureMark,
+        anchor: V2,
+        text: String,
+        has_span: bool,
+        outline: Option<&[V2]>,
+    ) {
+        let w = half_width(&text);
+        let candidate =
+            |dx: f64, dy: f64| within_card(self.p.frame, [anchor[0] + dx, anchor[1] + dy], w);
         let free = |&at: &V2| {
             let others = self
                 .previous
                 .iter()
-                .filter(|m| matches!(m.kind, MarkKind::Section | MarkKind::SectionLabel))
+                .filter(|m| {
+                    matches!(
+                        m.kind,
+                        MarkKind::Section | MarkKind::SectionLabel | MarkKind::Text
+                    )
+                })
                 .filter_map(|m| m.label.as_ref());
             self.names.iter().chain(others).all(|other| {
                 (at[1] - other.at[1]).abs() >= 16.0
-                    || (at[0] - other.at[0]).abs()
-                        >= w + 2.0 + 4.0 * other.text.encode_utf16().count() as f64
+                    || (at[0] - other.at[0]).abs() >= w + half_width(&other.text)
             }) && clear_of_edges(
                 self.runs
                     .into_iter()
@@ -835,7 +854,7 @@ impl LabelSpace<'_> {
             .chain(positions)
             .map(|(dx, dy)| candidate(dx, dy))
             .find(free)
-            .unwrap_or_else(|| candidate(0.0, if span.is_some() { -15.0 } else { 0.0 }));
+            .unwrap_or_else(|| candidate(0.0, if has_span { -15.0 } else { 0.0 }));
         let [x, y] = at;
         let (dx, dy) = (x - anchor[0], y - anchor[1]);
         if js::hypot(dx, dy) > 28.0 {
@@ -1153,7 +1172,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     Body::Section {
                         measure: Some(_),
                         ..
-                    }
+                    } | Body::Text { .. }
                 )
             })
         })
@@ -1168,7 +1187,29 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     let corner_count = names.len();
     let mut drawn: Vec<FigureMark> = Vec::new();
     for Placed { id, body } in &marks {
+        let space = LabelSpace {
+            p,
+            runs: [&edges, &hidden, rim.as_slice()],
+            names: &names[..corner_count],
+            previous: &drawn,
+        };
         match body {
+            Body::Text { at, text } => {
+                let mut mark = FigureMark::new(id, MarkKind::Text);
+                if let At::Free([x, y]) = at.at {
+                    let [fx, fy, fw, fh] = p.frame;
+                    let at = within_card(p.frame, [fx + fw * x, fy + fh * y], half_width(text));
+                    mark.label = Some(Label {
+                        at,
+                        text: text.clone(),
+                    });
+                } else if let Some(q) = point_of(solid, at) {
+                    space.place(&mut mark, p.on_screen(q), text.clone(), false, None);
+                } else {
+                    continue;
+                }
+                drawn.push(mark);
+            }
             Body::Section {
                 at,
                 shaded,
@@ -1196,13 +1237,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     weight: 3,
                 });
                 if let Some(reading) = reading {
-                    LabelSpace {
-                        p,
-                        runs: [&edges, &hidden, rim.as_slice()],
-                        names: &names[..corner_count],
-                        previous: &drawn,
-                    }
-                    .annotate(&mut mark, reading, text.as_deref(), None);
+                    space.annotate(&mut mark, reading, text.as_deref(), None);
                 }
                 drawn.push(mark);
             }
@@ -1237,13 +1272,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     .chain(&points[..1])
                     .map(|&q| p.on_screen(q))
                     .collect();
-                LabelSpace {
-                    p,
-                    runs: [&edges, &hidden, rim.as_slice()],
-                    names: &names[..corner_count],
-                    previous: &drawn,
-                }
-                .annotate(&mut mark, reading, text.as_deref(), Some(&outline));
+                space.annotate(&mut mark, reading, text.as_deref(), Some(&outline));
                 drawn.push(mark);
             }
             Body::Shade { at } => {
@@ -1665,6 +1694,47 @@ mod tests {
 
     const CUBOID: &str = r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3}]"#;
     const CARD: [f64; 2] = [300.0, 250.0];
+
+    #[test]
+    fn free_text_stays_in_frame_while_attached_text_follows_the_solid() {
+        let marks = r#"[
+          {"type":"text","on":[{"id":"b0","kind":"cuboid"}],"id":"note","at":{"part":0,"x":0.25,"y":0.775},"text":"Note"},
+          {"type":"text","on":[{"id":"b0","kind":"cuboid"}],"id":"edge","at":{"part":0,"edge":[0,1],"t":0.25},"text":"Base"},
+          {"type":"text","on":[{"id":"b0","kind":"cuboid"}],"id":"face","at":{"part":0,"face":1,"u":0.5,"v":0.5},"text":"Top"},
+          {"type":"text","on":[{"id":"b0","kind":"cuboid"}],"id":"margin","at":{"part":0,"x":1,"y":0.01},"text":"β"}
+        ]"#;
+        let oblique = drawn(CUBOID, marks, DEFAULT, Look::Dashed, CARD);
+        let front = drawn(
+            CUBOID,
+            marks,
+            Turn {
+                pitch: 0.0,
+                yaw: 0.0,
+            },
+            Look::Dashed,
+            CARD,
+        );
+        let at = |f: &Figure, id: &str| mark(f, id).label.as_ref().unwrap().at;
+        for f in [&oblique, &front] {
+            assert!(f.dots.is_empty());
+            assert_eq!(at(f, "note"), [75.0, 193.75]);
+            assert_eq!(at(f, "margin"), [294.0, 11.0]);
+        }
+        assert!(near(at(&front, "edge"), [93.0, 167.0]));
+        assert!(near(at(&front, "face"), [150.0, 53.0]));
+        assert!(near(
+            at(&oblique, "edge"),
+            [108.31922976514866, 163.86353561059116]
+        ));
+        assert!(near(at(&oblique, "face"), [150.0, 81.67276738826877]));
+        assert!(all_near(
+            &mark(&oblique, "edge").lines[0].line,
+            &[
+                [75.31922976514866, 178.86353561059116],
+                [89.31922976514866, 172.49989924695478]
+            ]
+        ));
+    }
 
     #[test]
     fn round_sections_follow_their_owner_and_close_across_caps() {

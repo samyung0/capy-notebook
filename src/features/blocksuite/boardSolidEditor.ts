@@ -147,6 +147,13 @@ import {
 import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
 import {
+  type Labelled,
+  labelEditor,
+  type Placement,
+  placementRows,
+  textAnchor,
+} from './solidLabels';
+import {
   advanceNet,
   beginNet,
   netHold,
@@ -550,6 +557,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let tool: Tool = 'select';
   let pen: SegmentPen = {};
   let labelDimension: Dimension | undefined;
+  let placement: Placement = 'auto';
+  let movingText: string | undefined;
+  let newAngle: string | undefined;
   let round: RoundCut | undefined;
   let planes: PlaneGuide | undefined;
   const planeSnapshot = () => JSON.stringify([model.form, model.markList]);
@@ -576,6 +586,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** The marks made on its parts as they are now, placed on them. */
   const shown = () => placedMarks(model.form, model.markList);
   const letGo = () => {
+    movingText = undefined;
+    newAngle = undefined;
     round = undefined;
     planes = undefined;
     picked = null;
@@ -642,7 +654,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return true;
     },
     onEscape: () => {
-      if (planes || round) {
+      const editing = controls.querySelector<HTMLInputElement>(
+        '.capy-solid-label-field input:focus'
+      );
+      if (editing) {
+        const mark = model.markList.find((item) => item.id === chosen);
+        if (mark && 'text' in mark) editing.value = mark.text ?? '';
+        editing.blur();
+        return true;
+      }
+      if (movingText || (planes && !planes.direct) || round) {
         pick('select');
         return true;
       }
@@ -664,7 +685,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       else if (chosen) {
         chosen = null;
         drawControls();
-      } else return false;
+      } else if (planes) pick('select');
+      else return false;
       redraw();
       return true;
     },
@@ -692,7 +714,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return !!found;
     },
     onUpdate: () => {
-      if (planes && planes.snapshot !== planeSnapshot()) planes = undefined;
+      if (planes && planes.snapshot !== planeSnapshot()) {
+        planes = undefined;
+        picked = null;
+      }
       if (round && round.snapshot !== planeSnapshot()) round = undefined;
       // Undo or a peer changed the parts: what was half picked, chosen or being
       // typed belongs to another solid.
@@ -826,10 +851,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         mark.label &&
         inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark)))
     ) ??
+    figure.marks.find((mark) => mark.arc && nearPolyline(at, mark.arc)) ??
     figure.marks.find(
       (mark) =>
         mark.lines?.some(({ line }) => nearPolyline(at, line)) ||
-        (mark.arc && nearPolyline(at, mark.arc)) ||
         mark.squares?.some((square) => nearPolyline(at, square)) ||
         (mark.dot &&
           Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR)
@@ -925,7 +950,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
       if (!mark || !('text' in mark)) return;
       writeMarks(
-        !text && mark.type === 'length'
+        !text && (mark.type === 'length' || mark.type === 'text')
           ? withoutMark(marks, id)
           : withMark(marks, { ...mark, text }, model.form),
         join
@@ -942,14 +967,20 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       else if (text !== letter)
         addMark({ at: corner, id: '', text, type: 'name' });
     };
-  /** A new angle's label typed at once, into the same step. */
+  const editCaption = (id: string) => {
+    chosen = id;
+    drawControls();
+    const field = controls.querySelector<HTMLInputElement>(
+      '.capy-solid-label-field input'
+    );
+    field?.focus();
+    field?.select();
+    redraw();
+  };
   const nameAngle = (next: SolidMark[] | null, id: string) => {
-    const label = next
-      ? figureOf(projection(), model.hiddenEdges, next).marks.find(
-          (one) => one.id === id
-        )?.label
-      : null;
-    if (label) openField(label.at, label.text, FONT.angle, relabel(id, true));
+    if (!next) return;
+    newAngle = id;
+    editCaption(id);
   };
 
   // ------------------------------------------------------------ clicks
@@ -1011,6 +1042,17 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (active?.type === 'section') startRound(active);
       return;
     }
+    newAngle = undefined;
+    if (
+      mark &&
+      (mark.type === 'angle' ||
+        mark.type === 'lineFace' ||
+        mark.type === 'faceAngle' ||
+        mark.type === 'text')
+    ) {
+      editCaption(mark.id);
+      return;
+    }
     chosen = mark?.id ?? (name?.corner ? null : name?.mark) ?? null;
     drawControls();
     const label = mark?.label;
@@ -1045,9 +1087,37 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
 
+  // The tap that commits an inline label must not start a blank label.
+  let finishingLabel = false;
   const clickLabel = (p: Projection, figure: Figure, at: Vec) => {
-    const target = lengthTargetAt(p, figure, at);
-    if (target) labelLength(p, figure, target, labelDimension);
+    if (placement === 'auto') {
+      const existing = markAt(figure, at);
+      if (existing?.type === 'text') {
+        pick('select');
+        editCaption(existing.id);
+        return;
+      }
+      const target = lengthTargetAt(p, figure, at);
+      if (target) {
+        labelLength(p, figure, target, labelDimension);
+        return;
+      }
+    }
+    if (finishingLabel) return;
+    const anchor = textAnchor(p, placement, at);
+    if (!anchor) return;
+    if (movingText) {
+      const old = shown().find((mark) => mark.id === movingText);
+      if (old?.type === 'text') addMark({ ...old, at: anchor });
+      pick('select');
+      return;
+    }
+    const form = JSON.stringify(model.form);
+    const x = Math.max(64, Math.min(root.clientWidth - 64, at[0]));
+    openField([x, at[1]], '', FONT.length, (text) => {
+      if (text && form === JSON.stringify(model.form))
+        addMark({ at: anchor, id: crypto.randomUUID(), text, type: 'text' });
+    });
   };
 
   const labelLength = (
@@ -1141,6 +1211,30 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
 
   const clickAngle = (p: Projection, figure: Figure, at: Vec) => {
+    if (!picked) {
+      const existing = markAt(figure, at);
+      if (
+        existing &&
+        (existing.type === 'angle' ||
+          existing.type === 'lineFace' ||
+          existing.type === 'faceAngle') &&
+        ((existing.arc && nearPolyline(at, existing.arc)) ||
+          (existing.label &&
+            inBox(
+              at,
+              labelBox(existing.label.at, existing.label.text, FONT.angle)
+            )))
+      ) {
+        newAngle = undefined;
+        editCaption(existing.id);
+        return;
+      }
+    }
+    if (chosen) {
+      chosen = null;
+      newAngle = undefined;
+      drawControls();
+    }
     if (!picked) {
       const caught = caughtAt(p, figure, at);
       const line = caught ? null : lineAt(p, figure, shown(), at);
@@ -1321,7 +1415,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   const click = (at: Vec) => {
     if (round) return;
-    if (planes) {
+    if (planes && !planes.direct) {
       planes.pick(planes.hit(projection(), at));
       drawControls();
       redraw();
@@ -1372,11 +1466,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const pick = (id: Tool) => {
     if (reshape?.draft || reshape?.drag) return;
     reshape = undefined;
-    planes = undefined;
-    round = undefined;
+    letGo();
+    placement = 'auto';
     tool = id;
-    picked = null;
-    chosen = null;
     pointer = null;
     drawControls();
     redraw();
@@ -1403,6 +1495,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   // Move focus off the previous field on touch-down, as a mouse would.
   // A synthetic mousedown after pointerup would blur the newly opened label.
   canvas.addEventListener('pointerdown', (event) => {
+    finishingLabel = tool === 'label' && typing !== null;
     if (event.pointerType !== 'touch') return;
     event.preventDefault();
     controls.querySelector<HTMLElement>(':focus')?.blur();
@@ -1719,7 +1812,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.strokeStyle = BLUE;
     ctx.fillStyle = BLUE;
     ctx.lineCap = 'round';
-    if (planes) {
+    if (planes && !planes.direct) {
       ctx.lineWidth = 3;
       planes.highlight(p, pointer, fillFace, strokeLine, dotAt);
       ctx.restore();
@@ -1764,8 +1857,22 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
     }
     if (pointer && tool === 'label') {
-      const target = lengthTargetAt(p, figure, pointer);
+      const target = placement === 'auto' && lengthTargetAt(p, figure, pointer);
       if (target) strokeLine(target.screen);
+      else {
+        const anchor = textAnchor(p, placement, pointer);
+        if (anchor && !('x' in anchor)) {
+          if ('face' in anchor && placement === 'face') fillFace(p, anchor);
+          if ('edge' in anchor)
+            strokeLine(
+              anchor.edge.map(
+                (i) => p.points[p.solid.parts[anchor.part].corners[i]]
+              )
+            );
+          const q = pointOf(p.solid, anchor);
+          if (q) dotAt(p.onScreen(q));
+        }
+      }
     }
     if (tool === 'angle') drawAngleFaces(p, figure, width);
     if (
@@ -1931,6 +2038,34 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
      </label>
      <button class="capy-solid-add-button" type="button" ?disabled=${!offset} aria-pressed=${!!offset && offset < 0} @click=${() => offset && change(-offset)}>${m.drawing_board_solid_dimension_flip()}</button>`;
   };
+  const labelRows = () => html`
+    ${placementRows(model.form, placement, !!movingText, (next) => {
+      placement = next;
+      drawControls();
+      redraw();
+    })}
+    ${placement === 'auto' ? dimensionRows() : movingText ? html`<button class="capy-solid-add-button" type="button" @click=${() => pick('select')}>${m.action_cancel()}</button>` : nothing}`;
+  const captionRows = (mark: Labelled) =>
+    labelEditor(
+      model.form,
+      mark,
+      (text) => {
+        const join = newAngle === mark.id;
+        newAngle = undefined;
+        relabel(mark.id, join)(text);
+        drawControls();
+        redraw();
+      },
+      (mode) => {
+        tool = 'label';
+        chosen = null;
+        movingText = mark.id;
+        placement = mode;
+        pointer = null;
+        drawControls();
+        redraw();
+      }
+    );
   const segmentDimension = (id: string) => {
     const length = model.markList.find(
       (mark) =>
@@ -2441,7 +2576,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             tool = 'select';
             pointer = null;
             const p = projection();
-            planes = new PlaneGuide(p, figureNow(p), shown(), planeSnapshot());
+            planes = new PlaneGuide(
+              p,
+              figureNow(p),
+              shown(),
+              planeSnapshot(),
+              'foot'
+            );
             drawControls();
             redraw();
           }}>${m.graph_construct()}</button>`
@@ -2477,7 +2618,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         pick('select');
       }
     );
-  const planePanel = (guide: PlaneGuide) =>
+  const planePanel = (
+    guide: PlaneGuide,
+    caption?: ReturnType<typeof labelEditor>
+  ) =>
     guide.panel(
       () => {
         drawControls();
@@ -2496,7 +2640,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         if (!next) return;
         pick('select');
         if (mark.type !== 'segment') nameAngle(next, mark.id);
-      }
+      },
+      () => {
+        picked = null;
+        chosen = null;
+        newAngle = undefined;
+        pointer = null;
+      },
+      caption
     );
 
   const drawControls = () => {
@@ -2508,6 +2659,24 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return;
     }
     const segment = chosen && model.markList.find((mark) => mark.id === chosen);
+    if (tool === 'angle' && !planes) {
+      const p = projection();
+      planes = new PlaneGuide(
+        p,
+        figureNow(p),
+        shown(),
+        planeSnapshot(),
+        'angle'
+      );
+    }
+    const caption =
+      segment &&
+      (segment.type === 'angle' ||
+        segment.type === 'faceAngle' ||
+        segment.type === 'lineFace' ||
+        segment.type === 'text')
+        ? captionRows(segment)
+        : undefined;
     const current =
       tool === 'segment'
         ? pen
@@ -2519,11 +2688,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         round
           ? roundPanel(round)
           : planes
-            ? planePanel(planes)
+            ? planePanel(planes, caption)
             : html`<div class="capy-solid-panel">
-          ${current ? segmentRows(current) : tool === 'label' ? dimensionRows() : segment && segment.type === 'length' ? dimensionRows(segment) : formRows(model.form)}
+          ${caption ?? (current ? segmentRows(current) : tool === 'label' ? labelRows() : segment && segment.type === 'length' ? dimensionRows(segment) : formRows(model.form))}
           ${segment && segment.type === 'segment' ? segmentDimension(segment.id) : nothing}
-          <label>
+          ${
+            tool === 'label' || caption
+              ? nothing
+              : html`<label>
             <span>${m.drawing_board_solid_hidden_edges()}</span>
             <select .value=${live(model.hiddenEdges)} @change=${setLook}>
               ${HIDDEN_EDGES.map(
@@ -2536,7 +2708,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
                   </option>`
               )}
             </select>
-          </label>
+          </label>`
+          }
         </div>`
       }
         ${
@@ -2544,6 +2717,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             ? html`<input
                 aria-label=${m.drawing_board_chart_label()}
                 class="capy-chart-label"
+                placeholder=${typing.text ? nothing : m.drawing_board_label_here()}
                 maxlength=${SOLID_TEXT_MAX}
                 style="left:${typing.at[0]}px;top:${typing.at[1]}px;font:${typing.font}"
                 type="text"

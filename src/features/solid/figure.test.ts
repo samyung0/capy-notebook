@@ -1242,6 +1242,42 @@ it('draws a round section as one closed outline and optionally fills its interio
   expect(outline.shade).toBeUndefined();
 });
 
+it('leaves text on the card when turned and carries attached text with its face or edge', () => {
+  const text: SolidMark = {
+    at: { part: 0, x: 0.2, y: 0.8 },
+    id: 't',
+    on: made('cuboid'),
+    text: 'Free',
+    type: 'text',
+  };
+  const marks: SolidMark[] = [
+    text,
+    {
+      ...text,
+      at: { face: 1, part: 0, u: 0.4, v: 0.35 },
+      id: 'face',
+      text: 'Face',
+    },
+    {
+      ...text,
+      at: { edge: [1, 2], part: 0, t: 0.5 },
+      id: 'edge',
+      text: 'Edge',
+    },
+  ];
+  const card = (turn: Turn) =>
+    cardFigure(cuboid, turn, 'dashed', marks, 500, 400);
+  const a = card(DEFAULT_TURN),
+    b = card(VIEWS.top);
+  expect(a.marks[0].label?.at).toEqual([100, 320]);
+  expect(a.marks[0].label).toEqual(b.marks[0].label);
+  for (const i of [1, 2]) {
+    expect(a.marks[i].label?.text).toBe(i === 1 ? 'Face' : 'Edge');
+    expect(a.marks[i].label?.at).not.toEqual(b.marks[i].label?.at);
+  }
+  expect(figureSvg(a, { ink: '#111', quiet: '#222' })).toContain('Face</text>');
+});
+
 it('recomputes section measurements after a resize and respects a typed label', () => {
   const mark: SolidMark = {
     at: { bearing: 0, part: 0, t: 0.5, tilt: 0 },

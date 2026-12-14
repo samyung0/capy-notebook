@@ -209,7 +209,26 @@ export function catchAt(
   }
   if (best || points) return best;
 
-  // Then an edge or a rim.
+  const line = catchEdge(p, at, names);
+  if (line) return line;
+
+  const front = frontFace(p, at);
+  if (!front) return null;
+  const { flat, spot, place } = front;
+  const name = faceName(p, figure, flat);
+  return {
+    at,
+    named: false,
+    of: 'point',
+    p: spot,
+    ref: { ...faceRef(p, flat), ...place },
+    tag: name ? { of: name, type: 'on' } : { type: 'face' },
+  };
+}
+
+/** Attach text at an exact edge fraction, even near an existing point. */
+export function catchEdge(p: Projection, at: Vec, names?: Map<number, string>) {
+  const { solid } = p;
   let line: Caught | null = null;
   let close = NEAR;
   for (const [, { edge, part }] of solid.markable) {
@@ -218,7 +237,7 @@ export function catchAt(
     if (off > close) continue;
     const ref: PointRef = { edge, part, t };
     const spot = pointOf(solid, ref);
-    const [x, y] = [names.get(a), names.get(b)];
+    const [x, y] = [names?.get(a), names?.get(b)];
     if (!spot) continue;
     close = off;
     line = {
@@ -253,20 +272,7 @@ export function catchAt(
       };
     }
   }
-  if (line) return line;
-
-  const front = frontFace(p, at);
-  if (!front) return null;
-  const { flat, spot, place } = front;
-  const name = faceName(p, figure, flat);
-  return {
-    at,
-    named: false,
-    of: 'point',
-    p: spot,
-    ref: { ...faceRef(p, flat), ...place },
-    tag: name ? { of: name, type: 'on' } : { type: 'face' },
-  };
+  return line;
 }
 
 /** The visible face beneath the pointer, ignoring catches on its edges. */

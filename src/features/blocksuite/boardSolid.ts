@@ -39,7 +39,11 @@ import {
   type SolidKind,
   type SolidMark,
 } from '@/features/solid/form';
-import { paintFigure, type SolidInk } from '@/features/solid/paint';
+import {
+  paintFigure,
+  type SolidInk,
+  solidCardScale,
+} from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { cardPaper, type Paper } from './boardData';
 
@@ -66,7 +70,7 @@ export const HIDDEN_EDGE_NAMES: Record<HiddenEdges, () => string> = {
 /** A solid card's lines in a paper's colours. */
 export const solidInk = (paper: Paper): SolidInk => ({
   ink: paper.ink,
-  quiet: paper.number,
+  quiet: paper.text,
 });
 
 /** What the editor adds (names, points, segments, angles, lengths), one entry
@@ -236,10 +240,12 @@ const solidRenderer: ElementRenderer<SolidElementModel> = (
       .rotateSelf(model.rotate)
       .translateSelf(-w / 2, -h / 2)
   );
+  const scale = solidCardScale(w, h);
   paintFigure(
     ctx,
-    model.figureAt(w, h),
-    solidInk(cardPaper(renderer.getColorScheme()))
+    model.figureAt(w / scale, h / scale),
+    solidInk(cardPaper(renderer.getColorScheme())),
+    scale
   );
 };
 

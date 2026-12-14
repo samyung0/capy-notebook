@@ -210,6 +210,8 @@ pub enum At {
     LengthEdge([f64; 2]),
     /// A length label beside a round side's outline.
     Side(Side),
+    /// A free label, in fractions of the card frame.
+    Free([f64; 2]),
     /// A cut through a round part, located along its plane normal.
     Section { t: f64, tilt: f64, bearing: f64 },
 }
@@ -264,6 +266,10 @@ pub enum Body<R> {
         at: R,
         text: Option<String>,
     },
+    Text {
+        at: R,
+        text: String,
+    },
     Shade {
         at: Vec<R>,
     },
@@ -309,6 +315,7 @@ impl<R> Body<R> {
         match self {
             Body::Name { at, text } => Body::Name { at: to(at), text },
             Body::Point { at, text } => Body::Point { at: to(at), text },
+            Body::Text { at, text } => Body::Text { at: to(at), text },
             Body::Shade { at } => Body::Shade {
                 at: at.into_iter().map(to).collect(),
             },
@@ -458,7 +465,7 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn measurement_text(&self) -> Result<Option<String>, Refusal> {
+    fn bounded_text(&self) -> Result<Option<String>, Refusal> {
         match self.get("text") {
             None => Ok(None),
             Some(Any::String(text))
@@ -524,6 +531,53 @@ impl<'a> Fields<'a> {
         Ok(Ref { part, at })
     }
 
+    /// Free text uses the card frame. Attached text uses exactly one edge
+    /// or face of its owner, with the same bounds as a point on that part.
+    fn label_at(&self, owner: Kind) -> Result<Ref<f64>, Refusal> {
+        let part = self.number("part")?;
+        if part != 0.0 {
+            return Err(self.wrong());
+        }
+        let at = if self.has("x") {
+            let (x, y) = (self.number("x")?, self.number("y")?);
+            if self.map.len() != 3 || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+                return Err(self.wrong());
+            }
+            At::Free([x, y])
+        } else {
+            let (corners, faces) = if owner == Kind::Surface {
+                (
+                    board_catalog::limits::SOLID_VERTICES_MAX as usize,
+                    board_catalog::limits::SOLID_FACES_MAX as usize,
+                )
+            } else {
+                (8, 6)
+            };
+            match self.point()?.at {
+                edge @ At::Edge([a, b], t)
+                    if self.map.len() == 3
+                        && a != b
+                        && [a, b]
+                            .iter()
+                            .all(|&n| index(n).is_some_and(|i| i < corners))
+                        && (0.0..=1.0).contains(&t) =>
+                {
+                    edge
+                }
+                face @ At::Spot(f, u, v)
+                    if self.map.len() == 4
+                        && index(f).is_some_and(|i| i < faces)
+                        && (-1.0..=1.0).contains(&u)
+                        && (-1.0..=1.0).contains(&v) =>
+                {
+                    face
+                }
+                _ => return Err(self.wrong()),
+            }
+        };
+        Ok(Ref { part, at })
+    }
+
     /// A `LengthAt`.
     fn length_at(&self) -> Result<LengthAt<Ref<f64>>, Refusal> {
         if self.has("segment") {
@@ -553,7 +607,9 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             .iter()
             .map(|part| {
                 let part = f.inner(Some(part))?;
-                if matches!(kind.as_str(), "section" | "sectionLabel") && part.map.len() != 2 {
+                if matches!(kind.as_str(), "section" | "sectionLabel" | "text")
+                    && part.map.len() != 2
+                {
                     return Err(f.wrong());
                 }
                 Ok((part.string("id")?, part.string("kind")?))
@@ -571,6 +627,19 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             at: f.inner(f.get("at"))?.point()?,
             text: text()?,
         },
+        "text" => {
+            let [(_, kind)] = on.as_slice() else {
+                return Err(f.wrong());
+            };
+            if map.len() != 5 {
+                return Err(f.wrong());
+            }
+            let owner = Kind::of(kind).ok_or_else(|| f.wrong())?;
+            Body::Text {
+                at: f.inner(f.get("at"))?.label_at(owner)?,
+                text: f.bounded_text()?.ok_or_else(|| f.wrong())?,
+            }
+        }
         "shade" | "sectionLabel" => {
             let Some(Any::Array(at)) = f.get("at") else {
                 return Err(f.wrong());
@@ -617,7 +686,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
                     }
                     _ => return Err(f.wrong()),
                 };
-                let text = f.measurement_text()?;
+                let text = f.bounded_text()?;
                 if map.len() != 5 + usize::from(base.is_some()) + usize::from(text.is_some()) {
                     return Err(f.wrong());
                 }
@@ -651,7 +720,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             } else {
                 None
             };
-            let text = f.measurement_text()?;
+            let text = f.bounded_text()?;
             if map.len() != 5 + usize::from(measure.is_some()) + usize::from(text.is_some())
                 || (text.is_some() && measure.is_none())
                 || !matches!(

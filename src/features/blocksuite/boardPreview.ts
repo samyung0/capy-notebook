@@ -16,7 +16,7 @@ import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { canvasMeasure, SvgRecorder } from '@/features/graph/svg';
 import { cardFigure, type HiddenEdges } from '@/features/solid/figure';
 import type { SolidForm, SolidMark } from '@/features/solid/form';
-import { figureSvg } from '@/features/solid/paint';
+import { figureSvg, solidCardScale } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { fromBase64 } from './base64';
 import {
@@ -27,7 +27,6 @@ import {
   drawPieAngles,
   filledSlices,
   INK,
-  NUMBER,
   onScreen,
   type PieSpoke,
   pieCircle,
@@ -692,15 +691,22 @@ function drawChart(box: Box, fields: Fields, pen: Pen) {
 /** A solid at its stored turn, as its card draws it (Epo 2026-12-05): the
  * board's rules took its form, turn, hidden edges and marks. */
 function drawSolid({ h, w, x, y }: Box, fields: Fields, pen: Pen) {
+  const scale = solidCardScale(w, h);
   const figure = cardFigure(
     fields.form as SolidForm,
     { pitch: Number(fields.pitch), yaw: Number(fields.yaw) },
     fields.hiddenEdges as HiddenEdges,
     listOf<SolidMark>(fields.marks),
-    w,
-    h
+    w / scale,
+    h / scale
   );
-  return figureSvg(figure, { ink: INK, quiet: NUMBER }, [x, y], pen.pixel);
+  return figureSvg(
+    figure,
+    { ink: INK, quiet: EXPORT_PAPER.text },
+    [x, y],
+    pen.pixel,
+    scale
+  );
 }
 
 /** The LaTeX as typed, sized to the formula's box. */
