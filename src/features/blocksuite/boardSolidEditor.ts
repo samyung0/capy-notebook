@@ -136,6 +136,7 @@ import {
   type Draft,
   draftClick,
   draftPreview,
+  draftSectionLabel,
   drawDraft,
   grabRaise,
   letters,
@@ -767,13 +768,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       controls.querySelector('.capy-plane-tools')
     );
   const projection = (): Projection => {
+    const available = room();
     const frame = view.frame(
-      room(),
+      available,
       reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD
     );
     const op = reshape?.draft?.op;
     const kept = round?.kept;
-    return project(
+    const projected = project(
       kept
         ? [kept]
         : reshape?.draft && !onOriginal(reshape.draft.op)
@@ -789,6 +791,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ? netHold(op, frame)
         : (reshape?.draft?.drag?.hold ?? reshape?.drag?.hold)
     );
+    // Labels can use the margin around the drawing, including while zoomed.
+    projected.frame = available;
+    return projected;
   };
   const figureNow = (p: Projection) =>
     figureOf(p, model.hiddenEdges, model.markList);
@@ -804,7 +809,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const inBox = ([x, y]: Vec, box: Box) =>
     x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
   const labelFont = ({ type }: FigureMark) =>
-    type === 'length' ? FONT.length : FONT.angle;
+    type === 'angle' || type === 'lineFace' || type === 'faceAngle'
+      ? FONT.angle
+      : FONT.length;
   /** The added mark under a pixel: its lines, arc, square, dot or label. */
   const shadeAt = (figure: Figure, at: Vec) => {
     for (let i = figure.marks.length - 1; i >= 0; i--) {
@@ -816,13 +823,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const markAt = (figure: Figure, at: Vec) =>
     figure.marks.find(
       (mark) =>
+        mark.label &&
+        inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark)))
+    ) ??
+    figure.marks.find(
+      (mark) =>
         mark.lines?.some(({ line }) => nearPolyline(at, line)) ||
         (mark.arc && nearPolyline(at, mark.arc)) ||
         mark.squares?.some((square) => nearPolyline(at, square)) ||
         (mark.dot &&
-          Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR) ||
-        (mark.label &&
-          inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark))))
+          Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR)
     ) ??
     (nameAt(figure, at) ? null : shadeAt(figure, at)) ??
     null;
@@ -905,6 +915,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     (text: string) => {
       const marks = model.markList;
       const mark = marks.find((one) => one.id === id);
+      if (mark?.type === 'sectionLabel' || mark?.type === 'section') {
+        if (!mark.measure) return;
+        const next = { ...mark };
+        if (text) next.text = text;
+        else delete next.text;
+        writeMarks(withMark(marks, next, model.form));
+        return;
+      }
       if (!mark || !('text' in mark)) return;
       writeMarks(
         !text && mark.type === 'length'
@@ -982,7 +1000,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       else if (name?.mark) writeMarks(withoutMark(marks, name.mark));
       return;
     }
-    if (mark?.type === 'section') {
+    if (
+      mark?.type === 'section' &&
+      !(
+        mark.label &&
+        inBox(at, labelBox(mark.label.at, mark.label.text, FONT.length))
+      )
+    ) {
       const active = shown().find((m) => m.id === mark.id);
       if (active?.type === 'section') startRound(active);
       return;
@@ -1581,10 +1605,20 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         const draftOp = reshape.draft.op;
         if (draftOp.mode !== 'base') {
           const net = draftOp.mode === 'net' ? draftOp : undefined;
-          const marks =
+          let marks =
             onOriginal(draftOp) || (net && netKeepsMarks(net))
               ? model.markList
               : [];
+          const label = draftSectionLabel(reshape.draft);
+          if (label)
+            marks = [
+              ...marks,
+              storedMark(model.form, {
+                ...label,
+                id: 'preview',
+                type: 'sectionLabel',
+              }),
+            ];
           const foldedLetters =
             net?.open === 0
               ? net.originalLetters
@@ -2139,11 +2173,25 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           },
           cancel: cancelDraft,
           marked: shown().length > 0,
-          markRegion: (outline, style) => {
+          markRegion: (outline, style, label) => {
             if (!current()) return;
             // Validate the whole loop before one undoable write, including
             // any annotations added by a collaborator during the preview.
             let marks = model.markList;
+            if (label) {
+              const next = withMark(
+                marks,
+                storedMark(model.form, {
+                  ...label,
+                  at: outline,
+                  id: crypto.randomUUID(),
+                  type: 'sectionLabel',
+                }),
+                model.form
+              );
+              if (!next) return;
+              marks = next;
+            }
             if (style !== 'outline') {
               const next = withMark(
                 marks,

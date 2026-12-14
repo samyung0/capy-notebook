@@ -6507,6 +6507,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     horizontal cut through a standalone cylinder, cone or frustum, **Base side**
     or **Far side** keeps an editable preset when its sizes meet the minimum.
     This replaces the part and hides its old marks until Undo.
+    **Measurement** is optional on **Highlight on solid**. The list shows
+    the values for this cut. Choose one to include it on the diagram.
+    Full circles offer radius and diameter. Horizontal cone and frustum
+    cuts offer slant height from the bottom rim to the cut. Perpendicular
+    distance uses the same origin as the cut control. Tilted round cuts
+    show this value without a segment that could extend past the solid.
+    Area works on all round sections, including sections clipped by caps.
+    Circles use πr². Other curved areas integrate the width across the plane.
+    The label uses centimetres or square centimetres to two decimal places.
+    Tap a saved label with Select to replace the calculation with custom
+    text, such as “x cm”. Clear that text to restore the calculation.
+    Selecting the rim of a curved section changes the cut and measurement.
     On a single flat-sided preset or a closed convex custom solid,
     **Cross-section** and **Cut** in Edit shape open the same tool.
     **Parallel to face** takes a base face and a perpendicular distance, or
@@ -6518,8 +6530,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     keeps the original form and marks. The drawing area stays fixed while
     points and edge percentages change. Apply adds the full perimeter as
     bold solid segments. **Save shading** includes a fill in that Undo step.
-    Each segment
-    attaches to corners or edge fractions and remains individually editable.
+    Optionally save an area label or, for a parallel cut, the perpendicular
+    distance from the selected face. This label takes one additional mark
+    and follows the original section points independently of the segments.
+    Each segment attaches to corners or edge fractions and remains individually editable.
     The whole loop must fit both mark limits. **Side 1** and **Side 2** keep
     the displayed half with the cut closed by a new face. **Section** keeps
     just the flat polygon. The same surface bounds limit each result. A preview stays local until applied. Flat sheet commits

@@ -217,6 +217,13 @@ export type PointRef =
   | { edge: [number, number]; part: number; t: number }
   | (FaceRef & { u: number; v: number });
 
+export type SectionMeasure =
+  | 'radius'
+  | 'diameter'
+  | 'slant'
+  | 'distance'
+  | 'area';
+
 /** A cutting plane on a round part. Its normal tilts from +Y towards the
  * bearing (+X towards +Z), in degrees. t measures the fraction of the
  * part's extent along the normal, so resizing keeps the relative cut. */
@@ -255,7 +262,20 @@ type MarkBody =
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
   | { at: PointRef[]; type: 'shade' }
-  | { at: SectionAt; shaded: boolean; type: 'section' }
+  | {
+      at: SectionAt;
+      shaded: boolean;
+      type: 'section';
+      measure?: SectionMeasure;
+      text?: string;
+    }
+  | {
+      at: PointRef[];
+      type: 'sectionLabel';
+      measure: 'area' | 'distance';
+      base?: number;
+      text?: string;
+    }
   | ({ from: PointRef; to: PointRef; type: 'segment' } & SegmentPen)
   | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
   | {
@@ -307,6 +327,7 @@ function refsOf(mark: PlacedMark): PartRef[] {
       return [mark.at];
     case 'segment':
       return [mark.from, mark.to];
+    case 'sectionLabel':
     case 'shade':
     case 'angle':
       return mark.at;
@@ -334,6 +355,7 @@ function withRefs<M extends PlacedMark>(
         return { ...mark, at: to(mark.at) };
       case 'segment':
         return { ...mark, from: to(mark.from), to: to(mark.to) };
+      case 'sectionLabel':
       case 'shade':
         return { ...mark, at: mark.at.map((r) => to(r)) };
       case 'angle':
@@ -601,7 +623,7 @@ const isCornerPair = (value: unknown, max: number) =>
   value.length === 2 &&
   value.every((corner) => isIndex(corner, max)) &&
   value[0] !== value[1];
-const isText = (value: unknown) =>
+const isText = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= SOLID_TEXT_MAX;
 
 /** The mark checks, given how many parts its `on` holds and the board's id
@@ -701,6 +723,9 @@ export function isSolidMark(
     on.length === 1 && on[0].kind === 'surface'
   );
   const keys = (...rest: string[]) => keysAre(mark, ['id', 'on', ...rest]);
+  const labelKeys = () => (Object.hasOwn(mark, 'text') ? ['text'] : []);
+  const validLabel = () =>
+    !Object.hasOwn(mark, 'text') || (isText(mark.text) && mark.text.length > 0);
   switch (mark.type) {
     case 'name':
       return (
@@ -717,7 +742,14 @@ export function isSolidMark(
     case 'section': {
       const { at } = mark;
       return (
-        keys('at', 'shaded', 'type') &&
+        keys(
+          'at',
+          'shaded',
+          'type',
+          ...(Object.hasOwn(mark, 'measure') ? ['measure'] : []),
+          ...labelKeys()
+        ) &&
+        validLabel() &&
         on.length === 1 &&
         isRoundKind(on[0].kind) &&
         typeof mark.shaded === 'boolean' &&
@@ -731,9 +763,39 @@ export function isSolidMark(
         at.tilt >= 0 &&
         at.tilt <= 90 &&
         typeof at.bearing === 'number' &&
-        Math.abs(at.bearing) <= 180
+        Math.abs(at.bearing) <= 180 &&
+        ((!Object.hasOwn(mark, 'measure') && !Object.hasOwn(mark, 'text')) ||
+          mark.measure === 'area' ||
+          mark.measure === 'distance' ||
+          (mark.measure === 'slant' &&
+            at.tilt === 0 &&
+            (on[0].kind === 'cone' || on[0].kind === 'frustum')) ||
+          ((mark.measure === 'radius' || mark.measure === 'diameter') &&
+            (at.tilt === 0 ||
+              on[0].kind === 'sphere' ||
+              on[0].kind === 'hemisphere')))
       );
     }
+    case 'sectionLabel':
+      return (
+        on.length === 1 &&
+        !isRoundKind(on[0].kind) &&
+        keys(
+          'at',
+          'type',
+          'measure',
+          ...(mark.measure === 'distance' ? ['base'] : []),
+          ...labelKeys()
+        ) &&
+        validLabel() &&
+        (mark.measure === 'area' ||
+          (mark.measure === 'distance' &&
+            isFace({ face: mark.base, part: 0 }))) &&
+        Array.isArray(mark.at) &&
+        mark.at.length >= 3 &&
+        mark.at.length <= BOARD_CATALOG.limits.SOLID_FACE_CORNERS_MAX &&
+        mark.at.every(isPoint)
+      );
     case 'shade':
       return (
         keys('at', 'type') &&

@@ -4584,10 +4584,58 @@ test('parallel cuts keep the exact face distance and preview both sides before a
   await expect(field('Height')).toHaveValue('2.4');
   await click('Preview');
   await click('Highlight on solid');
+  const measure = panel.getByRole('combobox', { name: 'Measurement' });
+  await expect(
+    measure.getByRole('option', { name: 'Area · A = 9 cm²' })
+  ).toHaveCount(1);
+  await measure.selectOption('distance');
   await click('Apply');
-  await expect.poll(marks).toHaveLength(4);
+  await expect.poll(marks).toHaveLength(5);
+  await expect.poll(marks).toContainEqual(
+    expect.objectContaining({
+      base: 0,
+      measure: 'distance',
+      type: 'sectionLabel',
+    })
+  );
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(marks).toEqual([]);
+});
+
+test('a section label follows the cut until the author replaces it with custom text', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, marks, panel } = await openPhonePyramid(page);
+  await choose('Solid', 'Cone');
+  await click('Cross-section');
+  const measure = panel.getByRole('combobox', { name: 'Measurement' });
+  await measure.selectOption('area');
+  await expect(measure.locator('option:checked')).toHaveText(
+    'Area · A = 7.07 cm²'
+  );
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
+  await expect(measure.locator('option:checked')).toHaveText(
+    'Area · A = 12.57 cm²'
+  );
+  await panel.getByRole('checkbox').check();
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ measure: 'area', type: 'section' }]);
+  // Middle of the saved cone section in the phone view.
+  await page.mouse.click(180, 490);
+  const field = page.locator('.capy-chart-label');
+  await expect(field).toHaveValue('A = 12.57 cm²');
+  await field.fill('S');
+  await field.press('Enter');
+  await expect.poll(marks).toMatchObject([{ measure: 'area', text: 'S' }]);
+  await page.mouse.click(180, 490);
+  await field.fill('');
+  await field.press('Enter');
+  await expect.poll(async () => (await marks())?.[0].text).toBeUndefined();
+  await page.mouse.click(180, 490);
+  await expect(field).toHaveValue('A = 12.57 cm²');
 });
 
 test('curved cross-sections save a tilted plane and trim a cone to an editable frustum', async ({

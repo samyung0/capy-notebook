@@ -210,7 +210,7 @@ export function figureSvg(
     ...figure.marks.flatMap(({ label, type }) =>
       label
         ? [
-            type === 'length'
+            type === 'length' || type === 'section' || type === 'sectionLabel'
               ? text(label.at, label.text, 13, quiet)
               : text(label.at, label.text, 17, ink, true),
           ]

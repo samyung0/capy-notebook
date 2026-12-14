@@ -6,9 +6,11 @@ import {
   type PlacedMark,
   type PointRef,
   placedMarks,
+  type SectionMeasure,
   type SolidForm,
   type SolidMark,
 } from './form';
+import { measurementText } from './measurementText';
 import {
   add,
   centreOf,
@@ -35,6 +37,7 @@ import {
   type Vec3,
 } from './mesh';
 import { roundSection } from './roundSection';
+import { polygonMeasures, type Reading, roundMeasures } from './sectionMeasure';
 import { occluders, planarConvex, splitVisibility } from './surface';
 
 /* A solid card's drawing (Epo 2026-12-05, B1/R1/P1; 2026-12-06, S1/C1/H1): its
@@ -127,6 +130,7 @@ export type Fit = 'ball' | 'box';
 /** The solid on the screen: each vertex, which faces face the viewer, and its
  * middle. */
 export type Projection = {
+  frame: Box;
   centre: Vec;
   form: SolidForm;
   /** A point of the solid, unturned, on the screen. */
@@ -206,6 +210,7 @@ export function project(
   return {
     centre: toScreen([0, 0, 0]),
     form,
+    frame,
     onScreen: (p) => toScreen(turned(p, turn)),
     points: seen.map(toScreen),
     scale,
@@ -552,7 +557,7 @@ export type FigureMark = {
   /** Right angles' squares. */
   squares?: Vec[][];
 } & (
-  | { type: 'section'; lines: [FigureLine<Vec[]>] }
+  | { type: 'section'; lines: [FigureLine<Vec[]>, ...FigureLine[]] }
   | { type: Exclude<MarkType, 'name' | 'section'>; lines?: FigureLine[] }
 );
 
@@ -654,6 +659,115 @@ function namePlace(
     if (free(next)) return next;
   }
   return null;
+}
+
+function measurementSpan(
+  p: Projection,
+  kind: SectionMeasure,
+  reading: Reading,
+  tilted: boolean
+): [Vec, Vec] | undefined {
+  const { centre, normal, line, value } = reading;
+  if (kind === 'radius' || kind === 'diameter') {
+    // The intersection with the screen plane is seen at its true scale.
+    let axis = cross(normal, unturned([0, 0, 1], p.turn));
+    axis = length3(axis) < EPS ? unturned([1, 0, 0], p.turn) : unit(axis);
+    if (turned(axis, p.turn)[0] < 0) axis = mul(axis, -1);
+    const delta = mul(axis, kind === 'radius' ? value : value / 2);
+    return [
+      p.onScreen(kind === 'radius' ? centre : sub(centre, delta)),
+      p.onScreen(add(centre, delta)),
+    ];
+  }
+  // For an oblique plane the foot on a supporting plane can lie outside
+  // the part. Show the distance without inventing a line through the solid.
+  if (line && !tilted) return [p.onScreen(line[0]), p.onScreen(line[1])];
+}
+
+function measurementLabel(
+  frame: Box,
+  anchor: Vec,
+  text: string,
+  runs: Vec[][],
+  names: Figure['names'],
+  span: boolean
+) {
+  const half = 2 + 4 * text.length;
+  const clamp = (value: number, origin: number, size: number, pad: number) =>
+    size < 2 * pad
+      ? origin + size / 2
+      : Math.max(origin + pad, Math.min(origin + size - pad, value));
+  const place = (dx: number, dy: number): Vec => [
+    clamp(anchor[0] + dx, frame.x, frame.w, half),
+    clamp(anchor[1] + dy, frame.y, frame.h, 11),
+  ];
+  const clear = ([x, y]: Vec) =>
+    clearOfEdges(runs, x, y, half) &&
+    names.every(
+      (other) =>
+        Math.abs(y - other.at[1]) >= 16 ||
+        Math.abs(x - other.at[0]) >= half + 2 + 4 * other.text.length
+    );
+  const middle = place(0, 0);
+  if (clear(middle)) return middle;
+  for (let d = 15; d <= 90; d += 15) {
+    const x = half + d;
+    for (const [dx, dy] of [
+      [0, -d],
+      [0, d],
+      [x, 0],
+      [-x, 0],
+      [x, -d],
+      [-x, -d],
+      [x, d],
+      [-x, d],
+    ]) {
+      const next = place(dx, dy);
+      if (clear(next)) return next;
+    }
+  }
+  return place(0, span ? -15 : 0);
+}
+
+function measured(
+  p: Projection,
+  kind: SectionMeasure,
+  reading: Reading,
+  custom: string | undefined,
+  rim: Vec[],
+  runs: Vec[][],
+  names: Figure['names'],
+  tilted = false
+) {
+  const text = custom ?? measurementText(kind, reading.value);
+  const span = measurementSpan(p, kind, reading, tilted);
+  const lines: FigureLine[] = [];
+  const anchor: Vec = span
+    ? [(span[0][0] + span[1][0]) / 2, (span[0][1] + span[1][1]) / 2]
+    : p.onScreen(reading.centre);
+  if (span)
+    lines.push({
+      line: span,
+      style: kind === 'distance' ? 'dashed' : 'solid',
+      weight: 1,
+    });
+  const avoid = [...runs, rim];
+  if (span) avoid.push(span);
+  const at = measurementLabel(p.frame, anchor, text, avoid, names, !!span);
+  const dx = at[0] - anchor[0],
+    dy = at[1] - anchor[1];
+  if (Math.hypot(dx, dy) > 28) {
+    const f = Math.min((3 + 4 * text.length) / Math.abs(dx), 10 / Math.abs(dy));
+    if (f < 1)
+      lines.push({
+        line: [anchor, [at[0] - dx * f, at[1] - dy * f]],
+        style: 'solid',
+        weight: 1,
+      });
+  }
+  const label = { at, text };
+  names.push(label);
+  return { label, lines };
 }
 
 /** The solid and the marks made on its parts as they are. */
@@ -873,17 +987,80 @@ export function figureOf(
     return squares;
   };
 
+  const occupied = names.slice();
+  // A sphere's silhouette is painted separately from its wireframe.
+  let measurementRuns = runs;
+  if (circle && marks.some((mark) => mark.type === 'section' && mark.measure)) {
+    const {
+      at: [x, y],
+      r,
+    } = circle;
+    const outline = Array.from({ length: EQUATOR + 1 }, (_, i): Vec => {
+      const a = (2 * Math.PI * i) / EQUATOR;
+      return [x + r * Math.cos(a), y + r * Math.sin(a)];
+    });
+    measurementRuns = [...runs, outline];
+  }
   const drawn = marks.flatMap((mark): FigureMark[] => {
     switch (mark.type) {
       case 'section': {
         const rim = roundSection(solid, mark.at).map((q) => p.onScreen(q));
         if (rim.length < 3) return [];
+        const loop = [...rim, rim[0]];
+        const reading =
+          mark.measure && roundMeasures(solid, mark.at)[mark.measure];
+        const dim =
+          mark.measure && reading
+            ? measured(
+                p,
+                mark.measure,
+                reading,
+                mark.text,
+                loop,
+                measurementRuns,
+                occupied,
+                mark.at.tilt !== 0
+              )
+            : undefined;
         return [
           {
             id: mark.id,
-            lines: [{ line: [...rim, rim[0]], style: 'solid', weight: 3 }],
+            label: dim?.label,
+            lines: [
+              { line: loop, style: 'solid', weight: 3 },
+              ...(dim?.lines ?? []),
+            ],
             shade: mark.shaded ? rim : undefined,
             type: 'section',
+          },
+        ];
+      }
+      case 'sectionLabel': {
+        const points = mark.at.map((ref) => pointOf(solid, ref));
+        if (!points.every((q) => q !== null)) return [];
+        const base =
+          mark.base === undefined
+            ? undefined
+            : flatOf(solid, {
+                face: mark.base,
+                part: mark.at[0].part,
+              })?.corners.map((i) => vertices[i]);
+        const reading = polygonMeasures(points, base)[mark.measure];
+        if (!reading) return [];
+        const rim = [...points, points[0]].map((q) => p.onScreen(q));
+        return [
+          {
+            id: mark.id,
+            type: 'sectionLabel',
+            ...measured(
+              p,
+              mark.measure,
+              reading,
+              mark.text,
+              rim,
+              runs,
+              occupied
+            ),
           },
         ];
       }

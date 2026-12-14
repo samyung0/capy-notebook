@@ -7,6 +7,7 @@ import {
   type Draft,
   draftClick,
   draftPreview,
+  draftSectionLabel,
   grabRaise,
   outcome,
 } from './solidConstruction';
@@ -94,6 +95,11 @@ it('picks an interior face point in the original coordinates and previews the in
   op.sites.push({ a: 1, b: 5, t: 0.5 }, { a: 2, b: 6, t: 0.5 });
   op.result = 'outline';
   expect(draftPreview(draft)).toBe(source);
+  expect(draftSectionLabel(draft)).toBeNull();
+  op.measure = 'area';
+  const label = draftSectionLabel(draft);
+  expect(label?.measure).toBe('area');
+  expect(label?.at).toHaveLength(4);
   op.result = 'section';
   expect(outcome(draft)?.vertices).toHaveLength(4);
 
@@ -103,6 +109,12 @@ it('picks an interior face point in the original coordinates and previews the in
   expect(op.parallel.face).toBe(2);
   expect(op.sites).toHaveLength(3);
   op.result = 'outline';
+  op.measure = 'distance';
+  expect(draftSectionLabel(draft)).toMatchObject({
+    base: 2,
+    measure: 'distance',
+  });
+  const refs = draftSectionLabel(draft)?.at;
   expect(draftPreview(draft)).toBe(source);
   op.result = 'section';
   const section = outcome(draft);
@@ -110,4 +122,6 @@ it('picks an interior face point in the original coordinates and previews the in
   for (const v of section.vertices) expect(v[2]).toBeCloseTo(0.4);
   op.parallel = { face: 2, unit: 'height', value: '1.6' };
   expect(outcome(draft)).toEqual(section);
+  op.result = 'outline';
+  expect(draftSectionLabel(draft)?.at).toEqual(refs);
 });

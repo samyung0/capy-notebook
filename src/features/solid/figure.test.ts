@@ -1242,6 +1242,50 @@ it('draws a round section as one closed outline and optionally fills its interio
   expect(outline.shade).toBeUndefined();
 });
 
+it('recomputes section measurements after a resize and respects a typed label', () => {
+  const mark: SolidMark = {
+    at: { bearing: 0, part: 0, t: 0.5, tilt: 0 },
+    id: 'cut',
+    measure: 'diameter',
+    on: made('cylinder'),
+    shaded: false,
+    type: 'section',
+  };
+  const large = stack({ h: 5, kind: 'cylinder', r: 4 });
+  expect(
+    draw(cylinder, DEFAULT_TURN, 'shown', [mark]).marks[0].label?.text
+  ).toBe('d = 5 cm');
+  const fig = cardFigure(large, VIEWS.front, 'hidden', [mark], 240, 180);
+  expect(fig.marks[0].label?.text).toBe('d = 8 cm');
+  expect(figureSvg(fig, { ink: '#111', quiet: '#555' })).toContain('d = 8 cm');
+  const area = { ...mark, measure: 'area' as const };
+  expect(draw(large, DEFAULT_TURN, 'shown', [area]).marks[0].label?.text).toBe(
+    'A = 50.27 cm²'
+  );
+  expect(
+    draw(large, DEFAULT_TURN, 'shown', [{ ...area, text: 'S' }]).marks[0].label
+      ?.text
+  ).toBe('S');
+});
+
+it('measures a pyramid section against its selected base after rotation', () => {
+  const mark: SolidMark = {
+    at: [0, 1, 2, 3].map((i) => ({ edge: [i, 4], part: 0, t: 0.4 })),
+    id: 'p',
+    measure: 'area',
+    on: made('pyramid'),
+    type: 'sectionLabel',
+  };
+  expect(draw(pyramid, VIEWS.front, 'shown', [mark]).marks[0].label?.text).toBe(
+    'A = 9 cm²'
+  );
+  const distance = draw(pyramid, DEFAULT_TURN, 'hidden', [
+    { ...mark, base: 0, measure: 'distance' },
+  ]).marks[0];
+  expect(distance.label?.text).toBe('h = 2.4 cm');
+  expect(distance.lines?.[0].style).toBe('dashed');
+});
+
 it('fills the projected section behind the mesh and bounds its polygon', () => {
   const p = project(cuboid, DEFAULT_TURN, FRAME, 'ball', 0);
   const ids = [0, 2, 6, 4];

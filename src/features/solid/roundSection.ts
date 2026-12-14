@@ -25,10 +25,12 @@ export function sectionRange(solid: Solid, part: number, tilt: number) {
   return { lo: c * centre - below, span: below + round.r };
 }
 
-export function roundSection(solid: Solid, at: SectionAt): Vec3[] {
+// A section is symmetric about the local q axis. Its profile gives the
+// exact half width before the renderer samples points along the rim.
+export function sectionProfile(solid: Solid, at: SectionAt) {
   const { part, bearing, tilt, t } = at;
   const range = sectionRange(solid, part, tilt);
-  if (!range || !(t > 0 && t < 1)) return [];
+  if (!range || !(t > 0 && t < 1)) return null;
   const { side, ball, dome } = solid.parts[part];
   const s = Math.sin(tilt * radians),
     c = Math.cos(tilt * radians);
@@ -46,6 +48,7 @@ export function roundSection(solid: Solid, at: SectionAt): Vec3[] {
     else if (slope < 0) high = Math.min(high, -constant / slope);
     else if (constant < 0) high = Number.NEGATIVE_INFINITY;
   };
+  let circular = tilt === 0;
   let widthSquared: (q: number) => number;
   if (side) {
     const { y0, y1, r0, r1 } = side;
@@ -58,18 +61,37 @@ export function roundSection(solid: Solid, at: SectionAt): Vec3[] {
     widthSquared = (q) => (radius - s * slope * q) ** 2 - (s * d + c * q) ** 2;
   } else {
     const round = ball ?? dome;
-    if (!round) return [];
+    if (!round) return null;
     const y = solid.vertices[round.centre][1];
     const mid = -s * y;
     const squared = round.r ** 2 - (d - c * y) ** 2;
-    if (squared <= 0) return [];
+    if (squared <= 0) return null;
     const radius = Math.sqrt(squared);
     low = mid - radius;
     high = mid + radius;
     if (dome) clip(c * d - y, -s);
+    circular = mid + radius - high <= 1e-9;
     widthSquared = (q) => squared - (q - mid) ** 2;
   }
-  if (!(low < high && Number.isFinite(high - low))) return [];
+  if (!(low < high && Number.isFinite(high - low))) return null;
+  return {
+    c,
+    circular,
+    d,
+    distance: t * range.span,
+    high,
+    low,
+    s,
+    u,
+    v,
+    width: (q: number) => Math.sqrt(Math.max(0, widthSquared(q))),
+  };
+}
+
+export function roundSection(solid: Solid, at: SectionAt): Vec3[] {
+  const profile = sectionProfile(solid, at);
+  if (!profile) return [];
+  const { low, high, s, c, u, v, d, width } = profile;
   // Cosine spacing resolves the ends of ellipses. If a cap clips the
   // curve, joining the two mirrored branches draws its straight chord.
   const front: Vec3[] = [],
@@ -79,7 +101,7 @@ export function roundSection(solid: Solid, at: SectionAt): Vec3[] {
     const q = low + ((high - low) * (1 - Math.cos((Math.PI * i) / steps))) / 2;
     const x = s * d + c * q,
       y = c * d - s * q;
-    const z = Math.sqrt(Math.max(0, widthSquared(q)));
+    const z = width(q);
     front.push([x * u - z * v, y, x * v + z * u]);
     if (z > 1e-6) back.push([x * u + z * v, y, x * v - z * u]);
   }

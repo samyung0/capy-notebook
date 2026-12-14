@@ -13,6 +13,7 @@
 
 mod figure;
 mod form;
+mod measurement;
 mod mesh;
 mod round_section;
 mod surface;
@@ -27,7 +28,7 @@ pub fn valid_section(fields: &std::collections::HashMap<String, yrs::Any>) -> bo
     matches!(
         form::read_mark(fields, "section"),
         Ok(form::Mark {
-            body: form::Body::Section { .. },
+            body: form::Body::Section { .. } | form::Body::SectionLabel { .. },
             ..
         })
     )

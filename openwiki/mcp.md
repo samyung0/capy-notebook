@@ -1229,6 +1229,11 @@ For a round part, a `section` mark names its part and stores `at.part`,
 and a boolean `shaded`. The fraction locates the plane along its normal
 through that part. The browser and Rust renderer derive the outline from
 the part dimensions, including straight chords at the caps.
+Optional `measure` on a round section chooses `area`, `distance`, `radius`,
+`diameter` or `slant`. A polygon uses a separate `sectionLabel` with its
+boundary references in `at` and either `measure: "area"` or `measure: "distance"`
+with a parallel `base` face index. Each label follows the geometry unless
+`text` supplies an explicit override. The geometry guide lists the conditions.
 The geometry guide covers surface bounds, face coordinates and
 the five linked point constructions. The math guide covers dimension arrows,
 leaders and pie angles. The standalone `triangularPyramid` and `rectangularPyramid` forms take width,

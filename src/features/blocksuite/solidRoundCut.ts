@@ -4,13 +4,16 @@ import {
   newPartId,
   type PlacedMark,
   type SectionAt,
+  type SectionMeasure,
   SOLID_SIZE_MIN,
   type SolidBase,
   type SolidForm,
   type SolidKind,
 } from '@/features/solid/form';
+import { measurementText } from '@/features/solid/measurementText';
 import { type Solid, solidOf } from '@/features/solid/mesh';
 import { sectionRange } from '@/features/solid/roundSection';
+import { roundMeasures } from '@/features/solid/sectionMeasure';
 import { m } from '@/i18n';
 import { rounded } from './solidHandles';
 
@@ -49,7 +52,16 @@ export function roundHalf(
   };
 }
 
+const measurementNames = {
+  area: m.drawing_board_measure_area,
+  diameter: m.drawing_board_measure_diameter,
+  distance: m.drawing_board_measure_distance,
+  radius: m.drawing_board_measure_radius,
+  slant: m.drawing_board_measure_slant,
+} satisfies Record<SectionMeasure, () => string>;
 export class RoundCut {
+  private measure?: SectionMeasure;
+  private readonly original?: SectionMark;
   private part: number;
   private tilt: string;
   private bearing: string;
@@ -63,13 +75,13 @@ export class RoundCut {
   private readonly form: SolidForm;
   private readonly solid: Solid;
   readonly snapshot: string;
-  private readonly editing: boolean;
 
   constructor(form: SolidForm, snapshot: string, editing?: SectionMark) {
     this.form = form;
     this.solid = solidOf(form);
     this.snapshot = snapshot;
-    this.editing = !!editing;
+    this.original = editing;
+    this.measure = editing?.measure;
     this.id = editing?.id ?? crypto.randomUUID();
     this.part = editing?.at.part ?? 0;
     this.tilt = String(editing?.at.tilt ?? 0);
@@ -100,7 +112,7 @@ export class RoundCut {
   private get canTrim() {
     const kind = this.form[0].kind;
     return (
-      !this.editing &&
+      !this.original &&
       this.form.length === 1 &&
       this.tilt !== '' &&
       Number(this.tilt) === 0 &&
@@ -114,9 +126,19 @@ export class RoundCut {
   }
   get mark(): SectionMark | null {
     const at = this.at;
-    return at && this.result === 'outline'
-      ? { at, id: this.id, shaded: this.shaded, type: 'section' }
-      : null;
+    if (!at || this.result !== 'outline') return null;
+    const cut: SectionMark = {
+      at,
+      id: this.id,
+      shaded: this.shaded,
+      type: 'section',
+    };
+    if (this.measure && roundMeasures(this.solid, at)[this.measure]) {
+      cut.measure = this.measure;
+      if (this.original?.measure === this.measure && this.original.text)
+        cut.text = this.original.text;
+    }
+    return cut;
   }
 
   panel(
@@ -127,6 +149,9 @@ export class RoundCut {
     apply: () => void
   ) {
     const tilted = Number(this.tilt) !== 0;
+    const at = this.at;
+    const values = at ? roundMeasures(this.solid, at) : {};
+    const selected = this.measure && values[this.measure] ? this.measure : '';
     const span = sectionRange(this.solid, this.part, Number(this.tilt))?.span;
     if (span === undefined) return nothing;
     const updateAngle = (value: string) => {
@@ -179,7 +204,13 @@ export class RoundCut {
       : m.drawing_board_round_invalid();
     return html`
     <div class="capy-solid-panel capy-reshape capy-build" data-slice data-round-cut>
-      <strong>${this.editing ? m.drawing_board_round_edit() : m.drawing_board_build_cross_section()}</strong>
+<div class="capy-reshape-head">      <strong>${this.original ? m.drawing_board_round_edit() : m.drawing_board_build_cross_section()}</strong>      <label>${m.drawing_board_shade_section()}<input type="checkbox" ?disabled=${this.result !== 'outline'} .checked=${live(this.shaded && this.result === 'outline')} @change=${(
+      e: Event
+    ) => {
+      this.shaded = (e.target as HTMLInputElement).checked;
+      refresh();
+    }}/></label>
+</div>
       ${
         this.form.length > 1
           ? html`<label>${m.drawing_board_round_part()}
@@ -230,12 +261,24 @@ export class RoundCut {
         </select></label>`
           : nothing
       }
-      <label>${m.drawing_board_shade_section()}<input type="checkbox" ?disabled=${this.result !== 'outline'} .checked=${live(this.shaded && this.result === 'outline')} @change=${(
-        e: Event
-      ) => {
-        this.shaded = (e.target as HTMLInputElement).checked;
-        refresh();
-      }}/></label>
+      ${
+        this.result === 'outline'
+          ? html`<select aria-label=${m.drawing_board_section_measure()} @change=${(
+              e: Event
+            ) => {
+              const value = (e.target as HTMLSelectElement).value;
+              this.measure = value ? (value as SectionMeasure) : undefined;
+              refresh();
+            }}>
+        <option value="" .selected=${live(!selected)}>${m.drawing_board_measure_none()}</option>
+        ${(Object.keys(measurementNames) as SectionMeasure[]).map((kind) => {
+          const reading = values[kind];
+          if (!reading) return nothing;
+          return html`<option value=${kind} .selected=${live(selected === kind)}>${measurementNames[kind]()} · ${measurementText(kind, reading.value)}</option>`;
+        })}
+      </select>`
+          : nothing
+      }
       <div role="status" class="capy-reshape-hint" ?data-blocked=${!valid}>${help}</div>
       <div class="capy-build-actions">
         <button type="button" @click=${cancel}>${m.action_cancel()}</button>

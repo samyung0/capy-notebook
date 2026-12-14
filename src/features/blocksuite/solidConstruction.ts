@@ -3,6 +3,7 @@ import { live } from 'lit/directives/live.js';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import { faceRef, frontFace, offLine } from '@/features/solid/catch';
 import {
+  areaOf,
   type CutSite,
   crease,
   cutPoint,
@@ -22,6 +23,7 @@ import {
 } from '@/features/solid/construction';
 import type { Box, Projection } from '@/features/solid/figure';
 import type { PointRef } from '@/features/solid/form';
+import { measurementText } from '@/features/solid/measurementText';
 import {
   add,
   dot,
@@ -46,11 +48,13 @@ import {
 
 type Base = { mode: 'base'; points: Vec[]; spacing: number };
 type Parallel = { face: number; unit: 'height' | 'percent'; value: string };
+type SectionLabel = { measure: 'area' } | { measure: 'distance'; base: number };
 type Pick =
   | { mode: 'crease'; sites: Site[]; result?: never }
   | {
       mode: 'cut';
       shaded?: boolean;
+      measure?: SectionLabel['measure'];
       labels?: string[];
       sites: CutSite[];
       parallel?: Parallel;
@@ -141,6 +145,23 @@ function cutResult(source: Surface, op: Extract<Pick, { mode: 'cut' }>) {
     op.parallel.face,
     cutValues(source, op.parallel).height
   );
+}
+
+function sectionLabel(
+  op: Extract<Pick, { mode: 'cut' }>
+): SectionLabel | undefined {
+  if (op.result !== 'outline') return;
+  if (op.measure === 'area') return { measure: 'area' };
+  if (op.measure === 'distance' && op.parallel)
+    return { base: op.parallel.face, measure: 'distance' };
+}
+
+export function draftSectionLabel({ source, op }: Draft) {
+  if (op.mode !== 'cut') return null;
+  const label = sectionLabel(op);
+  if (!label) return null;
+  const slice = cutResult(source, op);
+  return slice ? { ...label, at: slice.outline } : null;
 }
 
 export function outcome({ source, op }: Draft): Surface | null {
@@ -523,7 +544,11 @@ type Commands = {
   refresh: () => void;
   cancel: () => void;
   apply: (shape: Surface, keep: boolean) => void;
-  markRegion: (points: PointRef[], style: 'fill' | 'outline' | 'both') => void;
+  markRegion: (
+    points: PointRef[],
+    style: 'fill' | 'outline' | 'both',
+    label?: SectionLabel
+  ) => void;
   marked: boolean;
 };
 export function constructionPanel(draft: Draft, cmd: Commands) {
@@ -844,6 +869,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
                 op.result = key;
               }
             )}>${text}</button>`;
+          const section = sliced.section;
           return html`
       ${actions(choice('outline', m.drawing_board_build_outline()), choice('section', m.drawing_board_build_section()))}
       ${
@@ -859,6 +885,24 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       }
       ${
         op.result === 'outline'
+          ? html`<select aria-label=${m.drawing_board_section_measure()} @change=${(
+              e: Event
+            ) => {
+              const value = (e.target as HTMLSelectElement).value;
+              op.measure =
+                value === 'area' || value === 'distance' ? value : undefined;
+              cmd.refresh();
+            }}>
+          <option value="" .selected=${live(!op.measure)}>${m.drawing_board_measure_none()}</option>
+          <option value="area" .selected=${live(op.measure === 'area')}>${m.drawing_board_measure_area()} · ${measurementText('area', areaOf(section, section.faces[0]))}</option>
+          ${parallel ? html`<option value="distance" .selected=${live(op.measure === 'distance')}>${m.drawing_board_measure_distance()} · ${measurementText('distance', cutValues(source, parallel).height)}</option>` : nothing}
+          </select>`
+          : nothing
+      }
+      ${note(op.result === 'outline' ? (op.shaded ? m.drawing_board_shade_saved() : m.drawing_board_build_outline_help({ count: sliced.outline.length })) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
+      <div class="capy-build-actions">
+      ${
+        op.result === 'outline'
           ? html`<label><span>${m.drawing_board_shade_section()}</span><input type="checkbox" .checked=${!!op.shaded} @change=${edit(
               () => {
                 op.shaded = !op.shaded;
@@ -866,7 +910,6 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
             )}/></label>`
           : nothing
       }
-      ${note(op.result === 'outline' ? (op.shaded ? m.drawing_board_shade_saved() : m.drawing_board_build_outline_help({ count: sliced.outline.length })) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
       ${action(
         parallel
           ? m.drawing_board_slice_adjust()
@@ -875,7 +918,8 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
           op.result = undefined;
         })
       )}
-      ${actions(cancel, op.result === 'outline' ? action(m.action_apply(), () => cmd.markRegion(sliced.outline, op.shaded ? 'both' : 'outline'), false, true) : apply())}`;
+      </div>
+      ${actions(cancel, op.result === 'outline' ? action(m.action_apply(), () => cmd.markRegion(sliced.outline, op.shaded ? 'both' : 'outline', sectionLabel(op)), false, true) : apply())}`;
         }
         const controls = actions(
           cancel,
@@ -899,6 +943,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
           ? html`<div class="capy-build-actions" role="group" aria-label=${m.drawing_board_build_cross_section()}>
         <button type="button" aria-pressed=${!parallel} @click=${edit(() => {
           op.parallel = undefined;
+          if (op.measure === 'distance') op.measure = undefined;
         })}>${m.drawing_board_slice_points()}</button>
         <button type="button" aria-pressed=${!!parallel} @click=${edit(() => {
           op.parallel ??= { face: 0, unit: 'percent', value: '50' };

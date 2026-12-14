@@ -289,6 +289,10 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
              && points.iter().all(|p| refs.point(Some(p))))
         }
         "section" => picture::valid_section(mark),
+        "sectionLabel" => {
+            picture::valid_section(mark)
+                && matches!(at,Some(Any::Array(points)) if points.iter().all(|p| refs.point(Some(p))))
+        }
         "segment" => {
             let mut required = vec!["from", "to", "type"];
             if mark.contains_key("style") {
@@ -330,7 +334,9 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         }
         _ => return Err("unknown solid mark type".into()),
     };
-    if !matches!(kind, "segment" | "shade" | "section") && !is_text(mark.get("text")) {
+    if !matches!(kind, "segment" | "shade" | "section" | "sectionLabel")
+        && !is_text(mark.get("text"))
+    {
         return Err(format!(
             "this solid mark needs text of at most {SOLID_TEXT_MAX} characters"
         ));
@@ -416,6 +422,29 @@ mod tests {
             bad[field] = value;
             assert!(check_solid_mark(&any(bad)).is_err());
         }
+    }
+
+    #[test]
+    fn section_measurements_check_owner_reference_and_label_bounds() {
+        let accepts = |v: &Value| check_solid_mark(&any(v.clone())).is_ok();
+        let mut round = json!({"id":"s","type":"section","on":[{"id":"a","kind":"cone"}],"at":{"part":0,"t":0.5,"tilt":0,"bearing":0},"shaded":true,"measure":"slant","text":"x"});
+        assert!(accepts(&round));
+        round["at"]["tilt"] = json!(10);
+        assert!(!accepts(&round));
+        round["measure"] = json!("area");
+        assert!(accepts(&round));
+        round["text"] = json!("12345678901234567");
+        assert!(!accepts(&round));
+
+        let mut flat = json!({"id":"s","type":"sectionLabel","on":[{"id":"p","kind":"pyramid"}],"at":[{"part":0,"corner":0},{"part":0,"corner":1},{"part":0,"corner":2}],"measure":"distance","base":0});
+        assert!(accepts(&flat));
+        flat["base"] = json!(6);
+        assert!(!accepts(&flat));
+        flat["measure"] = json!("area");
+        flat.as_object_mut().unwrap().remove("base");
+        assert!(accepts(&flat));
+        flat["at"][0]["corner"] = json!(9);
+        assert!(!accepts(&flat));
     }
 
     #[test]

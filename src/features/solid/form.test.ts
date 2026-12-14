@@ -60,6 +60,37 @@ it('stores a section on its own part when the cone stands on a cylinder', () => 
   expect(placedMarks(form, [saved])).toEqual([cut]);
 });
 
+it('checks measurement kinds against their section and bounds custom text', () => {
+  const cut = {
+    at: { bearing: 0, part: 0, t: 0.5, tilt: 0 },
+    id: 's',
+    on: [{ id: 'a', kind: 'cone' }],
+    shaded: false,
+    type: 'section',
+  };
+  for (const measure of ['radius', 'diameter', 'distance', 'area', 'slant'])
+    expect(isSolidMark({ ...cut, measure, text: 'x cm' }, isId)).toBe(true);
+  expect(
+    isSolidMark(
+      { ...cut, at: { ...cut.at, tilt: 50 }, measure: 'radius' },
+      isId
+    )
+  ).toBe(false);
+  expect(
+    isSolidMark({ ...cut, measure: 'area', text: 'a'.repeat(17) }, isId)
+  ).toBe(false);
+  const label = {
+    at: [0, 1, 2].map((corner) => ({ corner, part: 0 })),
+    base: 0,
+    id: 'a',
+    measure: 'distance',
+    on: [{ id: 'p', kind: 'pyramid' }],
+    type: 'sectionLabel',
+  };
+  expect(isSolidMark(label, isId)).toBe(true);
+  expect(isSolidMark({ ...label, base: 6 }, isId)).toBe(false);
+});
+
 it('accepts a section strictly inside one round part with bounded angles', () => {
   const at = { bearing: 180, part: 0, t: 0.5, tilt: 0 };
   const cut = {

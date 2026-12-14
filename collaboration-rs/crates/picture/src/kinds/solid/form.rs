@@ -244,6 +244,15 @@ pub struct SegmentPen {
     pub parallel: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    Radius,
+    Diameter,
+    Slant,
+    Distance,
+    Area,
+}
+
 /// `MarkBody`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<R> {
@@ -261,6 +270,13 @@ pub enum Body<R> {
     Section {
         at: R,
         shaded: bool,
+        measure: Option<Measure>,
+        text: Option<String>,
+    },
+    SectionLabel {
+        at: Vec<R>,
+        base: Option<f64>,
+        text: Option<String>,
     },
     Segment {
         pen: SegmentPen,
@@ -296,7 +312,22 @@ impl<R> Body<R> {
             Body::Shade { at } => Body::Shade {
                 at: at.into_iter().map(to).collect(),
             },
-            Body::Section { at, shaded } => Body::Section { at: to(at), shaded },
+            Body::Section {
+                at,
+                shaded,
+                measure,
+                text,
+            } => Body::Section {
+                at: to(at),
+                shaded,
+                measure,
+                text,
+            },
+            Body::SectionLabel { at, base, text } => Body::SectionLabel {
+                at: at.into_iter().map(to).collect(),
+                base,
+                text,
+            },
             Body::Segment { pen, from, to: end } => Body::Segment {
                 pen,
                 from: to(from),
@@ -427,6 +458,20 @@ impl<'a> Fields<'a> {
         }
     }
 
+    fn measurement_text(&self) -> Result<Option<String>, Refusal> {
+        match self.get("text") {
+            None => Ok(None),
+            Some(Any::String(text))
+                if !text.is_empty()
+                    && text.encode_utf16().count()
+                        <= board_catalog::limits::SOLID_TEXT_MAX as usize =>
+            {
+                Ok(Some(text.to_string()))
+            }
+            _ => Err(self.wrong()),
+        }
+    }
+
     fn inner(&self, value: Option<&'a Any>) -> Result<Fields<'a>, Refusal> {
         match value {
             Some(Any::Map(map)) => Ok(Fields {
@@ -508,7 +553,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             .iter()
             .map(|part| {
                 let part = f.inner(Some(part))?;
-                if kind == "section" && part.map.len() != 2 {
+                if matches!(kind.as_str(), "section" | "sectionLabel") && part.map.len() != 2 {
                     return Err(f.wrong());
                 }
                 Ok((part.string("id")?, part.string("kind")?))
@@ -526,18 +571,57 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             at: f.inner(f.get("at"))?.point()?,
             text: text()?,
         },
-        "shade" => {
+        "shade" | "sectionLabel" => {
             let Some(Any::Array(at)) = f.get("at") else {
                 return Err(f.wrong());
             };
             if !(3..=board_catalog::limits::SOLID_FACE_CORNERS_MAX as usize).contains(&at.len()) {
                 return Err(f.wrong());
             }
-            Body::Shade {
-                at: at
-                    .iter()
-                    .map(|item| f.inner(Some(item))?.point())
-                    .collect::<Result<_, _>>()?,
+            let at: Vec<_> = at
+                .iter()
+                .map(|item| f.inner(Some(item))?.point())
+                .collect::<Result<_, _>>()?;
+            if kind == "shade" {
+                Body::Shade { at }
+            } else {
+                let [(_, owner)] = on.as_slice() else {
+                    return Err(f.wrong());
+                };
+                if !matches!(
+                    owner.as_str(),
+                    "surface"
+                        | "cube"
+                        | "cuboid"
+                        | "prism"
+                        | "pyramid"
+                        | "triangularPyramid"
+                        | "rectangularPyramid"
+                ) || at.iter().any(|r| r.part != 0.0)
+                {
+                    return Err(f.wrong());
+                }
+                let base = match f.string("measure")?.as_str() {
+                    "area" => None,
+                    "distance" => {
+                        let base = f.number("base")?;
+                        let max = if owner == "surface" {
+                            board_catalog::limits::SOLID_FACES_MAX as f64
+                        } else {
+                            6.0
+                        };
+                        if base.fract() != 0.0 || !(0.0..max).contains(&base) {
+                            return Err(f.wrong());
+                        }
+                        Some(base)
+                    }
+                    _ => return Err(f.wrong()),
+                };
+                let text = f.measurement_text()?;
+                if map.len() != 5 + usize::from(base.is_some()) + usize::from(text.is_some()) {
+                    return Err(f.wrong());
+                }
+                Body::SectionLabel { at, base, text }
             }
         }
         "section" => {
@@ -549,8 +633,31 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             let t = at.number("t")?;
             let tilt = at.number("tilt")?;
             let bearing = at.number("bearing")?;
-            if map.len() != 5
-                || !matches!(on.as_slice(), [(_, kind)] if matches!(kind.as_str(), "cylinder" | "cone" | "frustum" | "sphere" | "hemisphere"))
+            let [(_, owner)] = on.as_slice() else {
+                return Err(f.wrong());
+            };
+            let circular = tilt == 0.0 || matches!(owner.as_str(), "sphere" | "hemisphere");
+            let measure = if f.has("measure") {
+                Some(match f.string("measure")?.as_str() {
+                    "radius" if circular => Measure::Radius,
+                    "diameter" if circular => Measure::Diameter,
+                    "slant" if tilt == 0.0 && matches!(owner.as_str(), "cone" | "frustum") => {
+                        Measure::Slant
+                    }
+                    "distance" => Measure::Distance,
+                    "area" => Measure::Area,
+                    _ => return Err(f.wrong()),
+                })
+            } else {
+                None
+            };
+            let text = f.measurement_text()?;
+            if map.len() != 5 + usize::from(measure.is_some()) + usize::from(text.is_some())
+                || (text.is_some() && measure.is_none())
+                || !matches!(
+                    owner.as_str(),
+                    "cylinder" | "cone" | "frustum" | "sphere" | "hemisphere"
+                )
                 || at.map.len() != 4
                 || part != 0.0
                 || !(t > 0.0 && t < 1.0)
@@ -565,6 +672,8 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
                     at: At::Section { t, tilt, bearing },
                 },
                 shaded: *shaded,
+                measure,
+                text,
             }
         }
         "segment" => Body::Segment {

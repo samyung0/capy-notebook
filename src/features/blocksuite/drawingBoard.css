@@ -3248,6 +3248,10 @@ html.dark:not([data-board-light]) .capy-board {
   gap: 7px;
   height: 366px;
 }
+.capy-solid-panel[data-round-cut] .capy-reshape-head label {
+  gap: 6px;
+  width: auto;
+}
 .capy-round-numbers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3263,8 +3267,13 @@ html.dark:not([data-board-light]) .capy-board {
   width: 100%;
   min-width: 0;
 }
-.capy-solid-panel[data-round-cut] select {
+.capy-solid-panel[data-round-cut] label select {
   max-width: 68%;
+}
+.capy-solid-panel[data-slice] > select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 .capy-solid-panel[data-round-cut] input[type="range"] {
   height: 20px;
@@ -3281,6 +3290,9 @@ html.dark:not([data-board-light]) .capy-board {
 }
 .capy-reshape-head strong {
   font-size: 15px;
+}
+.capy-solid-panel[data-round-cut] .capy-reshape-head strong {
+  font-size: 13px;
 }
 .capy-reshape-head button,
 .capy-reshape-step button,

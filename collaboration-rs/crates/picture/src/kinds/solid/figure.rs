@@ -9,7 +9,10 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use super::super::js;
-use super::form::{At, Body, LengthAt, Mark, Part, Placed, Ref, Side, Style, placed_marks};
+use super::form::{
+    At, Body, LengthAt, Mark, Measure, Part, Placed, Ref, Side, Style, placed_marks,
+};
+use super::measurement::Reading;
 use super::mesh::{
     EPS, Flat, Shared, Solid, V2, V3, add, centre_of, cross, dot, edge_key, flat_of, length3, mul,
     place_on, plane_of, point_of, runs_inside, same_place, shared_surface, side_normal, sub, unit,
@@ -88,6 +91,7 @@ fn or(value: f64, or: f64) -> f64 {
 /// `Projection`: the solid on the screen.
 pub struct Projection<'s> {
     pub solid: &'s Solid,
+    frame: [f64; 4],
     pub turn: Turn,
     pub centre: V2,
     pub points: Vec<V2>,
@@ -140,6 +144,7 @@ pub fn project(solid: &Solid, turn: Turn, [fx, fy, fw, fh]: [f64; 4], pad: f64) 
     let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
     let scale = js::max(scale, 0.0);
     let mut projection = Projection {
+        frame: [fx, fy, fw, fh],
         solid,
         turn,
         centre: [0.0; 2],
@@ -578,6 +583,7 @@ pub struct Label {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
     Section,
+    SectionLabel,
     Shade,
     Point,
     Segment,
@@ -656,6 +662,27 @@ fn shown_text(text: &Option<String>) -> Option<&String> {
     text.as_ref().filter(|text| !text.is_empty())
 }
 
+fn clear_of_edges<'a>(runs: impl Iterator<Item = &'a [V2]>, [x, y]: V2, w: f64) -> bool {
+    let h = 9.0;
+    for run in runs {
+        for pair in run.windows(2) {
+            let [ax, ay] = pair[0];
+            let [bx, by] = pair[1];
+            if ax.min(bx) > x + w || ax.max(bx) < x - w || ay.min(by) > y + h || ay.max(by) < y - h
+            {
+                continue;
+            }
+            let dx = bx - ax;
+            let dy = by - ay;
+            if ((x - ax) * dy - (y - ay) * dx).abs() <= w * dy.abs() + h * dx.abs() {
+                return false;
+            }
+        }
+    }
+
+    true
+}
+
 // Same candidates and UTF-16 width estimate as namePlace.
 fn name_place(
     names: &[Label],
@@ -665,25 +692,9 @@ fn name_place(
     text: &str,
 ) -> Option<V2> {
     let w = 2.0 + 5.0 * text.encode_utf16().count() as f64;
-    let h = 9.0;
     let free = |[x, y]: V2| {
-        for run in runs.into_iter().flatten() {
-            for pair in run.windows(2) {
-                let [ax, ay] = pair[0];
-                let [bx, by] = pair[1];
-                if ax.min(bx) > x + w
-                    || ax.max(bx) < x - w
-                    || ay.min(by) > y + h
-                    || ay.max(by) < y - h
-                {
-                    continue;
-                }
-                let dx = bx - ax;
-                let dy = by - ay;
-                if ((x - ax) * dy - (y - ay) * dx).abs() <= w * dy.abs() + h * dx.abs() {
-                    return false;
-                }
-            }
+        if !clear_of_edges(runs.into_iter().flatten().map(Vec::as_slice), [x, y], w) {
+            return false;
         }
         names.iter().all(|other| {
             (y - other.at[1]).abs() >= 16.0
@@ -716,6 +727,129 @@ fn name_place(
         }
     }
     None
+}
+
+struct LabelSpace<'a> {
+    p: &'a Projection<'a>,
+    runs: [&'a [Vec<V2>]; 3],
+    names: &'a [Label],
+    previous: &'a [FigureMark],
+}
+
+impl LabelSpace<'_> {
+    fn annotate(
+        &self,
+        mark: &mut FigureMark,
+        reading: Reading,
+        custom: Option<&str>,
+        outline: Option<&[V2]>,
+    ) {
+        let p = self.p;
+        let text = custom.map_or_else(|| reading.text(), str::to_owned);
+        let mut span = reading.line;
+        if matches!(reading.kind, Measure::Radius | Measure::Diameter) {
+            let axis = cross(reading.normal, unturned([0., 0., 1.], p.turn));
+            let mut axis = if length3(axis) < EPS {
+                unturned([1., 0., 0.], p.turn)
+            } else {
+                unit(axis)
+            };
+            if turned(axis, p.turn)[0] < 0.0 {
+                axis = mul(axis, -1.0);
+            }
+            let (start, delta) = if reading.kind == Measure::Radius {
+                (reading.centre, mul(axis, reading.value))
+            } else {
+                let delta = mul(axis, reading.value / 2.0);
+                (sub(reading.centre, delta), delta)
+            };
+            span = Some([start, add(reading.centre, delta)]);
+        }
+        let anchor = if let Some(span) = span {
+            let [a, b] = span.map(|q| p.on_screen(q));
+            mark.lines.push(FigureLine {
+                line: vec![a, b],
+                style: if reading.kind == Measure::Distance {
+                    Style::Dashed
+                } else {
+                    Style::Solid
+                },
+                weight: 1,
+            });
+            [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
+        } else {
+            p.on_screen(reading.centre)
+        };
+        let [fx, fy, fw, fh] = p.frame;
+        let w = 2.0 + 4.0 * text.encode_utf16().count() as f64;
+        let within = |value: f64, origin: f64, size: f64, pad: f64| {
+            if size < 2.0 * pad {
+                origin + size / 2.0
+            } else {
+                value.clamp(origin + pad, origin + size - pad)
+            }
+        };
+        let candidate = |dx: f64, dy: f64| {
+            [
+                within(anchor[0] + dx, fx, fw, w),
+                within(anchor[1] + dy, fy, fh, 11.0),
+            ]
+        };
+        let free = |&at: &V2| {
+            let others = self
+                .previous
+                .iter()
+                .filter(|m| matches!(m.kind, MarkKind::Section | MarkKind::SectionLabel))
+                .filter_map(|m| m.label.as_ref());
+            self.names.iter().chain(others).all(|other| {
+                (at[1] - other.at[1]).abs() >= 16.0
+                    || (at[0] - other.at[0]).abs()
+                        >= w + 2.0 + 4.0 * other.text.encode_utf16().count() as f64
+            }) && clear_of_edges(
+                self.runs
+                    .into_iter()
+                    .flatten()
+                    .map(Vec::as_slice)
+                    .chain(outline)
+                    .chain(mark.lines.iter().map(|line| line.line.as_slice())),
+                at,
+                w,
+            )
+        };
+        let positions = [15.0, 30.0, 45.0, 60.0, 75.0, 90.0]
+            .into_iter()
+            .flat_map(|d| {
+                let x = w + d;
+                [
+                    (0.0, -d),
+                    (0.0, d),
+                    (x, 0.0),
+                    (-x, 0.0),
+                    (x, -d),
+                    (-x, -d),
+                    (x, d),
+                    (-x, d),
+                ]
+            });
+        let at = std::iter::once((0.0, 0.0))
+            .chain(positions)
+            .map(|(dx, dy)| candidate(dx, dy))
+            .find(free)
+            .unwrap_or_else(|| candidate(0.0, if span.is_some() { -15.0 } else { 0.0 }));
+        let [x, y] = at;
+        let (dx, dy) = (x - anchor[0], y - anchor[1]);
+        if js::hypot(dx, dy) > 28.0 {
+            let f = ((w + 1.0) / dx.abs()).min(10.0 / dy.abs());
+            if f < 1.0 {
+                mark.lines.push(FigureLine {
+                    line: vec![anchor, [x - dx * f, y - dy * f]],
+                    style: Style::Solid,
+                    weight: 1,
+                });
+            }
+        }
+        mark.label = Some(Label { at, text });
+    }
 }
 
 /// `figureOf`: the solid and the marks made on its parts as they are.
@@ -1009,14 +1143,43 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         squares
     };
 
+    // The sphere outline is a separate circle, outside both edge lists.
+    // Approximate it only for the label collision test.
+    let rim = circle
+        .filter(|_| {
+            marks.iter().any(|m| {
+                matches!(
+                    m.body,
+                    Body::Section {
+                        measure: Some(_),
+                        ..
+                    }
+                )
+            })
+        })
+        .map(|([x, y], r)| {
+            (0..=EQUATOR)
+                .map(|i| {
+                    let a = 2.0 * PI * (i as f64) / EQUATOR as f64;
+                    [x + r * a.cos(), y + r * a.sin()]
+                })
+                .collect::<Vec<_>>()
+        });
+    let corner_count = names.len();
     let mut drawn: Vec<FigureMark> = Vec::new();
     for Placed { id, body } in &marks {
         match body {
-            Body::Section { at, shaded } => {
+            Body::Section {
+                at,
+                shaded,
+                measure,
+                text,
+            } => {
                 let (Some(part), At::Section { t, tilt, bearing }) = (at.part, at.at) else {
                     continue;
                 };
-                let points = super::round_section::section(solid, part, t, tilt, bearing);
+                let (points, reading) =
+                    super::round_section::section(solid, part, t, tilt, bearing, *measure);
                 if points.len() < 3 {
                     continue;
                 }
@@ -1032,6 +1195,55 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     style: Style::Solid,
                     weight: 3,
                 });
+                if let Some(reading) = reading {
+                    LabelSpace {
+                        p,
+                        runs: [&edges, &hidden, rim.as_slice()],
+                        names: &names[..corner_count],
+                        previous: &drawn,
+                    }
+                    .annotate(&mut mark, reading, text.as_deref(), None);
+                }
+                drawn.push(mark);
+            }
+            Body::SectionLabel { at, base, text } => {
+                let Some(points) = at
+                    .iter()
+                    .map(|r| point_of(solid, r))
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    continue;
+                };
+                let face = if let Some(base) = base {
+                    let Some(i) = flat_of(solid, at[0].part, *base) else {
+                        continue;
+                    };
+                    Some(
+                        solid.flats[i]
+                            .corners
+                            .iter()
+                            .map(|&k| solid.vertices[k])
+                            .collect::<Vec<_>>(),
+                    )
+                } else {
+                    None
+                };
+                let Some(reading) = super::measurement::polygon(&points, face.as_deref()) else {
+                    continue;
+                };
+                let mut mark = FigureMark::new(id, MarkKind::SectionLabel);
+                let outline: Vec<_> = points
+                    .iter()
+                    .chain(&points[..1])
+                    .map(|&q| p.on_screen(q))
+                    .collect();
+                LabelSpace {
+                    p,
+                    runs: [&edges, &hidden, rim.as_slice()],
+                    names: &names[..corner_count],
+                    previous: &drawn,
+                }
+                .annotate(&mut mark, reading, text.as_deref(), Some(&outline));
                 drawn.push(mark);
             }
             Body::Shade { at } => {
@@ -1496,6 +1708,95 @@ mod tests {
                 [138.33366656458097, 131.65091463822307],
             ]
         ));
+    }
+
+    #[test]
+    fn section_measurements_match_browser_card_labels_and_leaders() {
+        let frustum = drawn(
+            r#"[{"id":"a","kind":"frustum","h":5,"r":3,"t":1.5}]"#,
+            r#"[{"id":"s","type":"section","on":[{"id":"a","kind":"frustum"}],"at":{"part":0,"t":0.41,"tilt":55,"bearing":-35},"shaded":true,"measure":"area"}]"#,
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        let area = mark(&frustum, "s");
+        let label = area.label.as_ref().unwrap();
+        assert_eq!(label.text, "A = 17.39 cm²");
+        assert!(near(label.at, [125.84700542996536, 228.56838182950733]));
+        assert!(all_near(
+            &area.lines[1].line,
+            &[
+                [125.84700542996536, 138.56838182950733],
+                [125.84700542996536, 218.56838182950733]
+            ]
+        ));
+
+        let midplane = r#"[{"id":"s","type":"sectionLabel","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"edge":[0,4],"t":0.5},{"part":0,"edge":[1,5],"t":0.5},{"part":0,"edge":[2,6],"t":0.5},{"part":0,"edge":[3,7],"t":0.5}],"measure":"distance","base":0}]"#;
+        let cuboid = drawn(CUBOID, midplane, DEFAULT, Look::Dashed, CARD);
+        let height = mark(&cuboid, "s");
+        let label = height.label.as_ref().unwrap();
+        assert_eq!(label.text, "h = 1.5 cm");
+        assert!(near(label.at, [48.0, 206.66361630586562]));
+        assert_eq!(height.lines[0].style, Style::Dashed);
+        assert!(all_near(
+            &height.lines[0].line,
+            &[[150.0, 168.32723261173123], [150.0, 125.0]]
+        ));
+        let area = drawn(
+            CUBOID,
+            &midplane.replace(r#""distance","base":0"#, r#""area""#),
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        assert_eq!(mark(&area, "s").label.as_ref().unwrap().text, "A = 24 cm²");
+    }
+
+    #[test]
+    fn section_labels_clear_the_separately_painted_sphere_outline() {
+        let sphere = drawn(
+            r#"[{"id":"a","kind":"sphere","r":3}]"#,
+            r#"[{"id":"s","type":"section","on":[{"id":"a","kind":"sphere"}],"at":{"part":0,"t":0.8,"tilt":40,"bearing":-25},"shaded":true,"measure":"area"}]"#,
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        let label = mark(&sphere, "s").label.as_ref().unwrap();
+        assert_eq!(label.text, "A = 18.1 cm²");
+        assert!(near(label.at, [250.0, 29.813812458109638]));
+    }
+
+    #[test]
+    fn horizontal_cone_measurements_choose_the_visible_diameter_and_allow_custom_text() {
+        let model = r#"[{"id":"a","kind":"cone","h":5,"r":3}]"#;
+        for (measure, text, at) in [
+            (
+                "radius",
+                "r = 1.5 cm",
+                [245.07428546889355, 76.26469559485453],
+            ),
+            ("diameter", "d = 3 cm", [150.0, 151.26469559485452]),
+            (
+                "slant",
+                "l = 2.92 cm",
+                [146.3883488407207, 157.14138366218225],
+            ),
+            ("distance", "h = 2.5 cm", [150.0, 186.3970433922818]),
+        ] {
+            let marks=r#"[{"id":"s","type":"section","on":[{"id":"a","kind":"cone"}],"at":{"part":0,"t":0.5,"tilt":0,"bearing":0},"shaded":true,"measure":"MEASURE"}]"#.replace("MEASURE",measure);
+            let cone = drawn(model, &marks, DEFAULT, Look::Dashed, CARD);
+            let label = mark(&cone, "s").label.as_ref().unwrap();
+            assert_eq!(label.text, text);
+            assert!(near(label.at, at));
+            let custom = drawn(
+                model,
+                &marks.replace(r#""shaded":true"#, r#""shaded":true,"text":"x""#),
+                DEFAULT,
+                Look::Dashed,
+                CARD,
+            );
+            assert_eq!(mark(&custom, "s").label.as_ref().unwrap().text, "x");
+        }
     }
 
     #[test]
