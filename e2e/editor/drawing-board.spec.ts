@@ -4386,6 +4386,65 @@ test('an oblique prism uses a smaller shifted footprint on the underside', async
   await expect(vertices).toHaveValue(/J 0.25 -7 2.25/);
 });
 
+test('a solid net reopens on its saved layout, folds rigidly and cancels locally', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Cuboid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const shape = panel.getByRole('combobox', { exact: true, name: 'Solid' });
+  const slider = panel.getByRole('slider', { name: 'Unfold' });
+  const base = panel.getByRole('combobox', { name: 'Base face' });
+  const layout = panel.getByRole('combobox', { name: 'Layout' });
+  await click('Net');
+  await expect(slider).toHaveValue('100');
+  await layout.selectOption({ label: '8' });
+  await slider.fill('4');
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await click('Folded');
+  await expect(slider).toHaveValue('0');
+  await click('Cancel');
+  await expect(shape).toHaveValue('cuboid');
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Net');
+  const bounds = await panel.boundingBox();
+  await base.selectOption({ label: 'EFGH' });
+  await layout.selectOption({ label: '2' });
+  await slider.fill('66');
+  expect(await panel.boundingBox()).toEqual(bounds);
+  await click('Apply');
+  await expect(shape).toHaveValue('surface');
+  await click('Done');
+  await page.mouse.dblclick(...(await onCard(page, 'solid'))(0.5, 0.5));
+  await expect(shape).toHaveValue('surface');
+  await page.setViewportSize({ height: 780, width: 1160 });
+  await click('Net');
+  await expect(slider).toHaveValue('66');
+  await expect(base).toHaveValue('EFGH');
+  await expect(layout).toHaveValue('2');
+  await click('Flat');
+  await click('Apply');
+  await click('Edit vertices and faces');
+  await expect(panel.getByRole('option', { name: /^Vertex/ })).toHaveCount(14);
+  await click('Back');
+  await click('Net');
+  await click('Folded');
+  await click('Apply');
+  await click('Edit vertices and faces');
+  await expect(panel.getByRole('option', { name: /^Vertex/ })).toHaveCount(8);
+});
+
 test('a three-point cross-section highlights the intact pyramid in one undo step or keeps one side', async ({
   page,
 }) => {

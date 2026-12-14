@@ -739,7 +739,12 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     };
     let mut ahead: Vec<[usize; 2]> = Vec::new();
     let mut behind: Vec<[usize; 2]> = Vec::new();
+    let flat_net = form[0].surface.as_ref().is_some_and(|s| s.flat_net);
     for edge in &solid.edges {
+        if flat_net && edge.faces.len() == 2 {
+            hidden.push(vec![p.points[edge.a], p.points[edge.b]]);
+            continue;
+        }
         if edge.faces.is_empty() {
             continue;
         }

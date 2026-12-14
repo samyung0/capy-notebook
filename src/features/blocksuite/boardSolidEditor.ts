@@ -143,6 +143,7 @@ import {
 } from './solidConstruction';
 import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
+import { beginNet, netHold, netKeepsMarks, netTurn } from './solidNet';
 
 type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
 
@@ -567,6 +568,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let reshape: Reshape | undefined;
   const view = new SolidView();
   const shownTurn = () => {
+    const op = reshape?.draft?.op;
+    if (op?.mode === 'net') return netTurn(op);
     if (!reshape?.faceOn || reshape.draft) return turn;
     const part = surface();
     return part ? (sheetPlane(part)?.turn ?? turn) : turn;
@@ -734,22 +737,27 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       controls.querySelector('.capy-solid-panel'),
       controls.querySelector('.capy-plane-tools')
     );
-  const projection = (): Projection =>
-    project(
+  const projection = (): Projection => {
+    const frame = view.frame(
+      room(),
+      reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD
+    );
+    const op = reshape?.draft?.op;
+    return project(
       reshape?.draft && !onOriginal(reshape.draft.op)
         ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
         : reshape?.drag?.preview
           ? [reshape.drag.preview]
           : model.form,
       shownTurn(),
-      view.frame(
-        room(),
-        reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD
-      ),
+      frame,
       'ball',
       0,
-      reshape?.draft?.drag?.hold ?? reshape?.drag?.hold
+      op?.mode === 'net'
+        ? netHold(op, frame)
+        : (reshape?.draft?.drag?.hold ?? reshape?.drag?.hold)
     );
+  };
   const figureNow = (p: Projection) =>
     figureOf(p, model.hiddenEdges, model.markList);
   // ------------------------------------------------------------ hit tests
@@ -1126,7 +1134,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (state.free) state.free.faces = result.faces;
       pickedOn = id + ':surface';
     }
-    writeForm([{ ...result, id }]);
+    // A hand-edited surface no longer represents its saved hinge layout.
+    writeForm([
+      { faces: result.faces, id, kind: 'surface', vertices: result.vertices },
+    ]);
   };
 
   const grabHandle = (at: Vec): Grab | undefined => {
@@ -1273,6 +1284,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   const setTurn = (next: Turn) => {
     if (reshape?.drag || reshape?.draft?.op.mode === 'base') return;
+    if (reshape?.draft?.op.mode === 'net') {
+      reshape.draft.op.turn = settledTurn(next);
+      redraw();
+      return;
+    }
     if (reshape) reshape.faceOn = false;
     turn = settledTurn(next);
     turned = true;
@@ -1477,7 +1493,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
               figureOf(
                 p,
                 model.hiddenEdges,
-                onOriginal(reshape.draft.op) ? model.markList : []
+                onOriginal(reshape.draft.op) ||
+                  (reshape.draft.op.mode === 'net' &&
+                    netKeepsMarks(reshape.draft.op))
+                  ? model.markList
+                  : []
               )
             ),
             solidInk(paper)
@@ -1840,7 +1860,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
     );
   };
-  const startReshape = (operation?: 'raise' | 'cut' | 'shade') => {
+  const startReshape = (operation?: 'raise' | 'cut' | 'shade' | 'net') => {
     const preset = operation && fromPreset(model.form);
     const part = preset ? { ...preset, id: model.form[0].id } : surface();
     if (!part) return;
@@ -1853,19 +1873,27 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       draft: operation
         ? {
             op:
-              operation === 'shade'
-                ? {
-                    face: 0,
-                    labels: solidOf(model.form).corners.map((c) => c.letter),
-                    mode: 'shade',
-                  }
-                : operation === 'cut'
+              operation === 'net'
+                ? beginNet(
+                    part,
+                    solidOf(model.form).corners.map((c) => c.letter),
+                    turn
+                  )
+                : operation === 'shade'
                   ? {
+                      face: 0,
                       labels: solidOf(model.form).corners.map((c) => c.letter),
-                      mode: 'cut',
-                      sites: [],
+                      mode: 'shade',
                     }
-                  : beginRaise(part, 0, 'pyramid'),
+                  : operation === 'cut'
+                    ? {
+                        labels: solidOf(model.form).corners.map(
+                          (c) => c.letter
+                        ),
+                        mode: 'cut',
+                        sites: [],
+                      }
+                    : beginRaise(part, 0, 'pyramid'),
             source: part,
           }
         : undefined,
@@ -1919,6 +1947,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         constructionPanel(draft, {
           apply: (shape, keep) => {
             if (!current()) return;
+            if (draft.op.mode === 'net') {
+              turn = netTurn(draft.op);
+              turned = true;
+            }
             state.draft = undefined;
             state.selection = firstVertex;
             const id = keep ? part.id : newPartId();
@@ -2169,6 +2201,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ${
       attach
         ? html`<div class="capy-solid-actions">
+      ${preset || (form[0].kind === 'surface' && (form[0].net || canSection(form[0]))) ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape('net')}>${m.drawing_board_net()}</button>` : nothing}
       <button type="button" class="capy-solid-add-button" @click=${() => startReshape('shade')}>${m.drawing_board_shade()}</button>
     ${preset || (form[0].kind === 'surface' && canSection(form[0])) ? html`<button type="button" class="capy-solid-add-button" @click=${() => startReshape('cut')}>${m.drawing_board_build_cross_section()}</button>` : nothing}
     </div>`

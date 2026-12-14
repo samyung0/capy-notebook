@@ -33,6 +33,7 @@ import { planeDelta } from '@/features/solid/moveSurface';
 import { planarConvex, type Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { rounded } from './solidHandles';
+import { type Net, netKeepsMarks, netPanel, setNetBase } from './solidNet';
 
 type Base = { mode: 'base'; points: Vec[]; spacing: number };
 type Pick =
@@ -66,7 +67,7 @@ type Raise = {
 };
 type Shade = { mode: 'shade'; labels: string[]; face: number; region?: Site[] };
 const maxRegion = BOARD_CATALOG.limits.SOLID_FACE_CORNERS_MAX;
-export type Operation = Base | Pick | Bend | Raise | Shade;
+export type Operation = Base | Pick | Bend | Raise | Shade | Net;
 function shadeSites(s: Surface, op: Shade): Site[] {
   return op.region ?? s.faces[op.face].map((a) => ({ a, b: a, t: 0 }));
 }
@@ -116,6 +117,8 @@ export const beginRaise = (
 });
 export function outcome({ source, op }: Draft): Surface | null {
   switch (op.mode) {
+    case 'net':
+      return op.blocked ? null : op.preview;
     case 'shade':
       return source;
     case 'base':
@@ -146,6 +149,7 @@ export function outcome({ source, op }: Draft): Surface | null {
 }
 export function draftPreview(draft: Draft) {
   const { op, source } = draft;
+  if (op.mode === 'net') return op.preview;
   if (op.mode === 'fold' || op.mode === 'raise')
     return outcome(draft) ?? op.sheet;
   return op.mode === 'cut' && op.result ? (outcome(draft) ?? source) : source;
@@ -234,7 +238,9 @@ export const onOriginal = (op: Operation) =>
   op.mode === 'shade' ||
   (op.mode === 'cut' && (!op.result || op.result === 'outline'));
 export const keepMarks = (op: Operation) =>
-  (op.mode === 'fold' && !op.crease) || onOriginal(op);
+  (op.mode === 'fold' && !op.crease) ||
+  (op.mode === 'net' && netKeepsMarks(op)) ||
+  onOriginal(op);
 const grid = (box: Box, spacing: number) => {
   const x = box.x + box.w / 2,
     y = box.y + box.h / 2;
@@ -282,7 +288,10 @@ export function draftClick(
   box: Box,
   at: Vec
 ) {
-  if (op.mode === 'base') {
+  if (op.mode === 'net') {
+    const hit = frontFace(p, at);
+    if (hit && !op.blocked) setNetBase(op, faceRef(p, hit.flat).face);
+  } else if (op.mode === 'base') {
     const q = grid(box, op.spacing).fromScreen(at);
     if (
       op.points.length < 8 &&
@@ -361,7 +370,13 @@ export function drawDraft(
   const accent = '#7557df';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
-  if (op.mode === 'base') {
+  if (op.mode === 'net') {
+    if (!op.blocked) {
+      const face = op.preview.faces[op.base].map((i) => p.points[i]);
+      ctx.strokeStyle = 'transparent';
+      path(face, true);
+    }
+  } else if (op.mode === 'base') {
     const n = op.spacing;
     const { toScreen } = grid(box, n);
     ctx.strokeStyle = ink;
@@ -516,6 +531,8 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
   const invalid = note(m.drawing_board_build_invalid());
   const body = () => {
     switch (op.mode) {
+      case 'net':
+        return html`${netPanel(op, cmd.refresh)}${actions(cancel, apply())}`;
       case 'shade': {
         const sites = shadeSites(source, op);
         const valid = validRegion(source, sites);
@@ -872,8 +889,9 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     crease: m.drawing_board_build_fold,
     cut: m.drawing_board_build_cross_section,
     fold: m.drawing_board_build_fold,
+    net: m.drawing_board_net,
     raise: m.drawing_board_build_raise,
     shade: m.drawing_board_shade,
   }[op.mode];
-  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'raise' && !op.base ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
+  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-net=${op.mode === 'net'} ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'raise' && !op.base ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
 }

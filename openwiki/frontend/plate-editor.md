@@ -6463,6 +6463,19 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     a flat sheet across two corners or edge points, or uses a shared edge
     separating two groups of panels. Choose which panel moves. The signed
     angle is measured from flat and rotates that side rigidly about the crease.
+    **Net** unfolds a single convex, closed solid with flat faces. Choose a
+    base by tapping a face or using the list, then try up to eight layouts.
+    The slider rotates each panel rigidly about its shared edge. When
+    simultaneous rotation causes a collision at a sampled position, the
+    editor tries opening the end panels earlier. Every slider position is
+    checked before Apply. Flat nets
+    show dashed folds. Layouts must fit the surface limits, including the
+    16 corners after separating seams. Apply saves a custom surface. A
+    partly or fully open net remembers its source, layout and percentage.
+    Reopening the same layout preserves marks while the net stays open.
+    Changing the cuts or closing the solid can hide annotations, with a
+    warning before Apply. Closing the solid or editing its vertices directly
+    ends the saved layout. Cancel discards the draft and its rotation.
     **Cross-section** opens directly on a single flat-sided preset or a closed
     convex custom solid. **Cut** in Edit shape opens the same tool. Choose
     three corners, points along edges or places inside visible faces. Hollow

@@ -11,6 +11,7 @@ use yrs::Any;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Surface {
+    pub flat_net: bool,
     pub vertices: Vec<V3>,
     pub faces: Vec<Vec<usize>>,
 }
@@ -42,10 +43,49 @@ pub(super) fn convex(ps: &[V3]) -> bool {
     })
 }
 pub fn read(fields: &HashMap<String, Any>) -> Option<Surface> {
+    let mut shape = geometry(fields)?;
+    // A net stores one bounded, non-recursive source for the editor. Paint
+    // the current pose, without a layout search in the drawing worker.
+    if let Some(net) = fields.get("net") {
+        let Any::Map(source) = net else {
+            return None;
+        };
+        if fields.len() != 5 || source.len() != 4 {
+            return None;
+        }
+        let n = shape.faces.len();
+        let parents = array(source.get("parents")?)?;
+        let open = number(source.get("open")?)?;
+        if open.fract() != 0.0
+            || !(1.0..=100.0).contains(&open)
+            || parents.len() != n
+            || geometry(source)?.faces.len() != n
+        {
+            return None;
+        }
+        let mut roots = 0;
+        for (i, parent) in parents.iter().enumerate() {
+            let p = number(parent)?;
+            if p.fract() != 0.0 || p < 0.0 || p >= n as f64 {
+                return None;
+            }
+            if p == i as f64 {
+                roots += 1;
+            }
+        }
+        shape.flat_net = open == 100.0;
+        if roots != 1 {
+            return None;
+        }
+    } else if fields.len() != 4 {
+        return None;
+    }
+    Some(shape)
+}
+fn geometry(fields: &HashMap<String, Any>) -> Option<Surface> {
     let points = array(fields.get("vertices")?)?;
     let loops = array(fields.get("faces")?)?;
-    if fields.len() != 4
-        || !(3..=SOLID_VERTICES_MAX as usize).contains(&points.len())
+    if !(3..=SOLID_VERTICES_MAX as usize).contains(&points.len())
         || !(1..=SOLID_FACES_MAX as usize).contains(&loops.len())
     {
         return None;
@@ -97,8 +137,11 @@ pub fn read(fields: &HashMap<String, Any>) -> Option<Surface> {
         }
         faces.push(face);
     }
-    (used.len() == vertices.len() && edges.len() <= SOLID_EDGES_MAX as usize)
-        .then_some(Surface { vertices, faces })
+    (used.len() == vertices.len() && edges.len() <= SOLID_EDGES_MAX as usize).then_some(Surface {
+        vertices,
+        faces,
+        flat_net: false,
+    })
 }
 
 pub struct Plane {

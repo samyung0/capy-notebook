@@ -63,7 +63,7 @@ function splitFace(
 
 // Clip each possibly intersecting edge to the convex polygon in its plane.
 // Shared sides and contact just at a shared corner are intentional.
-function intersects(s: Surface) {
+export function intersects(s: Surface) {
   const edges = edgesOf(s);
   for (const face of s.faces) {
     const points = face.map((i) => s.vertices[i]);

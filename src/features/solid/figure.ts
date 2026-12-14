@@ -704,8 +704,13 @@ export function figureOf(
   };
   const ahead: [number, number][] = [];
   const behind: [number, number][] = [];
+  const flatNet = p.form[0].kind === 'surface' && p.form[0].net?.open === 100;
   for (const [key, { a, b, faces }] of meshEdges) {
     if (!faces.length) continue;
+    if (flatNet && faces.length === 2) {
+      hidden.push([p.points[a], p.points[b]]);
+      continue;
+    }
     if (masks) {
       for (const { style, line } of split(vertices[a], vertices[b], 2))
         (style === 'dashed' ? hidden : edges).push(line);

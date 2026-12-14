@@ -189,6 +189,8 @@ The bottom part holds its kind and exactly its sizes:
 {"type":"solid","x":80,"y":80,"w":480,"h":400,"form":[{"id":"s","kind":"surface","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]}
 ```
 
+A surface saved by the Net tool can include `net`. Keep it unchanged when editing marks or the view. Omit it if you replace the vertices or faces, since it describes how the original solid unfolds. Shared edges appear dashed on a fully open net.
+
 Corner and face numbers follow the input order. Keep their order and the part id when editing marked geometry. For triangular faces the usual shares apply. On a larger custom face take the enclosing rectangle in the plane of the face, U along its first edge and V perpendicular towards the interior. Use fractions across that rectangle and keep the point inside the polygon. For short labels check the actual projection with `fetch`.
 
 Each part above stands on the one below's top face and takes its size from that face:

@@ -3340,10 +3340,27 @@ html.dark:not([data-board-light]) .capy-board {
   font-size: 12px;
   color: var(--affine-text-secondary-color);
 }
+.capy-solid-actions .capy-solid-add-button {
+  flex: 1 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+.capy-solid-panel[data-net] {
+  height: 310px;
+}
+.capy-solid-panel[data-net] select {
+  max-width: 60%;
+}
+.capy-solid-panel[data-net] .capy-build-actions:last-child {
+  margin-top: auto;
+}
 .capy-build .capy-fold-range {
   width: 100%;
   padding: 0;
   accent-color: var(--affine-primary-color);
+}
+.capy-solid-panel[data-net] .capy-fold-range {
+  height: 22px;
 }
 .capy-build-actions button[data-primary],
 .capy-build-actions button[aria-pressed="true"] {

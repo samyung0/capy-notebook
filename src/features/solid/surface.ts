@@ -14,7 +14,14 @@ import {
   type Vec3,
 } from './mesh';
 
+export type NetSource = {
+  vertices: Vec3[];
+  faces: number[][];
+  parents: number[];
+  open: number;
+};
 export type Surface = {
+  net?: NetSource;
   kind: 'surface';
   vertices: Vec3[];
   faces: number[][];

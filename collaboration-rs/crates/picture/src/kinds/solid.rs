@@ -228,6 +228,23 @@ mod tests {
     }
 
     #[test]
+    fn a_flat_net_dashes_folds_and_bounds_the_saved_source() {
+        let net = r#"[{"id":"n","kind":"surface","vertices":[[0,0,0],[1,0,0],[0,1,0],[0,-1,0],[1,1,0],[-1,0,0]],"faces":[[0,1,2],[0,1,3],[1,2,4],[2,0,5]],"net":{"vertices":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],"faces":[[0,1,2],[0,1,3],[1,2,3],[2,0,3]],"parents":[0,0,0,0],"open":100}}]"#;
+        let items = drawn(&card(net, r#","hiddenEdges":"shown""#)).unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|item| matches!(item, display::Item::Stroke { dash: Some(_), .. }))
+        );
+        for bad in [
+            net.replace("100", "101"),
+            net.replace("[0,0,0,0]", "[0,0,0,4]"),
+            net.replace("[0,0,1]", "[0,0,50]"),
+        ] {
+            assert!(drawn(&card(&bad, "")).is_err());
+        }
+    }
+    #[test]
     fn a_shaded_section_is_painted_before_the_wireframe() {
         let marks = r#","marks":{"$map":{"s":{"order":"a0","element":{"id":"s","type":"shade","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"corner":0},{"part":0,"corner":2},{"part":0,"corner":6},{"part":0,"corner":4}]}}}}"#;
         let items = drawn(&card(CUBOID, marks)).unwrap();

@@ -647,3 +647,5 @@
 - Epo approved (2026-12-14) opt-in free deformation of custom solid vertices, edges and faces with automatic face splitting, axis locks and multi-vertex selection. src/features/solid/deform.ts src/features/solid/moveSurface.ts src/features/blocksuite/boardSolidEditor.ts
 - Epo approved (2026-12-14) highlighting a three-point cross-section on the intact solid alongside the existing cut previews. src/features/solid/construction.ts src/features/blocksuite/solidConstruction.ts src/features/blocksuite/boardSolidEditor.ts
 - Epo approved (2026-12-14) saved shading on solid faces, regions and cross-sections and requested a stationary view while choosing slice points. src/features/blocksuite/solidConstruction.ts src/features/solid/figure.ts src/features/solid/paint.ts collaboration-rs/crates/picture/src/kinds/solid.rs
+- Epo approved (2026-12-14) interactive unfolding and refolding of solid nets. src/features/solid/net.ts src/features/blocksuite/solidNet.ts src/features/blocksuite/boardSolidEditor.ts
+- Epo approved (2026-12-14) varying hinge timing to keep valid solid nets whose panels would cross when unfolding together. src/features/solid/net.ts

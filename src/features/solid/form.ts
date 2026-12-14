@@ -503,12 +503,38 @@ export function isSolidForm(
   const [base, ...tops] = value;
   if (base.kind === 'surface')
     return (
-      keysAre(base, ['id', 'kind', 'vertices', 'faces']) &&
-      validSurface(base.vertices, base.faces)
+      keysAre(base, [
+        'id',
+        'kind',
+        'vertices',
+        'faces',
+        ...('net' in base ? ['net'] : []),
+      ]) &&
+      validSurface(base.vertices, base.faces) &&
+      (!('net' in base) ||
+        (Array.isArray(base.faces) && validNet(base.net, base.faces.length)))
     );
   return (
     holds(base, SIZE_KEYS[kinds[0]]) &&
     tops.every((top, i) => holds(top, TOP_SIZE_KEYS[kinds[i + 1] as TopKind]))
+  );
+}
+
+function validNet(net: unknown, count: number) {
+  if (!isObject(net) || !keysAre(net, ['vertices', 'faces', 'parents', 'open']))
+    return false;
+  return (
+    Array.isArray(net.faces) &&
+    net.faces.length === count &&
+    validSurface(net.vertices, net.faces) &&
+    Array.isArray(net.parents) &&
+    net.parents.length === count &&
+    net.parents.every((p) => isIndex(p, count)) &&
+    net.parents.filter((p, i) => p === i).length === 1 &&
+    typeof net.open === 'number' &&
+    Number.isInteger(net.open) &&
+    net.open >= 1 &&
+    net.open <= 100
   );
 }
 
