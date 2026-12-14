@@ -22,6 +22,7 @@ export function analyze(
   { source, position, language }: Query,
   check: (text: string, position?: number) => Analysis
 ): Analysis {
+  if (language === 'typescript') return check(source, position);
   const js = language === 'javascript';
   const match = signatures[language].exec(source);
   if (!match) return check(source, position);

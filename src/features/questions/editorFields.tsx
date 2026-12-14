@@ -382,6 +382,7 @@ export const answerLabels: Record<QuestionType, () => string> = {
 export const codingStarters = {
   javascript: 'function solve(input) {\n  return;\n}',
   python: 'def solve(input):\n    pass',
+  typescript: 'function solve(input: string): string {\n  return "";\n}',
 };
 const emptyTest = () => ({ expected: '', input: '' });
 
@@ -1468,26 +1469,9 @@ function CodingFields({
   };
   return (
     <div className="@container grid min-w-0 gap-3">
-      <SelectField
-        className="w-44"
-        label={m.question_coding_language()}
-        onChange={(language) => {
-          if (language !== 'javascript' && language !== 'python') return;
-          const starter =
-            answer.starter === codingStarters[answer.language]
-              ? codingStarters[language]
-              : answer.starter;
-          onChange({ ...answer, language, starter });
-        }}
-        options={Object.entries(codingLanguageNames).map(([value, label]) => ({
-          label,
-          value,
-        }))}
-        value={answer.language}
-      />
       <p className="text-fg-muted text-sm">{m.question_coding_hint()}</p>
       <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="border-line border-b bg-page p-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-line border-b bg-page p-2">
           <ButtonGroup>
             {(['starter', 'reference'] as const).map((name) => (
               <Button
@@ -1503,6 +1487,36 @@ function CodingFields({
               </Button>
             ))}
           </ButtonGroup>
+          <Select
+            onValueChange={(language) => {
+              if (
+                language !== 'javascript' &&
+                language !== 'typescript' &&
+                language !== 'python'
+              )
+                return;
+              const starter =
+                answer.starter === codingStarters[answer.language]
+                  ? codingStarters[language]
+                  : answer.starter;
+              onChange({ ...answer, language, starter });
+            }}
+            value={answer.language}
+          >
+            <SelectTrigger
+              aria-label={m.question_coding_language()}
+              className="h-8 w-auto min-w-32 px-2.5 text-sm"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end" variant="menu">
+              {Object.entries(codingLanguageNames).map(([value, label]) => (
+                <SelectItem key={value} size="menu" value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <Suspense
           fallback={<div className="min-h-40 p-3">{m.common_loading()}</div>}

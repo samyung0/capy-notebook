@@ -1102,7 +1102,7 @@ nodes and old question JSON are rejected, without a compatibility converter.
 ### Coding questions
 
 Use a regular quiz or bank part with a `coding` answer. The teacher sets
-`language` (`javascript` or `python`), `starter` and two ordered lists of
+`language` (`javascript`, `typescript` or `python`), `starter` and two ordered lists of
 string pairs (`input`, `expected`). Each list takes 1–20 cases. Each string
 takes up to 2,048 characters, and starter and submitted source each take
 up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
@@ -1111,17 +1111,23 @@ Teachers edit starter code and the optional sample answer (`reference`,
 up to 16,384 characters) in separate CodeMirror tabs. The sample answer
 lives in the private key alongside hidden tests. Check all tests runs the
 sample answer locally against both lists. The collapsible case editor
-shows five rows at a time, with multiline editing in a popover. JSON edits
+shows five rows at a time. Edit input or expected output directly in
+the cell. Enter finishes editing and Shift+Enter inserts a newline. JSON edits
 apply to the selected list only, after validation. The view preference
 persists locally.
 
 The learner writes `solve(input)` returning a string. CodeMirror loads in
 the answer field. Run samples shows actual and expected strings quoted so
-spaces and line breaks are visible. It uses the public `samples` only.
+spaces and line breaks are visible. The numbered sample buttons show
+each outcome. The first failure opens automatically, with the console
+beside the other values for the selected case. It uses the public `samples` only.
 Checking or submitting fetches ordered inputs from the corresponding
 `coding-inputs` route for the quiz, shared quiz, embedded quiz, review,
 bank question or running assignment. Both runs use a dedicated browser
-worker. JavaScript runs in QuickJS, Python in CPython 3.12 on WASI, with
+worker. TypeScript compiles to JavaScript once per run using the local
+TypeScript compiler. Syntax errors block execution. Type diagnostics are
+editor feedback only and do not affect the mark. Both JavaScript and
+TypeScript run in QuickJS, Python in CPython 3.12 on WASI, with
 a fresh interpreter context per case. Vite compresses the Python runtime
 for static hosting. QuickJS provides ECMAScript built-ins and a debug console.
 Python provides the standard library modules bundled with its WASI build.
@@ -1131,8 +1137,9 @@ case. Logs never enter submissions. A worker has 60 seconds to initialize
 and two seconds per case. QuickJS also limits its heap to 8 MiB, stack
 to 256 KiB and execution to 500 ms. Python has no app-set memory ceiling.
 
-Code help is opt-in. The active editor loads the TypeScript language
-service for JavaScript or Pyrefly WASM for Python on demand. Completion
+The shared editor uses the current Catppuccin palette and a steady drawn
+caret. Code help is opt-in. The active editor loads the TypeScript language
+service for JavaScript and TypeScript or Pyrefly WASM for Python on demand. Completion
 and diagnostics run in one local worker, released on disable, unmount,
 switching active editors or 60 seconds of inactivity.
 

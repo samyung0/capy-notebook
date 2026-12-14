@@ -53,6 +53,36 @@ it('captures each JavaScript sample, keeping solve and console separate', async 
   );
 });
 
+it('runs typed solutions with a fresh QuickJS context per case', async () => {
+  const result = await run({
+    debug: true,
+    inputs: ['2', '5'],
+    language: 'typescript',
+    source: `let count: number = 0;
+      function solve(input: string): string {
+        console.log(++count);
+        return String(Number(input)*2);
+      }`,
+  });
+  expect(result).toEqual([
+    { console: '1\n', output: '4' },
+    { console: '1\n', output: '10' },
+  ]);
+}, 30_000);
+
+it('reports TypeScript syntax errors on samples', async () => {
+  const [row] = await run({
+    debug: true,
+    inputs: [''],
+    language: 'typescript',
+    source: 'function solve(input: ): string { return input; }',
+  });
+  expect(row).toMatchObject({
+    detail: expect.stringContaining('solution.ts:1:'),
+    output: null,
+  });
+}, 30_000);
+
 it('keeps Python prints on an exception and clips long output without cutting the return value', async () => {
   const [failed, passed] = await run({
     debug: true,
@@ -81,6 +111,10 @@ it.each([
   [
     'javascript',
     'function solve(s) { console.log(s); if(s) throw new Error(s); return "" }',
+  ],
+  [
+    'typescript',
+    'function solve(s: string): string { console.log(s); if(s) throw new Error(s); return "" }',
   ],
   [
     'python',

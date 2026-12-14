@@ -14,7 +14,7 @@ const libraries = import.meta.glob<string>(
 if (!Object.keys(libraries).length)
   throw new Error('Missing ECMAScript declarations');
 const library = '/lib.d.ts';
-const file = '/solution.js';
+let file = '/solution.js';
 const declarations =
   Object.values(libraries).join('\n') +
   '\ndeclare const console: Record<"log" | "warn" | "error", (...values: unknown[]) => void>;';
@@ -47,8 +47,14 @@ const service = ts.createLanguageService({
     path === library ? declarations : path === file ? source : undefined,
 });
 
-export function check(text: string, position?: number): Analysis {
-  if (source !== text) {
+export function check(
+  language: 'javascript' | 'typescript',
+  text: string,
+  position?: number
+): Analysis {
+  const path = language === 'typescript' ? '/solution.ts' : '/solution.js';
+  if (source !== text || file !== path) {
+    file = path;
     source = text;
     version++;
   }

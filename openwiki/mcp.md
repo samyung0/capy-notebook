@@ -733,7 +733,10 @@ uses `save_questions` with an ordinary quiz question. A coding part has
 }
 ```
 
-`solve` takes one string and returns one string, in `javascript` or `python`.
+`solve` takes one string and returns one string, in `javascript`, `typescript` or `python`.
+Use a standalone function such as `function solve(input: string): string`
+for TypeScript. The browser transpiles it before running the tests. A local
+regrade should transpile the original source before running it too.
 The starter and optional private `reference` solution each take up to
 16,384 characters. Each list takes 1–20 cases, each
 input and expected output up to 2,048 characters. For an online assignment,

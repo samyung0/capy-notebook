@@ -4,7 +4,7 @@ import "testing"
 
 func TestCoding(t *testing.T) {
 	cases := []any{map[string]any{"input": "x", "expected": "X "}, map[string]any{"input": "y", "expected": ""}, map[string]any{"input": "z", "expected": "Z"}}
-	a := map[string]any{"type": "coding", "language": "javascript", "starter": "", "samples": cases[:1], "hidden": cases, "reference": "function solve(input) {return input.toUpperCase()}"}
+	a := map[string]any{"type": "coding", "language": "typescript", "starter": "", "samples": cases[:1], "hidden": cases, "reference": "function solve(input: string): string {return input.toUpperCase()}"}
 	if err := answer(a, Policy{}); err != nil {
 		t.Fatal(err)
 	}

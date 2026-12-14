@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import {
   type CodingPrompt,
   type CodingSubmission,
@@ -39,6 +40,10 @@ export function CodingRunner({
   const active = useRef<AbortController | null>(null);
   const [running, setRunning] = useState(false);
   const [rows, setRows] = useState<RunResult[]>([]);
+  const [selected, setSelected] = useState(0);
+  const index = selected < prompt.samples.length ? selected : 0;
+  const sample = prompt.samples[index];
+  const row = rows[index];
   const [failed, setFailed] = useState(false);
   useEffect(() => () => active.current?.abort(), []);
   function stop() {
@@ -71,7 +76,12 @@ export function CodingRunner({
         controller.signal,
         true
       );
-      if (!controller.signal.aborted) setRows(results);
+      if (controller.signal.aborted) return;
+      setRows(results);
+      const firstFailure = results.findIndex(
+        (result, i) => result.output !== prompt.samples[i].expected
+      );
+      if (firstFailure >= 0) setSelected(firstFailure);
     } catch {
       if (!controller.signal.aborted) setFailed(true);
     } finally {
@@ -120,72 +130,118 @@ export function CodingRunner({
           </Suspense>
         )}
       </div>
-      <div aria-live="polite" className="grid min-w-0 gap-2">
+      <div className="@container grid min-w-0 gap-3">
         {failed && (
-          <p className="text-tint-error-fg">{m.coding_unavailable()}</p>
+          <p className="text-tint-error-fg" role="alert">
+            {m.coding_unavailable()}
+          </p>
         )}
-        {prompt.samples.map(({ input, expected }, i) => {
-          const row = rows[i];
-          const passed = row?.output === expected;
-          return (
-            <details
-              className="min-w-0 rounded-lg border border-line px-3 py-2"
-              key={i}
-              open={i === 0 || (!!row && !passed)}
-            >
-              <summary className="cursor-pointer font-semibold">
-                {m.question_coding_sample({ number: i + 1 })}
-                {row && (
-                  <span
-                    className={cn(
-                      'ms-3',
-                      passed ? 'text-tint-success-fg' : 'text-tint-error-fg'
-                    )}
-                  >
-                    {passed ? m.coding_pass() : m.coding_fail()}
-                  </span>
+        <div className="flex items-center justify-between gap-2">
+          <strong>{m.question_coding_samples()}</strong>
+          <span aria-live="polite" className="text-fg-muted">
+            {rows.length > 0 &&
+              m.coding_samples_passed({
+                count: rows.filter(
+                  (result, i) => result.output === prompt.samples[i].expected
+                ).length,
+                total: rows.length,
+              })}
+          </span>
+        </div>
+        <div
+          aria-label={m.question_coding_samples()}
+          className="grid @min-[17rem]:grid-cols-5 @min-[35rem]:grid-cols-10 grid-cols-4 gap-1.5"
+          role="group"
+        >
+          {prompt.samples.map(({ expected }, i) => {
+            const result = rows[i];
+            const passed = result?.output === expected;
+            const label = m.question_coding_sample({ number: i + 1 });
+            return (
+              <Button
+                aria-label={
+                  result
+                    ? [label, passed ? m.coding_pass() : m.coding_fail()].join(
+                        ', '
+                      )
+                    : label
+                }
+                aria-pressed={index === i}
+                className={cn(
+                  'h-8 w-full max-w-18 gap-1 px-1 aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action',
+                  result &&
+                    (passed
+                      ? 'bg-tint-success text-tint-success-fg'
+                      : 'bg-tint-error text-tint-error-fg')
                 )}
-              </summary>
-              <dl className="mt-2 grid min-w-0 gap-1 break-all sm:grid-cols-[auto_1fr] sm:gap-x-4">
-                <dt className="text-fg-muted">{m.question_coding_input()}</dt>
-                <dd className="whitespace-pre-wrap font-mono">
-                  {JSON.stringify(input)}
-                </dd>
-                <dt className="text-fg-muted">
-                  {m.question_coding_expected()}
-                </dt>
-                <dd className="whitespace-pre-wrap font-mono">
-                  {JSON.stringify(expected)}
-                </dd>
-                {row && (
-                  <>
-                    <dt className="text-fg-muted">{m.coding_actual()}</dt>
-                    <dd className="whitespace-pre-wrap font-mono">
-                      {renderOutput(row)}
-                    </dd>
-                  </>
-                )}
-              </dl>
-              {row?.console && (
-                <div className="mt-2 min-w-0 rounded-md border border-line bg-page">
-                  <div className="flex flex-wrap justify-between gap-1 border-line border-b px-2 py-1 text-fg-muted text-xs">
-                    <strong>{m.coding_console()}</strong>
-                    {row.truncated && (
-                      <span>{m.coding_console_truncated()}</span>
-                    )}
-                  </div>
-                  <pre
-                    aria-live="off"
-                    className="max-h-40 overflow-auto whitespace-pre-wrap break-all p-2 font-mono"
-                    dir="auto"
-                  >
-                    {row.console}
-                  </pre>
-                </div>
+                key={i}
+                onClick={() => setSelected(i)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {result && <Icon name={passed ? 'check' : 'x'} size={14} />}
+                {i + 1}
+              </Button>
+            );
+          })}
+        </div>
+        {sample && (
+          <div className="grid min-w-0 gap-2 border-line border-t pt-3">
+            <div className="flex items-center gap-3 font-semibold">
+              {m.question_coding_sample({ number: index + 1 })}
+              {row && (
+                <span
+                  className={
+                    row.output === sample.expected
+                      ? 'text-tint-success-fg'
+                      : 'text-tint-error-fg'
+                  }
+                >
+                  {row.output === sample.expected
+                    ? m.coding_pass()
+                    : m.coding_fail()}
+                </span>
               )}
-            </details>
-          );
-        })}
+            </div>
+            <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 break-all">
+              <dt className="text-fg-muted">{m.question_coding_input()}</dt>
+              <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
+                {JSON.stringify(sample.input)}
+              </dd>
+              <dt className="text-fg-muted">{m.question_coding_expected()}</dt>
+              <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
+                {JSON.stringify(sample.expected)}
+              </dd>
+              {row && (
+                <>
+                  <dt className="text-fg-muted">{m.coding_actual()}</dt>
+                  <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
+                    {renderOutput(row)}
+                  </dd>
+                </>
+              )}
+              {row?.console && (
+                <>
+                  <dt className="text-fg-muted">{m.coding_console()}</dt>
+                  <dd className="min-w-0">
+                    <pre
+                      className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono"
+                      dir="auto"
+                    >
+                      {row.console}
+                    </pre>
+                    {row.truncated && (
+                      <span className="text-fg-muted text-xs">
+                        {m.coding_console_truncated()}
+                      </span>
+                    )}
+                  </dd>
+                </>
+              )}
+            </dl>
+          </div>
+        )}
         {pending && <p>{m.coding_pending()}</p>}
         {items && items.length > 0 && (
           <strong>

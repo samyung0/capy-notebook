@@ -236,7 +236,7 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
 				"them (1) ______, (2) ______}; canvas {} (answered by drawing in a canvas block among the " +
 				"part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the " +
-				"part's group); coding {language: javascript or python, " +
+				"part's group); coding {language: javascript, typescript or python, " +
 				"starter: code defining solve(input) returning a string, samples: [{input, expected}], " +
 				"hidden: [{input, expected}], reference?: private sample solution string}. " + codingLimits + " For a coding assignment keep " +
 				"the source quiz hidden and use save_assignment with kind graded_quiz. An image block names an " +

@@ -8,18 +8,76 @@ import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import {
   bracketMatching,
-  defaultHighlightStyle,
+  HighlightStyle,
   syntaxHighlighting,
 } from '@codemirror/language';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers } from '@codemirror/view';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import {
+  drawSelection,
+  EditorView,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view';
+import { tags as t } from '@lezer/highlight';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { Switch } from '@/components/ui/Switch';
 import {
   CODING_SOURCE_MAX,
   type CodingPrompt,
 } from '@/features/questions/types';
 import { m } from '@/i18n';
+
+const catppuccin = [
+  syntaxHighlighting(
+    HighlightStyle.define([
+      { color: 'var(--ctp-mauve)', tag: t.keyword },
+      {
+        color: 'var(--ctp-blue)',
+        tag: [t.function(t.variableName), t.function(t.propertyName)],
+      },
+      { color: 'var(--ctp-yellow)', tag: [t.typeName, t.className] },
+      {
+        color: 'var(--ctp-peach)',
+        tag: [t.number, t.bool, t.atom, t.null, t.self],
+      },
+      { color: 'var(--ctp-green)', tag: [t.string, t.character] },
+      { color: 'var(--ctp-teal)', tag: [t.operator, t.escape, t.regexp] },
+      {
+        color: 'color-mix(in srgb, var(--ctp-overlay1) 60%, var(--ctp-text))',
+        fontStyle: 'italic',
+        tag: t.comment,
+      },
+      { color: 'var(--ctp-red)', tag: t.invalid },
+    ])
+  ),
+  drawSelection({ cursorBlinkRate: 0 }),
+  EditorView.theme({
+    '.cm-content': { minHeight: '10rem', padding: '12px 0' },
+    '.cm-cursor, .cm-dropCursor': { borderLeft: '2px solid var(--ctp-mauve)' },
+    '.cm-gutters': {
+      backgroundColor: 'var(--ctp-base)',
+      border: 'none',
+      color: 'var(--ctp-overlay1)',
+    },
+    '.cm-lineNumbers .cm-gutterElement': { padding: '0 12px' },
+    '.cm-scroller': {
+      fontFamily: 'var(--font-mono)',
+      fontVariantLigatures: 'none',
+      maxHeight: '26rem',
+      overflow: 'auto',
+    },
+    '&': {
+      backgroundColor: 'var(--ctp-base)',
+      color: 'var(--ctp-text)',
+      fontSize: '14px',
+    },
+    '&.cm-focused': { outline: 'none' },
+    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground':
+      {
+        backgroundColor: 'color-mix(in srgb, var(--ctp-blue) 22%, transparent)',
+      },
+  }),
+];
 
 export default function SourceEditor({
   label = m.coding_editor(),
@@ -35,6 +93,7 @@ export default function SourceEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [tooLong, setTooLong] = useState(false);
+  const helpId = useId();
   const [help, setHelp] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [tools] = useState(() => new Compartment());
@@ -45,26 +104,16 @@ export default function SourceEditor({
     const editor = new EditorView({
       doc: initial(),
       extensions: [
-        language === 'javascript' ? javascript() : python(),
+        language === 'python'
+          ? python()
+          : javascript({ typescript: language === 'typescript' }),
         history(),
         tools.of([]),
         lineNumbers(),
         bracketMatching(),
-        syntaxHighlighting(defaultHighlightStyle),
+        catppuccin,
         keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
         EditorView.contentAttributes.of({ 'aria-label': label }),
-        EditorView.theme({
-          '.cm-content': { minHeight: '10rem', padding: '12px 0' },
-          '.cm-cursor': { borderColor: 'currentColor' },
-          '.cm-gutters': {
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--color-fg-muted)',
-          },
-          '.cm-lineNumbers .cm-gutterElement': { padding: '0 12px' },
-          '.cm-scroller': { maxHeight: '26rem', overflow: 'auto' },
-          '&': { fontSize: '14px' },
-        }),
         EditorState.changeFilter.of((tr) => {
           if (!tr.docChanged) return true;
           const valid =
@@ -128,26 +177,33 @@ export default function SourceEditor({
   return (
     <>
       <div className="min-w-0" ref={host} />
-      <div className="flex flex-wrap items-center justify-end gap-2 border-line border-t px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-line border-t px-3 py-2">
+        <div className="flex items-center gap-2">
+          <Switch
+            aria-describedby={helpId + '-hint'}
+            checked={help}
+            id={helpId}
+            onCheckedChange={(checked) => {
+              setUnavailable(false);
+              setHelp(checked);
+            }}
+            size="sm"
+          />
+          <label
+            className="cursor-pointer font-medium text-sm"
+            htmlFor={helpId}
+          >
+            {m.coding_help()}
+          </label>
+        </div>
+        <span className="text-fg-muted text-xs" id={helpId + '-hint'}>
+          {m.coding_help_hint()}
+        </span>
         {unavailable && (
           <span className="text-sm text-tint-error-fg" role="alert">
             {m.coding_help_unavailable()}
           </span>
         )}
-        <Button
-          aria-pressed={help}
-          className="aria-pressed:bg-tint-accent-1 aria-pressed:text-tint-accent-1-fg"
-          onClick={() => {
-            setUnavailable(false);
-            setHelp(!help);
-          }}
-          size="sm"
-          title={m.coding_help_hint()}
-          type="button"
-          variant="outline"
-        >
-          {m.coding_help()}
-        </Button>
       </div>
       {tooLong && (
         <p className="p-2 text-sm text-tint-error-fg" role="alert">

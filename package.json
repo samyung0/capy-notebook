@@ -27,6 +27,7 @@
     "@hugeicons/react": "^1.1.9",
     "@inlang/plugin-message-format": "^4.4.0",
     "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
+    "@lezer/highlight": "1.2.3",
     "@platejs/ai": "^53.3.0",
     "@platejs/autoformat": "^53.0.0",
     "@platejs/basic-nodes": "^53.0.0",

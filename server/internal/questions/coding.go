@@ -12,7 +12,7 @@ func validateCoding(a map[string]any) error {
 	if err := keys(a, "type language starter samples hidden", "reference"); err != nil {
 		return err
 	}
-	if !enum(a["language"], "javascript python") || !str(a["starter"], CodingSourceMax, false) {
+	if !enum(a["language"], "javascript typescript python") || !str(a["starter"], CodingSourceMax, false) {
 		return fail("invalid coding language or starter")
 	}
 	if ref, ok := a["reference"]; ok && !str(ref, CodingSourceMax, false) {

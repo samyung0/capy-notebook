@@ -68,6 +68,39 @@ async function javascript(source: string, debug: boolean) {
   };
 }
 
+// Compile only the submitted file, once for all inputs. Run the emitted
+// JavaScript inside QuickJS, never in the worker's own JS environment.
+async function typescript(source: string, debug: boolean) {
+  const { default: ts } = await import('typescript-browser');
+  const result = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2023,
+    },
+    fileName: 'solution.ts',
+    reportDiagnostics: true,
+  });
+  const error = result.diagnostics?.find(
+    (d) => d.category === ts.DiagnosticCategory.Error
+  );
+  if (error) {
+    const pos = error.file?.getLineAndCharacterOfPosition(error.start ?? 0);
+    const message = ts.flattenDiagnosticMessageText(error.messageText, '\n');
+    const detail = (
+      pos
+        ? 'solution.ts:' +
+          (pos.line + 1) +
+          ':' +
+          (pos.character + 1) +
+          ' ' +
+          message
+        : message
+    ).slice(0, 240);
+    return (): RunResult => ({ detail, error: 'exception', output: null });
+  }
+  return javascript(result.outputText, debug);
+}
+
 async function python(source: string, debug: boolean) {
   const [{ WASI }, { default: url }] = await Promise.all([
     import('@runno/wasi'),
@@ -126,10 +159,8 @@ async function python(source: string, debug: boolean) {
 self.onmessage = async ({ data }: MessageEvent<RunRequest>) => {
   try {
     const debug = data.debug === true;
-    const solve = await (data.language === 'python' ? python : javascript)(
-      data.source,
-      debug
-    );
+    const runtimes = { javascript, python, typescript };
+    const solve = await runtimes[data.language](data.source, debug);
     send({ type: 'ready' });
     for (const input of data.inputs) {
       try {

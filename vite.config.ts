@@ -265,6 +265,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
       // page.
       include: [
         '@jitl/quickjs-singlefile-browser-release-sync',
+        '@lezer/highlight',
         '@runno/wasi',
         'buffer',
         'katex',

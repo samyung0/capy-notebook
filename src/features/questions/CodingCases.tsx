@@ -1,18 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Accordion } from '@/components/ui/Accordion';
 import { Button } from '@/components/ui/Button';
 import { ButtonGroup } from '@/components/ui/ButtonGroup';
 import { IconButton } from '@/components/ui/IconButton';
-import { CharCount, InputError } from '@/components/ui/Input';
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/Popover';
+import { InputError } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/TextArea';
 import { m } from '@/i18n';
 import { PREF_KEYS, useLocalPref } from '@/lib/localPrefs';
@@ -29,7 +23,7 @@ type Cases = Pick<CodingAnswer, 'samples' | 'hidden'>;
 type View = 'table' | 'json';
 const PAGE_SIZE = 5;
 
-/** Expand into a portal so long case data never changes the row's height. */
+/** Keep the raw value editable, including line breaks, within one fixed-height row. */
 function Cell({
   label,
   value,
@@ -39,64 +33,48 @@ function Cell({
   value: string;
   onChange: (text: string) => void;
 }) {
-  const input = useRef<HTMLTextAreaElement>(null);
   const [tooLong, setTooLong] = useState(false);
   return (
-    <td className="border-line border-l p-1 [&>span]:flex">
-      <Popover onOpenChange={() => setTooLong(false)}>
-        <PopoverTrigger asChild>
-          <button
-            aria-label={label}
-            className="h-9 w-full min-w-0 cursor-text truncate whitespace-pre rounded-input px-2 text-left font-mono text-[13px] outline-none hover:bg-page focus-visible:ring-2 focus-visible:ring-action data-[state=open]:bg-page"
-            type="button"
-          >
-            {JSON.stringify(value)}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          aria-label={label}
-          className="w-[min(24rem,calc(100vw-1.5rem))]"
-          collisionPadding={12}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            input.current?.focus({ preventScroll: true });
-          }}
-        >
-          <div className="flex items-center gap-2">
-            <span className="flex-1 font-semibold text-sm">{label}</span>
-            <CharCount max={CODING_TEXT_MAX} value={textLength(value)} />
-            <PopoverClose asChild>
-              <IconButton
-                icon="x"
-                label={m.action_close()}
-                size="toolbar"
-                type="button"
-                variant="outline"
-              />
-            </PopoverClose>
-          </div>
-          <Textarea
-            aria-invalid={tooLong}
-            aria-label={label}
-            autoCapitalize="off"
-            autoCorrect="off"
-            className="max-h-[min(14rem,40dvh)] min-h-24 font-mono text-sm"
-            onChange={(e) => {
-              const text = e.target.value;
-              const over = textLength(text) > CODING_TEXT_MAX;
-              setTooLong(over);
-              if (!over) onChange(text);
-            }}
-            ref={input}
-            spellCheck={false}
-            value={value}
-          />
-          {tooLong && (
-            <InputError>{m.question_validation_text_too_long()}</InputError>
-          )}
-        </PopoverContent>
-      </Popover>
+    <td className="relative border-line border-l p-0 focus-within:bg-surface focus-within:outline-2 focus-within:outline-action focus-within:-outline-offset-2">
+      <Textarea
+        aria-invalid={tooLong}
+        aria-label={label}
+        autoCapitalize="off"
+        autoCorrect="off"
+        className="peer block h-10 min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent px-2 py-0 font-mono text-sm leading-10 caret-fg opacity-0 focus:opacity-100"
+        onBlur={() => setTooLong(false)}
+        onChange={(event) => {
+          const text = event.currentTarget.value;
+          const over = textLength(text) > CODING_TEXT_MAX;
+          setTooLong(over);
+          if (!over) onChange(text);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (
+            event.key === 'Escape' ||
+            (event.key === 'Enter' && !event.shiftKey)
+          ) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        rows={1}
+        spellCheck={false}
+        value={value}
+        wrap="off"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-2 top-1/2 -translate-y-1/2 truncate whitespace-pre font-mono text-sm peer-focus:hidden"
+      >
+        {JSON.stringify(value).slice(1, -1)}
+      </span>
+      {tooLong && (
+        <div className="absolute start-0 top-full z-10 w-max max-w-full bg-surface p-1 group-last/case:top-auto group-last/case:bottom-full">
+          <InputError>{m.question_validation_text_too_long()}</InputError>
+        </div>
+      )}
     </td>
   );
 }
@@ -148,7 +126,7 @@ function CaseTable({
               const index = start + at;
               const number = index + 1;
               return (
-                <tr className="border-line border-t" key={index}>
+                <tr className="group/case border-line border-t" key={index}>
                   <th
                     className="text-center font-medium text-fg-muted text-xs"
                     scope="row"

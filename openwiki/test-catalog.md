@@ -2322,8 +2322,9 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 ## Coding questions
 
 - `src/features/questions/CodingCases.test.tsx` covers paging, multiline edits, raw JSON validation and the locally remembered view. `QuestionCard.test.tsx` checks that editing hidden cases keeps samples intact.
-- `src/features/quizzes/coding/console.test.ts` runs both WASM interpreters and checks bounded sample logs, exceptions and silent hidden runs.
-- `src/features/quizzes/coding/intelligence/service.test.ts` checks local JavaScript and Python suggestions and diagnostic positions.
+- `src/features/quizzes/coding/CodingRunner.test.tsx` checks first-failure selection and switching console output across 20 samples.
+- `src/features/quizzes/coding/console.test.ts` checks TypeScript compilation, both WASM interpreters, bounded sample logs, exceptions and silent hidden runs.
+- `src/features/quizzes/coding/intelligence/service.test.ts` checks local JavaScript, TypeScript and Python suggestions and diagnostic positions.
 
 - `server/internal/questions/coding_test.go` covers exact comparison, fractional credit, empty results and hiding private cases.
 - `server/internal/httpapi/coding_test.go` exercises online-only publishing, input access, student submission and staff access to the frozen key and source.

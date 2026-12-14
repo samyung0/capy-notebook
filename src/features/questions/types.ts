@@ -124,6 +124,7 @@ export {
 export const codingLanguageNames = {
   javascript: 'JavaScript',
   python: 'Python',
+  typescript: 'TypeScript',
 };
 
 export type CodingCase = { input: string; expected: string };

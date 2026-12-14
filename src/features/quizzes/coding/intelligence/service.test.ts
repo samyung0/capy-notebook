@@ -33,6 +33,12 @@ it.each([
     'toUpperCase',
   ],
   [
+    'typescript',
+    'function solve(input: string): string { const x = "🦫" + missing; return input.toUp; }',
+    'toUp',
+    'toUpperCase',
+  ],
+  [
     'python',
     'def solve(input):\n    x = "🦫" + missing\n    return input.up',
     'up',

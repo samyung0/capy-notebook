@@ -1,5 +1,5 @@
 import { parseHTML } from 'linkedom';
-import { act, type ReactNode, useState } from 'react';
+import { act, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getLocale, m } from '@/i18n';
 import { PREF_KEYS } from '@/lib/localPrefs';
@@ -16,16 +16,6 @@ Object.assign(globalThis, {
   window,
 });
 Object.assign(document, { oninput: null });
-// Keep the editor mounted in this DOM, which has no viewport for a portal.
-vi.mock('@/components/ui/Popover', () => {
-  const pass = ({ children }: { children: ReactNode }) => children;
-  return {
-    Popover: pass,
-    PopoverClose: pass,
-    PopoverContent: pass,
-    PopoverTrigger: pass,
-  };
-});
 const { createRoot } = await import('react-dom/client');
 const { CodingCases } = await import('./CodingCases');
 const host = document.createElement('div');

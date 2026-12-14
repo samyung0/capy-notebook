@@ -113,6 +113,9 @@ importers:
       "@jitl/quickjs-singlefile-browser-release-sync":
         specifier: 0.32.0
         version: 0.32.0
+      "@lezer/highlight":
+        specifier: 1.2.3
+        version: 1.2.3
       "@platejs/ai":
         specifier: ^53.3.0
         version: 53.3.3(@ai-sdk/react@4.0.61(react@19.2.8)(zod@4.6.7))(ai@7.0.58(zod@4.6.7))(platejs@53.3.3(@types/react@19.2.18)(immer@10.2.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(scheduler@0.27.0)(use-sync-external-store@1.6.0(react@19.2.8)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@10.2.2)(typescript@7.0.2)
