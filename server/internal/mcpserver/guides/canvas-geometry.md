@@ -266,6 +266,8 @@ Mark types:
   - a round part's side `{"part", "side": "left" | "right"}`, beside its outline there (a cylinder's height, a cone's slant).
   - Optional `dimension` adds a double arrow and extension lines. Use 1 (near), 2 (medium) or 3 (far). Negative values flip the side. For example, `{"id":"width","type":"length","on":[{"id":"box","kind":"cuboid"}],"at":{"part":0,"edge":[0,1]},"dimension":2,"text":"6 cm"}` labels AB.
 
+To resize a solid label, set `size` on its mark to a whole number from {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} px, before card scaling. This works on `text`, `point`, `name`, `length`, all three angles, a measured `section` and `sectionLabel`. For an automatic vertex letter, add a `name` with that letter and size. Omit `size` for 14 px names, 17 px angles or 13 px other labels.
+
 Text is up to {{.Limit.SOLID_TEXT_MAX}} characters. A card shows at most {{.Limit.SOLID_MARKS_MAX}} marks at once and keeps {{.Limit.SOLID_MARKS_KEPT_MAX}}, those hidden with another kind included.
 
 A cuboid's space diagonal AG with its angle to the base and its edges labelled:

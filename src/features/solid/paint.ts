@@ -40,12 +40,18 @@ export const widthOf = ({
 const POINT_DOT = 3.5;
 const CENTRE_DOT = 3;
 /** Each label's font, for the editor's hit tests too. */
-export const FONT = {
-  angle: 'italic 17px "Times New Roman", serif',
-  length: '13px Arial, sans-serif',
-  name: '14px Arial, sans-serif',
-};
-
+export const labelSize = (
+  type: Figure['marks'][number]['type'],
+  size?: number
+) => size ?? (isAngle(type) ? 17 : 13);
+export const labelFont = (
+  type: Figure['marks'][number]['type'],
+  size?: number
+) =>
+  isAngle(type)
+    ? `italic ${size ?? 17}px "Times New Roman", serif`
+    : `${size ?? 13}px Arial, sans-serif`;
+export const nameFont = (size = 14) => `${size}px Arial, sans-serif`;
 function trace(ctx: CanvasRenderingContext2D, line: Vec[]) {
   ctx.moveTo(line[0][0], line[0][1]);
   for (let i = 1; i < line.length; i++) ctx.lineTo(line[i][0], line[i][1]);
@@ -143,12 +149,14 @@ export function paintFigure(
   }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = FONT.name;
-  for (const { at, text } of figure.names) ctx.fillText(text, at[0], at[1]);
+  for (const { at, text, size } of figure.names) {
+    ctx.font = nameFont(size);
+    ctx.fillText(text, at[0], at[1]);
+  }
   for (const { label, type } of figure.marks) {
     if (!label) continue;
     const angle = isAngle(type);
-    ctx.font = angle ? FONT.angle : FONT.length;
+    ctx.font = labelFont(type, label.size);
     ctx.fillStyle = angle ? ink : quiet;
     ctx.fillText(label.text, label.at[0], label.at[1]);
   }
@@ -217,15 +225,15 @@ export function figureSvg(
       ([[x, y], r]) =>
         `<circle cx="${num(x)}" cy="${num(y)}" r="${width(r)}" fill="${ink}" stroke="none"/>`
     ),
-    ...figure.names.map(({ at: place, text: name }) =>
-      text(place, name, 14, ink)
+    ...figure.names.map(({ at: place, text: name, size }) =>
+      text(place, name, size ?? 14, ink)
     ),
     ...figure.marks.flatMap(({ label, type }) =>
       label
         ? [
             isAngle(type)
-              ? text(label.at, label.text, 17, ink, true)
-              : text(label.at, label.text, 13, quiet),
+              ? text(label.at, label.text, label.size ?? 17, ink, true)
+              : text(label.at, label.text, label.size ?? 13, quiet),
           ]
         : []
     ),

@@ -5,9 +5,18 @@ import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { html, nothing, render } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import { BOARD_CATALOG } from '@/api/board.generated';
 import { userToast } from '@/components/ui/userToast';
 import { degreesText } from '@/features/graph/measure';
-import { drawNameChip, drawTagChip } from '@/features/graph/overlay';
+import {
+  CORNER_CURSOR,
+  draggedSize,
+  drawChip,
+  drawNameChip,
+  drawTagChip,
+  drawTextFrame,
+  frameCornerAt,
+} from '@/features/graph/overlay';
 import {
   type Caught,
   catchAt,
@@ -113,7 +122,14 @@ import {
   toggleVertex,
   translated,
 } from '@/features/solid/moveSurface';
-import { dashOf, FONT, paintFigure, widthOf } from '@/features/solid/paint';
+import {
+  dashOf,
+  labelFont as fontFor,
+  labelSize,
+  nameFont,
+  paintFigure,
+  widthOf,
+} from '@/features/solid/paint';
 import { type Snap, snapVertex } from '@/features/solid/snapSurface';
 import { SolidView, sheetPlane } from '@/features/solid/solidView';
 import type { Surface } from '@/features/solid/surface';
@@ -572,6 +588,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let pickedOn = stackKey();
   /** The added mark Select picked, by id: Delete removes it. */
   let chosen: string | null = null;
+  let selectedCorner: CornerRef | undefined;
+  let sizing: { id: string; size: number; corner: number } | undefined;
+  let framed:
+    | { box: Box; at: Vec; size: number; id: string; automatic?: SolidMark }
+    | undefined;
   let pointer: Vec | null = null;
   /** A name or label being typed, where it sits, and what writes it. A new
    * length label (`fresh`) writes its offered text even when left as it is. */
@@ -586,6 +607,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** The marks made on its parts as they are now, placed on them. */
   const shown = () => placedMarks(model.form, model.markList);
   const letGo = () => {
+    sizing = undefined;
+    selectedCorner = undefined;
     movingText = undefined;
     newAngle = undefined;
     round = undefined;
@@ -824,19 +847,26 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     figureOf(p, model.hiddenEdges, model.markList);
   // ------------------------------------------------------------ hit tests
 
-  const labelBox = (at: Vec, text: string, font: string) => {
+  const labelBox = (at: Vec, text: string, font: string, size = 13) => {
     ctx.save();
     ctx.font = font;
     const w = ctx.measureText(text).width + 8;
     ctx.restore();
-    return { h: 22, w, x: at[0] - w / 2, y: at[1] - 11 };
+    const h = Math.max(22, size * 1.2 + 4);
+    return { h, w, x: at[0] - w / 2, y: at[1] - h / 2 };
   };
   const inBox = ([x, y]: Vec, box: Box) =>
     x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
-  const labelFont = ({ type }: FigureMark) =>
-    type === 'angle' || type === 'lineFace' || type === 'faceAngle'
-      ? FONT.angle
-      : FONT.length;
+  const labelFont = ({ type, label }: FigureMark) => fontFor(type, label?.size);
+  const markBox = (mark: FigureMark, label: NonNullable<FigureMark['label']>) =>
+    labelBox(
+      label.at,
+      label.text,
+      labelFont(mark),
+      labelSize(mark.type, label.size)
+    );
+  const nameBox = (name: Figure['names'][number]) =>
+    labelBox(name.at, name.text, nameFont(name.size), name.size ?? 14);
   /** The added mark under a pixel: its lines, arc, square, dot or label. */
   const shadeAt = (figure: Figure, at: Vec) => {
     for (let i = figure.marks.length - 1; i >= 0; i--) {
@@ -847,9 +877,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   const markAt = (figure: Figure, at: Vec) =>
     figure.marks.find(
-      (mark) =>
-        mark.label &&
-        inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark)))
+      (mark) => mark.label && inBox(at, markBox(mark, mark.label))
     ) ??
     figure.marks.find((mark) => mark.arc && nearPolyline(at, mark.arc)) ??
     figure.marks.find(
@@ -862,9 +890,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     (nameAt(figure, at) ? null : shadeAt(figure, at)) ??
     null;
   const nameAt = (figure: Figure, at: Vec) =>
-    figure.names.find(({ at: place, text }) =>
-      inBox(at, labelBox(place, text, FONT.name))
-    ) ?? null;
+    figure.names.find((name) => inBox(at, nameBox(name))) ?? null;
   /** What Label puts a length on under a pixel: a segment, an edge, or a round
    * side's outline, with its length and its line on the screen. */
   const lengthTargetAt = (p: Projection, figure: Figure, at: Vec) => {
@@ -961,7 +987,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const rename =
     (corner: CornerRef, letter: string, named: string | undefined) =>
     (text: string) => {
-      if (named && text === letter)
+      if (
+        named &&
+        text === letter &&
+        model.markList.find((m) => m.id === named)?.size === undefined
+      )
         writeMarks(withoutMark(model.markList, named));
       else if (named) relabel(named)(text);
       else if (text !== letter)
@@ -1022,6 +1052,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
 
+  // An untouched vertex gets its ordinary name mark only when the drag commits.
+  const automaticName = (name: Figure['names'][number]) =>
+    name.corner && !name.mark
+      ? storedMark(model.form, {
+          at: name.corner,
+          id: '',
+          text: name.text,
+          type: 'name',
+        })
+      : undefined;
   const clickSelect = (figure: Figure, at: Vec) => {
     const mark = markAt(figure, at);
     const name = mark ? null : nameAt(figure, at);
@@ -1033,10 +1073,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     }
     if (
       mark?.type === 'section' &&
-      !(
-        mark.label &&
-        inBox(at, labelBox(mark.label.at, mark.label.text, FONT.length))
-      )
+      !(mark.label && inBox(at, markBox(mark, mark.label)))
     ) {
       const active = shown().find((m) => m.id === mark.id);
       if (active?.type === 'section') startRound(active);
@@ -1053,7 +1090,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       editCaption(mark.id);
       return;
     }
-    chosen = mark?.id ?? (name?.corner ? null : name?.mark) ?? null;
+    selectedCorner = name?.corner;
+    chosen =
+      mark?.id ?? name?.mark ?? (name && automaticName(name)?.id) ?? null;
     drawControls();
     const label = mark?.label;
     const p = projection();
@@ -1066,16 +1105,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       openField(
         name.at,
         name.text,
-        FONT.name,
+        nameFont(name.size),
         rename(corner, letter, name.mark)
       );
     } else if (name?.mark)
-      openField(name.at, name.text, FONT.name, relabel(name.mark));
-    else if (
-      mark &&
-      label &&
-      inBox(at, labelBox(label.at, label.text, labelFont(mark)))
-    ) {
+      openField(name.at, name.text, nameFont(name.size), relabel(name.mark));
+    else if (mark && label && inBox(at, markBox(mark, label))) {
       // On a phone the length controls change the room below the panel.
       const place =
         mark.type === 'length'
@@ -1114,7 +1149,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     }
     const form = JSON.stringify(model.form);
     const x = Math.max(64, Math.min(root.clientWidth - 64, at[0]));
-    openField([x, at[1]], '', FONT.length, (text) => {
+    openField([x, at[1]], '', fontFor('length'), (text) => {
       if (text && form === JSON.stringify(model.form))
         addMark({ at: anchor, id: crypto.randomUUID(), text, type: 'text' });
     });
@@ -1131,7 +1166,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
     if (on) {
       const label = figure.marks.find(({ id }) => id === on.id)?.label;
-      if (label) openField(label.at, label.text, FONT.length, relabel(on.id));
+      if (label)
+        openField(
+          label.at,
+          label.text,
+          fontFor('length', label.size),
+          relabel(on.id)
+        );
       return;
     }
     const text = m.drawing_board_solid_length_is({
@@ -1165,7 +1206,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       openField(
         place,
         text,
-        FONT.length,
+        fontFor('length'),
         (typed) => {
           const mark = typed && labelled(typed);
           if (mark) addMark(mark);
@@ -1219,11 +1260,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           existing.type === 'lineFace' ||
           existing.type === 'faceAngle') &&
         ((existing.arc && nearPolyline(at, existing.arc)) ||
-          (existing.label &&
-            inBox(
-              at,
-              labelBox(existing.label.at, existing.label.text, FONT.angle)
-            )))
+          (existing.label && inBox(at, markBox(existing, existing.label))))
       ) {
         newAngle = undefined;
         editCaption(existing.id);
@@ -1324,7 +1361,46 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ]);
   };
 
+  const grabText = (at: Vec): Grab | undefined => {
+    const selected = framed;
+    if (!selected || selected.id !== chosen) return;
+    const corner = frameCornerAt(selected.box, at);
+    if (corner === null) return;
+    const { id, size, automatic } = selected;
+    const drag = { corner, id, size };
+    sizing = drag;
+    const { TEXT_SIZE_MIN, TEXT_SIZE_MAX } = BOARD_CATALOG.limits;
+    return {
+      end: (commit) => {
+        if (sizing !== drag) return;
+        sizing = undefined;
+        if (commit && chosen === id && drag.size !== size) {
+          // Keep concurrent changes to the caption, attachment or measurement.
+          const mark = model.markList.find((m) => m.id === id) ?? automatic;
+          if (
+            mark &&
+            mark.type !== 'shade' &&
+            mark.type !== 'segment' &&
+            (mark.type !== 'section' || mark.measure)
+          ) {
+            newAngle = undefined;
+            addMark({ ...mark, size: drag.size });
+          }
+        }
+        redraw();
+      },
+      move: (to) => {
+        if (sizing !== drag) return;
+        drag.size = draggedSize(size, selected.at, at, to, [
+          TEXT_SIZE_MIN,
+          TEXT_SIZE_MAX,
+        ]);
+        redraw();
+      },
+    };
+  };
   const grabHandle = (at: Vec): Grab | undefined => {
+    if (!reshape) return grabText(at);
     const state = reshape;
     const part = surface();
     if (!state || !part || !canShape(part)) return;
@@ -1680,6 +1756,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (hint && hint.hasAttribute('data-blocked') !== reshape.blocked)
         drawControls();
     }
+    framed = undefined;
+    if (canvas.style.cursor) canvas.style.cursor = '';
     const { height, width } = shell.sizeCanvas();
     const paper = PAPER[theme.theme];
     ctx.fillStyle = paper.paper;
@@ -1806,6 +1884,39 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           storedMark(model.form, preview.mark),
         ])
       : figureNow(p);
+    // The figure is local to this draw. Preview at the original centre, then
+    // run collision placement at the new size once on release.
+    if (chosen && !preview) {
+      const mark = figure.marks.find((m) => m.id === chosen);
+      if (mark?.label) {
+        if (sizing?.id === chosen) mark.label.size = sizing.size;
+        framed = {
+          at: mark.label.at,
+          box: markBox(mark, mark.label),
+          id: chosen,
+          size: labelSize(mark.type, mark.label.size),
+        };
+      } else {
+        const name = figure.names.find(
+          (n) =>
+            n.mark === chosen ||
+            (selectedCorner &&
+              n.corner?.part === selectedCorner.part &&
+              n.corner.corner === selectedCorner.corner &&
+              automaticName(n)?.id === chosen)
+        );
+        if (name) {
+          if (sizing?.id === chosen) name.size = sizing.size;
+          framed = {
+            at: name.at,
+            automatic: automaticName(name),
+            box: nameBox(name),
+            id: chosen,
+            size: name.size ?? 14,
+          };
+        }
+      }
+    }
     paintFigure(ctx, whileTurning(root, figure), solidInk(paper));
     if (root.hasAttribute('data-turning')) return;
     ctx.save();
@@ -1849,12 +1960,31 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ctx.arc(mark.dot[0], mark.dot[1], 7, 0, Math.PI * 2);
         ctx.stroke();
       }
-      if (mark.label) {
-        const box = labelBox(mark.label.at, mark.label.text, labelFont(mark));
+      if (mark.label && mark.id !== framed?.id) {
+        const box = markBox(mark, mark.label);
         ctx.lineWidth = 1;
         ctx.strokeRect(box.x, box.y, box.w, box.h);
         ctx.lineWidth = 3;
       }
+    }
+    if (framed) {
+      const { box } = framed;
+      drawTextFrame(
+        ctx,
+        box,
+        getComputedStyle(canvas).getPropertyValue('--affine-primary-color'),
+        paper.paper
+      );
+      const corner = sizing?.corner ?? (pointer && frameCornerAt(box, pointer));
+      if (corner != null) canvas.style.cursor = CORNER_CURSOR[corner];
+      if (sizing)
+        drawChip(
+          ctx,
+          `${sizing.size} px`,
+          box.x + box.w / 2,
+          box.y - 15,
+          width
+        );
     }
     if (pointer && tool === 'label') {
       const target = placement === 'auto' && lengthTargetAt(p, figure, pointer);

@@ -373,6 +373,7 @@ impl<R> Body<R> {
 /// kind each was made on, and its refs by their place in `on`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
+    pub size: Option<f64>,
     pub id: String,
     pub on: Vec<(String, String)>,
     pub body: Body<Ref<f64>>,
@@ -381,6 +382,7 @@ pub struct Mark {
 /// A placed mark (`PlacedMark`): its refs on the form's parts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
+    pub size: Option<f64>,
     pub id: String,
     pub body: Body<Ref<Option<usize>>>,
 }
@@ -617,6 +619,22 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             .collect::<Result<Vec<_>, Refusal>>()?,
         _ => return Err(f.wrong()),
     };
+    let size = if f.has("size") {
+        let n = f.number("size")?;
+        if n.fract() != 0.0
+            || matches!(kind.as_str(), "segment" | "shade")
+            || (kind == "section" && !f.has("measure"))
+            || !(board_catalog::limits::TEXT_SIZE_MIN as f64
+                ..=board_catalog::limits::TEXT_SIZE_MAX as f64)
+                .contains(&n)
+        {
+            return Err(f.wrong());
+        }
+        Some(n)
+    } else {
+        None
+    };
+    let fields = map.len() - usize::from(size.is_some());
     let text = || f.text();
     let body = match kind.as_str() {
         "name" => Body::Name {
@@ -631,7 +649,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             let [(_, kind)] = on.as_slice() else {
                 return Err(f.wrong());
             };
-            if map.len() != 5 {
+            if fields != 5 {
                 return Err(f.wrong());
             }
             let owner = Kind::of(kind).ok_or_else(|| f.wrong())?;
@@ -687,7 +705,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
                     _ => return Err(f.wrong()),
                 };
                 let text = f.bounded_text()?;
-                if map.len() != 5 + usize::from(base.is_some()) + usize::from(text.is_some()) {
+                if fields != 5 + usize::from(base.is_some()) + usize::from(text.is_some()) {
                     return Err(f.wrong());
                 }
                 Body::SectionLabel { at, base, text }
@@ -721,7 +739,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
                 None
             };
             let text = f.bounded_text()?;
-            if map.len() != 5 + usize::from(measure.is_some()) + usize::from(text.is_some())
+            if fields != 5 + usize::from(measure.is_some()) + usize::from(text.is_some())
                 || (text.is_some() && measure.is_none())
                 || !matches!(
                     owner.as_str(),
@@ -787,7 +805,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
         },
         _ => return Err(f.wrong()),
     };
-    Ok(Mark { id, on, body })
+    Ok(Mark { id, on, body, size })
 }
 
 /// A stored number as an array index: none unless a whole number from 0, as
@@ -864,6 +882,7 @@ pub fn placed_marks(form: &[Part], marks: &[Mark]) -> Vec<Placed> {
                 }
             });
             Some(Placed {
+                size: mark.size,
                 id: mark.id.clone(),
                 body,
             })

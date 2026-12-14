@@ -1247,6 +1247,7 @@ it('leaves text on the card when turned and carries attached text with its face 
     at: { part: 0, x: 0.2, y: 0.8 },
     id: 't',
     on: made('cuboid'),
+    size: 23,
     text: 'Free',
     type: 'text',
   };
@@ -1269,6 +1270,10 @@ it('leaves text on the card when turned and carries attached text with its face 
     cardFigure(cuboid, turn, 'dashed', marks, 500, 400);
   const a = card(DEFAULT_TURN),
     b = card(VIEWS.top);
+  expect(a.marks.map((m) => m.label?.size)).toEqual([23, 23, 23]);
+  expect(figureSvg(a, { ink: '#111', quiet: '#222' })).toContain(
+    'font-size="23"'
+  );
   expect(a.marks[0].label?.at).toEqual([100, 320]);
   expect(a.marks[0].label).toEqual(b.marks[0].label);
   for (const i of [1, 2]) {

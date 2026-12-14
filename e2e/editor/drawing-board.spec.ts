@@ -4474,7 +4474,12 @@ async function openPhonePyramid(page: Page) {
     page.evaluate(() => {
       type Card = {
         type: string;
-        markList: { type: string; text?: string; dimension?: number }[];
+        markList: {
+          type: string;
+          text?: string;
+          dimension?: number;
+          size?: number;
+        }[];
       };
       const root = document.querySelector(
         'affine-edgeless-root'
@@ -4562,12 +4567,29 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
   await expect(panel.getByRole('textbox', { name: 'Label text' })).toHaveValue(
     'Capy'
   );
+  // The selected label moves down when the phone opens its editing panel.
+  // Drag its top right corner twice as far from its centre.
+  const resize = async () => {
+    await page.mouse.move(105, 296);
+    await page.mouse.down();
+    await page.mouse.move(130, 279, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(marks).toMatchObject([{ size: 26, text: 'Capy' }]);
+  };
+  await resize();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await marks())?.[0]?.size).toBeUndefined();
+  await resize();
+  const caption = panel.getByRole('textbox', { name: 'Label text' });
+  await caption.fill('Base');
+  await caption.press('Enter');
   await click('Attach to edge');
   await page.mouse.click(139, 518);
   await expect.poll(marks).toMatchObject([
     {
       at: { edge: [0, 1], part: 0, t: expect.any(Number) },
-      text: 'Capy',
+      size: 26,
+      text: 'Base',
       type: 'text',
     },
   ]);
@@ -4577,7 +4599,7 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
   await inline.fill('Slope');
   await inline.press('Enter');
   await expect.poll(marks).toMatchObject([
-    { text: 'Capy' },
+    { size: 26, text: 'Base' },
     {
       at: {
         face: expect.any(Number),

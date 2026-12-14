@@ -264,7 +264,7 @@ export type SegmentPen = {
  * shade or section, a segment joining two points, an angle at a point, the angle
  * between a line and a face, the angle between two faces along their shared
  * edge, and a length label. */
-type MarkBody =
+type MarkBody = { size?: number } & (
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
   | { at: TextAt; text: string; type: 'text' }
@@ -292,7 +292,8 @@ type MarkBody =
       type: 'lineFace';
     }
   | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
-  | { at: LengthAt; text: string; type: 'length'; dimension?: Dimension };
+  | { at: LengthAt; text: string; type: 'length'; dimension?: Dimension }
+);
 
 /** A mark as stored: `on` holds the parts it stands on, bottom up, by id with
  * the kind each was made on (a label on a segment, its segment's), and each
@@ -733,7 +734,20 @@ export function isSolidMark(
     isId,
     on.length === 1 && on[0].kind === 'surface'
   );
-  const keys = (...rest: string[]) => keysAre(mark, ['id', 'on', ...rest]);
+  const hasSize = Object.hasOwn(mark, 'size');
+  if (
+    hasSize &&
+    (mark.type === 'segment' ||
+      mark.type === 'shade' ||
+      (mark.type === 'section' && !mark.measure) ||
+      typeof mark.size !== 'number' ||
+      !Number.isInteger(mark.size) ||
+      mark.size < BOARD_CATALOG.limits.TEXT_SIZE_MIN ||
+      mark.size > BOARD_CATALOG.limits.TEXT_SIZE_MAX)
+  )
+    return false;
+  const keys = (...rest: string[]) =>
+    keysAre(mark, ['id', 'on', ...rest, ...(hasSize ? ['size'] : [])]);
   const labelKeys = () => (Object.hasOwn(mark, 'text') ? ['text'] : []);
   const validLabel = () =>
     !Object.hasOwn(mark, 'text') || (isText(mark.text) && mark.text.length > 0);

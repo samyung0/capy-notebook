@@ -216,24 +216,37 @@ fn paint(
         c.arc(x, y, r / scale, 0.0, PI * 2.0, false)?;
         c.fill();
     }
+    // Reuse the three standard fonts. Build a different one only for a resized label.
     let name = Font::new(c.fonts, "Arial", "400", false, 14.0)?;
-    for label in &figure.names {
-        c.fill_text(
-            &name,
-            &label.text,
-            label.at[0],
-            label.at[1],
-            Align::Center,
-            Baseline::Middle,
-        )?;
-    }
     let length = Font::new(c.fonts, "Arial", "400", false, 13.0)?;
     let angle = Font::new(c.fonts, "Times New Roman", "400", true, 17.0)?;
-    for mark in &figure.marks {
-        let Some(label) = &mark.label else { continue };
-        let (font, fill) = match mark.kind {
-            MarkKind::Angle | MarkKind::LineFace | MarkKind::FaceAngle => (&angle, ink),
-            _ => (&length, Some(quiet)),
+    let names = figure.names.iter().map(|label| (label, &name, false, ink));
+    let labels = figure.marks.iter().filter_map(|mark| {
+        let label = mark.label.as_ref()?;
+        let italic = matches!(
+            mark.kind,
+            MarkKind::Angle | MarkKind::LineFace | MarkKind::FaceAngle
+        );
+        Some((
+            label,
+            if italic { &angle } else { &length },
+            italic,
+            if italic { ink } else { Some(quiet) },
+        ))
+    });
+    for (label, standard, italic, fill) in names.chain(labels) {
+        let custom;
+        let font = if let Some(size) = label.size {
+            custom = Font::new(
+                c.fonts,
+                if italic { "Times New Roman" } else { "Arial" },
+                "400",
+                italic,
+                size,
+            )?;
+            &custom
+        } else {
+            standard
         };
         c.pen.fill = fill;
         c.fill_text(
@@ -412,6 +425,21 @@ mod tests {
         let quiet = Color::from_rgba8(0x1d, 0x1d, 0x1f, 255);
         // In the marks' order: the angle's, then the length's.
         assert_eq!(labels, [(17.0, Color::BLACK), (13.0, quiet)]);
+        let resized = marks
+            .replace(r#""text":"θ""#, r#""text":"θ","size":24"#)
+            .replace(r#""text":"5""#, r#""text":"5","size":30"#);
+        let sizes: Vec<_> = drawn(&card(
+            r#"[{"id":"p0","kind":"pyramid","w":5,"h":6}]"#,
+            &resized,
+        ))
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item {
+            display::Item::Glyphs(run) => Some(run.size),
+            _ => None,
+        })
+        .collect();
+        assert_eq!(&sizes[5..], [24.0, 30.0]);
     }
 
     #[test]

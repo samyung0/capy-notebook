@@ -135,6 +135,7 @@ export class RoundCut {
     };
     if (this.measure && roundMeasures(this.solid, at)[this.measure]) {
       cut.measure = this.measure;
+      if (this.original?.size !== undefined) cut.size = this.original.size;
       if (this.original?.measure === this.measure && this.original.text)
         cut.text = this.original.text;
     }

@@ -6676,7 +6676,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     offers free text over edges, attachment to an edge or circular rim, or
     attachment to a flat face. Free text stays at fractional frame coordinates
     while the solid turns. Attached text follows a point with a leader when
-    necessary. Select text to rename, move or attach it. An empty text
+    necessary. Select text to rename, move or attach it. Select a label
+    and drag a corner of its frame to resize it, as on planes and pie charts.
+    A drag previews locally and writes the mark's optional `size` once on release
+    (8–96 whole pixels before card scaling). An untouched vertex gets a name
+    mark on resize. This also works for point names, angle letters, lengths
+    and section measurements. An empty text
     label is removed. An emptied name hides it (a point keeps its
     dot), Erase works by click (a drag turns) and takes a point by its dot or name, and
     Clear all clears the marks in view and those of removed parts, not those kept for a

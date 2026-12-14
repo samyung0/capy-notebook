@@ -553,7 +553,7 @@ export type FigureMark = {
   /** A placed point's dot. */
   dot?: Vec;
   id: string;
-  label?: { at: Vec; text: string };
+  label?: { at: Vec; text: string; size?: number };
   /** Right angles' squares. */
   squares?: Vec[][];
 } & (
@@ -571,7 +571,13 @@ export type Figure = {
   edges: Vec[][];
   hidden: Vec[][];
   marks: FigureMark[];
-  names: { at: Vec; corner?: CornerRef; mark?: string; text: string }[];
+  names: {
+    at: Vec;
+    corner?: CornerRef;
+    mark?: string;
+    text: string;
+    size?: number;
+  }[];
 };
 
 const refKey = ({ corner, part }: CornerRef) => `${part}-${corner}`;
@@ -603,8 +609,13 @@ function isCentre(solid: Solid, ref: PointRef) {
 
 // A segment misses the name box if separated on X, Y or its normal.
 // Work in screen pixels, so the clearance tracks the 14 px font at any zoom.
-export function clearOfEdges(runs: Vec[][], x: number, y: number, w: number) {
-  const h = 9;
+export function clearOfEdges(
+  runs: Vec[][],
+  x: number,
+  y: number,
+  w: number,
+  h = 9
+) {
   for (const run of runs)
     for (let i = 1; i < run.length; i++) {
       const [ax, ay] = run[i - 1],
@@ -634,15 +645,18 @@ function namePlace(
   runs: Vec[][],
   at: Vec,
   anchor: Vec,
-  text: string
+  text: string,
+  size = 14
 ): Vec | null {
-  const halfWidth = 2 + 5 * text.length;
+  const ratio = size / 14;
+  const halfWidth = 2 + 5 * text.length * ratio;
   const free = ([x, y]: Vec) =>
-    clearOfEdges(runs, x, y, halfWidth) &&
+    clearOfEdges(runs, x, y, halfWidth, 2 + size / 2) &&
     names.every(
       (other) =>
-        Math.abs(y - other.at[1]) >= 16 ||
-        Math.abs(x - other.at[0]) >= 4 + 5 * (text.length + other.text.length)
+        Math.abs(y - other.at[1]) >= 2 + (size + (other.size ?? 14)) / 2 ||
+        Math.abs(x - other.at[0]) >=
+          halfWidth + 2 + 5 * other.text.length * ((other.size ?? 14) / 14)
     );
   if (free(at)) return at;
   for (const [dx, dy] of [
@@ -655,7 +669,10 @@ function namePlace(
     [1, 0],
     [-1, 0],
   ]) {
-    const next: Vec = [anchor[0] + dx * NAME_OUT, anchor[1] + dy * NAME_OUT];
+    const next: Vec = [
+      anchor[0] + dx * NAME_OUT * ratio,
+      anchor[1] + dy * NAME_OUT * ratio,
+    ];
     if (free(next)) return next;
   }
   return null;
@@ -684,14 +701,14 @@ function measurementSpan(
   if (line && !tilted) return [p.onScreen(line[0]), p.onScreen(line[1])];
 }
 
-function clampLabel(frame: Box, anchor: Vec, half: number): Vec {
+function clampLabel(frame: Box, anchor: Vec, half: number, ratio: number): Vec {
   const clamp = (value: number, origin: number, size: number, pad: number) =>
     size < 2 * pad
       ? origin + size / 2
       : Math.max(origin + pad, Math.min(origin + size - pad, value));
   return [
     clamp(anchor[0], frame.x, frame.w, half),
-    clamp(anchor[1], frame.y, frame.h, 11),
+    clamp(anchor[1], frame.y, frame.h, 11 * ratio),
   ];
 }
 
@@ -701,17 +718,19 @@ function measurementLabel(
   text: string,
   runs: Vec[][],
   names: Figure['names'],
-  span: boolean
+  span: boolean,
+  ratio: number
 ) {
-  const half = 2 + 4 * text.length;
+  const half = 2 + 4 * text.length * ratio;
   const place = (dx: number, dy: number) =>
-    clampLabel(frame, [anchor[0] + dx, anchor[1] + dy], half);
+    clampLabel(frame, [anchor[0] + dx, anchor[1] + dy], half, ratio);
   const clear = ([x, y]: Vec) =>
-    clearOfEdges(runs, x, y, half) &&
+    clearOfEdges(runs, x, y, half, 9 * ratio) &&
     names.every(
       (other) =>
-        Math.abs(y - other.at[1]) >= 16 ||
-        Math.abs(x - other.at[0]) >= half + 2 + 4 * other.text.length
+        Math.abs(y - other.at[1]) >= 8 * (ratio + (other.size ?? 13) / 13) ||
+        Math.abs(x - other.at[0]) >=
+          half + 2 + 4 * other.text.length * ((other.size ?? 13) / 13)
     );
   const middle = place(0, 0);
   if (clear(middle)) return middle;
@@ -739,6 +758,7 @@ function measured(
   kind: SectionMeasure,
   reading: Reading,
   custom: string | undefined,
+  size: number | undefined,
   rim: Vec[],
   runs: Vec[][],
   names: Figure['names'],
@@ -756,13 +776,14 @@ function measured(
       style: kind === 'distance' ? 'dashed' : 'solid',
       weight: 1,
     });
-  return placedLabel(p, anchor, text, runs, names, lines, rim, span);
+  return placedLabel(p, anchor, text, size, runs, names, lines, rim, span);
 }
 
 function placedLabel(
   p: Projection,
   anchor: Vec,
   text: string,
+  size: number | undefined,
   runs: Vec[][],
   names: Figure['names'],
   lines: FigureLine[] = [],
@@ -771,11 +792,23 @@ function placedLabel(
 ) {
   const avoid = rim ? [...runs, rim] : runs;
   if (span) avoid.push(span);
-  const at = measurementLabel(p.frame, anchor, text, avoid, names, !!span);
+  const ratio = (size ?? 13) / 13;
+  const at = measurementLabel(
+    p.frame,
+    anchor,
+    text,
+    avoid,
+    names,
+    !!span,
+    ratio
+  );
   const dx = at[0] - anchor[0],
     dy = at[1] - anchor[1];
   if (Math.hypot(dx, dy) > 28) {
-    const f = Math.min((3 + 4 * text.length) / Math.abs(dx), 10 / Math.abs(dy));
+    const f = Math.min(
+      (3 + 4 * text.length * ratio) / Math.abs(dx),
+      (10 * ratio) / Math.abs(dy)
+    );
     if (f < 1)
       lines.push({
         line: [anchor, [at[0] - dx * f, at[1] - dy * f]],
@@ -783,7 +816,7 @@ function placedLabel(
         weight: 1,
       });
   }
-  const label = { at, text };
+  const label = { at, size, text };
   names.push(label);
   return { label, lines };
 }
@@ -890,7 +923,10 @@ export function figureOf(
   }
 
   // A corner's latest name mark, of those its parts keep.
-  const renamed = new Map<string, { id: string; text: string }>();
+  const renamed = new Map<
+    string,
+    { id: string; text: string; size?: number }
+  >();
   for (const mark of marks)
     if (mark.type === 'name') renamed.set(refKey(mark.at), mark);
   const runs = edges.concat(hidden);
@@ -916,13 +952,14 @@ export function figureOf(
       netAnchors.some(([x, y]) => Math.hypot(anchor[0] - x, anchor[1] - y) < 16)
     )
       continue;
-    const position = namePlace(names, runs, at, anchor, text);
+    const position = namePlace(names, runs, at, anchor, text, name?.size);
     if (declutter && !name && !position) continue;
     if (declutter) netAnchors.push(anchor);
     names.push({
       at: position ?? at,
       corner: ref,
       mark: name?.id,
+      size: name?.size,
       text,
     });
   }
@@ -1022,15 +1059,18 @@ export function figureOf(
   const drawn = marks.flatMap((mark): FigureMark[] => {
     switch (mark.type) {
       case 'text': {
-        const { at, text, id, type } = mark;
+        const { at, text, id, type, size } = mark;
         if ('x' in at) {
           const { x, y, w, h } = p.frame;
+          const ratio = (size ?? 13) / 13;
           const label = {
             at: clampLabel(
               p.frame,
               [x + at.x * w, y + at.y * h],
-              2 + 4 * text.length
+              2 + 4 * text.length * ratio,
+              ratio
             ),
+            size,
             text,
           };
           occupied.push(label);
@@ -1042,7 +1082,14 @@ export function figureOf(
               {
                 id,
                 type,
-                ...placedLabel(p, p.onScreen(point), text, runs, occupied),
+                ...placedLabel(
+                  p,
+                  p.onScreen(point),
+                  text,
+                  size,
+                  runs,
+                  occupied
+                ),
               },
             ]
           : [];
@@ -1060,6 +1107,7 @@ export function figureOf(
                 mark.measure,
                 reading,
                 mark.text,
+                mark.size,
                 loop,
                 measurementRuns,
                 occupied,
@@ -1101,6 +1149,7 @@ export function figureOf(
               mark.measure,
               reading,
               mark.text,
+              mark.size,
               rim,
               runs,
               occupied
@@ -1131,8 +1180,11 @@ export function figureOf(
         if (mark.text) {
           const label = away(p.centre, screen, NAME_OUT);
           names.push({
-            at: namePlace(names, runs, label, screen, mark.text) ?? label,
+            at:
+              namePlace(names, runs, label, screen, mark.text, mark.size) ??
+              label,
             mark: mark.id,
+            size: mark.size,
             text: mark.text,
           });
         }
@@ -1189,7 +1241,9 @@ export function figureOf(
           {
             arc: arc.arc,
             id: mark.id,
-            label: mark.text ? { at: arc.at, text: mark.text } : undefined,
+            label: mark.text
+              ? { at: arc.at, size: mark.size, text: mark.text }
+              : undefined,
             lines: [...angleArm(v, a), ...angleArm(v, b)],
             type: 'angle',
           },
@@ -1226,7 +1280,9 @@ export function figureOf(
             arc: arc?.arc,
             id: mark.id,
             label:
-              arc && mark.text ? { at: arc.at, text: mark.text } : undefined,
+              arc && mark.text
+                ? { at: arc.at, size: mark.size, text: mark.text }
+                : undefined,
             lines: drawnLines,
             squares: square ? [square] : [],
             type: 'lineFace',
@@ -1253,7 +1309,9 @@ export function figureOf(
             arc: arc?.arc,
             id: mark.id,
             label:
-              arc && mark.text ? { at: arc.at, text: mark.text } : undefined,
+              arc && mark.text
+                ? { at: arc.at, size: mark.size, text: mark.text }
+                : undefined,
             lines: drawnLines,
             type: 'faceAngle',
           },
@@ -1265,12 +1323,20 @@ export function figureOf(
         if (!target) return [];
         const arrow =
           mark.dimension &&
-          dimensionArrow(target.line, target.axis, mark.text, mark.dimension);
+          dimensionArrow(
+            target.line,
+            target.axis,
+            mark.text,
+            mark.dimension,
+            mark.size
+          );
         return [
           {
             id: mark.id,
             type: 'length',
-            ...(arrow || { label: { at: target.label, text: mark.text } }),
+            ...(arrow || {
+              label: { at: target.label, size: mark.size, text: mark.text },
+            }),
           },
         ];
       }
@@ -1324,7 +1390,8 @@ function dimensionArrow(
   line: [Vec, Vec],
   axis: Vec,
   text: string,
-  level: Dimension
+  level: Dimension,
+  size?: number
 ) {
   const [[x, y], [u, v]] = line;
   const span = Math.hypot(u - x, v - y);
@@ -1345,8 +1412,9 @@ function dimensionArrow(
   // Recess extension lines to clear the vertex names.
   for (const t of [0, span]) stroke(at(t, 18), at(t, distance + 4));
   const half = span / 2;
-  const w = 4 + 5 * text.length;
-  const gap = Math.abs(dx) * w + Math.abs(dy) * 10;
+  const ratio = (size ?? 13) / 13;
+  const w = 4 + 5 * text.length * ratio;
+  const gap = Math.abs(dx) * w + Math.abs(dy) * 10 * ratio;
   const inline = half >= gap + 9;
   if (inline) {
     stroke(at(0), at(half - gap));
@@ -1357,8 +1425,12 @@ function dimensionArrow(
     const tail = t === 0 ? tip : span - tip;
     return [at(tail, distance - tip / 2), at(t), at(tail, distance + tip / 2)];
   });
-  const offset = inline ? 0 : Math.abs(dy) * w + Math.abs(dx) * 11;
-  return { chevrons, label: { at: at(half, distance + offset), text }, lines };
+  const offset = inline ? 0 : Math.abs(dy) * w + Math.abs(dx) * 11 * ratio;
+  return {
+    chevrons,
+    label: { at: at(half, distance + offset), size, text },
+    lines,
+  };
 }
 
 /** The line in a face from `at` best seen beside the line to `other`: of every
@@ -1410,7 +1482,8 @@ function cardPad(
           pad,
           Math.min(
             side * 0.28,
-            spacing(m.dimension) + Math.max(12, 4 + 5 * m.text.length)
+            spacing(m.dimension) +
+              Math.max(12, 4 + 5 * m.text.length * ((m.size ?? 13) / 13))
           )
         );
   return pad;

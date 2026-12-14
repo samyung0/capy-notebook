@@ -256,15 +256,30 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         faces: if custom { FACES_MAX } else { 6.0 },
         parts: parts.len() as f64,
     };
+    let kind = text(mark.get("type")).ok_or("missing solid mark type")?;
+    let size = mark.get("size");
+    if let Some(value) = size {
+        use board_catalog::limits::{TEXT_SIZE_MAX, TEXT_SIZE_MIN};
+        if matches!(kind, "segment" | "shade")
+            || (kind == "section" && !mark.contains_key("measure"))
+            || finite(value).is_none_or(|n| {
+                n.fract() != 0.0 || !(TEXT_SIZE_MIN as f64..=TEXT_SIZE_MAX as f64).contains(&n)
+            })
+        {
+            return Err(format!(
+                "label size must be {TEXT_SIZE_MIN} to {TEXT_SIZE_MAX} px on a labelled mark"
+            ));
+        }
+    }
     let keys = |rest: &[&str]| {
         let all: Vec<&str> = ["id", "on"]
             .into_iter()
+            .chain(size.map(|_| "size"))
             .chain(rest.iter().copied())
             .collect();
         keys_are(mark, &all)
     };
     let at = mark.get("at");
-    let kind = text(mark.get("type")).ok_or("missing solid mark type")?;
     let fits = match kind {
         "name" => {
             let [(id, kind)] = parts.as_slice() else {
@@ -437,6 +452,15 @@ mod tests {
         ] {
             mark["at"] = anchor;
             assert!(accepts(&mark));
+            for size in [json!(8), json!(96)] {
+                mark["size"] = size;
+                assert!(accepts(&mark));
+            }
+            for size in [json!(7), json!(18.5), json!(97), json!("20")] {
+                mark["size"] = size;
+                assert!(!accepts(&mark));
+            }
+            mark.as_object_mut().unwrap().remove("size");
         }
         for bad in [
             json!({"part":0,"x":1.01,"y":0.5}),

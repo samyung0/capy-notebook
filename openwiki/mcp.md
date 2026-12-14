@@ -1217,6 +1217,8 @@ position in the drawing frame (`x` and `y` in 0–1) or a point along an
 edge or on a flat face. Free labels stay in the frame as the solid turns.
 Attached labels project with their part. The same 16 UTF-16 unit limit
 as angle labels applies. Empty text labels are removed.
+Labelled solid marks accept a per-label `size` of 8–96 whole pixels before
+card scaling. Omitting it keeps the font size for that type of label.
 A solid `shade` mark holds 3–8 point references in `at`. The browser and Rust
 fill the polygon beneath the lines when these points form a flat convex loop.
 A standalone `surface` holds indexed faces and 3D vertices for a custom solid or

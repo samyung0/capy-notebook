@@ -575,6 +575,7 @@ pub struct FigureLine {
 /// A label's place and text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Label {
+    pub size: Option<f64>,
     pub at: V2,
     pub text: String,
 }
@@ -663,8 +664,7 @@ fn shown_text(text: &Option<String>) -> Option<&String> {
     text.as_ref().filter(|text| !text.is_empty())
 }
 
-fn clear_of_edges<'a>(runs: impl Iterator<Item = &'a [V2]>, [x, y]: V2, w: f64) -> bool {
-    let h = 9.0;
+fn clear_of_edges<'a>(runs: impl Iterator<Item = &'a [V2]>, [x, y]: V2, w: f64, h: f64) -> bool {
     for run in runs {
         for pair in run.windows(2) {
             let [ax, ay] = pair[0];
@@ -691,19 +691,25 @@ fn name_place(
     at: V2,
     anchor: V2,
     text: &str,
+    size: f64,
 ) -> Option<V2> {
-    let w = 2.0 + 5.0 * text.encode_utf16().count() as f64;
+    let ratio = size / 14.0;
+    let w = 2.0 + 5.0 * text.encode_utf16().count() as f64 * ratio;
     let free = |[x, y]: V2| {
-        if !clear_of_edges(runs.into_iter().flatten().map(Vec::as_slice), [x, y], w) {
+        if !clear_of_edges(
+            runs.into_iter().flatten().map(Vec::as_slice),
+            [x, y],
+            w,
+            2.0 + size / 2.0,
+        ) {
             return false;
         }
         names.iter().all(|other| {
-            (y - other.at[1]).abs() >= 16.0
+            let other_size = other.size.unwrap_or(14.0);
+            (y - other.at[1]).abs() >= 2.0 + (size + other_size) / 2.0
                 || (x - other.at[0]).abs()
-                    >= 4.0
-                        + 5.0
-                            * (text.encode_utf16().count() + other.text.encode_utf16().count())
-                                as f64
+                    >= w + 2.0
+                        + 5.0 * other.text.encode_utf16().count() as f64 * (other_size / 14.0)
         })
     };
     if free(at) {
@@ -720,8 +726,8 @@ fn name_place(
         (-1, 0),
     ] {
         let next = [
-            anchor[0] + f64::from(dx) * NAME_OUT,
-            anchor[1] + f64::from(dy) * NAME_OUT,
+            anchor[0] + f64::from(dx) * NAME_OUT * ratio,
+            anchor[1] + f64::from(dy) * NAME_OUT * ratio,
         ];
         if free(next) {
             return Some(next);
@@ -730,7 +736,7 @@ fn name_place(
     None
 }
 
-fn within_card([fx, fy, fw, fh]: [f64; 4], [x, y]: V2, w: f64) -> V2 {
+fn within_card([fx, fy, fw, fh]: [f64; 4], [x, y]: V2, w: f64, ratio: f64) -> V2 {
     let within = |value: f64, origin: f64, size: f64, pad: f64| {
         if size < 2.0 * pad {
             origin + size / 2.0
@@ -738,14 +744,15 @@ fn within_card([fx, fy, fw, fh]: [f64; 4], [x, y]: V2, w: f64) -> V2 {
             value.clamp(origin + pad, origin + size - pad)
         }
     };
-    [within(x, fx, fw, w), within(y, fy, fh, 11.0)]
+    [within(x, fx, fw, w), within(y, fy, fh, 11.0 * ratio)]
 }
 
-fn half_width(text: &str) -> f64 {
-    2.0 + 4.0 * text.encode_utf16().count() as f64
+fn half_width(text: &str, ratio: f64) -> f64 {
+    2.0 + 4.0 * text.encode_utf16().count() as f64 * ratio
 }
 
 struct LabelSpace<'a> {
+    size: Option<f64>,
     p: &'a Projection<'a>,
     runs: [&'a [Vec<V2>]; 3],
     names: &'a [Label],
@@ -807,9 +814,11 @@ impl LabelSpace<'_> {
         has_span: bool,
         outline: Option<&[V2]>,
     ) {
-        let w = half_width(&text);
-        let candidate =
-            |dx: f64, dy: f64| within_card(self.p.frame, [anchor[0] + dx, anchor[1] + dy], w);
+        let ratio = self.size.unwrap_or(13.0) / 13.0;
+        let w = half_width(&text, ratio);
+        let candidate = |dx: f64, dy: f64| {
+            within_card(self.p.frame, [anchor[0] + dx, anchor[1] + dy], w, ratio)
+        };
         let free = |&at: &V2| {
             let others = self
                 .previous
@@ -822,8 +831,9 @@ impl LabelSpace<'_> {
                 })
                 .filter_map(|m| m.label.as_ref());
             self.names.iter().chain(others).all(|other| {
-                (at[1] - other.at[1]).abs() >= 16.0
-                    || (at[0] - other.at[0]).abs() >= w + half_width(&other.text)
+                let factor = other.size.unwrap_or(13.0) / 13.0;
+                (at[1] - other.at[1]).abs() >= 8.0 * (ratio + factor)
+                    || (at[0] - other.at[0]).abs() >= w + half_width(&other.text, factor)
             }) && clear_of_edges(
                 self.runs
                     .into_iter()
@@ -833,6 +843,7 @@ impl LabelSpace<'_> {
                     .chain(mark.lines.iter().map(|line| line.line.as_slice())),
                 at,
                 w,
+                9.0 * ratio,
             )
         };
         let positions = [15.0, 30.0, 45.0, 60.0, 75.0, 90.0]
@@ -858,7 +869,7 @@ impl LabelSpace<'_> {
         let [x, y] = at;
         let (dx, dy) = (x - anchor[0], y - anchor[1]);
         if js::hypot(dx, dy) > 28.0 {
-            let f = ((w + 1.0) / dx.abs()).min(10.0 / dy.abs());
+            let f = ((w + 1.0) / dx.abs()).min(10.0 * ratio / dy.abs());
             if f < 1.0 {
                 mark.lines.push(FigureLine {
                     line: vec![anchor, [x - dx * f, y - dy * f]],
@@ -867,7 +878,11 @@ impl LabelSpace<'_> {
                 });
             }
         }
-        mark.label = Some(Label { at, text });
+        mark.label = Some(Label {
+            at,
+            text,
+            size: self.size,
+        });
     }
 }
 
@@ -997,10 +1012,13 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         at: At::Corner(at),
                     },
                 text,
-            } if *part == Some(corner.part) && *at == corner.corner as f64 => Some(text),
+            } if *part == Some(corner.part) && *at == corner.corner as f64 => {
+                Some((text, mark.size))
+            }
             _ => None,
         });
-        let text = match renamed {
+        let size = renamed.and_then(|(_, s)| s);
+        let text = match renamed.map(|(text, _)| text) {
             Some(Some(text)) => text.clone(),
             _ => net.and_then(|n| n.labels.as_ref()).map_or_else(
                 || corner.letter.to_owned(),
@@ -1024,7 +1042,14 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         {
             continue;
         }
-        let position = name_place(&names, [&edges, &hidden], at, [x, y], &text);
+        let position = name_place(
+            &names,
+            [&edges, &hidden],
+            at,
+            [x, y],
+            &text,
+            size.unwrap_or(14.0),
+        );
         if net.is_some() {
             if renamed.is_none() && position.is_none() {
                 continue;
@@ -1033,6 +1058,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         }
         names.push(Label {
             at: position.unwrap_or(at),
+            size,
             text,
         });
     }
@@ -1186,8 +1212,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         });
     let corner_count = names.len();
     let mut drawn: Vec<FigureMark> = Vec::new();
-    for Placed { id, body } in &marks {
+    for Placed { id, body, size } in &marks {
+        let size = *size;
         let space = LabelSpace {
+            size,
             p,
             runs: [&edges, &hidden, rim.as_slice()],
             names: &names[..corner_count],
@@ -1198,8 +1226,15 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 let mut mark = FigureMark::new(id, MarkKind::Text);
                 if let At::Free([x, y]) = at.at {
                     let [fx, fy, fw, fh] = p.frame;
-                    let at = within_card(p.frame, [fx + fw * x, fy + fh * y], half_width(text));
+                    let ratio = size.unwrap_or(13.0) / 13.0;
+                    let at = within_card(
+                        p.frame,
+                        [fx + fw * x, fy + fh * y],
+                        half_width(text, ratio),
+                        ratio,
+                    );
                     mark.label = Some(Label {
+                        size,
                         at,
                         text: text.clone(),
                     });
@@ -1295,8 +1330,16 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 if let Some(text) = shown_text(text) {
                     let label = away(p.centre, screen, NAME_OUT);
                     names.push(Label {
-                        at: name_place(&names, [&edges, &hidden], label, screen, text)
-                            .unwrap_or(label),
+                        size,
+                        at: name_place(
+                            &names,
+                            [&edges, &hidden],
+                            label,
+                            screen,
+                            text,
+                            size.unwrap_or(14.0),
+                        )
+                        .unwrap_or(label),
                         text: text.clone(),
                     });
                 }
@@ -1359,6 +1402,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 drawn.push(FigureMark {
                     arc: Some(arc),
                     label: shown_text(text).map(|text| Label {
+                        size,
                         at: label,
                         text: text.clone(),
                     }),
@@ -1400,6 +1444,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         .as_ref()
                         .zip(shown_text(text))
                         .map(|((_, at), text)| Label {
+                            size,
                             at: *at,
                             text: text.clone(),
                         }),
@@ -1435,6 +1480,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         .as_ref()
                         .zip(shown_text(text))
                         .map(|((_, at), text)| Label {
+                            size,
                             at: *at,
                             text: text.clone(),
                         }),
@@ -1478,9 +1524,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 if let Some((line, axis, label)) = place {
                     let mut mark = FigureMark::new(id, MarkKind::Length);
                     let at = dimension
-                        .and_then(|level| dimension_arrow(&mut mark, line, axis, text, level))
+                        .and_then(|level| dimension_arrow(&mut mark, line, axis, text, level, size))
                         .unwrap_or(label);
                     mark.label = Some(Label {
+                        size,
                         at,
                         text: text.clone(),
                     });
@@ -1511,6 +1558,7 @@ fn dimension_arrow(
     axis: V2,
     text: &str,
     level: f64,
+    size: Option<f64>,
 ) -> Option<V2> {
     let span = js::hypot(u - x, v - y);
     if span < 1.0 {
@@ -1541,8 +1589,9 @@ fn dimension_arrow(
         stroke(at(t, 18.0), at(t, distance + 4.0));
     }
     let half = span / 2.0;
-    let w = 4.0 + 5.0 * text.encode_utf16().count() as f64;
-    let gap = dx.abs() * w + dy.abs() * 10.0;
+    let ratio = size.unwrap_or(13.0) / 13.0;
+    let w = 4.0 + 5.0 * text.encode_utf16().count() as f64 * ratio;
+    let gap = dx.abs() * w + dy.abs() * 10.0 * ratio;
     let inline = half >= gap + 9.0;
     if inline {
         stroke(at(0.0, distance), at(half - gap, distance));
@@ -1561,7 +1610,7 @@ fn dimension_arrow(
     let offset = if inline {
         0.0
     } else {
-        dy.abs() * w + dx.abs() * 11.0
+        dy.abs() * w + dx.abs() * 11.0 * ratio
     };
     Some(at(half, distance + offset))
 }
@@ -1623,7 +1672,8 @@ fn card_pad(w: f64, h: f64, form: &[Part], marks: &[Mark]) -> f64 {
             } = m.body
                 && let Some(label) = shown_text(&text)
             {
-                let width = 4.0 + 5.0 * label.encode_utf16().count() as f64;
+                let width = 4.0
+                    + 5.0 * label.encode_utf16().count() as f64 * (m.size.unwrap_or(13.0) / 13.0);
                 pad = pad.max((side * 0.28).min(spacing(level) + width.max(12.0)));
             }
         }
@@ -2161,6 +2211,7 @@ mod tests {
         assert_eq!(
             sphere.names,
             [Label {
+                size: None,
                 at: [165.0, 125.0],
                 text: "C".into()
             }]
