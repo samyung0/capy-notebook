@@ -99,9 +99,16 @@ export function CodingRunner({
     <section className="grid min-w-0 gap-3 text-sm">
       {!review && (
         <p className="text-fg-muted">
-          {m.question_coding_hint()}{' '}
+          {prompt.language === 'java'
+            ? m.question_coding_java_hint()
+            : m.question_coding_hint()}{' '}
           {m.coding_console_hint({
-            method: prompt.language === 'python' ? 'print()' : 'console.log()',
+            method:
+              prompt.language === 'java'
+                ? 'System.out.println()'
+                : prompt.language === 'python'
+                  ? 'print()'
+                  : 'console.log()',
           })}
         </p>
       )}

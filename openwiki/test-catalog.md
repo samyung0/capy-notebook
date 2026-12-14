@@ -2323,7 +2323,8 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 ## Coding questions
 
 - `src/features/questions/CodingCases.test.tsx` covers paging, multiline edits, raw JSON validation and the locally remembered view. `QuestionCard.test.tsx` checks that editing hidden cases keeps samples intact.
-- `src/features/quizzes/coding/CodingRunner.test.tsx` checks first-failure selection, switching console output across 20 samples, return previews and compile errors.
+- `src/features/quizzes/coding/CodingRunner.test.tsx` checks sample-only execution, first-failure selection, switching console output across 20 samples, return previews and compile errors.
+- `src/features/quizzes/coding/java.test.ts` runs the pinned Java compiler and restricted case worker with Scanner, compiler diagnostics, per-case static state and silent hidden results.
 - `src/features/quizzes/coding/console.test.ts` checks TypeScript syntax and type enforcement, both WASM interpreters, raw sample returns, bounded sample logs, exceptions and silent hidden runs.
 - `src/features/quizzes/coding/intelligence/service.test.ts` checks local JavaScript, TypeScript and Python suggestions and diagnostic positions.
 
@@ -2332,5 +2333,5 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 - `server/internal/store/assignment_coding_test.go` keeps a saved program without outputs pending until staff enter a grade.
 - `server/internal/mcpserver/coding_test.go` checks staff-only case export, paging submitted source without loss and refusing running attempts. `pipeline/tests/test_mcp_writes.py` checks code and test strings survive creation.
 - `collaboration-rs/crates/items/tests/quiz.rs` and `src/features/quizzes/liveQuiz.test.ts` check coding prompt round trips, limits and hidden-only edits. `collaboration-rs/crates/server/src/protocol.rs` checks material protocol 52.
-- `src/features/quizzes/coding/submit.test.ts` checks input fetching, ordered outputs and untouched drafts. `src/mocks/answerKeys.test.ts` checks prompts, partial credit, redaction and unrun drafts.
+- `src/features/quizzes/coding/submit.test.ts` checks hidden input fetching, ordered Java outputs and untouched drafts. `src/mocks/answerKeys.test.ts` checks prompts, partial credit, redaction and unrun drafts.
 - QuestionCard, QuestionView, validation, PartKey and note export tests cover authoring, public previews and limits. AssignmentSettingsTab, NewAssignmentDialog and ApproveTab tests cover online-only delivery and entering a staff grade on a mixed question.

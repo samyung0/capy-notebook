@@ -2,6 +2,7 @@ import type { RunResult } from './run';
 
 // One extra character tells the UI when the program wrote more.
 const LIMIT = 4096;
+export const CONSOLE_UNITS = 2 * LIMIT + 1;
 
 export function withConsole(row: RunResult, text: unknown): RunResult {
   if (typeof text !== 'string' || !text) return row;
@@ -14,7 +15,7 @@ export function withConsole(row: RunResult, text: unknown): RunResult {
 // Keep values and formatting inside QuickJS. Read one bounded string after solve,
 // so even a loop writing thousands of lines sends just one worker message.
 export function jsConsole(debug: boolean) {
-  const limit = debug ? 2 * LIMIT + 1 : 0;
+  const limit = debug ? CONSOLE_UNITS : 0;
   return `(() => {
     let text = '';
     function write(prefix) {

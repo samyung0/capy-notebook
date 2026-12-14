@@ -4,7 +4,7 @@ import type { CodingPrompt } from '@/features/questions/types';
 
 export type Query = {
   id: number;
-  language: CodingPrompt['language'];
+  language: Exclude<CodingPrompt['language'], 'java'>;
   source: string;
   position?: number;
 };

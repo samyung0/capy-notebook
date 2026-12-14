@@ -8,6 +8,11 @@ func TestCoding(t *testing.T) {
 	if err := answer(a, Policy{}); err != nil {
 		t.Fatal(err)
 	}
+	a["language"] = "java"
+	a["reference"] = "public class Solution { public static String solve(String input) { return input.toUpperCase(); } }"
+	if err := answer(a, Policy{}); err != nil {
+		t.Fatal(err)
+	}
 	p := map[string]any{"id": "p", "marks": 5.0, "answer": a}
 	q := map[string]any{"parts": []any{p}}
 	v := map[string]any{"source": "code", "outputs": []any{"X", "", "Z"}}
@@ -23,7 +28,7 @@ func TestCoding(t *testing.T) {
 			t.Fatal(prompt)
 		}
 	}
-	if CodingInputs([]map[string]any{q})["p"].Inputs[1] != "y" {
+	if run := CodingInputs([]map[string]any{q})["p"]; run.Inputs[1] != "y" || run.Language != "java" {
 		t.Fatal("lost frozen inputs")
 	}
 	v["outputs"] = []any{"X ", nil, "Z"}

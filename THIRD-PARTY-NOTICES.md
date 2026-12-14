@@ -148,3 +148,14 @@ with fixes to its GPU memory and the calls Capy's film controls need), the way i
 controls are set in (Capy hides them). License: MIT, `LICENSE` there; the
 crates compiled into it are listed with their licenses in `LICENSE-THIRD-PARTY`
 (the Pyodide build carries no x264).
+
+---
+
+## Java coding exercises
+
+The compiler worker loads the TeaVM runtime, compiler and class libraries
+from [@live-codes/java-wasm 0.1.0](https://github.com/live-codes/java).
+The package includes TeaVM and teavm-javac under Apache 2.0 and OpenJDK
+components under GPLv2 with the Classpath Exception. The [distributed
+notices and licenses](public/licenses/java-wasm.txt) include the upstream
+source references.

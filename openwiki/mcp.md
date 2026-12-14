@@ -733,7 +733,11 @@ uses `save_questions` with an ordinary quiz question. A coding part has
 }
 ```
 
-`solve` takes one string and returns one string, in `javascript`, `typescript` or `python`.
+`solve` takes one string and returns one string, in `javascript`, `typescript`, `python` or `java`.
+For Java provide one file defining `public class Solution` with
+`public static String solve(String input)`. The browser uses the bundled
+TeaVM library subset. Check reproducibility with the same runtime when a
+local JDK produces a different outcome.
 Use a standalone function such as `function solve(input: string): string`
 for TypeScript. The browser checks syntax and types before emitting JavaScript. A local
 regrade should do the same with the original source and the ECMAScript

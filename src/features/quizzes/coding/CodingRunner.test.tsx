@@ -47,6 +47,13 @@ it('opens the first failed sample and shows the selected console for a full set 
     (btn) => btn.textContent === m.coding_run()
   );
   await act(async () => run?.click());
+  expect(runCode).toHaveBeenCalledWith(
+    'javascript',
+    'function solve(s) {return s}',
+    samples.map((c) => c.input),
+    expect.any(AbortSignal),
+    true
+  );
   expect(host.textContent).toContain(
     m.coding_samples_passed({ count: 13, total: 20 })
   );

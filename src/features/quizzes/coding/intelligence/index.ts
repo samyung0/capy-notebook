@@ -7,7 +7,6 @@ import { syntaxTree } from '@codemirror/language';
 import { linter } from '@codemirror/lint';
 import { Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import type { CodingPrompt } from '@/features/questions/types';
 import type { Analysis, Query } from './service';
 
 const wordBefore = /[\p{ID_Continue}$]+$/u;
@@ -20,7 +19,7 @@ const identifier = /^[\p{ID_Continue}$]*$/u;
 let releaseActive: (() => void) | undefined;
 
 export function intelligence(
-  language: CodingPrompt['language'],
+  language: Query['language'],
   onUnavailable: () => void
 ) {
   let worker: Worker | undefined;

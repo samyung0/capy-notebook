@@ -251,3 +251,4 @@
 - Developer Epo chose (2026-12-14) a dedicated code help switch with an explanation and compact sample results with flat debug output. src/features/quizzes/coding/
 - Developer Epo chose (2026-12-14) Catppuccin colours for the coding editor and TypeScript for coding practice and assignments. src/features/quizzes/coding/ src/features/questions/types.ts server/internal/questions/coding.go
 - Developer Epo chose (2026-12-14) type checking before TypeScript execution and direct display of sample return values, including values that fail string validation. src/features/quizzes/coding/
+- Developer Epo chose (2026-12-14) browser Java coding questions using TeaVM and the learner action “Run sample tests”. src/features/quizzes/coding/ src/features/questions/editorFields.tsx server/internal/questions/coding.go

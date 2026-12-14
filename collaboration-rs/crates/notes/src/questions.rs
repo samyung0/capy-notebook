@@ -1325,7 +1325,7 @@ pub fn coding_field(name: &str, value: &Value, live: bool) -> Check {
     const TEXT_MAX: usize = 2048;
     match name {
         "language" => {
-            one_of(value, name, &["javascript", "typescript", "python"])?;
+            one_of(value, name, &["javascript", "typescript", "python", "java"])?;
         }
         "starter" | "reference" => bounded_text(value, SOURCE_MAX, name)?,
         "samples" | "hidden" => {

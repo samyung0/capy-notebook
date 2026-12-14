@@ -380,6 +380,7 @@ export const answerLabels: Record<QuestionType, () => string> = {
   short: m.question_ui_short_answer,
 };
 export const codingStarters = {
+  java: 'public class Solution {\n    public static String solve(String input) {\n        return "";\n    }\n}',
   javascript: 'function solve(input) {\n  return;\n}',
   python: 'def solve(input):\n    pass',
   typescript: 'function solve(input: string): string {\n  return "";\n}',
@@ -1474,7 +1475,11 @@ function CodingFields({
   };
   return (
     <div className="@container grid min-w-0 gap-3">
-      <p className="text-fg-muted text-sm">{m.question_coding_hint()}</p>
+      <p className="text-fg-muted text-sm">
+        {answer.language === 'java'
+          ? m.question_coding_java_hint()
+          : m.question_coding_hint()}
+      </p>
       <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2 border-line border-b bg-page p-2">
           <ButtonGroup>
@@ -1497,7 +1502,8 @@ function CodingFields({
               if (
                 language !== 'javascript' &&
                 language !== 'typescript' &&
-                language !== 'python'
+                language !== 'python' &&
+                language !== 'java'
               )
                 return;
               const starter =

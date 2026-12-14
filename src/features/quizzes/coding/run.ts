@@ -1,7 +1,7 @@
 import type { CodingPrompt } from '@/features/questions/types';
 
 export type RunRequest = {
-  language: CodingPrompt['language'];
+  language: Exclude<CodingPrompt['language'], 'java'>;
   source: string;
   inputs: string[];
   debug?: boolean;
@@ -22,12 +22,16 @@ export type RunMessage =
 // Keep a hung interpreter off the UI thread. A broken or missing runtime
 // must not turn a student's submission into a zero.
 export function runCode(
-  language: RunRequest['language'],
+  language: CodingPrompt['language'],
   source: string,
   inputs: string[],
   signal?: AbortSignal,
   debug = false
 ): Promise<RunResult[]> {
+  if (language === 'java')
+    return import('./java').then(({ runJava }) =>
+      runJava(source, inputs, signal, debug)
+    );
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./coding.worker.ts', import.meta.url), {
       type: 'module',

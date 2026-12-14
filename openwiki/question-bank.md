@@ -1102,7 +1102,7 @@ nodes and old question JSON are rejected, without a compatibility converter.
 ### Coding questions
 
 Use a regular quiz or bank part with a `coding` answer. The teacher sets
-`language` (`javascript`, `typescript` or `python`), `starter` and two ordered lists of
+`language` (`javascript`, `typescript`, `python` or `java`), `starter` and two ordered lists of
 string pairs (`input`, `expected`). Each list takes 1–20 cases. Each string
 takes up to 2,048 characters, and starter and submitted source each take
 up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
@@ -1117,14 +1117,16 @@ apply to the selected list only, after validation. The view preference
 persists locally.
 
 The learner writes `solve(input)` returning a string. CodeMirror loads in
-the answer field. Run samples shows actual and expected strings quoted so
+the answer field. Run sample tests shows actual and expected strings quoted so
 spaces and line breaks are visible. Other sample returns appear as values,
 so `NaN`, `"NaN"` and `undefined` remain distinct. Invalid values have a
 display-only preview of up to 4,096 characters and submit as null.
 Runtime errors have their own label. The numbered sample buttons show
 each outcome. The first failure opens automatically, with the console
-beside the other values for the selected case. It uses the public `samples` only.
-Checking or submitting fetches ordered inputs from the corresponding
+beside the other values for the selected case. The button runs only the public `samples` locally.
+It sends no results. Assignment autosave can still save the source.
+Checking a practice answer or explicitly submitting an assignment fetches
+ordered hidden inputs from the corresponding
 `coding-inputs` route for the quiz, shared quiz, embedded quiz, review,
 bank question or running assignment. Both runs use a dedicated browser
 worker. TypeScript compiles to JavaScript once per run using the local
@@ -1136,11 +1138,32 @@ TypeScript run in QuickJS, Python in CPython 3.12 on WASI, with
 a fresh interpreter context per case. Vite compresses the Python runtime
 for static hosting. QuickJS provides ECMAScript built-ins and a debug console.
 Python provides the standard library modules bundled with its WASI build.
-Neither runner installs packages. Sample runs capture `console.log`,
+Runners do not install packages. Sample runs capture `console.log`,
 `console.warn`, `console.error` and Python `print` up to 4,096 characters per
 case. Logs never enter submissions. A worker has 60 seconds to initialize
 and two seconds per case. QuickJS also limits its heap to 8 MiB, stack
 to 256 KiB and execution to 500 ms. Python has no app-set memory ceiling.
+
+For Java use a single file containing `public class Solution` with
+`public static String solve(String input)`. Write debug output with
+`System.out.println` or `System.err.println`. Java has syntax highlighting
+and compiler errors on Run. The live Code help switch is omitted for Java.
+The first Java run loads the pinned `@live-codes/java-wasm` compiler assets.
+This build supports `java.util.Scanner`, unlike the initial playground
+[experiment](../bench/coding/reports/2026-12-14-java.md). Treat its standard
+library as a subset. No browser interop, external dependencies or threads
+are provided.
+
+`javaCompiler.worker.ts` compiles once per run. One idle compiler stays
+warm for 60 seconds. Each case receives a new `javaCase.worker.ts` with
+the compiled WebAssembly module and its own input. Only the compiler uses
+TeaVM's JS loader. The case worker instantiates the module with restricted
+imports, bounds linear memory to 16 MiB and has the same two-second deadline.
+The linear memory limit excludes browser-managed WebAssembly GC objects.
+Verify the argument bridge and worker tests when upgrading the compiler.
+A compiler/runtime startup failure blocks submission. In particular the
+pinned compiler can emit invalid WASM for a conditional `while (true) {}`
+loop, which the browser rejects before the execution timer starts.
 
 The shared editor uses the current Catppuccin palette and a steady drawn
 caret. Code help is opt-in. The active editor loads the TypeScript language

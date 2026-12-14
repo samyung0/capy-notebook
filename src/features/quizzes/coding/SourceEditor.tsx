@@ -4,6 +4,7 @@ import {
   historyKeymap,
   indentWithTab,
 } from '@codemirror/commands';
+import { java } from '@codemirror/lang-java';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import {
@@ -104,9 +105,11 @@ export default function SourceEditor({
     const editor = new EditorView({
       doc: initial(),
       extensions: [
-        language === 'python'
-          ? python()
-          : javascript({ typescript: language === 'typescript' }),
+        language === 'java'
+          ? java()
+          : language === 'python'
+            ? python()
+            : javascript({ typescript: language === 'typescript' }),
         history(),
         tools.of([]),
         lineNumbers(),
@@ -140,7 +143,7 @@ export default function SourceEditor({
   }, [language, label, tools]);
   useEffect(() => {
     const editor = view.current;
-    if (!help || !editor) return;
+    if (!help || !editor || language === 'java') return;
     let cancelled = false;
     let destroy: (() => void) | undefined;
     function fail() {
@@ -177,34 +180,36 @@ export default function SourceEditor({
   return (
     <>
       <div className="min-w-0" ref={host} />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-line border-t px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Switch
-            aria-describedby={helpId + '-hint'}
-            checked={help}
-            id={helpId}
-            onCheckedChange={(checked) => {
-              setUnavailable(false);
-              setHelp(checked);
-            }}
-            size="sm"
-          />
-          <label
-            className="cursor-pointer font-medium text-sm"
-            htmlFor={helpId}
-          >
-            {m.coding_help()}
-          </label>
-        </div>
-        <span className="text-fg-muted text-xs" id={helpId + '-hint'}>
-          {m.coding_help_hint()}
-        </span>
-        {unavailable && (
-          <span className="text-sm text-tint-error-fg" role="alert">
-            {m.coding_help_unavailable()}
+      {language !== 'java' && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-line border-t px-3 py-2">
+          <div className="flex items-center gap-2">
+            <Switch
+              aria-describedby={helpId + '-hint'}
+              checked={help}
+              id={helpId}
+              onCheckedChange={(checked) => {
+                setUnavailable(false);
+                setHelp(checked);
+              }}
+              size="sm"
+            />
+            <label
+              className="cursor-pointer font-medium text-sm"
+              htmlFor={helpId}
+            >
+              {m.coding_help()}
+            </label>
+          </div>
+          <span className="text-fg-muted text-xs" id={helpId + '-hint'}>
+            {m.coding_help_hint()}
           </span>
-        )}
-      </div>
+          {unavailable && (
+            <span className="text-sm text-tint-error-fg" role="alert">
+              {m.coding_help_unavailable()}
+            </span>
+          )}
+        </div>
+      )}
       {tooLong && (
         <p className="p-2 text-sm text-tint-error-fg" role="alert">
           {m.coding_limit()}

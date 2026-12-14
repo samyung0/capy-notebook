@@ -122,6 +122,7 @@ export {
   CODING_TEXT_MAX,
 } from './codingLimits';
 export const codingLanguageNames = {
+  java: 'Java',
   javascript: 'JavaScript',
   python: 'Python',
   typescript: 'TypeScript',

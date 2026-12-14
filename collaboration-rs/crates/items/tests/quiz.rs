@@ -245,6 +245,14 @@ fn coding_answers_round_trip_with_hidden_cases_only_in_keys() {
     accepted(&mut keys_check, &keys, &client_keys);
     assert_eq!(projected(&content, &keys), [question]);
 
+    let answer = map_in(&client, &["questions", "q", "parts", "p", "answer"]);
+    answer.insert(&mut client.transact_mut(), "language", "java");
+    accepted(&mut check, &content, &client);
+    assert_eq!(
+        projected(&content, &keys)[0]["parts"][0]["answer"]["language"],
+        "java"
+    );
+
     // An empty list can be edited live but cannot enter the graded quiz.
     map_in(&client_keys, &["keys", "p"]).insert(
         &mut client_keys.transact_mut(),
@@ -254,7 +262,6 @@ fn coding_answers_round_trip_with_hidden_cases_only_in_keys() {
     accepted(&mut keys_check, &keys, &client_keys);
     assert!(projected(&content, &keys).is_empty());
 
-    let answer = map_in(&client, &["questions", "q", "parts", "p", "answer"]);
     answer.insert(&mut client.transact_mut(), "starter", "💻".repeat(16_384));
     accepted(&mut check, &content, &client);
     answer.insert(&mut client.transact_mut(), "starter", "💻".repeat(16_385));
