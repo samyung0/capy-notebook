@@ -2,18 +2,8 @@ import type {
   CodingPrompt,
   CodingSubmission,
 } from '@/features/questions/types';
-import type { Answer, Answers } from '../grade';
-
-export function isCodingSubmission(
-  value: Answer | undefined
-): value is CodingSubmission {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    'source' in value &&
-    typeof value.source === 'string'
-  );
-}
+import type { Answers } from '../grade';
+import { isCodingSubmission } from './submission';
 
 type TestInputs = {
   parts: Record<

@@ -40,7 +40,7 @@ import {
   type Question,
   type QuestionPart,
 } from '@/features/questions/types';
-import { isCodingSubmission } from '@/features/quizzes/coding/submit';
+import { isCodingSubmission } from '@/features/quizzes/coding/submission';
 import {
   answerId,
   drawingParts,

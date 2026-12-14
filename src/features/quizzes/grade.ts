@@ -6,7 +6,7 @@ import {
   type LearnerQuestion,
   modelMarked,
 } from '@/features/questions/types';
-import { isCodingSubmission } from '@/features/quizzes/coding/submit';
+import { isCodingSubmission } from '@/features/quizzes/coding/submission';
 
 /**
  * A learner's answer per part, as the server takes it: option indices for

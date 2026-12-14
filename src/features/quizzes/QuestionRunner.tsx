@@ -40,7 +40,7 @@ import {
   shownOptions,
   type TextBlock,
 } from '@/features/questions/types';
-import { isCodingSubmission } from '@/features/quizzes/coding/submit';
+import { isCodingSubmission } from '@/features/quizzes/coding/submission';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';

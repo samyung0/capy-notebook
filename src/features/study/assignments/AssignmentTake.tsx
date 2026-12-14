@@ -33,7 +33,7 @@ import {
   type QuestionType,
   questionMarks,
 } from '@/features/questions/types';
-import { isCodingSubmission } from '@/features/quizzes/coding/submit';
+import { isCodingSubmission } from '@/features/quizzes/coding/submission';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
 import {
   copyDrawingDrafts,
