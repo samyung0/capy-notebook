@@ -1085,9 +1085,17 @@ can't edit, and a payer at the storage limit makes it view-only.
     The gateway checks the live canvas and the room checks read permission
     again. Collab prepares a detached crop from the current state. The
     question renderer draws 1920 × 1200 units from the given integer corner
-    as a 1568 × 980 WebP. The result includes the version, area, unsupported
-    record ids (`omitted`) and unresolved picture ids (`missing_images`).
-    Only ready image assets owned by that canvas enter the cache read.
+    as a 1568 × 980 WebP. The result includes the version, area, the ids of
+    records it left out (`omitted`) and of pictures it could not draw
+    (`missing_images`). `omitted` holds records of kinds a question's
+    canvas does not hold (cards, links, stickers, mind maps, doc-mode notes,
+    and connectors to them) and records whose text holds a character the renderer
+    cannot draw (`picture::drawable`), leaving out any wholly outside the
+    area; a record with no position is always listed. Only ready image
+    assets owned by that canvas and at most 1 MiB (the renderer's cap; a
+    workspace canvas takes 2 MiB) enter the cache read; the rest are listed
+    in `missing_images`. More than 10 pictures in the area is a refusal
+    naming the preview area.
     The board, image and temporary ids are never saved. Ordinary reads
     keep their existing record cache and never start a draw.
   - With `block_id`, fetch reads one record whole (`?record=<id>`; unknown is
@@ -1283,7 +1291,11 @@ and fill between arcs or functions. `canvas-geometry` explains how an added
 solid segment can override Auto while the underlying mesh keeps its hidden edges.
 A solid `planeAngle` takes four point references in `at`. The first pair
 defines the shared line. The other two select the planes, one point per
-plane. The viewer draws the smaller angle, including interior sections.
+plane. The viewer draws the angle between the two half-planes that hold
+them, measured from the shared line, from 0° to 180° (Epo, canvas-next review: a
+pyramid's adjacent faces can meet at an obtuse angle), including interior
+sections. Collab cannot place the points, so a mark with C or D on the line,
+or with the four points coplanar, is stored but not drawn.
 Solid segments accept `ticks` (1–3) for equal lengths alongside `parallel`.
 Use `leader: true` on a `name` or `point` for a line back to its anchor.
 An edge point stores its fraction `t` from the first endpoint, including when
@@ -1707,8 +1719,8 @@ other a write, and the catalog's `heavy` makes it heavy; its `heavyWith`
 makes a call heavy when it gives that argument (in any case, as the
 handler's decoding reads it; `boundTool.classOf`): `get_assignment` with
 `pages` renders paper pages as `view_pages` does. The heavy class holds
-`view_pages`, `create_upload_link`, `retry_processing` and `get_assignment`
-with `pages` (D11). A call over its
+`view_pages`, `create_upload_link`, `retry_processing`, `get_assignment`
+with `pages` (D11) and `fetch` with `preview`. A call over its
 class, or over the general allowance, gets an `isError` result whose text is
 `{"code":"rate_limited","retry_after_seconds":N}`; a call the general
 allowance refused takes nothing from its class. While Redis cannot count the

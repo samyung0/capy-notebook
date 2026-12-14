@@ -1,5 +1,4 @@
 import { html, nothing, type TemplateResult } from 'lit';
-import { live } from 'lit/directives/live.js';
 import { degreesText, lengthText } from '@/features/graph/measure';
 import { faceAt, faceRef, NEAR, offLine } from '@/features/solid/catch';
 import {
@@ -25,23 +24,12 @@ import {
 } from '@/features/solid/mesh';
 import { type PlaneSource, planeMark } from '@/features/solid/planeMarks';
 import { m } from '@/i18n';
+import { selectField } from './solidFields';
 
 const modes = {
-  faceAngle: [
-    m.drawing_board_planes_dihedral,
-    m.drawing_board_planes_first,
-    m.drawing_board_planes_bend_help,
-  ],
-  foot: [
-    m.drawing_board_build_perpendicular,
-    m.drawing_board_solid_point,
-    m.drawing_board_planes_foot_help,
-  ],
-  lineFace: [
-    m.drawing_board_planes_line_plane,
-    m.drawing_board_planes_line,
-    m.drawing_board_planes_line_help,
-  ],
+  faceAngle: [m.drawing_board_planes_dihedral, m.drawing_board_planes_first],
+  foot: [m.drawing_board_build_perpendicular, m.drawing_board_solid_point],
+  lineFace: [m.drawing_board_planes_line_plane, m.drawing_board_planes_line],
 };
 type Mode = keyof typeof modes;
 type GuidedAngle = Exclude<Mode, 'foot'> | 'planeAngle';
@@ -381,24 +369,31 @@ export class PlaneGuide {
         ? html`<strong>${m.drawing_board_build_perpendicular()}</strong>`
         : this.angleModes.length
           ? html`<label><span>${m.drawing_board_angle_mode()}</span>
-      <select .value=${live(mode)} @change=${(e: Event) => {
-        this.chooseAngle((e.target as HTMLSelectElement).value as AngleMode);
-        modeChanged();
-        refresh();
-      }}>
-      <option value="direct" ?selected=${mode === 'direct'}>${m.drawing_board_angle_direct()}</option>
-      ${this.angleModes.map((key) => html`<option value=${key} ?selected=${key === mode}>${key === 'planeAngle' ? m.drawing_board_planes_points() : modes[key][0]()}</option>`)}
-      </select></label>`
+      ${selectField({
+        ariaLabel: m.drawing_board_angle_mode(),
+        onChange: (value) => {
+          this.chooseAngle(value as AngleMode);
+          modeChanged();
+          refresh();
+        },
+        options: [
+          { label: m.drawing_board_angle_direct(), value: 'direct' },
+          ...this.angleModes.map((key) => ({
+            label:
+              key === 'planeAngle'
+                ? m.drawing_board_planes_points()
+                : modes[key][0](),
+            value: key,
+          })),
+        ],
+        value: mode,
+      })}</label>`
           : nothing;
     if (mode === 'direct')
       return html`<div class="capy-solid-panel capy-reshape capy-build">
       ${heading}
-      ${angleEditor ?? html`<div class="capy-reshape-hint">${m.drawing_board_angle_pick_help()}</div>`}
+      ${angleEditor}
     </div>`;
-    const help =
-      mode === 'planeAngle'
-        ? m.drawing_board_planes_points_help
-        : modes[mode][2];
     const preview = this.preview;
     const available = this.faces.map((_, i) => this.valid(i));
     const blocked =
@@ -411,23 +406,37 @@ export class PlaneGuide {
       selected: number,
       step: number
     ) => html`
-      <label><span>${title}</span><select .value=${live(String(selected))} ?disabled=${mode === 'planeAngle' ? step > this.picks.length : step === 1 && !this.source} @change=${(
-        e: Event
-      ) => {
-        const index = Number((e.target as HTMLSelectElement).value);
-        if (mode === 'planeAngle') {
-          this.picks.length = step;
-          if (index >= 0) this.pick(index);
-        } else if (step === 1) this.second = index;
-        else {
-          this.first = index;
-          this.second = -1;
-        }
-        refresh();
-      }}>
-      <option value="-1" ?selected=${selected < 0}>${m.drawing_board_solid_surface_pick()}</option>
-      ${options.map(({ label }, i) => html`<option value=${i} ?selected=${i === selected} ?disabled=${mode === 'planeAngle' ? step <= this.picks.length && !this.nextPoint(step, i) : step === 1 && !available[i]}>${label}</option>`)}
-      </select></label>`;
+      <label><span>${title}</span>${selectField({
+        ariaLabel: title,
+        disabled:
+          mode === 'planeAngle'
+            ? step > this.picks.length
+            : step === 1 && !this.source,
+        onChange: (value) => {
+          const index = Number(value);
+          if (mode === 'planeAngle') {
+            this.picks.length = step;
+            if (index >= 0) this.pick(index);
+          } else if (step === 1) this.second = index;
+          else {
+            this.first = index;
+            this.second = -1;
+          }
+          refresh();
+        },
+        options: [
+          { label: m.drawing_board_solid_surface_pick(), value: '-1' },
+          ...options.map(({ label }, i) => ({
+            disabled:
+              mode === 'planeAngle'
+                ? step <= this.picks.length && !this.nextPoint(step, i)
+                : step === 1 && !available[i],
+            label,
+            value: String(i),
+          })),
+        ],
+        value: String(selected),
+      })}</label>`;
     return html`<div class="capy-solid-panel capy-reshape capy-build" data-slice>
       ${heading}
       ${
@@ -437,7 +446,7 @@ export class PlaneGuide {
       ${select(modes[mode][1](), this.choices[mode], this.first, 0)}
       ${select(mode === 'faceAngle' ? m.drawing_board_planes_second() : m.drawing_board_solid_base_face(), this.faces, this.second, 1)}`
       }
-      <div class="capy-reshape-hint" role="status" ?data-blocked=${blocked}>${blocked && mode === 'planeAngle' ? m.drawing_board_planes_owners() : html`${help()} ${blocked ? m.drawing_board_planes_invalid() : nothing}`}</div>
+      <div class="capy-reshape-hint" role="status" ?data-blocked=${blocked}>${blocked ? (mode === 'planeAngle' ? m.drawing_board_planes_owners() : m.drawing_board_planes_invalid()) : nothing}</div>
       ${preview || mode === 'planeAngle' ? html`<div class="capy-reshape-head"><strong>${this.mode === 'foot' ? m.drawing_board_planes_distance() : m.drawing_board_planes_reading()}</strong><output>${preview ? (this.mode === 'foot' ? lengthText(preview.value) : degreesText(preview.value)) : '—'}</output></div>` : nothing}
       <div class="capy-build-actions">
       <button type="button" @click=${cancel}>${m.action_cancel()}</button>

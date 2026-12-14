@@ -44,6 +44,7 @@ pub const QUESTION_GRAPH_DIMENSION_MIN: f64 = 120.0;
 pub const QUESTION_GRAPH_ELEMENTS_MAX: usize = 100;
 pub const QUESTION_GRAPH_EXPRESSION_MAX: usize = 1000;
 pub const QUESTION_GRAPH_LABEL_MAX: usize = 60;
+pub const QUESTION_GRAPH_LABEL_OFFSET_MAX: usize = 512;
 pub const QUESTION_GRAPH_LATEX_MAX: usize = 2000;
 pub const QUESTION_GRAPH_NAME_MAX: usize = 20;
 pub const QUESTION_GRAPH_PATH_MAX: usize = 100;

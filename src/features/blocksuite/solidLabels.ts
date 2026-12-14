@@ -1,5 +1,4 @@
-import { html, nothing } from 'lit';
-import { live } from 'lit/directives/live.js';
+import { html } from 'lit';
 import { nudgedLabel } from '@/features/graph/measure';
 import { catchEdge, faceRef, frontFace } from '@/features/solid/catch';
 import type { Box, Projection, Vec } from '@/features/solid/figure';
@@ -9,6 +8,7 @@ import {
   type TextAt,
 } from '@/features/solid/form';
 import { m } from '@/i18n';
+import { selectField } from './solidFields';
 
 export type Placement = 'auto' | 'free' | 'edge' | 'face';
 export type Labelled = Extract<
@@ -29,7 +29,7 @@ export function textAnchor(
     const hit = frontFace(p, at);
     return hit ? { ...faceRef(p, hit.flat), ...hit.place } : null;
   }
-  return freeAt(p.frame, at);
+  return freeAt(p.textFrame ?? p.frame, at);
 }
 
 function freeAt(frame: Box, at: Vec) {
@@ -43,7 +43,7 @@ function freeAt(frame: Box, at: Vec) {
   };
 }
 
-// Free text uses the whole frame. A manual offset starts at the projected
+// Free text uses the whole card frame. A manual offset starts at the projected
 // anchor, so rotating the solid cannot flip it to a new automatic position.
 export function repositionLabel(
   mark: SolidMark,
@@ -92,18 +92,12 @@ export function placementRows(
     ? [...placements(form)]
     : ['auto', ...placements(form)];
   return html`<label><span>${m.drawing_board_label_place()}</span>
-    <select @change=${(e: Event) => set((e.target as HTMLSelectElement).value as Placement)}>
-    ${modes.map((value) => html`<option value=${value} .selected=${live(mode === value)}>${placeNames[value]()}</option>`)}
-    </select></label>
-    ${
-      mode === 'auto'
-        ? nothing
-        : html`<div role="status" class="capy-reshape-hint">${{
-            edge: m.drawing_board_label_edge_help,
-            face: m.drawing_board_label_face_help,
-            free: m.drawing_board_label_free_help,
-          }[mode]()}</div>`
-    }`;
+    ${selectField({
+      ariaLabel: m.drawing_board_label_place(),
+      onChange: (value) => set(value as Placement),
+      options: modes.map((value) => ({ label: placeNames[value](), value })),
+      value: mode,
+    })}</label>`;
 }
 
 export function labelEditor(

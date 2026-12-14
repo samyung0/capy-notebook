@@ -28,12 +28,12 @@ async function picturesOf(
   const files = new Map<string, Blob>();
   for (const [asset, id] of copy.images) {
     signal.throwIfAborted();
-    const image = await loadAsset(asset);
+    const image = await loadAsset(asset, { signal });
     signal.throwIfAborted();
     if (image.materialId !== source || image.purpose !== 'image' || !image.blob)
       throw new CopyError(m.canvas_copy_missing_image());
     const file = new File([image.blob], 'picture', { type: image.blob.type });
-    files.set(id, await fitImageOffThread(file, PICTURE_BYTES_MAX));
+    files.set(id, await fitImageOffThread(file, PICTURE_BYTES_MAX, { signal }));
   }
   return files;
 }
@@ -121,7 +121,6 @@ export default function CopyCanvasDialog({
       title={m.canvas_copy_open()}
     >
       <div className="flex flex-col gap-3">
-        <p className="t-body text-fg-muted">{m.canvas_copy_hint()}</p>
         {source ? (
           <div className="flex flex-col gap-2">
             <strong className="break-words">{source.title}</strong>

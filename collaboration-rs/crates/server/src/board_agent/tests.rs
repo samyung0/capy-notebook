@@ -2688,6 +2688,55 @@ fn preview_filters_cards_before_loading_files_and_keeps_the_live_version() {
     assert_eq!(super::area::Area::of(&txn, &layout).json(), crop["area"]);
 }
 
+/// `omitted` lists only what the crop leaves out of its area: a card far
+/// away is dropped without being named.
+#[test]
+fn preview_lists_only_omissions_in_the_area() {
+    let doc = first_state();
+    run(
+        &doc,
+        json!([
+            add(json!({"type": "shape", "id": "s1", "x": 40, "y": 40, "w": 120, "h": 60})),
+            add(
+                json!({"type": "material", "id": "near", "x": 400, "y": 40, "w": 200, "h": 120, "kind": "quiz", "materialId": "mat_quiz", "title": "Near"})
+            ),
+            add(
+                json!({"type": "material", "id": "far", "x": 10000, "y": 10000, "w": 200, "h": 120, "kind": "quiz", "materialId": "mat_quiz", "title": "Far"})
+            ),
+        ]),
+    )
+    .unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(crop["omitted"], json!(["near"]));
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    assert_eq!(record(&copy, "far"), Value::Null);
+}
+
+/// A record whose text the renderer cannot draw is left out and named; the
+/// rest of the area still draws.
+#[test]
+fn preview_leaves_out_text_the_renderer_cannot_draw() {
+    let doc = first_state();
+    run(
+        &doc,
+        json!([
+            add(
+                json!({"type": "text", "id": "ok", "x": 40, "y": 40, "w": 200, "h": 30, "text": "Base"})
+            ),
+            add(
+                json!({"type": "text", "id": "he", "x": 40, "y": 140, "w": 200, "h": 30, "text": "שלום"})
+            ),
+        ]),
+    )
+    .unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(crop["omitted"], json!(["he"]));
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    assert_eq!(record(&copy, "ok")["text"], "Base");
+    let state = super::board_json::update_of(&crop["board"]).unwrap();
+    webp_of(&drawn_board(state, None, &Default::default()).unwrap());
+}
+
 #[test]
 fn preview_keeps_a_dense_exam_chart_and_draws_its_names() {
     let fixture: Value =

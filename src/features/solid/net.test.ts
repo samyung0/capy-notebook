@@ -72,7 +72,7 @@ it('opens the long cuboid strip near closure and reproduces the pose on the way 
   expect(netLayouts(box, 0)[7].pose(4)).toEqual(near);
 });
 
-it('recognises when unfolding would exceed the vertex budget', () => {
+it('unfolds a pentagonal prism within the vertex budget', () => {
   const pentagon = sheetOf([
     [0, 0],
     [3, 0],
@@ -83,7 +83,8 @@ it('recognises when unfolding would exceed the vertex budget', () => {
   const prism = pentagon && extrude(pentagon, 0, 'prism', 3, true);
   if (!prism) throw new Error('Missing pentagonal prism');
   expect(canSection(prism)).toBe(true);
-  expect(netLayouts(prism, 0)).toHaveLength(0);
+  // Two bases and five sides laid flat: 2 + 3 + 3 + 5 × 2 vertices.
+  expect(netLayouts(prism, 0)[0].pose(100)?.vertices).toHaveLength(18);
 });
 
 it('keeps alternative cube layouts within the existing vertex cap', () => {

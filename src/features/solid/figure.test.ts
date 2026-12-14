@@ -1586,3 +1586,60 @@ it('dimensions round outlines and added segments, using their full span', () => 
   );
   expect(height.marks[0].chevrons).toHaveLength(2);
 });
+
+it('draws the arms of a face angle whole in a notch of a custom solid that faces the viewer', () => {
+  // An L-shaped prism: its two notch faces meet along the inner edge.
+  const foot: [number, number][] = [
+    [0, 0],
+    [3, 0],
+    [3, -1],
+    [1, -1],
+    [1, -3],
+    [0, -3],
+  ];
+  const form: SolidForm = [
+    {
+      faces: [
+        [0, 1, 2, 3],
+        [0, 3, 4, 5],
+        [6, 7, 8, 9],
+        [6, 9, 10, 11],
+        [0, 1, 7, 6],
+        [1, 2, 8, 7],
+        [2, 3, 9, 8],
+        [3, 4, 10, 9],
+        [4, 5, 11, 10],
+        [5, 0, 6, 11],
+      ],
+      id: 's',
+      kind: 'surface',
+      vertices: [
+        ...foot.map(([x, z]): [number, number, number] => [x, 0, z]),
+        ...foot.map(([x, z]): [number, number, number] => [x, 2, z]),
+      ],
+    },
+  ];
+  const figure = cardFigure(
+    form,
+    { pitch: 25, yaw: -140 },
+    'dashed',
+    [
+      {
+        faces: [
+          { face: 6, part: 0 },
+          { face: 7, part: 0 },
+        ],
+        id: 'a',
+        on: [{ id: 's', kind: 'surface' }],
+        text: 'θ',
+        type: 'faceAngle',
+      },
+    ],
+    300,
+    250
+  );
+  expect(figure.marks[0].lines?.map(({ style }) => style)).toEqual([
+    'solid',
+    'solid',
+  ]);
+});

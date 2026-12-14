@@ -317,7 +317,7 @@ export type PlacedMark = { id: string } & MarkBody;
 export type MarkType = SolidMark['type'];
 
 /** Maximum distinct owners, even for a four-point plane angle. */
-export const MARK_PARTS_MAX = 3;
+export const MARK_PARTS_MAX = BOARD_CATALOG.limits.SOLID_MARK_PARTS_MAX;
 
 /** How many marks a card keeps, those hidden with other kinds or removed parts
  * among them: each part's in-view cap. */
@@ -630,7 +630,7 @@ function validNet(net: unknown, faces: number[][]) {
     typeof net.open === 'number' &&
     Number.isInteger(net.open) &&
     net.open >= 1 &&
-    net.open <= 100
+    net.open <= BOARD_CATALOG.limits.SOLID_NET_OPEN_MAX
   );
 }
 

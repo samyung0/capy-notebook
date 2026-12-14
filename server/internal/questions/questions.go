@@ -1174,12 +1174,12 @@ func graph(b map[string]any, policy Policy) error {
 			}
 		}
 		if value, ok := e["labelOffset"]; ok {
-			if pair, valid := tuple(value, 2); !valid || math.Abs(pair[0]) > 512 || math.Abs(pair[1]) > 512 {
+			if pair, valid := tuple(value, 2); !valid || math.Abs(pair[0]) > fieldlimits.QuestionGraphLabelOffset || math.Abs(pair[1]) > fieldlimits.QuestionGraphLabelOffset {
 				return fail("invalid label offset")
 			}
 		}
 		if value, ok := e["fillRange"]; ok {
-			if pair, valid := tuple(value, 2); !valid || pair[0] >= pair[1] || pair[0] < -1e12 || pair[1] > 1e12 {
+			if pair, valid := tuple(value, 2); !valid || pair[0] >= pair[1] || pair[0] < -fieldlimits.QuestionChartValue || pair[1] > fieldlimits.QuestionChartValue {
 				return fail("invalid graph fill interval")
 			}
 		}

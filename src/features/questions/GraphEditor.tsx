@@ -1663,15 +1663,16 @@ function GraphStage({
                   >
                     <Icon name="minus" />
                   </ToolbarButton>
-                  <button
-                    aria-label={m.drawing_board_equal_units()}
-                    className="h-7.5 flex-1 rounded-lg border border-overlay-line text-sm hover:bg-surface-hover-bg"
+                  <ToolbarButton
+                    className="w-auto flex-1 text-sm"
+                    label={m.drawing_board_equal_units()}
                     onClick={step(() => scaleY(view.ppuX))}
-                    title={m.drawing_board_equal_units()}
                     type="button"
                   >
-                    Y {numberText(view.ppuY / view.ppuX, 3)}×
-                  </button>
+                    {m.drawing_board_y_scale({
+                      ratio: numberText(view.ppuY / view.ppuX, 3),
+                    })}
+                  </ToolbarButton>
                   <ToolbarButton
                     disabled={view.ppuY >= PLANE_ZOOM.max}
                     label={m.drawing_board_increase_y_scale()}

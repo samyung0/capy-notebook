@@ -129,8 +129,14 @@ it('clips the perpendiculars to the triangles when the two projections differ', 
   if (!bend) throw new Error('Missing angle');
   for (const arm of bend.arms)
     expect(dot(sub(b, a), sub(arm, bend.middle))).toBeCloseTo(0);
-  const acute = planeBend(a, b, c, [4, -4, -4]);
-  expect(acute).toEqual(bend);
+  // D on the far side of the line keeps its own arm: the angle is obtuse.
+  const obtuse = planeBend(a, b, c, [4, -4, -4]);
+  if (!obtuse) throw new Error('Missing angle');
+  expect(obtuse.arms).toEqual([
+    [2, 2, 0],
+    [2, -2, -2],
+  ]);
+  expect(degreesAt(obtuse.middle, ...obtuse.arms)).toBeCloseTo(135);
   expect(planeBend(a, b, c, [1, 1, 0])).toBeNull();
   expect(planeBend(a, a, c, d)).toBeNull();
   expect(planeBend(a, b, b, d)).toBeNull();

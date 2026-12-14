@@ -666,7 +666,8 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
     };
     let label_offset = if f.has("labelOffset") {
         let offset = f.pair("labelOffset")?;
-        if offset.iter().any(|n| !(-512.0..=512.0).contains(n))
+        let reach = board_catalog::limits::LABEL_OFFSET_MAX as f64;
+        if offset.iter().any(|n| !(-reach..=reach).contains(n))
             || matches!(kind.as_str(), "segment" | "shade")
             || (kind == "section" && !f.has("measure"))
             || (kind == "text" && f.inner(f.get("at"))?.has("x"))

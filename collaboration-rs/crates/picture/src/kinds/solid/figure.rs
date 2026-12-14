@@ -356,7 +356,8 @@ fn length_edge(p: &Projection, part: Option<usize>, edge: [f64; 2]) -> Option<([
     ))
 }
 
-/// `planeBend`: perpendiculars in ABC and ABD from a common foot on AB.
+/// `planeBend`: perpendiculars in ABC and ABD from a common foot on AB, each
+/// on its own point's side of the line.
 fn plane_bend(a: V3, b: V3, c: V3, d: V3) -> Option<[V3; 3]> {
     let axis = sub(b, a);
     let span = length3(axis);
@@ -394,12 +395,7 @@ fn plane_bend(a: V3, b: V3, c: V3, d: V3) -> Option<[V3; 3]> {
     if length3(first) < EPS || length3(second) < EPS {
         return None;
     }
-    let end = if dot(unit(first), unit(second)) < -1e-12 {
-        sub(middle, second)
-    } else {
-        add(middle, second)
-    };
-    Some([add(middle, first), middle, end])
+    Some([add(middle, first), middle, add(middle, second)])
 }
 
 /// `angleArc`: an angle at `v` between the arms to `a` and `b`, its arc and
@@ -993,6 +989,21 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
             })
             .collect::<Vec<_>>()
     };
+    // A marked line: split by the faces in front of it on a custom solid,
+    // else one stroke by the faces it lies in.
+    let strokes = |a: V3, b: V3| {
+        if masks.is_some() {
+            return split(a, b, 2);
+        }
+        line_look(p, look, a, b)
+            .map(|style| FigureLine {
+                style,
+                weight: 2,
+                line: vec![p.on_screen(a), p.on_screen(b)],
+            })
+            .into_iter()
+            .collect()
+    };
     let mut ahead: Vec<[usize; 2]> = Vec::new();
     let mut behind: Vec<[usize; 2]> = Vec::new();
     let net = form[0].surface.as_ref().and_then(|s| s.net.as_ref());
@@ -1224,17 +1235,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         {
             return Vec::new();
         }
-        if masks.is_some() {
-            return split(v, end, 2);
-        }
-        line_look(p, look, v, end)
-            .map(|style| FigureLine {
-                style,
-                weight: 2,
-                line: vec![p.on_screen(v), p.on_screen(end)],
-            })
-            .into_iter()
-            .collect()
+        strokes(v, end)
     };
 
     // A segment's right angles: at an end where it stands square on a face
@@ -1561,17 +1562,8 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     continue;
                 };
                 let arc = angle_arc(p, near, far, foot);
-                let mut lines = Vec::new();
-                for (a, b) in [(near, foot), (far, foot)] {
-                    let how = line_look(p, look, a, b);
-                    if let Some(style) = how {
-                        lines.push(FigureLine {
-                            style,
-                            weight: 2,
-                            line: vec![p.on_screen(a), p.on_screen(b)],
-                        });
-                    }
-                }
+                let mut lines = strokes(near, foot);
+                lines.extend(strokes(far, foot));
                 let square = square_at(p.on_screen(foot), p.on_screen(near), p.on_screen(far));
                 drawn.push(FigureMark {
                     label: arc
@@ -1598,17 +1590,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     continue;
                 };
                 let arc = angle_arc(p, middle, arms[0], arms[1]);
-                let mut lines = Vec::new();
-                for arm in arms {
-                    let how = line_look(p, look, middle, arm);
-                    if let Some(style) = how {
-                        lines.push(FigureLine {
-                            style,
-                            weight: 2,
-                            line: vec![p.on_screen(middle), p.on_screen(arm)],
-                        });
-                    }
-                }
+                let lines = arms
+                    .into_iter()
+                    .flat_map(|arm| strokes(middle, arm))
+                    .collect();
                 drawn.push(FigureMark {
                     label: arc
                         .as_ref()

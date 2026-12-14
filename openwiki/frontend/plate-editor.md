@@ -3220,6 +3220,13 @@ design, option d), and the nudge's release file on 2026-10-17.
   `program`, and an older tab would show and run that part as a `solve`
   function. `MIN_SOURCE` stays 52. The deploy request names "client protocol
   53 -> 54, material 53 -> 54".
+  The canvas authoring round (Epo 2026-12-15) raised `CLIENT_PROTOCOL` and
+  `MIN_MATERIAL` to 55: a pie spoke may hold `arcs`, a plane `ppuY` and its
+  `hide*` switches, a solid a `surface` part, a net and new mark types, and
+  a graph element new keys and point rules. An older tab would rebuild such
+  an element without the keys it does not know (a spoke's fill change
+  dropped a co-editor's `arcs`). `MIN_SOURCE` stays 52. The deploy request
+  names "client protocol 54 -> 55, material 54 -> 55".
 
 #### When to bump
 
@@ -6473,11 +6480,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     face per line. The dialog explains X, Y and Z from the front. Apply
     reports invalid rows or returns to the rotated drawing with the edits.
     The draft stays local until Apply. Letters identify vertex slots even after a
-    corner is renamed. Keep the order of marked vertices and faces. Apply checks
-    that the same editable part is still there and writes the complete shape in
-    one undo step. Coordinates run from −20 to 20. Use up to 16 points, 24 flat
-    convex faces of 3–8 vertices, 48 edges and two faces per edge. A sheet
-    may be open.
+    corner is renamed. Apply checks that the same editable part is still there
+    and writes the complete shape in one undo step. Marks name vertices and
+    faces by index, so an Apply that changes the number of vertices or the
+    list of faces gives the part a new id: its marks are hidden, as a face
+    split hides them, and Undo restores them. Coordinates run from −20 to 20.
+    Use up to 24 points (the letters A–N, P–U and W–Z; enough to unfold a
+    hexagonal prism), 24 flat convex faces of 3–8 vertices, 48 edges and two
+    faces per edge. A sheet may be open. A vertex move, free or not, that
+    makes faces cross or lie on each other is refused.
   - **Solid construction** (`solidConstruction.ts`, `solid/construction.ts`,
     `solid/snapSurface.ts`). A standalone flat-sided preset can be converted to
     a custom solid. **Attach to face** also works directly on these presets
@@ -6547,6 +6558,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     line by tapping an edge or segment with named endpoints, or pick its
     two endpoints individually. Choose one additional point per plane by tap
     or list. Collinear triples and coincident planes cannot be applied.
+    Each arm runs from the shared line towards its own plane's point, so the
+    mark is the angle between the two half-planes that hold those points,
+    from 0° to 180° (Epo 2026-12-15): on a pyramid's adjacent faces it is the
+    obtuse dihedral angle **Dihedral angle** gives for the same faces.
     The four points use the same three-part ownership limit as other marks.
     Apply stores one `planeAngle` with the ordered point references. Its
     label, size and drag offset work like a three-point angle's.
@@ -6592,7 +6607,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     and follows the original section points independently of the segments.
     Each segment attaches to corners or edge fractions and remains individually editable.
     The whole loop must fit both mark limits. **Side 1** and **Side 2** keep
-    the displayed half with the cut closed by a new face. **Section** keeps
+    the displayed half with the cut closed by a new face. Its kept corners
+    keep the names they showed (a renamed corner its name, a pyramid's apex
+    its V), written as name marks on the new part in the same undo step, and
+    the corners the cut adds take the first letters the whole solid did not
+    show, so no letter moves to another corner; the side's preview shows the
+    same names (`cutNameMarks`). New corners are
+    stored rounded to ten decimal places. **Section** keeps
     just the flat polygon. The same surface bounds limit each result. A preview stays local until applied. Flat sheet commits
     the drawn base immediately. Changes to topology use a new part id so
     old marks are hidden and Undo restores them. Moving an existing hinge
@@ -6641,7 +6662,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     and Erase prefer the linework and names over fills beneath them.
   - **Marks** (S1): a keyed list of corner names, placed points, segments, angles at
     three points, the angle between a line and a face (`lineFace`), the angle between
-    two faces (`faceAngle`), the smaller angle between planes (`planeAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
+    two faces (`faceAngle`), the angle between two half-planes from a shared line (`planeAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
     is stored where it sits on a part: a corner (an apex, a sphere's centre), a share
     `t` along an edge, or a place on a flat face (shares of a polygon's first and last
     sides; shares of a disc's radius along x and z, so a rim point is at radius 1),
@@ -6751,8 +6772,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     the arc. Label takes a segment, an edge or a round part's outline,
     offering `{length} cm`. Elsewhere it places free text. Placement also
     offers free text over edges, attachment to an edge or circular rim, or
-    attachment to a flat face. Free text stays at fractional frame coordinates
-    while the solid turns. Attached text follows a point with a leader when
+    attachment to a flat face. Free text stays at fractional coordinates of
+    the card's frame while the solid turns. The editor lays that frame round
+    its own larger drawing (`Projection.textFrame`, from `cardProjection`), so
+    text placed beside the solid there sits beside it on the card, the
+    student's copy and the marking picture, whatever the editor's zoom. Attached text follows a point with a leader when
     necessary. Select text to rename, move or attach it. Select a label
     and drag a corner of its frame to resize it, as on planes and pie charts.
     A drag previews locally and writes the mark's optional `size` once on release
@@ -6771,8 +6795,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     part's other kinds. When the parts change (here, by Undo or by a
     peer) what was half picked, chosen or being typed is let go. Keys: V Select, P
     Point, S Segment, N Angle (as in the plane), T Label, E Erase; `openBoardEditor`'s
-    key handler lets keys through to a focused `<select>`, whose value follows Undo and
-    peers. A mark past the cap is refused with a toast, as a full plane says it.
+    key handler lets keys through to a focused list button (the shared `Select`, mounted
+    in the Lit panels by `solidFields.tsx` beside the shared number `Input`), all but
+    Undo, Redo and Escape, which still act on the board; the list's value follows Undo
+    and peers. A list fading out after a pick holds presses and keys until it has gone
+    (the specs wait for it, `listGone`). A mark past the cap is refused with a toast, as a full plane says it.
   - **Look around** (K1): a solid on a read-only board, or a locked one under Select,
     shows the button on hover or after a tap; its viewer holds only Drag to turn, Done
     and Reset, Front, Side and Top, and saves nothing (`holdBoardViewer` in
@@ -7331,11 +7358,19 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   axes frame the bottom and left edges, including for negative minima.
   There are at most 100 small intervals per axis and 10 per major interval.
   The editor and server batch lines by weight, then draw the axes over them.
-  A box plot takes the five-number summary. A histogram takes up to 24 bins
-  with shared edges and integer counts. Bar height is frequency divided by
-  class width, so area represents frequency. Frequency polygons and cumulative
-  frequency curves use the same raw counts and class boundaries. A polygon
-  connects at least two class midpoints at their counts. A curve starts at
+  A box plot takes the five-number summary. Schematic labels spread apart
+  only when their estimated widths (4.25 px per character, as numbers) would
+  touch. A histogram takes up to 24 bins
+  with shared edges and integer counts. When every class has the same width
+  (compared in integer thousandths) bar height is the frequency and the scale
+  counts frequency; otherwise bar height is frequency divided by class width,
+  so area represents frequency, and the scale reads frequency density. Both
+  painters make the same choice. Frequency polygons and cumulative
+  frequency curves use the same raw counts and class boundaries, by design
+  even when widths differ. A polygon connects at least two class midpoints
+  at their counts and closes on the axis at zero at the midpoints of an
+  empty class before the first and after the last, each as wide as its
+  neighbour; the axis and its edge ticks extend by those classes. A curve starts at
   zero, then passes through the running total at each upper boundary. Each
   cubic uses the shallower neighbouring slope at a shared point, so a class
   with no observations stays flat. Readings between boundaries are estimates.
@@ -7344,7 +7379,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   16 rows in the author's order, including empty rows, and a key.
   Save writes a single `data` field in one undo step so edges and frequencies
   cannot merge separately. If the card changed or disappeared during editing,
-  the dialog keeps the draft for copying. Simultaneous offline writes to one
+  the dialog keeps the draft for copying. A full board refuses a new diagram
+  with its board-full toast alone; the draft and Save stay. The dialog's only
+  hint is the grid box plot's note that the five values stay in the board
+  data (Epo: no hint text or placeholders), and the preview stays blank until
+  the draft is valid. Simultaneous offline writes to one
   diagram resolve as a single value.
 - **Chart cards** (`boardChart.ts`, `boardChartEditor.ts`) are a `chart` canvas element of
   kind `bar` or `pie`, holding plain data, since a coordinate means nothing on either:

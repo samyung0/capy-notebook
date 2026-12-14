@@ -1,3 +1,4 @@
+import * as limits from '@/api/limits.generated';
 /* The one graph model every surface holds and draws (the graph convergence
  * plan, Epo 2026-11-16, D1/D16): quiz and note graphs, the bank and the
  * canvas plane. Constructions name their points by id; free marks hold their
@@ -14,7 +15,7 @@ export type LineStyle = {
   hidden?: boolean;
 };
 
-export const LABEL_OFFSET_MAX = 512;
+export const LABEL_OFFSET_MAX = limits.QUESTION_GRAPH_LABEL_OFFSET_MAX;
 
 type Fill<T = string> = {
   /** The other curve by id. A missing boundary leaves the fill out. */

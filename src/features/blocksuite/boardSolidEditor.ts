@@ -33,6 +33,7 @@ import {
 import {
   areaOf,
   canSection,
+  cutSources,
   edgesOf,
   fromPreset,
   hinges,
@@ -40,6 +41,7 @@ import {
 import { rejoinFlatFaces } from '@/features/solid/deform';
 import {
   type Box,
+  cardProjection,
   DEFAULT_TURN,
   degreesAt,
   type Figure,
@@ -128,6 +130,7 @@ import {
   labelSize,
   nameFont,
   paintFigure,
+  solidCardScale,
   widthOf,
 } from '@/features/solid/paint';
 import { type Snap, snapVertex } from '@/features/solid/snapSurface';
@@ -162,6 +165,7 @@ import {
   onOriginal,
 } from './solidConstruction';
 import { EdgeDivision } from './solidDivision';
+import { fieldListOpen, numberField, selectField } from './solidFields';
 import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
 import {
@@ -282,7 +286,7 @@ const withoutMark = (list: SolidMark[], id: string) =>
       !(one.type === 'length' && 'segment' in one.at && one.at.segment === id)
   );
 
-/** A size as its field shows it: whole, or to the half its step gives. */
+/** A measured length as a figure label shows it. */
 const shownLength = (value: number) => String(Number(value.toFixed(2)));
 
 /** What a tag names, as board 11's tags say it. */
@@ -439,7 +443,7 @@ function turnByDrag(
     { passive: false }
   );
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button > 1) return;
+    if (event.button > 1 || fieldListOpen()) return;
     const at = local(event);
     if (event.pointerType === 'touch') {
       if (touches.size >= 2) return;
@@ -593,6 +597,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** The added mark Select picked, by id: Delete removes it. */
   let chosen: string | null = null;
   let selectedCorner: CornerRef | undefined;
+  // `frame` is the one free text is laid on.
   let visibleLabels: { figure: Figure; frame: Box } | undefined;
   let draggingLabel: { preview?: SolidMark } | undefined;
   let sizing: { id: string; size: number; corner: number } | undefined;
@@ -842,14 +847,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
     const op = reshape?.draft?.op;
     const kept = round?.kept;
+    const form: SolidForm = kept
+      ? [kept]
+      : reshape?.draft && !onOriginal(reshape.draft.op)
+        ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
+        : reshape?.drag?.preview
+          ? [reshape.drag.preview]
+          : model.form;
     const projected = project(
-      kept
-        ? [kept]
-        : reshape?.draft && !onOriginal(reshape.draft.op)
-          ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
-          : reshape?.drag?.preview
-            ? [reshape.drag.preview]
-            : model.form,
+      form,
       shownTurn(),
       frame,
       'ball',
@@ -860,7 +866,60 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
     // Labels can use the margin around the drawing, including while zoomed.
     projected.frame = available;
+    // Free text is stored on the card's frame: lay it on that frame as it
+    // lies round this drawing, so it sits by the solid where the card puts it.
+    if (
+      tool === 'label' ||
+      model.markList.some((mark) => mark.type === 'text' && 'x' in mark.at)
+    ) {
+      const [, , w, h] = model.deserializedXYWH;
+      const size = solidCardScale(w, h);
+      const card = cardProjection(
+        form,
+        shownTurn(),
+        model.markList,
+        w / size,
+        h / size
+      );
+      const k = card.scale ? projected.scale / card.scale : 0;
+      projected.textFrame = {
+        h: (h / size) * k,
+        w: (w / size) * k,
+        x: projected.centre[0] - card.centre[0] * k,
+        y: projected.centre[1] - card.centre[1] * k,
+      };
+    }
     return projected;
+  };
+  /** Name marks for the part a cut keeps: its kept corners as they showed on
+   * `source`, and its new corners by the next letters `source` did not use, so
+   * no letter changes its corner. */
+  const cutNameMarks = (source: Surface, next: SolidForm): SolidMark[] => {
+    const half = next[0];
+    if (half.kind !== 'surface') return [];
+    const renamed = new Map<number, string>();
+    for (const mark of shown())
+      if (mark.type === 'name' && mark.at.part === 0)
+        renamed.set(mark.at.corner, mark.text);
+    const used = new Map<number, string>();
+    for (const { letter, ref } of solidOf(model.form).corners)
+      if (ref.part === 0)
+        used.set(ref.corner, renamed.get(ref.corner) ?? letter);
+    const taken = new Set(used.values());
+    const free = [...LETTERS].filter((letter) => !taken.has(letter));
+    return cutSources(source, half).flatMap((from, corner) => {
+      const text = from < 0 ? free.shift() : used.get(from);
+      return text && text !== LETTERS[corner]
+        ? [
+            storedMark(next, {
+              at: { corner, part: 0 },
+              id: '',
+              text,
+              type: 'name',
+            }),
+          ]
+        : [];
+    });
   };
   const figureNow = (p: Projection) =>
     figureOf(p, model.hiddenEdges, model.markList);
@@ -1877,10 +1936,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         const draftOp = reshape.draft.op;
         if (draftOp.mode !== 'base') {
           const net = draftOp.mode === 'net' ? draftOp : undefined;
+          // A cut's kept part shows the names Apply will write.
           let marks =
             onOriginal(draftOp) || (net && netKeepsMarks(net))
               ? model.markList
-              : [];
+              : draftOp.mode === 'cut'
+                ? cutNameMarks(reshape.draft.source, p.form)
+                : [];
           const label = draftSectionLabel(reshape.draft);
           if (label)
             marks = [
@@ -2045,7 +2107,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       ctx.restore();
       return;
     }
-    if (tool === 'select') visibleLabels = { figure, frame: p.frame };
+    if (tool === 'select')
+      visibleLabels = { figure, frame: p.textFrame ?? p.frame };
     // What a click would pick, and what Select picked.
     const lit = new Set<string>();
     if (chosen) lit.add(chosen);
@@ -2146,12 +2209,20 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** The parts written as one value, alone: the marks on a part that came off
    * stay hidden, so a peer's form winning or Undo shows them again, and Clear
    * all takes them. */
-  const writeForm = (next: SolidForm) => {
+  const writeForm = (next: SolidForm, marks?: SolidMark[]) => {
     if (!isSolidForm(next, isId)) return;
     letGo();
     shell.write(() => {
       model.form = next;
+      if (marks) model.writeMarks(marks);
     });
+  };
+  /** The marks with a cut's corner names (`cutNameMarks`), within the caps. */
+  const cutNames = (source: Surface, next: SolidForm) => {
+    let marks: SolidMark[] | null = model.markList;
+    for (const name of cutNameMarks(source, next))
+      if (marks) marks = withMark(marks, name, next);
+    return marks ?? undefined;
   };
   const tops = () => model.form.slice(1) as SolidTop[];
   /** The parts from `base` and `rest`: those that no longer fit come off too,
@@ -2167,14 +2238,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   /** The bottom part's kind, keeping its id, so the marks made on its other
    * kind stay for a change back. */
-  const setKind = (event: Event) => {
-    const kind = (event.target as HTMLSelectElement).value as SolidKind;
+  const setKind = (kind: SolidKind) => {
     if (kind !== model.form[0].kind)
       restackTo({ ...NEW_PARTS[kind], id: model.form[0].id }, tops());
   };
   /** A stacked part's kind, keeping its id and height; None takes it away. */
-  const setTop = (index: number, event: Event) => {
-    const value = (event.target as HTMLSelectElement).value;
+  const setTop = (index: number, value: string) => {
     const rest = tops();
     const was = rest[index - 1];
     if (value === was.kind) return;
@@ -2195,22 +2264,22 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ])
       );
   };
-  /** A size typed, kept in range; what isn't a number puts the size back. */
-  const setSize = (index: number, key: SizeKey, field: HTMLInputElement) => {
+  /** A size typed, kept in range; what isn't a number puts the size back
+   * (the field shows the stored size after a commit). */
+  const setSize = (index: number, key: SizeKey, typed: string) => {
     const { form } = model;
     const part = form[index];
     const was = sizeOf(part, key);
-    const typed = field.value.trim() ? Number(field.value) : Number.NaN;
-    const value = Math.max(SOLID_SIZE_MIN, Math.min(SOLID_SIZE_MAX, typed));
+    const value = Math.max(
+      SOLID_SIZE_MIN,
+      Math.min(SOLID_SIZE_MAX, typed.trim() ? Number(typed) : Number.NaN)
+    );
     const next = form.map((one, i) =>
       i === index ? { ...one, [key]: value } : one
     ) as unknown as SolidForm;
-    const fits = isSolidForm(next, isId);
-    field.value = shownLength(fits ? value : (was ?? value));
-    if (fits && value !== was) writeForm(next);
+    if (isSolidForm(next, isId) && value !== was) writeForm(next);
   };
-  const setLook = (event: Event) => {
-    const look = (event.target as HTMLSelectElement).value as HiddenEdges;
+  const setLook = (look: HiddenEdges) => {
     if (look !== model.hiddenEdges)
       shell.write(() => {
         model.hiddenEdges = look;
@@ -2219,26 +2288,20 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   const sizeRows = (form: SolidForm, index: number) => {
     const part: SolidPart = form[index];
-    return partSizes(form, index).map(
-      (key) =>
-        html`<label>
-          <span>${SIZE_NAMES[part.kind][key]?.()}</span>
-          <input
-            inputmode="decimal"
-            max=${SOLID_SIZE_MAX}
-            min=${SOLID_SIZE_MIN}
-            step=${SIZE_STEP}
-            type="number"
-            .value=${shownLength(sizeOf(part, key) ?? 0)}
-            @change=${(event: Event) =>
-              setSize(index, key, event.target as HTMLInputElement)}
-            @keydown=${(event: KeyboardEvent) => {
-              if (event.key === 'Enter')
-                (event.target as HTMLInputElement).blur();
-            }}
-          />
-        </label>`
-    );
+    return partSizes(form, index).map((key) => {
+      const name = SIZE_NAMES[part.kind][key]?.() ?? '';
+      return html`<label>
+          <span>${name}</span>
+          ${numberField({
+            ariaLabel: name,
+            max: SOLID_SIZE_MAX,
+            min: SOLID_SIZE_MIN,
+            onCommit: (typed) => setSize(index, key, typed),
+            step: SIZE_STEP,
+            value: rounded(sizeOf(part, key) ?? 0),
+          })}
+        </label>`;
+    });
   };
   /** A stacked part's row: what its face below takes, or None. */
   const topRow = (form: SolidForm, index: number) => {
@@ -2246,15 +2309,18 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const kind = form[index].kind;
     return html`<label class="capy-solid-on-top">
         <span>${m.drawing_board_solid_on_top()}</span>
-        <select .value=${live(kind)} @change=${(event: Event) => setTop(index, event)}>
-          <option value="">${m.drawing_board_solid_none()}</option>
-          ${(face ? TOPS[face] : []).map(
-            (one) =>
-              html`<option value=${one} ?selected=${one === kind}>
-                ${SOLID_KIND_NAMES[one]()}
-              </option>`
-          )}
-        </select>
+        ${selectField({
+          ariaLabel: m.drawing_board_solid_on_top(),
+          onChange: (value) => setTop(index, value),
+          options: [
+            { label: m.drawing_board_solid_none(), value: '' },
+            ...(face ? TOPS[face] : []).map((one) => ({
+              label: SOLID_KIND_NAMES[one](),
+              value: one,
+            })),
+          ],
+          value: kind,
+        })}
       </label>
       ${sizeRows(form, index)}`;
   };
@@ -2286,9 +2352,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const spacing = Math.abs(offset ?? 0);
     return html`<label>
        <span>${m.drawing_board_solid_dimension()}</span>
-       <select .value=${live(String(spacing))} @change=${(e: Event) => change((e.target as HTMLSelectElement).selectedIndex * Math.sign(offset ?? 1))}>
-         ${names.map((name, i) => html`<option value=${i} ?selected=${i === spacing}>${name()}</option>`)}
-       </select>
+       ${selectField({
+         ariaLabel: m.drawing_board_solid_dimension(),
+         onChange: (value) => change(Number(value) * Math.sign(offset ?? 1)),
+         options: names.map((name, i) => ({ label: name(), value: String(i) })),
+         value: String(spacing),
+       })}
      </label>
      <button class="capy-solid-add-button" type="button" ?disabled=${!offset} aria-pressed=${!!offset && offset < 0} @click=${() => offset && change(-offset)}>${m.drawing_board_solid_dimension_flip()}</button>`;
   };
@@ -2368,20 +2437,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ) =>
       html`<label>
         <span>${label}</span>
-        <select
-          .value=${live(String(selected))}
-          @change=${(event: Event) =>
-            pickValue(
-              values[(event.target as HTMLSelectElement).selectedIndex]
-            )}
-        >
-          ${values.map(
-            (value) =>
-              html`<option value=${value} ?selected=${value === selected}>
-                ${names[value]()}
-              </option>`
-          )}
-        </select>
+        ${selectField({
+          ariaLabel: label,
+          onChange: (value) => pickValue(values[Number(value)]),
+          options: values.map((value, i) => ({
+            label: names[value](),
+            value: String(i),
+          })),
+          value: String(values.indexOf(selected)),
+        })}
       </label>`;
     return [
       row(
@@ -2437,19 +2501,26 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const turnRows = () => html`<div class="capy-solid-turn">
     ${(['yaw', 'pitch'] as const).map((axis) => {
       const max = axis === 'pitch' ? PITCH_MAX : 180;
+      const name =
+        axis === 'yaw'
+          ? m.drawing_board_solid_yaw()
+          : m.drawing_board_solid_pitch();
       return html`<label>
-        <span>${axis === 'yaw' ? m.drawing_board_solid_yaw() : m.drawing_board_solid_pitch()}</span>
-        <input name=${axis} type="number" min=${-max} max=${max} step="any" .value=${rounded(turn[axis])}
-          @change=${(event: Event) => {
-            const field = event.target as HTMLInputElement;
-            if (Number.isFinite(field.valueAsNumber))
-              setTurn({ ...turn, [axis]: field.valueAsNumber });
-            field.value = rounded(turn[axis]);
-          }}
-          @keydown=${(event: KeyboardEvent) => {
-            if (event.key === 'Enter')
-              (event.target as HTMLInputElement).blur();
-          }}/>
+        <span>${name}</span>
+        ${numberField({
+          ariaLabel: name,
+          max,
+          min: -max,
+          name: axis,
+          // The field then shows the turn as set.
+          onCommit: (typed) => {
+            const value = typed.trim() ? Number(typed) : Number.NaN;
+            if (Number.isFinite(value)) setTurn({ ...turn, [axis]: value });
+            drawControls();
+          },
+          step: 'any',
+          value: rounded(turn[axis]),
+        })}
       </label>`;
     })}
   </div>`;
@@ -2465,7 +2536,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       part,
       (next) => {
         if (!current()) return false;
-        writeForm([{ ...next, id: part.id }]);
+        // Marks name vertices and faces by index, so they stay only while
+        // every index means what it did (as a face split hides them).
+        const same =
+          next.vertices.length === part.vertices.length &&
+          JSON.stringify(next.faces) === JSON.stringify(part.faces);
+        const id = same ? part.id : newPartId();
+        // The pane stays on the solid it was editing, as after a split.
+        pickedOn = id + ':surface';
+        writeForm([{ ...next, id }]);
         return true;
       },
       () => {
@@ -2568,7 +2647,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             state.selection = firstVertex;
             const id = keep ? part.id : newPartId();
             if (state.fromPanel) reshape = undefined;
-            writeForm([{ ...shape, id }]);
+            const next: SolidForm = [{ ...shape, id }];
+            writeForm(
+              next,
+              draft.op.mode === 'cut' && !keep
+                ? cutNames(draft.source, next)
+                : undefined
+            );
             if (!state.fromPanel && !reshape) startReshape();
             refresh();
           },
@@ -2740,10 +2825,20 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ${
           free?.multi
             ? html`<span>${title(selected)}</span>`
-            : html`<select aria-label=${m.drawing_board_solid_surface_pick()}
-          @change=${(e: Event) => selectPart(state, options[(e.target as HTMLSelectElement).selectedIndex])}>
-          ${options.map((opt) => html`<option .selected=${live(selected.kind === opt.kind && selected.index === opt.index)}>${title(opt)}</option>`)}
-        </select>`
+            : selectField({
+                ariaLabel: m.drawing_board_solid_surface_pick(),
+                onChange: (value) => selectPart(state, options[Number(value)]),
+                options: options.map((opt, i) => ({
+                  label: title(opt),
+                  value: String(i),
+                })),
+                value: String(
+                  options.findIndex(
+                    (opt) =>
+                      selected.kind === opt.kind && selected.index === opt.index
+                  )
+                ),
+              })
         }
         ${free ? html`<button type="button" aria-pressed=${free.multi} @click=${toggleMulti}>${m.drawing_board_deform_multi()}</button>` : html`<button type="button" @click=${editFaces}>${m.drawing_board_solid_surface_data()}</button>`}
         </div>
@@ -2777,7 +2872,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ${free ? nothing : turnRows()}
         ${free && shown().length ? html`<div class="capy-reshape-hint">${m.drawing_board_deform_marks()}</div>` : nothing}
         <div class="capy-reshape-hint" role="status" ?data-blocked=${state.blocked}>
-          ${free ? (state.blocked ? m.drawing_board_deform_blocked() : free.multi ? m.drawing_board_deform_multi_help() : m.drawing_board_deform_help()) : fixed ? m.drawing_board_solid_surface_fixed() : state.blocked ? m.drawing_board_solid_surface_blocked() : selected.kind === 'edge' ? m.drawing_board_build_edge_help() : selected.kind === 'face' ? m.drawing_board_solid_surface_face_help_move() : m.drawing_board_solid_surface_help()}
+          ${free ? (state.blocked ? m.drawing_board_deform_blocked() : nothing) : fixed ? m.drawing_board_solid_surface_fixed() : state.blocked ? m.drawing_board_solid_surface_blocked() : nothing}
         </div>
       </div>
       ${tools}
@@ -2792,14 +2887,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     return html`
     <label>
       <span>${m.drawing_board_solid_kind()}</span>
-      <select .value=${live(form[0].kind)} @change=${setKind}>
-        ${SOLID_KINDS.map(
-          (kind) =>
-            html`<option value=${kind} ?selected=${kind === form[0].kind}>
-              ${SOLID_KIND_NAMES[kind]()}
-            </option>`
-        )}
-      </select>
+      ${selectField({
+        ariaLabel: m.drawing_board_solid_kind(),
+        onChange: (value) => setKind(value as SolidKind),
+        options: SOLID_KINDS.map((kind) => ({
+          label: SOLID_KIND_NAMES[kind](),
+          value: kind,
+        })),
+        value: form[0].kind,
+      })}
     </label>
     ${sizes.length > 1 ? html`<div class="capy-solid-sizes">${sizes}</div>` : sizes}
     ${
@@ -3108,17 +3204,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
               ? nothing
               : html`<label>
             <span>${m.drawing_board_solid_hidden_edges()}</span>
-            <select .value=${live(model.hiddenEdges)} @change=${setLook}>
-              ${HIDDEN_EDGES.map(
-                (look) =>
-                  html`<option
-                    value=${look}
-                    ?selected=${look === model.hiddenEdges}
-                  >
-                    ${HIDDEN_EDGE_NAMES[look]()}
-                  </option>`
-              )}
-            </select>
+            ${selectField({
+              ariaLabel: m.drawing_board_solid_hidden_edges(),
+              onChange: (value) => setLook(value as HiddenEdges),
+              options: HIDDEN_EDGES.map((look) => ({
+                label: HIDDEN_EDGE_NAMES[look](),
+                value: look,
+              })),
+              value: model.hiddenEdges,
+            })}
           </label>`
           }
         </div>`

@@ -18,9 +18,6 @@ func (t *tools) previewCanvas(ctx context.Context, c *call, id string, at [2]int
 	if err != nil {
 		return fetchOut{}, previewError(err)
 	}
-	if len(crop.Images) > boardcatalog.PicturesMax {
-		return fetchOut{}, refusal(boardcatalog.PictureOneMore())
-	}
 	files := map[string][]byte{}
 	if len(crop.Images) > 0 {
 		rows, err := t.store.EditorAssetsByID(ctx, crop.Images)
@@ -29,10 +26,13 @@ func (t *tools) previewCanvas(ctx context.Context, c *call, id string, at [2]int
 		}
 		// The room can name an arbitrary id. Only pass the canvas's own
 		// ready images to the cache, as for a teacher's independent copy.
+		// A workspace canvas takes pictures larger than the renderer's cap;
+		// those are listed as missing rather than failing the preview.
 		owned := map[string]string{}
 		for _, key := range crop.Images {
 			row, ok := rows[key]
-			if ok && row.MaterialID == id && row.Status == "ready" && row.Purpose == "image" {
+			if ok && row.MaterialID == id && row.Status == "ready" && row.Purpose == "image" &&
+				row.SizeBytes <= boardcatalog.PictureBytesMax {
 				owned[key] = key
 			}
 		}

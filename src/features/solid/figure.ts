@@ -131,6 +131,9 @@ export type Fit = 'ball' | 'box';
  * middle. */
 export type Projection = {
   frame: Box;
+  /** The box free text is laid on, where it is not the frame: the card's, as
+   * the editor shows the same solid in a larger room. */
+  textFrame?: Box;
   centre: Vec;
   form: SolidForm;
   /** A point of the solid, unturned, on the screen. */
@@ -400,7 +403,7 @@ export function perpendicularToLine(a: Vec3, b: Vec3, point: Vec3) {
   return length3(arm) < EPS ? null : { arm, t };
 }
 
-/** Plane ABC against ABD. Keep a shared foot if there is one. Otherwise
+/** Half-plane AB–C against AB–D. Keep a shared foot if there is one. Otherwise
  * intersect each triangle with the normal plane through the midpoint of AB. */
 export function planeBend(a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
   const u = perpendicularToLine(a, b, c);
@@ -425,12 +428,12 @@ export function planeBend(a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
   const first = clip(u);
   const second = clip(v);
   if (length3(first) < EPS || length3(second) < EPS) return null;
-  // Planes are unoriented. Reverse the second ray when its angle is obtuse.
-  const end =
-    dot(unit(first), unit(second)) < -1e-12
-      ? sub(middle, second)
-      : add(middle, second);
-  return { arms: [add(middle, first), end] as [Vec3, Vec3], middle };
+  // Each arm stays on its own point's side of the line, so the angle is the
+  // one between the half-planes holding C and D and may be obtuse.
+  return {
+    arms: [add(middle, first), add(middle, second)] as [Vec3, Vec3],
+    middle,
+  };
 }
 
 /** A right angle's square at `corner`, along the screen lines to `a` and `b`. */
@@ -950,6 +953,15 @@ export function figureOf(
             ]
     );
   };
+  /** A marked line: split by the faces in front of it on a custom solid, else
+   * one stroke by the faces it lies in. */
+  const strokes = (a: Vec3, b: Vec3): FigureLine[] => {
+    if (masks) return split(a, b, 2);
+    const style = lineLook(p, look, a, b);
+    return style === 'none'
+      ? []
+      : [{ line: [p.onScreen(a), p.onScreen(b)], style, weight: 2 }];
+  };
   const ahead: [number, number][] = [];
   const behind: [number, number][] = [];
   const net = p.form[0].kind === 'surface' ? p.form[0].net : undefined;
@@ -1094,11 +1106,7 @@ export function figureOf(
     for (const [a, b] of drawnSegments.values()) if (covers(a, b)) return [];
     for (const { a, b, faces } of meshEdges.values())
       if (faces.length && covers(vertices[a], vertices[b])) return [];
-    if (masks) return split(v, end, 2);
-    const style = lineLook(p, look, v, end);
-    return style === 'none'
-      ? []
-      : [{ line: [p.onScreen(v), p.onScreen(end)], style, weight: 2 }];
+    return strokes(v, end);
   };
 
   /** A segment's right angles: at an end where it stands square on a face it
@@ -1153,11 +1161,12 @@ export function figureOf(
       case 'text': {
         const { at, text, id, type, size } = mark;
         if ('x' in at) {
-          const { x, y, w, h } = p.frame;
+          const box = p.textFrame ?? p.frame;
+          const { x, y, w, h } = box;
           const ratio = (size ?? 13) / 13;
           const label = {
             at: clampLabel(
-              p.frame,
+              box,
               [x + at.x * w, y + at.y * h],
               2 + 4 * text.length * ratio,
               ratio
@@ -1359,19 +1368,7 @@ export function figureOf(
         if (!found) return [];
         const { far, foot, near } = found;
         const arc = angleArc(p, near, far, foot);
-        const drawnLines: FigureLine[] = [];
-        for (const [a, b] of [
-          [near, foot],
-          [far, foot],
-        ] as const) {
-          const how = lineLook(p, look, a, b);
-          if (how !== 'none')
-            drawnLines.push({
-              line: [p.onScreen(a), p.onScreen(b)],
-              style: how,
-              weight: 2,
-            });
-        }
+        const drawnLines = [...strokes(near, foot), ...strokes(far, foot)];
         const square = squareAt(
           p.onScreen(foot),
           p.onScreen(near),
@@ -1394,16 +1391,9 @@ export function figureOf(
         const bend = a && b ? facesBend(solid, a, b) : null;
         if (!(a && b && bend)) return [];
         const arc = angleArc(p, bend.middle, ...bend.arms);
-        const drawnLines: FigureLine[] = [];
-        for (const arm of bend.arms) {
-          const how = lineLook(p, look, bend.middle, arm);
-          if (how !== 'none')
-            drawnLines.push({
-              line: [p.onScreen(bend.middle), p.onScreen(arm)],
-              style: how,
-              weight: 2,
-            });
-        }
+        const drawnLines = bend.arms.flatMap((arm) =>
+          strokes(bend.middle, arm)
+        );
         return [
           {
             arc: arc?.arc,
@@ -1594,6 +1584,16 @@ function cardPad(
   return pad;
 }
 
+/** A solid's projection filling a card of `w` by `h`. */
+export const cardProjection = (
+  form: SolidForm,
+  turn: Turn,
+  marks: readonly SolidMark[],
+  w: number,
+  h: number
+) =>
+  project(form, turn, { h, w, x: 0, y: 0 }, 'box', cardPad(w, h, form, marks));
+
 /** A solid drawn to fill a card of `w` by `h`. */
 export const cardFigure = (
   form: SolidForm,
@@ -1602,15 +1602,4 @@ export const cardFigure = (
   marks: readonly SolidMark[],
   w: number,
   h: number
-) =>
-  figureOf(
-    project(
-      form,
-      turn,
-      { h, w, x: 0, y: 0 },
-      'box',
-      cardPad(w, h, form, marks)
-    ),
-    look,
-    marks
-  );
+) => figureOf(cardProjection(form, turn, marks, w, h), look, marks);

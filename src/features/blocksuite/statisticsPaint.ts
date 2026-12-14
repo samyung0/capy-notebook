@@ -26,7 +26,7 @@ function line(
 }
 
 /** Reserve the width of a digit per character at 15px, without measuring on each pan. */
-const half = (value: number) => String(value).length * 4.25;
+const half = (label: string) => Array.from(label).length * 4.25;
 
 function box(
   ctx: DrawContext,
@@ -81,7 +81,7 @@ function box(
     if (!schematic && i > 0 && v === points[i - 1]) continue;
     const text = schematic ? data.labels?.[i] : String(v);
     if (!text) continue;
-    const radius = schematic ? Array.from(text).length * 8 : half(v);
+    const radius = half(text);
     const at = x(v);
     const center = Math.max(at, edge + radius);
     ticks.push({ at, center, radius, text });
@@ -160,7 +160,8 @@ function examBars(
   axisLabels(ctx, paper, xLabel, yLabel);
 }
 
-// A polygon joins class midpoints. The cumulative curve instead passes
+// A polygon joins class midpoints, including the empty end classes that
+// close it on the axis. The cumulative curve instead passes
 // through each upper boundary, starting at zero on the first lower edge.
 function frequencyLine(
   ctx: DrawContext,
@@ -225,7 +226,7 @@ function gridAxis(
     )
   )
     return;
-  const radius = (v: number) => (horizontal ? half(v) : 7.5);
+  const radius = (v: number) => (horizontal ? half(String(v)) : 7.5);
   const stop = length - radius(axis.max) - 6;
   let next = 0;
   ctx.font = font(15);
@@ -293,20 +294,32 @@ function groupedPlot(
   // exact. Density ticks in units of 10^-7 cover the smallest possible peak
   // (one observation across two million) without floating-point label noise.
   const milli = edges.map((v) => Math.round(v * 1000));
+  const last = frequencies.length;
   const histogram = kind === 'histogram';
   const cumulative = kind === 'cumulativeFrequency';
-  const values: number[] = cumulative ? [0] : [];
+  const polygon = kind === 'frequencyPolygon';
+  // Equal classes plot frequency, unequal ones frequency density.
+  const density =
+    histogram &&
+    milli.some((v, i) => i > 1 && v - milli[i - 1] !== milli[1] - milli[0]);
+  // A polygon closes on the axis at the mid-points of an empty class on
+  // either side, each as wide as its neighbour.
+  const ticks = polygon
+    ? [2 * milli[0] - milli[1], ...milli, 2 * milli[last] - milli[last - 1]]
+    : milli;
+  const values: number[] = cumulative || polygon ? [0] : [];
   for (const [i, n] of frequencies.entries()) {
-    if (histogram) values.push((n * 1e10) / (milli[i + 1] - milli[i]));
+    if (density) values.push((n * 1e10) / (milli[i + 1] - milli[i]));
     else if (cumulative) values.push(values[i] + n);
     else values.push(n);
   }
+  if (polygon) values.push(0);
   const peak = Math.max(...values);
   const step = tickStep(peak);
   const count = Math.ceil(peak / step);
-  const last = frequencies.length;
-  const xs = milli.map(
-    (v) => 108 + (436 * (v - milli[0])) / (milli[last] - milli[0])
+  const end = ticks.length - 1;
+  const xs = ticks.map(
+    (v) => 108 + (436 * (v - ticks[0])) / (ticks[end] - ticks[0])
   );
   const base = 270;
   ctx.font = font(15);
@@ -316,7 +329,7 @@ function groupedPlot(
   if (!histogram) {
     // One linear grid across unequal classes. Ten subdivisions per major step, at most 60 lines.
     ctx.lineWidth = 0.6;
-    const span = milli[last] - milli[0];
+    const span = ticks[end] - ticks[0];
     const stride = tickStep(span);
     for (let i = 1; i * stride <= 10 * span; i++) {
       const x = 108 + (436 * i * stride) / (10 * span);
@@ -333,7 +346,7 @@ function groupedPlot(
   for (let i = 0; i <= count; i++) {
     const y = base - (216 * i) / count;
     line(ctx, 108, y, 544, y);
-    ctx.fillText(String((i * step) / (histogram ? 1e7 : 1)), 98, y);
+    ctx.fillText(String((i * step) / (density ? 1e7 : 1)), 98, y);
   }
   if (histogram) {
     ctx.fillStyle = paper.major;
@@ -357,15 +370,16 @@ function groupedPlot(
   ctx.textAlign = 'center';
   ctx.fillStyle = paper.number;
   const next = [0, 0];
-  const stop = xs[last] - half(edges[last]) - 6;
-  for (const [i, v] of edges.entries()) {
+  const labels = ticks.map((v) => String(v / 1000));
+  const stop = xs[end] - half(labels[end]) - 6;
+  for (const [i, label] of labels.entries()) {
     const x = xs[i];
+    const size = half(label);
     line(ctx, x, base, x, base + 6);
-    const row =
-      i === last || (x - half(v) >= next[0] && x + half(v) <= stop) ? 0 : 1;
-    if (x - half(v) < next[row]) continue;
-    ctx.fillText(String(v), x, 289 + row * 18);
-    next[row] = x + half(v) + 6;
+    const row = i === end || (x - size >= next[0] && x + size <= stop) ? 0 : 1;
+    if (x - size < next[row]) continue;
+    ctx.fillText(label, x, 289 + row * 18);
+    next[row] = x + size + 6;
   }
   if (!histogram)
     frequencyLine(

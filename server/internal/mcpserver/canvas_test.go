@@ -16,6 +16,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -407,5 +408,25 @@ func TestFetchCanvasPreviewShowsOnlyOwnedPicturesAndReportsOmissions(t *testing.
 	args["cursor"] = "1"
 	if got := callTool(t, session, "fetch", args); !got.IsError || len(st.boards) != 1 {
 		t.Fatalf("preview with cursor: %s", resultText(got))
+	}
+}
+
+func TestFetchCanvasPreviewListsPicturesOverTheCapAsMissing(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas",
+		preview: store.CanvasPreview{Board: json.RawMessage(`{"blocks":{}}`), Version: "live", Area: store.CanvasArea{W: 1920, H: 1200}, Images: []string{"small", "big"}, Omitted: []string{}},
+		assets: map[string]store.EditorAsset{
+			"small": {MaterialID: "cv_1", Status: "ready", Purpose: "image", SizeBytes: boardcatalog.PictureBytesMax},
+			"big":   {MaterialID: "cv_1", Status: "ready", Purpose: "image", SizeBytes: boardcatalog.PictureBytesMax + 1},
+		}, board: store.QuestionBoard{Picture: []byte("drawn")},
+	}
+	pictures := &fakePictures{}
+	session := drawSession(t, st, (&canvasApp{}).handler(), nil, fakeBlob{}, pictures)
+	res := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "preview": map[string]any{"x": 0, "y": 0}})
+	var out fetchOut
+	if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || len(res.Content) != 2 {
+		t.Fatalf("preview: %s", resultText(res))
+	}
+	if compact(out.Metadata["missing_images"]) != `["big"]` || !reflect.DeepEqual(pictures.asked, []map[string]string{{"small": "small"}}) {
+		t.Fatalf("missing %v, pictures %v", out.Metadata["missing_images"], pictures.asked)
 	}
 }

@@ -42,11 +42,27 @@ it('keeps both endpoints and staggers narrow bins without crowding the next labe
 
 it('labels the full range of legal densities', () => {
   expect(
-    draw({ ...histogram, edges: [-1e6, 1e6], frequencies: [1] })
+    draw({ ...histogram, edges: [-1e6, 999_999.999, 1e6], frequencies: [1, 0] })
   ).toContain('>5e-7</text>');
   expect(
-    draw({ ...histogram, edges: [999_999.999, 1e6], frequencies: [1e6] })
+    draw({
+      ...histogram,
+      edges: [999_999.997, 999_999.999, 1e6],
+      frequencies: [0, 1e6],
+    })
   ).toContain('>1000000000</text>');
+});
+
+it('plots frequency when every class has the same width', () => {
+  const svg = draw({
+    edges: [0, 10, 20, 30, 40],
+    frequencies: [8, 13, 12, 7],
+    kind: 'histogram',
+    xLabel: 'Mass (g)',
+    yLabel: 'Frequency',
+  });
+  expect(printed(svg).slice(0, 4)).toEqual(['0', '5', '10', '15']);
+  expect(svg).toContain('<rect x="217" y="82.8" width="109" height="187.2"');
 });
 
 it('centers the box in a tall frame with one tick per distinct summary value', () => {
@@ -103,11 +119,30 @@ it('plots the five class midpoints at the original race counts (Pearson 1MA1/3H,
     [12, 28, 30, 22, 8]
   );
   expect(curves).toHaveLength(0);
-  expect(points).toHaveLength(5);
-  for (const [i, count] of [12, 28, 30, 22, 8].entries()) {
-    expect(points[i][0]).toBeCloseTo(108 + (436 * (130 + 20 * i - 120)) / 100);
+  expect(points).toHaveLength(7);
+  for (const [i, count] of [0, 12, 28, 30, 22, 8, 0].entries()) {
+    expect(points[i][0]).toBeCloseTo(108 + (436 * (110 + 20 * i - 100)) / 140);
     expect(points[i][1]).toBeCloseTo(270 - (216 * count) / 30);
   }
+});
+
+it('closes a polygon on the axis at empty classes as wide as the end classes', () => {
+  const edges = [0, 10, 30];
+  const { points } = trace('frequencyPolygon', edges, [2, 5]);
+  expect(points).toHaveLength(4);
+  expect(points[0][0]).toBeCloseTo(108 + (436 * 5) / 60);
+  expect(points[3][0]).toBeCloseTo(108 + (436 * 50) / 60);
+  expect([points[0][1], points[3][1]]).toEqual([270, 270]);
+  const svg = draw({
+    edges,
+    frequencies: [2, 5],
+    kind: 'frequencyPolygon',
+    xLabel: 'Mass (g)',
+    yLabel: 'Frequency',
+  });
+  expect(printed(svg)).toEqual(
+    expect.arrayContaining(['-10', '0', '30', '50'])
+  );
 });
 
 it('plots the puzzle-time totals at upper bounds (Pearson 4WM2H/01, June 2025 Q14)', () => {
@@ -150,8 +185,8 @@ it('keeps a zero class flat and each cubic monotone even for very uneven interva
   }
   expect(points[2][1]).toEqual(points[3][1]);
   const polygon = trace('frequencyPolygon', edges, frequencies);
-  expect(polygon.points[1][0]).toBeCloseTo(108 + (436 * 5.0005) / 40);
-  expect(polygon.points[1][1]).toBeCloseTo(162);
+  expect(polygon.points[2][0]).toBeCloseTo(108 + (436 * 10.0005) / 60);
+  expect(polygon.points[2][1]).toBeCloseTo(162);
 });
 
 it('draws an empty scale at the same extents as a grouped plot with no invented points', () => {
@@ -217,6 +252,15 @@ it('uses visual positions for both labelled and bare boxes', () => {
       })
     )
   ).toEqual(['a', '12.1', '13.2', 'b', '18.1', 'Time (s)']);
+});
+
+it('keeps schematic labels at their ticks when they do not touch', () => {
+  const svg = draw({
+    kind: 'box',
+    labels: ['a', '12.1', '13.2', 'b', 'c'],
+    positions: [10, 22, 35, 60, 90],
+  });
+  expect(svg).toContain('<text x="226.8" y="292"');
 });
 
 it('hatches all exam bars together and prints only the supplied labels', () => {

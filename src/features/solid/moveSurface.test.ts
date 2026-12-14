@@ -75,6 +75,29 @@ it('moves a face rigidly, refuses a warped or oversized face and preserves the s
   expect(translated(sheet, firstVertex, [0, 1, 0])).toBeNull();
   expect(translated(sheet, flap, [0, 18, 0])).toBeNull();
 });
+it('refuses a vertex move that lays faces on each other', () => {
+  // A square pyramid whose apex lands in its base.
+  const pyramid: Surface = {
+    faces: [
+      [0, 1, 2, 3],
+      [0, 1, 4],
+      [1, 2, 4],
+      [2, 3, 4],
+      [3, 0, 4],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-2, 0, 2],
+      [2, 0, 2],
+      [2, 0, -2],
+      [-2, 0, -2],
+      [0, 3, 0],
+    ],
+  };
+  const apex = { index: 4, kind: 'vertex' } as const;
+  expect(translated(pyramid, apex, [0, -1, 0])?.vertices[4]).toEqual([0, 2, 0]);
+  expect(translated(pyramid, apex, [0, -3, 0])).toBeNull();
+});
 it('selects the front sheet where two projected faces overlap', () => {
   const square: Surface = {
     faces: [

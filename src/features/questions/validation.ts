@@ -194,7 +194,9 @@ const offset = finite.min(-LABEL_OFFSET_MAX).max(LABEL_OFFSET_MAX);
 const labelOffset = z.tuple([offset, offset]).optional();
 const hatch = z.boolean().optional();
 const fillTo = identifier.optional();
-const fillLimit = finite.min(-1e12).max(1e12);
+const fillLimit = finite
+  .min(-limits.QUESTION_CHART_VALUE_MAX)
+  .max(limits.QUESTION_CHART_VALUE_MAX);
 const fillRange = z
   .tuple([fillLimit, fillLimit])
   .refine(([from, to]) => from < to)

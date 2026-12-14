@@ -631,12 +631,18 @@ func Get() Catalog {
 			"SOLID_SIZE_MIN":         1,
 			"SOLID_SIZE_MAX":         20,
 			"SOLID_PARTS_MAX":        4,
-			"SOLID_VERTICES_MAX":     16,
+			"SOLID_VERTICES_MAX":     24,
 			"SOLID_FACES_MAX":        24,
 			"SOLID_FACE_CORNERS_MAX": 8,
 			"SOLID_EDGES_MAX":        48,
 			"SOLID_MARKS_MAX":        32,
 			"SOLID_TEXT_MAX":         16,
+			// The most parts a mark stands on (an angle's three points), a net's
+			// opening in whole percent from 1, and a moved label's reach in
+			// drawing pixels each way.
+			"SOLID_MARK_PARTS_MAX": 3,
+			"SOLID_NET_OPEN_MAX":   100,
+			"LABEL_OFFSET_MAX":     fieldlimits.QuestionGraphLabelOffset,
 			// SOLID_PARTS_MAX × SOLID_MARKS_MAX (form.ts SOLID_MARKS_KEPT_MAX).
 			"SOLID_MARKS_KEPT_MAX": 4 * 32,
 			// A Shapes polygon with its own corners (a regular polygon, a shape whose

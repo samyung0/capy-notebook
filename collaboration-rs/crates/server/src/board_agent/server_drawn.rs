@@ -41,6 +41,19 @@ pub fn counts(flavour: &str) -> bool {
 /// [notes::server_drawn::UNDRAWN]'s keys, as the browser's Done checks),
 /// counted from 0, with the character.
 pub fn characters(ops: &[Op]) -> Option<(usize, Refused)> {
+    ops.iter().enumerate().find_map(|(n, op)| {
+        let written = match op {
+            Op::Add { record } | Op::Replace { record, .. } => record,
+            Op::Edit { set, .. } => set,
+            Op::Remove { .. } => return None,
+        };
+        Some((n, Refused::Character(undrawable(written)?)))
+    })
+}
+
+/// The first character the picture cannot draw in the text a record (or an
+/// edit's `set`) holds that the picture draws.
+pub fn undrawable(record: &serde_json::Map<String, Value>) -> Option<char> {
     fn first(value: &Value) -> Option<char> {
         match value {
             Value::String(text) => picture::refused(text),
@@ -49,18 +62,10 @@ pub fn characters(ops: &[Op]) -> Option<(usize, Refused)> {
             _ => None,
         }
     }
-    ops.iter().enumerate().find_map(|(n, op)| {
-        let written = match op {
-            Op::Add { record } | Op::Replace { record, .. } => record,
-            Op::Edit { set, .. } => set,
-            Op::Remove { .. } => return None,
-        };
-        let c = written
-            .iter()
-            .filter(|(key, _)| !notes::server_drawn::UNDRAWN.contains(&key.as_str()))
-            .find_map(|(_, value)| first(value))?;
-        Some((n, Refused::Character(c)))
-    })
+    record
+        .iter()
+        .filter(|(key, _)| !notes::server_drawn::UNDRAWN.contains(&key.as_str()))
+        .find_map(|(_, value)| first(value))
 }
 
 /// The first of `ids` on `board` past the limits that hold because the

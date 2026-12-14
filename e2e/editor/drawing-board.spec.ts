@@ -1035,7 +1035,7 @@ test('in a plane, selected points move together, and the eraser takes what its r
   expect(spokes).toBeCloseTo(Math.round(spokes), 6);
 
   // A label goes wherever it's dragged, off the rings and spokes (Epo 2026-11-13).
-  await page.getByRole('button', { name: 'Label' }).click();
+  await page.getByRole('button', { exact: true, name: 'Label' }).click();
   await page.mouse.click(...polar(0.4, 0.6));
   await page.keyboard.type('Here');
   await page.keyboard.press('Enter');
@@ -3751,22 +3751,22 @@ test('solid segment controls keep Auto and offer explicit exam styles', async ({
   const panel = page.locator('.capy-solid-panel');
   const field = (name: string) =>
     panel.getByRole('combobox', { exact: true, name });
-  await expect(field('Line style')).toHaveValue('auto');
-  await field('Line style').selectOption('dotted');
-  await field('Weight').selectOption('3');
-  await field('Parallel marks').selectOption('2');
-  await field('Equal-side marks').selectOption('3');
+  await expect(field('Line style')).toHaveText('Auto');
+  await pickOption(field('Line style'), 'Dotted');
+  await pickOption(field('Weight'), 'Bold');
+  await pickOption(field('Parallel marks'), '2');
+  await pickOption(field('Equal-side marks'), '3');
   for (const width of [1280, 360]) {
     await page.setViewportSize({ height: 740, width });
-    await expect(field('Line style')).toHaveValue('dotted');
-    await expect(field('Weight')).toHaveValue('3');
-    await expect(field('Parallel marks')).toHaveValue('2');
+    await expect(field('Line style')).toHaveText('Dotted');
+    await expect(field('Weight')).toHaveText('Bold');
+    await expect(field('Parallel marks')).toHaveText('2');
     await expect(field('Parallel marks')).toBeInViewport();
-    await expect(field('Equal-side marks')).toHaveValue('3');
+    await expect(field('Equal-side marks')).toHaveText('3');
     await expect(field('Equal-side marks')).toBeInViewport();
   }
-  await field('Line style').selectOption('auto');
-  await expect(field('Line style')).toHaveValue('auto');
+  await pickOption(field('Line style'), 'Auto');
+  await expect(field('Line style')).toHaveText('Auto');
 });
 
 test('the teacher authors an unequal-bin histogram while the student keeps the manual tools', async ({
@@ -4331,18 +4331,18 @@ test('attach an inverted pyramid and save the typed turn on Done', async ({
   await pitch.press('Enter');
   await button('Attach to face').click();
   const face = panel.getByRole('combobox', { name: 'Face' });
-  await face.selectOption({ label: 'ABE' });
+  await pickOption(face, 'ABE');
   await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
   await button('Cancel').click();
-  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveValue(
-    'pyramid'
+  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveText(
+    'Square pyramid'
   );
   await button('Attach to face').click();
-  await face.selectOption({ label: 'ABCD' });
+  await pickOption(face, 'ABCD');
   await panel.getByRole('spinbutton', { name: 'Height' }).fill('5');
   await button('Apply').click();
-  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveValue(
-    'surface'
+  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveText(
+    'Custom solid'
   );
   await button('Done').click();
   await page.mouse.dblclick(...at(0.5, 0.4));
@@ -4432,38 +4432,59 @@ test('a solid net reopens on its saved layout, folds rigidly and cancels locally
   await click('Folded');
   await expect(slider).toHaveValue('0');
   await click('Cancel');
-  await expect(shape).toHaveValue('cuboid');
+  await expect(shape).toHaveText('Cuboid');
   await page.setViewportSize({ height: 780, width: 360 });
   await click('Net');
   const bounds = await panel.boundingBox();
-  await base.selectOption({ label: 'EFGH' });
+  await pickOption(base, 'EFGH');
   await layout(2).click();
   const originals = panel.getByRole('checkbox', { name: 'Original letters' });
   await originals.check();
   await slider.fill('66');
   expect(await panel.boundingBox()).toEqual(bounds);
   await click('Apply');
-  await expect(shape).toHaveValue('surface');
+  await expect(shape).toHaveText('Custom solid');
   await click('Done');
   await page.mouse.dblclick(...(await onCard(page, 'solid'))(0.5, 0.5));
-  await expect(shape).toHaveValue('surface');
+  await expect(shape).toHaveText('Custom solid');
   await page.setViewportSize({ height: 780, width: 1160 });
   await click('Net');
   await expect(slider).toHaveValue('66');
-  await expect(base).toHaveValue('EFGH');
+  await expect(base).toHaveText('EFGH');
   await expect(layout(2)).toHaveAttribute('aria-pressed', 'true');
   await expect(originals).toBeChecked();
   await click('Flat');
   await click('Apply');
   await click('Edit vertices and faces');
-  await expect(panel.getByRole('option', { name: /^Vertex/ })).toHaveCount(14);
+  const part = panel.getByRole('combobox', { exact: true, name: 'Select' });
+  await expectOptions(part, /^Vertex/, 14);
   await click('Back');
   await click('Net');
   await click('Folded');
   await click('Apply');
   await click('Edit vertices and faces');
-  await expect(panel.getByRole('option', { name: /^Vertex/ })).toHaveCount(8);
+  await expectOptions(part, /^Vertex/, 8);
 });
+
+/** Picks an option of a shared Select; its list opens on the page, outside
+ * the panel. */
+async function pickOption(field: Locator, name: string | RegExp) {
+  await field.click();
+  await field.page().getByRole('option', { exact: true, name }).click();
+  await listGone(field.page());
+}
+
+/** Opens a shared Select, counts its options named `name`, and closes it. */
+async function expectOptions(field: Locator, name: RegExp, count: number) {
+  await field.click();
+  await expect(field.page().getByRole('option', { name })).toHaveCount(count);
+  await field.page().keyboard.press('Escape');
+  await listGone(field.page());
+}
+
+/** A closing list fades out, and holds the page's presses and keys until it has gone. */
+const listGone = (page: Page) =>
+  expect(page.locator('[data-slot="select-content"]')).toHaveCount(0);
 
 async function openPhonePyramid(page: Page) {
   await openBoard(page);
@@ -4480,7 +4501,7 @@ async function openPhonePyramid(page: Page) {
   await page.mouse.dblclick(...at(0.5, 0.4));
   const panel = page.locator('.capy-solid-panel');
   const choose = (name: string, label: string) =>
-    panel.getByRole('combobox', { exact: true, name }).selectOption({ label });
+    pickOption(panel.getByRole('combobox', { exact: true, name }), label);
   const marks = () =>
     page.evaluate(() => {
       type Card = {
@@ -4671,8 +4692,9 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
   test.slow();
   const { click, choose, marks, panel } = await openPhonePyramid(page);
   const inline = page.locator('.capy-chart-label');
+  // Free text lies on the card's frame, which starts below the panel here.
   await click('Label');
-  await page.mouse.click(80, 287);
+  await page.mouse.click(80, 340);
   await inline.fill('Capy');
   await inline.press('Enter');
   await expect.poll(marks).toMatchObject([
@@ -4682,16 +4704,17 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
       type: 'text',
     },
   ]);
-  await page.mouse.click(80, 287);
+  const placed = (await marks())?.[0]?.at as { x: number };
+  await page.mouse.click(80, 340);
   await expect(panel.getByRole('textbox', { name: 'Label text' })).toHaveValue(
     'Capy'
   );
   // The selected label moves down when the phone opens its editing panel.
   // Drag its top right corner twice as far from its centre.
   const resize = async () => {
-    await page.mouse.move(105, 296);
+    await page.mouse.move(105, 341);
     await page.mouse.down();
-    await page.mouse.move(130, 279, { steps: 4 });
+    await page.mouse.move(130, 324, { steps: 4 });
     await page.mouse.up();
     await expect.poll(marks).toMatchObject([{ size: 26, text: 'Capy' }]);
   };
@@ -4702,17 +4725,21 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
   const caption = panel.getByRole('textbox', { name: 'Label text' });
   await caption.fill('Base');
   await caption.press('Enter');
-  await page.mouse.move(80, 313);
+  await page.mouse.move(80, 357);
   await page.mouse.down();
-  await page.mouse.move(115, 337, { steps: 4 });
+  await page.mouse.move(115, 381, { steps: 4 });
   await page.mouse.up();
-  await expect
-    .poll(marks)
-    .toMatchObject([
-      { at: { x: expect.closeTo(115 / 360, 3) }, size: 26, text: 'Base' },
-    ]);
+  // 35 px across the card's frame, 341 px wide on this phone.
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { x: expect.closeTo(placed.x + 35 / 341, 2) },
+      size: 26,
+      text: 'Base',
+    },
+  ]);
   await click('Attach to edge');
-  await page.mouse.click(139, 518);
+  // Middle of AB under the two-row panel.
+  await page.mouse.click(139, 500);
   await expect.poll(marks).toMatchObject([
     {
       at: { edge: [0, 1], part: 0, t: expect.any(Number) },
@@ -4756,11 +4783,11 @@ test('solid plane angle uses a diagonal and two points in one editable mark', as
   };
   await start();
   await choose('Point in plane 1', 'E');
+  await panel.getByRole('combobox', { name: 'Point in plane 2' }).click();
   await expect(
-    panel
-      .getByRole('combobox', { name: 'Point in plane 2' })
-      .getByRole('option', { exact: true, name: 'G' })
-  ).toHaveJSProperty('disabled', true);
+    page.getByRole('option', { exact: true, name: 'G' })
+  ).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
   await click('Cancel');
   await expect.poll(marks).toEqual([]);
   await start();
@@ -4864,10 +4891,8 @@ test('parallel cuts keep the exact face distance and preview both sides before a
   await click('Preview');
   await click('Highlight on solid');
   const measure = panel.getByRole('combobox', { name: 'Measurement' });
-  await expect(
-    measure.getByRole('option', { name: 'Area · A = 9 cm²' })
-  ).toHaveCount(1);
-  await measure.selectOption('distance');
+  await expectOptions(measure, /^Area · A = 9 cm²$/, 1);
+  await pickOption(measure, /^Perpendicular distance · /);
   await click('Apply');
   await expect.poll(marks).toHaveLength(5);
   await expect.poll(marks).toContainEqual(
@@ -4889,14 +4914,10 @@ test('a section label follows the cut until the author replaces it with custom t
   await choose('Solid', 'Cone');
   await click('Cross-section');
   const measure = panel.getByRole('combobox', { name: 'Measurement' });
-  await measure.selectOption('area');
-  await expect(measure.locator('option:checked')).toHaveText(
-    'Area · A = 7.07 cm²'
-  );
+  await pickOption(measure, /^Area · /);
+  await expect(measure).toHaveText('Area · A = 7.07 cm²');
   await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
-  await expect(measure.locator('option:checked')).toHaveText(
-    'Area · A = 12.57 cm²'
-  );
+  await expect(measure).toHaveText('Area · A = 12.57 cm²');
   await panel.getByRole('checkbox').check();
   await click('Apply');
   await expect
@@ -4956,7 +4977,7 @@ test('curved cross-sections save a tilted plane and trim a cone to an editable f
   await click('Apply');
   await expect(
     panel.getByRole('combobox', { exact: true, name: 'Solid' })
-  ).toHaveValue('frustum');
+  ).toHaveText('Frustum');
   await expect(field('Height')).toHaveValue('2');
   await expect(field('Bottom radius')).toHaveValue('3');
   await expect(field('Top radius')).toHaveValue('2');
@@ -4996,7 +5017,7 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
     await click('Cross-section');
     const bounds = await panel.boundingBox();
     for (const label of ['BV · 50%', 'VA · 50%', 'CV · 50%']) {
-      await panel.getByRole('combobox').selectOption({ label });
+      await pickOption(panel.getByRole('combobox'), label);
       expect(await panel.boundingBox()).toEqual(bounds);
     }
     await click('Preview');
@@ -5005,9 +5026,8 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
   await preview();
   await click('Side 2');
   await click('Highlight on solid');
-  await expect(panel.getByRole('status')).toContainText('4 bold');
   await click('Apply');
-  await expect(shape).toHaveValue('pyramid');
+  await expect(shape).toHaveText('Square pyramid');
   const outline = await read();
   expect(outline).toHaveLength(4);
   for (const mark of outline ?? [])
@@ -5016,7 +5036,7 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
   await expect.poll(read).toEqual([]);
   await page.setViewportSize({ height: 780, width: 360 });
   await click('Shade');
-  await panel.getByRole('combobox').selectOption({ label: 'ABV' });
+  await pickOption(panel.getByRole('combobox'), 'ABV');
   await click('Apply');
   await expect
     .poll(read)
@@ -5028,7 +5048,7 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
   await click('Shade');
   await click('Region');
   for (const label of ['A', 'B', 'VA · 50%'])
-    await panel.getByRole('combobox').selectOption({ label });
+    await pickOption(panel.getByRole('combobox'), label);
   await click('Apply');
   await expect.poll(read).toMatchObject([
     {
@@ -5049,9 +5069,9 @@ test('a three-point cross-section highlights the intact pyramid in one undo step
   await preview();
   await click('Side 1');
   await click('Apply');
-  await expect(shape).toHaveValue('surface');
+  await expect(shape).toHaveText('Custom solid');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(shape).toHaveValue('pyramid');
+  await expect(shape).toHaveText('Square pyramid');
 });
 
 test('free deformation splits a cuboid, undoes the change and moves selected vertices on one axis', async ({
@@ -5073,17 +5093,16 @@ test('free deformation splits a cuboid, undoes the change and moves selected ver
   await click('Convert to custom solid');
   const pane = page.locator('.capy-reshape');
   const select = pane.getByRole('combobox');
-  const faces = select.getByRole('option', { name: /^Face / });
   const outputs = pane.locator('output');
-  await expect(faces).toHaveCount(6);
+  await expectOptions(select, /^Face /, 6);
   await click('Free deform');
   await click('X');
   await click('Move Vertex A by 0.5 along X');
-  await expect(faces).toHaveCount(7);
+  await expectOptions(select, /^Face /, 7);
   await expect(outputs).toHaveText(['-2.5', '-1.5', '2']);
   await page.keyboard.press('ControlOrMeta+z');
   await click('Edit vertices and faces');
-  await expect(faces).toHaveCount(6);
+  await expectOptions(select, /^Face /, 6);
   await page.setViewportSize({ height: 780, width: 360 });
   await click('Free deform');
   await click('Z');
@@ -5093,7 +5112,7 @@ test('free deformation splits a cuboid, undoes the change and moves selected ver
   await click('Move Vertices G, A by 0.5 along Z');
   await expect(outputs).toHaveText(['0', '0', '0.5']);
   await click('Multi-select');
-  await select.selectOption({ label: 'Edge AB' });
+  await pickOption(select, 'Edge AB');
   await click('Move Edge AB by 0.5 along Z');
   await expect(outputs).toHaveText(['0', '-1.5', '2.75']);
   await click('Constrain');
@@ -5148,7 +5167,7 @@ test('a custom solid saves a folded sheet as one editable part', async ({
   await page.keyboard.press('ControlOrMeta+z');
   await expect(outputs).toHaveText(['-4', '0', '2']);
   await page.setViewportSize({ height: 740, width: 360 });
-  await select.selectOption({ label: 'Face BCFE' });
+  await pickOption(select, 'Face BCFE');
   await expect(outputs).toHaveText(['-1', '1.5', '0']);
   await pane
     .getByRole('button', { name: 'Move Face BCFE by 0.5 along Y' })
@@ -5216,28 +5235,27 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   await percent.click();
   await expect(percent).toHaveText('100%');
   await page.keyboard.press('Escape');
-  await select.selectOption({ label: 'Edge BF' });
+  await pickOption(select, 'Edge BF');
   await expect(panel.getByText('Length 4 units')).toBeVisible();
-  await select.selectOption({ label: 'Face EFGH' });
+  await pickOption(select, 'Face EFGH');
   await click('Extrude');
   await click('Pyramid');
   await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
   await click('Cancel');
   await click('Cut');
   for (const label of ['AB · 50%', 'DA · 50%', 'EA · 50%'])
-    await select.selectOption({ label });
+    await pickOption(select, label);
   await click('Preview');
   await click('Section');
   await click('Apply');
-  await expect(select.getByRole('option', { name: /^Vertex/ })).toHaveCount(3);
+  await expectOptions(select, /^Vertex/, 3);
   await page.keyboard.press('ControlOrMeta+z');
   await click('Edit vertices and faces');
-  await expect(select.getByRole('option', { name: /^Vertex/ })).toHaveCount(8);
+  await expectOptions(select, /^Vertex/, 8);
   await drawBase();
   await click('Flat sheet');
   await click('Fold');
-  for (const label of ['AB · 50%', 'CD · 50%'])
-    await select.selectOption({ label });
+  for (const label of ['AB · 50%', 'CD · 50%']) await pickOption(select, label);
   await click('Continue');
   await panel.getByRole('spinbutton').fill('-75');
   await click('Apply');

@@ -20,6 +20,7 @@ import {
 import { fitsNet, type Layout, netLayouts } from '@/features/solid/net';
 import type { Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
+import { selectField } from './solidFields';
 
 export type Net = {
   mode: 'net';
@@ -254,8 +255,8 @@ function silhouette(layout: Layout, base: number) {
 
 export function netPanel(op: Net, refresh: () => void) {
   const faceName = (ids: number[]) => ids.map((i) => op.labels[i]).join('');
-  const selectBase = (e: Event) => {
-    setNetBase(op, (e.target as HTMLSelectElement).selectedIndex);
+  const selectBase = (value: string) => {
+    setNetBase(op, Number(value));
     refresh();
   };
   const show = (open: number) => {
@@ -276,7 +277,15 @@ export function netPanel(op: Net, refresh: () => void) {
     refresh();
   }}/></label></div>
   <label><span>${m.drawing_board_net_base()}</span>
-  <select @change=${selectBase}>${op.closed.faces.map((face, i) => html`<option .selected=${live(i === op.base)}>${faceName(face)}</option>`)}</select></label>
+  ${selectField({
+    ariaLabel: m.drawing_board_net_base(),
+    onChange: selectBase,
+    options: op.closed.faces.map((face, i) => ({
+      label: faceName(face),
+      value: String(i),
+    })),
+    value: String(op.base),
+  })}</label>
   ${
     op.choices.length
       ? html`
@@ -314,5 +323,5 @@ export function netPanel(op: Net, refresh: () => void) {
   </div>`
       : nothing
   }
-  <div class="capy-reshape-hint" role="status" ?data-blocked=${op.blocked}>${op.blocked ? m.drawing_board_net_error() : m.drawing_board_net_help()}</div>`;
+  <div class="capy-reshape-hint" role="status" ?data-blocked=${op.blocked}>${op.blocked ? m.drawing_board_net_error() : nothing}</div>`;
 }

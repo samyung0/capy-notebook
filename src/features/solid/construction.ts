@@ -357,6 +357,13 @@ export function sliceSolid(s: Surface, sites: CutSite[]) {
   );
 }
 
+/** For each corner of a cut's kept half, the source corner it was, or -1 for a
+ * new corner on the cut: kept corners are copied unchanged. */
+export const cutSources = (source: Surface, half: Surface) =>
+  half.vertices.map((v) =>
+    source.vertices.findIndex((p) => p.every((n, i) => n === v[i]))
+  );
+
 // Measure inward along a unit normal. The selected face always belongs
 // to the negative half, even on a custom mesh with reversed winding.
 function basePlane(s: Surface, face: number) {
@@ -393,7 +400,9 @@ function splitPlane(s: Surface, n: Vec3, d: number[]) {
   for (const [a, b] of edgesOf(s)) {
     if (Math.min(d[a], d[b]) >= -EPS || Math.max(d[a], d[b]) <= EPS) continue;
     const t = d[a] / (d[a] - d[b]);
-    const i = vertices.push(locationOf(s, { a, b, t })) - 1;
+    // Round as net poses do, so a cut stores no floating-point noise.
+    const at = locationOf(s, { a, b, t }).map((n) => Number(n.toFixed(10)));
+    const i = vertices.push(at as Vec3) - 1;
     refs.push({ edge: [a, b], part: 0, t });
     plane.push(i);
     crossings.set(edgeKey(a, b), i);

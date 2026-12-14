@@ -1,6 +1,9 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useId } from 'react';
 import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { Input, InputError } from '@/components/ui/Input';
 import { PopoverClose } from '@/components/ui/Popover';
 import type { ConstructionRule, GraphElement } from '@/features/graph/model';
 import type { GraphTools } from '@/features/graph/tools';
@@ -12,16 +15,34 @@ type Source = Extract<
   GraphElement,
   { type: 'point' | 'segment' | 'line' | 'angle' }
 >;
-type Draft = {
-  kind: string;
-  start: string;
-  end: string;
-  from: string;
-  first: string;
-  second: string;
-};
+const ratioOf = (first?: string, second?: string) =>
+  graphRatio.safeParse([Number(first), Number(second)]);
 
-function draft(mark: Source): Partial<Draft> {
+const RATIO_PARTS = ['first', 'second'] as const;
+
+/** Only a ratio is typed. Each part gets its own field error from the
+ * shared rule. */
+export const constructionDraft = z
+  .object({
+    end: z.string().optional(),
+    first: z.string().optional(),
+    from: z.string().optional(),
+    kind: z.string().optional(),
+    second: z.string().optional(),
+    start: z.string().optional(),
+  })
+  .superRefine(({ kind, first, second }, ctx) => {
+    if (kind !== 'divide') return;
+    for (const { path } of ratioOf(first, second).error?.issues ?? [])
+      ctx.addIssue({
+        code: 'custom',
+        message: m.graph_construct_ratio_error(),
+        path: [RATIO_PARTS[Number(path[0])]],
+      });
+  });
+type Draft = z.input<typeof constructionDraft>;
+
+function draft(mark: Source): Draft {
   if (mark.type === 'point') return { start: mark.id };
   if (mark.type === 'angle')
     return {
@@ -44,7 +65,7 @@ function ruleFor({
   if (!start || !end) return null;
   const of: [string, string] = [start, end];
   if (kind === 'divide') {
-    const ratio = graphRatio.safeParse([Number(first), Number(second)]);
+    const ratio = ratioOf(first, second);
     return ratio.success ? { kind, of, ratio: ratio.data } : null;
   }
   if (
@@ -71,9 +92,13 @@ export function GraphConstruction({
   canConstruct: GraphTools['canConstruct'];
   onConstruct: GraphTools['construct'];
 }) {
-  const { register, setValue, watch } = useForm<Draft>({
+  const { register, setValue, watch, formState } = useForm({
     defaultValues: draft(mark),
+    mode: 'onChange',
+    resolver: zodResolver(constructionDraft),
   });
+  const { errors } = formState;
+  const errorId = useId();
   const fields = watch();
   const { kind } = fields;
   const rule = ruleFor(fields);
@@ -117,20 +142,22 @@ export function GraphConstruction({
       {kind === 'divide' ? (
         <>
           <div className="grid grid-cols-2 gap-2">
-            <Input
-              {...register('first')}
-              aria-label={m.graph_construct_first()}
-              inputMode="decimal"
-              placeholder={m.graph_construct_first()}
-            />
-            <Input
-              {...register('second')}
-              aria-label={m.graph_construct_second()}
-              inputMode="decimal"
-              placeholder={m.graph_construct_second()}
-            />
+            {RATIO_PARTS.map((part) => (
+              <Input
+                {...register(part)}
+                aria-describedby={errors[part] ? errorId : undefined}
+                aria-invalid={Boolean(errors[part])}
+                aria-label={
+                  part === 'first'
+                    ? m.graph_construct_first()
+                    : m.graph_construct_second()
+                }
+                inputMode="decimal"
+                key={part}
+              />
+            ))}
           </div>
-          <p className="text-fg-muted text-xs">{m.graph_construct_ratio()}</p>
+          <InputError errors={[errors.first, errors.second]} id={errorId} />
         </>
       ) : (
         kind &&

@@ -260,7 +260,7 @@ Mark types:
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.
   - Add the line itself as a segment.
-- `planeAngle` takes four point places in `at` and a `text` label. For planes ABC and ABD use A, B, C, D in that order. AB is their shared line, which can be a diagonal. C and D must be off the line and the four points must be noncoplanar. The mark draws the shared line, two perpendiculars from a common foot, and the smaller angle up to 90°. An existing segment on the line keeps its style.
+- `planeAngle` takes four point places in `at` and a `text` label. For planes ABC and ABD use A, B, C, D in that order. AB is their shared line, which can be a diagonal. Keep C and D off the line and the four points noncoplanar: a mark without them is stored but not drawn. The mark draws the shared line, a perpendicular from a common foot into each half-plane, towards C and towards D, and the angle between those half-planes, from 0° to 180°: the angle between a pyramid's adjacent faces can be obtuse. An existing segment on the line keeps its style.
 - `faceAngle`: `{"faces": [{"part", "face"}, {"part", "face"}], "text"}`: the angle between two faces that share an edge.
 - `length`: `{"at": ..., "text"}`, a label beside one of:
   - an edge `{"part", "edge": [a, b]}`;
@@ -272,7 +272,7 @@ To move a label while keeping its attachment, use `labelOffset: [dx, dy]` on the
 
 To resize a solid label, set `size` on its mark to a whole number from {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} px, before card scaling. This works on `text`, `point`, `name`, `length`, all angle types, a measured `section` and `sectionLabel`. For an automatic vertex letter, add a `name` with that letter and size. Omit `size` for 14 px names, 17 px angles or 13 px other labels.
 
-Text is up to {{.Limit.SOLID_TEXT_MAX}} characters. A card shows at most {{.Limit.SOLID_MARKS_MAX}} marks at once and keeps {{.Limit.SOLID_MARKS_KEPT_MAX}}, those hidden with another kind included.
+Text is up to {{.Limit.SOLID_TEXT_MAX}} UTF-16 units. A card shows at most {{.Limit.SOLID_MARKS_MAX}} marks at once and keeps {{.Limit.SOLID_MARKS_KEPT_MAX}}, those hidden with another kind included.
 
 A cuboid's space diagonal AG with its angle to the base and its edges labelled:
 

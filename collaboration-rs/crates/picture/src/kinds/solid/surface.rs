@@ -4,7 +4,8 @@ use super::mesh::{
     EPS, Solid, V3, cross, dot, edge_key, length3, mean, mul, same_place, sub, unit,
 };
 use board_catalog::limits::{
-    SOLID_EDGES_MAX, SOLID_FACE_CORNERS_MAX, SOLID_FACES_MAX, SOLID_SIZE_MAX, SOLID_VERTICES_MAX,
+    SOLID_EDGES_MAX, SOLID_FACE_CORNERS_MAX, SOLID_FACES_MAX, SOLID_NET_OPEN_MAX, SOLID_SIZE_MAX,
+    SOLID_VERTICES_MAX,
 };
 use std::collections::{HashMap, HashSet};
 use yrs::Any;
@@ -67,7 +68,7 @@ pub fn read(fields: &HashMap<String, Any>) -> Option<Surface> {
         let parents = array(source.get("parents")?)?;
         let open = number(source.get("open")?)?;
         if open.fract() != 0.0
-            || !(1.0..=100.0).contains(&open)
+            || !(1.0..=SOLID_NET_OPEN_MAX as f64).contains(&open)
             || parents.len() != n
             || closed.faces.len() != n
         {

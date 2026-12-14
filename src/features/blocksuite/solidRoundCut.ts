@@ -15,6 +15,7 @@ import { type Solid, solidOf } from '@/features/solid/mesh';
 import { sectionRange } from '@/features/solid/roundSection';
 import { roundMeasures } from '@/features/solid/sectionMeasure';
 import { m } from '@/i18n';
+import { numberField, selectField } from './solidFields';
 import { rounded } from './solidHandles';
 
 type SectionMark = Extract<PlacedMark, { type: 'section' }>;
@@ -177,7 +178,16 @@ export class RoundCut {
       set: (v: string) => void,
       disabled = false
     ) => html`<label><span>${label}</span>
-    <input type="number" step="any" min=${min} max=${max} ?disabled=${disabled} .value=${live(value)} @input=${(e: Event) => set((e.target as HTMLInputElement).value)}/></label>`;
+    ${numberField({
+      ariaLabel: label,
+      disabled,
+      invalid: m.drawing_board_round_invalid(),
+      max,
+      min,
+      onInput: set,
+      step: 'any',
+      value,
+    })}</label>`;
     const position = (
       unit: 'distance' | 'percent',
       label: string,
@@ -217,11 +227,19 @@ export class RoundCut {
       ${
         this.form.length > 1
           ? html`<label>${m.drawing_board_round_part()}
-        <select @change=${(e: Event) => {
-          this.part = (e.target as HTMLSelectElement).selectedIndex;
-          this.typed = undefined;
-          refresh();
-        }}>${this.form.map((part, i) => html`<option .selected=${live(i === this.part)}>${i + 1} · ${kindName(part.kind)}</option>`)}</select></label>`
+        ${selectField({
+          ariaLabel: m.drawing_board_round_part(),
+          onChange: (value) => {
+            this.part = Number(value);
+            this.typed = undefined;
+            refresh();
+          },
+          options: this.form.map((part, i) => ({
+            label: `${i + 1} · ${kindName(part.kind)}`,
+            value: String(i),
+          })),
+          value: String(this.part),
+        })}</label>`
           : nothing
       }
       <div class="capy-build-actions">
@@ -254,32 +272,47 @@ export class RoundCut {
       ${
         this.canTrim
           ? html`<label>${m.drawing_board_round_result()}
-        <select @change=${(e: Event) => {
-          this.result = (e.target as HTMLSelectElement).value as Result;
-          refresh();
-        }}>
-          <option value="outline" .selected=${live(this.result === 'outline')}>${m.drawing_board_build_outline()}</option>
-          <option value="base" .selected=${live(this.result === 'base')}>${m.drawing_board_slice_near()}</option>
-          <option value="far" .selected=${live(this.result === 'far')}>${m.drawing_board_slice_far()}</option>
-        </select></label>`
+        ${selectField({
+          ariaLabel: m.drawing_board_round_result(),
+          onChange: (value) => {
+            this.result = value as Result;
+            refresh();
+          },
+          options: [
+            { label: m.drawing_board_build_outline(), value: 'outline' },
+            { label: m.drawing_board_slice_near(), value: 'base' },
+            { label: m.drawing_board_slice_far(), value: 'far' },
+          ],
+          value: this.result,
+        })}</label>`
           : nothing
       }
       ${
         this.result === 'outline'
-          ? html`<select aria-label=${m.drawing_board_section_measure()} @change=${(
-              e: Event
-            ) => {
-              const value = (e.target as HTMLSelectElement).value;
-              this.measure = value ? (value as SectionMeasure) : undefined;
-              refresh();
-            }}>
-        <option value="" .selected=${live(!selected)}>${m.drawing_board_measure_none()}</option>
-        ${(Object.keys(measurementNames) as SectionMeasure[]).map((kind) => {
-          const reading = values[kind];
-          if (!reading) return nothing;
-          return html`<option value=${kind} .selected=${live(selected === kind)}>${measurementNames[kind]()} · ${measurementText(kind, reading.value)}</option>`;
-        })}
-      </select>`
+          ? selectField({
+              ariaLabel: m.drawing_board_section_measure(),
+              onChange: (value) => {
+                this.measure = value ? (value as SectionMeasure) : undefined;
+                refresh();
+              },
+              options: [
+                { label: m.drawing_board_measure_none(), value: '' },
+                ...(Object.keys(measurementNames) as SectionMeasure[]).flatMap(
+                  (kind) => {
+                    const reading = values[kind];
+                    return reading
+                      ? [
+                          {
+                            label: `${measurementNames[kind]()} · ${measurementText(kind, reading.value)}`,
+                            value: kind,
+                          },
+                        ]
+                      : [];
+                  }
+                ),
+              ],
+              value: selected,
+            })
           : nothing
       }
       <div role="status" class="capy-reshape-hint" ?data-blocked=${!valid}>${help}</div>

@@ -164,7 +164,9 @@ export function editStatistics(gfx: GfxController, target: Target) {
         });
         id = target.id;
       } else {
-        if (refusesAdds(gfx.doc)) return false;
+        // The board-full toast says why. The draft is not stale, so the
+        // dialog keeps it with Save enabled.
+        if (refusesAdds(gfx.doc)) return true;
         gfx.doc.captureSync();
         id = gfx.surface?.addElement({
           data,

@@ -226,7 +226,7 @@ function Preview({ data }: { data: Statistics | undefined }) {
   }, [data, isDark]);
   return (
     <div className="mx-auto grid aspect-5/3 w-full max-w-96 place-items-center overflow-hidden rounded-card border border-line bg-surface md:sticky md:top-0 md:order-last md:max-w-none">
-      {data ? (
+      {data && (
         <canvas
           aria-label={m.drawing_board_stats_preview()}
           className="block w-full"
@@ -235,10 +235,6 @@ function Preview({ data }: { data: Statistics | undefined }) {
           role="img"
           width={1200}
         />
-      ) : (
-        <p className="max-w-56 px-2 text-center text-fg-muted text-sm">
-          {m.drawing_board_stats_waiting()}
-        </p>
       )}
     </div>
   );
@@ -276,6 +272,7 @@ export function StatisticsEditor({
   onCancel,
 }: {
   initial: StatisticsKind | Statistics;
+  /** False when the diagram changed or was removed while the dialog was open. */
   onSave: (data: Statistics) => boolean;
   onCancel: () => void;
 }) {
@@ -315,7 +312,7 @@ export function StatisticsEditor({
     const valid = checked(kind, draft);
     if (valid.success && !onSave(valid.data)) setStale(true);
   });
-  const input = (name: Field, label: string, placeholder?: string) => {
+  const input = (name: Field, label: string) => {
     const number =
       ((kind === 'examGrid' || name.startsWith('axis.')) &&
         !name.endsWith('.label')) ||
@@ -332,7 +329,6 @@ export function StatisticsEditor({
         aria-label={label}
         id={fieldId(name)}
         key={name}
-        placeholder={placeholder}
         size="sm"
         step={number ? 'any' : undefined}
         type={number ? 'number' : 'text'}
@@ -356,19 +352,6 @@ export function StatisticsEditor({
     kind === 'frequencyPolygon' ||
     kind === 'cumulativeFrequency';
   const examBars = kind === 'examBars';
-  const axisHint =
-    kind === 'frequencyPolygon'
-      ? m.drawing_board_stats_frequency()
-      : kind === 'cumulativeFrequency'
-        ? m.drawing_board_stats_cumulative()
-        : m.drawing_board_stats_density();
-  const hints = {
-    cumulativeFrequency: m.drawing_board_stats_curve_hint,
-    examBars: m.drawing_board_exam_bars_hint,
-    frequencyPolygon: m.drawing_board_stats_polygon_hint,
-    histogram: m.drawing_board_stats_histogram_hint,
-    stemLeaf: m.drawing_board_stats_stem_hint,
-  };
   const list = grouped ? bins : examBars ? bars : rows;
   const cap = grouped || examBars ? STATS_BINS_MAX : STATS_ROWS_MAX;
   const columns: [string, (index: number) => Field][] = examBars
@@ -427,23 +410,18 @@ export function StatisticsEditor({
         <Preview data={result.data} />
         <div className="flex min-w-0 flex-col gap-3">
           {kind === 'examGrid' ? (
-            <>
-              <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
-                <span />
-                <span className="t-label">{m.question_ui_x_axis()}</span>
-                <span className="t-label">{m.question_ui_y_axis()}</span>
-                {axes.map(([key, field]) => (
-                  <div className="contents" key={key}>
-                    <span className="t-label">{field}</span>
-                    {input(`x.${key}`, named(m.question_ui_x_axis(), field))}
-                    {input(`y.${key}`, named(m.question_ui_y_axis(), field))}
-                  </div>
-                ))}
-              </div>
-              <p className="text-fg-muted text-sm">
-                {m.drawing_board_exam_hint()}
-              </p>
-            </>
+            <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+              <span />
+              <span className="t-label">{m.question_ui_x_axis()}</span>
+              <span className="t-label">{m.question_ui_y_axis()}</span>
+              {axes.map(([key, field]) => (
+                <div className="contents" key={key}>
+                  <span className="t-label">{field}</span>
+                  {input(`x.${key}`, named(m.question_ui_x_axis(), field))}
+                  {input(`y.${key}`, named(m.question_ui_y_axis(), field))}
+                </div>
+              ))}
+            </div>
           ) : kind === 'box' ? (
             <>
               <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
@@ -478,11 +456,6 @@ export function StatisticsEditor({
                   )}
                 />
               </div>
-              {schematic && (
-                <p className="text-fg-muted text-sm">
-                  {m.drawing_board_exam_positions_hint()}
-                </p>
-              )}
               <div
                 className={cn(
                   'grid grid-cols-2 items-center gap-2',
@@ -575,22 +548,14 @@ export function StatisticsEditor({
                     htmlFor={fieldId('xLabel')}
                   >
                     <span className="t-label">{m.question_ui_x_axis()}</span>
-                    {input(
-                      'xLabel',
-                      m.question_ui_x_axis(),
-                      grouped ? m.drawing_board_stats_variable() : undefined
-                    )}
+                    {input('xLabel', m.question_ui_x_axis())}
                   </label>
                   <label
                     className="flex min-w-0 flex-col gap-1"
                     htmlFor={fieldId('yLabel')}
                   >
                     <span className="t-label">{m.question_ui_y_axis()}</span>
-                    {input(
-                      'yLabel',
-                      m.question_ui_y_axis(),
-                      grouped ? axisHint : undefined
-                    )}
+                    {input('yLabel', m.question_ui_y_axis())}
                   </label>
                   {grouped && (
                     <label
@@ -610,14 +575,9 @@ export function StatisticsEditor({
                   htmlFor={fieldId('key')}
                 >
                   <span className="t-label">{m.drawing_board_stats_key()}</span>
-                  {input(
-                    'key',
-                    m.drawing_board_stats_key(),
-                    m.drawing_board_stats_key_example()
-                  )}
+                  {input('key', m.drawing_board_stats_key())}
                 </label>
               )}
-              <p className="text-fg-muted text-sm">{hints[kind]()}</p>
               <div
                 className={cn(
                   'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-2',

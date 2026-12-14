@@ -126,7 +126,7 @@ For hatched bars with unknowns use `examBars`. Crowded category names automatica
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"examBars","bars":[{"category":"A","height":40,"label":"8"},{"category":"B","height":86,"label":"k"}],"xLabel":"Group","yLabel":"Count"}}
 ```
 
-A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strictly increasing class boundary than frequencies. Use the actual boundaries, including any continuity correction the question calls for. Frequencies are whole counts from 0 to {{.Limit.STATS_VALUE_MAX}}, with at least one positive. Include empty classes as zero. Capy divides each count by its class width. Here the first two bars have heights 3 and 2. Both axis labels are required, each up to {{.Limit.STATS_LABEL_MAX}} characters.
+A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strictly increasing class boundary than frequencies. Use the actual boundaries, including any continuity correction the question calls for. Frequencies are whole counts from 0 to {{.Limit.STATS_VALUE_MAX}}, with at least one positive. Include empty classes as zero. When every class has the same width, the bars show the frequencies and the vertical scale counts frequency, so label it `Frequency`. When the widths differ, Capy divides each count by its class width and the scale reads frequency density, so label it `Frequency density`. In this unequal example the bars have heights 3, 2 and 1. Both axis labels are required, each up to {{.Limit.STATS_LABEL_MAX}} characters.
 
 ```json
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"histogram","edges":[0,5,15,20],"frequencies":[15,20,5],"xLabel":"Time (min)","yLabel":"Frequency density"}}
@@ -134,7 +134,7 @@ A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strict
 
 Use the same edges, raw frequencies, axis labels and bin limit for a frequency polygon or cumulative frequency curve. If the source table gives cumulative totals, subtract successive totals first. Keep the count for an empty class at zero.
 
-- `frequencyPolygon` requires at least two classes. It joins their midpoints at the supplied counts with straight segments. The first and last points are the first and last midpoints.
+- `frequencyPolygon` requires at least two classes. It joins their midpoints at the supplied counts with straight segments and closes on the horizontal axis: it starts at zero at the midpoint of an empty class before the first, as wide as the first, and ends at zero at the midpoint of an empty class after the last, as wide as the last. The axis extends by those two classes. Do not add the empty end classes yourself. With unequal widths it still plots the raw counts, not densities.
 - `cumulativeFrequency` starts at the first lower boundary with zero observations and plots the running total at each upper boundary. Its smooth curve stays flat across empty classes.
 
 ```json

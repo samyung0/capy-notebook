@@ -68,7 +68,7 @@ it.each(['close', 'replace'])(
       .mockReset()
       .mockResolvedValue(image)
       .mockReturnValueOnce(delayed.then(() => image));
-    fit.mockResolvedValue(image.blob);
+    fit.mockReset().mockResolvedValue(image.blob);
     const add = vi.fn();
     const prepare = async () => ({
       count: 1,
@@ -100,11 +100,17 @@ it.each(['close', 'replace'])(
       expect(load).toHaveBeenCalledOnce();
       if (how === 'close') await click('Close');
       await act(async () => root.render(picker('second')));
+      // Leaving the picker aborts the download under way.
+      expect(load.mock.calls[0][1].signal.aborted).toBe(true);
       await click('Axes');
       await act(async () => finish());
       expect(add).not.toHaveBeenCalled();
       await click(m.canvas_copy_action());
       expect(add).toHaveBeenCalledOnce();
+      // The fit takes the same signal, so it stops with the download.
+      const { signal } = load.mock.calls[1][1];
+      expect(fit.mock.calls[0][2].signal).toBe(signal);
+      expect(signal.aborted).toBe(false);
     } finally {
       await act(async () => root.unmount());
     }

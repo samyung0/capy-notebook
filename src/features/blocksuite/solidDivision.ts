@@ -1,5 +1,4 @@
 import { html, nothing } from 'lit';
-import { live } from 'lit/directives/live.js';
 import { NEAR, offLine } from '@/features/solid/catch';
 import type { Figure, Projection } from '@/features/solid/figure';
 import { freeName, type PlacedMark } from '@/features/solid/form';
@@ -13,6 +12,7 @@ import {
   type Vec3,
 } from '@/features/solid/mesh';
 import { m } from '@/i18n';
+import { numberField, selectField } from './solidFields';
 import { rounded } from './solidHandles';
 
 const modes = {
@@ -151,14 +151,28 @@ export class EdgeDivision {
     const end = this.reversed ? choice?.from : choice?.to;
     const c = this.candidate;
     const invalid = this.first && (this.mode !== 'ratio' || this.second) && !c;
-    const number = (
-      key: 'first' | 'second',
-      name: string
-    ) => html`<input type="number" step="any" min="0" inputmode="decimal"
-      aria-label=${name} .value=${this[key]} @input=${(event: Event) => {
-        this[key] = (event.target as HTMLInputElement).value;
-        update();
-      }}/>`;
+    const length = choice
+      ? m.drawing_board_solid_length_is({ length: rounded(choice.length) })
+      : '';
+    // A distance's limit is the picked edge's length.
+    const limit =
+      this.mode === 'distance' && !choice
+        ? m.drawing_board_divide_pick()
+        : m.drawing_board_divide_invalid({
+            limit: this.mode === 'percent' ? '100%' : length,
+          });
+    const number = (key: 'first' | 'second', name: string) =>
+      numberField({
+        ariaLabel: name,
+        invalid: this.mode === 'ratio' ? m.graph_construct_ratio() : limit,
+        min: 0,
+        onInput: (value) => {
+          this[key] = value;
+          update();
+        },
+        step: 'any',
+        value: this[key],
+      });
     return html`<div class="capy-solid-panel capy-build" role="group" aria-label=${m.drawing_board_divide()}>
       <div class="capy-reshape-head"><strong>${m.drawing_board_divide()}</strong>
         <button type="button" ?disabled=${!choice} @click=${() => {
@@ -166,26 +180,41 @@ export class EdgeDivision {
           update();
         }}>${m.drawing_board_divide_reverse()}</button></div>
       <label><span>${m.drawing_board_divide_edge()}</span>
-        <select .value=${live(String(this.index))} @change=${(event: Event) => {
-          this.index = Number((event.target as HTMLSelectElement).value);
-          this.reversed = false;
+        ${selectField({
+          ariaLabel: m.drawing_board_divide_edge(),
+          onChange: (value) => {
+            this.index = Number(value);
+            this.reversed = false;
+            update();
+          },
+          options: this.choices.map(({ from, to }, i) => {
+            const turned = this.reversed && i === this.index;
+            return {
+              label: `${turned ? to : from} → ${turned ? from : to}`,
+              value: String(i),
+            };
+          }),
+          placeholder: m.drawing_board_divide_pick(),
+          value: String(this.index),
+        })}</label>
+      <label><span>${m.drawing_board_divide_by()}</span>${selectField({
+        ariaLabel: m.drawing_board_divide_by(),
+        onChange: (value) => {
+          this.mode = value as Mode;
+          this.first = '';
+          this.second = '';
           update();
-        }}>
-        <option value="-1" disabled ?selected=${!choice}>${m.drawing_board_divide_pick()}</option>
-        ${this.choices.map(({ from, to }, i) => html`<option value=${i} ?selected=${i === this.index}>${this.reversed && i === this.index ? to : from} → ${this.reversed && i === this.index ? from : to}</option>`)}
-        </select></label>
-      <label><span>${m.drawing_board_divide_by()}</span><select .value=${live(this.mode)} @change=${(
-        event: Event
-      ) => {
-        this.mode = (event.target as HTMLSelectElement).value as Mode;
-        this.first = '';
-        this.second = '';
-        update();
-      }}>${Object.entries(modes).map(([value, name]) => html`<option value=${value}>${name()}</option>`)}</select></label>
+        },
+        options: Object.entries(modes).map(([value, name]) => ({
+          label: name(),
+          value,
+        })),
+        value: this.mode,
+      })}</label>
       ${
         this.mode === 'ratio'
           ? html`<div class="capy-solid-ratio">${number('first', m.drawing_board_divide_first())}<span>∶</span>${number('second', m.drawing_board_divide_second())}</div>`
-          : html`<label><span>${this.mode === 'percent' ? m.drawing_board_slice_percentage() : 'cm'}</span>${number('first', modes[this.mode]())}</label>`
+          : html`<label><span>${this.mode === 'percent' ? m.drawing_board_slice_percentage() : m.drawing_board_solid_cm()}</span>${number('first', modes[this.mode]())}</label>`
       }
       <div class="capy-reshape-hint" role="status" ?data-blocked=${!!choice && !!(invalid || c?.duplicate)}>
         ${
@@ -195,14 +224,22 @@ export class EdgeDivision {
               : invalid
                 ? this.mode === 'ratio'
                   ? m.graph_construct_ratio()
-                  : m.drawing_board_divide_invalid({
-                      limit:
-                        this.mode === 'percent'
-                          ? '100%'
-                          : rounded(choice.length) + ' cm',
+                  : limit
+                : c
+                  ? m.drawing_board_divide_line_at({
+                      end: end ?? '',
+                      length,
+                      percent: rounded(
+                        (this.reversed ? 1 - c.at.t : c.at.t) * 100
+                      ),
+                      start: start ?? '',
                     })
-                : html`${start} → ${end} · ${rounded(choice.length)} cm ${c ? html` · ${rounded((this.reversed ? 1 - c.at.t : c.at.t) * 100)}%` : nothing}`
-            : m.drawing_board_divide_pick_help()
+                  : m.drawing_board_divide_line({
+                      end: end ?? '',
+                      length,
+                      start: start ?? '',
+                    })
+            : nothing
         }
       </div>
       <div class="capy-build-actions"><button type="button" @click=${cancel}>${m.action_cancel()}</button>

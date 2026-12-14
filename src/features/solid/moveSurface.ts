@@ -1,5 +1,5 @@
 import { edgesOf } from './construction';
-import { deformed } from './deform';
+import { deformed, intersects } from './deform';
 import { type Turn, turned, unturned } from './figure';
 import {
   add,
@@ -63,7 +63,9 @@ export function translated(
       : p
   );
   if (free) return deformed(s, vertices, moving);
-  return validSurface(vertices, s.faces) ? { ...s, vertices } : null;
+  if (!validSurface(vertices, s.faces)) return null;
+  const next = { ...s, vertices };
+  return intersects(next) ? null : next;
 }
 
 // A face constrains translation when two independent directions within

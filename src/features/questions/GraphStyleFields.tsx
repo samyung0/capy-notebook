@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import { QUESTION_GRAPH_POLYGON_MAX } from '@/api/limits.generated';
 import { Icon } from '@/components/ui/Icon';
+import { InputError } from '@/components/ui/Input';
 import { Switch } from '@/components/ui/Switch';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { markFunction } from '@/features/graph/curves';
@@ -234,7 +235,6 @@ function ArcBoundary({
   return (
     <>
       {fields}
-      <p className="text-fg-muted text-xs">{m.graph_mark_arc_hint()}</p>
       {mark.fillTo && !draft && (
         <Shading
           onChange={(mode) =>
@@ -323,10 +323,9 @@ function FunctionFill({
               value={range.hi}
             />
           </div>
-          {draft && (
-            <p className="text-fg-muted text-xs" role="status">
-              {m.graph_mark_range_hint()}
-            </p>
+          {/* Both ends typed but not a range: the fill is not saved. */}
+          {draft?.lo && draft.hi && (
+            <InputError>{m.graph_mark_range_invalid()}</InputError>
           )}
         </>
       )}

@@ -122,7 +122,8 @@ pub fn is_solid_form(value: &Any) -> bool {
 }
 
 /// The most parts a mark stands on: an angle's three points.
-const MARK_PARTS_MAX: usize = 3;
+const MARK_PARTS_MAX: usize = board_catalog::limits::SOLID_MARK_PARTS_MAX as usize;
+const LABEL_OFFSET_MAX: f64 = board_catalog::limits::LABEL_OFFSET_MAX as f64;
 const CORNERS_MAX: f64 = board_catalog::limits::SOLID_VERTICES_MAX as f64;
 const FACES_MAX: f64 = board_catalog::limits::SOLID_FACES_MAX as f64;
 
@@ -261,12 +262,11 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
     if let Some(value) = offset
         && (matches!(kind, "segment" | "shade")
             || (kind == "section" && !mark.contains_key("measure"))
-            || !matches!(value, Any::Array(v) if v.len()==2 && v.iter().all(|d|finite(d).is_some_and(|n|n.abs()<=512.0))))
+            || !matches!(value, Any::Array(v) if v.len()==2 && v.iter().all(|d|finite(d).is_some_and(|n|n.abs()<=LABEL_OFFSET_MAX))))
     {
-        return Err(
-            "labelOffset needs two drawing pixel offsets from -512 to 512 on a labelled mark"
-                .into(),
-        );
+        return Err(format!(
+            "labelOffset needs two drawing pixel offsets from -{LABEL_OFFSET_MAX} to {LABEL_OFFSET_MAX} on a labelled mark"
+        ));
     }
     let leader = mark.get("leader");
     if let Some(value) = leader
@@ -374,7 +374,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         && !is_text(mark.get("text"))
     {
         return Err(format!(
-            "this solid mark needs text of at most {SOLID_TEXT_MAX} characters"
+            "this solid mark needs text of at most {SOLID_TEXT_MAX} UTF-16 units"
         ));
     }
     if fits {

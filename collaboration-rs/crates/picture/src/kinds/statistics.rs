@@ -359,7 +359,7 @@ fn line(c: &mut Canvas, x: f64, y: f64, end_x: f64, end_y: f64) {
 
 // Width reserved per digit at 15px, halved for centered labels.
 fn half(label: &str) -> f64 {
-    label.len() as f64 * 4.25
+    label.chars().count() as f64 * 4.25
 }
 
 fn box_plot(
@@ -413,20 +413,18 @@ fn box_plot(
     let mut ticks = Vec::new();
     let mut edge = 8.0;
     for (i, v) in points.into_iter().enumerate() {
-        let (label, radius) = if let BoxAxis::Labels { labels, .. } = &axis {
-            let label = labels[i];
-            if label.is_empty() {
+        let label = if let BoxAxis::Labels { labels, .. } = &axis {
+            if labels[i].is_empty() {
                 continue;
             }
-            (label.to_owned(), label.chars().count() as f64 * 8.0)
+            labels[i].to_owned()
         } else {
             if i > 0 && v == points[i - 1] {
                 continue;
             }
-            let label = js_string(v);
-            let width = half(&label);
-            (label, width)
+            js_string(v)
         };
+        let radius = half(&label);
         let center = x(v).max(edge + radius);
         edge = center + radius + 8.0;
         ticks.push((x(v), center, radius, label));
@@ -618,24 +616,40 @@ fn grouped_plot(
 ) -> Result<(), Refusal> {
     // Integer thousandths for edges and units of 10^-7 for density.
     let milli: Vec<_> = edges.iter().map(|v| (v * 1000.0).round()).collect();
-    let mut values = Vec::with_capacity(frequencies.len() + 1);
-    if plot == Plot::Cumulative {
+    let last = frequencies.len();
+    // Equal classes plot frequency, unequal ones frequency density.
+    let density = plot == Plot::Histogram
+        && milli
+            .windows(2)
+            .any(|pair| pair[1] - pair[0] != milli[1] - milli[0]);
+    // A polygon closes on the axis at the mid-points of an empty class on
+    // either side, each as wide as its neighbour.
+    let mut ticks = milli.clone();
+    let mut values = Vec::with_capacity(frequencies.len() + 2);
+    if plot == Plot::Polygon {
+        ticks.insert(0, 2.0 * milli[0] - milli[1]);
+        ticks.push(2.0 * milli[last] - milli[last - 1]);
+    }
+    if plot != Plot::Histogram {
         values.push(0.0);
     }
     for (i, &n) in frequencies.iter().enumerate() {
         values.push(match plot {
-            Plot::Histogram => n * 1e10 / (milli[i + 1] - milli[i]),
-            Plot::Polygon => n,
+            Plot::Histogram if density => n * 1e10 / (milli[i + 1] - milli[i]),
             Plot::Cumulative => values[i] + n,
+            _ => n,
         });
+    }
+    if plot == Plot::Polygon {
+        values.push(0.0);
     }
     let peak = values.iter().copied().fold(0.0, f64::max);
     let step = tick_step(peak);
     let count = (peak / step).ceil();
-    let last = frequencies.len();
-    let xs: Vec<_> = milli
+    let end = ticks.len() - 1;
+    let xs: Vec<_> = ticks
         .iter()
-        .map(|v| 108.0 + 436.0 * (v - milli[0]) / (milli[last] - milli[0]))
+        .map(|v| 108.0 + 436.0 * (v - ticks[0]) / (ticks[end] - ticks[0]))
         .collect();
     let base = 270.0;
     let font = arial(c, 15.0)?;
@@ -643,7 +657,7 @@ fn grouped_plot(
     c.pen.stroke = Some(paper.rule);
     if plot != Plot::Histogram {
         c.set_line_width(0.6);
-        let span = milli[last] - milli[0];
+        let span = ticks[end] - ticks[0];
         let stride = tick_step(span);
         for i in 1..=(10.0 * span / stride) as usize {
             let x = 108.0 + 436.0 * i as f64 * stride / (10.0 * span);
@@ -662,7 +676,7 @@ fn grouped_plot(
     for i in 0..=count as usize {
         let y = base - 216.0 * i as f64 / count;
         line(c, 108.0, y, 544.0, y);
-        let label = js_string(i as f64 * step / if plot == Plot::Histogram { 1e7 } else { 1.0 });
+        let label = js_string(i as f64 * step / if density { 1e7 } else { 1.0 });
         c.fill_text(&font, &label, 98.0, y, Align::Right, Baseline::Middle)?;
     }
     if plot == Plot::Histogram {
@@ -685,28 +699,29 @@ fn grouped_plot(
     line(c, 108.0, base, 544.0, base);
     c.pen.fill = Some(paper.number);
     let mut next = [0.0, 0.0];
-    let stop = xs[last] - half(&js_string(edges[last])) - 6.0;
-    for (i, v) in edges.iter().enumerate() {
+    let labels: Vec<_> = ticks.iter().map(|v| js_string(v / 1000.0)).collect();
+    let stop = xs[end] - half(&labels[end]) - 6.0;
+    for (i, label) in labels.iter().enumerate() {
         let x = xs[i];
+        let size = half(label);
         line(c, x, base, x, base + 6.0);
-        let label = js_string(*v);
-        let row = if i == last || (x - half(&label) >= next[0] && x + half(&label) <= stop) {
+        let row = if i == end || (x - size >= next[0] && x + size <= stop) {
             0
         } else {
             1
         };
-        if x - half(&label) < next[row] {
+        if x - size < next[row] {
             continue;
         }
         c.fill_text(
             &font,
-            &label,
+            label,
             x,
             289.0 + row as f64 * 18.0,
             Align::Center,
             Baseline::Middle,
         )?;
-        next[row] = x + half(&label) + 6.0;
+        next[row] = x + size + 6.0;
     }
     c.pen.fill = Some(paper.text);
     if plot != Plot::Histogram {
@@ -933,6 +948,41 @@ mod tests {
         record["edges"] = json!([0, 5, 20]);
         record["frequencies"] = json!([2, 0]);
         assert!(valid(record));
+    }
+
+    #[test]
+    fn a_polygon_closes_on_the_axis_at_empty_end_classes() {
+        let fonts = Fonts::load().unwrap();
+        let mut c = Canvas::new(&fonts, Matrix::IDENTITY);
+        grouped_plot(
+            &mut c,
+            &export_paper(),
+            Plot::Polygon,
+            &[0.0, 10.0, 20.0, 30.0],
+            &[2.0, 5.0, 3.0],
+            "Mass",
+            "Frequency",
+        )
+        .unwrap();
+        let dots: Vec<_> = c
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Fill { path, .. } => {
+                    let b = path.bounds();
+                    Some((
+                        f64::from(b.left() + b.right()) / 2.0,
+                        f64::from(b.top() + b.bottom()) / 2.0,
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        // Classes -10..0 and 30..40 extend the axis; their mid-points sit on it.
+        assert_eq!(dots.len(), 5);
+        assert!((dots[0].0 - (108.0 + 436.0 * 5.0 / 50.0)).abs() < 1e-3);
+        assert!((dots[4].0 - (108.0 + 436.0 * 45.0 / 50.0)).abs() < 1e-3);
+        assert!((dots[0].1 - 270.0).abs() < 1e-3 && (dots[4].1 - 270.0).abs() < 1e-3);
     }
 
     #[test]

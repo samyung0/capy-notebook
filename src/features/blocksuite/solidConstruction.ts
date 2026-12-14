@@ -36,6 +36,7 @@ import {
 import { planeDelta } from '@/features/solid/moveSurface';
 import { planarConvex, type Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
+import { numberField, selectField } from './solidFields';
 import { rounded } from './solidHandles';
 import {
   drawNetMatch,
@@ -583,22 +584,29 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
   const cancel = action(m.action_cancel(), cmd.cancel);
   const actions = (...buttons: ReturnType<typeof action>[]) =>
     html`<div class="capy-build-actions">${buttons}</div>`;
-  const numberField = (
+  const number = (
     label: string,
     value: string,
     set: (v: string) => void,
     min: number,
     max: number,
-    step: number | 'any'
+    step: number | 'any',
+    invalid?: string
   ) =>
-    html`<input aria-label=${label} type="number" inputmode="decimal" min=${min} max=${max} step=${step} .value=${live(value)} @input=${(
-      event: Event
-    ) => {
-      set((event.target as HTMLInputElement).value);
-      cmd.refresh();
-    }}/>`;
-  const input = (...args: Parameters<typeof numberField>) =>
-    html`<label><span>${args[0]}</span>${numberField(...args)}</label>`;
+    numberField({
+      ariaLabel: label,
+      invalid,
+      max,
+      min,
+      onInput: (typed) => {
+        set(typed);
+        cmd.refresh();
+      },
+      step,
+      value,
+    });
+  const input = (...args: Parameters<typeof number>) =>
+    html`<label><span>${args[0]}</span>${number(...args)}</label>`;
   const invalid = note(m.drawing_board_build_invalid());
   const body = () => {
     switch (op.mode) {
@@ -631,37 +639,54 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
         ${
           op.region
             ? html`
-          ${note(sites.length >= 3 && !valid ? m.drawing_board_shade_invalid() : m.drawing_board_shade_pick())}
+          ${note(sites.length >= 3 && !valid ? m.drawing_board_shade_invalid() : '')}
           <div class="capy-build-actions">${sites.map(({ a, b, t }, i) =>
             action(
               (a === b
                 ? op.labels[a]
-                : names([a, b]) + ' · ' + rounded(t * 100) + '%') + ' ×',
+                : m.drawing_board_build_edge_at({
+                    edge: names([a, b]),
+                    percent: rounded(t * 100),
+                  })) + ' ×',
               edit(() => sites.splice(i, 1))
             )
           )}</div>
           ${
             sites.length < maxRegion
-              ? html`<select aria-label=${m.drawing_board_build_choose()} @change=${(
-                  e: Event
-                ) => {
-                  const el = e.target as HTMLSelectElement;
-                  if (el.selectedIndex > 0)
-                    pickSite(sites, options[el.selectedIndex - 1], maxRegion);
-                  el.selectedIndex = 0;
-                  cmd.refresh();
-                }}><option disabled selected>${m.drawing_board_build_choose()}</option>${options.map(({ a, b }) => html`<option>${a === b ? op.labels[a] : names([a, b]) + ' · 50%'}</option>`)}</select>`
+              ? selectField({
+                  ariaLabel: m.drawing_board_build_choose(),
+                  onChange: (value) => {
+                    pickSite(sites, options[Number(value)], maxRegion);
+                    cmd.refresh();
+                  },
+                  options: options.map(({ a, b }, i) => ({
+                    label:
+                      a === b
+                        ? op.labels[a]
+                        : m.drawing_board_build_edge_at({
+                            edge: names([a, b]),
+                            percent: '50',
+                          }),
+                    value: String(i),
+                  })),
+                  placeholder: m.drawing_board_build_choose(),
+                  value: '',
+                })
               : nothing
           }
         `
-            : html`
-        ${note(m.drawing_board_shade_face_help())}
-        <select aria-label=${m.drawing_board_shade_face()} @change=${(
-          e: Event
-        ) => {
-          op.face = (e.target as HTMLSelectElement).selectedIndex;
-          cmd.refresh();
-        }}>${source.faces.map((face, i) => html`<option .selected=${live(i === op.face)}>${names(face)}</option>`)}</select>`
+            : selectField({
+                ariaLabel: m.drawing_board_shade_face(),
+                onChange: (value) => {
+                  op.face = Number(value);
+                  cmd.refresh();
+                },
+                options: source.faces.map((face, i) => ({
+                  label: names(face),
+                  value: String(i),
+                })),
+                value: String(op.face),
+              })
         }
         ${actions(
           cancel,
@@ -675,15 +700,20 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       }
       case 'base':
         return html`
-    <label><span>${m.drawing_board_build_grid()}</span><select @change=${(
-      e: Event
-    ) => {
-      op.spacing = Number((e.target as HTMLSelectElement).value);
-      cmd.refresh();
-    }}>
-      ${[5, 10, 20].map((n) => html`<option .selected=${live(n === op.spacing)} ?disabled=${op.points.some((pt) => pt.some((v) => Math.abs(v) > n))} value=${n}>${2 * n} × ${2 * n}</option>`)}
-    </select></label>
-    ${note(op.points.length >= 3 && !next ? m.drawing_board_build_base_error() : next && next.faces.length > 1 ? m.drawing_board_build_panels() : m.drawing_board_build_base_help())}
+    <label><span>${m.drawing_board_build_grid()}</span>${selectField({
+      ariaLabel: m.drawing_board_build_grid(),
+      onChange: (value) => {
+        op.spacing = Number(value);
+        cmd.refresh();
+      },
+      options: [5, 10, 20].map((n) => ({
+        disabled: op.points.some((pt) => pt.some((v) => Math.abs(v) > n)),
+        label: `${2 * n} × ${2 * n}`,
+        value: String(n),
+      })),
+      value: String(op.spacing),
+    })}</label>
+    ${note(op.points.length >= 3 && !next ? m.drawing_board_build_base_error() : next && next.faces.length > 1 ? m.drawing_board_build_panels() : '')}
     ${actions(
       action(
         m.drawing_board_build_prism(),
@@ -720,7 +750,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
         const offsets = (label: string, values: Displacement) => html`
           <div role="group" aria-label=${label} class="capy-build-offset">
             <span>${label}</span>
-            ${numberField(
+            ${number(
               along,
               values[0],
               (v) => {
@@ -730,7 +760,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
               40,
               0.5
             )}
-            ${numberField(
+            ${number(
               across,
               values[1],
               (v) => {
@@ -751,15 +781,18 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
         ? nothing
         : html`
       <label><strong>${m.drawing_board_solid_attach()}</strong>
-      <select aria-label=${m.drawing_board_solid_base_face()} @change=${(
-        e: Event
-      ) => {
-        op.face = (e.target as HTMLSelectElement).selectedIndex;
-        cmd.refresh();
-      }}>
-        ${op.sheet.faces.map((face, index) => html`<option .selected=${live(index === op.face)}>${letters(face)}</option>`)}
-      </select></label>
-      ${op.value ? nothing : note(m.drawing_board_solid_attach_help())}`
+      ${selectField({
+        ariaLabel: m.drawing_board_solid_base_face(),
+        onChange: (value) => {
+          op.face = Number(value);
+          cmd.refresh();
+        },
+        options: op.sheet.faces.map((face, index) => ({
+          label: letters(face),
+          value: String(index),
+        })),
+        value: String(op.face),
+      })}</label>`
     }
     ${actions(
       action(
@@ -808,7 +841,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     <div class="capy-build-offset" aria-hidden="true"><span></span><span>${along}</span><span>${across}</span></div>
     ${offsets(shiftLabel, op.shift)}
     ${inset ? offsets(m.drawing_board_build_base_offset(), op.position) : nothing}
-    ${op.value && !next ? (inset ? note(m.drawing_board_build_inset_error()) : invalid) : op.value ? note(inset ? m.drawing_board_build_drag_both() : m.drawing_board_build_direction({ from: edge[0], to: edge[1] })) : nothing}
+    ${note(!op.value || next ? '' : inset ? m.drawing_board_build_inset_error() : m.drawing_board_build_invalid())}
     ${
       op.base
         ? action(m.drawing_board_build_adjust(), () => {
@@ -820,8 +853,19 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       }
       case 'fold':
         return html`
-    <select aria-label=${m.drawing_board_build_fold()} @change=${(e: Event) => change(beginFold(op.sheet, (e.target as HTMLSelectElement).selectedIndex, op.crease))}>
-    ${op.hinges.map((h, i) => html`<option .selected=${live(op.selected === i)}>${m.drawing_board_build_hinge({ edge: letters(h.edge), face: letters(op.sheet.faces[h.face]) })}</option>`)}</select>
+    ${selectField({
+      ariaLabel: m.drawing_board_build_fold(),
+      onChange: (value) =>
+        change(beginFold(op.sheet, Number(value), op.crease)),
+      options: op.hinges.map((h, i) => ({
+        label: m.drawing_board_build_hinge({
+          edge: letters(h.edge),
+          face: letters(op.sheet.faces[h.face]),
+        }),
+        value: String(i),
+      })),
+      value: String(op.selected),
+    })}
     ${input(
       m.drawing_board_build_angle(),
       op.value,
@@ -838,8 +882,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       op.value = (e.target as HTMLInputElement).value;
       cmd.refresh();
     }}/>
-    ${note(m.drawing_board_build_fold_help())}
-    ${op.value && !next ? invalid : nothing}
+    ${note(op.value && !next ? m.drawing_board_build_invalid() : '')}
     ${
       op.crease
         ? action(m.drawing_board_build_points(), () => {
@@ -858,7 +901,10 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
             ? m.drawing_board_build_face_point({ number: p.face + 1 })
             : p.a === p.b
               ? labels[p.a]
-              : edgeName(p) + ' · ' + rounded(p.t * 100) + '%';
+              : m.drawing_board_build_edge_at({
+                  edge: edgeName(p),
+                  percent: rounded(p.t * 100),
+                });
         const parallel = cutting ? op.parallel : undefined;
         const full = !!parallel || op.sites.length === pickCount(op);
         const sliced = cutting && full ? cutResult(source, op) : null;
@@ -885,21 +931,32 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       }
       ${
         op.result === 'outline'
-          ? html`<select aria-label=${m.drawing_board_section_measure()} @change=${(
-              e: Event
-            ) => {
-              const value = (e.target as HTMLSelectElement).value;
-              op.measure =
-                value === 'area' || value === 'distance' ? value : undefined;
-              cmd.refresh();
-            }}>
-          <option value="" .selected=${live(!op.measure)}>${m.drawing_board_measure_none()}</option>
-          <option value="area" .selected=${live(op.measure === 'area')}>${m.drawing_board_measure_area()} · ${measurementText('area', areaOf(section, section.faces[0]))}</option>
-          ${parallel ? html`<option value="distance" .selected=${live(op.measure === 'distance')}>${m.drawing_board_measure_distance()} · ${measurementText('distance', cutValues(source, parallel).height)}</option>` : nothing}
-          </select>`
+          ? selectField({
+              ariaLabel: m.drawing_board_section_measure(),
+              onChange: (value) => {
+                op.measure =
+                  value === 'area' || value === 'distance' ? value : undefined;
+                cmd.refresh();
+              },
+              options: [
+                { label: m.drawing_board_measure_none(), value: '' },
+                {
+                  label: `${m.drawing_board_measure_area()} · ${measurementText('area', areaOf(section, section.faces[0]))}`,
+                  value: 'area',
+                },
+                ...(parallel
+                  ? [
+                      {
+                        label: `${m.drawing_board_measure_distance()} · ${measurementText('distance', cutValues(source, parallel).height)}`,
+                        value: 'distance',
+                      },
+                    ]
+                  : []),
+              ],
+              value: op.measure ?? '',
+            })
           : nothing
       }
-      ${note(op.result === 'outline' ? (op.shaded ? m.drawing_board_shade_saved() : m.drawing_board_build_outline_help({ count: sliced.outline.length })) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
       <div class="capy-build-actions">
       ${
         op.result === 'outline'
@@ -966,15 +1023,21 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
           return html`
           ${methods}
           <label><span>${m.drawing_board_net_base()}</span>
-          <select @change=${(e: Event) => {
-            parallel.face = (e.target as HTMLSelectElement).selectedIndex;
-            cmd.refresh();
-          }}>
-          ${source.faces.map((face, i) => html`<option .selected=${live(i === parallel.face)}>${face.map((v) => labels[v]).join('')}</option>`)}
-          </select></label>
+          ${selectField({
+            ariaLabel: m.drawing_board_net_base(),
+            onChange: (value) => {
+              parallel.face = Number(value);
+              cmd.refresh();
+            },
+            options: source.faces.map((face, i) => ({
+              label: face.map((v) => labels[v]).join(''),
+              value: String(i),
+            })),
+            value: String(parallel.face),
+          })}</label>
           <div class="capy-solid-sizes">
-           ${input(m.drawing_board_solid_height(), current('height', height), set('height'), 0, depth, 'any')}
-           ${input(m.drawing_board_slice_percentage(), current('percent', percent), set('percent'), 0, 100, 'any')}
+           ${input(m.drawing_board_solid_height(), current('height', height), set('height'), 0, depth, 'any', m.drawing_board_slice_invalid(total))}
+           ${input(m.drawing_board_slice_percentage(), current('percent', percent), set('percent'), 0, 100, 'any', m.drawing_board_slice_invalid(total))}
           </div>
           <input type="range" class="capy-fold-range" aria-label=${m.drawing_board_slice_position()} min="1" max="99" step="1" .value=${live(String(Math.round(percent)))} @input=${(
             e: Event
@@ -988,7 +1051,6 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
         const sites = sitesOf(source);
         return html`
       ${methods}
-      ${note(cutting ? m.drawing_board_build_pick_cut() : m.drawing_board_build_pick_crease())}
       ${Array.from({ length: pickCount(op) }, (_, i) => {
         const site = op.sites[i];
         const edge = site && 'a' in site && site.a !== site.b ? site : null;
@@ -998,24 +1060,24 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
            site
              ? html`<button type="button" @click=${edit(() => op.sites.splice(i, 1))}>${edge ? edgeName(edge) : name(site)} ×</button>`
              : i === op.sites.length
-               ? html`<select aria-label=${m.drawing_board_build_choose()} @change=${(
-                   e: Event
-                 ) => {
-                   const el = e.target as HTMLSelectElement;
-                   if (el.selectedIndex <= 0) return;
-                   pickSite(
-                     op.sites,
-                     sites[el.selectedIndex - 1],
-                     pickCount(op)
-                   );
-                   el.selectedIndex = 0;
-                   cmd.refresh();
-                 }}><option disabled selected>${m.drawing_board_build_choose()}</option>${sites.map((site) => html`<option>${name(site)}</option>`)}</select>`
+               ? selectField({
+                   ariaLabel: m.drawing_board_build_choose(),
+                   onChange: (value) => {
+                     pickSite(op.sites, sites[Number(value)], pickCount(op));
+                     cmd.refresh();
+                   },
+                   options: sites.map((site, n) => ({
+                     label: name(site),
+                     value: String(n),
+                   })),
+                   placeholder: m.drawing_board_build_choose(),
+                   value: '',
+                 })
                : html`<span class="capy-slice-wait">${m.drawing_board_build_choose()}</span>`
 }
          ${
            edge
-             ? html`<label>${numberField(
+             ? html`<label>${number(
                  m.drawing_board_build_percent({ edge: edgeName(edge) }),
                  edge.t ? rounded(edge.t * 100) : '',
                  (v) => {

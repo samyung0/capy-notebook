@@ -19,15 +19,24 @@ pub(super) fn prepare(doc: Doc, [x, y]: [i64; 2]) -> Result<Value, DocumentError
     let mut txn = doc.transact_mut();
     let layout = records::layout(&txn).map_err(unreadable)?;
     let read = records::read(&txn).map_err(unreadable)?;
+    // `omitted` is every record the crop leaves out for the renderer; the
+    // answer lists those not wholly outside the area (`away`).
     let mut omitted = BTreeSet::new();
-    let mut outside = HashSet::new();
+    let mut away = HashSet::new();
     let mut attached = HashSet::new();
+    let mut maps = Vec::new();
+    let mut drawn = Vec::new();
     for item in &read.records {
         let rec = &item.record;
         if item.kind == "mindmap"
             && let Some(nodes) = rec["nodes"].as_array()
         {
-            omitted.extend(nodes.iter().filter_map(|node| node["id"].as_str()));
+            let nodes: Vec<&str> = nodes
+                .iter()
+                .filter_map(|node| node["id"].as_str())
+                .collect();
+            omitted.extend(nodes.iter().copied());
+            maps.push((item.id.as_str(), nodes));
         }
         if item.kind == "connector" {
             attached.extend(
@@ -35,6 +44,18 @@ pub(super) fn prepare(doc: Doc, [x, y]: [i64; 2]) -> Result<Value, DocumentError
                     .into_iter()
                     .filter_map(|end| rec[end]["id"].as_str()),
             );
+        }
+        // Keep edge crossings, including a rotated box whose centre lies
+        // outside.
+        let corners = area::corners(rec);
+        if !corners.is_empty()
+            && item.kind != "connector"
+            && (corners.iter().all(|p| p[0] < area.x)
+                || corners.iter().all(|p| p[0] > area.x + area::AREA_W)
+                || corners.iter().all(|p| p[1] < area.y)
+                || corners.iter().all(|p| p[1] > area.y + area::AREA_H))
+        {
+            away.insert(item.id.as_str());
         }
         let supported = match item.place {
             records::Place::Element => rules::element(Question, &item.kind).is_some(),
@@ -46,33 +67,49 @@ pub(super) fn prepare(doc: Doc, [x, y]: [i64; 2]) -> Result<Value, DocumentError
                     && !(item.kind == "note" && rec["displayMode"] == "doc")
             }
         };
-        if !supported {
-            omitted.insert(&item.id);
-            continue;
-        }
-        // Keep edge crossings, including a rotated box whose centre lies
-        // outside. A joined shape is also needed to locate its connector.
-        let corners = area::corners(rec);
-        if !corners.is_empty()
-            && item.kind != "connector"
-            && (corners.iter().all(|p| p[0] < area.x)
-                || corners.iter().all(|p| p[0] > area.x + area::AREA_W)
-                || corners.iter().all(|p| p[1] < area.y)
-                || corners.iter().all(|p| p[1] > area.y + area::AREA_H))
-        {
-            outside.insert(item.id.as_str());
+        if supported {
+            drawn.push(item);
+        } else {
+            omitted.insert(item.id.as_str());
         }
     }
-    outside.retain(|id| !attached.contains(id));
-    for item in &read.records {
-        if item.kind == "connector"
-            && ["source", "target"].iter().any(|end| {
-                item.record[*end]["id"]
-                    .as_str()
-                    .is_some_and(|id| omitted.contains(id))
-            })
+    // A mind map lies where its nodes do.
+    for (id, nodes) in maps {
+        if !nodes.is_empty() && nodes.iter().all(|node| away.contains(node)) {
+            away.insert(id);
+        }
+    }
+    // A joined shape is kept to locate its connector.
+    let outside: HashSet<&str> = away
+        .iter()
+        .copied()
+        .filter(|id| !attached.contains(id))
+        .collect();
+    // Text the renderer cannot draw (`picture::drawable`) leaves its record
+    // out rather than refusing the whole preview.
+    for item in drawn {
+        if !outside.contains(item.id.as_str())
+            && item
+                .record
+                .as_object()
+                .is_some_and(|rec| super::server_drawn::undrawable(rec).is_some())
         {
-            omitted.insert(&item.id);
+            omitted.insert(item.id.as_str());
+        }
+    }
+    for item in &read.records {
+        if item.kind == "connector" {
+            let ends: Vec<&str> = ["source", "target"]
+                .iter()
+                .filter_map(|end| item.record[*end]["id"].as_str())
+                .filter(|id| omitted.contains(id))
+                .collect();
+            if !ends.is_empty()
+                && omitted.insert(item.id.as_str())
+                && ends.iter().all(|id| away.contains(id))
+            {
+                away.insert(item.id.as_str());
+            }
         }
         if item.place != records::Place::Element {
             continue;
@@ -124,10 +161,13 @@ pub(super) fn prepare(doc: Doc, [x, y]: [i64; 2]) -> Result<Value, DocumentError
             }
         }
     }
-    if let Err(reason) = super::server_drawn::pictures(placements) {
+    if super::server_drawn::pictures(placements).is_err() {
         return Err(DocumentError::edit(
             super::PICTURE_REFUSED,
-            reason.message(),
+            format!(
+                "this preview area holds more than {} pictures; move the area",
+                notes::server_drawn::PICTURES_MAX
+            ),
         ));
     }
     let removed: Vec<_> = layout
@@ -146,6 +186,7 @@ pub(super) fn prepare(doc: Doc, [x, y]: [i64; 2]) -> Result<Value, DocumentError
             "too much content in this preview area",
         ));
     }
+    omitted.retain(|id| !away.contains(id));
     let mut out =
         json!({"version":read.version, "area":area.json(), "omitted":omitted, "images":images});
     out["board"] = board;

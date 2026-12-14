@@ -3,6 +3,7 @@ import {
   areaOf,
   canSection,
   crease,
+  cutSources,
   edgesOf,
   extrude,
   fold,
@@ -146,6 +147,25 @@ it('cuts through existing corners without duplicating them', () => {
   expect(cut?.section.vertices).toHaveLength(4);
   expect(cut?.positive?.vertices).toHaveLength(6);
   expect(cut?.negative?.vertices).toHaveLength(6);
+});
+it('traces a kept half’s corners to the source and stores its new corners rounded', () => {
+  // Through corners 1 and 2 and 70% up the edge from 0 to 4.
+  const cut = sliceSolid(box, [
+    { a: 1, b: 1, t: 0 },
+    { a: 2, b: 2, t: 0 },
+    { a: 0, b: 4, t: 0.7 },
+  ]);
+  const upper = [cut?.positive, cut?.negative]
+    .map(requireShape)
+    .find((half) => half.vertices.length === 8);
+  if (!upper) throw new Error('Missing upper half');
+  expect(cutSources(box, upper)).toEqual([1, 2, 4, 5, 6, 7, -1, -1]);
+  expect(upper.vertices.slice(6)).toEqual(
+    expect.arrayContaining([
+      [-3, 2.8, 2],
+      [-3, 2.8, -2],
+    ])
+  );
 });
 it('anchors the full outline to the original edges through three face picks', () => {
   const mesh = solidOf([{ ...box, id: 'box' }]);
