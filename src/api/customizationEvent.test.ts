@@ -7,7 +7,7 @@ describe('customization stream event', () => {
   it('refetches /api/me and hands the synced look to the app', async () => {
     const customization = {
       pageFrame: { pattern: 'arc' },
-      style: 'notion',
+      style: 'flat',
       theme: 'mocha',
     };
     const qc = new QueryClient();

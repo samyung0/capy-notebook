@@ -34,10 +34,11 @@ export function RowPickerTrigger({ children }: { children: ReactNode }) {
   );
 }
 
-/** A form row's dropdown in the clone and copy dialogs: wider than a settings
- * row's (`layout="row"`), since the label beside it is short. Their workspace
- * dropdown matches it. */
-export const FIELD_WIDTH = 'w-52 sm:w-72';
+/** A form row's dropdown in the clone and copy dialogs: a fixed width rather
+ * than a settings row's content-sized one (`layout="row"`), so the dropdowns
+ * and the new-topic input that replaces one line up. Their workspace dropdown
+ * matches it. */
+export const FIELD_WIDTH = 'w-52 shrink-0 sm:w-72';
 
 /** A row's topic: an existing one, none (Other files), or (with
  * onCreateRequest) New topic, which the caller swaps for NewTopicInput. topicName shows a
@@ -87,10 +88,7 @@ export function TopicSelect({
       value={topicName ? TYPED_TOPIC : (value ?? NO_TOPIC)}
     >
       {field ? (
-        <SelectTrigger
-          className={field === 'full' ? 'w-full' : FIELD_WIDTH}
-          layout={field === 'full' ? undefined : 'row'}
-        >
+        <SelectTrigger className={field === 'full' ? 'w-full' : FIELD_WIDTH}>
           {label}
         </SelectTrigger>
       ) : (

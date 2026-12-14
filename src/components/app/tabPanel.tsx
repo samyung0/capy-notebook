@@ -24,7 +24,7 @@ export function TabContent({
   const body = (
     <div
       className={cn(
-        !fill && (narrow ? 'max-w-5xl' : 'max-w-7xl'),
+        !fill && (narrow ? 'max-w-[44rem]' : 'max-w-7xl'),
         centered && 'mx-auto'
       )}
     >
@@ -40,7 +40,9 @@ export function TabContent({
       </div>
     );
   return (
-    <div className="page-px relative flex-1 pt-5 pb-8 sm:pt-8">{body}</div>
+    <div className="page-px relative flex-1 pt-5 pb-8 flat:sm:pt-5 sm:pt-8">
+      {body}
+    </div>
   );
 }
 
@@ -54,7 +56,7 @@ export function TabHeader({
   badge?: ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-col gap-1" data-slot="tab-header">
+    <div className="flat:mb-4 mb-7 flex flex-col gap-1" data-slot="tab-header">
       <div className="flex items-center gap-2.5">
         <h2 className="t-card-title">{title}</h2>
         {badge}
@@ -68,6 +70,31 @@ export function TabHeader({
  * spaces it, so it carries no margin of its own. */
 export function SectionTitle({ title }: { title: string }) {
   return <h3 className="t-card-title">{title}</h3>;
+}
+
+/** Groups related SettingRows under an optional heading: a soft rounded card
+ * in Capy (`capy-components.css`) and rows separated by rules in Flat. */
+export function SettingGroup({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="flex flex-col flat:gap-2 gap-6 [&+[data-slot=setting-group]]:border-divider [&+[data-slot=setting-group]]:border-t [&+[data-slot=setting-group]]:pt-6 flat:[&+[data-slot=setting-group]]:pt-4"
+      data-slot="setting-group"
+    >
+      {title && <SectionTitle title={title} />}
+      <div
+        className="flex flex-col flat:gap-0 gap-6 flat:divide-y flat:divide-divider"
+        data-slot="setting-group-body"
+      >
+        {children}
+      </div>
+    </section>
+  );
 }
 
 /** Groups irreversible SettingRows. The red border marks the group from sm;
@@ -110,9 +137,10 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center justify-between gap-x-3 sm:flex-nowrap sm:gap-6',
+        'flex flex-wrap items-center justify-between gap-x-3 flat:py-2.5 sm:flex-nowrap sm:gap-6',
         hint ? 'gap-y-1' : 'gap-y-3'
       )}
+      data-slot="setting-row"
     >
       {icon ? (
         <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3">

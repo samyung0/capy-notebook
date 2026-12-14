@@ -12,7 +12,7 @@ import {
   useRateReviewItem,
 } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
-import { PagePanel } from '@/components/app/layout';
+import { PagePanel, StudyPanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { WorkspaceError } from '@/components/app/WorkspaceError';
 import { Skeleton } from '@/components/ui/feedback';
@@ -82,11 +82,11 @@ function Study({ setId }: { setId: string }) {
     );
   if (!set || !cards || !setFetched || !cardsFetched || !me)
     return (
-      <PagePanel>
+      <StudyPanel>
         <div className="h-full p-6">
           <Skeleton className="h-full w-full" />
         </div>
-      </PagePanel>
+      </StudyPanel>
     );
 
   return (
@@ -94,7 +94,7 @@ function Study({ setId }: { setId: string }) {
       {/* No Clone here (Epo 2026-12-03, "hide clone on flashcard as well"). */}
       <StudyBody
         cards={liveCards}
-        frame={PagePanel}
+        frame={StudyPanel}
         name={set.name}
         onBack={() =>
           canGoBack ? router.history.back() : void navigate({ to: '/files' })

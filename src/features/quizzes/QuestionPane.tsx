@@ -23,7 +23,7 @@ import {
   QuestionCard,
   QuestionCardView,
 } from '@/features/questions/QuestionCard';
-import { CorrectTag } from '@/features/questions/QuestionView';
+import { CodingPreview, CorrectTag } from '@/features/questions/QuestionView';
 import type { FigureRoom } from '@/features/questions/questionEdits';
 import { TextView } from '@/features/questions/TextView';
 import { TopicField, withTopics } from '@/features/questions/TopicField';
@@ -136,6 +136,8 @@ export function PartKey({
   if (pending && !['boolean', 'gaps', 'mcq', 'short'].includes(key.type))
     return null;
   switch (key.type) {
+    case 'coding':
+      return <CodingPreview answer={key} />;
     case 'mcq':
       return (
         <div>

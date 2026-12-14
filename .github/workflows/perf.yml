@@ -351,11 +351,11 @@ jobs:
     if: inputs.share_pages
     runs-on: ubuntu-24.04
     environment: uat
-    # Six pages (one a near-limit 2 MB note), Lighthouse desktop uncached
+    # Seven pages including the near-limit and film notes. Desktop uncached
     # and cached and mobile cached, five counted runs each (uncached needs
     # about ten, since only warm-isolate runs count), plus the inlined CSS
-    # comparison and the TTFB breakdown: about 50 minutes.
-    timeout-minutes: 75
+    # comparison and the TTFB breakdown.
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -373,8 +373,7 @@ jobs:
       # The near-limit note is built by the app's own code, which imports the
       # compiled messages (Vite compiles them for the app; nothing does here).
       - run: pnpm email:compile
-      # Exit 1: provisioning, a caching or inlined CSS check, or a budget
-      # failed.
+      # Fail on provisioning, cache, inlined CSS, film link or budget errors.
       - name: Measure shared pages on UAT
         run: pnpm bench:share-pages
         env:

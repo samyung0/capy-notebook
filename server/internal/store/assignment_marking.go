@@ -474,6 +474,11 @@ func (s *Store) RegradeQuestion(ctx context.Context, actorID, attemptID, questio
 			p, _ := raw.(map[string]any)
 			id, _ := p["id"].(string)
 			a, _ := p["answer"].(map[string]any)
+			if a["type"] == "coding" && oldParts[id] != nil {
+				// Re-marking open parts must preserve staff decisions on unrun code.
+				parts[i] = oldParts[id]
+				continue
+			}
 			if !questions.ModelMarked(a["type"]) {
 				continue
 			}

@@ -1,19 +1,12 @@
 /* ============================================================
-   STYLES: capy + fisheye  (light + dark)
+   Shared by Capy and Flat. Layout differences live with the panels.
    Maps the semantic role tokens (TIER 2) onto primitives.
    Each container role ships as a contrast PAIR/bundle
    (bg + fg + fg-muted + border) so legibility survives the
    style/theme switch. Components read ONLY these role tokens.
    ============================================================ */
 
-:is([data-style="capy"], [data-style="fisheye"]) {
-  /* "Fustat" is the Office frame's own static faces (office-runtime.css);
-     "Fustat Fallback" is Arial sized to Fustat (fontFallbacks.css);
-     --font-cjk is cjkFont.css. */
-  --font-sans:
-    "Fustat Variable", "Fustat", "Fustat Fallback", var(--font-cjk), system-ui,
-    -apple-system, "Segoe UI", sans-serif;
-
+[data-style] {
   /* Titles above 18px shrink on narrow screens with the notes' rule
      (tailwind.css note-fs): at 360px wide a size keeps 16px plus half of
      what it has above 16px, growing linearly to its full size at 768px.
@@ -70,9 +63,8 @@
   --label-letter-spacing: 0.06rem;
 }
 
-/* Capy's own shape: small radii and short controls. Fisheye (fisheye.css)
-   shares everything else in this file. */
-[data-style="capy"] {
+/* Normal corners and control sizes. shared.css supplies Pill. */
+[data-style] {
   --radius-input: 8px;
   --radius-button: 8px;
   --radius-button-lg: 10px;
@@ -81,28 +73,38 @@
   /* BlockSuite's floating bars and menus, and a bar's buttons. */
   --radius-toolbar: 8px;
   --radius-toolbar-button: 5px;
-  /* Flashcards keep fisheye's rounder corner. */
   --radius-flashcard: 24px;
-  --radius-card: 10px;
+  --radius-card: 11px;
   --radius-card-lg: 12px;
   --radius-card-xl: 14px;
+  --radius-group: 12px;
+  --radius-select: 9px;
+  --radius-segmented: 10px;
+  --radius-segmented-thumb: 7px;
 
   /* Control heights, phones first. --control-h is Button, Input and
      Select md, so a button beside a field lines up. */
   --button-h-sm: 28px;
-  --button-h-lg: 40px;
+  --button-h-lg: 38px;
   --control-h: 36px;
+  --page-button-h: 34px;
+  /* Button md and lg padding and text, read by Button's size classes so a
+     call site's px-* or text-* still overrides them. */
+  --button-px: 14px;
+  --button-lg-px: 18px;
+  --button-text: 0.84rem;
+  --button-lg-text: 0.875rem;
 }
 
 @media (min-width: 640px) {
-  [data-style="capy"] {
-    --button-h-lg: 44px;
-    --control-h: 40px;
+  [data-style] {
+    --button-h-lg: 38px;
+    --control-h: 34px;
   }
 }
 
-/* ---------------- capy + fisheye · LIGHT ---------------- */
-:is([data-style="capy"], [data-style="fisheye"])[data-theme="latte"] {
+/* ---------------- capy · LIGHT ---------------- */
+[data-style][data-theme="latte"] {
   /* Chart series, fixed order: the accent, then the dark themes' Catppuccin
      hues darkened to 3:1 on white. Neighbours (and 6 -> 1, which pies wrap
      onto) stay apart under protan/deutan simulation. */
@@ -112,13 +114,13 @@
   --chart-4: #3a5f9e;
   --chart-5: #b58f3c;
   --chart-6: #cb6186;
-  --surface-page: #f7f7f7; /* outer "device" */
-  --surface-page-hover: #e6e9ea;
+  --surface-page: #f5f6f8; /* outer "device" */
+  --surface-page-hover: #e7eaee;
   /* Grid card hover: lighter than page-hover, still a step under the canvas. */
-  --surface-item-hover: #eff1f1;
+  --surface-item-hover: #eff1f3;
   --surface-canvas: #f9fafa;
   --surface-card-bg: #ffffff;
-  --surface-card-hover-bg: #f7f8f8;
+  --surface-card-hover-bg: #f4f5f7;
   --surface-card-dark-bg: #e6e9ea; /* dark card */
   --surface-card-dark-hover-bg: #dfdfdf;
 
@@ -132,10 +134,10 @@
   --color-scrollbar: #afafaf;
 
   /* Text roles */
-  --text-primary: #222222;
-  --text-secondary: #4b4b4b;
-  --text-muted: #6b6b6b;
-  --text-placeholder: #6b6b6b;
+  --text-primary: #1f2328;
+  --text-secondary: #4b525c;
+  --text-muted: #68707c;
+  --text-placeholder: #68707c;
   --text-link: #5b4aa8;
   --selection-bg: #ece6f6; /* text + block selection */
   --highlight-bg: #e4ecf8; /* highlight text mark */
@@ -154,9 +156,20 @@
   --text-link-hover: rgb(65, 51, 134);
 
   /* Borders & lines */
-  --border-default: #d6d6d6;
+  --border-default: rgba(17, 24, 39, 0.12);
   --border-strong: #afafaf;
-  --divider: #e6e6e6;
+  --divider: rgba(17, 24, 39, 0.075);
+
+  /* Tonal controls & grouped settings cards */
+  --control-tonal-bg: rgba(17, 24, 39, 0.055);
+  --control-tonal-hover: rgba(17, 24, 39, 0.09);
+  --segmented-track-bg: rgba(17, 24, 39, 0.06);
+  --segmented-thumb-bg: #ffffff;
+  --segmented-thumb-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(17, 24, 39, 0.055);
+  --group-card-bg: #fafbfc;
+  --border-soft: rgba(17, 24, 39, 0.1);
+  --divider-soft: rgba(17, 24, 39, 0.07);
 
   /* Actions (pairs) */
   --action-primary-bg: #222222;
@@ -224,8 +237,18 @@
   color-scheme: light;
 }
 
-/* ---------------- capy + fisheye · MOCHA (Catppuccin mocha) ---------------- */
-:is([data-style="capy"], [data-style="fisheye"])[data-theme="mocha"] {
+/* ---------------- capy · MOCHA (Catppuccin mocha) ---------------- */
+[data-style][data-theme="mocha"] {
+  --control-tonal-bg: rgba(255, 255, 255, 0.08);
+  --control-tonal-hover: rgba(255, 255, 255, 0.13);
+  --segmented-track-bg: rgba(0, 0, 0, 0.36);
+  --segmented-thumb-bg: #2b374a;
+  --segmented-thumb-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px rgba(255, 255, 255, 0.09);
+  --group-card-bg: #121821;
+  --border-soft: rgba(255, 255, 255, 0.095);
+  --divider-soft: rgba(255, 255, 255, 0.075);
   /* Chart series, fixed order: the accent, then the light theme's hues in
      Catppuccin's lighter register, 3:1 on cards and dialogs. Every pair stays
      apart under protan/deutan simulation. */
@@ -364,8 +387,18 @@
   color-scheme: dark;
 }
 
-/* ---------------- capy + fisheye · FRAPPÉ (lighter Mocha) ---------------- */
-:is([data-style="capy"], [data-style="fisheye"])[data-theme="frappe"] {
+/* ---------------- capy · FRAPPÉ (lighter Mocha) ---------------- */
+[data-style][data-theme="frappe"] {
+  --control-tonal-bg: rgba(255, 255, 255, 0.08);
+  --control-tonal-hover: rgba(255, 255, 255, 0.13);
+  --segmented-track-bg: rgba(0, 0, 0, 0.25);
+  --segmented-thumb-bg: #314056;
+  --segmented-thumb-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+  --group-card-bg: #1b2431;
+  --border-soft: rgba(255, 255, 255, 0.11);
+  --divider-soft: rgba(255, 255, 255, 0.085);
   /* Violet accent on neutral slate surfaces; other accents from Mocha. */
   /* Chart series: same as Mocha. */
   --chart-1: var(--action-accent-bg);

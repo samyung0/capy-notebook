@@ -616,7 +616,9 @@ test("a change draws again only what it reaches, on the canvas under a note and 
   await page.keyboard.type('wrap wrap wrap wrap wrap wrap');
   await drewItsRegion('shape label wrapped');
   const grown = await height(ids.typed);
-  expect(grown).toBeGreaterThan(before + 20);
+  // Google Sans Flex Soft (Epo 2026-12-12) is narrower than Fustat: the label
+  // wraps onto fewer lines, so the shape grows less (20px in CI, 2026-12-14).
+  expect(grown).toBeGreaterThan(before);
   await begin();
   // " wrap wrap", the last line of two words.
   for (let i = 0; i < 10; i++) await page.keyboard.press('Backspace');
@@ -2895,6 +2897,12 @@ test('a double click places an inline note on the workspace canvas', async ({
     await expect(note.filter({ hasText: text })).toHaveCount(1);
   }
   await expect(note).toHaveCount(3);
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type(' ATP');
+  await expect(note.locator('v-text').filter({ hasText: 'ATP' })).toHaveCSS(
+    'font-weight',
+    '600'
+  );
 });
 
 /** Links `length` characters at `index` of the note's text to `href`, as the

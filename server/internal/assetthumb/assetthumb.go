@@ -38,7 +38,7 @@ const (
 	// key never runs out of time, or the object would be left behind.
 	PutWindow = 3 * time.Second
 	// As every thumbnail is stored: a key names its bytes.
-	cacheControl = "public, max-age=31536000, immutable"
+	cacheControl = blob.PreviewCacheControl
 )
 
 // Make returns the thumbnail of a PNG, JPEG, GIF (its first frame) or WebP

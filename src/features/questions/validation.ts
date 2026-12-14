@@ -11,6 +11,10 @@ import { CopyError } from '@/lib/copyError';
 import { quantityValuePattern } from './quantity';
 import {
   CHART_KINDS,
+  CODING_CASES_MAX,
+  CODING_SOURCE_MAX,
+  CODING_TEXT_MAX,
+  type CodingCase,
   canvasCount,
   type GraphElement,
   gapNumbers,
@@ -126,15 +130,19 @@ const graphLabel = text.refine(
   (value) => [...value].length <= limits.QUESTION_GRAPH_LABEL_MAX,
   { error: () => m.question_validation_text_too_long() }
 );
-/** A chart's or plot's title, axis title, unit, series name or label, within
- * its own bound (plots match charts, Epo 2026-10-17). */
-const chartText = (max: number) =>
+/** Preserve whitespace and empty strings, including in coding tests. */
+const untrimmedText = (max: number) =>
   z.string().refine((value) => [...value].length <= max, {
     error: () => m.question_validation_text_too_long(),
   });
-const chartTitle = chartText(limits.QUESTION_CHART_TITLE_MAX);
-const plotTitle = chartText(limits.QUESTION_PLOT_TITLE_MAX);
-const plotLabel = chartText(limits.QUESTION_PLOT_LABEL_MAX);
+const chartTitle = untrimmedText(limits.QUESTION_CHART_TITLE_MAX);
+const plotTitle = untrimmedText(limits.QUESTION_PLOT_TITLE_MAX);
+const plotLabel = untrimmedText(limits.QUESTION_PLOT_LABEL_MAX);
+const testText = untrimmedText(CODING_TEXT_MAX);
+export const codingCases = z
+  .array(z.strictObject({ expected: testText, input: testText }))
+  .min(1)
+  .max(CODING_CASES_MAX);
 // A plot's coordinate or line value; an empty cell in its editor is NaN.
 const plotNumber = z.number({
   error: () => m.question_validation_plot_number(),
@@ -433,7 +441,7 @@ const chartSchema = (live: boolean, held: Held) =>
       series: z
         .array(
           z.strictObject({
-            name: chartText(limits.QUESTION_CHART_SERIES_NAME_MAX),
+            name: untrimmedText(limits.QUESTION_CHART_SERIES_NAME_MAX),
             // null is an empty cell, drawn as nothing (Epo 2026-10-14).
             values: z
               .array(
@@ -560,7 +568,11 @@ const graphSchema = (held: Held) =>
 /** The question schemas with each list and typed text a live room's merges
  * can pass within `held` of its cap; an open part's sample answer within
  * `sampleMax` (a quiz's own cap, the bank's a question text, as Go). */
-function questionSchemas(held: Held, sampleMax: number) {
+function questionSchemas<H extends z.ZodType<CodingCase[]>>(
+  held: Held,
+  sampleMax: number,
+  hidden: H
+) {
   const text = textWithin(held(limits.QUESTION_TEXT_MAX));
   const list = z.array(text).min(1).max(held(limits.QUESTION_ANSWERS_MAX));
   const graph = graphSchema(held);
@@ -682,6 +694,14 @@ function questionSchemas(held: Held, sampleMax: number) {
           });
       }),
     z.strictObject({ correct: z.boolean(), type: z.literal('boolean') }),
+    z.strictObject({
+      hidden,
+      language: z.enum(['javascript', 'typescript', 'python', 'java']),
+      reference: untrimmedText(CODING_SOURCE_MAX).optional(),
+      samples: codingCases,
+      starter: untrimmedText(CODING_SOURCE_MAX),
+      type: z.literal('coding'),
+    }),
     z
       .strictObject({
         accepted: list,
@@ -799,8 +819,22 @@ function questionSchemas(held: Held, sampleMax: number) {
   return { block, liveFigure, question };
 }
 
-const merged = questionSchemas(mergedCap, limits.QUIZ_OPEN_ANSWER_MAX);
-const bankSchemas = questionSchemas(atCap, limits.QUESTION_TEXT_MAX);
+const merged = questionSchemas(
+  mergedCap,
+  limits.QUIZ_OPEN_ANSWER_MAX,
+  codingCases
+);
+const bankSchemas = questionSchemas(
+  atCap,
+  limits.QUESTION_TEXT_MAX,
+  codingCases
+);
+// Learner reviews omit the key. No authored question can save this empty list.
+const snapshotSchemas = questionSchemas(
+  mergedCap,
+  limits.QUIZ_OPEN_ANSWER_MAX,
+  codingCases.default([])
+);
 /** A quiz's, note's or attempt's block, its lists and typed texts up to twice
  * their caps (`questionSchemas`). */
 export const questionBlockSchema = merged.block;
@@ -809,7 +843,11 @@ export const questionSchema = merged.question;
 /** The question schema `policy` takes: the bank's at the caps, every other's
  * up to twice them. */
 export const questionSchemaFor = (policy: QuestionPolicy) =>
-  policy.bank ? bankSchemas.question : merged.question;
+  policy.bank
+    ? bankSchemas.question
+    : policy.snapshot
+      ? snapshotSchemas.question
+      : merged.question;
 
 function hostedAsset(value: string, base?: string): boolean {
   // The schema refuses a value that is no URL; the issue list still runs these

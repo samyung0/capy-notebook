@@ -17,10 +17,12 @@ export const PREF_KEYS = {
   /** Each canvas's last view on this device, with the account it belongs to
    * (canvasViews.ts). */
   canvasViews: 'capy.canvas.views',
+  codingCasesView: 'capy.codingCases.view',
   /** Agent's panel shows a chat rather than the history: kept while it is on
    * screen, so coming back to the workspace finds it (Epo 2026-10-27, T19),
    * and gone when Agent moves off it. */
   filesView: 'capy.files.view',
+  filmPickerView: 'capy.filmPicker.view',
   /** The flashcard run this browser continues: its attempt and each card's
    * ratings (flashcardRun.ts), per signed-in user on the app page (another
    * account on the same browser starts its own) and apart on share pages. */

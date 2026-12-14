@@ -4,14 +4,13 @@ import { cn } from '@/lib/cn';
 
 /** A formula in an editor while it is not being edited. A click selects it
  * as the editor's selection, so Delete or Backspace removes it like any void
- * node, and clicking elsewhere deselects it; a double click, or Enter or
- * Space on the focused button, edits it. Shared by the note and question
- * editors. */
+ * node. Questions open on the same click, notes on a double click. */
 export function FormulaButton({
   element,
   display,
   label,
   onEdit,
+  singleClick = false,
   underline = false,
   children,
 }: {
@@ -21,6 +20,7 @@ export function FormulaButton({
   /** Selected, an accent underline in place of the outline, for a formula on
    * ruled lines (a learner's long answer, Epo 2026-11-16). */
   underline?: boolean;
+  singleClick?: boolean;
   /** Opens the formula's editor; a display formula passes its drawn height
    * so the editor keeps it. */
   onEdit: (height: number) => void;
@@ -34,6 +34,7 @@ export function FormulaButton({
       aria-label={label}
       className={cn(
         'max-w-full cursor-default touch-manipulation rounded-sm text-inherit outline-offset-2',
+        singleClick && 'cursor-text',
         display && 'block min-h-14 w-full px-6 py-4',
         // The question dialog's selected block outline.
         selected &&
@@ -43,8 +44,7 @@ export function FormulaButton({
             : 'outline-2 outline-action-accent')
       )}
       onClick={(event) => {
-        // Keyboard clicks (detail 0) and double clicks edit.
-        if (event.detail !== 1)
+        if (singleClick || event.detail !== 1)
           onEdit(event.currentTarget.getBoundingClientRect().height);
       }}
       // The editor keeps focus: the press selects the node instead.

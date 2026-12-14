@@ -1,5 +1,5 @@
 import { cn } from '@/lib/cn';
-import { CellText, ColumnLabel } from './cells';
+import { CellText, ColumnLabel, TableFrame } from './cells';
 import {
   CELL_CLASS,
   CELL_CONTENT_CLASS,
@@ -8,7 +8,6 @@ import {
   HEADER_CLASS,
   STICKY_CLASS,
   TABLE_CLASS,
-  tableWidth,
   WIDTH_CLASS,
   widthVars,
 } from './display';
@@ -29,68 +28,70 @@ export function TableViewTable({ block }: { block: TableViewBlock }) {
   return (
     <section aria-label={title || undefined}>
       {title && (
-        <div className="mb-1.5 flex min-h-8 items-center font-semibold text-lg">
+        <div className="mb-1.5 flex min-h-8 items-center font-content-heading text-lg">
           {title}
         </div>
       )}
       <div className="overflow-x-auto border-line border-t">
-        <table className={TABLE_CLASS} style={widthVars(tableWidth(columns))}>
-          <colgroup>
-            {columns.map((column) => (
-              <col
-                className={WIDTH_CLASS}
-                key={column.id}
-                style={widthVars(COLUMN_WIDTH[column.kind])}
-              />
-            ))}
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              {columns.map((column, index) => (
-                <th
-                  className={cn(
-                    CELL_CLASS,
-                    HEADER_CLASS,
-                    index === 0 ? STICKY_CLASS : DIVIDED_CLASS
-                  )}
+        <TableFrame columns={columns}>
+          <table className={TABLE_CLASS}>
+            <colgroup>
+              {columns.map((column) => (
+                <col
+                  className={WIDTH_CLASS}
                   key={column.id}
-                  scope="col"
-                >
-                  <div className={CELL_CONTENT_CLASS}>
-                    <ColumnLabel column={column} />
-                  </div>
-                </th>
+                  style={widthVars(COLUMN_WIDTH[column.kind])}
+                />
               ))}
-              <th className={cn(CELL_CLASS, DIVIDED_CLASS)} />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
                 {columns.map((column, index) => (
-                  <td
+                  <th
                     className={cn(
                       CELL_CLASS,
+                      HEADER_CLASS,
                       index === 0 ? STICKY_CLASS : DIVIDED_CLASS
                     )}
                     key={column.id}
+                    scope="col"
                   >
-                    <div
-                      className={cn(
-                        CELL_CONTENT_CLASS,
-                        index === 0 && 'font-semibold'
-                      )}
-                    >
-                      <CellText column={column} row={row} />
+                    <div className={CELL_CONTENT_CLASS}>
+                      <ColumnLabel column={column} />
                     </div>
-                  </td>
+                  </th>
                 ))}
-                <td className={cn(CELL_CLASS, DIVIDED_CLASS)} />
+                <th className={cn(CELL_CLASS, DIVIDED_CLASS)} />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  {columns.map((column, index) => (
+                    <td
+                      className={cn(
+                        CELL_CLASS,
+                        index === 0 ? STICKY_CLASS : DIVIDED_CLASS
+                      )}
+                      key={column.id}
+                    >
+                      <div
+                        className={cn(
+                          CELL_CONTENT_CLASS,
+                          index === 0 && 'font-content-heading'
+                        )}
+                      >
+                        <CellText column={column} row={row} />
+                      </div>
+                    </td>
+                  ))}
+                  <td className={cn(CELL_CLASS, DIVIDED_CLASS)} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       </div>
     </section>
   );

@@ -7,7 +7,6 @@ import type { MaterialListItem } from '@/api/types';
 import { TrashConfirmDialog } from '@/components/app/TrashConfirmDialog';
 import type { MenuItem } from '@/components/ui/Menu';
 import { NameFormDialog } from '@/components/ui/NameFormDialog';
-import { MaterialCoverDialog } from '@/features/explore/ItemCoverDialog';
 import { MaterialShareDialog } from '@/features/materials/MaterialShareDialog';
 import { CloneItemDialog } from '@/features/workspace/CloneItemDialog';
 import {
@@ -17,6 +16,7 @@ import {
 import { toMaterialActionTarget } from '@/features/workspace/contentActionTarget';
 import { useAccountFrozen } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
+import { ItemDetailsDialog } from './ItemDetailsDialog';
 
 /** A block opens itself. */
 export function blockLink(item: MaterialListItem) {
@@ -40,7 +40,7 @@ export function useBlockActions() {
   const [deleting, setDeleting] = useState<MaterialListItem | null>(null);
   const [cloning, setCloning] = useState<MaterialListItem | null>(null);
   const [inspecting, setInspecting] = useState<MaterialListItem | null>(null);
-  const [covering, setCovering] = useState<MaterialListItem | null>(null);
+  const [settings, setSettings] = useState<MaterialListItem | null>(null);
   const { mutateAsync: rename } = useUpdateMaterial(
     renaming?.workspaceId ?? ''
   );
@@ -83,18 +83,18 @@ export function useBlockActions() {
             }),
         });
       }
-      if (owner) {
+      if (owner && (item.kind === 'quiz' || item.kind === 'flashcards')) {
+        items.push({
+          disabled: frozen || !item.settingsTags,
+          icon: 'settings',
+          label: m.profile_menu_settings(),
+          onClick: () => setSettings(item),
+        });
+      } else if (owner) {
         items.push({
           icon: 'pencil',
           label: m.action_rename(),
           onClick: () => setRenaming(item),
-        });
-      }
-      if (owner && (item.kind === 'quiz' || item.kind === 'flashcards')) {
-        items.push({
-          icon: 'image',
-          label: m.cover_change(),
-          onClick: () => setCovering(item),
         });
       }
       if (owner && !item.workspaceId) {
@@ -161,13 +161,12 @@ export function useBlockActions() {
           onClose={() => setCloning(null)}
         />
       )}
-      {covering &&
-        (covering.kind === 'quiz' || covering.kind === 'flashcards') && (
-          <MaterialCoverDialog
-            item={{ ...covering, kind: covering.kind }}
-            onClose={() => setCovering(null)}
-          />
-        )}
+      {settings && (
+        <ItemDetailsDialog
+          material={{ ...settings, tags: settings.settingsTags }}
+          onClose={() => setSettings(null)}
+        />
+      )}
       {inspecting && (
         <ContentPropertiesDialog
           content={toMaterialActionTarget(inspecting)}

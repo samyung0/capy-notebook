@@ -18,6 +18,7 @@ import { Separator } from '@/components/ui/Separator';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 import { track } from '@/lib/analytics';
+import { cn } from '@/lib/cn';
 import { deferStorageRefusal, describeError } from '@/lib/errors';
 import { SettingRow } from '../../components/app/tabPanel';
 import { Input } from '../../components/ui/Input';
@@ -244,8 +245,13 @@ export function ShareDialog({
 
   const content = (
     <>
-      <div className="flex flex-col gap-6">
-        <div className="mt-3">
+      <div
+        className={cn(
+          'flex flex-col gap-6',
+          embedded && 'flat:gap-4 flat:[&_[data-slot=setting-row]]:py-0'
+        )}
+      >
+        <div className={cn('mt-3', embedded && 'flat:mt-0')}>
           <SettingRow hint={current.hint} title={m.share_visibility()}>
             <div className="w-40 shrink-0 sm:w-auto sm:min-w-45 sm:max-w-70">
               <Select

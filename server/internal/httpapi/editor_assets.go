@@ -656,7 +656,8 @@ func (a *api) editorAssetReadable(
 ) (bool, error) {
 	// A trashed asset stays hidden until its material's save restores it, but
 	// for the editors of the quiz it belongs to, until it is purged (Epo
-	// 2026-11-24): a canvas their tab kept comes back after a reload.
+	// 2026-11-24): a canvas their tab kept comes back after a reload. A bank
+	// question's upload shows its uploader before the question's save.
 	if asset.Trashed {
 		editor, err := remembered(known.quizEditor, asset.MaterialID, func() (bool, error) {
 			return a.s.SeesTrashedAsset(ctx, userID, asset)

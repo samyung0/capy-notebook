@@ -642,7 +642,7 @@ func (s *Store) TopicWorkspaceID(ctx context.Context, topicID string) (string, e
 // GetWorkspaceShared reads a workspace without asserting ownership (the caller
 // must have verified access via WorkspaceAccess).
 func (s *Store) GetWorkspaceShared(ctx context.Context, id string) (Workspace, error) {
-	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+" FROM workspaces w WHERE w.id=$1", id))
+	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+wsFrom+"WHERE w.id=$1", id))
 	if isNoRows(err) {
 		return w, ErrNotFound
 	}
@@ -748,6 +748,7 @@ type workspaceCloneTopic struct {
 }
 
 type workspaceCloneFile struct {
+	filmDisplay                 *FilmDisplay
 	id, name, kind, status      string
 	topicID, parser, blobPath   *string
 	sourceETag                  *string
@@ -781,7 +782,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 			i.served, f.parser, f.blob_path, f.source_etag,
 			f.content_hash, f.source_sha256, f.parse_mode, f.ever_parsed_successfully,
 			f.index_limit, f.provenance, f.thumbnail_key, f.thumbnail_bytes, f.preview, f.revision, f.scope_file_names,
-			d.base_blob_path, COALESCE(d.storage_bytes, 0), f.hidden
+			d.base_blob_path, COALESCE(d.storage_bytes, 0), f.hidden, f.film_display
 		 FROM files f LEFT JOIN source_documents d ON d.file_id=f.id
 		 CROSS JOIN LATERAL (SELECT f.indexed AND EXISTS (
 				SELECT 1 FROM rag_file_contents fc
@@ -804,7 +805,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 			&file.blobPath, &file.sourceETag, &file.contentHash, &file.sourceSHA256,
 			&file.parseMode, &file.everParsed, &file.indexLimit, &file.provenance,
 			&file.thumbnailKey, &file.thumbnailBytes, &file.preview, &file.revision, &file.scopeFileNames,
-			&file.sourceBasePath, &file.sourceBytes, &file.hidden,
+			&file.sourceBasePath, &file.sourceBytes, &file.hidden, &file.filmDisplay,
 		); err != nil {
 			return nil, err
 		}
@@ -833,11 +834,11 @@ func insertCloneFileTx(
 	if _, err := tx.Exec(ctx, `INSERT INTO files
 		(id, workspace_id, user_id, created_by, topic_id, position, name, kind, size_bytes, added_at, status, indexed, parser, blob_path,
 		 source_etag, content_hash, source_sha256, parse_mode, ever_parsed_successfully, index_limit, provenance, preview, revision,
-		 scope_file_names, hidden)
-		VALUES ($1,NULLIF($2,''),$3,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+		 scope_file_names, hidden, film_display)
+		VALUES ($1,NULLIF($2,''),$3,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 		newID, workspaceID, actorID, topicID, position, name, f.kind, f.sizeBytes, f.status, f.indexed, f.parser, f.blobPath,
 		f.sourceETag, f.contentHash, f.sourceSHA256, f.parseMode, f.everParsed, f.indexLimit, f.provenance, f.preview, f.revision,
-		f.scopeFileNames, f.hidden && workspaceID != ""); err != nil {
+		f.scopeFileNames, f.hidden && workspaceID != "", f.filmDisplay); err != nil {
 		return nil, err
 	}
 	// Saved edits travel (Epo 2026-10-11): the base state, the rows saved over
@@ -1416,12 +1417,10 @@ func (s *Store) cloneWorkspaceOnce(
 	// Repeatable read gives the clone one self-consistent source snapshot without
 	// locking live workspace/material rows. A clone deliberately accepts a stale
 	// SQL projection and must never wait for Yjs persistence or projection.
-	src, err := s.scanWorkspace(tx.QueryRow(ctx, `SELECT `+wsCols+`
-		FROM workspaces w
-		JOIN users source_owner ON source_owner.id=w.user_id
+	src, err := s.scanWorkspace(tx.QueryRow(ctx, `SELECT `+wsCols+wsFrom+`
 		WHERE w.id=$1
-		  AND source_owner.deleted_at IS NULL
-		  AND source_owner.deletion_requested_at IS NULL`, srcID))
+		  AND owner.deleted_at IS NULL
+		  AND owner.deletion_requested_at IS NULL`, srcID))
 	if isNoRows(err) {
 		return "", nil, 0, ErrNotFound
 	}
@@ -1515,6 +1514,20 @@ func (s *Store) cloneWorkspaceOnce(
 			return "", nil, 0, err
 		}
 		input.Cover = copied
+	}
+	if input.IconAsset != "" {
+		if input.IconAsset != src.IconAsset {
+			return "", nil, 0, ErrCoverImage
+		}
+		icon, err := s.copyCoverTx(ctx, tx, &cover.Cover{Style: cover.StyleImage, Asset: src.IconAsset}, coverOwner{workspaceID: srcID}, coverOwner{workspaceID: newID}, userID)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		if icon != nil {
+			if _, err = tx.Exec(ctx, `UPDATE workspaces SET icon_asset_id=$2 WHERE id=$1`, newID, icon.Asset); err != nil {
+				return "", nil, 0, err
+			}
+		}
 	}
 	if err := setWorkspaceAppearanceTx(ctx, tx, newID, input); err != nil {
 		return "", nil, 0, err

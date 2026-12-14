@@ -22,14 +22,14 @@ export const SubmissionItem = memo(function SubmissionItem({
   pickKey,
   selected,
   view,
-  workspaceIconId,
+  workspaceIconSrc,
 }: {
   item: SubmittedPaper;
   onDelete: (item: SubmittedPaper) => void;
   pickKey: string;
   selected: boolean;
   view: ListView;
-  workspaceIconId?: string;
+  workspaceIconSrc?: string;
 }) {
   const navigate = useNavigate();
   return (
@@ -60,7 +60,7 @@ export const SubmissionItem = memo(function SubmissionItem({
       title={item.name}
       view={view}
       workspace={item.workspaceName}
-      workspaceIconId={workspaceIconId}
+      workspaceIconSrc={workspaceIconSrc}
     />
   );
 });

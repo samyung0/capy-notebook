@@ -19,6 +19,8 @@ import {
 import { FileIcon } from '@/components/ui/FileIcon';
 import { Spinner } from '@/components/ui/feedback';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
+import { hasCoding } from '@/features/questions/types';
+import { useQuizFileQuestions } from '@/features/quizzes/liveQuizReads';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
@@ -150,6 +152,8 @@ export function useAssignmentForm({
   const [source, setSource] = useState<GradedSource>();
   const file = !!source?.file;
   const quizId = source?.quizId;
+  const questions = useQuizFileQuestions(quizId ?? manage?.quizId ?? '');
+  const onlineOnly = questions?.some(hasCoding);
   const beforeFile = useRef<Partial<AssignmentFormValues>>({});
   // Draft only before a pick whose questions are read first held it on.
   const beforeDraft = useRef(false);
@@ -215,6 +219,10 @@ export function useAssignmentForm({
     setSource(next);
   };
   const submit = handleSubmit((values) => {
+    if (onlineOnly && values.allowUploads) {
+      setError('root', { message: m.assignment_coding_settings() });
+      return;
+    }
     const body = assignmentBody(values, members);
     if (graded) {
       if (!source) return;
@@ -413,11 +421,15 @@ export function useAssignmentForm({
                 name="totalMarks"
               />
             )}
-            {quizId && <QuizPointsField quizId={quizId} />}
+            {quizId && <QuizPointsField questions={questions} />}
             {/* C1 (Epo 2026-11-08), as a mode (Epo 2026-11-19). */}
             <div className="sm:col-span-2">
               <Field label={m.assignment_field_submission()}>
-                <SubmissionSelect control={control} disabled={file} />
+                <SubmissionSelect
+                  control={control}
+                  disabled={file}
+                  onlineOnly={onlineOnly}
+                />
               </Field>
             </div>
           </div>

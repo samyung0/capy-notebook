@@ -18,6 +18,8 @@ import { TextView } from './TextView';
 export { TextView } from './TextView';
 
 import {
+  type CodingPrompt,
+  codingLanguageNames,
   type ImageBlock,
   isAuthoredPart,
   type LearnerPart,
@@ -181,6 +183,13 @@ export const BlockView = QuestionBlockView;
 
 export function AnswerView({ part }: { part: QuestionPart }) {
   const answer = part.answer;
+  if (answer.type === 'coding')
+    return part.itemResults
+      ? m.question_coding_passed({
+          count: part.itemResults.filter(Boolean).length,
+          total: part.itemResults.length,
+        })
+      : codingLanguageNames[answer.language];
   if (answer.type === 'boolean')
     return (
       <span>
@@ -275,7 +284,7 @@ export function OptionKey({
   return (
     <span
       className={cn(
-        'grid size-5.5 shrink-0 place-items-center rounded-md font-bold text-[0.8rem] text-fg-muted leading-none',
+        'grid size-5.5 shrink-0 place-items-center rounded-md font-content-strong text-[0.8rem] text-fg-muted leading-none',
         className
       )}
     >
@@ -298,7 +307,7 @@ export function CorrectTag({
   return (
     <span
       className={cn(
-        'shrink-0 whitespace-nowrap font-bold text-[12.5px]',
+        'shrink-0 whitespace-nowrap font-content-strong text-[12.5px]',
         wrong ? 'text-tint-error-fg' : 'text-tint-success-fg',
         className
       )}
@@ -312,6 +321,44 @@ export function CorrectTag({
 export const choiceRowsClass = (twoColumns = false) =>
   cn('grid', twoColumns && '@xl:grid-cols-2 @xl:gap-x-6');
 
+/** The public part of the prompt, including in an author's read-only preview. */
+export function CodingPreview({ answer }: { answer: CodingPrompt }) {
+  const value = (text: string) => (
+    <pre className="min-w-0 overflow-x-auto whitespace-pre rounded-card bg-page px-3 py-2 font-mono text-sm">
+      {text || '""'}
+    </pre>
+  );
+  return (
+    <div className="@container grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-1">
+        <span className="t-label">{codingLanguageNames[answer.language]}</span>
+        {answer.starter && value(answer.starter)}
+      </div>
+      {answer.samples.map((sample, i) => (
+        <div className="grid min-w-0 gap-1" key={i}>
+          <h4 className="font-semibold text-sm">
+            {m.question_coding_sample({ number: i + 1 })}
+          </h4>
+          <div className="grid min-w-0 @min-[28rem]:grid-cols-2 gap-2">
+            <div className="min-w-0">
+              <span className="t-meta text-fg-muted">
+                {m.question_coding_input()}
+              </span>
+              {value(sample.input)}
+            </div>
+            <div className="min-w-0">
+              <span className="t-meta text-fg-muted">
+                {m.question_coding_expected()}
+              </span>
+              {value(sample.expected)}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // Answer areas span the text and marks columns of a part row.
 function Choices({
   part,
@@ -321,6 +368,12 @@ function Choices({
   twoColumns: boolean;
 }) {
   const answer = part.answer;
+  if (answer.type === 'coding')
+    return (
+      <div className="col-[2/-1] min-w-0">
+        <CodingPreview answer={answer} />
+      </div>
+    );
   if (answer.type === 'mcq')
     return (
       <div className="@container col-[2/-1] min-w-0">
@@ -389,7 +442,7 @@ function Label({
 }) {
   if (all.length === 0) return <span />;
   return (
-    <span className="grid pr-2.5 font-bold md:pr-3">
+    <span className="grid pr-2.5 font-content-strong md:pr-3">
       {all.map((item) => (
         <span
           aria-hidden
@@ -511,7 +564,7 @@ export function QuestionView({
               answer opens the Solution. */}
           {!modelMarked(part.answer.type) && (
             <>
-              <h4 className="font-semibold text-fg-muted text-xs">
+              <h4 className="font-content-heading text-fg-muted text-xs">
                 {m.question_ui_answer()}
               </h4>
               <div>
@@ -521,7 +574,7 @@ export function QuestionView({
           )}
           {part.markscheme && (
             <>
-              <h4 className="pt-2 font-semibold text-fg-muted text-xs">
+              <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
                 {m.question_ui_marking_scheme()}
               </h4>
               <ul className="space-y-1">
@@ -542,7 +595,7 @@ export function QuestionView({
           )}
           {hasSample(part) && (
             <>
-              <h4 className="pt-2 font-semibold text-fg-muted text-xs">
+              <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
                 {m.question_ui_sample_answer_heading()}
               </h4>
               <div>
@@ -554,7 +607,7 @@ export function QuestionView({
             // Editors check solutions, so they start open here;
             // learners' after-submit review keeps them collapsed.
             <details open>
-              <summary className="cursor-pointer pt-2 font-semibold">
+              <summary className="cursor-pointer pt-2 font-content-heading">
                 {m.question_ui_worked_solution()}
               </summary>
               <div className="mt-2 space-y-3">
@@ -615,7 +668,10 @@ export function QuestionView({
   // the question's own width (phones, the Study panel) every layout reads as
   // split does: number and marks on the top row, the stem full width under.
   return (
-    <article className="@container/question min-w-0 space-y-4 text-[15px] leading-relaxed">
+    <article
+      className="@container/question min-w-0 space-y-4 text-[15px] leading-relaxed"
+      data-content-surface="quiz"
+    >
       <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline">
         {label(questionNumber == null ? '' : `${questionNumber}.`)}
         <div
@@ -764,7 +820,7 @@ export function QuestionReview({
         // (Epo 2026-11-15).
         const sample = hasSample(part) && (
           <div className="col-start-2 grid min-w-0 gap-1.5 text-sm">
-            <p className="t-meta font-bold text-fg-muted">
+            <p className="t-meta font-content-strong text-fg-muted">
               {m.question_ui_sample_answer_heading()}
             </p>
             <SampleView part={part} />
@@ -795,7 +851,7 @@ export function QuestionReview({
         return (
           <>
             <div className="col-start-2 grid min-w-0 gap-1.5 text-sm">
-              <p className="t-meta font-bold text-fg-muted">
+              <p className="t-meta font-content-strong text-fg-muted">
                 {m.question_ui_marking_scheme()}
               </p>
               <ul className="grid gap-1">
@@ -851,7 +907,7 @@ export function QuestionReview({
         return (
           <span
             className={cn(
-              'font-bold',
+              'font-content-strong',
               awarded == null
                 ? 'text-fg-muted'
                 : awarded === max

@@ -59,6 +59,10 @@ export const GetDeletionPreflightResponse = zod.object({
 }).optional(),
   "workspacesNeedingTransfer": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -73,9 +77,9 @@ export const GetDeletionPreflightResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverSeedMax).regex(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverXMin).max(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverYMin).max(getDeletionPreflightResponseWorkspacesNeedingTransferItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -85,7 +89,9 @@ export const GetDeletionPreflightResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -102,6 +108,10 @@ export const GetDeletionPreflightResponse = zod.object({
 })).nullable(),
   "workspacesToDestroy": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -116,9 +126,9 @@ export const GetDeletionPreflightResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getDeletionPreflightResponseWorkspacesToDestroyItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getDeletionPreflightResponseWorkspacesToDestroyItemCoverSeedMax).regex(getDeletionPreflightResponseWorkspacesToDestroyItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getDeletionPreflightResponseWorkspacesToDestroyItemCoverXMin).max(getDeletionPreflightResponseWorkspacesToDestroyItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getDeletionPreflightResponseWorkspacesToDestroyItemCoverYMin).max(getDeletionPreflightResponseWorkspacesToDestroyItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -128,7 +138,9 @@ export const GetDeletionPreflightResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -188,6 +200,7 @@ export const GetAssignmentAttemptResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -237,6 +250,77 @@ export const SaveAssignmentAnswersBody = zod.object({
 })
 
 export const SaveAssignmentAnswersResponse = zod.void()
+
+
+/**
+ * @summary Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
+ */
+export const AssignmentCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const AssignmentCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
+ * @summary Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
+ */
+export const SubmitAssignmentCodingResultsParams = zod.object({
+  "id": zod.string()
+})
+
+export const SubmitAssignmentCodingResultsBody = zod.object({
+  "outputs": zod.record(zod.string(), zod.array(zod.string().nullable()).nullable())
+})
+
+export const SubmitAssignmentCodingResultsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "answers": zod.record(zod.string(), zod.unknown()),
+  "assignmentId": zod.string(),
+  "autoSubmitted": zod.boolean(),
+  "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
+  "correct": zod.number(),
+  "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
+  "filesDeleted": zod.boolean().optional(),
+  "gradesHidden": zod.boolean(),
+  "id": zod.string(),
+  "late": zod.boolean(),
+  "latePenaltyPct": zod.int(),
+  "mark": zod.number(),
+  "marking": zod.boolean().optional(),
+  "now": zod.iso.datetime({"offset":true}),
+  "paper": zod.enum(['upload', 'reading', 'read']).optional(),
+  "paperFiles": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.string(),
+  "marked": zod.boolean(),
+  "name": zod.string(),
+  "revision": zod.int(),
+  "sizeBytes": zod.int(),
+  "status": zod.string()
+})),
+  "questions": zod.array(zod.record(zod.string(), zod.unknown())),
+  "removedAssetIds": zod.array(zod.string()),
+  "showAnswers": zod.boolean(),
+  "startedAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['running', 'submitted']),
+  "submittedAt": zod.iso.datetime({"offset":true}).optional(),
+  "title": zod.string(),
+  "total": zod.number(),
+  "userAvatarUrl": zod.string().optional(),
+  "userId": zod.string(),
+  "userName": zod.string(),
+  "waitingAnswers": zod.int(),
+  "waitingMarks": zod.number(),
+  "workspaceId": zod.string()
+})
 
 
 /**
@@ -333,6 +417,7 @@ export const MarkAssignmentAnswerResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -432,6 +517,7 @@ export const RegradeAssignmentQuestionResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -486,6 +572,7 @@ export const SubmitAssignmentAttemptResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -1638,6 +1725,7 @@ export const StartAssignmentResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -2074,6 +2162,22 @@ export const CheckBankQuestionResponse = zod.object({
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const BankCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const BankCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary Email a question comment
  */
 export const CommentBankQuestionParams = zod.object({
@@ -2290,9 +2394,9 @@ export const BankSyllabusResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(bankSyllabusResponseExamsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(bankSyllabusResponseExamsItemCoverSeedMax).regex(bankSyllabusResponseExamsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(bankSyllabusResponseExamsItemCoverXMin).max(bankSyllabusResponseExamsItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(bankSyllabusResponseExamsItemCoverYMin).max(bankSyllabusResponseExamsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }),
@@ -2591,6 +2695,7 @@ export const ListCanvasesResponse = zod.object({
   "title": zod.string(),
   "updatedAt": zod.iso.datetime({"offset":true}),
   "workspaceIconId": zod.string().optional(),
+  "workspaceIconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "workspaceId": zod.string().optional().describe('The workspace whose Canvas tab this is; none for a canvas of the caller\'s own'),
   "workspaceName": zod.string().optional()
 })),
@@ -3472,9 +3577,9 @@ export const ExploreResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(exploreResponseItemsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(exploreResponseItemsItemCoverSeedMax).regex(exploreResponseItemsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(exploreResponseItemsItemCoverXMin).max(exploreResponseItemsItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(exploreResponseItemsItemCoverYMin).max(exploreResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art, any kind; absent means none, the kind\'s default look'),
@@ -3687,6 +3792,10 @@ export const ListOwnedFilesResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -3788,6 +3897,10 @@ export const CreateStandaloneBlankFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -3891,6 +4004,10 @@ export const MoveFilesResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -4003,6 +4120,10 @@ export const GetFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -4097,6 +4218,10 @@ export const updateFileBodyNameMax = 120;
 
 
 export const UpdateFileBody = zod.object({
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "name": zod.string().min(1).max(updateFileBodyNameMax).optional(),
   "topicId": zod.string().optional()
 })
@@ -4105,6 +4230,10 @@ export const UpdateFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -4333,6 +4462,10 @@ export const CloneFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -4794,9 +4927,9 @@ export const CreateFlashcardSetResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createFlashcardSetResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createFlashcardSetResponseCoverSeedMax).regex(createFlashcardSetResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createFlashcardSetResponseCoverXMin).max(createFlashcardSetResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createFlashcardSetResponseCoverYMin).max(createFlashcardSetResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -4899,9 +5032,9 @@ export const GetFlashcardSetResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getFlashcardSetResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getFlashcardSetResponseCoverSeedMax).regex(getFlashcardSetResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getFlashcardSetResponseCoverXMin).max(getFlashcardSetResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getFlashcardSetResponseCoverYMin).max(getFlashcardSetResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5019,9 +5152,9 @@ export const UpdateFlashcardSetBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateFlashcardSetBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateFlashcardSetBodyCoverSeedMax).regex(updateFlashcardSetBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateFlashcardSetBodyCoverXMin).max(updateFlashcardSetBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateFlashcardSetBodyCoverYMin).max(updateFlashcardSetBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
@@ -5061,9 +5194,9 @@ export const UpdateFlashcardSetResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateFlashcardSetResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateFlashcardSetResponseCoverSeedMax).regex(updateFlashcardSetResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateFlashcardSetResponseCoverXMin).max(updateFlashcardSetResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateFlashcardSetResponseCoverYMin).max(updateFlashcardSetResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5170,9 +5303,9 @@ export const UpdateFlashcardSetSharingResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateFlashcardSetSharingResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateFlashcardSetSharingResponseCoverSeedMax).regex(updateFlashcardSetSharingResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateFlashcardSetSharingResponseCoverXMin).max(updateFlashcardSetSharingResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateFlashcardSetSharingResponseCoverYMin).max(updateFlashcardSetSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5308,9 +5441,9 @@ export const ListItemBanksResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listItemBanksResponseItemsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listItemBanksResponseItemsItemCoverSeedMax).regex(listItemBanksResponseItemsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listItemBanksResponseItemsItemCoverXMin).max(listItemBanksResponseItemsItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listItemBanksResponseItemsItemCoverYMin).max(listItemBanksResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5329,6 +5462,7 @@ export const ListItemBanksResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5382,9 +5516,9 @@ export const CreateItemBankResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createItemBankResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createItemBankResponseCoverSeedMax).regex(createItemBankResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createItemBankResponseCoverXMin).max(createItemBankResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createItemBankResponseCoverYMin).max(createItemBankResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5403,6 +5537,7 @@ export const CreateItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5463,9 +5598,9 @@ export const GetItemBankResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getItemBankResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getItemBankResponseCoverSeedMax).regex(getItemBankResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getItemBankResponseCoverXMin).max(getItemBankResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getItemBankResponseCoverYMin).max(getItemBankResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5484,6 +5619,7 @@ export const GetItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5533,9 +5669,9 @@ export const UpdateItemBankBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateItemBankBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateItemBankBodyCoverSeedMax).regex(updateItemBankBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateItemBankBodyCoverXMin).max(updateItemBankBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateItemBankBodyCoverYMin).max(updateItemBankBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
@@ -5570,9 +5706,9 @@ export const UpdateItemBankResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateItemBankResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateItemBankResponseCoverSeedMax).regex(updateItemBankResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateItemBankResponseCoverXMin).max(updateItemBankResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateItemBankResponseCoverYMin).max(updateItemBankResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5591,6 +5727,7 @@ export const UpdateItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5645,9 +5782,9 @@ export const DuplicateItemBankResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(duplicateItemBankResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(duplicateItemBankResponseCoverSeedMax).regex(duplicateItemBankResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(duplicateItemBankResponseCoverXMin).max(duplicateItemBankResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(duplicateItemBankResponseCoverYMin).max(duplicateItemBankResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -5671,6 +5808,7 @@ export const DuplicateItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -5963,9 +6101,9 @@ export const CreateBankQuizResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createBankQuizResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createBankQuizResponseCoverSeedMax).regex(createBankQuizResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createBankQuizResponseCoverXMin).max(createBankQuizResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createBankQuizResponseCoverYMin).max(createBankQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -6163,9 +6301,9 @@ export const ShareItemBankResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(shareItemBankResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(shareItemBankResponseCoverSeedMax).regex(shareItemBankResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(shareItemBankResponseCoverXMin).max(shareItemBankResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(shareItemBankResponseCoverYMin).max(shareItemBankResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -6184,6 +6322,7 @@ export const ShareItemBankResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -6299,6 +6438,10 @@ export const ListItemsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -6387,9 +6530,9 @@ export const ListItemsResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listItemsResponseItemsItemMaterialCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listItemsResponseItemsItemMaterialCoverSeedMax).regex(listItemsResponseItemsItemMaterialCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listItemsResponseItemsItemMaterialCoverXMin).max(listItemsResponseItemsItemMaterialCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listItemsResponseItemsItemMaterialCoverYMin).max(listItemsResponseItemsItemMaterialCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
@@ -6402,6 +6545,10 @@ export const ListItemsResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -6489,6 +6636,7 @@ export const ListContinueResponse = zod.object({
   "correct": zod.number(),
   "group": zod.enum(['topic', 'others', 'workspace']).optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "id": zod.string(),
   "items": zod.int(),
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
@@ -6545,6 +6693,7 @@ export const ListStudyHistoryResponse = zod.object({
   "correct": zod.number(),
   "group": zod.enum(['topic', 'others', 'workspace']).optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "id": zod.string(),
   "items": zod.int(),
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
@@ -6568,6 +6717,7 @@ export const GetLearningOverviewResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "next": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "kind": zod.enum(['start', 'review']),
   "materialId": zod.string().optional(),
   "materialKind": zod.enum(['quiz', 'flashcards', '']).optional(),
@@ -6595,12 +6745,14 @@ export const GetLearningOverviewResponse = zod.object({
 })),
   "teaches": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "members": zod.int(),
   "name": zod.string(),
   "workspaceId": zod.string()
 })),
   "workspaces": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "items": zod.int(),
   "labels": zod.array(zod.object({
   "count": zod.int(),
@@ -6687,9 +6839,9 @@ export const ListOwnedMaterialsResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listOwnedMaterialsResponseItemsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listOwnedMaterialsResponseItemsItemCoverSeedMax).regex(listOwnedMaterialsResponseItemsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listOwnedMaterialsResponseItemsItemCoverXMin).max(listOwnedMaterialsResponseItemsItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listOwnedMaterialsResponseItemsItemCoverYMin).max(listOwnedMaterialsResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
@@ -6702,6 +6854,10 @@ export const ListOwnedMaterialsResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -6817,9 +6973,9 @@ export const CreateStandaloneMaterialResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createStandaloneMaterialResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createStandaloneMaterialResponseCoverSeedMax).regex(createStandaloneMaterialResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createStandaloneMaterialResponseCoverXMin).max(createStandaloneMaterialResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createStandaloneMaterialResponseCoverYMin).max(createStandaloneMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -7038,9 +7194,9 @@ export const GetMaterialResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getMaterialResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getMaterialResponseCoverSeedMax).regex(getMaterialResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getMaterialResponseCoverXMin).max(getMaterialResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getMaterialResponseCoverYMin).max(getMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -7251,9 +7407,9 @@ export const CloneMaterialResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(cloneMaterialResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(cloneMaterialResponseCoverSeedMax).regex(cloneMaterialResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(cloneMaterialResponseCoverXMin).max(cloneMaterialResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(cloneMaterialResponseCoverYMin).max(cloneMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -7596,9 +7752,9 @@ export const CreateEmbeddedMaterialResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createEmbeddedMaterialResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createEmbeddedMaterialResponseCoverSeedMax).regex(createEmbeddedMaterialResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createEmbeddedMaterialResponseCoverXMin).max(createEmbeddedMaterialResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createEmbeddedMaterialResponseCoverYMin).max(createEmbeddedMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -7785,9 +7941,9 @@ export const UpdateMaterialBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateMaterialBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateMaterialBodyCoverSeedMax).regex(updateMaterialBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateMaterialBodyCoverXMin).max(updateMaterialBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateMaterialBodyCoverYMin).max(updateMaterialBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
@@ -7884,9 +8040,9 @@ export const UpdateMaterialSharingResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateMaterialSharingResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateMaterialSharingResponseCoverSeedMax).regex(updateMaterialSharingResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateMaterialSharingResponseCoverXMin).max(updateMaterialSharingResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateMaterialSharingResponseCoverYMin).max(updateMaterialSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -8200,7 +8356,8 @@ export const GetMeResponse = zod.object({
   "pattern": zod.enum(['none', 'arc', 'mesh', 'glow']),
   "strength": zod.number().min(getMeResponseCustomizationPageFrameStrengthMin).max(getMeResponseCustomizationPageFrameStrengthMax)
 }),
-  "style": zod.enum(['capy', 'fisheye', 'notion']),
+  "radius": zod.enum(['normal', 'pill']),
+  "style": zod.enum(['capy', 'flat']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 }).optional(),
   "email": zod.string(),
@@ -8292,7 +8449,8 @@ export const UpdateMeResponse = zod.object({
   "pattern": zod.enum(['none', 'arc', 'mesh', 'glow']),
   "strength": zod.number().min(updateMeResponseCustomizationPageFrameStrengthMin).max(updateMeResponseCustomizationPageFrameStrengthMax)
 }),
-  "style": zod.enum(['capy', 'fisheye', 'notion']),
+  "radius": zod.enum(['normal', 'pill']),
+  "style": zod.enum(['capy', 'flat']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 }).optional(),
   "email": zod.string(),
@@ -8359,7 +8517,8 @@ export const SetCustomizationBody = zod.object({
   "pattern": zod.enum(['none', 'arc', 'mesh', 'glow']),
   "strength": zod.number().min(setCustomizationBodyPageFrameStrengthMin).max(setCustomizationBodyPageFrameStrengthMax)
 }),
-  "style": zod.enum(['capy', 'fisheye', 'notion']),
+  "radius": zod.enum(['normal', 'pill']),
+  "style": zod.enum(['capy', 'flat']),
   "theme": zod.enum(['latte', 'frappe', 'mocha'])
 })
 
@@ -8510,6 +8669,7 @@ export const ListNotificationsResponse = zod.object({
   "memberAvatarUrl": zod.string().optional(),
   "readAt": zod.iso.datetime({"offset":true}).optional(),
   "workspaceIconId": zod.string().optional(),
+  "workspaceIconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "workspaceName": zod.string().optional()
 })),
   "next": zod.string().optional()
@@ -8800,6 +8960,45 @@ export const GetAnonymousNoteBoardResponse = zod.unknown().describe('The board a
 
 
 /**
+ * @summary Get a film linked and owned by a shared note’s owner
+ */
+export const GetAnonymousNoteFilmParams = zod.object({
+  "token": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetAnonymousNoteFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "url": zod.string()
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const EmbeddedCodingInputsParams = zod.object({
+  "token": zod.string(),
+  "quizId": zod.string()
+})
+
+export const EmbeddedCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const EmbeddedCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary Check one question of a quiz embedded in a shared note; an answered open part stays Not marked
  */
 export const GradeAnonymousNoteQuizParams = zod.object({
@@ -8919,6 +9118,26 @@ export const GetAnonymousQuizBoardResponse = zod.unknown().describe('The board a
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const SharedCodingInputsParams = zod.object({
+  "token": zod.string()
+})
+
+export const SharedCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const SharedCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary Check one question of a shared quiz; an answered open part stays Not marked
  */
 export const GradeAnonymousQuizParams = zod.object({
@@ -8964,6 +9183,7 @@ export const GetPublicWorkspaceSummaryResponse = zod.object({
   "sizeBytes": zod.int()
 })).describe('Unfiled files'),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
   "tags": zod.array(zod.string()),
@@ -9038,9 +9258,9 @@ export const CreateQuizResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createQuizResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createQuizResponseCoverSeedMax).regex(createQuizResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createQuizResponseCoverXMin).max(createQuizResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createQuizResponseCoverYMin).max(createQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -9163,9 +9383,9 @@ export const GetQuizResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getQuizResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getQuizResponseCoverSeedMax).regex(getQuizResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getQuizResponseCoverXMin).max(getQuizResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getQuizResponseCoverYMin).max(getQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -9320,6 +9540,26 @@ export const CheckQuizQuestionResponse = zod.object({
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const QuizCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const QuizCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const QuizCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary Get a quiz with its answers to edit it
  */
 export const GetQuizForEditParams = zod.object({
@@ -9357,9 +9597,9 @@ export const GetQuizForEditResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getQuizForEditResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getQuizForEditResponseCoverSeedMax).regex(getQuizForEditResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getQuizForEditResponseCoverXMin).max(getQuizForEditResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getQuizForEditResponseCoverYMin).max(getQuizForEditResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -9617,9 +9857,9 @@ export const UpdateQuizMetadataBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateQuizMetadataBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateQuizMetadataBodyCoverSeedMax).regex(updateQuizMetadataBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateQuizMetadataBodyCoverXMin).max(updateQuizMetadataBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateQuizMetadataBodyCoverYMin).max(updateQuizMetadataBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
@@ -9658,9 +9898,9 @@ export const UpdateQuizMetadataResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateQuizMetadataResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateQuizMetadataResponseCoverSeedMax).regex(updateQuizMetadataResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateQuizMetadataResponseCoverXMin).max(updateQuizMetadataResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateQuizMetadataResponseCoverYMin).max(updateQuizMetadataResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -9769,9 +10009,9 @@ export const UpdateQuizSharingResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateQuizSharingResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateQuizSharingResponseCoverSeedMax).regex(updateQuizSharingResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateQuizSharingResponseCoverXMin).max(updateQuizSharingResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateQuizSharingResponseCoverYMin).max(updateQuizSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -9874,6 +10114,10 @@ export const ListRecentResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -9962,9 +10206,9 @@ export const ListRecentResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listRecentResponseItemsItemMaterialCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listRecentResponseItemsItemMaterialCoverSeedMax).regex(listRecentResponseItemsItemMaterialCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listRecentResponseItemsItemMaterialCoverXMin).max(listRecentResponseItemsItemMaterialCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listRecentResponseItemsItemMaterialCoverYMin).max(listRecentResponseItemsItemMaterialCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
@@ -9977,6 +10221,10 @@ export const ListRecentResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -10223,6 +10471,7 @@ export const SearchResponseItem = zod.object({
   "fileKind": zod.enum(['pdf', 'doc', 'md', 'image', 'txt', 'sheet', 'slides', 'audio', 'json', 'film', 'unknown']).optional(),
   "href": zod.string(),
   "iconId": zod.string().optional(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "id": zod.string(),
   "kind": zod.enum(['workspace', 'file', 'event', 'note', 'quiz', 'flashcards', 'mindmap', 'diagram', 'canvas']),
   "subtitle": zod.string().optional(),
@@ -10378,6 +10627,26 @@ export const GetStandaloneSourceImportResponse = zod.object({
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const ReviewCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const ReviewCodingInputsQueryParams = zod.object({
+  "itemId": zod.string()
+})
+
+export const ReviewCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string()
+}))
+})
+
+
+/**
  * @summary List the user's tag catalog for a kind
  */
 export const ListTagsQueryParams = zod.object({
@@ -10455,6 +10724,7 @@ export const GetTodoResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "workspaces": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "items": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "allowUploads": zod.boolean(),
@@ -10574,6 +10844,7 @@ export const GetTodoDoneResponse = zod.object({
   "nextCursor": zod.string().optional(),
   "workspaces": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "items": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "allowUploads": zod.boolean(),
@@ -11049,6 +11320,10 @@ export const listWorkspacesResponseTagsItemValueMax = 35;
 
 export const ListWorkspacesResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11063,9 +11338,9 @@ export const ListWorkspacesResponseItem = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listWorkspacesResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listWorkspacesResponseCoverSeedMax).regex(listWorkspacesResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listWorkspacesResponseCoverXMin).max(listWorkspacesResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listWorkspacesResponseCoverYMin).max(listWorkspacesResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -11075,7 +11350,9 @@ export const ListWorkspacesResponseItem = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -11113,6 +11390,8 @@ export const createWorkspaceBodyCoverYMax = 1;
 
 export const createWorkspaceBodyDescriptionMax = 500;
 
+export const createWorkspaceBodyIconAssetMax = 64;
+
 
 
 export const createWorkspaceBodyIconIdRegExp = new RegExp('^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$');
@@ -11131,13 +11410,14 @@ export const CreateWorkspaceBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createWorkspaceBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createWorkspaceBodyCoverSeedMax).regex(createWorkspaceBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createWorkspaceBodyCoverXMin).max(createWorkspaceBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createWorkspaceBodyCoverYMin).max(createWorkspaceBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art'),
   "description": zod.string().max(createWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description'),
+  "iconAsset": zod.string().max(createWorkspaceBodyIconAssetMax).optional().describe('Only on clone, the source workspace\'s uploaded icon to copy'),
   "iconId": zod.string().min(1).regex(createWorkspaceBodyIconIdRegExp).optional(),
   "kind": zod.enum(['class', 'personal']).optional().describe('What it is used for, personal when omitted. A clone ignores it: an owner\'s or editor\'s keeps the source\'s, anyone else\'s is personal'),
   "name": zod.string().min(1).max(createWorkspaceBodyNameMax).describe('Workspace name'),
@@ -11168,6 +11448,10 @@ export const createWorkspaceResponseTagsItemValueMax = 35;
 
 export const CreateWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11182,9 +11466,9 @@ export const CreateWorkspaceResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createWorkspaceResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createWorkspaceResponseCoverSeedMax).regex(createWorkspaceResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createWorkspaceResponseCoverXMin).max(createWorkspaceResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createWorkspaceResponseCoverYMin).max(createWorkspaceResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -11194,7 +11478,9 @@ export const CreateWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -11249,6 +11535,10 @@ export const getWorkspaceResponseTagsItemValueMax = 35;
 
 export const GetWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11263,9 +11553,9 @@ export const GetWorkspaceResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(getWorkspaceResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(getWorkspaceResponseCoverSeedMax).regex(getWorkspaceResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(getWorkspaceResponseCoverXMin).max(getWorkspaceResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(getWorkspaceResponseCoverYMin).max(getWorkspaceResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -11275,7 +11565,9 @@ export const GetWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -11316,6 +11608,8 @@ export const updateWorkspaceBodyCoverYMax = 1;
 
 export const updateWorkspaceBodyDescriptionMax = 500;
 
+export const updateWorkspaceBodyIconAssetMax = 64;
+
 
 
 export const updateWorkspaceBodyIconIdRegExp = new RegExp('^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$');
@@ -11336,13 +11630,14 @@ export const UpdateWorkspaceBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateWorkspaceBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateWorkspaceBodyCoverSeedMax).regex(updateWorkspaceBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateWorkspaceBodyCoverXMin).max(updateWorkspaceBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateWorkspaceBodyCoverYMin).max(updateWorkspaceBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
   "description": zod.string().max(updateWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description; empty clears it'),
+  "iconAsset": zod.string().max(updateWorkspaceBodyIconAssetMax).optional().describe('A workspace cover upload for the icon. Empty restores the catalog icon.'),
   "iconId": zod.string().min(1).regex(updateWorkspaceBodyIconIdRegExp).optional(),
   "name": zod.string().min(1).max(updateWorkspaceBodyNameMax).optional(),
   "tags": zod.array(zod.object({
@@ -11372,6 +11667,10 @@ export const updateWorkspaceResponseTagsItemValueMax = 35;
 
 export const UpdateWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11386,9 +11685,9 @@ export const UpdateWorkspaceResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateWorkspaceResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateWorkspaceResponseCoverSeedMax).regex(updateWorkspaceResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateWorkspaceResponseCoverXMin).max(updateWorkspaceResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateWorkspaceResponseCoverYMin).max(updateWorkspaceResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -11398,7 +11697,9 @@ export const UpdateWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -11712,6 +12013,8 @@ export const cloneWorkspaceBodyCoverYMax = 1;
 
 export const cloneWorkspaceBodyDescriptionMax = 500;
 
+export const cloneWorkspaceBodyIconAssetMax = 64;
+
 
 
 export const cloneWorkspaceBodyIconIdRegExp = new RegExp('^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$');
@@ -11730,13 +12033,14 @@ export const CloneWorkspaceBody = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(cloneWorkspaceBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(cloneWorkspaceBodyCoverSeedMax).regex(cloneWorkspaceBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(cloneWorkspaceBodyCoverXMin).max(cloneWorkspaceBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(cloneWorkspaceBodyCoverYMin).max(cloneWorkspaceBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art'),
   "description": zod.string().max(cloneWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description'),
+  "iconAsset": zod.string().max(cloneWorkspaceBodyIconAssetMax).optional().describe('Only on clone, the source workspace\'s uploaded icon to copy'),
   "iconId": zod.string().min(1).regex(cloneWorkspaceBodyIconIdRegExp).optional(),
   "kind": zod.enum(['class', 'personal']).optional().describe('What it is used for, personal when omitted. A clone ignores it: an owner\'s or editor\'s keeps the source\'s, anyone else\'s is personal'),
   "name": zod.string().min(1).max(cloneWorkspaceBodyNameMax).describe('Workspace name'),
@@ -11772,6 +12076,10 @@ export const CloneWorkspaceResponse = zod.object({
   "skippedMaterials": zod.int().min(cloneWorkspaceResponseSkippedMaterialsMin),
   "workspace": zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -11786,9 +12094,9 @@ export const CloneWorkspaceResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(cloneWorkspaceResponseWorkspaceCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(cloneWorkspaceResponseWorkspaceCoverSeedMax).regex(cloneWorkspaceResponseWorkspaceCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(cloneWorkspaceResponseWorkspaceCoverXMin).max(cloneWorkspaceResponseWorkspaceCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(cloneWorkspaceResponseWorkspaceCoverYMin).max(cloneWorkspaceResponseWorkspaceCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -11798,7 +12106,9 @@ export const CloneWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -12088,6 +12398,10 @@ export const ListWorkspaceFilesResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -12192,6 +12506,10 @@ export const CreateBlankFileResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -12434,9 +12752,9 @@ export const ListWorkspaceItemBanksResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listWorkspaceItemBanksResponseItemsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listWorkspaceItemBanksResponseItemsItemCoverSeedMax).regex(listWorkspaceItemBanksResponseItemsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listWorkspaceItemBanksResponseItemsItemCoverXMin).max(listWorkspaceItemBanksResponseItemsItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listWorkspaceItemBanksResponseItemsItemCoverYMin).max(listWorkspaceItemBanksResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -12455,6 +12773,7 @@ export const ListWorkspaceItemBanksResponse = zod.object({
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
   "name": zod.string(),
   "role": zod.enum(['viewer', 'editor']),
   "workspaceId": zod.string()
@@ -12639,9 +12958,9 @@ export const CreateMaterialResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(createMaterialResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(createMaterialResponseCoverSeedMax).regex(createMaterialResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(createMaterialResponseCoverXMin).max(createMaterialResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(createMaterialResponseCoverYMin).max(createMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
@@ -12976,6 +13295,10 @@ export const ListWorkspaceRecentResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "addedAt": zod.iso.datetime({"offset":true}),
   "errorId": zod.string().optional(),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
   "hasBytes": zod.boolean(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
@@ -13064,9 +13387,9 @@ export const ListWorkspaceRecentResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(listWorkspaceRecentResponseMaterialsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(listWorkspaceRecentResponseMaterialsItemCoverSeedMax).regex(listWorkspaceRecentResponseMaterialsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(listWorkspaceRecentResponseMaterialsItemCoverXMin).max(listWorkspaceRecentResponseMaterialsItemCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(listWorkspaceRecentResponseMaterialsItemCoverYMin).max(listWorkspaceRecentResponseMaterialsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
@@ -13079,6 +13402,10 @@ export const ListWorkspaceRecentResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('List-card preview, a union on kind (note, quiz, flashcards, mindmap, diagram); see openwiki/thumbnails.md'),
   "privacy": zod.enum(['private', 'public', 'link']),
   "questionCount": zod.int().optional(),
+  "settingsTags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string()
+})).optional().describe('Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.'),
   "sharePath": zod.string().optional(),
   "sizeBytes": zod.int(),
   "title": zod.string(),
@@ -13198,6 +13525,10 @@ export const updateWorkspaceSharingResponseTagsItemValueMax = 35;
 
 export const UpdateWorkspaceSharingResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -13212,9 +13543,9 @@ export const UpdateWorkspaceSharingResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(updateWorkspaceSharingResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(updateWorkspaceSharingResponseCoverSeedMax).regex(updateWorkspaceSharingResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(updateWorkspaceSharingResponseCoverXMin).max(updateWorkspaceSharingResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateWorkspaceSharingResponseCoverYMin).max(updateWorkspaceSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -13224,7 +13555,9 @@ export const UpdateWorkspaceSharingResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
@@ -13882,6 +14215,10 @@ export const transferWorkspaceResponseTagsItemValueMax = 35;
 
 export const TransferWorkspaceResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}).optional().describe('The current owner’s public profile when named'),
   "autoProcess": zod.boolean(),
   "canClone": zod.boolean(),
   "capabilities": zod.object({
@@ -13896,9 +14233,9 @@ export const TransferWorkspaceResponse = zod.object({
   "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
   "line": zod.string().max(transferWorkspaceResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
-  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
   "seed": zod.string().max(transferWorkspaceResponseCoverSeedMax).regex(transferWorkspaceResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
-  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
   "x": zod.number().min(transferWorkspaceResponseCoverXMin).max(transferWorkspaceResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(transferWorkspaceResponseCoverYMin).max(transferWorkspaceResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
@@ -13908,7 +14245,9 @@ export const TransferWorkspaceResponse = zod.object({
   "filesLimit": zod.int(),
   "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
   "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
+  "iconAsset": zod.string().optional(),
   "iconId": zod.string(),
+  "iconImageUrl": zod.string().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),

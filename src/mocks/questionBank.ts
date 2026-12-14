@@ -16,7 +16,7 @@ import type { Question } from '@/features/questions/types';
 import { questionMarks } from '@/features/questions/types';
 import { validateQuestion } from '@/features/questions/validation';
 import type { Answers } from '@/features/quizzes/grade';
-import { gradeQuestions, learnerView } from './answerKeys';
+import { codingInputs, gradeQuestions, learnerView } from './answerKeys';
 
 const assetsUrl = 'https://bank-fixtures.invalid/assets';
 const assets = new Map<string, File>();
@@ -440,7 +440,7 @@ export const questionBankHandlers = [
           ],
         },
         {
-          cover: { color: '#2f6f5e', kind: 'latin', style: 'doodles' },
+          cover: { color: '#2f6f5e', pattern: 'tiles', style: 'abstract' },
           description:
             'Graded music exams; Grade 5 theory is needed before the higher practical grades.',
           fullLabel: 'Associated Board of the Royal Schools of Music',
@@ -455,7 +455,7 @@ export const questionBankHandlers = [
           ],
         },
         {
-          cover: { color: '#c2410c', style: 'type' },
+          cover: { color: '#c2410c', style: 'flat' },
           description:
             'The written test for a private car licence: one paper on rules, signs and safe driving.',
           fullLabel: 'Private car driving theory test',
@@ -535,6 +535,12 @@ export const questionBankHandlers = [
     const detail = details.get(String(params.id));
     return detail
       ? HttpResponse.json(learnerDetail(detail))
+      : new HttpResponse(null, { status: 404 });
+  }),
+  http.get('/api/bank/questions/:id/coding-inputs', ({ params }) => {
+    const detail = details.get(String(params.id));
+    return detail
+      ? HttpResponse.json(codingInputs([detail.question as Question]))
       : new HttpResponse(null, { status: 404 });
   }),
   // Edit mode's read, with the key, for editors only.

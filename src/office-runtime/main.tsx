@@ -573,6 +573,7 @@ function OfficeRuntime() {
       if (message.type === 'set-appearance') {
         // Selects Capy's role tokens imported in office-runtime.css.
         document.documentElement.dataset.style = message.style;
+        document.documentElement.dataset.radius = message.radius;
         document.documentElement.dataset.theme = message.theme;
         document.documentElement.lang = message.locale;
         // The runtime's own copy and the editors' labels follow Capy's locale.

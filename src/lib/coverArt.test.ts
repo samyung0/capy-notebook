@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest';
 import type { CoverConfig } from '@/api/types';
 import {
+  ABSTRACT_PATTERNS,
   coverPaint,
   coverPatch,
+  defaultCover,
+  defaultPattern,
   focalPosition,
   hexColor,
   shownCover,
@@ -15,6 +18,11 @@ const RAW_AMPERSAND = /&(?!#\d+;|[a-z]+;)/;
 it('draws every cover style and escapes text inside the SVG', () => {
   const color = '#7866cf';
   const covers: CoverConfig[] = [
+    ...ABSTRACT_PATTERNS.map((pattern) => ({
+      color,
+      pattern,
+      style: 'abstract' as const,
+    })),
     { color, kind: 'latin', style: 'symbols' },
     { color, kind: 'kana', style: 'doodles' },
     { color, style: 'shelf' },
@@ -67,4 +75,42 @@ it('writes a cover without its read link, and none as clearCover', () => {
 
 it('stores a sampled colour as #rrggbb', () => {
   expect(hexColor(20, 112, 138)).toBe('#14708a');
+});
+
+it('keeps a pattern per item across renames and varies artwork with Shuffle', () => {
+  expect(['bank', 'quiz_1', 'cards'].map(defaultPattern)).toEqual([
+    'arches',
+    'orbit',
+    'steps',
+  ]);
+  const cover: CoverConfig = {
+    color: '#7866cf',
+    pattern: 'arches',
+    style: 'abstract',
+  };
+  const art = coverPaint('ws1', 'First', cover);
+  expect(coverPaint('ws1', 'Renamed', cover)).toEqual(art);
+  expect(coverPaint('ws1', 'First', { ...cover, seed: 'abc' }).image).not.toBe(
+    art.image
+  );
+});
+
+it('uses a stable abstract cover and varies its colour per item', () => {
+  const art = defaultCover('abc');
+  expect(art.style).toBe('abstract');
+  expect(defaultCover('abc')).toEqual(art);
+  expect(
+    new Set(['abc', 'def', 'ghi'].map((id) => defaultCover(id).color)).size
+  ).toBeGreaterThan(1);
+});
+
+it('paints flat colours without artwork or a shade', () => {
+  for (const color of ['#ffffff', '#000000']) {
+    expect(coverPaint('id', 'Title', { color, style: 'flat' })).toMatchObject({
+      color,
+      image: 'none',
+      light: color === '#ffffff',
+      shade: false,
+    });
+  }
 });

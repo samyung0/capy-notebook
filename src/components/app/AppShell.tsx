@@ -75,7 +75,7 @@ export function AppShell() {
           <Sidebar account />
         </div>
       )}
-      <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden p-1.5 sm:p-2.5">
+      <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden flat:p-0 p-1.5 sm:p-2.5">
         <InShellMain.Provider value>
           <AccountBlockedScreen />
           <div className="min-h-0 min-w-0 flex-1">

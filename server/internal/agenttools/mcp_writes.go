@@ -152,7 +152,7 @@ func mcpWriteDefinitions() []Definition {
 			Name: "save_bank",
 			Description: "Create a question bank, or with bank_id change its name or description, or remove " +
 				"questions from it. Write its questions with save_questions and copy them with " +
-				"copy_bank_questions; deleting a whole bank, sharing, privacy and its cover stay in Capy. " +
+				"copy_bank_questions; deleting a whole bank, sharing and privacy stay in Capy. " +
 				"Creating one is refused past the user's plan limit for banks. With workspace_id the new " +
 				"bank is also shared with that workspace's owner and editors, who may then edit its " +
 				"questions. Renaming and describing need the bank's owner; My bank keeps its name. " +
@@ -208,7 +208,7 @@ func mcpWriteDefinitions() []Definition {
 		mcpOnly(Definition{
 			Name: "create_upload_link",
 			Description: "The only way to put a new file into Capy, an image into a note, quiz, flashcard set or " +
-				"canvas, or an audio clip into a note. " +
+				"canvas, or an audio clip into a note. With artwork=cover the upload immediately replaces the banner on one workspace_id, material_id (note, quiz or set) or bank_id. With artwork=icon it replaces a workspace icon. Supply an image up to 1 MiB. " +
 				"Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or " +
 				"\"none\" for the user's files outside workspaces) for a file Capy then processes for search, " +
 				"or material_id for an image or audio clip of one (a quiz, set or canvas holds no audio). An audio file uploaded as a " +
@@ -235,6 +235,8 @@ func mcpWriteDefinitions() []Definition {
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),
+				"bank_id":      str("A question bank the user owns, for artwork=cover only."),
+				"artwork":      enum("Set the banner (cover) or workspace icon (icon) on upload. Omit for ordinary uploads.", "cover", "icon"),
 				"material_id":  str("A note, quiz, flashcard set or canvas the user edits: upload an image of it, or an audio clip of a note."),
 				"name":         text("The file's name with its extension.", fieldlimits.FileName),
 				"size_bytes":   map[string]any{"type": "integer", "minimum": 1, "description": "The exact size of the bytes the PUT sends; omitted with file."},

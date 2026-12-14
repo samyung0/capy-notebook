@@ -1,98 +1,138 @@
 import {
   PlateElement,
   type PlateElementProps,
-  useEditorRef,
   useReadOnly,
-  useSelected,
 } from 'platejs/react';
-import { BlockToolbar } from '@/components/ui/BlockToolbar';
-import { FilmEmbed, useOpenFilm } from '@/features/films/FilmEmbed';
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Popover, PopoverTrigger } from '@/components/ui/Popover';
+import { FilmEmbed } from '@/features/films/FilmEmbed';
+import { FilmSettings } from '@/features/films/FilmSettings';
 import type { FilmElement as FilmNode } from '@/features/materials/document';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
 import { ToolbarButton } from '../toolbar/ToolbarButton';
+import { ToolbarPopoverContent } from '../toolbar/ToolbarPopover';
 import { useOptionalNoteBlockDialogs } from './dialogContext';
 
-/** A note's film (Epo 2026-11-27, mock A): the film at the column's width, no
- * frame, playing in place in View and Edit. Selected in Edit it shows Open,
- * Replace and Delete above its top right. */
 export function FilmElement(props: PlateElementProps) {
-  const editor = useEditorRef();
+  const { editor, element, path } = props;
   const readOnly = useReadOnly();
-  const selected = useSelected();
-  const { fileId } = props.element as unknown as FilmNode;
-  const active = !readOnly && selected;
-  return (
-    <PlateElement {...props} className="relative my-4">
-      <div
-        className={cn(
-          active && 'outline-2 outline-solid-accent-1 outline-offset-2'
-        )}
-        contentEditable={false}
-        // Pressing the film selects its block; its own controls still play.
-        onMouseDown={(event) => {
-          if (readOnly || (event.target as Element).closest('[role=toolbar]'))
-            return;
-          const at = editor.api.findPath(props.element);
-          if (at) editor.tf.select(editor.api.start(at));
-        }}
-      >
-        <FilmEmbed fileId={fileId} />
-        {active && <FilmToolbar element={props.element} fileId={fileId} />}
-      </div>
-      {/* Slate's void spacer, kept positioned as the other voids keep it. */}
-      <span className="absolute top-0 left-0">{props.children}</span>
-    </PlateElement>
-  );
-}
-
-function FilmToolbar({
-  element,
-  fileId,
-}: {
-  element: PlateElementProps['element'];
-  fileId: string;
-}) {
-  const editor = useEditorRef();
   const dialogs = useOptionalNoteBlockDialogs();
-  const open = useOpenFilm(fileId);
-  const id = (element as unknown as FilmNode).id;
-  return (
-    <BlockToolbar className="absolute -top-10 right-0 z-10">
+  const { id, fileId, width, transparent, hideControls } =
+    element as unknown as FilmNode;
+  const [settings, setSettings] = useState(false);
+  const toolbar: NonNullable<
+    React.ComponentProps<typeof FilmEmbed>['toolbar']
+  > = ({ open, display, form }) => (
+    <>
       {open && (
-        <ToolbarButton
-          className="w-fit gap-1.5 px-1.5"
-          label={m.action_open()}
-          onClick={open}
-          tooltipSide="top"
-        >
+        <ToolbarButton label={m.action_open()} onClick={open} tooltipSide="top">
           <EditorIcon name="externalLink" />
-          <span>{m.action_open()}</span>
         </ToolbarButton>
+      )}
+      {form && (
+        <Popover modal={false} onOpenChange={setSettings} open={settings}>
+          <PopoverTrigger asChild>
+            <ToolbarButton
+              active={settings}
+              label={m.film_embed_settings()}
+              tooltipSide="top"
+            >
+              <EditorIcon name="settings" />
+            </ToolbarButton>
+          </PopoverTrigger>
+          <ToolbarPopoverContent
+            align="end"
+            className="w-62 p-3"
+            collisionPadding={10}
+            open={settings}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">{m.film_embed_settings()}</span>
+              {(hideControls !== undefined || transparent !== undefined) && (
+                <Button
+                  className="h-7 px-2"
+                  onClick={() =>
+                    editor.tf.unsetNodes(['hideControls', 'transparent'], {
+                      at: path,
+                    })
+                  }
+                  size="sm"
+                  variant="ghost-hover"
+                >
+                  {m.action_reset()}
+                </Button>
+              )}
+            </div>
+            <FilmSettings
+              drawn={form === 'drawn'}
+              inline
+              onChange={(next) =>
+                editor.tf.setNodes(
+                  next.hideControls === display.hideControls
+                    ? { transparent: next.transparent }
+                    : { hideControls: next.hideControls },
+                  { at: path }
+                )
+              }
+              value={display}
+            />
+            <p className="t-meta mt-1 text-fg-muted">
+              {m.film_note_embed_hint()}
+            </p>
+          </ToolbarPopoverContent>
+        </Popover>
       )}
       {dialogs && (
         <ToolbarButton
-          className="w-fit gap-1.5 px-1.5"
           label={m.editor_film_replace()}
           onClick={() => dialogs.pickFilm(editor, { id })}
           tooltipSide="top"
         >
           <EditorIcon name="refresh" />
-          <span>{m.editor_film_replace()}</span>
         </ToolbarButton>
       )}
       <ToolbarButton
         label={m.action_delete()}
-        onClick={() => {
-          const at = editor.api.findPath(element);
-          if (at) editor.tf.removeNodes({ at });
-        }}
+        onClick={() => editor.tf.removeNodes({ at: path })}
         tooltipSide="top"
         variant="danger-light"
       >
         <EditorIcon name="trash" />
       </ToolbarButton>
-    </BlockToolbar>
+    </>
+  );
+  return (
+    <PlateElement {...props} className="relative my-4">
+      <div
+        contentEditable={false}
+        onMouseDown={(event) => {
+          if (
+            readOnly ||
+            (event.target as Element).closest(
+              'input, button, [role=toolbar], [data-media-resize-handle]'
+            )
+          )
+            return;
+          editor.tf.select(editor.api.start(path));
+        }}
+      >
+        <FilmEmbed
+          fileId={fileId}
+          hideControls={hideControls}
+          key={fileId}
+          onWidthChange={
+            readOnly
+              ? undefined
+              : (next) => editor.tf.setNodes({ width: next }, { at: path })
+          }
+          toolbar={readOnly ? undefined : toolbar}
+          transparent={transparent}
+          width={width}
+        />
+      </div>
+      <span className="absolute top-0 left-0">{props.children}</span>
+    </PlateElement>
   );
 }

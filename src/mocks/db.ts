@@ -110,6 +110,7 @@ import liveSurfacesFilmUrl from './fixtures/films/live_surfaces.cmv?url';
 import mengerFilmUrl from './fixtures/films/menger.cmv?url';
 import shapesFilmUrl from './fixtures/films/shapes_to_play_with.cmv?url';
 import shapesVideoFilmUrl from './fixtures/films/shapes_video.cmv?url';
+import trefoilFilmUrl from './fixtures/films/trefoil.cmv?url';
 import { markdownSamples } from './markdownSamples';
 import {
   nearLimitCards,
@@ -119,7 +120,12 @@ import {
 } from './nearLimits';
 import { seedNotes } from './noteContent';
 import { bioNearLimitNotes } from './noteContent/bio';
-import { embeddedSeeds, equation } from './noteContent/helpers';
+import {
+  embeddedSeeds,
+  equation,
+  figure,
+  heading,
+} from './noteContent/helpers';
 import { buildBiologyLoadTestValue } from './noteContent/loadTest';
 import {
   biologyOfficeFixtures,
@@ -157,6 +163,7 @@ import {
   notePreview,
   quizPreview,
 } from './thumbnails';
+import { mockWorkspaceMembers } from './workspaceMembers';
 
 export const uid = (p = 'id') =>
   `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -267,7 +274,7 @@ export const workspaces: Workspace[] = [
       canManageMembers: true,
       canView: true,
     },
-    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    cover: { color: '#1b9e6f', pattern: 'waves', style: 'abstract' },
     createdAt: days(40),
     description:
       'Explore how cells work, how substances move across membranes, and how traits pass from one generation to the next. Lecture readings, revision notes and practice materials for our introductory biology course.',
@@ -1143,6 +1150,14 @@ standaloneSeeds.forEach((seed, index) => {
 // from the film's own complex formula (addendum 5).
 (
   [
+    // One static frame with a grabbable mesh. Inserts inherit its display.
+    [
+      'f_bio_film_trefoil',
+      'Trefoil knot.cmv',
+      trefoilFilmUrl,
+      20_516,
+      { hideControls: true, transparent: true },
+    ],
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
     ['f_bio_film_euler', "Euler's identity.cmv", eulerFilmUrl, 265_596],
     ['f_bio_film_circle', 'Area of a circle.cmv', circleAreaFilmUrl, 1_042_168],
@@ -1206,10 +1221,11 @@ standaloneSeeds.forEach((seed, index) => {
       551_491,
     ],
   ] as const
-).forEach(([id, name, url, sizeBytes], index) => {
+).forEach(([id, name, url, sizeBytes, filmDisplay], index) => {
   fileLinks[id] = { url };
   files.push({
     addedAt: hours(3 + index),
+    filmDisplay,
     hasBytes: true,
     id,
     indexed: false,
@@ -3357,7 +3373,7 @@ export const publicWorkspaces: Workspace[] = [
     sharePath: '/w/pub_ws_ielts.Qh7zuaYahLVdCOmG',
   }),
   visitedWorkspace({
-    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    cover: { color: '#1b9e6f', pattern: 'waves', style: 'abstract' },
     createdAt: days(4),
     description: 'Cell structure, membranes and transport.',
     fileCount: 24,
@@ -3395,7 +3411,7 @@ export const publicWorkspaces: Workspace[] = [
     fileCount: 12,
     iconId: 'waves-03',
     id: 'pub_ws_2',
-    // Someone else's personal workspace: a public page's Clone link tells a
+    // Someone else's personal workspace: a dashboard clone link tells a
     // non-member they cannot copy it (e2e scenario-journeys).
     kind: 'personal',
     name: 'Modern World History',
@@ -3564,6 +3580,30 @@ materials.push(
       ...structuredClone(
         seedNotes.find((note) => note.id === 'mat_note_1')?.value ?? []
       ),
+      heading(2, 'Cell models'),
+      ...structuredClone(
+        seedNotes
+          .find((note) => note.id === 'mat_note_bio_feature_matrix')!
+          .value.filter((node) => ['img', 'chart', 'graph'].includes(node.type))
+      ),
+      figure('plot_shared_growth', {
+        series: [
+          {
+            name: 'Cells',
+            points: [
+              [0, 1],
+              [1, 2],
+              [2, 4],
+              [3, 8],
+              [4, 16],
+            ],
+          },
+        ],
+        title: 'Cell division over time',
+        type: 'plot',
+        xTitle: 'Hours',
+        yTitle: 'Cell count',
+      }),
       // A shared page's display equations: one wider than a phone, one short.
       equation(
         '\\mathrm{C_6H_{12}O_6} + 6\\,\\mathrm{O_2} \\rightarrow 6\\,\\mathrm{CO_2} + 6\\,\\mathrm{H_2O} + \\text{ATP}'
@@ -3772,14 +3812,12 @@ const demoCovers: [string, CoverConfig][] = [
   ['pub_dk_5', { color: '#7866cf', pattern: 'xEquals', style: 'hero' }],
   ['qz_shared', { color: '#eb6834', pattern: 'hexagons', style: 'geo' }],
   ['dk_shared', demoImageCover('own', '#7c1d3f', 0.5, 0.45)],
-  // A quiz and a set in Biology 101 whose pages show a banner; its other
-  // items have none (Epo 2026-12-08, "some materials have no banner some do").
-  ['qz_1', { color: '#7c6be0', kind: 'math', style: 'doodles' }],
-  ['dk_1', { color: '#1b9e6f', pattern: 'hexagons', style: 'geo' }],
+  ['qz_1', { color: '#7866cf', pattern: 'ribbons', style: 'abstract' }],
+  ['dk_1', { color: '#1b9e6f', pattern: 'petals', style: 'abstract' }],
 ];
 for (const [id, cover] of demoCovers) materialCovers.set(id, cover);
 
-// Tags on a quiz and a set (Edit details, Epo 2026-12-08), from the mock
+// Tags on a note, a quiz and a set (Edit details, Epo 2026-12-08), from the mock
 // user's material tag list.
 tagCatalog.push(
   { id: 'tag_m_cells', kind: 'material', value: 'cell biology' },
@@ -3787,6 +3825,7 @@ tagCatalog.push(
   { id: 'tag_m_rev', kind: 'material', value: 'revision' }
 );
 for (const [id, tags] of [
+  ['mat_note_1', ['tag_m_cells', 'tag_m_rev']],
   ['qz_1', ['tag_m_cells', 'tag_m_resp']],
   ['dk_1', ['tag_m_cells', 'tag_m_rev']],
 ] as const) {
@@ -4182,6 +4221,8 @@ export function materialListItem(mt: Material): MaterialListItem {
     kind: mt.kind,
     preview: materialPreview(mt),
     privacy: mt.privacy,
+    settingsTags:
+      (quiz || set) && mt.capabilities.canEdit ? (mt.tags ?? []) : undefined,
     sharePath: mockSharePath(mt),
     sizeBytes: mt.contentBytes,
     ...materialCover(mt.id),
@@ -4274,6 +4315,18 @@ export function listRecent(url: URL): RecentPage {
   };
 }
 
+export function workspaceWithAuthor(w: Workspace): Workspace {
+  const owner = w.isOwner
+    ? user
+    : (publicWorkspaceExtras[w.id]?.author ??
+      mockWorkspaceMembers.find(
+        (member) => member.workspaceId === w.id && member.role === 'owner'
+      ));
+  return owner
+    ? { ...w, author: { avatarUrl: owner.avatarUrl, name: owner.name } }
+    : w;
+}
+
 /** GET /api/workspaces: search, tag filter and sort. Visited public
  * workspaces list with the user's own. */
 export function listWorkspaces(url: URL): Workspace[] {
@@ -4285,7 +4338,7 @@ export function listWorkspaces(url: URL): Workspace[] {
   let list: Workspace[] = [
     ...workspaces,
     ...publicWorkspaces.filter((w) => visits.has(w.id)),
-  ];
+  ].map(workspaceWithAuthor);
   if (q)
     list = list.filter(
       (w) =>

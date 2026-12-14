@@ -28,40 +28,49 @@ import { cn } from '@/lib/cn';
 import {
   CARD_RATIO,
   COVER_COLORS,
-  GEO_PATTERNS,
-  HERO_PATTERNS,
+  defaultCover,
   hexColor,
   PAPER_COLORS,
 } from '@/lib/coverArt';
 import { errorCopy } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
 
-type Style = Exclude<CoverConfig['style'], 'image'>;
+type Style = Exclude<
+  CoverConfig['style'],
+  'image' | 'geo' | 'hero' | 'type' | 'doodles'
+>;
 type Variant = Pick<CoverConfig, 'kind' | 'pattern'>;
 
-/** Each style's name, its own variants (with labels where they have one), and its colours. */
+/** The styles available for new covers. */
 const STYLES: {
   style: Style;
   label: () => string;
   heading?: () => string;
-  variants: (Variant & { label?: () => string })[];
+  variants: (Variant & { label: () => string })[];
 }[] = [
+  {
+    heading: m.cover_pattern,
+    label: m.cover_style_abstract,
+    style: 'abstract',
+    variants: [
+      { label: m.cover_arches, pattern: 'arches' },
+      { label: m.cover_sunburst, pattern: 'sunburst' },
+      { label: m.cover_fan, pattern: 'fan' },
+      { label: m.cover_orbit, pattern: 'orbit' },
+      { label: m.cover_waves, pattern: 'waves' },
+      { label: m.cover_petals, pattern: 'petals' },
+      { label: m.cover_steps, pattern: 'steps' },
+      { label: m.cover_ribbons, pattern: 'ribbons' },
+      { label: m.cover_tiles, pattern: 'tiles' },
+    ],
+  },
+  { label: m.cover_style_flat, style: 'flat', variants: [] },
   {
     heading: m.cover_subject,
     label: m.cover_style_symbols,
     style: 'symbols',
     variants: [
       { kind: 'math', label: m.cover_kind_math },
-      { kind: 'latin', label: m.cover_kind_latin },
-      { kind: 'kana', label: m.cover_kind_kana },
-    ],
-  },
-  {
-    heading: m.cover_subject,
-    label: m.cover_style_doodles,
-    style: 'doodles',
-    variants: [
-      { kind: 'math', label: m.cover_variant_science },
       { kind: 'latin', label: m.cover_kind_latin },
       { kind: 'kana', label: m.cover_kind_kana },
     ],
@@ -76,19 +85,6 @@ const STYLES: {
       { kind: 'latin', label: m.cover_paper_ruled },
       { kind: 'kana', label: m.cover_paper_genko },
     ],
-  },
-  { label: m.cover_style_type, style: 'type', variants: [] },
-  {
-    heading: m.cover_pattern,
-    label: m.cover_style_geo,
-    style: 'geo',
-    variants: GEO_PATTERNS.map((pattern) => ({ pattern })),
-  },
-  {
-    heading: m.cover_pattern,
-    label: m.cover_style_hero,
-    style: 'hero',
-    variants: HERO_PATTERNS.map((pattern) => ({ pattern })),
   },
 ];
 const COLOR_NAMES = [
@@ -129,7 +125,7 @@ function withStyle(
     color,
     ...(pick.kind ? { kind: pick.kind } : {}),
     ...(pick.pattern ? { pattern: pick.pattern } : {}),
-    ...(prev?.seed ? { seed: prev.seed } : {}),
+    ...(style !== 'flat' && prev?.seed ? { seed: prev.seed } : {}),
     style,
   };
 }
@@ -512,7 +508,7 @@ export function CoverPicker({
     saved && upload ? 'upload' : 'covers'
   );
   const [draft, setDraft] = useState<CoverConfig>(() =>
-    value && value.style !== 'image' ? value : withStyle('symbols', null)
+    value && value.style !== 'image' ? value : defaultCover(ownerId)
   );
   const [photo, setPhoto] = useState<Photo | null>(() =>
     saved?.imageUrl
@@ -549,7 +545,7 @@ export function CoverPicker({
     };
   }, [measured, src]);
   // Picked images' local links go when the picker closes, all but the one
-  // Use cover handed to `onChange`: its caller keeps it (revokeLocalImage).
+  // Use cover handed to `onChange`. CoverField owns that link.
   const links = useRef(new Set<string>());
   const handedOut = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -572,6 +568,7 @@ export function CoverPicker({
     setPhoto(next);
   };
   const style = tab === 'covers' ? draft.style : null;
+  // Retired styles keep their preview until replaced or reset.
   const entry = STYLES.find((item) => item.style === style);
   const picked: CoverConfig | null =
     tab === 'covers'
@@ -587,7 +584,7 @@ export function CoverPicker({
           }
         : null;
   const phone = useIsPhone();
-  // Closing waits while Use cover or Remove cover saves.
+  // Closing waits while Use cover or Reset cover saves.
   const close = (next: boolean) => {
     if (!saving) onOpenChange(next);
   };
@@ -691,17 +688,9 @@ export function CoverPicker({
                 <span className="t-label text-fg-muted uppercase">
                   {entry.heading()}
                 </span>
-                <div
-                  className={cn(
-                    'grid gap-1.5',
-                    entry.variants.length > 3
-                      ? 'max-h-44 grid-cols-4 overflow-auto pr-1'
-                      : 'grid-cols-3'
-                  )}
-                >
-                  {entry.variants.map((variant, i) => {
-                    const label =
-                      variant.label?.() ?? m.cover_pattern_n({ n: i + 1 });
+                <div className="grid grid-cols-3 gap-1.5">
+                  {entry.variants.map((variant) => {
+                    const label = variant.label();
                     return (
                       <div
                         className="flex min-w-0 flex-col gap-1"
@@ -721,9 +710,7 @@ export function CoverPicker({
                               : variant.pattern === draft.pattern
                           }
                         />
-                        {variant.label && (
-                          <span className="t-meta truncate px-1">{label}</span>
-                        )}
+                        <span className="t-meta truncate px-1">{label}</span>
                       </div>
                     );
                   })}
@@ -753,16 +740,18 @@ export function CoverPicker({
                       />
                     ))}
                   </div>
-                  <Button
-                    className="ml-auto"
-                    onClick={() => setDraft({ ...draft, seed: randomSeed() })}
-                    size="sm"
-                    type="button"
-                    variant="ghost-hover"
-                  >
-                    <Icon name="shuffle" />
-                    {m.cover_shuffle()}
-                  </Button>
+                  {entry.style !== 'flat' && (
+                    <Button
+                      className="ml-auto"
+                      onClick={() => setDraft({ ...draft, seed: randomSeed() })}
+                      size="sm"
+                      type="button"
+                      variant="ghost-hover"
+                    >
+                      <Icon name="shuffle" />
+                      {m.cover_shuffle()}
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
@@ -784,7 +773,7 @@ export function CoverPicker({
                 type="button"
                 variant="danger-light"
               >
-                {m.cover_remove()}
+                {m.cover_reset()}
               </Button>
             )}
             {!phone && (

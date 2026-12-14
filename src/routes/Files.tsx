@@ -47,6 +47,7 @@ import { AccountStatusButton } from '@/features/workspace/WorkspaceHealth';
 import { getLocale, m } from '@/i18n';
 import { describeError } from '@/lib/errors';
 import { fileIconName, materialIconName } from '@/lib/fileIcons';
+import { findWorkspaceIcon } from '@/lib/icon-catalog';
 import { FILE_KINDS } from '@/lib/listSearch';
 import { PREF_KEYS } from '@/lib/localPrefs';
 import { waitsForConnection } from '@/lib/online';
@@ -150,14 +151,14 @@ const TrashCard = memo(function TrashCard({
   onRestore,
   selected,
   view,
-  workspaceIconId,
+  workspaceIconSrc,
 }: {
   item: TrashItem;
   onPurge: (item: TrashItem) => void;
   onRestore: (item: TrashItem) => void;
   selected: boolean;
   view: ListView;
-  workspaceIconId?: string;
+  workspaceIconSrc?: string;
 }) {
   const busy = !!useContext(ItemPick)?.busy;
   const queryClient = useQueryClient();
@@ -218,7 +219,7 @@ const TrashCard = memo(function TrashCard({
       title={item.title}
       view={view}
       workspace={item.workspaceName}
-      workspaceIconId={workspaceIconId}
+      workspaceIconSrc={workspaceIconSrc}
       workspaceLost={item.lostAccess}
     />
   );
@@ -405,10 +406,10 @@ function TrashTab({
                       onRestore={restoreOne}
                       selected={selection.isSelected(item)}
                       view={view}
-                      workspaceIconId={
-                        workspaces.find((ws) => ws.id === item.workspaceId)
-                          ?.iconId
-                      }
+                      workspaceIconSrc={findWorkspaceIcon(
+                        workspaces,
+                        item.workspaceId
+                      )}
                     />
                   ))}
                 </ItemList>

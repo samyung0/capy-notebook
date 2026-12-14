@@ -132,3 +132,20 @@ it.each([
     m.notification_workspace_role_changed_body({ role, workspaceName: 'Bio' })
   );
 });
+
+// A workspace's custom icon replaces its catalog one (Epo 2026-12-14).
+it("draws the workspace's custom icon", () => {
+  const html = renderToStaticMarkup(
+    <NotificationItem
+      notification={{
+        at: '2026-12-14T00:00:00Z',
+        data: { role: 'editor', workspaceName: 'Bio' },
+        id: 'n',
+        kind: 'workspace_role_changed',
+        workspaceIconId: 'waves-01',
+        workspaceIconImageUrl: 'https://bucket.example.test/icon.webp',
+      }}
+    />
+  );
+  expect(html).toContain('src="https://bucket.example.test/icon.webp"');
+});

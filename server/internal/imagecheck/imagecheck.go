@@ -281,7 +281,7 @@ func SVG(name string, head []byte) bool {
 func CheckEditorImage(r io.Reader) error {
 	format, width, height, err := Size(r)
 	if err != nil || !slices.Contains(editorFormats, format) {
-		return &Refusal{Code: "image_unreadable", Detail: "the image is not a PNG, JPEG, GIF or WebP whose size can be read"}
+		return Unreadable()
 	}
 	if width > MaxSide || height > MaxSide {
 		return &Refusal{Code: "image_too_large", Detail: fmt.Sprintf(
@@ -290,13 +290,18 @@ func CheckEditorImage(r io.Reader) error {
 	return nil
 }
 
+// Unreadable is the refusal of an image whose size or pixels cannot be read.
+func Unreadable() *Refusal {
+	return &Refusal{Code: "image_unreadable", Detail: "the image is not a PNG, JPEG, GIF or WebP whose size can be read"}
+}
+
 // CheckSourceImage refuses an image file uploaded as a source over
 // SourceMaxPixels, or anything but a PNG, JPEG, GIF or WebP whose header
 // gives its size: the browser re-saves every other format (Q344).
 func CheckSourceImage(r io.Reader) error {
 	format, width, height, err := Size(r)
 	if err != nil || !slices.Contains(sourceFormats, format) {
-		return &Refusal{Code: "image_unreadable", Detail: "the image is not a PNG, JPEG, GIF or WebP whose size can be read"}
+		return Unreadable()
 	}
 	if int64(width)*int64(height) > SourceMaxPixels {
 		return &Refusal{Code: "source_image_too_large", Detail: fmt.Sprintf(

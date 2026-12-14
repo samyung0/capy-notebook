@@ -64,8 +64,11 @@ const STEP = 0.05;
  * window repaints from a few samples instead of on every pointer move. */
 const SAMPLE_FRAMES = 3;
 
+// The drawer can open over Settings. Keep transitions until both pickers close.
+let openPickers = 0;
+
 /** The frame being edited: `set` applies at once, `drag` shows each value in
- * the drawer but hands the page frame a sample every few frames, `end`
+ * the picker but hands the page frame a sample every few frames, `end`
  * commits the last one. */
 function useLiveFrame() {
   const { pageFrame, setPageFrame } = useTheme();
@@ -74,16 +77,19 @@ function useLiveFrame() {
   const dirty = useRef(false);
   const raf = useRef(0);
   const stop = () => {
+    if (!raf.current) return;
     cancelAnimationFrame(raf.current);
     raf.current = 0;
     delete document.documentElement.dataset.pageFrameLive;
   };
   useEffect(() => {
     const root = document.documentElement;
+    openPickers++;
     root.dataset.pageFrameEdit = '';
     return () => {
       stop();
-      delete root.dataset.pageFrameEdit;
+      openPickers--;
+      if (openPickers === 0) delete root.dataset.pageFrameEdit;
     };
   }, []);
   const end = () => {
@@ -122,15 +128,15 @@ function useLiveFrame() {
 }
 
 /**
- * The Theme drawer's Page frame section (openwiki/frontend/appearance.md):
+ * The Page frame section in Settings and the Theme drawer (openwiki/frontend/appearance.md):
  * pattern, colours (a preset or up to three custom colours on a hue and
  * saturation field), Strength and which panels frost over the frame, each
  * change kept on this device; then
- * Sync, which stores the style, theme and frame on the account for the
+ * Sync, which stores the style, corners, theme and frame on the account for the
  * user's other devices, and Shuffle, a random set of colours and Strength.
  */
 export function PageFrameSection() {
-  const { style, theme } = useTheme();
+  const { radius, style, theme } = useTheme();
   const live = useLiveFrame();
   const { frame } = live;
   const { isPending, mutate: sync } = useSyncCustomization();
@@ -139,8 +145,6 @@ export function PageFrameSection() {
   const pale = frameColors(frame, 0);
   const full = frameColors(frame, STRENGTH_MAX);
 
-  // Its blocks are sections of the Theme drawer's column, spaced as the
-  // drawer's other sections are.
   return (
     <>
       <div className="flex flex-col gap-3">
@@ -177,45 +181,10 @@ export function PageFrameSection() {
           ))}
         </div>
       </div>
-      {frame.pattern !== 'none' && (
+      {frame.pattern === 'none' ? (
+        <p className="t-meta text-fg-muted">{m.page_frame_hint()}</p>
+      ) : (
         <>
-          <div className="flex flex-col gap-3">
-            <InputTitle>{m.page_frame_colours()}</InputTitle>
-            <div className="flex flex-wrap gap-2">
-              {FRAME_PRESET_NAMES.map((preset) => {
-                const { dots, stops, strength } = FRAME_PRESETS[preset];
-                const [a, b, c] = stops;
-                return (
-                  <Swatch
-                    key={preset}
-                    label={PRESET_LABEL[preset]()}
-                    onClick={() => set({ colours: preset, dots, strength })}
-                    pressed={frame.colours === preset}
-                    style={{
-                      background: `linear-gradient(135deg, ${a}, ${b} 55%, ${c})`,
-                    }}
-                  />
-                );
-              })}
-              <Swatch
-                label={m.page_frame_custom()}
-                onClick={() => set({ colours: 'custom' })}
-                pressed={frame.colours === 'custom'}
-                style={{
-                  background:
-                    'conic-gradient(#f05a5a, #f0b45a, #5ae08c, #5a8cf0, #f05ac8, #f05a5a)',
-                }}
-              />
-            </div>
-            <ColorField
-              dots={frame.dots}
-              onChange={(dots) => set({ colours: 'custom', dots })}
-              onDrag={(dots) =>
-                live.drag({ ...frame, colours: 'custom', dots })
-              }
-              onDragEnd={live.end}
-            />
-          </div>
           <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-4">
             <span className="t-muted font-semibold">
               {m.page_frame_strength()}
@@ -257,6 +226,43 @@ export function PageFrameSection() {
               })}
             </ButtonGroup>
           </div>
+          <div className="flex flex-col gap-3">
+            <InputTitle>{m.page_frame_colours()}</InputTitle>
+            <div className="flex flex-wrap gap-2">
+              {FRAME_PRESET_NAMES.map((preset) => {
+                const { dots, stops, strength } = FRAME_PRESETS[preset];
+                const [a, b, c] = stops;
+                return (
+                  <Swatch
+                    key={preset}
+                    label={PRESET_LABEL[preset]()}
+                    onClick={() => set({ colours: preset, dots, strength })}
+                    pressed={frame.colours === preset}
+                    style={{
+                      background: `linear-gradient(135deg, ${a}, ${b} 55%, ${c})`,
+                    }}
+                  />
+                );
+              })}
+              <Swatch
+                label={m.page_frame_custom()}
+                onClick={() => set({ colours: 'custom' })}
+                pressed={frame.colours === 'custom'}
+                style={{
+                  background:
+                    'conic-gradient(#f05a5a, #f0b45a, #5ae08c, #5a8cf0, #f05ac8, #f05a5a)',
+                }}
+              />
+            </div>
+            <ColorField
+              dots={frame.dots}
+              onChange={(dots) => set({ colours: 'custom', dots })}
+              onDrag={(dots) =>
+                live.drag({ ...frame, colours: 'custom', dots })
+              }
+              onDragEnd={live.end}
+            />
+          </div>
         </>
       )}
       <div className="flex items-center justify-between gap-2">
@@ -265,7 +271,7 @@ export function PageFrameSection() {
           iconRight="cloudSync"
           onClick={() =>
             sync(
-              { pageFrame: frame, style, theme },
+              { pageFrame: frame, radius, style, theme },
               {
                 onSuccess: () =>
                   userToast({

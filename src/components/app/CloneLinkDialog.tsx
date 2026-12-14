@@ -14,10 +14,10 @@ import { redeemShareToken } from '@/lib/shareRedeem';
 import { clearStashedToken } from '@/lib/urlTokenStash';
 import { useStashedToken } from '@/lib/useStashedToken';
 
-/** The dashboard's `?clone=<kind>:<token>`, which public pages' Clone opens:
- * loads the item into its clone form (a workspace's prefilled form, an item's
- * destination and name), shows a refusal (a link viewer cloning a workspace,
- * a full plan) in it, and opens the copy. */
+/** Handle existing dashboard clone links (`?clone=<kind>:<token>`).
+ * Load the item into its clone form (a workspace's prefilled form, an item's
+ * destination and name), show a refusal (a link viewer cloning a workspace,
+ * a full plan) in it, and open the copy. */
 export function CloneLinkDialog() {
   const search = useSearch({ strict: false }) as { clone?: unknown };
   // A new link remounts it, reading its token afresh.

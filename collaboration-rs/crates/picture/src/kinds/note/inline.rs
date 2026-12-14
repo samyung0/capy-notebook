@@ -45,8 +45,8 @@ use crate::text::{Font, graphemes, line_breaks};
 /// metrics in device pixels, so text sits up to half a pixel from where a
 /// ratio of 1 puts it. 2 is a Mac's and most phones'.
 pub const DEVICE_SCALE: f64 = 2.0;
-/// A note's text face (the capy style's `--font-sans`).
-pub const TEXT_FAMILY: &str = "Fustat Variable";
+/// A board note's text face (`drawingBoard.css`).
+pub const TEXT_FAMILY: &str = "Google Sans Flex Soft";
 /// Inline code's face: the open one in `--affine-font-code-family`.
 const CODE_FAMILY: &str = "Liberation Mono";
 /// `code`'s 1px border and 4px side padding.
@@ -91,11 +91,12 @@ pub fn snapped(px: f64) -> f64 {
     (px * 64.0 - 1e-6).ceil() / 64.0
 }
 
-/// `font-weight: bolder` (CSS Fonts 4 §2.2).
-fn bolder(weight: u16) -> u16 {
+/// Canvas note body emphasis uses 600. Headings keep CSS `bolder`
+/// (drawingBoard.css, BlockSuite local change 98).
+fn bold_weight(weight: u16) -> u16 {
     match weight {
         0..350 => 400,
-        350..550 => 700,
+        350..550 => 600,
         550..900 => 900,
         _ => weight,
     }
@@ -103,25 +104,21 @@ fn bolder(weight: u16) -> u16 {
 
 /// Where a run's box sits in a line `line_height` tall (`InlineBoxState::
 /// ComputeTextMetrics`): (its top below the line's, its height), the
-/// metrics and the half-leading rounded in device pixels; and the canvas
-/// font's ascent, which html2canvas puts the baseline at below the top.
+/// ascent and descent rounded to whole CSS pixels and the half-leading
+/// floored to one, as Chrome 151 measures at a device scale of 2; and the
+/// canvas font's ascent, which html2canvas puts the baseline at below the top.
 pub fn run_box(fonts: &Fonts, font: &Font, line_height: f64) -> Result<(f64, f64, f64), Refusal> {
-    let page = fonts.vertical_at(font.face, font.size, DEVICE_SCALE)?;
-    let height = ((page.ascent + page.descent) * DEVICE_SCALE).round();
-    let line = layout_unit(line_height) * DEVICE_SCALE;
-    let lead = ((line - height) / 2.0).floor();
-    let canvas = fonts.vertical(font.face, font.size)?;
-    Ok((lead / DEVICE_SCALE, height / DEVICE_SCALE, canvas.ascent))
+    let page = fonts.vertical(font.face, font.size)?;
+    let height = page.ascent + page.descent;
+    let lead = ((layout_unit(line_height) - height) / 2.0).floor();
+    Ok((lead, height, page.ascent))
 }
 
 /// Where a run's baseline sits below its line's top on the page: its box's
-/// top and the page's ascent, rounded in device pixels.
+/// top and the page's ascent, in whole CSS pixels.
 pub fn page_baseline(fonts: &Fonts, font: &Font, line_height: f64) -> Result<f64, Refusal> {
     let (top, ..) = run_box(fonts, font, line_height)?;
-    Ok(top
-        + fonts
-            .vertical_at(font.face, font.size, DEVICE_SCALE)?
-            .ascent)
+    Ok(top + fonts.vertical(font.face, font.size)?.ascent)
 }
 
 /// What a piece of a `v-line` is.
@@ -327,8 +324,13 @@ fn v_lines<'f>(fonts: &'f Fonts, runs: &[Text], style: &Style) -> Result<Vec<VLi
         .collect()
 }
 
-fn off(tags: &[&[u8; 4]]) -> Vec<ShapeFeature> {
-    tags.iter()
+/// A board note sets `font-variant-ligatures: none` (drawingBoard.css, Epo
+/// 2026-12-12): Chrome splits a ligature where a word must break between
+/// letters and this renderer measures whole clusters, so neither side joins
+/// letters and both break a word at the same grapheme.
+pub fn no_ligatures() -> Vec<ShapeFeature> {
+    [b"liga", b"clig", b"dlig", b"hlig", b"calt"]
+        .iter()
         .map(|tag| ShapeFeature {
             tag: **tag,
             value: 0,
@@ -380,7 +382,7 @@ fn shape_line<'f>(
         };
         let marked = matches!(element, Element::Run(..));
         let weight = if marked && run.bold {
-            bolder(style.weight)
+            bold_weight(style.weight)
         } else {
             style.weight
         };
@@ -447,15 +449,7 @@ fn shape_line<'f>(
                 } else {
                     part.to_owned()
                 };
-                // Code turns ligatures off (`font-variant-ligatures: none`);
-                // Chrome turns off the optional ones in spaced-out text.
-                let features = if run.code {
-                    off(&[b"liga", b"clig", b"dlig", b"hlig", b"calt"])
-                } else if style.letter_spacing != 0.0 {
-                    off(&[b"liga", b"clig"])
-                } else {
-                    Vec::new()
-                };
+                let features = no_ligatures();
                 let space = font.width(" ")?;
                 let tab = Tab {
                     stop: TAB_SIZE * (space + style.letter_spacing),
@@ -725,7 +719,7 @@ fn footnote(
     if let Some(path) = curves.border_box() {
         painter.fill(path, footnote_fill(), FillRule::Winding);
     }
-    let (glyphs, width) = font.shape(label)?;
+    let (glyphs, width) = font.shape_with(label, &no_ligatures())?;
     let left = x + ((FOOTNOTE_DISC - snapped(width)) / 2.0).max(0.0);
     fill_text(
         &font,
@@ -831,7 +825,7 @@ pub fn label(
     let (top, _, ascent) = run_box(fonts, &font, style.line_height)?;
     let mut pen = x;
     let mut glyphs = Vec::new();
-    for (_, glyph, advance) in font.clusters(text, &[])? {
+    for (_, glyph, advance) in font.clusters(text, &no_ligatures())? {
         glyphs.push(PlacedGlyph {
             x: (pen + f64::from(glyph.x)) as f32,
             y: (y + top + ascent + f64::from(glyph.y)) as f32,
@@ -858,11 +852,11 @@ mod tests {
         }
     }
 
-    /// A paragraph's text: Fustat 500 at 15px on 22.8px lines.
+    /// A paragraph's text: Google Sans Flex Soft 400 at 15px on 22.8px lines.
     fn paragraph() -> Style {
         Style {
             size: 15.0,
-            weight: 500,
+            weight: 400,
             letter_spacing: 0.0,
             line_height: 22.8,
             colour: text_primary(),
@@ -898,16 +892,15 @@ mod tests {
     }
 
     /// Chrome's lines at these widths (/dev/drawing, a 15px paragraph's
-    /// range rects; its canvas gives W("aaa") = 24.51, W("aaa ") = 27.885,
-    /// the static face's whole-unit advances a little wider): a space that
-    /// doesn't fit wraps alone, a word no line holds breaks between letters,
-    /// a hyphen is an opportunity.
+    /// range rects; its canvas gives W("aaa") = 24.075, W("aaa ") = 27.45,
+    /// the static face's advances): a space that doesn't fit wraps alone, a
+    /// word no line holds breaks between letters, a hyphen is an opportunity.
     #[test]
     fn breaks_as_chrome_breaks_spaces_and_words() {
         let fonts = fonts();
         let w = |text: &str| x_at(&line(&fonts, text), text.len());
-        assert!((w("aaa") - 24.51).abs() < 0.02, "{}", w("aaa"));
-        assert!((w("aaa ") - 27.885).abs() < 0.02, "{}", w("aaa "));
+        assert!((w("aaa") - 24.075).abs() < 0.02, "{}", w("aaa"));
+        assert!((w("aaa ") - 27.45).abs() < 0.02, "{}", w("aaa "));
         assert_eq!(
             rows(&fonts, "aaa bbb", w("aaa") + 3.0),
             ["aaa", " ", "bb", "b"]
@@ -923,17 +916,17 @@ mod tests {
         );
         assert_eq!(
             rows(&fonts, "non-profit word", w("non-") + 2.0),
-            ["non-", "profi", "t ", "wor", "d"]
+            ["non-", "prof", "it ", "wor", "d"]
         );
         assert_eq!(
             rows(&fonts, "Supercalifragilistic", 60.0),
-            ["Superca", "lifragilisti", "c"]
+            ["Supercal", "ifragilisti", "c"]
         );
     }
 
-    /// A 15px line's box starts half a pixel down its 22.8px line at a
-    /// device scale of 2, 21.5px tall (Chrome's range rects); a heading's
-    /// sits up its line, as h1 to h3 measured.
+    /// A 15px line's box starts 2px down its 22.8px line, 18px tall
+    /// (Chrome's range rects at a device scale of 2); a heading's sits as h1
+    /// to h3 measured.
     #[test]
     fn run_boxes_sit_where_chrome_sets_them() {
         let fonts = fonts();
@@ -941,11 +934,11 @@ mod tests {
             let font = Font::new(&fonts, TEXT_FAMILY, weight, false, size).unwrap();
             run_box(&fonts, &font, line).unwrap()
         };
-        assert_eq!(at(15.0, "500", 22.8), (0.5, 21.5, 15.0));
-        assert_eq!(at(28.0, "700", 36.0), (-2.0, 40.0, 28.0));
-        assert_eq!(at(26.0, "600", 36.0), (-0.5, 37.0, 26.0));
-        assert_eq!(at(24.0, "600", 32.0), (-1.0, 34.0, 24.0));
-        assert_eq!(at(14.0, "500", 22.8), (1.0, 20.0, 14.0));
+        assert_eq!(at(15.0, "400", 22.8), (2.0, 18.0, 14.0));
+        assert_eq!(at(28.0, "700", 36.0), (0.0, 35.0, 27.0));
+        assert_eq!(at(26.0, "600", 36.0), (2.0, 32.0, 25.0));
+        assert_eq!(at(24.0, "600", 32.0), (1.0, 30.0, 23.0));
+        assert_eq!(at(14.0, "400", 22.8), (2.0, 18.0, 14.0));
     }
 
     fn heading() -> Style {
@@ -980,7 +973,7 @@ mod tests {
 
     /// Tabs stop every four spaces (3.375px) from the row's start, a
     /// heading's every four of its spaces with their letter spacing (Chrome
-    /// on /dev/drawing: its variable face's space is 3.377, so 13.508).
+    /// on /dev/drawing: 13.5; an h1's "H\tx" sets its x at 44.828).
     #[test]
     fn tabs_stop_every_four_spaces() {
         let fonts = fonts();
@@ -988,13 +981,13 @@ mod tests {
             let line = line(&fonts, text);
             x_at(&line, text.rfind(c).unwrap())
         };
-        assert!((at("a\tb", 'b') - 13.508).abs() < 0.02);
-        assert!((at("\tx\ty", 'x') - 13.508).abs() < 0.02);
-        assert!((at("\tx\ty", 'y') - 27.008).abs() < 0.02);
-        assert!((at("abcdefghij\tz", 'z') - 81.008).abs() < 0.02);
+        assert!((at("a\tb", 'b') - 13.5).abs() < 0.02);
+        assert!((at("\tx\ty", 'x') - 13.5).abs() < 0.02);
+        assert!((at("\tx\ty", 'y') - 27.0).abs() < 0.02);
+        assert!((at("abcdefghij\tz", 'z') - 81.0).abs() < 0.02);
         let run = plain("H\tx");
         let line = shape_line(&fonts, &[&Element::Run("H\tx", &run)], &heading()).unwrap();
-        assert!((x_at(&line, 2) - 24.641).abs() < 0.03, "{}", x_at(&line, 2));
+        assert!((x_at(&line, 2) - 44.828).abs() < 0.03, "{}", x_at(&line, 2));
     }
 
     /// A footnote is 18px of node (its disc in 2px of padding); the editor
@@ -1032,9 +1025,9 @@ mod tests {
     }
 
     /// The disc sits down its line, less its 2px lift, 2px past the text
-    /// before it (Chrome: 32.5 from the text's box; 3 down in the device's
-    /// face, 3.5 in Fustat's taller ascent, which the board now pins); a
-    /// link's text takes the link colour over its own.
+    /// before it (Chrome: 31.672 from the text's box, 4 down in Google Sans
+    /// Flex Soft, which the board pins); a link's text takes the link colour
+    /// over its own.
     #[test]
     fn a_footnote_disc_and_a_link_sit_as_chrome_draws_them() {
         let fonts = fonts();
@@ -1062,8 +1055,8 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        assert!((disc.left() - 32.5).abs() < 0.05, "{disc:?}");
-        assert!((disc.top() - 3.5).abs() < 0.01, "{disc:?}");
+        assert!((disc.left() - 31.672).abs() < 0.05, "{disc:?}");
+        assert!((disc.top() - 4.0).abs() < 0.01, "{disc:?}");
         assert_eq!((disc.width(), disc.height()), (14.0, 14.0));
         let colours: Vec<_> = painter
             .items
@@ -1083,14 +1076,14 @@ mod tests {
     fn a_formula_is_its_containers_line() {
         let fonts = fonts();
         for (tex, [w, h, baseline]) in [
-            (r"\frac{1}{2}bh", [28.953, 23.797, 16.0]),
+            (r"\frac{1}{2}bh", [28.953, 22.797, 16.0]),
             (
                 r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}",
-                [114.109, 26.672, 18.875],
+                [114.109, 25.672, 18.875],
             ),
             (r"m=\dfrac{\Delta y}{\Delta x}", [69.984, 37.125, 24.688]),
-            (r"\sqrt{2}", [24.188, 24.266, 16.469]),
-            (r"\int_0^1 x^2\,dx=\tfrac13", [97.781, 26.109, 18.312]),
+            (r"\sqrt{2}", [24.188, 23.266, 16.469]),
+            (r"\int_0^1 x^2\,dx=\tfrac13", [97.781, 25.109, 18.312]),
         ] {
             let drawn = formula(&fonts, tex, &paragraph()).unwrap();
             let ours = [drawn.w, drawn.h, drawn.baseline];
@@ -1138,24 +1131,23 @@ mod tests {
             formula_run(r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}"),
             plain(", found by completing the square on both sides of the equation."),
         ];
-        // 23.797 + 26.672 + 22.797.
-        assert!((height(&p4, 500.0) - 73.266).abs() < 0.01);
+        // 22.797 + 25.672 + 22.797.
+        assert!((height(&p4, 500.0) - 71.266).abs() < 0.01);
         let l2 = [
             formula_run(r"\sqrt{2}"),
             formula_run(r"\approx 1.414"),
             plain(" two in a row"),
         ];
-        assert!((height(&l2, 476.0) - 24.266).abs() < 0.01);
+        assert!((height(&l2, 476.0) - 23.266).abs() < 0.01);
         // "A long line wraps before", the formula and " as one", "piece.".
         let n1 = [
             plain("A long line wraps before "),
             formula_run(r"\int_0^1 x^2\,dx=\tfrac13"),
             plain(" as one piece."),
         ];
-        assert!((height(&n1, 200.0) - 71.703).abs() < 0.01);
+        assert!((height(&n1, 200.0) - 70.703).abs() < 0.01);
         // An empty formula takes nothing; a blank one's node reaches 11.406
-        // below the baseline (Chrome's 26.797 px line; the strut's share
-        // above is 0.109 more here, as on every plain line).
+        // below the baseline (Chrome's 27.406 px line).
         let p6 = [
             plain("An empty "),
             formula_run(""),
@@ -1163,6 +1155,6 @@ mod tests {
             formula_run(" "),
             plain(" one draw nothing."),
         ];
-        assert!((height(&p6, 500.0) - 26.797).abs() < 0.15);
+        assert!((height(&p6, 500.0) - 27.406).abs() < 0.01);
     }
 }

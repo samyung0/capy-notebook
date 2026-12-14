@@ -43,11 +43,14 @@ const loadFont = () => {
  * frame's base sheet uses as its color-scheme so the frame stays see-through. */
 function frameTheme(element: Element): Record<string, string> {
   const style = getComputedStyle(element);
+  // The frame receives Fustat bytes only, so `--font` reads the app style's
+  // root font stack rather than an enclosing GSF note's overridden --font-sans.
+  const rootStyle = getComputedStyle(document.documentElement);
   return {
     ...Object.fromEntries(
       Object.entries(THEME_TOKENS).map(([name, token]) => [
         name,
-        style.getPropertyValue(token).trim(),
+        (name === '--font' ? rootStyle : style).getPropertyValue(token).trim(),
       ])
     ),
     '--scheme': style.colorScheme,

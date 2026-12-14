@@ -12,11 +12,14 @@ import (
 // TodoWorkspace is one class's section of the To do page. Manages: the caller
 // owns it or is an editor member, as Assignment.Manage's readers are.
 type TodoWorkspace struct {
-	WorkspaceID string       `json:"workspaceId"`
-	Name        string       `json:"name"`
-	IconID      string       `json:"iconId"`
-	Manages     bool         `json:"manages"`
-	Items       []Assignment `json:"items" nullable:"false"`
+	WorkspaceID string `json:"workspaceId"`
+	Name        string `json:"name"`
+	IconID      string `json:"iconId"`
+	// IconAsset is the class's custom icon, signed into IconImageURL.
+	IconAsset    string       `json:"-"`
+	IconImageURL string       `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Manages      bool         `json:"manages"`
+	Items        []Assignment `json:"items" nullable:"false"`
 }
 
 // TodoList is the To do page: every class holding something for the caller.
@@ -87,7 +90,7 @@ type todoClasses struct {
 
 func (s *Store) todoClasses(ctx context.Context, userID string) (todoClasses, error) {
 	out := todoClasses{byID: map[string]*TodoWorkspace{}}
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, w.user_id=$1 OR COALESCE(wm.role='editor', false)
+	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), w.user_id=$1 OR COALESCE(wm.role='editor', false)
 		FROM workspaces w
 		JOIN users owner ON owner.id=w.user_id
 		LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=$1
@@ -103,7 +106,7 @@ func (s *Store) todoClasses(ctx context.Context, userID string) (todoClasses, er
 	defer rows.Close()
 	for rows.Next() {
 		c := TodoWorkspace{Items: []Assignment{}}
-		if err := rows.Scan(&c.WorkspaceID, &c.Name, &c.IconID, &c.Manages); err != nil {
+		if err := rows.Scan(&c.WorkspaceID, &c.Name, &c.IconID, &c.IconAsset, &c.Manages); err != nil {
 			return out, err
 		}
 		out.byID[c.WorkspaceID] = &c

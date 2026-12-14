@@ -39,6 +39,20 @@ const render = async (
   );
 
 describe('readable note exports', () => {
+  it('preserves code and sample spacing without exporting hidden cases', async () => {
+    const question = exampleQuestion('code', {
+      hidden: [{ expected: 'private-output', input: 'private-input' }],
+      language: 'python',
+      samples: [{ expected: 'a + b', input: '  a\n  b' }],
+      starter: 'def solve(input):\n    pass',
+      type: 'coding',
+    });
+    const { content } = await render([quizNode({ questions: [question] })]);
+    expect(content).toContain('def solve(input):\n    pass');
+    expect(content).toContain('  a\n  b');
+    expect(content).toContain('a + b');
+    expect(content).not.toContain('private-');
+  });
   it('places native Word TOCs at each outline and keeps real headings separate from answer labels', async () => {
     const value = [
       element('toc', [{ text: '' }]),

@@ -25,19 +25,25 @@ import { userToast } from '@/components/ui/userToast';
 import { stripMarks } from '@/features/questions/parseMarkedText';
 import { marksText, TextView } from '@/features/questions/QuestionView';
 import {
+  hasCoding,
   modelMarked,
   type Question,
   questionMarks,
 } from '@/features/questions/types';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
-import { formatPoints } from '@/features/quizzes/grade';
+import { type Answers, formatPoints } from '@/features/quizzes/grade';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { questionLine } from '../practice/practiceText';
 import type { AssignmentsSearch } from '../studyRoutes';
-import { OpenPart, PaperQuizResults, ResultBody } from './AttemptResults';
+import {
+  ClosedPart,
+  OpenPart,
+  PaperQuizResults,
+  ResultBody,
+} from './AttemptResults';
 import { markText } from './assignmentText';
 import { SubmissionFileLink } from './HandIns';
 import { PaperPages } from './LazyPaper';
@@ -173,9 +179,16 @@ export function ApproveTab({
   // Grade with AI runs every answer the AI couldn't grade, in every question;
   // under manual marking it is Read papers again, reading papers still to
   // read without grading, on each member's credits (Q725).
+  const staffOnly = new Set(
+    listed
+      .filter(({ question }) => hasCoding(question) && !aiMarks(question))
+      .map(({ question }) => question.id)
+  );
   const retry = manual
     ? report.papersToRead
-    : report.answers.filter((row) => row.waiting && !row.aiMarked).length;
+    : report.answers.filter(
+        (row) => row.waiting && !row.aiMarked && !staffOnly.has(row.questionId)
+      ).length;
   const failed = (error: unknown) =>
     userToast({
       title: errorCopy(error, m.assignment_mark_failed()),
@@ -863,6 +876,9 @@ function MarkPane({
       key={[
         question.parts.some((p) => p.aiAwards) ? 'ai' : 'none',
         question.parts.some((p) => p.marking) ? 'marking' : '',
+        ...question.parts
+          .filter((p) => p.answer.type === 'coding' && p.pending)
+          .map((p) => p.id),
       ].join()}
       name={name}
       onApproved={onApproved}
@@ -890,7 +906,7 @@ function MarkForm({
   question,
   waiting,
 }: {
-  answers: Record<string, unknown>;
+  answers: Answers;
   assignment: Assignment;
   /** A paper's files: its parts show the pages they were read on (T1). */
   paperFiles?: PaperFile[];
@@ -906,14 +922,21 @@ function MarkForm({
   question: AssignmentGradedQuestion;
   waiting: boolean;
 }) {
-  const parts = question.parts.filter((p) => modelMarked(p.answer.type));
+  // A timeout can leave source without results beside an AI-marked response.
+  // Its one staff-entered mark goes in the same save as the rubric items.
+  const parts = question.parts.filter(
+    (p) =>
+      modelMarked(p.answer.type) || (p.answer.type === 'coding' && p.pending)
+  );
   const [items, setItems] = useState<Record<string, (number | null)[]>>(() =>
     Object.fromEntries(
       parts.map((p) => [
         p.id,
-        (p.markscheme ?? []).map((_, i) =>
-          p.pending ? (p.aiAwards?.[i] ?? null) : (p.itemAwards?.[i] ?? 0)
-        ),
+        p.answer.type === 'coding'
+          ? [null]
+          : (p.markscheme ?? []).map((_, i) =>
+              p.pending ? (p.aiAwards?.[i] ?? null) : (p.itemAwards?.[i] ?? 0)
+            ),
       ])
     )
   );
@@ -927,6 +950,7 @@ function MarkForm({
   const marking = parts.some((p) => p.marking);
   // Typed text, a drawing or a read paper's pages: something for the AI.
   const answered = parts.some((p) => {
+    if (p.answer.type === 'coding') return false;
     const value = partAnswer(question, answers, p);
     return typeof value === 'string' ? value.trim() !== '' : value != null;
   });
@@ -961,10 +985,14 @@ function MarkForm({
         attemptId,
         mark: {
           comment: comment.trim(),
-          parts: parts.map((p) => ({
-            items: (items[p.id] ?? []).map((v) => v ?? 0),
-            partId: p.id,
-          })),
+          parts: parts.map((p) =>
+            p.answer.type === 'coding'
+              ? { mark: items[p.id][0] as number, partId: p.id }
+              : {
+                  items: (items[p.id] ?? []).map((v) => v ?? 0),
+                  partId: p.id,
+                }
+          ),
           questionId: question.id,
         },
       },
@@ -990,33 +1018,47 @@ function MarkForm({
       {/* Each part as the member's results show it (Epo 2026-11-19). */}
       {parts.map((part) => (
         <div className="mt-4 flex flex-col gap-5" key={part.id}>
-          <OpenPart
-            // A part answered in the canvas above shows its drawing.
-            answer={partAnswer(question, answers, part)}
-            editing
-            items={items[part.id] ?? []}
-            onItem={(i, value) =>
-              setItems((all) => ({
-                ...all,
-                [part.id]: (all[part.id] ?? []).map((v, j) =>
-                  j === i ? value : v
-                ),
-              }))
-            }
-            paper={
-              paperFiles && (
-                <PaperAnswer
-                  attemptId={attemptId}
-                  deleted={paperDeleted}
-                  files={paperFiles}
-                  name={first}
-                  pages={part.pages ?? []}
-                />
-              )
-            }
-            part={part}
-            showKeys
-          />
+          {part.answer.type === 'coding' ? (
+            <ClosedPart
+              answers={answers}
+              editing
+              mark={items[part.id][0]}
+              onMark={(mark) =>
+                setItems((all) => ({ ...all, [part.id]: [mark] }))
+              }
+              part={part}
+              question={question}
+              showKeys
+            />
+          ) : (
+            <OpenPart
+              // A part answered in the canvas above shows its drawing.
+              answer={partAnswer(question, answers, part)}
+              editing
+              items={items[part.id] ?? []}
+              onItem={(i, value) =>
+                setItems((all) => ({
+                  ...all,
+                  [part.id]: (all[part.id] ?? []).map((v, j) =>
+                    j === i ? value : v
+                  ),
+                }))
+              }
+              paper={
+                paperFiles && (
+                  <PaperAnswer
+                    attemptId={attemptId}
+                    deleted={paperDeleted}
+                    files={paperFiles}
+                    name={first}
+                    pages={part.pages ?? []}
+                  />
+                )
+              }
+              part={part}
+              showKeys
+            />
+          )}
         </div>
       ))}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

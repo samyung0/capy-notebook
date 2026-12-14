@@ -124,11 +124,13 @@ import {
 } from '@/features/workspace/workspacePreload';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { PREF_KEYS, readPref, removePref, writePref } from '@/lib/localPrefs';
 import { waitsForConnection } from '@/lib/online';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useOpenedOnce } from '@/lib/useOpenedOnce';
 import { preloadWhenIdle } from '@/lib/whenIdle';
+import { useTheme } from '@/theme/theme';
 
 // What a workspace loads after its first page (2026-12-03): the open file's
 // pane when a file opens; the chat, the Files tree, Add file, the settings and
@@ -195,7 +197,7 @@ const choiceSearch = ({ answers, paper }: MakeQuizChoice) => ({
 // The section panel beside the rail: one default for every section (Epo
 // 2026-11-04). It can be dragged as wide as half the group, as the right panel
 // could, which from lg keeps the viewer above its least width.
-const LEFT_SIZE = 340;
+const LEFT_SIZE = { capy: 340, flat: 280 };
 const LEFT_MIN = 220;
 const LEFT_MAX = '50%';
 const VIEWER_MIN = 400;
@@ -213,7 +215,8 @@ function usePanelLayout({
   groupRef: RefObject<GroupImperativeHandle | null>;
   open: boolean;
 }) {
-  const kept = useRef(LEFT_SIZE);
+  const { style } = useTheme();
+  const kept = useRef(LEFT_SIZE[style]);
   useEffect(() => {
     if (!group) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -948,7 +951,7 @@ function WorkspaceOpen() {
     ? {
         addItems,
         settingsItems,
-        workspaceIconId: ws.iconId,
+        workspaceIconSrc: workspaceIconUrl(ws),
         workspaceName: ws.name,
       }
     : undefined;
@@ -1257,7 +1260,7 @@ function WorkspaceOpen() {
   // overflow-visible WITH important is so that shadow doesnt get clipped
   return (
     <>
-      <div className="flex h-full min-h-0 gap-1">
+      <div className="flex h-full min-h-0 flat:gap-0 gap-1">
         {railShown && (
           <WorkspaceRail
             accountItems={accountItems}
@@ -1292,7 +1295,7 @@ function WorkspaceOpen() {
           {lg && (
             <>
               <ResizablePanel
-                className="overflow-visible! pr-1"
+                className="overflow-visible! flat:pr-0 pr-1"
                 collapsible
                 // Constant: a changing defaultSize re-registers the group.
                 defaultSize="0%"
@@ -1303,7 +1306,7 @@ function WorkspaceOpen() {
                 {sectionPanel}
               </ResizablePanel>
               <ResizableHandle
-                className="group-data-left-collapsed/panels:[&>div]:hidden"
+                className="flat:z-30 flat:[&>div]:h-full flat:[&>div]:w-px flat:hover:[&>div]:bg-action-accent flat:focus-visible:[&>div]:bg-action-accent group-data-left-collapsed/panels:[&>div]:hidden"
                 disabled={!leftOpen}
                 withHandle={leftOpen}
               />
@@ -1312,7 +1315,8 @@ function WorkspaceOpen() {
           <ResizablePanel
             className={cn(
               'overflow-visible!',
-              leftShown && 'pl-1 group-data-left-collapsed/panels:pl-0'
+              leftShown &&
+                'flat:pl-0 pl-1 group-data-left-collapsed/panels:pl-0'
             )}
             id="viewer"
             minSize={oneColumnLayout ? undefined : `${VIEWER_MIN}px`}

@@ -28,7 +28,8 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   editor asset are `img` and `audio` only: notes embed no PDF or other file
   (Epo 2026-10-15), so a stored `file` block is an unlisted type, below.
   A note's `film` (Epo 2026-11-27) is a top-level void naming a film file by
-  `fileId` (required, closed fields, no `assetId`, `url` or `src`): a live link
+  `fileId` (required). Its closed fields allow an optional resize `width` and
+  the boolean overrides `transparent` and `hideControls`. It is a live link
   the reader's access decides, never written by the agent
   ([films](films.md#in-notes-and-on-the-canvas)).
   Markdown footnotes are not

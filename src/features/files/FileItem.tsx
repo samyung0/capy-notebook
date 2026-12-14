@@ -14,6 +14,7 @@ import {
 } from '@/features/workspace/retryProcessing';
 import { m } from '@/i18n';
 import { fileIconName } from '@/lib/fileIcons';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 
 /** A Files page row's menu, from the rights the server read with the page
  * (Epo 2026-10-28). */
@@ -131,7 +132,7 @@ export const FileItem = memo(function FileItem({
         title={file.name}
         view={view}
         workspace={workspace?.name ?? file.workspaceName ?? ''}
-        workspaceIconId={workspace?.iconId}
+        workspaceIconSrc={workspace && workspaceIconUrl(workspace)}
         workspaceLost={file.lostAccess}
       />
       {retrying && (

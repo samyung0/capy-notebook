@@ -4,6 +4,7 @@ import { RatingTiles } from '@/features/study/RatingTiles';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SrsRating } from '@/lib/srs';
+import { useHydrated } from '@/lib/useHydrated';
 import { CardBackFace, CardFront } from './CardView';
 
 /* The study card, shared by flashcard study (study page, shared page, note
@@ -99,10 +100,9 @@ export function CardStack({
   );
 }
 
-/** The card dialog's preview: the study card turned to the answer, front
- * pinned on top, until a click flips it to the front (Epo 2026-10-25). */
+/** The editor previews the same front as practice and flips without ratings. */
 export function CardPreview({ card }: { card: FlashcardContent }) {
-  const [flipped, setFlipped] = useState(true);
+  const [flipped, setFlipped] = useState(false);
   return (
     <StudyCard
       card={card}
@@ -144,6 +144,7 @@ function StudyCard({
   onFlip?: () => void;
   onRate?: (rating: SrsRating) => void;
 }) {
+  const hydrated = useHydrated();
   // Flips since this card mounted; the face before the latest one leaves.
   const [flip, setFlip] = useState({ flipped, n: 0 });
   const [leaving, setLeaving] = useState<boolean | null>(null);
@@ -160,7 +161,7 @@ function StudyCard({
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center text-fg-muted text-sm">
         {label && <span className="line-clamp-1">{label}</span>}
         <CardFront card={card} className="text-fg" size="compact" />
-        <span>{m.flashcards_click_to_flip()}</span>
+        {ratings && <span>{m.flashcards_click_to_flip()}</span>}
       </div>
     );
   return (
@@ -175,6 +176,7 @@ function StudyCard({
           : 'max-h-[clamp(320px,50vh,440px)] min-h-[clamp(220px,30vh,260px)]',
         className
       )}
+      data-content-surface="flashcards"
       inert={inert}
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) onAnimationEnd?.();
@@ -191,6 +193,7 @@ function StudyCard({
           'relative flex min-h-0 w-full flex-1 flex-col overflow-auto rounded-t-flashcard [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-action focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:ring-0 [&::-webkit-scrollbar]:hidden',
           !(flipped && ratings) && 'rounded-b-flashcard'
         )}
+        disabled={!hydrated}
         onClick={onFlip}
         type="button"
       >

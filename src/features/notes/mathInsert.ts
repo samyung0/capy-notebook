@@ -10,7 +10,7 @@ export const MATH_TEMPLATES = [
   ['lim', '\\lim_{x\\to 0}', m.editor_math_limit],
   ['ⁿ√', '\\sqrt[n]{}', m.editor_math_root],
   ['logₐ', '\\log_a', m.editor_math_log],
-  ['→', '\\vec{}', m.editor_math_vector],
+  ['→', '\\vec{\\placeholder{}}', m.editor_math_vector],
 ] as const;
 
 /** An inline formula at the selection, holding the selected text if any. */

@@ -384,7 +384,7 @@ function TableViewBody() {
       {write ? (
         <CommitInput
           aria-label={m.table_view_title()}
-          className="block h-8 w-full font-semibold text-lg"
+          className="block h-8 w-full font-content-heading text-lg"
           maxLength={TABLE_VIEW_LIMITS.name}
           onCommit={(title) => write((current) => setTitle(current, title))}
           placeholder={m.table_view_untitled()}
@@ -392,7 +392,7 @@ function TableViewBody() {
         />
       ) : (
         block.title.trim() && (
-          <div className="flex h-8 items-center font-semibold text-lg">
+          <div className="flex h-8 items-center font-content-heading text-lg">
             {block.title}
           </div>
         )

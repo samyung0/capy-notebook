@@ -30,7 +30,7 @@ import (
 // fixtures in testdata/scoring keep the two in step.
 
 // ScorePart scores a closed part: its awarded marks and whether each scored
-// item is right. Matching pairs and gaps score one by one, rounded down to a
+// item is right. Matching pairs, hidden cases and gaps score one by one, rounded down to a
 // half mark; every other closed answer is one item, all or nothing. Open and
 // canvas parts score 0 with no items: a model marks them.
 func ScorePart(p map[string]any, value any) (float64, []bool) {
@@ -54,6 +54,8 @@ func ScorePart(p map[string]any, value any) (float64, []bool) {
 
 func itemResults(a map[string]any, value any) []bool {
 	switch a["type"] {
+	case "coding":
+		return codingResults(a, value)
 	case "matching":
 		options, _ := a["options"].([]any)
 		pairs, _ := a["pairs"].([]any)
@@ -396,7 +398,7 @@ func Graded(q map[string]any, answers map[string]any, open map[string][]float64)
 		} else {
 			var items []bool
 			score, items = ScorePart(p, answers[id])
-			if a["type"] == "matching" || a["type"] == "gaps" {
+			if a["type"] == "matching" || a["type"] == "gaps" || a["type"] == "coding" {
 				part["itemResults"] = items
 			}
 		}

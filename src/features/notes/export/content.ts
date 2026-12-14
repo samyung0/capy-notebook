@@ -13,6 +13,7 @@ import {
 } from '@/features/questions/groups';
 import { parseMarkedText } from '@/features/questions/parseMarkedText';
 import { parseMathText } from '@/features/questions/parseMathText';
+import { codingLanguageNames } from '@/features/questions/types';
 
 export interface ExportLabels {
   answer: string;
@@ -21,6 +22,9 @@ export interface ExportLabels {
   callouts: Record<string, string>;
   card: string;
   choices: string;
+  codingExpected: string;
+  codingInput: string;
+  codingSamples: string;
   column: string;
   false: string;
   film: string;
@@ -128,6 +132,7 @@ function answerLines(part: QuestionPart, labels: ExportLabels): string[] {
     case 'open':
       return [];
     case 'canvas':
+    case 'coding':
       return [];
     case 'matching':
       return a.pairs.map((pair) => `${pair.left} → ${a.options[pair.right]}`);
@@ -142,6 +147,25 @@ function answerLines(part: QuestionPart, labels: ExportLabels): string[] {
 
 function choices(part: QuestionPart, labels: ExportLabels): MaterialValue {
   const a = part.answer;
+  if (a.type === 'coding') {
+    const code = (text: string, lang?: string) =>
+      element(
+        'code_block',
+        text.split('\n').map((line) => element('code_line', [{ text: line }])),
+        { lang }
+      );
+    return [
+      paragraph(codingLanguageNames[a.language], { exportBold: true }),
+      ...(a.starter ? [code(a.starter, a.language)] : []),
+      paragraph(labels.codingSamples, { exportBold: true }),
+      ...a.samples.flatMap((sample, i) => [
+        paragraph(`${i + 1}. ${labels.codingInput}`),
+        code(sample.input),
+        paragraph(labels.codingExpected),
+        code(sample.expected),
+      ]),
+    ];
+  }
   if (a.type === 'mcq')
     return a.options.map((option, i) =>
       paragraph(`${String.fromCharCode(65 + i)}. ${option}`)

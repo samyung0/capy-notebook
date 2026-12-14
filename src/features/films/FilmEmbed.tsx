@@ -1,11 +1,16 @@
 import { useNavigate } from '@tanstack/react-router';
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, type ReactNode, Suspense, useRef, useState } from 'react';
 import { useFile, useFileLinks } from '@/api/hooks';
+import type { FilmDisplay } from '@/api/types';
 import { Skeleton } from '@/components/ui/feedback';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
 import { CannotShow } from '@/features/materials/CannotShow';
+import { mediaWidth } from '@/features/materials/document';
+import { MediaFrame } from '@/features/materials/MediaFrame';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import type { FilmForm } from './cmv';
+import { originalDisplay } from './FilmSettings';
 
 const FilmView = lazy(() => import('./FilmView'));
 
@@ -19,11 +24,25 @@ const loading = <Skeleton className="aspect-video w-full rounded-none" />;
 export function FilmEmbed({
   contain = false,
   fileId,
-}: {
+  hideControls,
+  transparent,
+  width,
+  onWidthChange,
+  toolbar,
+}: Partial<FilmDisplay> & {
+  width?: string;
+  onWidthChange?: (width: string) => void;
+  toolbar?: (props: {
+    open?: () => void;
+    display: FilmDisplay;
+    form?: FilmForm;
+  }) => ReactNode;
   /** Fit inside the container's box (a canvas card), not its width. */
   contain?: boolean;
   fileId: string;
 }) {
+  const navigate = useNavigate();
+  const [form, setForm] = useState<FilmForm>();
   const box = useRef<HTMLDivElement>(null);
   // Only on screen: each drawn film's player holds hundreds of MB, and the
   // engine's heap keeps its high-water mark (bench/manim/reports/
@@ -41,10 +60,16 @@ export function FilmEmbed({
     refetch,
   } = useFileLinks(readable ? fileId : '', { errorBoundary: false });
   const gone = unreadable || linkFailed || (!!file && !readable);
-  return (
+  const defaults = file?.filmDisplay ?? originalDisplay;
+  const display = {
+    hideControls: hideControls ?? defaults.hideControls,
+    transparent: transparent ?? defaults.transparent,
+  };
+  const player = (
     <div
       className={cn(contain && 'size-full')}
       contentEditable={false}
+      data-film-id={fileId}
       ref={box}
     >
       {gone ? (
@@ -53,10 +78,12 @@ export function FilmEmbed({
         <Suspense fallback={loading}>
           <FilmView
             contain={contain}
+            display={display}
             embedded
             id={fileId}
             key={links.url}
             name={file?.name ?? ''}
+            onForm={toolbar ? setForm : undefined}
             onRetry={() => void refetch()}
             sha={links.sourceSHA256}
             still={file?.thumbnailUrl}
@@ -68,20 +95,28 @@ export function FilmEmbed({
       )}
     </div>
   );
-}
 
-/** Open for a placed film: its file in the file viewer, in its workspace or on
- * its own page. Undefined while the file reads, or when it can't be opened. */
-export function useOpenFilm(fileId: string) {
-  const navigate = useNavigate();
-  const { data: file } = useFile(fileId, { errorBoundary: false });
-  if (!file || file.trash || file.lostAccess) return;
-  return () =>
-    void (file.workspaceId
-      ? navigate({
-          params: { workspaceId: file.workspaceId },
-          search: { file: file.id },
-          to: '/workspaces/$workspaceId',
-        })
-      : navigate({ params: { fileId: file.id }, to: '/files/$fileId' }));
+  if (contain) return player;
+  const open =
+    readable && !file.lostAccess
+      ? () =>
+          void (file.workspaceId
+            ? navigate({
+                params: { workspaceId: file.workspaceId },
+                search: { file: file.id },
+                to: '/workspaces/$workspaceId',
+              })
+            : navigate({ params: { fileId: file.id }, to: '/files/$fileId' }))
+      : undefined;
+  return (
+    <MediaFrame
+      fill
+      interactive
+      onWidthChange={onWidthChange}
+      toolbar={toolbar?.({ display, form: readable ? form : undefined, open })}
+      width={mediaWidth(width)}
+    >
+      {player}
+    </MediaFrame>
+  );
 }

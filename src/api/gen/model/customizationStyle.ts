@@ -10,6 +10,5 @@ export type CustomizationStyle = typeof CustomizationStyle[keyof typeof Customiz
 
 export const CustomizationStyle = {
   capy: 'capy',
-  fisheye: 'fisheye',
-  notion: 'notion',
+  flat: 'flat',
 } as const;

@@ -2,7 +2,7 @@
  * Shared page performance on the deployed UAT site.
  *
  * Signs in the fixed UAT owner, creates a link-shared workspace (store-only
- * files, two topics), quiz, flashcard set and note from ../fixtures, waits
+ * files, two topics), quiz, flashcard set and four notes, waits
  * until the public API serves them, then measures each page:
  *
  * - Caching (fails the run): a 200 render is `SHARED_CACHE` with no
@@ -32,6 +32,7 @@ import { RoomProvider } from '../../../src/features/collaboration/roomProvider';
 import { CollabSocket } from '../../../src/features/collaboration/socket';
 import { seedCards } from '../../../src/features/flashcards/liveSet';
 import type { FlashcardContent } from '../../../src/features/materials/blocks';
+import { filmNode } from '../../../src/features/materials/document';
 import { uid } from '../../../src/lib/id';
 import { buildBiologyLoadTestValue } from '../../../src/mocks/noteContent/loadTest';
 import { nodeHeartbeat } from '../../collaboration/scripts/nodeHeartbeat';
@@ -201,6 +202,13 @@ async function cleanUp(page: Page) {
       await api(page, `/api/materials/${material.id}`, 'DELETE');
 }
 
+const FILMS = 'notes-films';
+const FILM_SAMPLES = [
+  { name: 'shapes_video.cmv' },
+  { name: 'trefoil.cmv' },
+  { name: 'live_fractals.cmv' },
+];
+
 const UPLOADS = [
   { topic: undefined, name: 'digital.pdf' },
   { topic: 'Week 1 · Cells', name: 'lesson.docx' },
@@ -208,30 +216,29 @@ const UPLOADS = [
   { topic: 'Week 2 · Data', name: 'grades.xlsx' },
 ];
 
-async function provision(page: Page, run: string): Promise<Shared[]> {
-  const workspace = await api(page, '/api/workspaces', 'POST', {
-    description: 'Cell biology lecture files, worksheets and the term data.',
-    name: `${PREFIX} ${run}`,
-    tags: [{ value: 'biology' }, { value: 'term 1' }],
-  });
-  const batchId = `perf_${run}`;
-  for (const upload of UPLOADS) {
-    const bytes = await readFile(
-      path.join(directory, '../../../e2e/fixtures/files/basic', upload.name)
-    );
+async function uploadSamples(
+  page: Page,
+  workspaceId: string,
+  batchId: string,
+  folder: string,
+  samples: { name: string; topic?: string }[]
+) {
+  const ids: string[] = [];
+  for (const upload of samples) {
+    const bytes = await readFile(path.join(directory, folder, upload.name));
     // Store only: nothing is parsed, embedded or sent to a model. The create
     // answers a presigned PUT, the bytes go straight to the bucket, and the
     // complete makes the file (src/api/directUpload.ts).
     const metadata = {
       batchId,
-      batchTotal: UPLOADS.length,
+      batchTotal: samples.length,
       topicName: upload.topic,
       contentType: 'application/octet-stream',
       name: upload.name,
       parseMode: 'none',
       sizeBytes: bytes.length,
     };
-    const uploads = `/api/workspaces/${workspace.id}/sources/uploads`;
+    const uploads = `/api/workspaces/${workspaceId}/sources/uploads`;
     const start = await api(page, uploads, 'POST', metadata);
     const put = await fetch(String(start.url), {
       body: bytes,
@@ -240,8 +247,31 @@ async function provision(page: Page, run: string): Promise<Shared[]> {
     });
     if (!put.ok)
       throw new Error(`PUT ${upload.name}: ${put.status} ${await put.text()}`);
-    await api(page, `${uploads}/${String(start.uploadId)}/complete`, 'POST');
+    const file = await api(
+      page,
+      `${uploads}/${String(start.uploadId)}/complete`,
+      'POST'
+    );
+    if (typeof file.id !== 'string')
+      throw new Error(`No file id for ${upload.name}`);
+    ids.push(file.id);
   }
+  return ids;
+}
+
+async function provision(page: Page, run: string): Promise<Shared[]> {
+  const workspace = await api(page, '/api/workspaces', 'POST', {
+    description: 'Cell biology lecture files, worksheets and the term data.',
+    name: `${PREFIX} ${run}`,
+    tags: [{ value: 'biology' }, { value: 'term 1' }],
+  });
+  await uploadSamples(
+    page,
+    String(workspace.id),
+    `perf_${run}`,
+    '../../../e2e/fixtures/files/basic',
+    UPLOADS
+  );
   const sharedWorkspace = await api(
     page,
     `/api/workspaces/${workspace.id}/sharing`,
@@ -297,10 +327,14 @@ async function provision(page: Page, run: string): Promise<Shared[]> {
           ? { ...node, children: without(node.children as Json[], types) }
           : node
       );
-  const sharedNote = async (value: Json[], title: string) => {
+  const sharedNote = async (
+    value: Json[],
+    title: string,
+    workspaceId = workspace.id
+  ) => {
     const note = await api(
       page,
-      `/api/workspaces/${workspace.id}/materials`,
+      `/api/workspaces/${workspaceId}/materials`,
       'POST',
       {
         content: { schemaVersion: 1, value },
@@ -339,6 +373,25 @@ async function provision(page: Page, run: string): Promise<Shared[]> {
     'near-limit note'
   );
 
+  // Keep the four-file workspace unchanged. The same owner shares the note
+  // but the films stay in a private workspace, as they do for real readers.
+  const studio = await api(page, '/api/workspaces', 'POST', {
+    name: `${PREFIX} ${run} films`,
+  });
+  const filmIds = await uploadSamples(
+    page,
+    String(studio.id),
+    `perf_films_${run}`,
+    '../../../src/mocks/fixtures/films',
+    FILM_SAMPLES
+  );
+  // Lighthouse never scrolls. Fit all three lazy players in the first screen.
+  const filmsPath = await sharedNote(
+    filmIds.map((id) => ({ ...filmNode(id), width: '50%' })),
+    'films',
+    studio.id
+  );
+
   const token = (sharePath: unknown) => String(sharePath).split('/').pop();
   return [
     {
@@ -371,6 +424,11 @@ async function provision(page: Page, run: string): Promise<Shared[]> {
       kind: 'notes-near-limit',
       path: nearLimitPath,
       publicApi: `/api/public/notes/${token(nearLimitPath)}`,
+    },
+    {
+      kind: FILMS,
+      path: filmsPath,
+      publicApi: `/api/public/notes/${token(filmsPath)}`,
     },
   ];
 }
@@ -615,6 +673,17 @@ async function audit(port: number, url: string, profile: Profile) {
     tbt: audits['total-blocking-time'].numericValue!,
     ttfb: audits['server-response-time'].numericValue!,
   };
+  // Count successful lookups once per film, even if a player remounts.
+  const filmLinks = new Set<string>();
+  for (const event of result.artifacts.DevtoolsLog) {
+    if (event.method !== 'Network.responseReceived') continue;
+    const { status, url } = event.params.response;
+    if (status !== 200 || !url.startsWith(`${appUrl}/api/public/notes/`))
+      continue;
+    const { pathname } = new URL(url);
+    if (/^\/api\/public\/notes\/[^/]+\/films\/[^/]+$/.test(pathname))
+      filmLinks.add(pathname);
+  }
   // What the edge said about this run's own document.
   const document = result.artifacts.DevtoolsLog.find(
     (event) =>
@@ -640,6 +709,7 @@ async function audit(port: number, url: string, profile: Profile) {
   )?.[1] as 'new' | 'reused' | undefined;
   return {
     edge: header('cf-cache-status') ?? 'none',
+    filmLinks: filmLinks.size,
     isolate,
     lhr: result.lhr,
     metrics,
@@ -711,14 +781,18 @@ async function measure(
   const cold: Run[] = [];
   /** Every run in order: its document's CF-Cache-Status and, uncached,
    * whether a new isolate rendered it. */
-  const attempts: { edge: string; isolate?: 'new' | 'reused' }[] = [];
+  const attempts: Pick<Run, 'edge' | 'filmLinks' | 'isolate'>[] = [];
   for (let index = 0; runs.length < RUNS; index++) {
     if (!cached && index === MAX_UNCACHED_RUNS) break;
     // A cached run asks right after a request that fills the edge, since the
     // five-minute entry may have lapsed while earlier pages were measured.
     if (cached) await (await fetch(url(index))).body?.cancel();
     const result = await audit(port, url(index), profile);
-    attempts.push({ edge: result.edge, isolate: result.isolate });
+    attempts.push({
+      edge: result.edge,
+      filmLinks: result.filmLinks,
+      isolate: result.isolate,
+    });
     if (!cached && !result.isolate)
       throw new Error(`${url(index)}: no isolate in Server-Timing`);
     (cached || result.isolate === 'reused' ? runs : cold).push(result);
@@ -834,6 +908,17 @@ function budgetFailures(results: Awaited<ReturnType<typeof run>>) {
   };
   for (const page of results.pages) {
     const kind = page.kind;
+    if (kind === FILMS) {
+      // No timing or size limits until we have a UAT baseline.
+      for (const { edge, measured, profile } of measuredSets(page)) {
+        const counts = measured.attempts.map((attempt) => attempt.filmLinks);
+        if (counts.some((count) => count !== FILM_SAMPLES.length))
+          failures.push(
+            `${kind} ${profile} ${edge} expected ${FILM_SAMPLES.length} film links per load, got ${counts.join(', ')}`
+          );
+      }
+      continue;
+    }
     check(
       `${kind} bytes`,
       page.desktop.cached.median.bytes.total / 1024,
@@ -1003,11 +1088,16 @@ function summary(
     );
   if (results.forged.length)
     lines.push(`- **FAILED:** ${results.forged.join('; ')}`);
-  lines.push('', '**Budgets** (`BUDGETS` in the bench script)', '');
+  lines.push(
+    '',
+    '**Budgets** (`BUDGETS` in the bench script)',
+    '',
+    `- ${FILMS} requires ${FILM_SAMPLES.length} successful film links per load. Performance is report-only pending a UAT baseline.`
+  );
   lines.push(
     ...(overBudget.length
       ? overBudget.map((failure) => `- **FAILED:** ${failure}`)
-      : ['- every page within budget'])
+      : ['- all budget and film link checks passed'])
   );
   return `${lines.join('\n')}\n`;
 }
@@ -1115,13 +1205,16 @@ try {
   // Per page, profile and edge state, the median-LCP run's report, its full
   // Lighthouse result and its DevTools trace (load it in the Performance
   // panel).
-  for (const item of results.pages)
+  for (const item of results.pages) {
+    // Raw network logs can contain temporary signed storage URLs.
+    if (item.kind === FILMS) continue;
     for (const { edge, measured, profile } of measuredSets(item)) {
       const name = path.join(out, `${item.kind}-${profile}-${edge}`);
       await writeFile(`${name}.report.html`, measured.report);
       await writeFile(`${name}.lhr.json`, JSON.stringify(measured.lhr));
       await writeFile(`${name}.trace.json`, JSON.stringify(measured.trace));
     }
+  }
   const keep = (measured: Awaited<ReturnType<typeof measure>>) => ({
     attempts: measured.attempts,
     cold: measured.cold,

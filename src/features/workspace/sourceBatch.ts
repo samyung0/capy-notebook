@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 // A typed name has the file name limit, as a rename has it.
 import { updateFileBodyNameMax as fileNameMax } from '@/api/gen/validators';
-import type { FileKind, SourceUploadPolicy } from '@/api/types';
+import type { FileKind, FilmDisplay, SourceUploadPolicy } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 import { audioLengthOrRefuse } from './audioDuration';
@@ -47,6 +47,7 @@ export interface PendingSource {
   driveId?: string;
   file?: File;
   fileId?: string;
+  filmDisplay?: FilmDisplay;
   key: string;
   kind: FileKind;
   name: string;

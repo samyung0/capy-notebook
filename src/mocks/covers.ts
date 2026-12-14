@@ -23,6 +23,9 @@ const coverImages = new Map<string, string>([
   ['asset_cover_own', cellsUrl],
 ]);
 
+export const iconImageUrl = (id?: string) =>
+  id ? coverImages.get(id) : undefined;
+
 /** A deleted cover image: covers naming it read without a link from then on. */
 export const forgetCoverImage = (assetId: string) =>
   coverImages.delete(assetId);

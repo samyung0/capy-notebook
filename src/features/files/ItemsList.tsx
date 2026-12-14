@@ -61,6 +61,7 @@ import {
 import { AddSourceDialog } from '@/features/workspace/AddSourceDialog';
 import { resumedConnect } from '@/features/workspace/connectResume';
 import { m } from '@/i18n';
+import { findWorkspaceIcon } from '@/lib/icon-catalog';
 import {
   csv,
   FILE_KINDS,
@@ -197,7 +198,7 @@ export function ItemsList({
     { errorBoundary: false }
   );
   const iconOf = (workspaceId?: string | null) =>
-    workspaces.find((ws) => ws.id === workspaceId)?.iconId;
+    findWorkspaceIcon(workspaces, workspaceId);
   const revealRef = useLoadingReveal(isLoading);
   // A standalone file's Retry processing, one mutation for the whole list.
   const { mutateAsync: retryStandalone } = useRetryFileProcessing(null);
@@ -414,7 +415,7 @@ export function ItemsList({
                           pickKey={key}
                           selected={selected}
                           view={view}
-                          workspaceIconId={iconOf(item.material.workspaceId)}
+                          workspaceIconSrc={iconOf(item.material.workspaceId)}
                         />
                       );
                     case 'embed':
@@ -426,7 +427,7 @@ export function ItemsList({
                           pickKey={key}
                           selected={selected}
                           view={view}
-                          workspaceIconId={iconOf(item.embed.workspaceId)}
+                          workspaceIconSrc={iconOf(item.embed.workspaceId)}
                         />
                       );
                     default:
@@ -438,7 +439,7 @@ export function ItemsList({
                           pickKey={key}
                           selected={selected}
                           view={view}
-                          workspaceIconId={iconOf(item.submission.workspaceId)}
+                          workspaceIconSrc={iconOf(item.submission.workspaceId)}
                         />
                       );
                   }

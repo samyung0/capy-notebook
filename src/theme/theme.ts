@@ -1,29 +1,20 @@
 import { createContext, useContext } from 'react';
 import type { FrostPanel, PageFrame } from '@/api/types';
 
-export type Style = 'capy' | 'fisheye' | 'notion';
+export type Style = 'capy' | 'flat';
+export type Radius = 'normal' | 'pill';
 export type Theme = 'latte' | 'mocha' | 'frappe';
 
+export const RADII: readonly Radius[] = ['normal', 'pill'];
+
+/** Labels live with the picker (StyleChooser), so the Office runtime that
+ * reads this list does not pull in the message catalogue. */
 export const STYLES: {
   value: Style;
-  label: string;
   supportedThemes: Theme[];
 }[] = [
-  {
-    label: 'Capy',
-    supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'capy',
-  },
-  {
-    label: 'Fisheye',
-    supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'fisheye',
-  },
-  {
-    label: 'Notion',
-    supportedThemes: ['latte', 'frappe', 'mocha'],
-    value: 'notion',
-  },
+  { supportedThemes: ['latte', 'frappe', 'mocha'], value: 'capy' },
+  { supportedThemes: ['latte', 'frappe', 'mocha'], value: 'flat' },
 ];
 
 export const THEMES: {
@@ -36,24 +27,20 @@ export const THEMES: {
   { isDark: true, label: 'Mocha', value: 'mocha' },
 ];
 
-/** Swatch colour per style/theme, taken from its tokens: the slate card tone
- * (`--surface-card-dark-bg`) for Frappé and the page (`--surface-page`) for
- * Mocha, the colours each reads as, so the two stay apart at swatch size. */
-const SWATCH_COLORS: Record<Style, Record<Theme, string>> = {
-  capy: { frappe: '#2f3e52', latte: '#f7f7f7', mocha: '#0d1219' },
-  fisheye: { frappe: '#2f3e52', latte: '#f7f7f7', mocha: '#0d1219' },
-  notion: { frappe: '#303034', latte: '#f7f7f5', mocha: '#171717' },
+/** Frappé uses the slate card tone to stand apart from Mocha at swatch size. */
+export const THEME_SWATCHES: Record<Theme, string> = {
+  frappe: '#2f3e52',
+  latte: '#f5f6f8',
+  mocha: '#0d1219',
 };
-
-export function themeSwatch(style: Style, theme: Theme): string {
-  return SWATCH_COLORS[style][theme];
-}
 
 interface ThemeState {
   isDark: boolean;
   /** The painted page frame (pageFrame.ts); kept on this device. */
   pageFrame: PageFrame;
+  radius: Radius;
   setPageFrame: (frame: PageFrame) => void;
+  setRadius: (r: Radius) => void;
   setStyle: (m: Style) => void;
   setTheme: (t: Theme) => void;
   style: Style;
@@ -68,15 +55,18 @@ export function useTheme(): ThemeState {
   return ctx;
 }
 
-/** Whether `panel` frosts over the page frame (`data-frosted`); the
- * stylesheet only draws it while a frame is shown. Shared pages and tests
- * render panels without a ThemeProvider, and have no frame to frost over. */
 /** Inside a panel frosted over the page frame. Popups portal out of the
  * panel, out of reach of the stylesheet's `[data-frosted]`, so floating
  * toolbars read this instead; dialogs reset it, being opaque. */
 export const FrostedSurface = createContext(false);
 
+/** Choosing None suspends frost without losing the selected panels. */
 export function useFrosted(panel: FrostPanel | undefined): boolean {
-  const frosted = useContext(ThemeContext)?.pageFrame.frosted;
-  return !!panel && !!frosted?.includes(panel);
+  const frame = useContext(ThemeContext)?.pageFrame;
+  return (
+    !!panel &&
+    !!frame &&
+    frame.pattern !== 'none' &&
+    frame.frosted.includes(panel)
+  );
 }

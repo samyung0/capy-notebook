@@ -1457,6 +1457,8 @@ func answer(value any, policy Policy) error {
 	case "short":
 		required += " accepted"
 		optional = "unit"
+	case "coding":
+		return validateCoding(a)
 	case "matching":
 		required += " options pairs"
 	case "ordering":
@@ -1728,6 +1730,8 @@ func learnerView(q map[string]any, shuffle func(values []any, partID string) []a
 			if unit, ok := a["unit"]; ok {
 				learner["unit"] = unit
 			}
+		case "coding":
+			learner = codingPrompt(a)
 		case "matching":
 			options, _ := a["options"].([]any)
 			learner["options"] = shuffle(options, partID)

@@ -1,5 +1,8 @@
 import type { QuizPreviewQuestion } from '@/api/types';
-import { answerLabels } from '@/features/questions/editorFields';
+import {
+  answerLabels,
+  codingStarters,
+} from '@/features/questions/editorFields';
 import {
   modelMarked,
   type Question,
@@ -35,6 +38,20 @@ const EXAMPLES: Record<
     ],
     marks: 2,
     text: m.practice_template_canvas_stem(),
+  }),
+  coding: () => ({
+    answer: {
+      hidden: [
+        { expected: '0', input: '-4 4' },
+        { expected: '102', input: '95 7' },
+      ],
+      language: 'javascript',
+      samples: [{ expected: '5', input: '2 3' }],
+      starter: codingStarters.javascript,
+      type: 'coding',
+    },
+    marks: 2,
+    text: m.practice_template_coding_stem(),
   }),
   gaps: () => ({
     answer: {
@@ -118,6 +135,7 @@ export const QUIZ_TEMPLATES: QuizTemplateId[] = [
   'matching',
   'ordering',
   'canvas',
+  'coding',
 ];
 
 export const templateLabel = (id: QuizTemplateId) =>

@@ -9,7 +9,7 @@ import { relativeTime } from '@/features/materials/MaterialListCard';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { fileIconName } from '@/lib/fileIcons';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 
 function dataValue(data: AppNotification['data'], key: string): unknown {
   if (typeof data !== 'object' || data === null) return;
@@ -251,9 +251,12 @@ function ContextIcon({
     return notification.workspaceIconId ? (
       <img
         alt=""
-        className="size-7 rounded-button"
+        className="size-7 rounded-button object-cover"
         height={28}
-        src={iconUrl(notification.workspaceIconId)}
+        src={workspaceIconUrl({
+          iconId: notification.workspaceIconId,
+          iconImageUrl: notification.workspaceIconImageUrl,
+        })}
         width={28}
       />
     ) : (

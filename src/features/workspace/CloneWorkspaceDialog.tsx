@@ -31,10 +31,12 @@ export function CloneWorkspaceDialog({
   setOpen: (open: boolean) => void;
   workspace: Pick<
     Workspace,
-    | 'topicCount'
+    | 'fileCount'
     | 'cover'
     | 'description'
     | 'iconId'
+    | 'iconAsset'
+    | 'iconImageUrl'
     | 'id'
     | 'isOwner'
     | 'name'
@@ -53,14 +55,16 @@ export function CloneWorkspaceDialog({
     () => ({
       cover: shownCover(workspace.cover),
       description: workspace.description,
+      fileCount: workspace.fileCount,
+      iconAsset: workspace.iconAsset,
       iconId: workspace.iconId,
+      iconImageUrl: workspace.iconImageUrl,
       // An owner's copy sits next to the source, so its name tells them apart.
       name: workspace.isOwner
         ? m.copy_name({ name: workspace.name })
         : workspace.name,
       // Tag ids are the source owner's; the copy reuses or creates by value.
       tags: workspace.tags.map(({ value }) => ({ value })),
-      topicCount: workspace.topicCount,
     }),
     [workspace]
   );

@@ -24,20 +24,22 @@ export function CardFront({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center',
+        'flex w-full min-w-0 flex-col items-center justify-center text-center',
         size === 'tile' ? 'gap-2' : 'gap-3',
         className
       )}
     >
-      <p className="t-card-title whitespace-pre-line break-words">
-        {card.front}
-      </p>
+      {card.front.trim() && (
+        <p className="t-card-title max-w-full whitespace-pre-line break-words">
+          {card.front}
+        </p>
+      )}
       {card.image && (
         <CardImage
           assetId={card.image.assetId}
           className={cn(
-            size === 'tile' && 'max-h-[58%]',
-            size === 'compact' && 'h-20'
+            'w-full shrink-0',
+            size === 'tile' ? 'max-h-[58%]' : 'max-h-36'
           )}
         />
       )}
@@ -107,39 +109,34 @@ export function CardBack({ card }: { card: Pick<FlashcardContent, 'back'> }) {
 
 /** A turned card: the front's text as a centred header pinned to the top, so
  * a long front never moves the answer, which is centred in the rest. The
- * image stays on the front; `image` (the edit grid) shows it small under the
- * header's text. A tile caps the front's and the back's heights, each
+ * image stays on the front. A tile caps the front's and back's heights, each
  * scrolling without a scrollbar, edges fading. */
 export function CardBackFace({
   card,
   className,
-  image,
   size,
 }: {
   card: Pick<FlashcardContent, 'back' | 'front'>;
   className?: string;
-  image?: FlashcardContent['image'];
   size: 'compact' | 'tile';
 }) {
   return (
     <div className={cn('flex min-h-0 flex-col', className)}>
       <div
         className={cn(
-          'shrink-0 border-divider border-b text-center font-bold text-fg-secondary',
+          'shrink-0 border-divider border-b text-center font-content-strong text-fg-secondary',
           size === 'compact' && 'px-5 pt-3.5 pb-2.5 text-sm',
           size === 'tile' &&
-            'scroll-fade-y overflow-y-auto px-4.5 pt-4 pb-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-          size === 'tile' && (image ? 'max-h-36' : 'max-h-22')
+            'scroll-fade-y max-h-22 overflow-y-auto px-4.5 pt-4 pb-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
         )}
       >
         {/* An image-only front says so where its image is left out. */}
-        {card.front.trim() || image ? (
+        {card.front.trim() ? (
           <p className="whitespace-pre-line break-words">{card.front}</p>
         ) : (
-          <p className="font-medium text-fg-muted">{m.flashcards_no_text()}</p>
-        )}
-        {image && (
-          <CardImage assetId={image.assetId} className="mx-auto mt-2 h-12" />
+          <p className="font-content-body text-fg-muted">
+            {m.flashcards_no_text()}
+          </p>
         )}
       </div>
       <div
@@ -165,19 +162,16 @@ export function CardBackFace({
 export function CardTile({
   card,
   n,
-  face = 'turned',
+  face,
   aside,
-  headerImage,
   label,
   onOpen,
   ref,
 }: {
   card: Pick<FlashcardContent, 'back' | 'front' | 'image'>;
   n: number;
-  face?: 'turned' | 'front';
+  face: 'turned' | 'front';
   aside?: ReactNode;
-  /** Turned, the front's image shows small in the header (the edit grid). */
-  headerImage?: boolean;
   label?: string;
   onOpen?: () => void;
   ref?: Ref<HTMLLIElement>;
@@ -199,14 +193,9 @@ export function CardTile({
           className="scroll-fade-y justify-center-safe h-32 overflow-y-auto px-5 pt-5 [scrollbar-width:none] sm:h-43 [&::-webkit-scrollbar]:hidden"
         />
       ) : (
-        <CardBackFace
-          card={card}
-          className="flex-1"
-          image={headerImage ? card.image : undefined}
-          size="tile"
-        />
+        <CardBackFace card={card} className="flex-1" size="tile" />
       )}
-      <span className="flex h-9 shrink-0 items-center px-3.5 pb-3 font-bold text-[13px] text-fg-muted">
+      <span className="flex h-9 shrink-0 items-center px-3.5 pb-3 font-content-strong text-[13px] text-fg-muted">
         {n}
       </span>
     </div>
@@ -223,7 +212,7 @@ export function CardTile({
         {onOpen ? (
           <button
             aria-label={label}
-            className="flex flex-1 flex-col rounded-flashcard focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
+            className="flex w-full min-w-0 flex-1 flex-col rounded-flashcard focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
             onClick={onOpen}
             type="button"
           >
@@ -246,14 +235,17 @@ export function CardTile({
  * phones. */
 export function CardGrid({ children }: { children: ReactNode }) {
   return (
-    <ol className="grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(350px,1fr))] sm:gap-3.5">
+    <ol
+      className="grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(350px,1fr))] sm:gap-3.5"
+      data-content-surface="flashcards"
+    >
       {children}
     </ol>
   );
 }
 
 /** A small card showing only its front, drawn as Quick review's cards are;
- * a note's flashcards block lists its cards this way and a click opens the
+ * the account canvas dialog lists its cards this way and a click opens the
  * card's dialog (Epo 2026-10-25). A long front is cut at the padding; an
  * image-only front shows an image mark. */
 export function CompactCardTile({
@@ -274,7 +266,7 @@ export function CompactCardTile({
         type="button"
       >
         {card.front.trim() ? (
-          <span className="min-h-0 flex-1 overflow-hidden whitespace-pre-line break-words font-semibold text-sm">
+          <span className="min-h-0 flex-1 overflow-hidden whitespace-pre-line break-words font-content-heading text-sm">
             {card.front}
           </span>
         ) : (
@@ -313,7 +305,10 @@ export function CompactAddTile({
  * count instead: auto-fill counts columns by the larger size. */
 export function CompactCardGrid({ children }: { children: ReactNode }) {
   return (
-    <ol className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-3">
+    <ol
+      className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-3"
+      data-content-surface="flashcards"
+    >
       {children}
     </ol>
   );

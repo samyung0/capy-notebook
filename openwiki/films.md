@@ -16,7 +16,7 @@ exporter is queued in `todo-queue.md`.
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film as it downloads; video films play in `<video>`, drawn films on ManimGX's player from their first second on (below), both under Capy's own controls (`FilmPlayer`, below). |
-| Engine | `public/vendor/manimgx/0.1.1-capy.8/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/players` (on `capy/interactive`): 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `livePoints`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
+| Engine | `public/vendor/manimgx/0.1.1-capy.10/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/players` (on `capy/interactive`): 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `livePoints`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
 
@@ -30,18 +30,62 @@ the browser's video element. A captured frame can be blank. Question,
 sample and student boards exclude films (Epo 2026-12-13).
 
 Both are live links to the file, not copies, and play it in place
-(`FilmEmbed`: `FilmView` `embedded` at the column's width, `contain` inside a
+(`FilmEmbed`: `FilmView` `embedded` inside a note’s `MediaFrame`, `contain` inside a
 card; the file viewer gives it as much of the pane as its proportions allow,
 Epo 2026-11-29), loaded only while on screen and let
 go 3 s after leaving it (a drawn film's player holds hundreds of MB); scrolled
 back, it opens where it was, paused (`resumeAt` in `FilmView`). The
 reader's own access decides: a film they can't read, or one in the Trash,
-says "This film can't be shown" and comes back when restored. Share pages
-always say so, as they serve standalone notes and a standalone file has no
-share link. A workspace clone points the note's films at the copied files and
+says "This film can't be shown" and comes back when restored. On shared notes, a visitor can play a linked film owned by the note owner.
+The player requests a short-lived URL only when the block comes into view
+([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
 drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
 note's clone keeps the link. The agent writes no film. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
+
+### Embed settings
+
+Editors choose **Transparent background** and **Hide playback controls** per
+file during upload or under **More → Embed settings** in the file player.
+The running player previews both changes. Save updates the file metadata
+under the same permissions as Rename. The controls remain available in the
+file viewer. Notes and canvas cards read the saved choices from the file,
+including after a clone. Both switches start off for existing files.
+
+In a note, hover or tap a film in Edit to resize it or open its gear menu.
+The block stores an optional `width` (20–100%, whole percentages). A narrow
+frame keeps room for the player controls. Each switch inherits its file's
+value until changed. Only that switch is written to the block (`transparent`
+or `hideControls`). Reset removes both overrides and keeps the width. The
+file and other embeds are unaffected. The MSW Biology lecture note's
+Interactive films section demonstrates a trefoil knot, a Julia set with
+sliders and a video with playback controls. The trefoil is a single drawn
+frame, the smallest valid CMV. Its tagged tube mesh rotates and scales
+without a timeline or sliders. Its file settings keep the background
+transparent and playback controls hidden.
+
+Notes and slides share the film picker. It opens in a grid and remembers the
+last view on the device (`capy.filmPicker.view`). Both views use the file
+list's thumbnail URLs and show a film icon when an image is missing. Browsing
+doesn't open any players. The MSW gallery uses stills from the example scenes,
+including later frames for scenes that open on black. The live viewer
+continues to capture the first frame.
+
+The upload metadata and `PATCH /api/files/{id}` accept `filmDisplay`
+(`transparent` and `hideControls`, both booleans). Migration 0219 carries the
+settings from the upload session to the file. CMV bytes, thumbnails and
+the exporter stay independent of presentation.
+
+- Drawn films can clear the outer scene background. WebGPU passes the
+  premultiplied alpha through to the page. Light pages use Paper paint.
+  Images, camera textures and drawn backdrops keep their pixels. The engine
+  build applies `scripts/manimgx-transparent.patch` then `scripts/manimgx-scale.patch` to the revision in
+  `THIRD-PARTY-NOTICES.md`. Video backgrounds are part of the encoded frames.
+- Any film can hide the timeline, playback bar, slide list, Reset and axis
+  buttons. Click empty space to play or pause, or advance at a slide boundary.
+  A single still keeps its pose and slider values when clicked. Sliders,
+  dragging, keyboard interaction and authored task checks stay available.
+  PowerPoint playback keeps its own overlay over the picture.
 
 ## On slides
 
@@ -157,15 +201,20 @@ against 3.0–5.7 s for the whole download; on a 200 KB/s link 2.0 s against
 Epo 2026-11-28 (option D of `artifacts/2026-11-27-film-controls-mocks.html`,
 like a course player such as iSpring's). `FilmPlayer` draws the same controls
 under a drawn film and a video film (`control.ts` makes both a
-`FilmControl`): a thin progress line with a knob, then play, speed and ⋮
-on the left, and full screen at the far right (Epo 2026-12-01). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
-the line covers the current slide, the film stops at each slide's end with
-Next ringed (a drawn film on the slide's own last frame, the engine's
+`FilmControl`): an inset seek bar with a round knob above Play, the clock,
+speed and ⋮, with full screen at the far right. The film, bar and slides
+list meet edge to edge. The controls and list take the panel's frost fill
+(Epo 2026-12-13). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
+the line covers the current slide, the film stops at each slide's end
+(a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
 end starts again from the first, the right side has the slide count, back and Next before full screen (back stops on the previous slide's first frame, or a still slide's one frame with its sliders; off on the first slide), and the
 slides are listed beside the film when the player is 860 px or wider
-(hideable), else in a "2/4" menu. A film without sections shows its time
-instead. Space or k plays and pauses; the arrows step slides, or 5 s.
+(hideable), else in a "2/4" menu. The list scrolls independently to keep
+the active slide visible. It omits durations for stills. Above 520 px the
+clock tracks the current timed slide and the bar shows its title when the
+list is closed. A film without sections shows its elapsed and total time
+at every width. Space or k plays and pauses; the arrows step slides, or 5 s.
 Clicking the film plays or pauses (the arrow cursor over empty film, the grab hand over what can be taken or turned). Below 520 px the bar tightens. Bar buttons
 are borderless with a hover fill (Epo's sign-off against the bordered-button
 rule, for the film bar only); full screen sits at the far right, its icon a
@@ -193,7 +242,9 @@ A scene's author tags what its viewer may hold with the exporter's
 object's id (the top 16 bits of its flags, the take's OWNERS op), and the
 engine picks, outlines and poses them (Capy's fork, below). On a drawn film
 (`DrawnPlayer`): a drag moves a tagged object, Shift-drag (or a drag on one
-that only turns) turns it, the wheel scales it; on a 3D view a drag on empty
+that only turns) turns it. The wheel and +/− scale the current pose about
+its pivot or centre (`scaleBy`), keeping trackball and axis rotations.
+On a 3D view a drag on empty
 film orbits the camera, the wheel zooms, and a tagged object spins like a
 trackball (flicked, it keeps turning and slows down), and X, Y and Z at the
 film's top right turn it a quarter about that world axis. A 3D scene seen
@@ -494,10 +545,11 @@ load the same runs fell to 14–55 frames a second).
 
 On the page (Epo 2026-11-29 picked B of `artifacts/2026-11-29-film-slider-mocks.html`):
 once the film has stopped at the end of a slide (or of a film without
-slides), that slide's sliders show in a dark panel over the film's
-bottom-left corner, one row each (label, range, value at `digits`), with a
-chevron that folds it to a "Show sliders" button; on a narrow film (a phone)
-it starts folded, and it scrolls past the film's height. A slider without a
+slides), the sliders appear in a floating panel in the film's bottom-left
+corner. Each row shows a label, a range and the value at `digits` precision.
+The chevron folds the panel into a "Show sliders" button. Both use the app's
+overlay colors and the slider tracks use its accent. On narrow films the
+panel starts folded. It scrolls if the rows exceed the available height. A slider without a
 `section` shows on the last slide, the one frame its `value` describes.
 Captions move to the top while it shows. A value is kept at its `digits`
 (what shows is what is drawn); arrows step a hundredth of the range, Page

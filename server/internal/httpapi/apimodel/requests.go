@@ -61,6 +61,7 @@ type CloneMaterialReq struct {
 // POST /api/workspaces/{id}/clone, whose copy takes these values. New workspaces are
 // always private; visibility is configured later through the sharing endpoint.
 type CreateWorkspaceReq struct {
+	IconAsset   string                `json:"iconAsset,omitempty" maxLength:"64" doc:"Only on clone, the source workspace's uploaded icon to copy"`
 	Description *WorkspaceDescription `json:"description,omitempty" doc:"Optional workspace description"`
 	IconID      *IconID               `json:"iconId,omitempty" minLength:"1"`
 	Name        WorkspaceName         `json:"name" minLength:"1" doc:"Workspace name"`
@@ -73,12 +74,13 @@ type CreateWorkspaceReq struct {
 func (r CreateWorkspaceReq) ToWorkspaceCreate() store.WorkspaceCreate {
 	return store.WorkspaceCreate{
 		Name: string(r.Name), Tags: ToTagRefs(r.Tags),
-		IconID: Str(r.IconID), Description: Str(r.Description), Cover: r.Cover, Kind: r.Kind,
+		IconAsset: r.IconAsset, IconID: Str(r.IconID), Description: Str(r.Description), Cover: r.Cover, Kind: r.Kind,
 	}
 }
 
 // UpdateWorkspaceReq updates general workspace settings only.
 type UpdateWorkspaceReq struct {
+	IconAsset   *string               `json:"iconAsset,omitempty" maxLength:"64" doc:"A workspace cover upload for the icon. Empty restores the catalog icon."`
 	AutoProcess *bool                 `json:"autoProcess,omitempty"`
 	Description *WorkspaceDescription `json:"description,omitempty" doc:"Optional workspace description; empty clears it"`
 	Name        *WorkspaceName        `json:"name,omitempty" minLength:"1"`
@@ -121,8 +123,9 @@ type ReorderContentReq struct {
 // UpdateFileReq is the (partial) body for PATCH /api/files/{id} — rename and/or
 // move to a topic.
 type UpdateFileReq struct {
-	Name    *FileName `json:"name,omitempty" minLength:"1"`
-	TopicID *string   `json:"topicId,omitempty"`
+	FilmDisplay *store.FilmDisplay `json:"filmDisplay,omitempty"`
+	Name        *FileName          `json:"name,omitempty" minLength:"1"`
+	TopicID     *string            `json:"topicId,omitempty"`
 }
 
 // TrashActionReq identifies one restore of one trash episode. The request id
@@ -366,13 +369,14 @@ type ExtractionFile struct {
 // uploadSource); the schema bounds are checked there. Empty kind and parseMode
 // are inferred from name, then validated. That inference is not a product default.
 type CreateSourceUploadReq struct {
-	Name        FileName  `json:"name" minLength:"1"`
-	Kind        string    `json:"kind,omitempty"`
-	TopicID     *string   `json:"topicId,omitempty"`
-	TopicName   TopicName `json:"topicName,omitempty"`
-	ParseMode   string    `json:"parseMode,omitempty"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	ContentType string    `json:"contentType,omitempty"`
+	FilmDisplay *store.FilmDisplay `json:"filmDisplay,omitempty"`
+	Name        FileName           `json:"name" minLength:"1"`
+	Kind        string             `json:"kind,omitempty"`
+	TopicID     *string            `json:"topicId,omitempty"`
+	TopicName   TopicName          `json:"topicName,omitempty"`
+	ParseMode   string             `json:"parseMode,omitempty"`
+	SizeBytes   int64              `json:"sizeBytes"`
+	ContentType string             `json:"contentType,omitempty"`
 	// EstimatedCreditMicros is the browser's page/duration estimate at the
 	// upload policy rates. It only gates admission headroom; the parser
 	// receipt bills the measured pages.

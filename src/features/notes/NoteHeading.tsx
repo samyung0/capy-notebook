@@ -12,15 +12,15 @@ import { z } from 'zod';
 import { updateMaterialBodyTitleMax } from '@/api/gen/validatorLimits';
 import { useUpdateMaterial } from '@/api/hooks';
 import type { Material } from '@/api/types';
-import { Icon, type IconName } from '@/components/ui/Icon';
+import type { IconName } from '@/components/ui/Icon';
 import {
   EditDetailsAction,
   ItemAction,
   ItemActionRow,
+  ItemBannerSpace,
   MaterialMeta,
 } from '@/features/materials/ItemActions';
 import { MaterialBanner } from '@/features/materials/MaterialBanner';
-import { EditorIcon } from '@/features/notes/EditorIcon';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -105,17 +105,18 @@ export const NoteHeading = memo(function NoteHeading({
       className="note-editor pointer-events-none relative z-10 -mb-4"
       data-note-heading=""
     >
-      {/* The note's banner, across the note's area (board NoteBanner). */}
-      {material && (
+      {/* The note's banner, across the note's area (board NoteBanner). Its
+       * box is there before the file's read answers, so the reader's paint
+       * and the editor taking over put the title at the same height. */}
+      {material ? (
         <MaterialBanner className="pointer-events-auto" material={material} />
+      ) : (
+        <ItemBannerSpace />
       )}
       <div
         className={cn(
-          // No query container here (`note-column-head`): one inside the
-          // note's scroller stops WebKit holding a reader's place.
-          'note-column',
-          // Under a banner the row sits 22px below it (board NoteBanner).
-          material?.cover ? 'pt-[22px]' : 'note-column-head',
+          // Under the banner the row sits 22px below it (board NoteBanner).
+          'note-column pt-[22px]',
           !fullWidth && 'max-w-[912px]'
         )}
       >
@@ -217,8 +218,8 @@ function NoteTitle({
     <textarea
       {...title}
       aria-label={m.common_title()}
-      // 40px at 700 from 768px, shrinking as the note's headings do (note-fs).
-      className="note-fs field-sizing-content pointer-events-auto block w-full resize-none overflow-hidden bg-transparent py-[3px] font-bold text-fg leading-[1.2] outline-none placeholder:text-fg-muted"
+      // 40px at 700 (600 in GSF Soft) from 768px, shrinking as headings do.
+      className="note-fs field-sizing-content pointer-events-auto block w-full resize-none overflow-hidden bg-transparent py-[3px] font-content-strong text-fg leading-[1.2] outline-none placeholder:text-fg-muted"
       maxLength={updateMaterialBodyTitleMax}
       onInput={(event) => {
         typed.current = true;
@@ -258,7 +259,7 @@ function NoteActions({ material }: { material: Material | undefined }) {
         <ItemAction
           busy={preview.busy}
           disabled={preview.disabled}
-          icon={<Icon name={preview.icon} size={16} />}
+          icon={preview.icon}
           onClick={preview.onClick}
           onPointerDown={preview.onPointerDown}
         >
@@ -271,7 +272,7 @@ function NoteActions({ material }: { material: Material | undefined }) {
             toolbar.shown ? m.editor_toolbar_hide() : m.editor_toolbar_show()
           }
           aria-pressed={toolbar.shown}
-          icon={<EditorIcon name="pencil" />}
+          icon="pencil"
           onClick={toolbar.onToggle}
         >
           {m.note_toolbar()}
@@ -280,7 +281,7 @@ function NoteActions({ material }: { material: Material | undefined }) {
       <ItemAction
         aria-pressed={displayWidth === 'full'}
         className="max-md:hidden"
-        icon={<EditorIcon name="width" />}
+        icon="width"
         onClick={() =>
           setDisplayWidth(displayWidth === 'half' ? 'full' : 'half')
         }

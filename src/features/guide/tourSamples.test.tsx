@@ -51,8 +51,8 @@ vi.mock('@/api/hooks', () => ({
     isFetching: false,
   }),
 }));
-vi.mock('@/components/app/layout', async () => ({
-  PagePanel: ({
+vi.mock('@/components/app/layout', async () => {
+  const PagePanel = ({
     children,
     header,
   }: {
@@ -63,9 +63,13 @@ vi.mock('@/components/app/layout', async () => ({
       {header}
       {children}
     </>
-  ),
-  PanelScrollRoot: (await import('react')).createContext(null),
-}));
+  );
+  return {
+    PagePanel,
+    PanelScrollRoot: (await import('react')).createContext(null),
+    StudyPanel: PagePanel,
+  };
+});
 
 const { ConversationList } = await import(
   '@/features/workspace/chat/ConversationList'

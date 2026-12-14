@@ -187,7 +187,7 @@ export function WorkspaceRail({
     // padding, closer to the window's edge (Epo 2026-12-07).
     <nav
       aria-label={m.workspace_rail_label()}
-      className="-ml-1 flex h-full w-[66px] shrink-0 flex-col items-center gap-2 overflow-y-auto overflow-x-hidden py-3"
+      className="-ml-1 flat:ml-0 flex h-full flat:w-[75px] w-[66px] shrink-0 flex-col items-center flat:gap-1.5 gap-2 overflow-y-auto overflow-x-hidden flat:border-line flat:border-r flat:py-1.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <Link className={cn(ITEM, 'mb-1')} preload="intent" to="/">
         <Icon name="navigationBack" size={20} />
@@ -238,7 +238,7 @@ export function SectionTitle({
   return (
     <div
       className={cn(
-        'flex h-14 shrink-0 items-center gap-1 pr-2.5',
+        'flex flat:h-11 h-14 shrink-0 items-center gap-1 flat:border-divider flat:border-b pr-2.5',
         onBack ? 'pl-2.5' : 'pl-4'
       )}
     >

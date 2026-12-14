@@ -187,7 +187,10 @@ redeploy): a region that fills a page or a page tab renders `ErrorState`
 a dialog, renders `InlineErrorState`, one bold line and Retry (To do's list,
 search results, Billing's invoices under
 the plan and its Details table, a question bank page that failed between loaded
-questions, workspace settings' Statistics tab and member list). Billing's Details table drops its loaded rows when any page fails,
+questions, workspace settings' Statistics tab and member list, and a quiz's or
+set's Settings from the workspace tree, which stays open on a failed read and
+closes only when the read says the caller cannot edit: `MaterialSettings.tsx`,
+Epo 2026-12-14). Billing's Details table drops its loaded rows when any page fails,
 next pages included, and shows only the inline error. The /notifications page
 leaves its list to the route boundary.
 Filter and picker options may stay silently empty.

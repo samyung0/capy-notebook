@@ -73,7 +73,12 @@ import {
 import { getFileKind } from '@/features/workspace/sourceUpload';
 import { DEV_SHARE_LINK_SECRET, sharePath } from '@/lib/shareLink';
 import { accountChatHandlers } from './accountChat';
-import { gradeQuestions, isSentDrawing, learnerView } from './answerKeys';
+import {
+  codingInputs,
+  gradeQuestions,
+  isSentDrawing,
+  learnerView,
+} from './answerKeys';
 import {
   addHandInFile,
   addMockGradedQuiz,
@@ -105,6 +110,7 @@ import {
 import {
   coverUploadHandlers,
   coverWrite,
+  iconImageUrl,
   materialCover,
   signedCover,
   writeMaterialCover,
@@ -704,6 +710,7 @@ function advanceChanges<T extends { id: string }>(
 }
 
 type SourceUploadMetadata = {
+  filmDisplay?: SourceFile['filmDisplay'];
   attemptId?: string;
   contentType: string;
   sizeBytes: number;
@@ -818,6 +825,16 @@ const mockCreditSettings: CreditSettings = {
 };
 
 type GradeOneBody = { questionId: string; answers: Answers };
+
+function quizInputs(material: Material | undefined, questionId: string | null) {
+  const question =
+    material?.kind === 'quiz'
+      ? db.quizFromMaterial(material).questions.find((q) => q.id === questionId)
+      : undefined;
+  return question && questionIssues(question).length === 0
+    ? HttpResponse.json(codingInputs([question]))
+    : new HttpResponse(null, { status: 404 });
+}
 
 /** A shared page's check: one question graded with its key. As on the server,
  * no model reads an open answer, so an answered one stays Not marked. */
@@ -1402,6 +1419,12 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/quizzes/:token/coding-inputs', ({ params, request }) =>
+    quizInputs(
+      anonymousMaterial(String(params.token), 'quiz'),
+      new URL(request.url).searchParams.get('questionId')
+    )
+  ),
   http.post('/api/public/quizzes/:token/grade', async ({ params, request }) => {
     const mt = anonymousMaterial(String(params.token), 'quiz');
     if (!mt)
@@ -1426,6 +1449,35 @@ export const handlers = [
       privacy: set.privacy,
       updatedAt: mt.updatedAt,
     });
+  }),
+  http.get('/api/public/notes/:token/films/:fileId', ({ params }) => {
+    const note = anonymousMaterial(String(params.token), 'note');
+    const file = db.files.find(
+      (row) =>
+        row.id === params.fileId &&
+        row.kind === 'film' &&
+        !row.trash &&
+        row.status === 'ready'
+    );
+    const owned = file?.workspaceId
+      ? db.workspaces.some(
+          (ws) => ws.id === file.workspaceId && ws.role === 'owner'
+        )
+      : file?.isPayer;
+    const link = file && db.fileLinks[file.id];
+    if (
+      !file ||
+      !owned ||
+      !link ||
+      !note?.content.value.some(
+        (node) => node.type === 'film' && node.fileId === file.id
+      )
+    )
+      return HttpResponse.json({ message: 'not found' }, { status: 404 });
+    return HttpResponse.json(
+      { filmDisplay: file.filmDisplay, url: link.url },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   }),
   http.get('/api/public/notes/:token', ({ params }) => {
     const mt = anonymousMaterial(String(params.token), 'note');
@@ -1461,6 +1513,16 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get(
+    '/api/public/notes/:token/quizzes/:quizId/coding-inputs',
+    ({ params, request }) => {
+      const note = anonymousMaterial(String(params.token), 'note');
+      return quizInputs(
+        note && noteEmbeds(note).find((child) => child.id === params.quizId),
+        new URL(request.url).searchParams.get('questionId')
+      );
+    }
+  ),
   http.post(
     '/api/public/notes/:token/quizzes/:quizId/grade',
     async ({ params, request }) => {
@@ -1489,6 +1551,7 @@ export const handlers = [
         results.push({
           href: `/workspaces/${w.id}`,
           iconId: w.iconId,
+          iconImageUrl: w.iconImageUrl,
           id: w.id,
           kind: 'workspace',
           subtitle: w.tags.map((t) => t.value).join(' · '),
@@ -1560,7 +1623,19 @@ export const handlers = [
     const limit = Math.min(Number(params.get('limit') ?? 50), 100);
     const before = Number(params.get('before') ?? 0);
     const start = Number.isFinite(before) && before > 0 ? before : 0;
-    const items = db.notifications.slice(start, start + limit);
+    // A notice's workspace (its link's) lends it its custom icon, as the
+    // server joins it.
+    const items = db.notifications
+      .slice(start, start + limit)
+      .map((notification) => {
+        const id = notification.href?.match(/^\/workspaces\/([^/?]+)/)?.[1];
+        const url =
+          notification.workspaceIconId &&
+          db.workspaces.find((ws) => ws.id === id)?.iconImageUrl;
+        return url
+          ? { ...notification, workspaceIconImageUrl: url }
+          : notification;
+      });
     const next =
       start + limit < db.notifications.length
         ? String(start + limit)
@@ -1618,7 +1693,7 @@ export const handlers = [
       // A public workspace reads like the server's, for any signed-in visitor.
       const shared = db.publicWorkspaces.find((w) => w.id === params.id);
       return shared
-        ? HttpResponse.json(shared)
+        ? HttpResponse.json(db.workspaceWithAuthor(shared))
         : new HttpResponse(null, { status: 404 });
     }
     // What a note's Quiz and Flashcards open on (Epo 2026-11-27).
@@ -1631,7 +1706,7 @@ export const handlers = [
           !mt.assignmentId
       );
     return HttpResponse.json({
-      ...ws,
+      ...db.workspaceWithAuthor(ws),
       hasFlashcards: holds('flashcards'),
       hasQuiz: holds('quiz'),
     });
@@ -1791,7 +1866,7 @@ export const handlers = [
       ...(body.cover ? { cover: signedCover(body.cover) } : {}),
     };
     db.workspaces.unshift(ws);
-    return HttpResponse.json(ws, { status: 201 });
+    return HttpResponse.json(db.workspaceWithAuthor(ws), { status: 201 });
   }),
   http.patch('/api/workspaces/:id', async ({ params, request }) => {
     const ws = db.workspaces.find((w) => w.id === params.id);
@@ -1813,8 +1888,13 @@ export const handlers = [
     if (body.name !== undefined) ws.name = body.name;
     if (body.description !== undefined) ws.description = body.description;
     if (body.iconId !== undefined) ws.iconId = body.iconId;
+    if (body.iconAsset !== undefined)
+      Object.assign(ws, {
+        iconAsset: body.iconAsset || undefined,
+        iconImageUrl: iconImageUrl(body.iconAsset),
+      });
     ws.cover = coverWrite(body, ws.cover);
-    return HttpResponse.json(ws);
+    return HttpResponse.json(db.workspaceWithAuthor(ws));
   }),
   http.patch('/api/workspaces/:id/sharing', async ({ params, request }) => {
     const ws = db.workspaces.find((w) => w.id === params.id);
@@ -1825,7 +1905,7 @@ export const handlers = [
     >;
     if (body.privacy !== undefined) ws.privacy = body.privacy;
     if (body.shareRole !== undefined) ws.shareRole = body.shareRole;
-    return HttpResponse.json(ws);
+    return HttpResponse.json(db.workspaceWithAuthor(ws));
   }),
   http.get('/api/workspaces/:id/members', async ({ params }) => {
     const workspaceId = String(params.id);
@@ -2178,7 +2258,9 @@ export const handlers = [
       cover: signedCover(body.cover),
       createdAt: new Date().toISOString(),
       description: body.description ?? '',
+      iconAsset: body.iconAsset,
       iconId: body.iconId ?? source.iconId,
+      iconImageUrl: iconImageUrl(body.iconAsset),
       id: newId,
       isOwner: true,
       // As the server: an owner's or editor's copy keeps its kind.
@@ -2707,8 +2789,9 @@ export const handlers = [
     const f = db.files.find((x) => x.id === params.id);
     if (!f) return new HttpResponse(null, { status: 404 });
     const body = (await request.json()) as Partial<
-      Pick<SourceFile, 'name' | 'topicId'>
+      Pick<SourceFile, 'name' | 'topicId' | 'filmDisplay'>
     >;
+    if (body.filmDisplay && f.kind === 'film') f.filmDisplay = body.filmDisplay;
     if (body.name !== undefined) f.name = body.name;
     if (body.topicId !== undefined) {
       // Empty-string sentinel unfiles (mirrors the Go gateway).
@@ -3360,7 +3443,7 @@ export const handlers = [
             );
       }
       const name = body.name;
-      const kind = body.kind as SourceKindFix;
+      const kind = body.kind as SourceFile['kind'];
       let topicId = body.topicId ?? null;
       const topicName = body.topicName ?? null;
       if (!topicId && topicName?.trim()) {
@@ -3392,6 +3475,7 @@ export const handlers = [
       }
       const f: (typeof db.files)[number] = {
         addedAt: new Date().toISOString(),
+        filmDisplay: body.filmDisplay,
         // Mirror the real backend: uploads start 'pending' until a worker
         // claims the ingest job, then the client animates progress.
         hasBytes: true,
@@ -3603,6 +3687,18 @@ export const handlers = [
       questions: quiz.questions.map(learnerView),
     });
   }),
+  http.get('/api/quizzes/:id/coding-inputs', ({ params, request }) =>
+    quizInputs(
+      db.materials.find((mt) => mt.id === params.id && !mt.assignmentId),
+      new URL(request.url).searchParams.get('questionId')
+    )
+  ),
+  http.get('/api/study/:id/coding-inputs', ({ params, request }) =>
+    quizInputs(
+      db.materials.find((mt) => mt.id === params.id && !mt.assignmentId),
+      new URL(request.url).searchParams.get('itemId')
+    )
+  ),
   http.get('/api/quizzes/:id/edit', async ({ params }) => {
     const mt = db.materials.find(
       (x) => x.id === params.id && x.kind === 'quiz'
@@ -4240,8 +4336,6 @@ export const handlers = [
     })
   ),
 ];
-
-type SourceKindFix = 'pdf' | 'doc' | 'md' | 'image' | 'txt';
 
 /** Signed-out reads reach standalone, non-embedded link/public materials. */
 /** The quizzes and sets a note embeds and references, in reference order. */

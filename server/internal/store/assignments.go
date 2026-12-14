@@ -1381,6 +1381,15 @@ func (s *Store) publishAssignmentTx(ctx context.Context, tx pgx.Tx, id, wsID, ac
 	if len(qs) == 0 {
 		return assignmentInput("this quiz has no questions")
 	}
+	if len(questions.CodingInputs(qs)) > 0 {
+		var uploads bool
+		if err := tx.QueryRow(ctx, `SELECT allow_uploads FROM assignments WHERE id=$1`, id).Scan(&uploads); err != nil {
+			return err
+		}
+		if uploads {
+			return assignmentInput("coding questions require online submissions")
+		}
+	}
 	var assetIDs []string
 	for _, q := range qs {
 		assetIDs = append(assetIDs, questions.AssetIDs(q)...)
@@ -1519,6 +1528,15 @@ func (s *Store) UpdateAssignment(ctx context.Context, actorID, id string, form A
 		}
 		if err := checkAssignmentForm(ctx, tx, wsID, actorID, form); err != nil {
 			return err
+		}
+		if form.AllowUploads && !draft && !paperFile {
+			var coding bool
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(questions,'[]'::jsonb) @> '[{"parts":[{"answer":{"type":"coding"}}]}]' FROM assignments WHERE id=$1`, id).Scan(&coding); err != nil {
+				return err
+			}
+			if coding {
+				return assignmentInput("coding questions require online submissions")
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE assignments SET title=$2, due_at=$3, time_limit_min=$4, attempts_allowed=$5,
 				no_late=$6, late_penalty_pct=$7, assign_all=$8, marking=$9, answers_shown=$10, grades_shown=$11, shuffle=$12, allow_uploads=$13, points=$14, upload_only=$15 WHERE id=$1`,
@@ -1983,6 +2001,8 @@ func stillAnswers(before, after map[string]any, value any) bool {
 		return false
 	}
 	switch before["type"] {
+	case "coding":
+		return before["language"] == after["language"] && questions.ValidCodingSubmission(value)
 	case "mcq":
 		chosen, ok := value.([]any)
 		was, _ := before["options"].([]any)
@@ -2338,6 +2358,9 @@ type AssignmentAttempt struct {
 	Total          float64 `json:"total"`
 	WaitingMarks   float64 `json:"waitingMarks"`
 	WaitingAnswers int     `json:"waitingAnswers"`
+	// CodingWaiting: a submitted coding part still waits for the outputs of
+	// its hidden cases, which the member's browser runs and sends.
+	CodingWaiting bool `json:"codingWaiting"`
 	// ShowAnswers: this view carries the keys.
 	ShowAnswers bool `json:"showAnswers"`
 	// GradesHidden: the grades wait for release, or (to a member) an answer
@@ -2689,6 +2712,10 @@ func shuffledQuestions(attemptID string, qs []map[string]any) []map[string]any {
 // checkAssignmentAnswers bounds what a save stores; the body cap bounds the rest.
 func checkAssignmentAnswers(answers map[string]any) error {
 	for _, value := range answers {
+		// Code only: its outputs come after the submit (SubmitCodingResults).
+		if v, ok := value.(map[string]any); ok && v["source"] != nil && (v["outputs"] != nil || !questions.ValidCodingSubmission(value)) {
+			return assignmentInput("invalid coding answer")
+		}
 		if text, ok := value.(string); ok && len([]rune(text)) > fieldlimits.QuizOpenAnswer {
 			return assignmentInput("an answer is too long")
 		}
@@ -2754,7 +2781,9 @@ func (s *Store) finishAttemptTx(ctx context.Context, tx pgx.Tx, r attemptRow, an
 	if r.paper == PaperUpload {
 		return s.handInPaperTx(ctx, tx, r, auto, now)
 	}
-	if answers == nil {
+	// Nobody's submit arrived in time: the server takes what was saved.
+	saved := answers == nil
+	if saved {
 		answers = map[string]any{}
 		if len(r.answers) > 0 {
 			if err := json.Unmarshal(r.answers, &answers); err != nil {
@@ -2773,6 +2802,9 @@ func (s *Store) finishAttemptTx(ctx context.Context, tx pgx.Tx, r attemptRow, an
 		return err
 	}
 	graded, given := gradeAttempt(frozen, answers)
+	if saved {
+		staffOnlyCoding(graded)
+	}
 	correct, total, waitingMarks, waitingAnswers := attemptTotals(graded)
 	pct := 0
 	if total > 0 {
@@ -2823,6 +2855,9 @@ func gradeAttempt(frozen []map[string]any, answers map[string]any) ([]map[string
 			} else if isText && a["type"] == "open" && strings.TrimSpace(text) == "" {
 				continue
 			}
+			if a["type"] == "coding" && !questions.ValidCodingSubmission(value) {
+				continue
+			}
 			// A canvas part's answer is its stored drawing (withDrawingAnswers).
 			if a["type"] == "canvas" && !isDrawingAnswer(value) {
 				continue
@@ -2839,6 +2874,16 @@ func gradeAttempt(frozen []map[string]any, answers map[string]any) ([]map[string
 			id, _ := p["id"].(string)
 			if owner, ok := owners[id]; ok {
 				id = owner
+			}
+			// A closed tab can leave saved code without a browser run. Keep
+			// it for the teacher, with no invented per-case failures.
+			if a["type"] == "coding" {
+				submission, _ := given[id].(map[string]any)
+				source, _ := submission["source"].(string)
+				if strings.TrimSpace(source) != "" && submission["outputs"] == nil {
+					p["pending"] = true
+					delete(p, "itemResults")
+				}
 			}
 			if questions.ModelMarked(a["type"]) && given[id] != nil {
 				p["pending"] = true
@@ -3106,6 +3151,13 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 	if err != nil {
 		return v, err
 	}
+	for _, q := range graded {
+		parts, _ := q["parts"].([]any)
+		for _, raw := range parts {
+			p, _ := raw.(map[string]any)
+			v.CodingWaiting = v.CodingWaiting || codingWaits(p)
+		}
+	}
 	// Staff's marks in its files show with the grade (S1).
 	if !staff && (gradesHidden(r.showGrades, r.gradesReleased) || r.waitingAnswers > 0) {
 		withoutMarked(v.PaperFiles)
@@ -3125,6 +3177,9 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 	}
 	if !staff {
 		withoutAIMarks(graded)
+		for _, q := range graded {
+			questions.HideCodingCases(q)
+		}
 	}
 	if v.ShowAnswers {
 		withShownOrders(graded, r.id)
@@ -3336,7 +3391,7 @@ func (s *Store) storeQuestionMarksTx(ctx context.Context, tx pgx.Tx, r attemptRo
 	shown := !gradesHidden(r.showGrades, r.gradesReleased)
 	code := ""
 	before, regraded := question["regraded"].(float64)
-	correct, total, waitingMarks, waitingAnswers := attemptTotals(graded)
+	_, _, _, waitingAnswers := attemptTotals(graded)
 	if regraded && !questionWaiting(question) {
 		delete(question, "regraded")
 		if awarded, _ := questionMarks(question); awarded != before && waitingAnswers == 0 {
@@ -3360,33 +3415,41 @@ func (s *Store) storeQuestionMarksTx(ctx context.Context, tx pgx.Tx, r attemptRo
 		}
 		note = &n
 	}
+	return note, s.storeGradedQuestionTx(ctx, tx, r, graded, question, given, changed, waited, now)
+}
+
+// storeGradedQuestionTx is storeQuestionMarksTx without the notification: the
+// attempt's totals, the question's answer log and, once nothing waits, its
+// reviews.
+func (s *Store) storeGradedQuestionTx(ctx context.Context, tx pgx.Tx, r attemptRow, graded []map[string]any, question map[string]any, given map[string]any, changed map[string]bool, waited bool, now time.Time) error {
+	correct, total, waitingMarks, waitingAnswers := attemptTotals(graded)
 	pct := 0
 	if total > 0 {
 		pct = int(correct / total * 100)
 	}
 	raw, err := json.Marshal(graded)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE attempts SET questions=$2, correct=$3, total=$4, pct=$5, waiting_marks=$6, waiting_answers=$7 WHERE id=$1`,
 		r.id, raw, correct, total, pct, waitingMarks, waitingAnswers); err != nil {
-		return nil, err
+		return err
 	}
 	mt := r.quiz()
 	if err := logAnswerPartsTx(ctx, tx, r.userID, mt, question, given, answerSourceAssignment, r.id, now, changed); err != nil {
-		return nil, err
+		return err
 	}
 	if r.released == nil || !waited || questionWaiting(question) {
-		return note, nil
+		return nil
 	}
 	// Reviews rate a member's latest submission (latestAttempts): an earlier one
 	// marked now moves its mark alone.
 	var latest bool
 	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM attempts
 		WHERE assignment_id=$1 AND user_id=$2 AND submitted_at > $3)`, r.assignmentID, r.userID, r.submitted).Scan(&latest); err != nil || !latest {
-		return note, err
+		return err
 	}
-	return note, s.rateAttemptTx(ctx, tx, r.userID, r.sourceID, []map[string]any{question}, given, now)
+	return s.rateAttemptTx(ctx, tx, r.userID, r.sourceID, []map[string]any{question}, given, now)
 }
 
 // attemptNotificationTx tells the member about their attempt's marks (code
@@ -4198,4 +4261,152 @@ func (s *Store) releaseAssignment(ctx context.Context, id string, now time.Time)
 		}
 		return nil
 	})
+}
+
+// codingWaits: a coding part the member submitted, whose code no browser has
+// run and no staff member has marked.
+func codingWaits(p map[string]any) bool {
+	a, _ := p["answer"].(map[string]any)
+	pending, _ := p["pending"].(bool)
+	return a["type"] == "coding" && pending && p["staffOnly"] != true
+}
+
+// staffOnlyCoding leaves the waiting code of an attempt the server submitted
+// (its time ran out or its assignment closed) to staff (Epo 2026-12-13,
+// 2026-12-14): no hidden input is given for it and no outputs are taken, so
+// what staff's To do shows waiting stays theirs to mark.
+func staffOnlyCoding(graded []map[string]any) {
+	for _, q := range graded {
+		parts, _ := q["parts"].([]any)
+		for _, raw := range parts {
+			if p, _ := raw.(map[string]any); codingWaits(p) {
+				p["staffOnly"] = true
+			}
+		}
+	}
+}
+
+// AssignmentCodingInputs gives the member's browser the hidden inputs of the
+// coding parts still waiting in their submitted attempt, from that attempt's
+// own copy: the code is locked before an input is given, and a republish
+// changes nothing here.
+func (s *Store) AssignmentCodingInputs(ctx context.Context, userID, attemptID string) (map[string]questions.CodingRun, error) {
+	r, err := s.readAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	if r.userID != userID || r.submitted == nil || r.paper != "" {
+		return nil, ErrNotFound
+	}
+	if _, err := s.assignmentStaff(ctx, s.pool, userID, r.wsID); err != nil {
+		return nil, err
+	}
+	graded, err := decodeFrozen(r.graded)
+	if err != nil {
+		return nil, err
+	}
+	inputs := questions.CodingInputs(graded)
+	for _, q := range graded {
+		parts, _ := q["parts"].([]any)
+		for _, raw := range parts {
+			p, _ := raw.(map[string]any)
+			if id, _ := p["id"].(string); !codingWaits(p) {
+				delete(inputs, id)
+			}
+		}
+	}
+	return inputs, nil
+}
+
+// SubmitCodingResults marks the submitted attempt's waiting coding parts on
+// the outputs the member's browser reports, one per hidden case of the
+// attempt's own copy. A part takes its outputs once: what is sent for a part
+// marked already, by an earlier call or by staff, changes nothing.
+func (s *Store) SubmitCodingResults(ctx context.Context, userID, attemptID string, outputs map[string][]*string, now time.Time) (AssignmentAttempt, error) {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAttemptWorkspaceTx(ctx, tx, attemptID); err != nil {
+			return err
+		}
+		if err := s.lockAccountSessionsTx(ctx, tx, userID); err != nil {
+			return err
+		}
+		r, err := scanAttemptRow(tx.QueryRow(ctx, `SELECT `+attemptRowCols+`
+			FROM attempts t JOIN assignments a ON a.id=t.assignment_id
+			WHERE t.id=$1 AND t.user_id=$2 FOR UPDATE OF t`, attemptID, userID))
+		if err != nil {
+			return err
+		}
+		if _, err := s.assignmentStaff(ctx, tx, userID, r.wsID); err != nil {
+			return err
+		}
+		if r.submitted == nil || r.paper != "" {
+			return ErrNotFound
+		}
+		graded, err := decodeFrozen(r.graded)
+		if err != nil {
+			return err
+		}
+		given := map[string]any{}
+		if err := json.Unmarshal(r.answers, &given); err != nil {
+			return err
+		}
+		type marked struct {
+			question map[string]any
+			parts    map[string]bool
+			waited   bool
+		}
+		var done []marked
+		for _, q := range graded {
+			m := marked{q, map[string]bool{}, questionWaiting(q)}
+			parts, _ := q["parts"].([]any)
+			for _, raw := range parts {
+				p, _ := raw.(map[string]any)
+				id, _ := p["id"].(string)
+				sent, ok := outputs[id]
+				saved, _ := given[id].(map[string]any)
+				if !ok || saved == nil || !codingWaits(p) {
+					continue
+				}
+				a, _ := p["answer"].(map[string]any)
+				hidden, _ := a["hidden"].([]any)
+				values := make([]any, len(sent))
+				for i, v := range sent {
+					if v != nil {
+						values[i] = *v
+					}
+				}
+				submission := map[string]any{"source": saved["source"], "outputs": values}
+				if len(sent) != len(hidden) || !questions.ValidCodingSubmission(submission) {
+					return assignmentInput("invalid coding results")
+				}
+				given[id] = submission
+				p["awarded"], p["itemResults"] = questions.ScorePart(p, submission)
+				delete(p, "pending")
+				m.parts[id] = true
+			}
+			if len(m.parts) > 0 {
+				done = append(done, m)
+			}
+		}
+		if len(done) == 0 {
+			return nil
+		}
+		raw, err := json.Marshal(given)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE attempts SET answers=$2 WHERE id=$1`, r.id, raw); err != nil {
+			return err
+		}
+		for _, m := range done {
+			if err := s.storeGradedQuestionTx(ctx, tx, r, graded, m.question, given, m.parts, m.waited, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return AssignmentAttempt{}, err
+	}
+	return s.GetAssignmentAttempt(ctx, userID, attemptID, now)
 }

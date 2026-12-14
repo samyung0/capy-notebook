@@ -52,6 +52,9 @@ func (a *api) getPublicWorkspaceSummary(ctx context.Context, in *workspaceSummar
 	if err != nil {
 		return nil, err
 	}
+	if err := a.signIcons(ctx, []iconLink{{summary.IconAsset, &summary.IconImageURL}}); err != nil {
+		return nil, err
+	}
 	return &workspaceSummaryOutput{CacheControl: "no-store", Body: summary}, nil
 }
 func (a *api) headPublicWorkspaceSummary(ctx context.Context, in *workspaceSummaryInput) (*workspaceSummaryHeadOutput, error) {

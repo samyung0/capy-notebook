@@ -23,7 +23,7 @@ import { m } from '@/i18n';
 import {
   coverPaint,
   coverPatch,
-  revokeLocalImage,
+  defaultCover,
   shownCover,
 } from '@/lib/coverArt';
 import { textLength } from '@/lib/textLength';
@@ -49,14 +49,10 @@ function BannerPreview({
   name: string;
   ownerId: string;
 }) {
-  const shown = shownCover(cover);
+  const shown = shownCover(cover) ?? defaultCover(ownerId);
   return (
     <div className="relative h-28 w-full overflow-hidden rounded-card bg-page">
-      {shown && (
-        <CoverArt
-          paint={{ ...coverPaint(ownerId, name, shown), shade: false }}
-        />
-      )}
+      <CoverArt paint={{ ...coverPaint(ownerId, name, shown), shade: false }} />
     </div>
   );
 }
@@ -72,7 +68,10 @@ export function ItemDetailsDialog({
   material,
   onClose,
 }: {
-  material: Material;
+  material: Pick<
+    Material,
+    'id' | 'title' | 'kind' | 'workspaceId' | 'cover' | 'tags'
+  >;
   onClose: () => void;
 }) {
   const banner = takesBanner(material.kind);
@@ -102,7 +101,6 @@ export function ItemDetailsDialog({
         ...(dirtyFields.tags ? { tags: values.tags } : {}),
       },
     });
-    revokeLocalImage(values.cover);
     onClose();
   });
   return (
@@ -130,7 +128,13 @@ export function ItemDetailsDialog({
       onSubmit={submit}
       open
       pending={isSubmitting}
-      title={m.item_details_edit()}
+      title={
+        material.kind === 'quiz'
+          ? m.quiz_settings()
+          : material.kind === 'flashcards'
+            ? m.flashcards_settings()
+            : m.item_details_edit()
+      }
     >
       <div className="flex flex-col gap-4">
         <Controller

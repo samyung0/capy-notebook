@@ -7,6 +7,7 @@
 import type { Cover } from './cover.ts';
 import type { MaterialKind } from './materialKind.ts';
 import type { MaterialListItemPreview } from './materialListItemPreview.ts';
+import type { MaterialListTag } from './materialListTag.ts';
 import type { Privacy } from './privacy.ts';
 
 export interface MaterialListItem {
@@ -24,6 +25,8 @@ export interface MaterialListItem {
   preview?: MaterialListItemPreview;
   privacy: Privacy;
   questionCount?: number;
+  /** Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role. */
+  settingsTags?: MaterialListTag[];
   sharePath?: string;
   sizeBytes: number;
   title: string;

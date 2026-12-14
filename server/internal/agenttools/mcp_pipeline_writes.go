@@ -1,9 +1,11 @@
 package agenttools
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
 // The pipeline writes (todo-mcp.md §5 rows 11–14): create_note rides on
@@ -166,6 +168,8 @@ func mcpEditDocument() *MCPTool {
 // MCP-only writes the retrieval service runs; the chat writes questions and
 // cards with its own tools.
 func mcpPipelineWriteDefinitions() []Definition {
+	codingLimits := fmt.Sprintf("Give 1 to %d cases in each list, strings up to %d characters "+
+		"for input and expected and %d for starter.", questions.CodingCasesMax, questions.CodingTextMax, questions.CodingSourceMax)
 	questions := pipelineWrite("Save quiz questions", false)
 	cards := pipelineWrite("Save flashcards", false)
 	questionProps := creating("a quiz")
@@ -232,7 +236,10 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
 				"them (1) ______, (2) ______}; canvas {} (answered by drawing in a canvas block among the " +
 				"part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the " +
-				"part's group). An image block names an " +
+				"part's group); coding {language: javascript, typescript, python or java (class Solution with public static String solve(String input)), " +
+				"starter: code defining solve(input) returning a string, samples: [{input, expected}], " +
+				"hidden: [{input, expected}], reference?: private sample solution string}. " + codingLimits + " For a coding assignment keep " +
+				"the source quiz hidden and use save_assignment with kind graded_quiz. An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
 				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +
 				"part ids in the order sent. With bank_id instead (a bank the user edits, from browse_bank; " +

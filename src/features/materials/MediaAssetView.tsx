@@ -298,6 +298,17 @@ export function MediaAssetView({
   // fit-to-image frame, so it fills the block instead.
   const [fill, setFill] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<number>();
+  const measureImage = useCallback((image: HTMLImageElement | null) => {
+    if (!image?.naturalWidth || !image.naturalHeight) return;
+    if (!image.offsetWidth) setFill(true);
+    setAspectRatio(image.naturalWidth / image.naturalHeight);
+  }, []);
+  // A shared page can finish loading its picture before hydration attaches
+  // onLoad. Check again on entering view without laying out offscreen images.
+  useEffect(() => {
+    if (near && element.type === 'img')
+      measureImage(box.current?.querySelector('img') ?? null);
+  }, [near, element.type, measureImage]);
   const [previewing, setPreviewing] = useState(false);
   // Mounted from the first open on, so closing still animates.
   const [previewed, setPreviewed] = useState(false);
@@ -346,12 +357,7 @@ export function MediaAssetView({
             )}
             decoding="async"
             onError={onImageError}
-            onLoad={(event) => {
-              const image = event.currentTarget;
-              if (!image.offsetWidth) setFill(true);
-              if (image.naturalWidth && image.naturalHeight)
-                setAspectRatio(image.naturalWidth / image.naturalHeight);
-            }}
+            onLoad={(event) => measureImage(event.currentTarget)}
             src={asset.url}
           />
         </MediaFrame>

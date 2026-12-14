@@ -1,3 +1,31 @@
+let lastInputWasPointer = false;
+
+/** Radix returns focus synchronously after onCloseAutoFocus. A prevented
+ * pointerdown can leave Chromium matching :focus-visible even on mouse clicks.
+ * Keep focus for Tab, and quiet just the trigger that received it back. */
+export function onMenuCloseAutoFocus() {
+  if (!lastInputWasPointer) return;
+  const previous = document.activeElement;
+  queueMicrotask(() => {
+    const trigger = document.activeElement;
+    if (
+      trigger === previous ||
+      !trigger?.matches(
+        '[data-slot="dropdown-menu-trigger"], [data-slot="select-trigger"]'
+      )
+    )
+      return;
+    trigger.setAttribute('data-pointer-return', '');
+    const clear = () => {
+      trigger.removeAttribute('data-pointer-return');
+      trigger.removeEventListener('blur', clear);
+      trigger.removeEventListener('keydown', clear, true);
+    };
+    trigger.addEventListener('blur', clear);
+    trigger.addEventListener('keydown', clear, true);
+  });
+}
+
 /**
  * Touch and pen presses on the app's buttons (the `press` utility, carried by
  * BASE_BUTTON_STYLE). Chrome on Android sets `:active` only as the finger
@@ -9,8 +37,16 @@
  */
 export function startPressFeedback() {
   document.addEventListener(
+    'keydown',
+    () => {
+      lastInputWasPointer = false;
+    },
+    true
+  );
+  document.addEventListener(
     'pointerdown',
     (event) => {
+      lastInputWasPointer = true;
       if (event.pointerType === 'mouse' || !event.isPrimary) return;
       const control =
         event.target instanceof Element

@@ -217,7 +217,7 @@ export function useOfficeRuntime({
   citationRef.current = citation;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const config = useRef(getOfficeRuntimeConfig()).current;
-  const { pageFrame, style, theme } = useTheme();
+  const { radius, style, theme } = useTheme();
   const centreFrosted = useFrosted('center');
   const reportInset = useContext(OfficeInsetContext);
   const narrow = !useMediaQuery('(min-width: 1024px)');
@@ -394,7 +394,7 @@ export function useOfficeRuntime({
   // Office views open in the centre panel: while it frosts over a shown page
   // frame, the runtime's chrome lets the frost through. A show covers the
   // page, so it stays opaque.
-  const frosted = centreFrosted && pageFrame.pattern !== 'none' && !presenting;
+  const frosted = centreFrosted && !presenting;
   // Before the load below, and again whenever the runtime document boots: the
   // runtime paints in Capy's theme from the start.
   useEffect(() => {
@@ -404,12 +404,23 @@ export function useOfficeRuntime({
         frosted,
         locale: getLocale() === 'zh' ? 'zh' : 'en',
         narrow,
+        radius,
         style,
         theme,
         type: 'set-appearance',
         version: OFFICE_PROTOCOL_VERSION,
       });
-  }, [compact, frameBoot, frameLoaded, frosted, narrow, post, style, theme]);
+  }, [
+    compact,
+    frameBoot,
+    frameLoaded,
+    frosted,
+    narrow,
+    post,
+    radius,
+    style,
+    theme,
+  ]);
   useEffect(() => {
     if (frameLoaded)
       post({

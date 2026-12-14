@@ -1995,12 +1995,14 @@ function RowMenu({
         )}
       >
         {children && (
-          <div className="space-y-3 border-divider border-b p-3">
-            {children}
-          </div>
+          <>
+            <div className="space-y-1 px-2 pt-1">{children}</div>
+            <div className="mx-2 my-1 h-px bg-divider" />
+          </>
         )}
         <PopoverClose asChild>
           <ToolbarPopoverItem
+            className="text-solid-error"
             icon={<Icon name="trash" />}
             label={m.action_delete()}
             onClick={onRemove}
@@ -2103,8 +2105,8 @@ function HideSwitch({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3">
-      <span className="t-label">{m.question_ui_hide()}</span>
+    <label className="flex min-h-7.5 items-center justify-between gap-3">
+      {m.question_ui_hide()}
       <Switch checked={checked} onCheckedChange={onChange} size="sm" />
     </label>
   );

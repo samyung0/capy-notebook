@@ -45,7 +45,19 @@ func (a *api) getTodo(ctx context.Context, _ *struct{}) (*todoOutput, error) {
 	if err != nil {
 		return nil, hErr(err)
 	}
+	if err := a.signTodoIcons(ctx, res.Workspaces); err != nil {
+		return nil, err
+	}
 	return &todoOutput{Body: res}, nil
+}
+
+// signTodoIcons signs the classes' custom icons.
+func (a *api) signTodoIcons(ctx context.Context, classes []store.TodoWorkspace) error {
+	icons := make([]iconLink, len(classes))
+	for i := range classes {
+		icons[i] = iconLink{classes[i].IconAsset, &classes[i].IconImageURL}
+	}
+	return a.signIcons(ctx, icons)
 }
 
 func (a *api) getTodoDone(ctx context.Context, in *todoDoneInput) (*todoDoneOutput, error) {
@@ -74,6 +86,9 @@ func (a *api) getTodoDone(ctx context.Context, in *todoDoneInput) (*todoDoneOutp
 	})
 	if err != nil {
 		return nil, hErr(err)
+	}
+	if err := a.signTodoIcons(ctx, res.Workspaces); err != nil {
+		return nil, err
 	}
 	return &todoDoneOutput{Body: res}, nil
 }

@@ -67,8 +67,9 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
 
 /// `missingImage` (Epo 2026-11-20, Q43), at `place` in device pixels: a
 /// light box, a hairline one device unit wide inside its edge, and
-/// [UNAVAILABLE] in its middle in the app's Fustat at 500, 14 units, which
-/// `fillText`'s `maxWidth` squeezes to the box's width when wider.
+/// [UNAVAILABLE] in its middle in the app's Google Sans Flex Soft at 500, 14
+/// units, which `fillText`'s `maxWidth` squeezes to the box's width when
+/// wider.
 fn missing(ctx: &Ctx, [x, y, w, h]: [f64; 4]) -> Result<Vec<display::Item>, Refusal> {
     let scale = ctx.frame.scale;
     let mut c = Canvas::new(ctx.fonts, Matrix::IDENTITY);
@@ -80,7 +81,13 @@ fn missing(ctx: &Ctx, [x, y, w, h]: [f64; 4]) -> Result<Vec<display::Item>, Refu
     // A maxWidth that is not above zero draws no text.
     if w > 0.0 {
         c.pen.fill = colour::parse("#5c5c5c")?;
-        let font = Font::new(ctx.fonts, "Fustat Variable", "500", false, 14.0 * scale)?;
+        let font = Font::new(
+            ctx.fonts,
+            "Google Sans Flex Soft",
+            "500",
+            false,
+            14.0 * scale,
+        )?;
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         let width = font.width(UNAVAILABLE)?;
         if width > w {

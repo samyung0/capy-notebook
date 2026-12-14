@@ -315,15 +315,30 @@ func (a *api) listStudyHistory(ctx context.Context, in *studyHistoryInput) (*stu
 	if err != nil {
 		return nil, hErr(err)
 	}
+	if err := a.signHistoryIcons(ctx, list); err != nil {
+		return nil, err
+	}
 	out := &studyHistoryOutput{}
 	out.Body.Items, out.Body.More = list, more
 	return out, nil
+}
+
+// signHistoryIcons signs the rows' custom workspace icons.
+func (a *api) signHistoryIcons(ctx context.Context, rows []store.HistoryRow) error {
+	icons := make([]iconLink, len(rows))
+	for i := range rows {
+		icons[i] = iconLink{rows[i].IconAsset, &rows[i].IconImageURL}
+	}
+	return a.signIcons(ctx, icons)
 }
 
 func (a *api) listContinue(ctx context.Context, in *continueInput) (*continueOutput, error) {
 	list, err := a.s.ContinueRows(ctx, userID(ctx), in.WorkspaceID, time.Now())
 	if err != nil {
 		return nil, hErr(err)
+	}
+	if err := a.signHistoryIcons(ctx, list); err != nil {
+		return nil, err
 	}
 	out := &continueOutput{}
 	out.Body.Items = list
@@ -387,6 +402,19 @@ func (a *api) getLearningOverview(ctx context.Context, _ *struct{}) (*learningOv
 	res, err := a.s.LearningOverview(ctx, userID(ctx), time.Now())
 	if err != nil {
 		return nil, storedContentError(ctx, "", err)
+	}
+	var icons []iconLink
+	for i := range res.Next {
+		icons = append(icons, iconLink{res.Next[i].IconAsset, &res.Next[i].IconImageURL})
+	}
+	for i := range res.Workspaces {
+		icons = append(icons, iconLink{res.Workspaces[i].IconAsset, &res.Workspaces[i].IconImageURL})
+	}
+	for i := range res.Teaches {
+		icons = append(icons, iconLink{res.Teaches[i].IconAsset, &res.Teaches[i].IconImageURL})
+	}
+	if err := a.signIcons(ctx, icons); err != nil {
+		return nil, err
 	}
 	return &learningOverviewOutput{Body: res}, nil
 }

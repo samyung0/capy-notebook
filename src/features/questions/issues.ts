@@ -368,6 +368,8 @@ function answerMessage(
   const [field, index, inner] = path;
   const tooSmall = issue.code === 'too_small';
   switch (part.answer.type) {
+    case 'coding':
+      return issue.code === 'custom' ? issue.message : undefined;
     case 'mcq':
       if (field === 'options' && index === undefined && tooSmall)
         return m.question_issue_mcq_options();

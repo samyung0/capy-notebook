@@ -447,9 +447,11 @@ Outside this directory, for BlockSuite:
 44. Board fonts (`model` `consts/text.ts`, `widgets/edgeless-toolbar`
     `panel/font-family-panel.ts`, marked `Capy (local change 44)`; Epo 2026-11-12):
     `FontFamily` gains `ComicNeue` and `JetBrainsMono`, and the font menu lists
-    `BoardFontFamilyList` (Fustat for `Inter`, Comic Neue, Lora, JetBrains Mono) in place
-    of AFFiNE's seven, which load from its CDN and never drew here. The faces are in
-    `src/features/blocksuite/drawingBoard.css`.
+    `BoardFontFamilyList` (Google Sans Flex for `Inter`, Comic Neue, Lora, JetBrains
+    Mono) in place of AFFiNE's seven, which load from its CDN and never drew here. The
+    faces are in `src/features/blocksuite/drawingBoard.css`, where `Inter` draws in
+    Google Sans Flex Soft (`ROND=40`; named "Google Sans Flex" in the menu, Epo
+    2026-12-14).
 
 45. Text sizes (`shared` `utils/zod-schema.ts`, `model` `elements/shape/shape.ts`,
     `widgets/edgeless-selected-rect` `auto-complete-panel.ts`, `gfx/text`
@@ -1448,10 +1450,14 @@ Outside this directory, for BlockSuite:
     "Equation" placeholder shows on the canvas only, is left out of Done's copy
     of its note.
 
-98. During a shape resize the host previews its linked constructions and can
+98. A canvas note can set its inline bold weight through `--capy-note-bold`
+    (`affine/shared/src/styles/text.ts`, Epo 2026-12-12). The board uses 600
+    for body emphasis and keeps the heading-relative weight in headings.
+    The picture renderer follows the same rule in `kinds/note/inline.rs`.
+99. During a shape resize the host previews its linked constructions and can
     reject a size before the shape changes. On release it writes changed points
     alongside the dimensions. Automatic text sizing and resize to one size use
-    the same hook, including grouped shapes (`shapeMarksReach.resize`, local change 98, 2026-12-13).
+    the same hook, including grouped shapes (`shapeMarksReach.resize`, local change 99, 2026-12-13).
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

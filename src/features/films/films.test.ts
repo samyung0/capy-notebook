@@ -149,6 +149,16 @@ describe('a film taken in as it arrives', () => {
       });
   };
 
+  it('decodes the note’s trefoil as a single rotatable frame without sliders', () => {
+    const film = new Film(file('src/mocks/fixtures/films/trefoil.cmv'));
+    expect(film.meta.objects).toMatchObject([{ rotate: true, scale: true }]);
+    expect(film.meta.sliders ?? []).toHaveLength(0);
+    const [take] = converter(film)([0]);
+    const frames = messages(take!).filter(([op]) => op === 8);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.[1].getUint32(0, true)).toBe(1);
+  });
+
   it('hands out each second once its last byte is in, and converts to the same take', () => {
     // 18 chunks, drawn
     const bytes = file('src/mocks/fixtures/films/grab_triangle.cmv');

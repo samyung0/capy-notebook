@@ -4,18 +4,11 @@ import { Button } from '@/components/ui/Button';
 import { CoverArt, useCoverPaint } from '@/components/ui/CoverArt';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { localImage } from '@/lib/coverArt';
+import { defaultCover, localImage, shownCover } from '@/lib/coverArt';
 import { CoverPicker } from './CoverPicker';
 
-/**
- * A cover in a details form (a workspace's card, a material's banner): the
- * cover with Change, or Choose alone. Both rows are h-14, so picking or
- * removing one moves nothing below it. With `upload` (a saved item) it may
- * take an uploaded image, which uploads at Use cover and saves with the form;
- * until then its strip and the picker show the picked image's local link,
- * which this field keeps until another cover replaces it or the form closes.
- * `banner` says banner for cover and adds Remove beside Change.
- */
+/** A saved cover or the item's automatic artwork. The field owns a picked
+ * image's local link until the form closes or another cover replaces it. */
 export function CoverField({
   banner = false,
   value,
@@ -53,40 +46,21 @@ export function CoverField({
   };
   return (
     <div className="flex h-14 items-center gap-4">
-      {value && (
-        <CoverStrip
-          banner={banner}
-          cover={value}
-          name={name}
-          ownerId={ownerId}
-        />
-      )}
+      <CoverStrip
+        banner={banner}
+        cover={shownCover(value) ?? defaultCover(ownerId)}
+        name={name}
+        ownerId={ownerId}
+      />
       <Button
         disabled={disabled}
         onClick={() => setOpen(true)}
-        size={value ? 'sm' : 'md'}
+        size="sm"
         type="button"
         variant="outline"
       >
-        {banner
-          ? value
-            ? m.item_banner_change()
-            : m.item_banner_choose()
-          : value
-            ? m.cover_change()
-            : m.cover_choose()}
+        {banner ? m.item_banner_change() : m.cover_change()}
       </Button>
-      {banner && value && (
-        <Button
-          disabled={disabled}
-          onClick={() => change(null)}
-          size="sm"
-          type="button"
-          variant="ghost-hover"
-        >
-          {m.action_remove()}
-        </Button>
-      )}
       {open && (
         <CoverPicker
           name={name}

@@ -39,7 +39,7 @@ export const ShapeViewInteraction =
         onResizeMove({ newBound, model }) {
           const normalizedBound = normalizeShapeBound(model, newBound);
 
-          // Capy (local change 98): keep the last size the construction fits.
+          // Capy (local change 99): keep the last size the construction fits.
           if (
             model.marksCount &&
             shapeMarksReach.resize?.(model, normalizedBound, false) === false

@@ -97,7 +97,7 @@ function Code({
 
 function Heading({ children }: { children?: ReactNode }) {
   return (
-    <h2 className="mt-3 font-semibold text-[17px] tracking-tight first:mt-0">
+    <h2 className="mt-3 font-content-heading text-[17px] tracking-tight first:mt-0">
       {children}
     </h2>
   );
@@ -137,10 +137,12 @@ const components = {
   h1: Heading,
   h2: Heading,
   h3: ({ children }: { children?: ReactNode }) => (
-    <h3 className="mt-2 font-semibold text-[15px] first:mt-0">{children}</h3>
+    <h3 className="mt-2 font-content-heading text-[15px] first:mt-0">
+      {children}
+    </h3>
   ),
   h4: ({ children }: { children?: ReactNode }) => (
-    <h4 className="mt-1 font-semibold text-sm first:mt-0">{children}</h4>
+    <h4 className="mt-1 font-content-heading text-sm first:mt-0">{children}</h4>
   ),
   img: Image,
   li: ({ children }: { children?: ReactNode }) => (

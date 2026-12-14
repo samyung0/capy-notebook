@@ -24,7 +24,7 @@ import type {
   ReviewSuggestion,
 } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
-import { PagePanel } from '@/components/app/layout';
+import { StudyPanel } from '@/components/app/layout';
 import { SkeletonList } from '@/components/ui/feedback';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { userToast } from '@/components/ui/userToast';
@@ -283,7 +283,7 @@ function Session({
 
   return (
     <RemovedAssetsContext.Provider value={removed}>
-      <PagePanel
+      <StudyPanel
         header={
           <QuizPageHeader
             meta={sample ? m.tour_example() : item?.materialTitle}
@@ -419,7 +419,7 @@ function Session({
             />
           )}
         </div>
-      </PagePanel>
+      </StudyPanel>
     </RemovedAssetsContext.Provider>
   );
 }

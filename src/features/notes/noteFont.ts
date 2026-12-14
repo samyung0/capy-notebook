@@ -1,19 +1,18 @@
-/* The note text font, a per-browser pick in Plate settings: Fustat or the
-   system font (a note's gaps are the same in both since 2026-11-10).
-   Without a pick the style decides (capy and fisheye → Fustat, notion → system).
-   The pick lives in its own localStorage key so the head scripts in
-   index.html and share.html can put it on <html data-note-font> before first
-   paint; tailwind.css reads that attribute. */
+/* The browser's note font is independent of the app style. The inline
+   scripts in index.html and share.html put a saved pick on <html> before
+   paint. Without one, tailwind.css uses Google Sans Flex Soft. */
 
-export type NoteFont = 'fustat' | 'system';
+export type NoteFont = 'fustat' | 'gsf' | 'system';
 
 const NOTE_FONT_KEY = 'capy.noteFont';
 
-/** What notes show now: the stored pick, else the style's own font. */
-export function currentNoteFont(style: string | undefined): NoteFont {
+export const DEFAULT_NOTE_FONT = 'gsf';
+
+export function currentNoteFont(): NoteFont {
   const picked = document.documentElement.dataset.noteFont;
-  if (picked === 'fustat' || picked === 'system') return picked;
-  return style === 'notion' ? 'system' : 'fustat';
+  if (picked === 'fustat' || picked === 'gsf' || picked === 'system')
+    return picked;
+  return DEFAULT_NOTE_FONT;
 }
 
 export function setNoteFont(font: NoteFont) {

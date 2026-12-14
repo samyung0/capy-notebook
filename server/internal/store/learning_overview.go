@@ -30,13 +30,16 @@ const (
 // LearningRow is one row of What to do next: a start row opens MaterialID; a
 // review row starts Suggestion.
 type LearningRow struct {
-	Kind          string  `json:"kind" enum:"start,review"`
-	WorkspaceID   string  `json:"workspaceId"`
-	WorkspaceName string  `json:"workspaceName"`
-	IconID        string  `json:"iconId"`
-	MaterialID    *string `json:"materialId,omitempty"`
-	MaterialKind  string  `json:"materialKind,omitempty" enum:"quiz,flashcards,"`
-	Title         string  `json:"title,omitempty"`
+	Kind          string `json:"kind" enum:"start,review"`
+	WorkspaceID   string `json:"workspaceId"`
+	WorkspaceName string `json:"workspaceName"`
+	IconID        string `json:"iconId"`
+	// IconAsset is the workspace's custom icon, signed into IconImageURL.
+	IconAsset    string  `json:"-"`
+	IconImageURL string  `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	MaterialID   *string `json:"materialId,omitempty"`
+	MaterialKind string  `json:"materialKind,omitempty" enum:"quiz,flashcards,"`
+	Title        string  `json:"title,omitempty"`
 	// Total is a start row's size.
 	Total      int               `json:"total"`
 	Suggestion *ReviewSuggestion `json:"suggestion,omitempty"`
@@ -50,10 +53,12 @@ type LearningLabelCount struct {
 
 // LearningWorkspace is one row of Workspaces.
 type LearningWorkspace struct {
-	WorkspaceID string               `json:"workspaceId"`
-	Name        string               `json:"name"`
-	IconID      string               `json:"iconId"`
-	Labels      []LearningLabelCount `json:"labels" nullable:"false"`
+	WorkspaceID  string               `json:"workspaceId"`
+	Name         string               `json:"name"`
+	IconID       string               `json:"iconId"`
+	IconAsset    string               `json:"-"`
+	IconImageURL string               `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Labels       []LearningLabelCount `json:"labels" nullable:"false"`
 	// Tried of Items: rated items with their current content, of all items.
 	Tried           int        `json:"tried"`
 	Items           int        `json:"items"`
@@ -63,10 +68,12 @@ type LearningWorkspace struct {
 // LearningTeach is a class the user owns or edits: nothing of it is studied
 // here, the row only opens its Members.
 type LearningTeach struct {
-	WorkspaceID string `json:"workspaceId"`
-	Name        string `json:"name"`
-	IconID      string `json:"iconId"`
-	Members     int    `json:"members"`
+	WorkspaceID  string `json:"workspaceId"`
+	Name         string `json:"name"`
+	IconID       string `json:"iconId"`
+	IconAsset    string `json:"-"`
+	IconImageURL string `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Members      int    `json:"members"`
 }
 
 // LearningOverview is the Overview tab.
@@ -77,18 +84,18 @@ type LearningOverview struct {
 }
 
 type learningWorkspace struct {
-	id, name, iconID string
-	joined           bool // owner or member, not a link or public visitor
-	lastPractised    *time.Time
-	lastVisit        *time.Time
-	sizes            map[string]int
+	id, name, iconID, iconAsset string
+	joined                      bool // owner or member, not a link or public visitor
+	lastPractised               *time.Time
+	lastVisit                   *time.Time
+	sizes                       map[string]int
 }
 
 // learningScope splits the user's workspaces: those they study in, and the
 // classes they own or edit. A link or public visitor counts once they have
 // practised there.
 func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWorkspace, []LearningTeach, error) {
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, w.kind, COALESCE(wm.role,''), w.user_id=$1,
+	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), w.kind, COALESCE(wm.role,''), w.user_id=$1,
 			(SELECT max(sp.updated_at) FROM study_progress sp WHERE sp.user_id=$1 AND sp.workspace_id=w.id),
 			(SELECT v.opened_at FROM workspace_visits v WHERE v.user_id=$1 AND v.workspace_id=w.id),
 			(SELECT count(*) FROM workspace_members m WHERE m.workspace_id=w.id AND m.role='viewer')
@@ -113,7 +120,7 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.ws.id, &r.ws.name, &r.ws.iconID, &r.kind, &r.role, &r.owner,
+		if err := rows.Scan(&r.ws.id, &r.ws.name, &r.ws.iconID, &r.ws.iconAsset, &r.kind, &r.role, &r.owner,
 			&r.ws.lastPractised, &r.ws.lastVisit, &r.members); err != nil {
 			rows.Close()
 			return nil, nil, err
@@ -145,7 +152,7 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 		}
 		if r.kind == WorkspaceClass && RoleCanEdit(r.role) {
 			if r.ws.joined {
-				teaches = append(teaches, LearningTeach{WorkspaceID: r.ws.id, Name: r.ws.name, IconID: r.ws.iconID, Members: r.members})
+				teaches = append(teaches, LearningTeach{WorkspaceID: r.ws.id, Name: r.ws.name, IconID: r.ws.iconID, IconAsset: r.ws.iconAsset, Members: r.members})
 			}
 			continue
 		}
@@ -241,13 +248,14 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 		return out, err
 	}
 	for i := range out.Next {
-		out.Next[i].IconID = byID[out.Next[i].WorkspaceID].iconID
+		ws := byID[out.Next[i].WorkspaceID]
+		out.Next[i].IconID, out.Next[i].IconAsset = ws.iconID, ws.iconAsset
 	}
 	return out, nil
 }
 
 func (s *Store) learningWorkspaceRow(ctx context.Context, userID string, ws *learningWorkspace, wsTopics workspaceTopics, tried, items int, now time.Time) (LearningWorkspace, error) {
-	row := LearningWorkspace{WorkspaceID: ws.id, Name: ws.name, IconID: ws.iconID, Labels: []LearningLabelCount{},
+	row := LearningWorkspace{WorkspaceID: ws.id, Name: ws.name, IconID: ws.iconID, IconAsset: ws.iconAsset, Labels: []LearningLabelCount{},
 		Tried: tried, Items: items, LastPractisedAt: ws.lastPractised}
 	standings, err := s.membersStandings(ctx, ws.id, []string{userID}, wsTopics, now)
 	if err != nil {

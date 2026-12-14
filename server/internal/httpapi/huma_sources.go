@@ -246,7 +246,7 @@ func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *s
 	incoming, final := sourceObjectKeys(uploadID, name)
 	if _, err := a.s.CreateUploadSession(ctx, store.NewUploadSession{
 		ID: uploadID, WorkspaceID: wsID, CreatedBy: uid(r),
-		TopicID: body.TopicID, TopicName: topicName, Hidden: body.Hidden,
+		TopicID: body.TopicID, TopicName: topicName, Hidden: body.Hidden, FilmDisplay: body.FilmDisplay,
 		ObjectPath: incoming, FinalPath: final, Name: name, Kind: body.Kind,
 		ContentType: body.ContentType, DeclaredSize: body.SizeBytes,
 		ParseMode: body.ParseMode,
@@ -569,6 +569,9 @@ func (a *api) checkSourceMetadata(
 	}
 	if body.Kind == "" {
 		body.Kind = kindFromName(name)
+	}
+	if body.FilmDisplay != nil && body.Kind != string(store.FileFilm) {
+		return "", "", huma.Error400BadRequest("only films have display settings")
 	}
 	// Nothing reads a hand-in's files.
 	if body.HandInID != "" {

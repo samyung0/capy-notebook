@@ -1,9 +1,7 @@
 import { m } from '@/i18n';
 
-/** Public pages' Clone opens the dashboard with `?clone=<kind>:<token>`,
- * the page's share token (`{id}.{signature}`), which the dashboard presents
- * once before reading the item (shareRedeem.ts); its sign-in check brings
- * signed-out visitors back to it. */
+/** Existing dashboard links still carry a kind and a signed share token.
+ * The dashboard redeems the token after sign-in and asks before cloning. */
 export const CLONE_KINDS = ['workspace', 'quiz', 'flashcards', 'note'] as const;
 export type CloneKind = (typeof CLONE_KINDS)[number];
 const TOKEN = /^([A-Za-z0-9_-]{1,64})\.[A-Za-z0-9_-]{16}$/;
@@ -20,11 +18,8 @@ const LABELS = {
   workspace: m.action_clone_workspace,
 } satisfies Record<CloneKind, unknown>;
 
-/** "Clone quiz" and the like, for the ⋮ item and the dashboard's dialog. */
+/** "Clone quiz" and the like, for the dashboard's dialog. */
 export const cloneLabel = (kind: CloneKind) => LABELS[kind]();
-
-export const cloneHref = (kind: CloneKind, token: string) =>
-  `/?${new URLSearchParams({ clone: `${kind}:${token}` })}`;
 
 export function parseCloneTarget(value: unknown): CloneTarget | null {
   if (typeof value !== 'string') return null;

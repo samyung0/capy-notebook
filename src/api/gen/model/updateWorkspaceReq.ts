@@ -21,6 +21,11 @@ export interface UpdateWorkspaceReq {
      */
   description?: string;
   /**
+     * A workspace cover upload for the icon. Empty restores the catalog icon.
+     * @maxLength 64
+     */
+  iconAsset?: string;
+  /**
      * @minLength 1
      * @pattern ^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$
      */

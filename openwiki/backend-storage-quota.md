@@ -184,6 +184,16 @@ and `questions_per_item_bank`, Epo 2026-12-03, question-bank.md), each within
 the quiz bounds; one copy moves at most 64 MiB of question JSON
 (`BankCopyMaxBytes`).
 
+**Workspace icons** (2026-12-13). A saved workspace can reference another
+of its own cover uploads via `workspaces.icon_asset_id` (0218). Setting or
+clearing one slot keeps the other. Choosing a catalog icon sends an empty
+`iconAsset`. If its uploader deletes an icon, the reference clears and
+`icon_id` still names the catalog choice. Cloning a selected custom icon
+copies its asset and charges the cloner under the same rules as a banner.
+The reads a screen draws the workspace icon from carry the custom icon's
+signed link beside `icon_id`; thumbnails.md (Workspace icons) lists them and
+the reads that carry `icon_id` alone.
+
 **Cover images** (Epo 2026-12-05, thumbnails.md Cover images). An image cover
 of a workspace, item bank, quiz or flashcard set is an `editor_assets` row of
 purpose `cover` owned by the item: a workspace's names the workspace and no
@@ -191,7 +201,7 @@ material, a quiz's or set's names the material (and its workspace), a bank's
 names `item_bank_id` (migration 0211) and nothing else. It is uploaded through
 the item's cover-uploads route (`/api/workspaces/{id}/cover-uploads`,
 `/api/item-banks/{id}/cover-uploads`, `/api/materials/{id}/cover-uploads`),
-charged to its uploader and capped by the uploader's plan image cap
+charged to its uploader and limited to the smaller of 1 MiB and the plan image cap
 (`EditorAssetBytes`), checked as an editor image is (imagecheck) and counted
 with images in the storage breakdown. Only the uploader's storage gates it: a
 note, quiz or set whose payer is at its limit still takes an editor's cover upload,

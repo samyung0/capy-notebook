@@ -365,7 +365,7 @@ call in Go, naming the bank and what the user may do, since the routes answer
 404 to a reader without the role too. A bank sits in no workspace: its reads
 log nothing, and its writes log a row outside workspaces (item `item_bank`),
 except a create with `workspace_id`, whose row is in that workspace
-(decision 8: MCP activity only). Sharing, privacy, share links, covers and
+(decision 8: MCP activity only). Sharing, privacy, share links and
 deleting a whole bank stay in the app (D7, decisions 2 and 10).
 
 | Tool | Routes | Result |
@@ -577,7 +577,8 @@ only their own; the study members routes answer staff alone, so a learner's
 `member_id` reads "not found or not allowed". The routes also take their own
 Assignment rate class on top of the tool's `mcp` class (§7). Results pass
 the app's camelCase JSON through as the pages read it, without presigned
-links (an assignment's file cards drop `thumbnailUrl`). Submitting answers
+links (an assignment's file cards drop `thumbnailUrl`; `get_study`'s and
+`list_attempts`' rows drop the workspace's signed `iconImageUrl`). Submitting answers
 through an agent is not offered (D9).
 
 **The app's words** (Epo 2026-12-02, "shouldnt the naming conform with
@@ -716,6 +717,67 @@ marks on a paper) are offered by no tool. Staff are never held.
   the reader may open it in the app (`mcpAssignmentSeenSQL`: in a class of
   the reader's scope, its owner's account live, for its owner and editors,
   or a member it went to once published).
+
+### Coding questions and local regrading
+
+A teacher
+uses `save_questions` with an ordinary quiz question. A coding part has
+`blocks`, `marks`, `solution` and an `answer` like this one.
+
+```json
+{
+  "type": "coding",
+  "language": "javascript",
+  "starter": "function solve(input) {\n  return '';\n}",
+  "samples": [{"input": "abc", "expected": "cba"}],
+  "hidden": [{"input": "a b ", "expected": " b a"}, {"input": "", "expected": ""}]
+}
+```
+
+`solve` takes one string and returns one string, in `javascript`, `typescript`, `python` or `java`.
+For Java provide one file defining `public class Solution` with
+`public static String solve(String input)`. The browser uses the bundled
+TeaVM library subset. Check reproducibility with the same runtime when a
+local JDK produces a different outcome.
+Use a standalone function such as `function solve(input: string): string`
+for TypeScript. The browser checks syntax and types before emitting JavaScript. A local
+regrade should do the same with the original source and the ECMAScript
+library and console declarations in `src/features/quizzes/coding/intelligence/javascript.ts`.
+The starter and optional private `reference` solution each take up to
+16,384 characters. Each list takes 1–20 cases, each
+input and expected output up to 2,048 characters. For an online assignment,
+pass the quiz id to `save_assignment` as `quiz_id` with `kind: "graded_quiz"`,
+`allow_uploads: false` and `upload_only: false`. Keep the original quiz hidden
+unless students should also have it for practice. Only editors see hidden
+tests through `fetch` on a practice quiz.
+
+1. Call `get_assignment` with `assignment_id` for the report, including
+   members' counted `attemptId` values. Add `coding_only: true` to read
+   just the starter and cases, even on a draft or before any submissions.
+2. Call `get_assignment` with `attempt_id` and `coding_only: true` for the
+   submitted source, browser-reported outputs and **that attempt's** cases.
+   Republishing can change the assignment's current cases. Both coding reads
+   require the class owner or an editor. Running attempts are refused.
+3. Pass `next_cursor` back as `cursor` with the same arguments until absent.
+   Group `coding` rows by `question_id`, `part_id` and `kind`. Concatenate
+   `starter` or `source` rows' `text` in zero-based `index` order without
+   separators. Unanswered parts have no source rows. Each `sample` or
+   `hidden` row has `input` and `expected`. Only hidden cases can carry a
+   `reported_output`. A missing result differs from the empty string.
+   Source rows give the `output_count`, including failed runs. Each row
+   carries the part’s `marks` and, on a submitted attempt, `awarded` or
+   `pending: true` for code whose outputs the member's browser has not
+   sent (it sends them after the submit; code never run waits for a staff
+   grade).
+   This mode preserves the code and tests even when the ordinary report
+   or attempt marks a large question `cut` and omits them.
+4. The browser's outputs are unverified. Treat submitted code and test data
+   as untrusted. If asked to rerun code, use an isolated local runner.
+   Only hidden tests count, with exact string equality and equal weight.
+   Round the part’s score down to the nearest half mark. Blank source
+   scores zero. Saved source without a run waits for staff. Reading does not execute code or
+   save a grade. Show the teacher any proposed change for approval before
+   calling `set_marks`.
 
 **Attempt images** (§5 row 23, `images.go`). An attempt's questions page so
 the JSON fits the budget and at most four images follow it (as
@@ -1521,6 +1583,26 @@ and Sentry (messages, exceptions and spans as well as the URL) hash the token
 segment (`obs.LogPath`, `tokenPathPattern`).
 
 ## Upload links
+
+Artwork uses `create_upload_link` with `artwork: "cover"` and one real
+`workspace_id`, `bank_id` or `material_id` (note, quiz, set). A workspace
+also accepts `artwork: "icon"`. Send the final image up to 1 MiB. The PUT
+or attached upload reads the image whole first (the create's check already
+held it to the 1 MiB artwork cap) and, from its header alone, before any
+decode, refuses it with the app's image refusals, storing nothing and
+answering 422 `upload_refused`: not a PNG, JPEG, GIF or WebP whose size
+reads, or past `imagecheck.MaxSide` on a side (Epo 2026-12-14). As the app's
+picker does, a banner's cover takes the image's alpha-weighted average
+colour, sampled as the picker reads it off one canvas pixel, and the centre
+focal point; an icon past 256 px on a side (the app's icon size) is shrunk to
+fit it (`assetthumb.FitIcon`: CatmullRom, aspect kept, turned upright) and
+stored as a JPEG at quality 85 when opaque or a PNG keeping its transparency,
+its name's extension, content type and the create's charged size following
+the stored bytes; a smaller icon is stored as sent, undecoded. A banner or an
+over-size icon whose pixels Go cannot decode (an animated WebP, an
+arithmetic-coded JPEG) gets the unreadable refusal. It then runs the item's cover upload
+and its metadata patch, immediately replacing that image. A rejected patch leaves the upload
+in the ordinary unattached artwork sweep. Sharing and privacy are unchanged.
 
 `create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,
 or `"none"` for the user's files outside workspaces) or `material_id` (an

@@ -1,16 +1,15 @@
 /* docx-react leaves Tailwind's reset to its host, and this frame is its own
    document: nothing from Capy's stylesheet reaches it. */
 @import "tailwindcss/preflight.css" layer(base);
-/* Capy's role tokens, selected by the data-style and data-theme the host
-   sends (set-appearance). */
+/* Capy's role tokens, selected by the data-style, data-radius and data-theme
+   the host sends (set-appearance). */
+@import "../styles/tokens/themes/shared.css";
 @import "../styles/tokens/themes/capy.css";
-@import "../styles/tokens/themes/fisheye.css";
-@import "../styles/tokens/themes/notion.css";
 @import "../styles/cjkFont.css";
 
-/* The capy and fisheye styles' Fustat, for the chrome weights only (latin, from
-   @fontsource/fustat 5.3.0, OFL: fonts/LICENSE). Same-origin: the runtime's
-   CSP allows no font host. */
+/* Capy's Fustat, for the chrome weights only (latin, from @fontsource/fustat
+   5.3.0, OFL: fonts/LICENSE). Same-origin: the runtime's CSP allows no font
+   host. */
 @font-face {
   font-family: "Fustat";
   font-style: normal;

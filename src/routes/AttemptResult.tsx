@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-router';
 import { useAttempt, useFlashcardSet, useQuiz } from '@/api/hooks';
 import { ErrorState } from '@/components/app/ErrorState';
-import { PagePanel } from '@/components/app/layout';
+import { PagePanel, StudyPanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { TabContent } from '@/components/app/tabPanel';
 import { Button, ErrorAction } from '@/components/ui/Button';
@@ -60,17 +60,17 @@ export default function AttemptResult() {
 
   if (isLoading) {
     return (
-      <PagePanel>
+      <StudyPanel>
         <div className="h-full p-6">
           <Skeleton className="h-full w-full" />
         </div>
-      </PagePanel>
+      </StudyPanel>
     );
   }
 
   if (isError || !attempt) {
     return (
-      <PagePanel>
+      <StudyPanel>
         <ErrorState
           action={
             <ErrorAction asChild back>
@@ -89,7 +89,7 @@ export default function AttemptResult() {
           title={m.quiz_attempt_unavailable()}
           variant="page"
         />
-      </PagePanel>
+      </StudyPanel>
     );
   }
 
@@ -102,7 +102,7 @@ export default function AttemptResult() {
     : linkOptions({ to: '/' });
 
   return (
-    <PagePanel
+    <StudyPanel
       header={
         <QuizPageHeader
           meta={attemptMeta(attempt)}
@@ -198,6 +198,6 @@ export default function AttemptResult() {
           provenance={(cards ? set : quiz)?.provenance}
         />
       </TabContent>
-    </PagePanel>
+    </StudyPanel>
   );
 }

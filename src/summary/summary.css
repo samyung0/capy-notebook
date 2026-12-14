@@ -54,6 +54,7 @@
   width: 60px;
   height: 60px;
   margin-bottom: 24px;
+  object-fit: cover;
   border-radius: var(--radius-card);
 }
 .summary-meta h1 {
@@ -63,12 +64,6 @@
   line-height: 1.15;
   letter-spacing: -0.8px;
   overflow-wrap: anywhere;
-}
-.summary-title {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
 }
 .summary-byline {
   display: flex;

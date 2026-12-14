@@ -9,6 +9,10 @@ With workspace_id (a workspace the user edits, with topic_id to file it in a top
 - An image file is PNG, JPEG, GIF or WebP of at most {{.SourcePixels}} pixels.
 - An audio file needs duration_seconds, measured from the local file (for example `ffprobe -v error -show_entries format=duration -of csv=p=0 <file>`), rounded up to whole seconds, at most two hours.
 
+## Cover images
+
+To set or replace a banner, pass `artwork: "cover"` and exactly one of `workspace_id`, `bank_id` or `material_id` (note, quiz or flashcard set). For a workspace icon use `artwork: "icon"` with `workspace_id` and a square image. Supply a PNG, JPEG, GIF or WebP up to 1 MiB, at most {{.ImageSide}} px on each side. Resize before upload. The PUT or attached upload applies the image immediately, cropped around its centre. The uploader pays for storage. Omit artwork for an ordinary file or embedded image.
+
 ## Images and audio of a note, quiz or set
 
 With material_id, the upload is an asset of that note, quiz or flashcard set:

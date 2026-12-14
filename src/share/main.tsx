@@ -5,13 +5,19 @@ import {
   YOUTUBE_PLAYER_ALLOW,
   youtubeEmbedUrl,
 } from '@/features/materials/youtubeUrl';
-import { currentNoteFont, setNoteFont } from '@/features/notes/noteFont';
+import {
+  currentNoteFont,
+  DEFAULT_NOTE_FONT,
+  setNoteFont,
+} from '@/features/notes/noteFont';
 // @ts-expect-error generated at build time by the Paraglide Vite plugin
 import { overwriteGetLocale } from '@/i18n/paraglide/runtime';
 import { afterPaint } from '@/lib/afterPaint';
 import { applyFullStyles } from '@/lib/fullStyles';
 import { SHARE_STATE_ID, type ShareState } from './state';
 import '@/styles/tailwind.css';
+import './reader.css';
+import { bindOutline } from './outline';
 
 /* Public `/share/*` pages. The site Worker renders them (src/share/server.tsx)
    and writes the data it used into `#share-state`; this script only brings
@@ -46,16 +52,16 @@ void painted.then(async () => {
 });
 
 if (state.kind === 'notes') {
+  bindOutline();
   document.addEventListener('click', (event) => {
     const target = event.target as Element;
     const toc = target.closest<HTMLElement>('[data-toc-order]');
     if (toc) scrollToTocHeading(toc, Number(toc.dataset.tocOrder));
-    if (target.closest('[data-note-font-toggle]'))
+    if (target.closest('[data-note-font-toggle]')) {
       setNoteFont(
-        currentNoteFont(document.documentElement.dataset.style) === 'system'
-          ? 'fustat'
-          : 'system'
+        currentNoteFont() === 'system' ? DEFAULT_NOTE_FONT : 'system'
       );
+    }
     // The poster stands in for the player until clicked (YouTubeEmbed.tsx).
     const poster = target.closest<HTMLElement>('[data-youtube-play]');
     if (poster?.dataset.youtubePlay) {

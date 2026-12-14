@@ -9,25 +9,24 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import {
+  type Radius,
   STYLES,
-  type Style,
+  THEME_SWATCHES,
   THEMES,
   type Theme,
-  themeSwatch,
   useTheme,
 } from '@/theme/theme';
 import { Card } from '../ui/Card';
 import { IconButton } from '../ui/IconButton';
 import { InputTitle } from '../ui/Input';
 import { PageFrameSection } from './PageFrameSection';
+import { StyleChooser } from './StyleChooser';
 
 const ThemeChooser = ({
-  style,
   selected,
   onChange,
   supportedThemes,
 }: {
-  style: Style;
   selected: Theme;
   onChange: (color: Theme) => void;
   supportedThemes: Theme[];
@@ -51,7 +50,7 @@ const ThemeChooser = ({
               isSelected &&
                 'ring-2 ring-action ring-offset-2 ring-offset-surface'
             )}
-            style={{ background: themeSwatch(style, c) }}
+            style={{ background: THEME_SWATCHES[c] }}
           />
           <span
             className={cn(
@@ -67,29 +66,34 @@ const ThemeChooser = ({
   </div>
 );
 
-/** Each drawer style's corner at its own radii (not the active style's
+const RADIUS_LABELS: Record<Radius, () => string> = {
+  normal: m.radius_normal,
+  pill: m.radius_pill,
+};
+
+/** Each radius preset's corner at its own radii (not the active preset's
  * tokens): a panel's top-left corner holding a button. */
-const STYLE_CORNERS: { style: Style; panel: string; button: string }[] = [
-  { button: 'rounded-[3px]', panel: 'rounded-tl-[6px]', style: 'capy' },
-  { button: 'rounded-full', panel: 'rounded-tl-[16px]', style: 'fisheye' },
+const RADIUS_CORNERS: { radius: Radius; panel: string; button: string }[] = [
+  { button: 'rounded-[3px]', panel: 'rounded-tl-[6px]', radius: 'normal' },
+  { button: 'rounded-full', panel: 'rounded-tl-[16px]', radius: 'pill' },
 ];
 
-const StyleChooser = ({
+const RadiusChooser = ({
   selected,
   onChange,
 }: {
-  selected: Style;
-  onChange: (style: Style) => void;
+  selected: Radius;
+  onChange: (radius: Radius) => void;
 }) => (
   <div className="flex w-full -translate-x-1 flex-wrap gap-0.5">
-    {STYLE_CORNERS.map(({ style, panel, button }) => {
-      const isSelected = selected === style;
+    {RADIUS_CORNERS.map(({ radius, panel, button }) => {
+      const isSelected = selected === radius;
       return (
         <button
           aria-pressed={isSelected}
           className="group flex w-22 flex-col items-center gap-1.5 rounded-button px-3 py-2 transition-colors ease-(--motion-ease-smooth-out) hover:bg-surface-hover-bg focus-visible:bg-surface-hover-bg focus-visible:outline-none"
-          key={style}
-          onClick={() => onChange(style)}
+          key={radius}
+          onClick={() => onChange(radius)}
           type="button"
         >
           <span
@@ -119,96 +123,13 @@ const StyleChooser = ({
               isSelected ? 'text-fg' : 'text-fg-muted'
             )}
           >
-            {STYLE_LABELS[style]()}
+            {RADIUS_LABELS[radius]()}
           </span>
         </button>
       );
     })}
   </div>
 );
-
-const FourColorIcon = ({
-  background,
-  colorOne,
-  colorTwo,
-  colorThree,
-  colorFour,
-  outerClassname,
-  innerClassname,
-}: {
-  background: string;
-  colorOne: string;
-  colorTwo: string;
-  colorThree: string;
-  colorFour: string;
-  outerClassname?: string;
-  innerClassname?: string;
-}) => (
-  <div
-    className={cn(
-      'grid grid-cols-2 grid-rows-2 gap-0.5 rounded-md border border-line p-1 shadow-sm',
-      outerClassname
-    )}
-    style={{ background }}
-  >
-    <div
-      className={cn('size-1.5 rounded-full', innerClassname)}
-      style={{ background: colorOne }}
-    />
-    <div
-      className={cn('size-1.5 rounded-full', innerClassname)}
-      style={{ background: colorTwo }}
-    />
-    <div
-      className={cn('size-1.5 rounded-full', innerClassname)}
-      style={{ background: colorThree }}
-    />
-    <div
-      className={cn('size-1.5 rounded-full', innerClassname)}
-      style={{ background: colorFour }}
-    />
-  </div>
-);
-
-/** Each style's name, in the drawer and in Settings. */
-export const STYLE_LABELS: Record<Style, () => string> = {
-  capy: m.theme_style_capy,
-  fisheye: m.theme_style_fisheye,
-  notion: m.theme_style_notion,
-};
-
-/** The four-dot swatch that stands for a style, in the drawer and in Settings. */
-export const StyleIcon = ({
-  style,
-  className,
-  dotClassName,
-}: {
-  style: Style;
-  className?: string;
-  dotClassName?: string;
-}) =>
-  style === 'capy' || style === 'fisheye' ? (
-    // Same colours; capy's square-ish dots echo its smaller radii.
-    <FourColorIcon
-      background="var(--surface-page)"
-      colorFour="#8ec9f9"
-      colorOne="#8c7bd9"
-      colorThree="#fd7287"
-      colorTwo="#7bd9ab"
-      innerClassname={cn(style === 'capy' && 'rounded-[2px]', dotClassName)}
-      outerClassname={className}
-    />
-  ) : (
-    <FourColorIcon
-      background="var(--surface-page)"
-      colorFour="#2383e2"
-      colorOne="#37352f"
-      colorThree="#9b9a97"
-      colorTwo="#d4d4d2"
-      innerClassname={cn('rounded-[2px]', dotClassName)}
-      outerClassname={className}
-    />
-  );
 
 export function ThemeDrawer({
   className,
@@ -225,7 +146,7 @@ export function ThemeDrawer({
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = openProp ?? uncontrolledOpen;
   const setOpen = onOpenChange ?? setUncontrolledOpen;
-  const { theme, style, setStyle, setTheme } = useTheme();
+  const { theme, style, radius, setRadius, setTheme } = useTheme();
   // Phones get a full-screen sheet laid out like a phone dialog (close on the
   // left of the title); wider screens slide it in from the right.
   const phone = useMediaQuery('(max-width: 639px)');
@@ -282,11 +203,13 @@ export function ThemeDrawer({
             )}
             <div className="mt-8 flex flex-col gap-6 px-4 max-sm:mt-2">
               <div className="flex flex-col gap-6">
-                {/* Notion stays out of the drawer until it is finished;
-                    Settings still lists it. */}
+                <div className="flex flex-col items-start gap-3">
+                  <InputTitle>{m.settings_style()}</InputTitle>
+                  <StyleChooser />
+                </div>
                 <div className="flex flex-col gap-3">
-                  <InputTitle>{m.settings_theme()}</InputTitle>
-                  <StyleChooser onChange={setStyle} selected={style} />
+                  <InputTitle>{m.settings_corners()}</InputTitle>
+                  <RadiusChooser onChange={setRadius} selected={radius} />
                 </div>
                 <div className="flex flex-col gap-3">
                   <InputTitle>{m.settings_mode()}</InputTitle>
@@ -294,7 +217,6 @@ export function ThemeDrawer({
                     <ThemeChooser
                       onChange={setTheme}
                       selected={theme}
-                      style={style}
                       supportedThemes={
                         STYLES.find((s) => s.value === style)
                           ?.supportedThemes || []

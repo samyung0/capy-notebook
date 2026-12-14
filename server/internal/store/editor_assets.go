@@ -386,9 +386,9 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 		return EditorAsset{}, ErrEditorAssetUploadExpired
 	}
 
-	// A cover image waits in the trash until a cover names it (applyCoverTx),
-	// and a bank question's upload until the question's save does
-	// (adoptBankAssetsTx).
+	// A cover image waits in the trash until a cover or icon names it
+	// (activateArtworkTx), and a bank question's upload until the question's
+	// save does (adoptBankAssetsTx).
 	if _, err := tx.Exec(ctx, `UPDATE editor_assets
 		SET status='ready', etag=$2, completed_at=now(),
 			trashed_at=CASE WHEN purpose='cover' OR item_bank_id IS NOT NULL THEN now() END
@@ -497,7 +497,7 @@ func (s *Store) EditorAssetMaterial(ctx context.Context, id, uploaderID string) 
 // later save. Quizzes follow the same rule.
 //
 // A quiz's or set's cover image is no node of its content: it follows the
-// cover (applyCoverTx), never the content.
+// cover (syncCoverTx), never the content.
 func pruneMaterialAssetsTx(ctx context.Context, tx pgx.Tx, materialID string, kept []string) error {
 	kept = append([]string{}, kept...)
 	if _, err := tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL

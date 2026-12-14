@@ -62,11 +62,10 @@ describe('public workspace SSR', () => {
     // One header for every visitor, rendered here: no session is read, so
     // nothing shifts and the edge copy stays shared.
     expect(html).toContain('href="/sign-in"');
-    expect(html).toContain('href="/sign-up"');
+    expect(html).not.toContain('href="/sign-up"');
+    expect(html).not.toContain('?clone=');
     expect(html).not.toContain('redirect_url');
-    expect(html).toContain(
-      'id="summary-actions" data-workspace-id="ws_0123456789"'
-    );
+    expect(html).toContain('data-workspace-id="ws_0123456789"');
     expect(html).not.toContain('href="/explore"');
     expect(html).toContain('Cells.pdf');
     expect(html).toContain('Reading.pdf');
@@ -85,6 +84,19 @@ describe('public workspace SSR', () => {
     expect(sent.headers.has('Authorization')).toBe(false);
     // The first render imports the share renderer bundle.
   }, 20_000);
+  it('draws a custom workspace icon from its signed link (Epo 2026-12-14)', async () => {
+    const response = await handleSiteRequest(
+      request(),
+      env,
+      upstream({
+        ...summary,
+        iconImageUrl: 'https://bucket.example.test/thumbs/icon.webp?a=1&b=2',
+      })
+    );
+    expect(await response.text()).toContain(
+      'class="summary-icon" src="https://bucket.example.test/thumbs/icon.webp?a=1&amp;b=2"'
+    );
+  });
   it('escapes text, attributes and JSON-LD without executing source HTML', async () => {
     const attack = '</script><script>alert("x")</script>';
     const response = await handleSiteRequest(

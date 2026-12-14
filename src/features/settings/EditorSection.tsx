@@ -1,4 +1,4 @@
-import { SectionTitle, SettingRow } from '@/components/app/tabPanel';
+import { SettingGroup, SettingRow } from '@/components/app/tabPanel';
 import { Switch } from '@/components/ui/Switch';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import { m } from '@/i18n';
@@ -11,9 +11,7 @@ export function EditorSection() {
   const showOthers = useNoteEditorPrefs((state) => state.showOthers);
   const setShowOthers = useNoteEditorPrefs((state) => state.setShowOthers);
   return (
-    <>
-      <div className="border-divider border-t" />
-      <SectionTitle title={m.settings_editor_title()} />
+    <SettingGroup title={m.settings_editor_title()}>
       <SettingRow
         hint={m.settings_show_others_hint()}
         title={m.settings_show_others()}
@@ -24,6 +22,6 @@ export function EditorSection() {
           onCheckedChange={setShowOthers}
         />
       </SettingRow>
-    </>
+    </SettingGroup>
   );
 }

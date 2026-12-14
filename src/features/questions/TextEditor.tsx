@@ -20,7 +20,6 @@ import {
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { passesCap } from '@/api/mergedCap';
-import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Toolbar, ToolbarGroup } from '@/components/ui/Toolbar';
 import { MathPreview } from '@/features/materials/MathPreview';
@@ -64,28 +63,62 @@ function Equation({ children, ...props }: PlateElementProps) {
   const registerControls = useContext(FormulaControls);
   const underline = useContext(FormulaUnderline);
   const tex = String(props.element.texExpression ?? '');
-  const [editing, setEditing] = useState(!tex);
+  const selected = useSelected();
+  // A blank formula, or a template just inserted with the caret in it, opens
+  // at once. One Undo restores keeps its batch in `redos`, and a range over
+  // several is expanded: those stay closed (Epo 2026-12-14).
+  const [editing, setEditing] = useState(
+    () =>
+      !tex ||
+      (selected &&
+        editor.api.isCollapsed() &&
+        editor.history.redos.length === 0)
+  );
+  // Open since its insert: a template's first placeholder takes the typing.
+  // A click reopening it later does not (Epo 2026-12-14).
+  const [inserted, setInserted] = useState(editing);
   const [draft, setDraft] = useState(tex);
   const [editingHeight, setEditingHeight] = useState<number>();
   const display = props.element.type === 'equation';
-  // A formula left empty goes, rather than saving as `$$$$`.
-  const save = (next: string) => {
+  const focusText = () => {
+    // Slate may still consider itself focused while MathLive has the keys.
+    editor.api.toDOMNode(editor)?.focus({ preventScroll: true });
+  };
+  const save = (next: string, reason: 'enter' | 'blur') => {
     const at = editor.api.findPath(props.element);
-    if (at && !next.trim()) removeFormula(editor, at);
-    else if (at) editor.tf.setNodes({ texExpression: next }, { at });
     setEditing(false);
+    if (!at) return;
+    // A formula left empty goes, rather than saving as `$$$$`.
+    if (next.trim()) {
+      editor.tf.setNodes({ texExpression: next }, { at });
+      // Leave the void's hidden spacer. A pointer can still place the caret
+      // elsewhere or focus another input without us taking focus back.
+      const after = !display && editor.api.after(at);
+      if (after) editor.tf.select(after);
+    } else removeFormula(editor, at);
+    if (reason === 'enter') focusText();
   };
   return (
-    <PlateElement {...props} as={display ? 'div' : 'span'}>
+    <PlateElement
+      {...props}
+      as={display ? 'div' : 'span'}
+      className={cn(!display && 'mx-0.75')}
+    >
       <span contentEditable={false}>
         {editing ? (
           <MathField
             displayMode={display}
+            inserted={inserted}
             minHeight={editingHeight}
             onCancel={() => {
-              if (!tex.trim()) return save('');
               setDraft(tex);
               setEditing(false);
+              // Escape selects the whole formula for Delete or Backspace.
+              const at = editor.api.findPath(props.element);
+              if (!at) return;
+              if (tex.trim()) editor.tf.select(at);
+              else removeFormula(editor, at);
+              focusText();
             }}
             onChange={setDraft}
             onCommit={save}
@@ -101,8 +134,10 @@ function Equation({ children, ...props }: PlateElementProps) {
             onEdit={(height) => {
               if (display) setEditingHeight(height);
               setDraft(tex);
+              setInserted(false);
               setEditing(true);
             }}
+            singleClick
             underline={underline && !display}
           >
             <MathPreview displayMode={display} tex={tex} />
@@ -387,15 +422,14 @@ export function TextEditor({
         editor={editor}
         label={m.question_ui_formula()}
         trigger={
-          <Button
-            onMouseDown={(event) => event.preventDefault()}
-            size="sm"
-            type="button"
-            variant="outline"
+          <ToolbarButton
+            className="w-auto px-2 font-normal"
+            label={m.question_ui_formula()}
+            tooltip={false}
           >
             <EditorIcon name="sigma" />
             {m.question_ui_formula()}
-          </Button>
+          </ToolbarButton>
         }
       />
       {formulaKeyboard}
@@ -521,7 +555,7 @@ export function TextEditor({
               className={cn(
                 // Paragraphs (a blank line in the text) sit a line apart, as
                 // the preview draws them.
-                'min-w-0 outline-none [&_.slate-p+.slate-p]:mt-[1lh]',
+                'min-w-0 outline-none [&_.slate-p+.slate-p]:mt-[1lh] [&_strong]:font-content-strong',
                 answer
                   ? 'ruled-lines max-h-[calc(var(--ruled-line)*8)] min-h-[calc(var(--ruled-line)*3)]! overflow-y-auto px-0.5'
                   : compact

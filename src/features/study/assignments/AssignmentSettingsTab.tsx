@@ -57,7 +57,13 @@ type Asking = 'republish' | 'close' | 'delete';
  * its header. Its maker pays for its submitted work, whoever publishes it
  * (Epo 2026-12-01): the maker's own full storage shows its toast instead, and
  * another maker's comes back from the server as a refusal naming the maker. */
-export function PublishButton({ assignment }: { assignment: Assignment }) {
+export function PublishButton({
+  assignment,
+  onlineOnly,
+}: {
+  assignment: Assignment;
+  onlineOnly?: boolean;
+}) {
   const { mutate: publish, isPending } = usePublishAssignment(
     assignment.workspaceId,
     assignment.id
@@ -69,6 +75,13 @@ export function PublishButton({ assignment }: { assignment: Assignment }) {
       // Held while its canvases are drawn (PublishingStatus).
       disabled={isPending || !!assignment.manage?.publishing}
       onClick={() => {
+        if (onlineOnly && assignment.allowUploads) {
+          userToast({
+            title: m.assignment_coding_settings(),
+            variant: 'error',
+          });
+          return;
+        }
         if (assignment.manage?.billedToMe && blocked()) return;
         publish(undefined, {
           onError: (error) => {
@@ -188,9 +201,11 @@ export function PublishingStatus({
 export function AssignmentSettingsTab({
   assignment,
   className,
+  onlineOnly,
 }: {
   assignment: Assignment;
   className?: string;
+  onlineOnly?: boolean;
 }) {
   const navigate = useNavigate();
   const { workspaceId, id, draft, closedAt, closedForGood, manage } =
@@ -233,7 +248,7 @@ export function AssignmentSettingsTab({
           {draft && !marked && <PublishButton assignment={assignment} />}
           {quizId && !draft && !closedAt && (
             <Button
-              disabled={republishing}
+              disabled={republishing || (onlineOnly && assignment.allowUploads)}
               iconLeft="refresh"
               onClick={() => setAsking('republish')}
               variant="outline"
@@ -275,7 +290,12 @@ export function AssignmentSettingsTab({
         {draft && edited && <p className="t-meta text-fg-muted">{edited}</p>}
         {draft && quizId && <NoAnswersWarning quizId={quizId} />}
       </div>
-      <DetailsForm assignment={assignment} />
+      {onlineOnly && assignment.allowUploads && (
+        <p className="text-sm text-solid-error">
+          {m.assignment_coding_settings()}
+        </p>
+      )}
+      <DetailsForm assignment={assignment} onlineOnly={onlineOnly} />
       <DangerZone>
         <SettingRow title={m.assignment_settings_delete()}>
           <Button
@@ -347,7 +367,13 @@ export function AssignmentSettingsTab({
 /** The assignment's details on the page, as the dialog had them, in Details,
  * Marking and results, and Submissions; kept until Save, Discard puts back
  * what is saved. Its kind and quiz stay as made. */
-function DetailsForm({ assignment }: { assignment: Assignment }) {
+function DetailsForm({
+  assignment,
+  onlineOnly,
+}: {
+  assignment: Assignment;
+  onlineOnly?: boolean;
+}) {
   const { workspaceId, id } = assignment;
   const marked = assignment.kind === 'marked';
   const { data: members } = useWorkspaceMembers(workspaceId, true);
@@ -400,6 +426,8 @@ function DetailsForm({ assignment }: { assignment: Assignment }) {
       }
     );
   const save = handleSubmit((values) => {
+    if (onlineOnly && values.allowUploads)
+      return setError('root', { message: m.assignment_coding_settings() });
     if (!assignment.paperFile) return send(values);
     if (values.totalMarks === undefined)
       return setError('totalMarks', { message: m.assignment_total_required() });
@@ -528,6 +556,7 @@ function DetailsForm({ assignment }: { assignment: Assignment }) {
               <SubmissionSelect
                 control={control}
                 disabled={assignment.paperFile}
+                onlineOnly={onlineOnly}
               />
             </Field>
           ) : (

@@ -27,10 +27,12 @@ export function runtimeNotesWindow(ask: () => void): RuntimeNotesWindow {
   const attach = (token: string, presenter: Window) => {
     if (token !== expected || notes.get() !== 'opening') return false;
     expected = null;
-    // Capy's style gives the window its font (--font-sans); it stays dark.
+    // Capy's style and corners give the window its font (--font-sans) and
+    // radii; it stays dark.
     const root = presenter.document.documentElement;
     const { lang, dataset } = window.document.documentElement;
     if (dataset.style) root.dataset.style = dataset.style;
+    if (dataset.radius) root.dataset.radius = dataset.radius;
     root.lang = lang;
     notes.set(presenter);
     return true;

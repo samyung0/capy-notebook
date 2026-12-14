@@ -203,9 +203,10 @@ Plate's indent;
 the checkbox sits 24px before the text in both editable and static renderers,
 so empty slash-command hints share the text position without overlapping it.
 
-TOC entries reuse `Button` in Edit and View modes, retaining heading indentation
-and hover transitions. Rows are square, full-width and gapless, with a local
-override disabling press shrink. The TOC margin sits on its Plate element so
+TOC entries reuse `Button` and `tocItemProps` in Edit and View. Regular-weight
+rows indent 18px per level, cycling through solid discs, hollow circles and
+squares. They stay full-width and gapless on mouse, keyboard and touch presses
+and keep the hover and pressed tints. The TOC margin sits on its Plate element so
 the drag handle aligns with the first text line. The navigation has an accessible
 label without a visible caption; selected TOC blocks use accent hover colors.
 Both modes scroll to headings with the shared 250ms `--motion-duration-fast`
@@ -438,7 +439,7 @@ pairs, and Liveblocks' cursor guide also finds a linear transition smoother
 than an eased one. A block
 selection is a 2 px outline 4 px outside each run, from its first block's
 top to its last block's bottom, its corners half the theme's
-`--radius-button` (capy 4 px, fisheye 6 px, notion 3 px), with the name in a
+`--radius-button` (capy normal 4 px, pill 5 px, flat 3 px), with the name in a
 flag at its top right. A name past 128 px is cut with an ellipsis, in the pill
 and the flag. Both use `--peer-<n>` and `--peer-fg` (white on the
 light shades, #11111b on the dark), and a block the note does not render
@@ -708,10 +709,10 @@ payer's storage is dropped and only the writer who pasted gets
 `children-refused`, shown as a toast. Nothing is kept in IndexedDB and the
 browser never calls an adopt route.
 
-Image, YouTube, mermaid, chart and graph blocks share `MediaFrame`: a toolbar docked top-right
+Image, YouTube, film, mermaid, chart and graph blocks share `MediaFrame`: a toolbar docked top-right
 that shows on hover, and in edit mode two side handles that resize the block
 symmetrically and store `width` as a percentage string (`"62%"`), a whole number
-from 20 to 100. Go and the collaboration server accept exactly that on these five
+from 20 to 100. Go and the collaboration server accept exactly that on these
 blocks (`mediaWidth` and `validate_width`, `^(?:[2-9][0-9]|100)%$`) and refuse any
 other width, so a resized block never gets its room refused. Charts, graphs and
 interactive blocks are top-level blocks and store only their own fields
@@ -736,7 +737,7 @@ caption. An audio clip has the same caption and toolbar without replace (Epo
 over the player it would hide the player's own volume and menu buttons, and
 beside it it would narrow it. Exports write an audio clip's caption after its
 link, as an image's after the picture. A media frame's toolbar (images,
-audio, YouTube, Mermaid, interactive blocks) shows on hover, or from a press
+audio, YouTube, film, Mermaid, interactive blocks) shows on hover, or from a press
 on the block until a press outside it (`useActiveOnPress`, `data-active`), so
 on a touch screen it shows once the block is tapped, as Notion's and
 AFFiNE's do, never all the time (Epo 2026-12-06); hidden, it takes no taps.
@@ -747,7 +748,7 @@ block is pressed: the first tap shows the toolbar, then the content takes
 taps, as AFFiNE covers an iframe until its block is selected (Epo
 2026-12-06, "follow what other apps do"). A mouse shows the toolbar on hover,
 so nothing is covered there, nor on read-only and shared pages.
-Films and embedded quizzes and sets show theirs while selected. The YouTube toolbar has open on YouTube and a link editor that accepts
+Embedded quizzes and sets show theirs while selected. The YouTube toolbar has open on YouTube and a link editor that accepts
 any link `youtubeVideoId` parses. View mode and read-only editors show only the
 open button. A YouTube block shows the video's poster with a play
 button everywhere; YouTube's player (about 1 MB) loads only once it is clicked
@@ -768,15 +769,14 @@ the back (the image left out, an image-only front reading "No text", as on the
 study card's back), fading the new face in like the study card, and another turns it
 back; a link to a card opens with that tile turned and scrolled to), each under
 the material title, and flashcard edit mode is the
-live card grid described under authoring below, its tiles turned like the
-result pages' (front header over the back, the image small in the header,
-Edit/Remove beside the number) (`src/features/materials/CenterContent.tsx`).
+live card grid described under authoring below. The editor shows the front
+and its image, with Edit and Remove beside the number. Result tiles
+keep the answer visible (`src/features/materials/CenterContent.tsx`).
 Every flashcard grid (View, edit, flashcard and review results) is
 `CardGrid` and `CardTile` in `src/features/flashcards/CardView.tsx`, except a
-note's flashcards block in Edit, which lists Quick review's small front-only
-cards (`CompactCardGrid`, `CompactCardTile`: as many 144px, 160px past phones,
-columns as fit, the front cut at the padding, no toolbar: a click opens the
-card dialog; a dashed Add card tile of the same size; Epo 2026-10-25).
+canvas dialog on the account page, which uses small front-only tiles
+(`CompactCardGrid`, `CompactCardTile`). A note's editor shows a single card
+from the set at a time (see below).
 
 Standalone quiz, flashcard, mindmap, and diagram titles live only in relational
 material metadata. Their stored Plate documents contain the custom block but no
@@ -798,11 +798,18 @@ any materials list), and the note stores a void `material_ref` block
 shows the study component in the note's flow (`AttemptBody` / `StudyBody` in
 embedded mode: Submit grades in place, a flashcard flips when clicked), Edit shows the live editors in place (`QuizForm`'s Edit and
 Remove per question and Add question, editing the quiz's content and keys
-rooms; the `FlashcardsEditor` grid with its hover toolbar and Add card, editing
-the set's room). An embed joins its rooms only while within about a viewport
+rooms). For flashcards, `FlashcardsEditor` shows `NoteCardDeck` (2026-12-13).
+Its arrows step through the set and its position menu jumps to a card by
+number or front text. The edit button shows only the front and its optional
+image. The picker labels image-only fronts as Image, keeping answers hidden.
+The dialog edits the set's live room. Add card opens the same dialog. Closing
+it shows the new card, or keeps the previous selection if the new card was
+left blank. An embed joins its rooms only while within about a viewport
 of the screen, stays joined 30 s after it leaves (`useNearScreen.ts`) and while
-it holds unacknowledged edits. Its rooms join inside the note's channel (Epo
-2026-10-20; see [Socket and channel caps](#connection-lifetime-and-refusals)):
+it holds unacknowledged edits. The deck's shown card is kept by set for the
+page's life (`useDeckCard` in `src/features/flashcards/deckCard.ts`), so a
+deck whose room was let go comes back on the same card (Epo 2026-12-14).
+Its rooms join inside the note's channel (Epo 2026-10-20; see [Socket and channel caps](#connection-lifetime-and-refusals)):
 the note editor and the live View hold the note's `NoteSeat`
 (`noteSeat.ts`, `NoteSeatContext`), and an embed's providers join only while
 the note's channel is joined, end with it and join again when it does. Removing the last question or card removes the
@@ -1213,8 +1220,8 @@ at its Save. No merge is refused (Epo 2026-10-18):
 readers draw it repaired, a chart or plot left without series as an empty
 frame and a pie without a positive value through the chart's empty state. The
 editors show a merge's raw block with its issues: a chart's rows past its
-labels, a pie's other series (Remove last series shows for it), its negative
-or missing positive value, no series (Add series shows even on a pie), and a
+labels, a pie's other series (each column has a Delete action), its negative
+or missing positive value, no series (the column add bar shows even on a pie), and a
 graph's rows naming a gone point, each marked (a plot's Save held until they
 are fixed). Series and graph rows two editors' adds merged past the cap, or a pasted or
 duplicated figure that held them, are
@@ -1224,7 +1231,7 @@ any other. An add stops at the cap as the figure reads when written
 (`addChartItem` gives no id, `graphFull` hides the graph's new row), a
 whole-figure write (`writeFigure`) removes only the series and elements its
 read showed, so a pie's other series or a row a read leaves out stays, and
-Remove last column takes the last series on screen. A graph stores no picture (Epo
+deleting a chart column removes the visible series by its id. A graph stores no picture (Epo
 2026-11-16): every view, the editor's and readers', draws its elements (repaired)
 with the graph engine (`GraphView`, [embeds](../embeds.md)), so a co-editor's
 change shows as it arrives and nothing is written back. The Rust server writes the same maps on bootstrap and an agent's insert
@@ -1357,18 +1364,19 @@ workspace read is invalidated with the owned lists (`invalidateOwnedMaterials`).
 
 Upload media and the slash menu (`/manim`, `/film`) have **Manim film**
 (Epo 2026-11-27, named so it isn't read as an ordinary video), always shown:
-the same dialog over the workspace's films (`kind` `film` files), with no
-Create new and, with none, "No ManimGX films uploaded yet" (room for a link to
-the exporter later). It inserts a top-level void `film` block `{id, fileId}`
+a searchable [thumbnail grid or list](../films.md#embed-settings) of the
+workspace's films (`kind` `film` files), with no Create new and, with none,
+"No ManimGX films uploaded yet". It inserts a top-level void `film` block `{id, fileId}`
 (`filmNode`), a live link to the file, not a copy (films.md). The block
-(`blocks/FilmElement.tsx`) plays the film in place at the column's width with
-no frame (`FilmEmbed`, mounted only while on screen and let go 3 s after,
-resuming where it was; films.md); selected in Edit it
-shows Open (the file viewer), Replace (the dialog again, `pickFilm(editor,
+(`blocks/FilmElement.tsx`) plays the film in a resizable `MediaFrame`.
+`FilmEmbed` loads it on screen, lets it go 3 s after leaving and resumes
+where it was. The Edit toolbar shows Open (the file viewer), Embed settings
+([per-block overrides](../films.md#embed-settings)), Replace (the dialog again, `pickFilm(editor,
 {id})`) and Delete above its top right. View draws the same through the
 static kit's `film`. A film the reader can't read, or one in the Trash, says
-"This film can't be shown" and comes back when restored; share pages always
-say so (they serve standalone notes, and a standalone file has no share link).
+"This film can't be shown" and comes back when restored. Shared notes play
+linked films owned by the note owner through a separate public read
+(`PublicFilm`), respecting the same width and per-block display overrides.
 Exports link back to the block. The agent cannot write a film block
 (`media_type` in `notes::edit`). The film and the canvas's film card raised the
 client protocol to 46 ([Client protocol](#when-to-bump)).
@@ -1408,7 +1416,8 @@ wrapper page in `embed/` on its own site (see
 block shows a notice instead of a frame. On the frame's first load the host
 posts `{type: 'render', html, theme, font}` with target `*` (the frame's
 origin is opaque), where `theme` holds `--bg`, `--fg`, `--muted`, `--accent`,
-`--border` and `--font` (the style's `--font-sans`) read from the app's
+`--border` and `--font` (the `:root` style's `--font-sans`, so HTML embeds keep
+Fustat even when `.note-editor` uses Google Sans Flex Soft) read from the app's
 tokens plus `--scheme` (the app's computed `color-scheme`), and `font` is the
 app's cached Fustat latin woff2, which the frame registers with `FontFace`
 because its CSP allows fonts only from the four CDNs below. Before the snippet the wrapper
@@ -3193,6 +3202,19 @@ design, option d), and the nudge's release file on 2026-10-17.
   View pages ride optional `load` fields, `kept` and `keep`, and new `keep`
   and `drop-kept` messages, which an older host or runtime ignores). Its deploy request names "client protocol
   50 -> 51, source 50 -> 51".
+  The corners setting (Epo 2026-12-12: styles `capy` and `flat`, corners a
+  separate `normal` or `pill` setting) made `set-appearance` carry a required
+  `radius` and drop the `fisheye` style, so it raised
+  `OFFICE_PROTOCOL_VERSION` to 17, `CLIENT_PROTOCOL` to 52 and `MIN_SOURCE` to
+  52; source tabs from before it (protocol 51) reload, and `MIN_MATERIAL`
+  stays 46. Its deploy request names "client protocol 51 -> 52, source 51 ->
+  52".
+  Coding questions raised `CLIENT_PROTOCOL` and `MIN_MATERIAL` to 53.
+  A quiz's content document holds the language, starter and sample cases.
+  Only the keys document holds hidden cases and the optional sample answer.
+  An older editor would read a coding answer as a short answer and overwrite the program and tests.
+  `MIN_SOURCE` stays 52. The deploy request names "client protocol 52 -> 53,
+  material 46 -> 53".
 
 #### When to bump
 
@@ -3543,7 +3565,12 @@ for connection" (C9).
   first sync (C5): no early bind. Once `NoteEditorCore` painted (`onShown`) the
   paint goes and the editor shows in the same commit, at the block under the top
   edge (the paint's blocks by value order, `paintedPosition`) and with a caret
-  placed in the paint moved onto it. Embeds in that paint hold their place
+  placed in the paint moved onto it. A first open's chunks have no size until a
+  frame lays them out (`content-visibility: auto`), so a place set as the editor
+  shows would clamp to the top: a reader scrolled down keeps the paint on screen
+  while the editor gets there behind it (`settleNotePlace`, as Preview's close),
+  and it shows once there, with no shift (Epo 2026-12-14). At the top, or opened
+  on a chat citation (its own scroll), it shows at once. Embeds in that paint hold their place
   (`HeldEmbed`): the editor's own join theirs, and a study view would flash.
 - **So it is no slower than before** (near-limit and small notes,
   `bench/editor/reports/2026-11-04-open-paint.md`): one frame holds the paint
@@ -3551,8 +3578,9 @@ for connection" (C9).
   (`PaintedFrame`); the token and the editor's chunk start next to the paint, not
   behind one another (`materialTokenQuery`); the frame paints the first 100 blocks
   until the reader nears their end (`PAINT_BLOCKS`, a citation paints them all);
-  the editor shows as it finishes, with no wait on a paint behind the note; and the
-  paint's DOM goes when the page is idle, hidden meanwhile.
+  the editor shows as it finishes, with no wait on a paint behind the note (a
+  reader scrolled down waits the few frames its place takes to land, at most
+  about 300 ms); and the paint's DOM goes when the page is idle, hidden meanwhile.
 - **The status** beside the title is a spinner with no words while it opens
   (`opening`) and, with the draft's words, during a draft send (`syncing-draft`,
   D10, no strip). A slowed open says so in its tooltip.
@@ -3568,8 +3596,8 @@ A quiz, a set or a diagram opens like a note (Epo 2026-11-04): painted at once f
 its device copy or its read, as the editor lays it out and taking no input, its
 status the same spinner, until its room synced. A quiz is its questions in one
 column; at the sync the editor's page (the question list and the open question)
-replaces them, opening at a link's question. A set is the editor's
-turned tiles. A diagram is the split, source left and preview right, read-only.
+replaces them, opening at a link's question. A set shows the same fronts as
+the live editor. A diagram is the split, source left and preview right, read-only.
 An item room has no saved-copy path: it stays read-only until it joined, and at
 its 30 s goes offline under its banner, still showing what it painted. Only a note,
 or an open whose kind the list does not know, loads the static renderer ahead
@@ -3644,6 +3672,8 @@ question or card from a review summary scrolls into view in the quiz's list or
 the set's grid. Preview, in the quiet row above the note's title, shows the whole note as its readers read it,
 with embeds answerable and cards to study; the button turns into Edit, which goes back.
 The editor stays mounted, joined and undoable behind it (its mounts hidden and `inert`).
+Shared buttons exclude visibility from their transitions so the editor's actions
+disappear on the first frame of Preview.
 `NotePreview` portals into a host under the editor's save strips, so the strips and their
 actions stay reachable (Review leaves Preview first), and it reads none of the editor's
 contexts. It draws `PaintedNote` from the editor's own value, so it reads no note body,
@@ -5293,10 +5323,12 @@ card, blank ones included, and projects the set to its Plate envelope with blank
 cards left out (a set keeps one card). `FlashcardsEditor` edits it in the
 workspace file's editor (a standalone set at `/materials/$id`; the
 old `/flashcards/$id/edit` page is gone) and inside a note. The card dialog
-(front, back on ruled lines like a quiz's written answer, one optional image
-under the front; the study card as a preview, at the study size, beside them
-from `md` and under the back on narrower screens, turned to the answer until a
-click flips it to the front, `CardPreview` in `CardStack.tsx`) writes as you type through
+(`CardDialog.tsx`) pairs Front and Back fields with a live study card preview.
+Add image sits beside Front. A chosen image uses the field width with
+Replace and Remove underneath. The preview (`CardPreview` in `CardStack.tsx`)
+sits beside the fields from `md` and below them on narrow screens. It opens
+on the front with its image, flips on click and returns to the front when
+the image changes. The dialog writes as you type through
 `useBoundText` (`src/features/collaboration/yText.ts`: the fewest changes to the
 `Y.Text`, the caret carried through remote changes) and uploads a picked image
 at once. There is no Save, Reset or Done: the dialog closes with its X or Esc,
@@ -5521,19 +5553,15 @@ note's column at 912px (720px of text between 96px margins); Full width keeps
 the margins and drops the cap. In a box of 640px or less both fill the width
 with the note's gutters. Note previews use the same preference.
 
-General also holds Note font: Fustat with roomy block gaps, or the system font
-with the Plate playground's compact ones (paragraphs 4px padding and 1.5 line
-height, my-1 lists, quotes, code, callouts and columns; headings unchanged).
-Without a pick the style decides: capy and fisheye show Fustat, notion the system
-font. A pick is per browser in `capy.noteFont` (`noteFont.ts`), not the prefs
-blob, so the head scripts in `index.html` and `share.html` set
-`<html data-note-font>` before first paint; `tailwind.css` maps it to
-`--font-sans` and the `--note-*` gap variables on `.note-editor`, which the
-editor, View and shared note pages all render in. Applying an unchanged font
-stores nothing, so the default keeps following the style. Shared note pages
-show the viewer's own choice (visitors without one get capy, so Fustat)
-and carry a server-rendered Aa button that switches it with plain script
-(`src/share/main.tsx`); the edge-cached HTML stays the same for everyone.
+General also holds Note font. Both styles default to Google Sans Flex Soft
+(`gsf`, `ROND 40`, weight 400). Readers can pick Fustat (weight 500) or
+System (weight 400). The choice affects notes only and keeps the same block
+spacing. The head scripts in `index.html` and `share.html` read the browser's
+`capy.noteFont` (`noteFont.ts`) and set `<html data-note-font>` before paint.
+The editor, View and shared notes use the same `.note-editor` rules in
+`tailwind.css`. Applying an unchanged font stores nothing. The shared note
+header's Aa button toggles Google Sans Flex Soft and System in `src/share/main.tsx`.
+The edge-cached HTML stays the same for everyone.
 
 The width pick also has a shortcut in the quiet row above the note's title, in
 View and Edit alike (`NoteActions` in `NoteHeading.tsx`, Epo 2026-12-08, board
@@ -5783,6 +5811,10 @@ popover's rounded-lg corners; shared confirm/cancel actions remain in the footer
 Plate's FloatingLinkUrlInput composes the shared Input via asChild to preserve
 URL state and focus behavior.
 
+In an iframe MathLive sends keyboard requests to the top window. Only a
+top-level field sets the keyboard container to the dialog or body. The local
+style preview loads MathLive in its parent page to host the virtual keyboard.
+
 MathLive's inline editor removes the internal container's minimum height and
 padding; its outline and vertically centered menu trigger do not increase line
 height. Inline formulas omit the keyboard button, including question-editor
@@ -5868,7 +5900,13 @@ references) is shown as the escaped source instead. The app's report-only
 image policy (deployment-runbook.md §2.4) governs `img-src` only; SVG paint
 falls under `default-src`, so the policy is not the fix for this class.
 KaTeX remains confined to export figures, where empty slots map
-to `\square`; saved editable formulas retain their original placeholders. The
+to `\square`; saved editable formulas retain their original placeholders. A
+note formula reopened by a double click opens with the caret at its end; only
+a template just inserted selects its first placeholder (`inserted` on
+`MathField`, Epo 2026-12-14). The note's reading font (Google Sans Flex Soft,
+`ROND 40`) is reset to `font-variation-settings: normal` on the edit field,
+the static preview (`[data-math-preview]`) and a shared page's markup
+(`.ML__latex`), so a formula draws the same in both. The
 editors declare the equation nodes and their `$…$`/`$$` input rules in
 `notes/equationPlugins.ts` (copied from @platejs/math 53's `MathRules`) rather
 than importing @platejs/math, whose entries import KaTeX and its stylesheet.
@@ -5994,7 +6032,7 @@ that branch.
   outranks the theme sheet and the board's dark palette, and stands down while the
   marking image is drawn (`[data-board-light]`). What is selected or active is the
   app's accent on the board as in the note (Epo 2026-11-13, F1; until then the board
-  kept AFFiNE's blue), so the notion style's is blue. The selection frame is
+  kept AFFiNE's blue), so the flat style's is blue. The selection frame is
   Excalidraw's (local change 56): a 1px accent line 6px off the selection, dashed
   round several, 9px square corners filled with the board's paper
   (`--capy-handle-fill`), a faint bar outside each side that resizes, and a rotate
@@ -6083,9 +6121,11 @@ that branch.
   quiet row (Preview, then Edit or Close while it is open; Toolbar in Edit;
   Full width; Edit details for its editors, a dialog with its name and banner,
   appearance.md), muted until hovered (`ItemActionRow`, shared with quizzes and
-  sets). Under it one muted line, "Last edited by {name} on {date}"
+  sets). The icons sit 1 px above centre. Practice stands out on quizzes and
+  sets with semibold accent text and a filled play icon. Under it one muted
+  line, "Last edited by {name} on {date}"
   (`MaterialMeta`, Epo 2026-12-08, board NoteTags; "Last edited on {date}"
-  when no editor is known), then the material's tags as grey `# tag` pills
+  when no editor is known), then the same slim `# tag` badges as in Edit details
   and, for its editors, Add tag (opens Edit details). Quizzes and sets show
   the same pair under their titles. Before the read answers the line holds
   its height, empty. A reader's title cannot be typed in.
@@ -6131,13 +6171,18 @@ aligned while Plate stays in the app). Built so far:
   the phone's paused copy makes it read-only too (`copyPausedView`). The
   block lies over the top 16px of the editable, so only the row, the title and
   the properties take the pointer:
-  clicks on its padding go through to what is under it. The space over the
-  title (40px, 64px from a box wider than 640px) is `note-column-head`, the
-  column's padding clamp again and not a container query: with a query
-  container in the note's scroller, WebKit's scroll anchoring stops holding a
-  reader's place while blocks go in above (measured 2026-11-10 on Playwright
-  WebKit 26.5; `e2e/sharing/live-note-view.spec.ts` runs that reader in
-  WebKit). The BlockSuite note's title still declares its container.
+  clicks on its padding go through to what is under it. Every note has a
+  banner (its own cover or its default, Epo 2026-12-13), and the row sits
+  22px under it. The banner's box is 160px from the first paint: before the
+  file's read answers the heading holds an empty box as tall
+  (`ItemBannerSpace` in `src/features/materials/ItemActions.tsx`), and the
+  banner's artwork fills a fixed box, so the reader's paint and the editor
+  taking over put the title and blocks at the same height (Epo 2026-12-14).
+  The column is not a query container: with one in the note's scroller,
+  WebKit's scroll anchoring stops holding a reader's place while blocks go
+  in above (measured 2026-11-10 on Playwright WebKit 26.5;
+  `e2e/sharing/live-note-view.spec.ts` runs that reader in WebKit). The
+  BlockSuite note's title still declares its container.
 - **Gutter** (`BlockInteractions.tsx`): from `sm` a + sits left of the grip on
   a top-level block, both on its first line (an embedded quiz or set too,
   Epo 2026-11-17, no longer centred on the block's height). It adds a
@@ -7170,7 +7215,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   the editor and MCP reject a construction or move that would put a foot
   outside the storable area and distort the perpendicular. Dragging the selection
   frame, automatic text sizing and resizing to one size recalculate linked points on the proposed
-  outline (vendored local change 98). A size that would clip the result is
+  outline (vendored local change 99). A size that would clip the result is
   refused. Drag previews stay local. The drop recalculates from current marks,
   writing changed entries with the box for one Undo. Full-board accounting
   includes the linked point entries. In Line style
@@ -7401,7 +7446,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   picture whose file cannot load or decode (`imageFiles` and the capture take a failed
   load as none, `decodePicture` a file whose body won't decode) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
   of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
-  available" in `#5c5c5c`, Fustat at 500 and 14 units, centred and squeezed to the
+  available" in `#5c5c5c`, Google Sans Flex Soft at 500 and 14 units, centred and squeezed to the
   box's width (Epo 2026-12-10, a save never fails on a missing picture; the server's
   renderer draws the same box, `picture/src/kinds/image.rs`). The board itself shows
   BlockSuite's image fallback card there. A
@@ -8779,8 +8824,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`collaboration-rs/crates/picture/src/kinds/formula`). katex-rs (vendored at
   `collaboration-rs/vendor/katex-rs`, its local fixes in `VENDORED.md`) builds KaTeX's
   HTML tree with the board's options; a Rust walker lays it out as Chrome lays out
-  `katex.css` in `layOut`'s host (KaTeX's own TTFs, the capy page's Fustat line,
-  `line-height: 1.5` and border boxes) and replays `formula.ts`'s steps: glyph runs,
+  `katex.css` in `layOut`'s host (KaTeX's own TTFs, the capy page's Fustat line on
+  formula cards and Google Sans Flex Soft's `NOTE` line on a board note's inline
+  formulas, `line-height: 1.5` and border boxes) and replays `formula.ts`'s steps: glyph runs,
   rules, boxes and fills, dashes, `\cancel` strokes, and stretched signs as KaTeX's
   paths fitted as `svg.ts` fits them. Its places are within 0.2 px of Chrome's on a
   Mac at any device scale (Chrome that zooms for the device scale, on Windows and
@@ -8819,7 +8865,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   board face, each with its `unicode-range` (Latin Extended's leaves out what the
   faces' Latin files and the maths face draw), so the browser fetches one only when
   a text uses it; the server draws the same files. A note's accented Latin is
-  Fustat's own Latin Extended file, as the app's stylesheet loads it. Chinese, Japanese, Korean and
+  Google Sans Flex Soft's own Latin Extended file, as `chrome.css` loads it. Chinese, Japanese, Korean and
   colour emoji the browser draws in the device's faces, the server in Noto Sans TC,
   SC, JP, KR (400 and 600) and Noto Color Emoji (COLRv1, painted with its
   gradients and layers), which live in the collab image only (`fonts.py server`,
@@ -8881,15 +8927,17 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   canvas (on the workspace canvas that places an inline note). They have a
   maths symbol row while typing. Board text starts at 16 px (local change 45; the size
   menu offers 12, 16, 20, 24, 32, 40, 64 and 128). **Fonts** (local change 44, Epo
-  2026-11-12): the font menu offers Fustat (BlockSuite's default `Inter` name drawn in
-  the app's font), Comic Neue, Lora and JetBrains Mono. BlockSuite's font loader has no
+  2026-11-12; Sans swapped to Google Sans Flex Soft, Epo 2026-12-12): the font menu offers
+  Google Sans Flex Soft, listed as "Google Sans Flex" (Epo 2026-12-14; BlockSuite's default `Inter` name drawn in `./fonts/gsf-soft-*.woff2`,
+  pre-instanced at `ROND 40` and `wght 300..800` by `fonts.py board` so 2D canvas and
+  html2canvas draw `ROND 40`), Comic Neue, Lora and JetBrains Mono. BlockSuite's font loader has no
   config here (AFFiNE fetches its fonts from its CDN), so `drawingBoard.css` declares a
   face per weight the weight menu knows (300, 400, 600, normal and italic where the font
-  has them) from the `@fontsource` packages; the weight menu lists a font's faces, so a
+  has them) from those files and the `@fontsource` packages; the weight menu lists a font's faces, so a
   single variable range left it blank. AFFiNE's other names (in mind map styles) alias to
-  Fustat or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
-  `document.fonts` `loadingdone`. A note's footnote numbers and BlockSuite's
-  missing-picture card ("Image", "Image not found") take AFFiNE's default stack,
-  which the app never loads, so `drawingBoard.css` pins them to Fustat too (Epo
-  2026-12-10): Done drew them in each device's face before, and a Mac cut the card's
-  title to "Ima…". The server's picture draws them in Fustat as well.
+  Google Sans Flex Soft or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
+  `document.fonts` `loadingdone`. Board sticky notes (`.affine-note-container`, weight 400, inline bold 600 in body text and
+  relative to the heading in headings, local change 98),
+  their footnote numbers and BlockSuite's missing-picture card ("Image", "Image not found")
+  are pinned to `"Google Sans Flex Soft"` (`chrome.css`, `drawingBoard.css`), and the
+  server's picture draws them in the matching static TTFs as well.

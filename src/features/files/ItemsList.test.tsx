@@ -156,14 +156,14 @@ const ITEMS: Item[] = [
   },
 ];
 
-const render = () =>
+const render = (view: 'list' | 'grid' = 'list') =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <ItemsList
         headerSlot={null}
         onBusyChange={() => undefined}
         onViewChange={() => undefined}
-        view="list"
+        view={view}
       />
     </QueryClientProvider>
   );
@@ -239,4 +239,40 @@ it('confirms what a deletion does: trash, for good, or both', () => {
     body: m.files_delete_mixed_body({ count: 2 }),
     title: m.files_delete_mixed_title(),
   });
+});
+
+it('shares the quiz artwork and set banner in the selectable Files grid', () => {
+  list.items = [
+    block({
+      id: 'quiz_1',
+      kind: 'quiz',
+      preview: {
+        first: { options: ['A', 'B'], stem: 'Which organelle?', type: 'mcq' },
+        kind: 'quiz',
+        questionCount: 12,
+      },
+      questionCount: 12,
+      title: 'Cell biology',
+    }),
+    block({
+      cardCount: 6,
+      cover: {
+        asset: 'asset_set',
+        color: '#7866cf',
+        imageUrl: 'https://bucket.example/cells.webp',
+        style: 'image',
+        x: 0.25,
+        y: 0.5,
+      },
+      id: 'set_1',
+      kind: 'flashcards',
+      title: 'Study cells',
+    }),
+  ];
+  const html = render('grid');
+  expect(html).toContain('aria-label="Select Cell biology"');
+  expect(html).toContain('data-art="orbit"');
+  expect(html).toContain('12 questions');
+  expect(html).toContain('src="https://bucket.example/cells.webp"');
+  expect(html).toContain('object-position:25% 50%');
 });

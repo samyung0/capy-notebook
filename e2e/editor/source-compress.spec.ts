@@ -345,3 +345,39 @@ test('a text file over 2 MB is refused when picked, and one at it is kept', asyn
   await expect(page.getByRole('dialog').getByText('full.csv')).toBeVisible();
   await expect(page.getByRole('dialog').getByText('over.md')).toHaveCount(0);
 });
+
+test('film upload keeps independent display choices for drawn and video files', async ({
+  page,
+}) => {
+  const films = ['drawn.cmv', 'video.cmv'].map((name) => ({
+    buffer: readFileSync(
+      new URL('../../server/internal/cmvfile/testdata/' + name, import.meta.url)
+    ),
+    mimeType: 'application/octet-stream',
+    name,
+  }));
+  await pick(page, films);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('switch', { name: m.film_transparent() }).click();
+  await dialog
+    .getByRole('switch', { name: m.film_hide_controls() })
+    .last()
+    .click();
+  const uploaded = Promise.all(
+    films.map(({ name }) =>
+      page.waitForRequest(
+        (r) =>
+          r.method() === 'POST' &&
+          r.url().endsWith('/sources/uploads') &&
+          r.postDataJSON().name === name
+      )
+    )
+  );
+  await dialog
+    .getByRole('button', { exact: true, name: m.action_upload() })
+    .click();
+  expect((await uploaded).map((r) => r.postDataJSON().filmDisplay)).toEqual([
+    { hideControls: false, transparent: true },
+    { hideControls: true, transparent: false },
+  ]);
+});

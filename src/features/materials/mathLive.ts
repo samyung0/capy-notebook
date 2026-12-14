@@ -58,3 +58,10 @@ async function staticSheet() {
   sheet.replaceSync(await response.text());
   return sheet;
 }
+
+/** Inside a frame MathLive proxies the keyboard to the top window and
+ * throws on container writes. A top-level field keeps taps in its dialog. */
+export function setMathKeyboardContainer(dialog: HTMLElement | null) {
+  if (window === window.top)
+    window.mathVirtualKeyboard.container = dialog ?? document.body;
+}

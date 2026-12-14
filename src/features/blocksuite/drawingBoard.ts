@@ -494,10 +494,10 @@ function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** The placeholder's words' face: the app's Fustat at 500, the face the
+/** The placeholder's words' face: Google Sans Flex Soft at 500, the face the
  * server's picture renderer draws them in. */
 const missingFont = (scale: number) =>
-  `500 ${14 * scale}px "Fustat Variable", sans-serif`;
+  `500 ${14 * scale}px "Google Sans Flex Soft", sans-serif`;
 
 /** An image block whose file cannot load (deleted, gone, not readable), in
  * a downloaded image and in Done's: a light box at its place saying so (Epo

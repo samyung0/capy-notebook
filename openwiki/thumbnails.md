@@ -93,8 +93,11 @@ List rows carry `thumbnailUrl`, an hour-stable presigned GET
 (`blob.PresignStableGet`): the v4 signing time is truncated to the UTC hour and
 the link lasts two hours from it (`StableLinkTTL`), so every list fetch within
 an hour gets the byte-identical URL and the browser serves the image from its
-cache. The object is stored with `Cache-Control: public, max-age=31536000,
-immutable`; the next hour's URL is a new cache entry.
+cache. The signed GET asks for `Cache-Control: private, max-age=3600`,
+including for older objects and cover images. New thumbnails and viewer
+captures store the same policy. A new hour produces a new cache key. An
+already fetched response may remain in that browser for an hour after the
+fetch. The signature lifetime controls new requests.
 
 - Signed in the handler for every row of the owned file list
   (`GET /api/files`), the workspace file list (`GET /api/workspaces/{id}/files`,
@@ -257,8 +260,8 @@ which drew only icons before. Audio gets none.
   have written it, or a failed record) run without a deadline, so a slow put
   leaves no object behind. A process stopped between its put and its record
   can still leave one; the monthly orphan sweep reports it.
-- Stored at `thumbs/{asset id}/{sha256}.jpg` (`Cache-Control: public,
-  max-age=31536000, immutable`), named in `editor_assets.thumbnail_key`
+- Stored at `thumbs/{asset id}/{sha256}.jpg` (`Cache-Control: private,
+  max-age=3600`), named in `editor_assets.thumbnail_key`
   (migration 0133), a counted blob reference beside `object_path`. It follows
   its row: kept while the image's node is gone from its note (the row is only
   trashed, so undo and redo find it), released when the row is purged a day
@@ -297,11 +300,10 @@ Sources: [maker](../server/internal/assetthumb/assetthumb.go),
 
 A workspace, an item bank, a note, a quiz or a flashcard set may carry cover
 art (`cover`, package `cover`, Epo 2026-12-05; notes from 2026-12-08, migration
-0213, where it is the banner over the note). A card with a cover shows only the
-cover; without one it shows its default look (a quiz's or set's preview, a
-workspace's or bank's generated art). Covers show on Explore cards and in
-place of a quiz's or set's preview on Files cards, and as the banner on a
-note's, quiz's or set's page.
+0213, where it is the banner over the note). Explore, Files and Recent files show the
+chosen cover or a stable Abstract design based on the item ID. These cards
+use the counts and leave the saved first question or flashcard out of the
+design. Covers also appear as the banner on a note, quiz or set page.
 
 - Style `image` shows an uploaded image: `{style: "image", color, asset, x,
   y}`. `asset` is the editor asset id the item's cover upload answered, `x`
@@ -326,7 +328,7 @@ note's, quiz's or set's page.
   images (WebP, JPEG on Safari), and cards show the image itself.
 - In the browser (`src/api/covers.ts`, `src/lib/coverArt.ts`): `fitCoverImage`
   shrinks a picked image in the compression worker to a 1600px long side
-  within the 2 MiB image cap, the picker samples its average colour for
+  within the 1 MiB artwork cap, the picker samples its average colour for
   `color`, and `uploadCoverImage` sends it through the item's cover-uploads
   route at Use cover. `coverPaint` gives an image cover a `photo` (its link and
   `focalPosition(x, y)` as an object-position) and `CoverFill` draws it as an
@@ -335,6 +337,27 @@ note's, quiz's or set's page.
   `shownCover` drops an image cover without `imageUrl`, so the card falls back
   to its default look; writes strip `imageUrl` (`coverPatch`, `storedCover`).
   The picker is in [question-bank.md](question-bank.md) (Explore, Covers).
+
+**Workspace icons** (Epo 2026-12-14, "Show it everywhere"). A workspace's
+custom icon is one of its cover uploads (`icon_asset_id`, fitted to 256 px in
+the browser by `fitWorkspaceIcon`, and an MCP icon past it shrunk to 256 px by
+the MCP host, mcp.md Upload links). The reads a screen draws the workspace
+icon from carry `icon_asset_id` beside `icon_id`, unexposed, and the handler
+signs it into `iconImageUrl` (`workspaceIconImageUrl` where the icon is
+`workspaceIconId`) with the page's covers in one read (`signIcons`): workspace
+reads and lists, the public summary (`/api/public/workspaces/{token}/summary`,
+drawn by `src/summary/render.ts`), Learning's Overview, To do and its Done tab,
+History and Continue, a bank's shares, notifications, search and the canvas
+list. These carry `icon_id` alone, as no screen draws their icon: Explore
+cards (`store/explore.go`), the attempts list and an attempt's result
+(`attemptCols`), review suggestions, an unfinished session and a past review
+(`store/review_sessions.go`, `store/study.go`). A row whose workspace the
+caller can no longer reach (History, the account's canvas list) blanks the
+asset, so it shows the catalog icon. MCP's `get_study` and `list_attempts`
+drop `iconImageUrl`, as MCP results carry no presigned links. Screens draw
+`workspaceIconUrl` (`src/lib/icon-catalog.ts`): the signed link, else the
+catalog icon, cropped with `object-fit: cover`; the workspace list's icon
+also titles the one-column workspace page (`EmptyCenter`).
 
 Lifecycle and charging are in `backend-storage-quota.md` (Cover images).
 
@@ -379,7 +402,7 @@ success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
   hour through the Redis limiter (`ratelimit` class `thumbnail`, Epo's number).
 - Without a bucket a capture is refused (`503`) before it claims the
   interval, so the next one, once storage is back, is not refused as too soon.
-- Then the B2 put (`Cache-Control: public, max-age=31536000, immutable`,
+- Then the B2 put (`Cache-Control: private, max-age=3600`,
   `blob.Store.PutObjectOnce`) and `SetFileThumbnail`: the key change releases the
   old key through the phase 1 triggers; a file trashed or deleted meanwhile
   takes nothing and the new key is queued for deletion at once, as it is when

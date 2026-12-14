@@ -1,6 +1,6 @@
 import { useMe, useSetStudyPreferences } from '@/api/hooks';
 import type { StudyPreferences } from '@/api/types';
-import { SectionTitle, SettingRow, TabHeader } from '@/components/app/tabPanel';
+import { SettingGroup, SettingRow, TabHeader } from '@/components/app/tabPanel';
 import {
   Select,
   SelectContent,
@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
+import { SegmentedControl } from '@/components/ui/TwoWaySwitch';
 import { m } from '@/i18n';
 
 /** What an unset field means; mirrors pipeline/pipeline/prompts/preferences.py. */
@@ -50,6 +51,8 @@ type Row = {
   title: () => string;
   hint: () => string;
   choices: Choice[];
+  /** Compact choices that work well as a 1-click SegmentedControl. */
+  segmented?: boolean;
 };
 
 /** How review sessions are put together (human/study-progress.md, 2026-10-10). */
@@ -61,6 +64,7 @@ const REVIEW_ROWS: Row[] = [
     })),
     field: 'reviewSize',
     hint: m.study_pref_review_size_hint,
+    segmented: true,
     title: m.study_pref_review_size,
   },
   {
@@ -95,6 +99,7 @@ const ROWS: Row[] = [
     ],
     field: 'mainFormat',
     hint: m.study_pref_main_hint,
+    segmented: true,
     title: m.study_pref_main,
   },
   {
@@ -105,18 +110,21 @@ const ROWS: Row[] = [
     ],
     field: 'writingStyle',
     hint: m.study_pref_writing_hint,
+    segmented: true,
     title: m.study_pref_writing,
   },
   {
     choices: LEVELS,
     field: 'quiz',
     hint: m.study_pref_quiz_hint,
+    segmented: true,
     title: m.study_pref_quiz,
   },
   {
     choices: LEVELS,
     field: 'flashcards',
     hint: m.study_pref_flashcards_hint,
+    segmented: true,
     title: m.study_pref_flashcards,
   },
   {
@@ -126,6 +134,7 @@ const ROWS: Row[] = [
     ],
     field: 'visualAids',
     hint: m.study_pref_visuals_hint,
+    segmented: true,
     title: m.study_pref_visuals,
   },
 ];
@@ -154,24 +163,25 @@ export function StudyPreferencesSection() {
   return (
     <>
       <TabHeader title={m.settings_tab_study()} />
-      <div className="flex flex-col gap-6">
-        <SectionTitle title={m.study_pref_review_title()} />
-        {REVIEW_ROWS.map(choiceRow)}
-        <div className="border-divider border-t" />
-        <SectionTitle title={m.study_prefs_title()} />
-        {ROWS.map(choiceRow)}
-        {/* Last: the least used (Epo 2026-10-14). */}
-        <SettingRow
-          hint={m.study_pref_checks_hint()}
-          title={m.study_pref_checks()}
-        >
-          <Switch
-            aria-label={m.study_pref_checks()}
-            checked={current.knowledgeChecks}
-            disabled={!saved}
-            onCheckedChange={(checked) => set({ knowledgeChecks: checked })}
-          />
-        </SettingRow>
+      <div className="flex flex-col gap-5">
+        <SettingGroup title={m.study_pref_review_title()}>
+          {REVIEW_ROWS.map(choiceRow)}
+        </SettingGroup>
+        <SettingGroup title={m.study_prefs_title()}>
+          {ROWS.map(choiceRow)}
+          {/* Last: the least used (Epo 2026-10-14). */}
+          <SettingRow
+            hint={m.study_pref_checks_hint()}
+            title={m.study_pref_checks()}
+          >
+            <Switch
+              aria-label={m.study_pref_checks()}
+              checked={current.knowledgeChecks}
+              disabled={!saved}
+              onCheckedChange={(checked) => set({ knowledgeChecks: checked })}
+            />
+          </SettingRow>
+        </SettingGroup>
       </div>
     </>
   );
@@ -190,22 +200,35 @@ function ChoiceRow({
 }) {
   return (
     <SettingRow hint={row.hint()} title={row.title()}>
-      <Select
-        disabled={disabled}
-        onValueChange={(value) => onChange(value as string)}
-        value={current}
-      >
-        <SelectTrigger aria-label={row.title()} layout="row">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {row.choices.map((choice) => (
-            <SelectItem key={choice.value} value={choice.value}>
-              {choice.label()}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {row.segmented ? (
+        <SegmentedControl
+          disabled={disabled}
+          label={row.title()}
+          onChange={onChange}
+          options={row.choices.map((choice) => ({
+            label: row.field === 'reviewSize' ? choice.value : choice.label(),
+            value: choice.value,
+          }))}
+          value={current}
+        />
+      ) : (
+        <Select
+          disabled={disabled}
+          onValueChange={(value) => onChange(value as string)}
+          value={current}
+        >
+          <SelectTrigger aria-label={row.title()} layout="row">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {row.choices.map((choice) => (
+              <SelectItem key={choice.value} value={choice.value}>
+                {choice.label()}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
     </SettingRow>
   );
 }

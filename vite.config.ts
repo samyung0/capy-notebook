@@ -15,6 +15,7 @@ import { embedFrame } from './vite-embed';
 import { bucketOrigin, policyHeaders } from './vite-image-policy';
 import { mathliveFonts } from './vite-mathlive';
 import { officePrefetch } from './vite-office-prefetch';
+import { pythonWasm } from './vite-python';
 
 const BETTEROFFICE_DOCX_SUBPATH = /^@betteroffice\/docx\/(.+)$/;
 /** Modules the share renderer imports but never runs: components load them
@@ -256,17 +257,22 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
         '@betteroffice/xlsx-react',
         // The film worker's zstd finds its wasm next to its own module.
         '@bokuweb/zstd-wasm',
+        'pyrefly-wasm',
       ],
-      // Worker imports (the export worker's, the Mermaid worker's linkedom
-      // and mermaid) are outside the initial crawl. Discovering these on the
-      // first Word export or diagram otherwise reloads every open development
-      // page.
+      // Workers sit outside the initial crawl. Discovering their imports on
+      // the first Word export, diagram or film reloads every open dev page.
       include: [
+        '@jitl/quickjs-singlefile-browser-release-sync',
+        '@lezer/highlight',
+        '@runno/wasi',
         'buffer',
+        'fzstd',
         'katex',
         'linkedom/worker',
         'mermaid',
         'pdfjs-dist/legacy/build/pdf.mjs',
+        'quickjs-emscripten-core',
+        'typescript-browser',
         ...boardDeps(),
       ],
     },
@@ -654,6 +660,6 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
     ssr: isSsrBuild ? { noExternal: true, target: 'webworker' } : undefined,
     // The source-analysis worker imports PDF.js's own worker URL. ES workers
     // support that nested module split; Vite's IIFE worker output does not.
-    worker: { format: 'es' },
+    worker: { format: 'es', plugins: () => [pythonWasm()] },
   };
 });

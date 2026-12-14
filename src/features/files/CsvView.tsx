@@ -108,7 +108,7 @@ export default function CsvView({
 
   const header = result.rows[0] ?? [];
   return (
-    <div className="flex h-full flex-col gap-2">
+    <div className="flex h-full flex-col gap-2" data-content-surface="file">
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-max table-fixed border-separate border-spacing-0 text-sm">
           <colgroup>

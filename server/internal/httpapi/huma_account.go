@@ -227,6 +227,13 @@ func (a *api) searchAll(ctx context.Context, in *searchInput) (*searchOutput, er
 	if err != nil {
 		return nil, hErr(err)
 	}
+	icons := make([]iconLink, len(res))
+	for i := range res {
+		icons[i] = iconLink{res[i].IconAsset, &res[i].IconImageURL}
+	}
+	if err := a.signIcons(ctx, icons); err != nil {
+		return nil, err
+	}
 	return &searchOutput{Body: res}, nil
 }
 
@@ -270,6 +277,14 @@ func (a *api) listNotifications(ctx context.Context, in *notificationsInput) (*n
 			return nil, huma.Error400BadRequest("invalid notification cursor")
 		}
 		return nil, hErr(err)
+	}
+	icons := make([]iconLink, len(res.Items))
+	for i := range res.Items {
+		n := &res.Items[i]
+		icons[i] = iconLink{n.WorkspaceIconAsset, &n.WorkspaceIconImageURL}
+	}
+	if err := a.signIcons(ctx, icons); err != nil {
+		return nil, err
 	}
 	return &notificationsOutput{Body: res}, nil
 }

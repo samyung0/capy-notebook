@@ -1,0 +1,25 @@
+/* App and Office chrome share Fustat. Office supplies its own static faces. */
+[data-style] {
+  --font-fustat:
+    "Fustat Variable", "Fustat", "Fustat Fallback", var(--font-cjk), system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-fustat);
+}
+
+/* Both layouts apply the same corner preference inside their panels. */
+[data-style][data-radius="pill"] {
+  --radius-input: 12px;
+  --radius-button: 12px;
+  --radius-button-lg: 14px;
+  --radius-button-xl: 14px;
+  --radius-tile: 14px;
+  --radius-toolbar: 14px;
+  --radius-toolbar-button: 10px;
+  --radius-card: 16px;
+  --radius-card-lg: 20px;
+  --radius-card-xl: 24px;
+  --radius-group: 18px;
+  --radius-select: 9999px;
+  --radius-segmented: 9999px;
+  --radius-segmented-thumb: 9999px;
+}

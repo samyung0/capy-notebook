@@ -548,6 +548,7 @@ function learningOverview() {
           {
             answered: 0,
             iconId: ws.iconId,
+            iconImageUrl: ws.iconImageUrl,
             kind: 'start' as const,
             materialId: quiz.id,
             materialKind: quiz.kind as 'quiz' | 'flashcards',
@@ -565,6 +566,8 @@ function learningOverview() {
   ].map((suggestion) => ({
     answered: 0,
     iconId: suggestion.iconId,
+    iconImageUrl: db.workspaces.find((w) => w.id === suggestion.workspaceId)
+      ?.iconImageUrl,
     kind: 'review' as const,
     suggestion,
     total: 0,
@@ -577,6 +580,7 @@ function learningOverview() {
       .filter((ws) => teaching(ws.id))
       .map((ws) => ({
         iconId: ws.iconId,
+        iconImageUrl: ws.iconImageUrl,
         members: mockWorkspaceMembers.filter(
           (m) => m.workspaceId === ws.id && m.role === 'viewer'
         ).length,
@@ -588,6 +592,7 @@ function learningOverview() {
         const ws = db.workspaces.find((w) => w.id === wsId);
         return {
           iconId: ws?.iconId ?? '',
+          iconImageUrl: ws?.iconImageUrl,
           items: Math.max(pool(wsId).length, 12),
           labels: studyTopics(wsId)
             .reduce<{ count: number; label: TopicLabel }[]>((all, t) => {
@@ -1082,8 +1087,15 @@ function studyHistory(params: URLSearchParams) {
     });
   const offset = Number(params.get('offset') ?? 0);
   const limit = Number(params.get('limit') ?? 30);
+  // A row naming its workspace's icon carries its custom one, as signed.
+  const withIcon = (r: HistoryRow): HistoryRow => {
+    const ws = r.iconId
+      ? db.workspaces.find((w) => w.id === r.workspaceId)
+      : undefined;
+    return ws?.iconImageUrl ? { ...r, iconImageUrl: ws.iconImageUrl } : r;
+  };
   return {
-    items: list.slice(offset, offset + limit),
+    items: list.slice(offset, offset + limit).map(withIcon),
     more: list.length > offset + limit,
   };
 }

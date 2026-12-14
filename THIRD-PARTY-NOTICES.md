@@ -140,11 +140,23 @@ License: MIT, Copyright (c) 2020-2024 Paweł Kuna.
 
 ## ManimGX web player (vendored build)
 
-`public/vendor/manimgx/0.1.1-capy.8/` holds ManimGX's player for the page,
+`public/vendor/manimgx/0.1.1-capy.10/` holds ManimGX's player for the page,
 built from Capy's fork https://github.com/samyung0/manimgx, branch
 `capy/players` (on `capy/interactive`; ManimGX 0.1.1, https://github.com/academa-labs/manimgx,
-with fixes to its GPU memory and the calls Capy's film controls need), the way its 0.1.1 Pyodide wheel builds it:
+with fixes to its GPU memory and the calls Capy's film controls need), at `387cca14dc746c452485103d954806327d0c7076` with
+`scripts/manimgx-transparent.patch` then `scripts/manimgx-scale.patch` applied, the way its 0.1.1 Pyodide wheel builds it:
 `_engine.web()` (`engine.js`, `engine.wasm`), without the fonts its own
 controls are set in (Capy hides them). License: MIT, `LICENSE` there; the
 crates compiled into it are listed with their licenses in `LICENSE-THIRD-PARTY`
 (the Pyodide build carries no x264).
+
+---
+
+## Java coding exercises
+
+The compiler worker loads the TeaVM runtime, compiler and class libraries
+from [@live-codes/java-wasm 0.1.0](https://github.com/live-codes/java).
+The package includes TeaVM and teavm-javac under Apache 2.0 and OpenJDK
+components under GPLv2 with the Classpath Exception. The [distributed
+notices and licenses](public/licenses/java-wasm.txt) include the upstream
+source references.

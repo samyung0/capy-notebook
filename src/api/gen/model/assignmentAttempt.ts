@@ -17,6 +17,7 @@ export interface AssignmentAttempt {
   assignmentId: string;
   autoSubmitted: boolean;
   closesAt?: string;
+  codingWaiting: boolean;
   correct: number;
   deadlineAt?: string;
   filesDeleted?: boolean;

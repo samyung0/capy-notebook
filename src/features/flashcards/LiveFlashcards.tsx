@@ -76,7 +76,7 @@ export function LiveFlashcards({
   openCardId?: string;
   showTitle?: boolean;
   showUndo?: boolean;
-  /** Small front-only cards in the editor, as a note's block shows them. */
+  /** An embedded editor inside a note or a canvas dialog. */
   compact?: boolean;
   /** Joined only while wanted (a note's embed while on screen). */
   enabled?: boolean;

@@ -6,18 +6,18 @@ import {
   useState,
 } from 'react';
 import type { CoverConfig, Material } from '@/api/types';
-import { Badge } from '@/components/ui/Badge';
+import { TagBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CoverArt, useCoverPaint } from '@/components/ui/CoverArt';
 import { Spinner } from '@/components/ui/feedback';
-import { Icon } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
 /**
  * The quiet row above a note's, quiz's or set's title (Epo 2026-12-08, board
- * Note B): its Preview, Practice, toolbar and width buttons, muted until
- * hovered, the first label in line with the title.
+ * Note B): its Preview, Practice, toolbar and width buttons, the first
+ * icon in line with the title. Practice uses the stronger accent.
  */
 export function ItemActionRow({
   children,
@@ -28,7 +28,7 @@ export function ItemActionRow({
 }) {
   return (
     <div
-      className={cn('-ml-2 flex flex-wrap items-center gap-0.5', className)}
+      className={cn('-ml-1.5 flex flex-wrap items-center gap-x-1', className)}
       data-item-actions=""
     >
       {children}
@@ -45,23 +45,37 @@ export function ItemAction({
   ...props
 }: Omit<ComponentProps<typeof Button>, 'size' | 'variant'> & {
   busy?: boolean;
-  icon: ReactNode;
+  icon: IconName;
 }) {
   return (
     <Button
       aria-busy={busy || undefined}
       className={cn(
-        'h-7 gap-1.5 px-2 font-normal text-[0.8125rem] text-fg-muted hover:text-fg aria-pressed:text-fg',
+        'h-7 gap-1 px-1.5 font-normal text-[0.8125rem] text-fg-muted hover:text-fg aria-pressed:text-fg',
         className
       )}
       size="sm"
       variant="ghost-hover"
       {...props}
     >
-      {busy ? <Spinner className="size-4" /> : icon}
+      {busy ? (
+        <Spinner className="size-3.5" />
+      ) : (
+        <Icon className="-translate-y-px" name={icon} size={14} />
+      )}
       {children}
     </Button>
   );
+}
+
+/** The banner's box: a fixed height, so its artwork loading moves nothing. */
+const BANNER_BOX = 'h-40 shrink-0';
+
+/** The banner's box before the item's read answers: as tall, nothing drawn.
+ * Every note has a banner (its own or its default), so its title sits where
+ * it will stay from the first paint (Epo 2026-12-14). */
+export function ItemBannerSpace() {
+  return <div aria-hidden className={BANNER_BOX} data-item-banner="" />;
 }
 
 /**
@@ -86,7 +100,8 @@ export function ItemBanner({
   return (
     <div
       className={cn(
-        'group/banner relative h-40 shrink-0 overflow-hidden',
+        'group/banner relative overflow-hidden',
+        BANNER_BOX,
         className
       )}
       data-item-banner=""
@@ -132,13 +147,14 @@ function DetailsDialog({
 export function EditDetailsAction({ material }: { material: Material }) {
   const [open, setOpen] = useState(false);
   if (!material.capabilities.canEdit) return null;
+  const settings = material.kind === 'quiz' || material.kind === 'flashcards';
   return (
     <>
       <ItemAction
-        icon={<Icon name="pencil" size={16} />}
+        icon={settings ? 'settings' : 'pencil'}
         onClick={() => setOpen(true)}
       >
-        {m.item_details_edit()}
+        {settings ? m.profile_menu_settings() : m.item_details_edit()}
       </ItemAction>
       {open && (
         <DetailsDialog material={material} onClose={() => setOpen(false)} />
@@ -169,7 +185,7 @@ export function MaterialMeta({
     year: 'numeric',
   }).format(new Date(material.updatedAt));
   return (
-    <div className={cn('flex flex-col gap-2.5', className)}>
+    <div className={cn('flex flex-col gap-3', className)}>
       <p className="t-meta text-fg-muted">
         {material.lastEditedBy
           ? m.item_last_edited_by({ date, name: material.lastEditedBy })
@@ -181,11 +197,8 @@ export function MaterialMeta({
           className="flex flex-wrap items-center gap-1.5"
         >
           {tags.map((tag) => (
-            <li key={tag.id || tag.value}>
-              {/* Grey on the page's own white, as board NoteTags draws them. */}
-              <Badge className="bg-fg/6 font-medium" size="md">
-                # {tag.value}
-              </Badge>
+            <li className="flex min-w-0" key={tag.id || tag.value}>
+              <TagBadge value={tag.value} />
             </li>
           ))}
           {canEdit && (

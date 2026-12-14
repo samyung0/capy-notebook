@@ -3,10 +3,11 @@ import { useFileLinks } from '@/api/hooks';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { Skeleton, Spinner } from '@/components/ui/feedback';
-import { SearchInput } from '@/components/ui/SearchInput';
 import { userToast } from '@/components/ui/userToast';
-import { useFilmRows } from '@/features/notes/blocks/EmbedPickDialog';
-import { PickList } from '@/features/study/assignments/ExistingQuizPicker';
+import {
+  FilmChoices,
+  useFilmRows,
+} from '@/features/notes/blocks/EmbedPickDialog';
 import { m } from '@/i18n';
 import { filmLink } from './filmLink';
 import { captureStill } from './filmStill';
@@ -139,32 +140,16 @@ export function SlideFilmPicker({
       onClose={onClose}
       open
       title={m.files_office_pptx_film()}
-      width={600}
+      width={720}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <SearchInput
-          aria-label={m.embed_pick_search_films()}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={m.embed_pick_search_films()}
-          value={query}
-          wrapperClassName="h-8 min-w-0"
-        />
-        <div className="mt-2 min-h-60 flex-1 overflow-y-auto">
-          <PickList
-            empty={m.film_none()}
-            failed={
-              list.isError
-                ? { error: list.error, retry: () => void list.refetch() }
-                : undefined
-            }
-            label={m.files_office_pptx_film()}
-            onPick={setPicked}
-            picked={picked}
-            query={query}
-            rows={rows}
-          />
-        </div>
-      </div>
+      <FilmChoices
+        list={list}
+        onPick={setPicked}
+        onQuery={setQuery}
+        picked={picked}
+        query={query}
+        rows={rows}
+      />
     </SimpleDialog>
   );
 }

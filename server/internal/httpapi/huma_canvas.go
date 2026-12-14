@@ -102,10 +102,16 @@ func (a *api) listCanvases(ctx context.Context, in *canvasListInput) (*canvasLis
 		page.Items = []store.CanvasListItem{}
 	}
 	// Every row is a canvas the caller holds, so its link follows its read.
+	icons := make([]iconLink, len(page.Items))
 	for i := range page.Items {
-		if page.Items[i].ThumbnailURL, err = a.thumbnailURL(ctx, page.Items[i].ThumbnailKey); err != nil {
+		item := &page.Items[i]
+		if item.ThumbnailURL, err = a.thumbnailURL(ctx, item.ThumbnailKey); err != nil {
 			return nil, hErr(err)
 		}
+		icons[i] = iconLink{item.WorkspaceIconAsset, &item.WorkspaceIconImageURL}
+	}
+	if err := a.signIcons(ctx, icons); err != nil {
+		return nil, err
 	}
 	return &canvasListOutput{Body: page}, nil
 }

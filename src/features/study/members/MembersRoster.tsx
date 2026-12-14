@@ -78,7 +78,10 @@ export function MembersRoster({ workspace }: { workspace: Workspace }) {
       <h1 className="t-page-title">{m.study_panel_members()}</h1>
       {/* First, as the settings page has it. */}
       {shares && (
-        <section aria-label={m.workspace_sharing()} className="tab-body-mt">
+        <section
+          aria-label={m.workspace_sharing()}
+          className="tab-body-mt flat:mt-5"
+        >
           <ShareDialog
             embedded
             link={workspace.sharePath}
@@ -102,7 +105,7 @@ export function MembersRoster({ workspace }: { workspace: Workspace }) {
           rows unruled and as tall as To do's (Epo 2026-12-07). */}
       <section
         aria-labelledby="members-people-title"
-        className={shares || canManage ? 'mt-6' : 'tab-body-mt'}
+        className={shares || canManage ? 'mt-6' : 'tab-body-mt flat:mt-5'}
       >
         <h2 className="t-subtitle" id="members-people-title">
           {m.study_panel_members()}

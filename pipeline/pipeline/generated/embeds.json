@@ -531,7 +531,10 @@
         "type",
         "id",
         "fileId",
-        "children"
+        "children",
+        "width",
+        "transparent",
+        "hideControls"
       ],
       "forbidden": [
         "assetId",
@@ -542,6 +545,7 @@
         "fontSize",
         "fontFamily"
       ],
+      "resizable": true,
       "materials": [
         "note"
       ]

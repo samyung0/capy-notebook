@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-style="capy" data-theme="latte" lang="en">
+<html data-radius="normal" data-style="capy" data-theme="latte" lang="en">
   <head>
     <meta charset="UTF-8">
     <meta content="%RELEASE_SHA%" name="capy-release">
@@ -16,11 +16,13 @@
     'use strict';
     (() => {
       try {
-        const STYLES = ['capy', 'fisheye', 'notion'];
+        const STYLES = ['capy', 'flat'];
+        const RADII = ['normal', 'pill'];
         const THEMES = ['latte', 'frappe', 'mocha'];
         const DARKTHEMES = ['frappe', 'mocha'];
         const root = document.documentElement;
         const style = localStorage.getItem('capy.style');
+        const radius = localStorage.getItem('capy.radius');
         let theme = localStorage.getItem('capy.theme');
         if (theme === 'macchiato') {
           theme = 'frappe';
@@ -28,6 +30,7 @@
         }
 
         root.dataset.style = STYLES.includes(style) ? style : 'capy';
+        root.dataset.radius = RADII.includes(radius) ? radius : 'normal';
         root.dataset.theme = THEMES.includes(theme)
           ? theme
           : matchMedia('(prefers-color-scheme: dark)').matches
@@ -38,7 +41,11 @@
         }
         // The note font pick (src/features/notes/noteFont.ts).
         const noteFont = localStorage.getItem('capy.noteFont');
-        if (noteFont === 'fustat' || noteFont === 'system') {
+        if (
+          noteFont === 'fustat' ||
+          noteFont === 'gsf' ||
+          noteFont === 'system'
+        ) {
           root.dataset.noteFont = noteFont;
         }
         // The page frame's resolved paint (src/theme/pageFrame.ts), so it
@@ -178,11 +185,11 @@
          these rules are unlayered and would beat the app's. -->
     <style>
     .boot-loader {
-      --bg: #f7f7f7;
-      --fg: #222222;
+      --bg: #f5f6f8;
+      --fg: #1f2328;
       --error-bg: #fdeaec;
       --error-fg: #b8475a;
-      --hover-bg: #f7f8f8;
+      --hover-bg: #f4f5f7;
       --tile-radius: 24px;
       --button-radius: 12px;
       --title-size: clamp(
@@ -217,42 +224,6 @@
       --error-fg: #f38ba8;
       --hover-bg: #232c3a;
     }
-    [data-style="notion"] .boot-loader {
-      --bg: #f7f7f5;
-      --fg: #37352f;
-      --error-bg: #fbe4e4;
-      --error-fg: #d44c47;
-      --hover-bg: #f7f7f6;
-      --tile-radius: 10px;
-      --button-radius: 6px;
-      --title-size: 1.25rem;
-      --title-weight: 600;
-      --title-line-height: 1.35;
-      --subtitle-size: 0.875rem;
-      font-family:
-        ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
-        sans-serif;
-    }
-    [data-style="notion"][data-theme="frappe"] .boot-loader {
-      --bg: #1d1d1f;
-      --fg: #d8d7d5;
-      --error-bg: #301f1e;
-      --error-fg: #df7773;
-      --hover-bg: #2a2a2e;
-    }
-    [data-style="notion"][data-theme="mocha"] .boot-loader {
-      --bg: #171717;
-      --fg: #d4d4d2;
-      --error-bg: #2e1c1b;
-      --error-fg: #df7773;
-      --hover-bg: #252525;
-    }
-    @media (max-width: 767px) {
-      [data-style="notion"] .boot-loader {
-        --title-size: 1.125rem;
-        --subtitle-size: 0.8125rem;
-      }
-    }
     .boot-loader > span {
       position: relative;
       width: 28px;
@@ -279,7 +250,7 @@
       animation-delay: calc(2.5s / -3);
     }
     /* The reload message the script above writes over the spinner, in
-                                                                                   ErrorState's page variant (src/components/app/ErrorState.tsx). */
+                                                                                                               ErrorState's page variant (src/components/app/ErrorState.tsx). */
     .boot-loader > div {
       display: flex;
       flex-direction: column;

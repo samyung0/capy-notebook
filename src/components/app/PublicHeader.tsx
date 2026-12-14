@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { MaterialAuthor } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -17,12 +16,13 @@ import { getLocale, m } from '@/i18n';
 function PublicThemeButton() {
   return (
     <IconButton
+      className="hover:bg-fg/10"
       data-public-theme-toggle=""
       icon="moon"
       // Important: Icon sets an inline display.
       iconClassName="dark:hidden!"
       type="button"
-      variant="ghost-hover"
+      variant="ghost"
     >
       <Icon className="hidden! dark:block!" name="sun" />
       <span className="sr-only dark:hidden">{m.public_theme_dark()}</span>
@@ -35,31 +35,13 @@ function PublicThemeButton() {
 
 /** Every visitor gets the same header: it never reads auth, so it cannot shift
  * or flash, and the edge cache stays shared. Signed-in visitors who press Sign
- * in land on the dashboard. Phones show only Sign up, whose page links to sign
- * in, so the header fits 360px. */
+ * in land on the dashboard. */
 export function PublicNav() {
   return (
     <nav aria-label={m.summary_profile()} className="flex items-center gap-2">
       <PublicThemeButton />
-      <Button
-        asChild
-        className="hidden sm:inline-flex"
-        size="lg"
-        variant="ghost-hover"
-      >
+      <Button asChild>
         <a href="/sign-in">{m.action_sign_in()}</a>
-      </Button>
-      {/* Phones get the icon alone; the label stays for screen readers. */}
-      <Button
-        asChild
-        className="h-(--control-h) w-10 min-w-0 rounded-xl px-0 sm:h-(--button-h-lg) sm:w-auto sm:min-w-24 sm:rounded-button-xl sm:px-6.5"
-        size="lg"
-      >
-        <a href="/sign-up">
-          {/* Important: Icon sets an inline display. */}
-          <Icon className="sm:hidden!" name="profile" />
-          <span className="max-sm:sr-only">{m.summary_sign_up()}</span>
-        </a>
       </Button>
     </nav>
   );
@@ -96,24 +78,5 @@ export function PublicByline({
         })}
       </span>
     </p>
-  );
-}
-
-/** The summary page's card layout for SPA pages signed-out visitors open. */
-export function PublicPage({ children }: { children: ReactNode }) {
-  return (
-    <div className="page-frame t-body relative flex h-dvh flex-col bg-page p-1.5 text-fg sm:p-2.5">
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-card-xl bg-surface shadow-card">
-        <header className="flex min-h-16 shrink-0 items-center justify-between gap-4 px-4 sm:min-h-[98px] sm:px-7">
-          <a className="font-extrabold text-base" href="/">
-            Capy Notebook
-          </a>
-          <PublicNav />
-        </header>
-        <main className="mx-auto flex w-full max-w-[760px] flex-1 flex-col pb-6">
-          {children}
-        </main>
-      </div>
-    </div>
   );
 }

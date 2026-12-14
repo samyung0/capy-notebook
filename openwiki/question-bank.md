@@ -51,9 +51,9 @@ opens the topic. It filters the syllabus already loaded, so it sends no request.
 
 The syllabus gives each exam `fullLabel`, a 12 to 15 word `description` (bank
 migration 0006) and `cover`: a style (`symbols`,
-`doodles`, `shelf`, `paper`, `type`, `geo`, `hero`), a `#rrggbb` colour, and the
+`doodles`, `shelf`, `paper`, `type`, `abstract`, `geo`, `hero`), a `#rrggbb` colour, and the
 style's own fields: `kind` (`math`, `latin`, `kana`) for symbols, doodles and
-paper, `pattern` for geo (a GeoPattern generator) and hero (one of 18 Hero
+paper, `pattern` for abstract (`arches`, `sunburst`, `fan`), geo (a GeoPattern generator) and hero (one of 18 Hero
 Patterns), and an optional handwritten `line` for paper. A paper cover's colour is the paper (`cover.PaperPalette`: cream, white, grey, yellow; lines and ink are fixed), so its catalog colour must be one of those. `bank.Cover.Check`
 accepts only those fields. The browser draws the strip from the config, seeded
 by the exam id (`src/lib/coverArt.ts`), so nothing is stored in
@@ -63,7 +63,7 @@ a bucket; the pattern lists in Go and TypeScript must match. The config is
 settings with a `seed` that Shuffle changes, cleared with `clearCover`, copied
 by clone). Covers are fixed
 art in every theme, so their text colours are fixed too: dark on the light
-bookshelf and paper styles, white elsewhere, with a bottom shade on busy art.
+abstract, bookshelf and paper styles, white elsewhere, with a bottom shade on busy art.
 Subjects have no covers of their own. Official exam board logos are not used
 (trademarks; Epo, 2026-10-08). Hero Patterns (CC BY 4.0) and GeoPattern (MIT)
 are credited on the Credits page.
@@ -1105,6 +1105,105 @@ IDs are unique within the material. Note chart/plot/graph voids store their vali
 block under `block`; their Markdown fences round-trip that JSON. Old question
 nodes and old question JSON are rejected, without a compatibility converter.
 
+### Coding questions
+
+Use a regular quiz or bank part with a `coding` answer. The teacher sets
+`language` (`javascript`, `typescript`, `python` or `java`), `starter` and two ordered lists of
+string pairs (`input`, `expected`). Each list takes 1–20 cases. Each string
+takes up to 2,048 characters, and starter and submitted source each take
+up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
+
+Teachers edit starter code and the optional sample answer (`reference`,
+up to 16,384 characters) in separate CodeMirror tabs. The sample answer
+lives in the private key alongside hidden tests. Check all tests runs the
+sample answer locally against both lists. The collapsible case editor
+shows five rows at a time. Edit input or expected output directly in
+the cell. Enter finishes editing and Shift+Enter inserts a newline. JSON edits
+apply to the selected list only, after validation. The view preference
+persists locally.
+
+The learner writes `solve(input)` returning a string. CodeMirror loads in
+the answer field. Run sample tests shows actual and expected strings quoted so
+spaces and line breaks are visible. Other sample returns appear as values,
+so `NaN`, `"NaN"` and `undefined` remain distinct. Invalid values have a
+display-only preview of up to 4,096 characters and submit as null.
+Runtime errors have their own label. The numbered sample buttons show
+each outcome. The first failure opens automatically, with the console
+beside the other values for the selected case. The button runs only the public `samples` locally.
+It sends no results. Assignment autosave can still save the source.
+Checking a practice answer fetches ordered hidden inputs from the
+corresponding `coding-inputs` route for the quiz, shared quiz, embedded
+quiz, review or bank question, runs them and sends source and outputs in the
+one check request. An assignment takes two requests (Epo 2026-12-14): see
+[assignments](study-progress.md#assignments). Both runs use a dedicated browser
+worker. TypeScript compiles to JavaScript once per run using the local
+TypeScript compiler. Syntax and type errors block execution even with Code
+help off. Sample runs and the teacher check display the first compiler
+diagnostic once. Submitting code that fails compilation records null for
+each hidden case. Both JavaScript and
+TypeScript run in QuickJS, Python in CPython 3.12 on WASI, with
+a fresh interpreter context per case. Vite compresses the Python runtime
+for static hosting. QuickJS provides ECMAScript built-ins and a debug console.
+Python provides the standard library modules bundled with its WASI build.
+Runners do not install packages. Sample runs capture `console.log`,
+`console.warn`, `console.error` and Python `print` up to 4,096 characters per
+case. Logs never enter submissions. A worker has 60 seconds to initialize
+and two seconds per case. QuickJS also limits its heap to 8 MiB, stack
+to 256 KiB and execution to 500 ms. Python has no app-set memory ceiling.
+
+For Java use a single file containing `public class Solution` with
+`public static String solve(String input)`. Write debug output with
+`System.out.println` or `System.err.println`. Java has syntax highlighting
+and compiler errors on Run. The live Code help switch is omitted for Java.
+The first Java run loads the pinned `@live-codes/java-wasm` compiler assets.
+This build supports `java.util.Scanner`, unlike the initial playground
+[experiment](../bench/coding/reports/2026-12-14-java.md). Treat its standard
+library as a subset. No browser interop, external dependencies or threads
+are provided.
+
+`javaCompiler.worker.ts` compiles once per run. One idle compiler stays
+warm for 60 seconds. Each case receives a new `javaCase.worker.ts` with
+the compiled WebAssembly module and its own input. Only the compiler uses
+TeaVM's JS loader. The case worker instantiates the module with restricted
+imports, bounds linear memory to 16 MiB and has the same two-second deadline,
+which starts once the worker has loaded (it posts `ready`), as the other
+runner's does. The imports hold the `Math` functions `java.lang.Math` and
+`Random` compile to; `System.in`, `System.nanoTime` and `Thread.sleep` have
+no import and fail every case with a runtime error.
+The linear memory limit excludes browser-managed WebAssembly GC objects.
+An engine without JS string builtins leaves them as imports of the compiled
+module: the compiler worker reports no runner, which blocks the run.
+Verify the argument bridge and worker tests when upgrading the compiler.
+A compiler/runtime startup failure blocks submission. The pinned compiler
+emits invalid WASM for a loop that never exits and changes nothing, such as
+`while (true) {}` or one that only prints: the function ends without its
+return value and the browser refuses the module. `javaRepair.ts` finds each
+such function by halving over the code section and ends it with an
+`unreachable` that is never run, so each case runs: an input that reaches the
+loop exceeds the time limit and the others return (Epo 2026-12-14). A module
+that is still refused blocks submission as before.
+
+The shared editor uses the current Catppuccin palette and a steady drawn
+caret. Code help is opt-in. The active editor loads the TypeScript language
+service for JavaScript and TypeScript or Pyrefly WASM for Python on demand. Completion
+and diagnostics run in one local worker, released on disable, unmount,
+switching active editors or 60 seconds of inactivity.
+
+Assignment draft and submit requests each have a 4 MiB JSON body limit
+across all answers. Starter code, test inputs, expected outputs and
+teacher reference answers are absent from this payload.
+
+The browser sends each part's outputs in hidden test order: with the source
+in a practice check, after the submit for an assignment. Failed runs
+use null, distinct from an empty string. Go compares exactly and awards
+the fraction of hidden tests passed, rounded down to a half mark. Samples
+carry no marks. A checked learner sees the test results without the private
+test pairs. Hidden inputs are observable (an assignment's only once its
+attempt is submitted) and browser outputs are claims.
+The score cannot establish that the submitted program produced them.
+Teachers can retrieve the original cases and work for independent checking
+through MCP. See [assignments](study-progress.md#assignments).
+
 ## Editing and assets
 
 A quiz is edited where it is open, like a flashcard set: for someone who may
@@ -1253,6 +1352,13 @@ Paraglide. MathLive renders formulas in both viewing and editing, including
 question-editing previews. Read-only previews use the shared `MathPreview`
 component with matching fonts/layout and no keyboard or menu controls. `BlockToolbar`
 is shared by question blocks, note embeds, tables and columns.
+
+Chart data and ordinary question tables share `TableGrid`, with row and column
+menus for insertion or deletion and add bars at the right and bottom edges.
+The chart's first column holds labels. Only series columns can be inserted
+or deleted, and a pie or stacked chart keeps one series. Chart fields commit
+to their live binding by id. Row dragging remains specific to ordinary tables.
+Graph row menus align the fields, Hide switch and separator above Delete.
 
 Charts reuse the SVG renderer extracted from ChatChart. A chart's category
 labels may be empty (every validator and the embed catalog's chart schema,
@@ -1922,10 +2028,10 @@ stored for offline (`persisted`). Every bank write (`refresh` in
 its questions made, edited, deleted, copied or moved) and a workspace's,
 quiz's or flashcard set's privacy change invalidate every Explore list
 (`qk.exploreAll`), More from included, as does a cover set on a bank, quiz
-or flashcard set. The grid is `ExploreGrid` (by its own width: two columns
-up to 620px, then cards of at least 280px with a 20px gap, so three 364px
-cards at 1440px, larger than the other lists', Epo 2026-12-06; text steps up
-on cards from 320px) with `ListEnd`; loading,
+or flashcard set. The shared `CollectionGrid` uses two columns from 280px,
+three from 730px and four or more from 1100px of available space.
+Explore caps card width at 360px and steps up text at 320px.
+It loads more with `ListEnd`; loading,
 paused, failed and empty states are the list pages' (`common_no_matches` /
 `common_nothing_yet`), the skeletons the cards' shape.
 
@@ -1933,31 +2039,36 @@ paused, failed and empty states are the list pages' (`common_no_matches` /
 one landscape block per item, 16:10 (3:2 on a phone's narrower card, for the
 text), so every card in a row is the same height: the author's picture and
 name top-left, the title (two lines) and a plain kind line ("Quiz · 20
-questions", no icons) bottom-left. With a cover (`shownCover`) the block is
+questions", no icons) bottom-left. Cards under 200px shorten “Question bank”
+to “Bank” to leave room for the question count. With a cover (`shownCover`) the block is
 only the cover: style art or an image cover's image cropped around its focal
 point (`CoverFill`), white text over a dark fade, or near-black over a pale
 one on light style art (paper, shelf; `paint.light`, as covers elsewhere).
-Without one the kind's tint (workspace the accent-1 tint, bank info, flashcard
-set success, quiz Catppuccin peach over the card colour; all follow the theme)
-carries the default picture between the author and the title, faded into the
-tint under the text: a bank's newest question on stacked pages
-(`QuestionPreview stacked`), a quiz's first question and two choices on a
-page, a set's first card with one tilted behind; a workspace without a cover
-is its tint alone. An image cover whose image is gone (no `imageUrl`) shows
-the default look. The query is marked in a title on a tint. The face
-(`ExploreCardFace`, `exploreFace`) is also the cover picker's preview.
+An unset cover or missing image uses `defaultCover`. The ID picks a stable
+colour and pattern across renames, refreshes and grids for all four kinds.
+The same artwork appears on note, quiz and set banners. These cards need no
+content preview. Individual questions inside a bank still show their content.
 
-**Covers** (Epo 2026-12-05): a bank's owner sets its cover from the ⋮ on the
-bank's page (beside Share; Change cover, Edit details, Duplicate, Delete) and
-in the bank list (`BankMenu`); a quiz's or flashcard set's editors from its ⋮
-in Files (`useBlockActions`, owners) and in a workspace's file tree and the
-open item's header (`ContentActions`); a workspace's managers in Workspace
-settings (`CoverField`). Each opens `CoverPicker`
-(`src/features/workspace/CoverPicker.tsx`, `src/features/explore/ItemCoverDialog.tsx`),
-mounted when opened: tabs Covers (every style, its variants, colours and
-Shuffle) and Upload (none for a workspace not made yet). Upload takes a
+**Covers** (Epo 2026-12-13). A bank owner opens Settings from the bank
+page or list menu (`BankMenu`). `BankFormDialog` edits the name (fixed for
+My bank), description and cover together. For quizzes and flashcard sets
+Settings in Files (`useBlockActions`, owners), the workspace tree or the
+item header (`ContentActions`, editors) opens the same name, banner and
+tag form as the open item's Settings (`ItemDetailsDialog`). Workspace
+managers use Workspace settings. All use `CoverField` and `CoverPicker`.
+
+Files opens Settings directly from the list row. For a quiz or set the
+caller owns and has an editing role on, the row carries `settingsTags`
+(an empty array for an untagged item). A frozen account cannot open the
+form. The metadata patch checks editing rights again on save. Workspace
+tree references still need a material read to supply the form.
+
+Abstract has nine patterns. Shuffle changes the geometry of the selected
+pattern. Flat colour uses a solid fill. Subject symbols, Bookshelf and
+Exercise paper remain available. Saved Geo, Hero, Icon doodles and Big
+type still display until replaced or reset. The Upload tab appears once an item exists. It takes a
 dropped or chosen image, shrinks it in a worker (`fitCoverImage`: WebP, JPEG
-on Safari, long side 1600px, the 2 MiB image cap), samples its average colour
+when WebP encoding is unavailable, long side 1600px, 1 MiB after fitting), samples its average colour
 as the cover's `color`, and shows it whole in a frame with a window of the
 card's 16:10 shape over it (`FocalFrame`): dragging, or the arrow keys on its
 handle (a slider along that one axis, Home and End its ends), moves the
@@ -1965,20 +2076,15 @@ window along the axis the image has room on, which is the focal point
 `x`/`y`; the card preview beside it follows. Replace image and Remove image
 change only the draft. Use cover uploads a new image through the item's
 cover-uploads route (`uploadCoverImage`, the editor-asset upload flow) and
-saves `cover` with its asset; Remove cover sends `clearCover` (`coverPatch`;
-writes never send `imageUrl`). The upload happens once: a save that fails
-keeps its asset for the next try. While either saves the picker cannot be
-closed, and nothing saves once it is gone. A picked image shows by a local
-`blob:` link, which the picker revokes when it closes unless Use cover handed
-it out: Workspace settings keeps showing it until the form saves
-(`CoverField` owns it and revokes it when another cover replaces it or the
-form closes), and a bank, quiz or set revokes it once the server has saved
-(`revokeLocalImage`). An image that fails to load in the picker leaves the
+hands its asset to the form. Save writes the changed fields, including
+`cover` without its read URL, or `clearCover` for Reset cover. The picker
+keeps the upload's local `blob:` link until it closes or hands the link to
+`CoverField`, which revokes it on replacement or unmount.
+An image that fails to load in the picker leaves the
 drop box. Workspace settings sends `cover` only when the field changed
-(`submittedValues`); a new workspace's or copy's art cover takes its preview's
-seed, an image cover none, and Clone starts from the source's shown cover
-(`shownCover`: none once its image is gone). Files' grid shows a quiz's or
-set's cover in place of its preview (`Thumbnail.cover`), its count pill kept.
+(`submittedValues`); a new workspace or copy keeps the preview seed for
+generated art, while an image or flat colour takes none, and Clone starts from the source's shown cover
+(`shownCover`: none once its image is gone). Files and Recent files use the same landscape face as Explore for quizzes and sets, including the count under the title.
 The uploader's cover images are rows of the Files list (`EmbedItem`, purpose
 `cover`): "Cover of" their item (`materialTitle`, a default bank My bank)
 with the image icon, opening the item (`materialId`,
@@ -1996,7 +2102,7 @@ each opening to its content, and the caller's own public standalone quizzes
 and sets; its search tolerates typos as the server's `search_typos` does. The
 three cover-uploads routes keep an upload's bytes as an object URL for the
 tab, and every cover write (`coverWrite`) stores the cover with its link, so
-Change cover works end to end on the caller's banks, quizzes, sets and
+Settings works end to end on the caller's banks, quizzes, sets and
 workspaces (the demo images are generated abstract art in
 `src/mocks/fixtures/covers/`; a reload resets them, as all mock data). The
 caller's own image cover on Shared cell biology cards is a Files row
@@ -2084,8 +2190,8 @@ learners' open answers have the same 5,000-character cap, counted on the
 written text with its formulas as `$…$` LaTeX. A learner writes a long answer
 in `TextEditor` with `answer` (Epo 2026-11-16, mock B at
 claude.ai/artifact/Ldhc6HwtzkHbXbTEp2zQ7Z): text on ruled lines, one
-Formula button (it opens the Σ templates: Formula, Sum, Integral, Limit, Nth
-root, Logarithm, Vector), the formula keyboard and the formula menu beside it,
+borderless Formula button (its Σ templates start with + New formula, then Sum,
+Integral, Limit, Nth root, Logarithm and Vector), the formula keyboard and the formula menu beside it,
 the character count at the right; an inline formula on the ruled lines is
 marked by an accent underline on its line while edited or selected, not an
 outline the line would clip (`FormulaUnderline` in `TextEditor.tsx`,
@@ -2093,7 +2199,23 @@ outline the line would clip (`FormulaUnderline` in `TextEditor.tsx`,
 not on it, puts the caret on the side clicked (`FormulaCaretPlugin` in `src/features/notes/formulaCaret.ts`, notes too: Chrome lands it in
 the formula's hidden spacer, where typing wrote nothing); the editor loads lazily, and a read-only or checked answer is a
 `TextView` on the same lines. Results, Approve and the report draw the answer
-with its formulas (`TextView marks`). A marking point is edited in place as
+with its formulas (`TextView marks`). Inline formulas have 3 px on each side in both views.
+In the question editor and long answers, a single click opens MathLive. Enter
+completes a LaTeX command such as \frac and leaves its first placeholder selected;
+only a command typing just expanded stays open this way (`MathField`'s `typed`),
+so Enter after a template from the formula menu commits it with its placeholders.
+Enter in a completed formula returns to the surrounding text. Escape selects an existing formula
+for deletion. A new vector opens with its argument selected for typing.
+A formula opens on its own only when it is blank or a template just put in with
+the caret in it; one Undo restores (its batch in Slate's `redos`) or one under a
+range selection stays closed until clicked (Epo 2026-12-14, `Equation` in
+`src/features/questions/TextEditor.tsx`). Only a template just put in opens
+with its first placeholder selected (`MathField`'s `inserted`, notes'
+`EquationBody` too): a saved formula reopened opens with the caret at its
+end, so Copy as LaTeX copies all of it (Epo 2026-12-14). The static preview
+resets the reading font's variation settings as the field does
+(`[data-math-preview]` in `src/styles/tailwind.css`).
+A marking point is edited in place as
 the Solution's text is (`BlocksColumn` with `inline`: bold, italic,
 underline and inline formulas, no display formulas), and every place that
 shows points draws them with `TextView marks`. The grading model receives the
@@ -2402,7 +2524,7 @@ every formula, and re-renders only named question ids after a fix. See its
 `server/cmd/bank` migrates, writes exams, publishes and reports status.
 `go run ./cmd/bank exams ../lab/questions/syllabi` upserts every catalog's exam
 (label, full label, position, cover); a catalog without a cover keeps the stored
-one, and a new exam without one gets `bank.DefaultCover`, a GeoPattern in a
+one, and a new exam without one gets `bank.DefaultCover`, an abstract pattern in a
 palette colour picked from its id. Publication files topics only under an exam
 that already exists. Bank migration `0005_exam_covers.sql` adds the two exam
 columns and fills the pilot's HKDSE and IELTS. Publication uploads

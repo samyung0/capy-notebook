@@ -6,7 +6,7 @@ import { formatPoints } from '@/features/quizzes/grade';
 import { questionsLabel } from '@/features/study/practice/practiceText';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import {
   dateLabel,
   dateTimeLabel,
@@ -44,7 +44,7 @@ export function AssignmentFacts({
   dueLeft: boolean;
   overdue: boolean;
   waiting?: ReactNode;
-  workspace?: Pick<TodoWorkspace, 'iconId' | 'name'>;
+  workspace?: Pick<TodoWorkspace, 'iconId' | 'iconImageUrl' | 'name'>;
 }) {
   const facts: { icon: IconName; label: string; value: ReactNode }[] = [];
   if (workspace)
@@ -55,9 +55,9 @@ export function AssignmentFacts({
         <span className="flex min-w-0 items-center gap-2">
           <img
             alt=""
-            className="size-4.5 shrink-0 rounded-[4px]"
+            className="size-4.5 shrink-0 rounded-[4px] object-cover"
             height={18}
-            src={iconUrl(workspace.iconId)}
+            src={workspaceIconUrl(workspace)}
             width={18}
           />
           <span className="truncate">{workspace.name}</span>

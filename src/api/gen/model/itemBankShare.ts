@@ -8,6 +8,8 @@ import type { ItemBankShareRole } from './itemBankShareRole.ts';
 
 export interface ItemBankShare {
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   name: string;
   role: ItemBankShareRole;
   workspaceId: string;

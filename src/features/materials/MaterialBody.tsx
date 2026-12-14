@@ -39,7 +39,6 @@ import { TabContent } from '@/components/app/tabPanel';
 import { FileBanner } from '@/components/banners/FileBanner';
 import { SaveBanner } from '@/components/banners/SaveBanner';
 import { FloatingBarContext } from '@/components/ui/floatingBarContext';
-import { Icon } from '@/components/ui/Icon';
 import {
   isAccessRefused,
   isRefusedRead,
@@ -893,7 +892,8 @@ function PracticeButton({
   const navigate = useNavigate();
   return (
     <ItemAction
-      icon={<Icon name="play" size={15} />}
+      className="font-semibold text-link hover:text-link-hover [&>svg]:fill-current"
+      icon="play"
       onClick={() =>
         kind === 'quiz'
           ? navigate({

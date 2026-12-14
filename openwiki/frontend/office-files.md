@@ -1922,9 +1922,9 @@ and take relative colour syntax (`from var(--token) h s l`); on Chrome and Edge
 111–118, which lack it, an `@supports` fallback gives every docx-react rule
 that reads them (menus, dropdowns, buttons, tooltips, focus rings) Capy's
 tokens directly, repeating the compiled selectors so the `dark:` ones keep
-their weight. The host sends `set-appearance` (`style`, `theme`,
+their weight. The host sends `set-appearance` (`style`, `radius`, `theme`,
 `narrow` below lg, `compact` below md, `locale`) before `load`, on every change and again after
-every runtime boot; the runtime sets `data-style`/`data-theme` and `lang` on
+every runtime boot; the runtime sets `data-style`/`data-radius`/`data-theme` and `lang` on
 its root, sets its own locale, passes `colorMode` and the editor's zh-CN
 strings for `zh` to `DocxEditor`, and hides the narrow controls. The host
 sends `set-capabilities` after every boot and whenever editing pauses or

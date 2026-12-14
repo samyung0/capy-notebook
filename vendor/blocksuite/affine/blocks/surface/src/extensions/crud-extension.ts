@@ -130,7 +130,7 @@ export class EdgelessCRUDExtension extends Extension {
         ...props,
       });
       key && this.std.get(EditPropsStore).recordLastProps(key, props);
-      // Capy (local change 98): text auto-fit, formatting and resize-to-one-size
+      // Capy (local change 99): text auto-fit, formatting and resize-to-one-size
       // bypass the selection frame. Store their linked points with the new box.
       if (
         typeof props.xywh === 'string' &&

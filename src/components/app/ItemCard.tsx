@@ -16,7 +16,6 @@ import { Icon } from '@/components/ui/Icon';
 import type { PickContext } from '@/features/files/useFileSelection';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { iconUrl } from '@/lib/icon-catalog';
 import type { ListView } from './ListToolbar';
 import {
   ariaSort,
@@ -144,7 +143,7 @@ export function ItemCard({
   place,
   preview,
   workspace,
-  workspaceIconId,
+  workspaceIconSrc,
   workspaceLost = false,
   details,
   meta,
@@ -181,7 +180,7 @@ export function ItemCard({
   preview?: ReactNode;
   /** The list's column; the grid card's bottom line, before `meta`. */
   workspace?: string;
-  workspaceIconId?: string;
+  workspaceIconSrc?: string;
   /** The viewer lost access to the workspace but still pays for the item. */
   workspaceLost?: boolean;
   /** Question or card count, file size. */
@@ -267,7 +266,7 @@ export function ItemCard({
               {!place && workspaceLabel && (
                 <WorkspaceCell
                   className="max-md:gap-1.5 max-md:[&>img]:size-4 max-md:[&>span]:line-clamp-1"
-                  iconId={workspaceIconId}
+                  iconSrc={workspaceIconSrc}
                   lost={workspaceLost}
                   name={workspaceLabel}
                 />
@@ -370,12 +369,12 @@ export function ItemCard({
                 name="error"
               />
             ) : (
-              workspaceIconId && (
+              workspaceIconSrc && (
                 <img
                   alt=""
-                  className="size-4.5 shrink-0 -translate-y-px rounded-[4px]"
+                  className="size-4.5 shrink-0 -translate-y-px rounded-[4px] object-cover"
                   height={18}
-                  src={iconUrl(workspaceIconId)}
+                  src={workspaceIconSrc}
                   width={18}
                 />
               )

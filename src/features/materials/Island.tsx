@@ -8,7 +8,13 @@ import { createContext, type ReactNode } from 'react';
    so `children` must be exactly what that island renders from them. In the
    app the wrapper is inert. */
 
-export type IslandName = 'embed' | 'figure' | 'html' | 'media' | 'mermaid';
+export type IslandName =
+  | 'embed'
+  | 'figure'
+  | 'film'
+  | 'html'
+  | 'media'
+  | 'mermaid';
 
 export function Island({
   children,

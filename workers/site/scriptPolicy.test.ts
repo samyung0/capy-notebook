@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PAGE_POLICY } from 'capy-share-render';
 import { describe, expect, it, vi } from 'vitest';
+import { MATERIAL_SCHEMA_VERSION } from '../../src/lib/const';
 import {
   DEV_SHARE_LINK_SECRET,
   sharePath,
@@ -162,6 +163,29 @@ describe('enforced script policy', () => {
       'https://ph.example.com/ingest/array/phc_project/config.js',
     ]);
     expect(posthog('')).toEqual([]);
+  });
+
+  it('allows the same-origin film engine document on shared notes', async () => {
+    const note = {
+      ...quiz,
+      content: {
+        schemaVersion: MATERIAL_SCHEMA_VERSION,
+        value: [{ children: [{ text: 'Films' }], id: 'p', type: 'p' }],
+      },
+      embeds: [],
+    };
+    const response = await handleSiteRequest(
+      request(QUIZ_PAGE.replace('/quizzes/', '/notes/')),
+      env(),
+      answer(note)
+    );
+    expect(response.status).toBe(200);
+    const policy = response.headers.get('Content-Security-Policy');
+    expect(directives(policy)['frame-src']).toEqual([
+      'https://app.example.test/films/engine-frame.html',
+      ...directives(PAGE_POLICY)['frame-src'],
+    ]);
+    expect(locked(policy)).toEqual(LOCKED);
   });
 
   it('is sent with every page the Worker renders, error pages and HEAD included', async () => {

@@ -21,11 +21,21 @@ const { document, window } = parseHTML(
   '<!doctype html><html><body></body></html>'
 );
 Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
+Object.assign(document, { oninput: null });
 
 vi.mock('@/components/ui/Dialog', () => ({ useIsPhone: () => false }));
+vi.mock('@/components/ui/Select', async (load) => ({
+  ...(await load<typeof import('@/components/ui/Select')>()),
+  Select: () => null,
+}));
 // Menus and the type select stay shut here; this DOM has no layout for them.
+vi.mock('@/features/quizzes/coding/SourceEditor', () => ({
+  default: ({ label }: { label: string }) => <div>{label}</div>,
+}));
 vi.mock('@/components/ui/Popover', () => ({
   Popover: () => null,
+  PopoverClose: () => null,
+  PopoverContent: () => null,
   PopoverTrigger: () => null,
 }));
 vi.mock('@/components/ui/ToolbarButton', () => ({
@@ -172,6 +182,34 @@ const blockTexts = () =>
   current.parts[0].blocks.map((block) =>
     block.type === 'text' ? block.text : block.type
   );
+
+it('authors coding samples and hidden tests independently', async () => {
+  root = createRoot(host);
+  await act(async () => root.render(<Card start={blankQuestion()} />));
+  await act(async () => typeSelect.pick('coding'));
+  const hidden = [...host.querySelectorAll('button')].find(
+    (button) => button.textContent === m.question_coding_hidden() + ' · 1'
+  );
+  await act(async () => hidden?.click());
+  const add = [...host.querySelectorAll('button')].find(
+    (button) => button.textContent === m.question_coding_add_hidden()
+  );
+  await act(async () => add?.click());
+  const test = { expected: '', input: '' };
+  expect(current.parts[0].answer).toMatchObject({
+    hidden: [test, test],
+    samples: [test],
+    type: 'coding',
+  });
+  const label = m.question_ui_remove_item({
+    label: m.question_coding_hidden(),
+    number: 2,
+  });
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)?.click()
+  );
+  expect(current.parts[0].answer).toMatchObject({ hidden: [test] });
+});
 
 it('closes the open text when a figure above it goes', async () => {
   await showEditingB();
