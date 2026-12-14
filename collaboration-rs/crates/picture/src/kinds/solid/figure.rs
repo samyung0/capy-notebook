@@ -478,12 +478,13 @@ fn faces_bend(solid: &Solid, a: usize, b: usize) -> Option<([V3; 2], V3)> {
     Some(([arm(&solid.flats[a]), arm(&solid.flats[b])], middle))
 }
 
-/// `parallelMarks`: use the same screen direction for opposite endpoint orders.
-fn parallel_marks([[x, y], [a, b]]: [V2; 2], count: u8) -> Vec<Vec<V2>> {
+/// Keep ticks centred and move chevrons along the canonical direction so
+/// reversing the two endpoints leaves both sets of marks in the same place.
+fn segment_marks([[x, y], [a, b]]: [V2; 2], parallel: u8, ticks: u8) -> Vec<Vec<V2>> {
     let dx = a - x;
     let dy = b - y;
     let length = dx.hypot(dy);
-    if count == 0 || length < 12.0 + 6.0 * f64::from(count) {
+    if length < EPS {
         return Vec::new();
     }
     let by = if dx < 0.0 || (dx == 0.0 && dy < 0.0) {
@@ -492,18 +493,32 @@ fn parallel_marks([[x, y], [a, b]]: [V2; 2], count: u8) -> Vec<Vec<V2>> {
         length
     };
     let (u, v) = (dx / by, dy / by);
-    (0..count)
-        .map(|i| {
-            let shift = 6.0 * (f64::from(i) - f64::from(count - 1) / 2.0);
-            let at = |along: f64, across: f64| {
-                [
-                    (x + a) / 2.0 + (along + shift) * u - across * v,
-                    (y + b) / 2.0 + (along + shift) * v + across * u,
-                ]
-            };
-            vec![at(-3.0, -5.0), at(3.0, 0.0), at(-3.0, 5.0)]
-        })
-        .collect()
+    let at = |along: f64, across: f64| {
+        [
+            (x + a) / 2.0 + along * u - across * v,
+            (y + b) / 2.0 + along * v + across * u,
+        ]
+    };
+    let mut marks = Vec::new();
+    let room = (12.0 + 6.0 * f64::from(parallel)) * if ticks > 0 { 2.0 } else { 1.0 };
+    if length >= room {
+        let offset = if ticks > 0 { 0.15 * length } else { 0.0 };
+        for i in 0..parallel {
+            let shift = offset + 6.0 * (f64::from(i) - f64::from(parallel - 1) / 2.0);
+            marks.push(vec![
+                at(shift - 3.0, -5.0),
+                at(shift + 3.0, 0.0),
+                at(shift - 3.0, 5.0),
+            ]);
+        }
+    }
+    if length >= 6.0 + 5.0 * f64::from(ticks) {
+        for i in 0..ticks {
+            let shift = 5.0 * (f64::from(i) - f64::from(ticks - 1) / 2.0);
+            marks.push(vec![at(shift, -5.0), at(shift, 5.0)]);
+        }
+    }
+    marks
 }
 
 /// `trimEdges`: split a mesh run only at overlaps with a styled segment,
@@ -583,6 +598,7 @@ pub struct Label {
 /// A drawn mark's kind, for its label's font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
+    Name,
     Section,
     SectionLabel,
     Text,
@@ -756,6 +772,17 @@ fn manual_position(frame: [f64; 4], [x, y]: V2, [dx, dy]: V2, text: &str, size: 
     within_card(frame, [x + dx, y + dy], half_width(text, ratio), ratio)
 }
 
+/// End the leader just outside the caption, including after a resize.
+fn leader_line(anchor: V2, [x, y]: V2, text: &str, ratio: f64) -> Option<FigureLine> {
+    let (dx, dy) = (x - anchor[0], y - anchor[1]);
+    let f = ((half_width(text, ratio) + 1.0) / dx.abs()).min(10.0 * ratio / dy.abs());
+    (f < 1.0).then(|| FigureLine {
+        line: vec![anchor, [x - dx * f, y - dy * f]],
+        style: Style::Solid,
+        weight: 1,
+    })
+}
+
 struct LabelSpace<'a> {
     offset: Option<V2>,
     size: Option<f64>,
@@ -881,17 +908,8 @@ impl LabelSpace<'_> {
                 .find(free)
                 .unwrap_or_else(|| candidate(0.0, if has_span { -15.0 } else { 0.0 }))
         };
-        let [x, y] = at;
-        let (dx, dy) = (x - anchor[0], y - anchor[1]);
-        if js::hypot(dx, dy) > 28.0 {
-            let f = ((w + 1.0) / dx.abs()).min(10.0 * ratio / dy.abs());
-            if f < 1.0 {
-                mark.lines.push(FigureLine {
-                    line: vec![anchor, [x - dx * f, y - dy * f]],
-                    style: Style::Solid,
-                    weight: 1,
-                });
-            }
+        if js::hypot(at[0] - anchor[0], at[1] - anchor[1]) > 28.0 {
+            mark.lines.extend(leader_line(anchor, at, &text, ratio));
         }
         mark.label = Some(Label {
             at,
@@ -1016,6 +1034,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     }
 
     // A corner's latest name mark, of those its parts keep.
+    let mut drawn: Vec<FigureMark> = Vec::new();
     let mut names: Vec<Label> = Vec::new();
     let mut net_anchors = Vec::<V2>::new();
     for corner in &solid.corners {
@@ -1027,11 +1046,14 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         at: At::Corner(at),
                     },
                 text,
-            } if *part == Some(corner.part) && *at == corner.corner as f64 => Some((text, mark)),
+                leader,
+            } if *part == Some(corner.part) && *at == corner.corner as f64 => {
+                Some((text, mark, *leader))
+            }
             _ => None,
         });
-        let size = renamed.and_then(|(_, m)| m.size);
-        let text = match renamed.map(|(text, _)| text) {
+        let size = renamed.and_then(|(_, m, _)| m.size);
+        let text = match renamed.map(|(text, _, _)| text) {
             Some(Some(text)) => text.clone(),
             _ => net.and_then(|n| n.labels.as_ref()).map_or_else(
                 || corner.letter.to_owned(),
@@ -1055,7 +1077,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         {
             continue;
         }
-        let position = if let Some(d) = renamed.and_then(|(_, m)| m.label_offset) {
+        let position = if let Some(d) = renamed.and_then(|(_, m, _)| m.label_offset) {
             Some(manual_position(
                 p.frame,
                 [x, y],
@@ -1079,11 +1101,16 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
             }
             net_anchors.push([x, y]);
         }
-        names.push(Label {
-            at: position.unwrap_or(at),
-            size,
-            text,
-        });
+        let at = position.unwrap_or(at);
+        if let Some((_, mark, true)) = renamed
+            && let Some(line) = leader_line([x, y], at, &text, size.unwrap_or(14.0) / 13.0)
+        {
+            drawn.push(FigureMark {
+                lines: vec![line],
+                ..FigureMark::new(&mark.id, MarkKind::Name)
+            });
+        }
+        names.push(Label { at, size, text });
     }
 
     // Ready-made centres the marks stand on, as dots (a placed point has
@@ -1234,7 +1261,6 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 .collect::<Vec<_>>()
         });
     let corner_count = names.len();
-    let mut drawn: Vec<FigureMark> = Vec::new();
     for Placed {
         id,
         body,
@@ -1352,35 +1378,43 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     drawn.push(mark);
                 }
             }
-            Body::Point { at, text } => {
+            Body::Point { at, text, leader } => {
                 let Some(at) = point_of(solid, at) else {
                     continue;
                 };
                 let screen = p.on_screen(at);
+                let mut mark = FigureMark::new(id, MarkKind::Point);
+                mark.dot = Some(screen);
                 if let Some(text) = shown_text(text) {
                     let label = away(p.centre, screen, NAME_OUT);
+                    let at = if label_offset.is_some() {
+                        space.position(screen, text, 14.0)
+                    } else {
+                        name_place(
+                            &names,
+                            [&edges, &hidden],
+                            label,
+                            screen,
+                            text,
+                            size.unwrap_or(14.0),
+                        )
+                        .unwrap_or(label)
+                    };
+                    if *leader {
+                        mark.lines.extend(leader_line(
+                            screen,
+                            at,
+                            text,
+                            size.unwrap_or(14.0) / 13.0,
+                        ));
+                    }
                     names.push(Label {
                         size,
-                        at: if label_offset.is_some() {
-                            space.position(screen, text, 14.0)
-                        } else {
-                            name_place(
-                                &names,
-                                [&edges, &hidden],
-                                label,
-                                screen,
-                                text,
-                                size.unwrap_or(14.0),
-                            )
-                            .unwrap_or(label)
-                        },
+                        at,
                         text: text.clone(),
                     });
                 }
-                drawn.push(FigureMark {
-                    dot: Some(screen),
-                    ..FigureMark::new(id, MarkKind::Point)
-                });
+                drawn.push(mark);
             }
             Body::Segment { pen, .. } => {
                 let Some(line) = segment(id) else { continue };
@@ -1404,7 +1438,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 }
                 let mut span = None;
                 let mut longest = 0.0;
-                if pen.parallel > 0 {
+                if pen.parallel > 0 || pen.ticks > 0 {
                     for piece in &lines {
                         if masks.is_some() && pen.style.is_none() && piece.style != Style::Solid {
                             continue;
@@ -1420,7 +1454,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 drawn.push(FigureMark {
                     lines,
                     chevrons: span
-                        .map(|line| parallel_marks(line, pen.parallel))
+                        .map(|line| segment_marks(line, pen.parallel, pen.ticks))
                         .unwrap_or_default(),
                     squares: right_angles(id, line),
                     ..FigureMark::new(id, MarkKind::Segment)
@@ -2214,6 +2248,39 @@ mod tests {
         );
         assert_eq!(mark(&figure, "a").lines.len(), 1);
         assert_eq!(mark(&figure, "s").lines[0].style, Style::Dotted);
+    }
+
+    #[test]
+    fn ticks_stay_centred_when_combined_with_parallel_marks() {
+        let line = [[0.0, 0.0], [100.0, 0.0]];
+        let marks = segment_marks(line, 1, 2);
+        assert_eq!(marks, segment_marks([line[1], line[0]], 1, 2));
+        assert_eq!(marks[0][1], [68.0, 0.0]);
+        assert_eq!(marks[1], [[47.5, -5.0], [47.5, 5.0]]);
+        assert_eq!(marks[2], [[52.5, -5.0], [52.5, 5.0]]);
+        assert_eq!(segment_marks([[0.0, 0.0], [0.0, 16.0]], 1, 2).len(), 2);
+        let ticks = r#"[{"id":"x","type":"segment","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"ticks":3}]"#;
+        let f = drawn(CUBOID, ticks, DEFAULT, Look::Shown, CARD);
+        assert_eq!(mark(&f, "x").chevrons.len(), 3);
+    }
+
+    #[test]
+    fn leaders_join_vertices_and_points_and_stop_outside_the_label() {
+        let marks = r#"[
+            {"id":"name-b0-cuboid-0","type":"name","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"corner":0},"leader":true,"labelOffset":[32,0],"size":26,"text":"P"},
+            {"id":"m","type":"point","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"edge":[0,1],"t":0.4},"leader":true,"labelOffset":[0,-32],"size":13,"text":"M"}
+        ]"#;
+        let f = drawn(CUBOID, marks, DEFAULT, Look::Shown, CARD);
+        let leader = &mark(&f, "name-b0-cuboid-0").lines[0];
+        assert_eq!(leader.weight, 1);
+        let [x, y] = f.names[0].at;
+        assert!(near(leader.line[0], [x - 32.0, y]));
+        assert!(near(leader.line[1], [x - 11.0, y]));
+        let point = mark(&f, "m");
+        let [x, y] = point.dot.unwrap();
+        assert!(near(point.lines[0].line[0], [x, y]));
+        assert!(near(point.lines[0].line[1], [x, y - 22.0]));
+        assert!(leader_line([x, y], [x + 2.0, y], "M", 1.0).is_none());
     }
 
     #[test]

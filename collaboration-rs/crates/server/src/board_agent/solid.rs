@@ -268,6 +268,12 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
                 .into(),
         );
     }
+    let leader = mark.get("leader");
+    if let Some(value) = leader
+        && (!matches!(kind, "name" | "point") || !matches!(value, Any::Bool(_)))
+    {
+        return Err("leader must be a boolean on a name or point".into());
+    }
     let size = mark.get("size");
     if let Some(value) = size {
         use board_catalog::limits::{TEXT_SIZE_MAX, TEXT_SIZE_MIN};
@@ -285,6 +291,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
     let keys = |rest: &[&str]| {
         let all: Vec<&str> = ["id", "on"]
             .into_iter()
+            .chain(leader.map(|_| "leader"))
             .chain(size.map(|_| "size"))
             .chain(offset.map(|_| "labelOffset"))
             .chain(rest.iter().copied())
@@ -332,7 +339,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
                 }
                 required.push("style");
             }
-            for key in ["weight", "parallel"] {
+            for key in ["weight", "parallel", "ticks"] {
                 if mark.contains_key(key) {
                     if index(mark.get(key), 4.0).is_none_or(|n| n < 1.0) {
                         return Err(format!("segment {key} must be 1, 2 or 3"));
@@ -602,8 +609,8 @@ mod tests {
     }
 
     #[test]
-    fn segment_styles_and_parallel_marks() {
-        let mut segment = json!({"id":"AB","on":[{"id":"p","kind":"cube"}],"type":"segment","from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"parallel":3,"weight":1});
+    fn segment_styles_and_parallel_and_equal_length_marks() {
+        let mut segment = json!({"id":"AB","on":[{"id":"p","kind":"cube"}],"type":"segment","from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"parallel":3,"weight":1,"ticks":2});
         for style in ["auto", "solid", "dashed", "dotted"] {
             segment["style"] = json!(style);
             check_solid_mark(&any(segment.clone())).unwrap();
@@ -612,6 +619,9 @@ mod tests {
             ("style", json!("dash")),
             ("parallel", json!(0)),
             ("parallel", json!(4)),
+            ("ticks", json!(4)),
+            ("ticks", json!(1.5)),
+            ("leader", json!(true)),
             ("weight", json!(1.5)),
             ("weight", json!("2")),
         ] {
@@ -626,13 +636,13 @@ mod tests {
         let mark = |value: Value| check_solid_mark(&any(value)).is_ok();
         let on = json!([{ "id": "p1", "kind": "cuboid" }]);
         assert!(mark(
-            json!({ "id": "name-p1-cuboid-3", "on": on, "type": "name", "at": { "part": 0, "corner": 3 }, "text": "D" })
+            json!({ "id": "name-p1-cuboid-3", "on": on, "type": "name", "at": { "part": 0, "corner": 3 }, "text": "D", "leader":true })
         ));
         assert!(!mark(
             json!({ "id": "name-p1-cuboid-2", "on": on, "type": "name", "at": { "part": 0, "corner": 3 }, "text": "D" })
         ));
         assert!(mark(
-            json!({ "id": "P", "on": on, "type": "point", "at": { "part": 0, "edge": [0, 6], "t": 0.5 }, "text": "M" })
+            json!({ "id": "P", "on": on, "type": "point", "at": { "part": 0, "edge": [0, 6], "t": 0.5 }, "text": "M", "leader":false })
         ));
         assert!(!mark(
             json!({ "id": "P", "on": on, "type": "point", "at": { "part": 0, "edge": [6, 6], "t": 0.5 }, "text": "M" })

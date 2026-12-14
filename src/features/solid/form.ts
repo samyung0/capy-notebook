@@ -259,6 +259,7 @@ export type SegmentPen = {
   style?: (typeof SEGMENT_STYLES)[number];
   weight?: 1 | 2 | 3;
   parallel?: 1 | 2 | 3;
+  ticks?: 1 | 2 | 3;
 };
 
 /** What the editor adds: a corner's own name, a placed point and its name, a
@@ -266,8 +267,8 @@ export type SegmentPen = {
  * between a line and a face, the angle between two faces along their shared
  * edge, and a length label. */
 type MarkBody = { size?: number; labelOffset?: [number, number] } & (
-  | { at: CornerRef; text: string; type: 'name' }
-  | { at: PointRef; text: string; type: 'point' }
+  | { at: CornerRef; text: string; leader?: boolean; type: 'name' }
+  | { at: PointRef; text: string; leader?: boolean; type: 'point' }
   | { at: TextAt; text: string; type: 'text' }
   | { at: PointRef[]; type: 'shade' }
   | {
@@ -735,6 +736,13 @@ export function isSolidMark(
     isId,
     on.length === 1 && on[0].kind === 'surface'
   );
+  const hasLeader = Object.hasOwn(mark, 'leader');
+  if (
+    hasLeader &&
+    (typeof mark.leader !== 'boolean' ||
+      (mark.type !== 'point' && mark.type !== 'name'))
+  )
+    return false;
   const hasOffset = Object.hasOwn(mark, 'labelOffset');
   if (
     hasOffset &&
@@ -768,6 +776,7 @@ export function isSolidMark(
       ...rest,
       ...(hasSize ? ['size'] : []),
       ...(hasOffset ? ['labelOffset'] : []),
+      ...(hasLeader ? ['leader'] : []),
     ]);
   const labelKeys = () => (Object.hasOwn(mark, 'text') ? ['text'] : []);
   const validLabel = () =>
@@ -873,7 +882,7 @@ export function isSolidMark(
           'from',
           'to',
           'type',
-          ...['style', 'weight', 'parallel'].filter((key) =>
+          ...['style', 'weight', 'parallel', 'ticks'].filter((key) =>
             Object.hasOwn(mark, key)
           )
         ) &&
@@ -881,7 +890,7 @@ export function isSolidMark(
         isPoint(mark.to) &&
         (!('style' in mark) ||
           SEGMENT_STYLES.some((value) => value === mark.style)) &&
-        ['weight', 'parallel'].every(
+        ['weight', 'parallel', 'ticks'].every(
           (key) =>
             !(key in mark) ||
             mark[key] === 1 ||

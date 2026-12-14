@@ -1,4 +1,4 @@
-import type { Figure, FigureLine, Vec } from './figure';
+import { type Figure, type FigureLine, labelLeader, type Vec } from './figure';
 
 /* A solid's figure painted: on a 2D canvas (the board's card, the editor, Look
  * around) or as SVG (the stamp following the pointer, the saved board's preview),
@@ -63,18 +63,22 @@ function markStrokes(figure: Figure) {
     string,
     { lines: Vec[][]; width: number; dash: number[] }
   >();
-  for (const { lines } of figure.marks) {
-    for (const line of lines ?? []) {
-      const key = line.style + line.weight;
-      const found = strokes.get(key);
-      if (found) found.lines.push(line.line);
-      else
-        strokes.set(key, {
-          dash: dashOf(line.style),
-          lines: [line.line],
-          width: widthOf(line),
-        });
-    }
+  const add = (line: FigureLine<Vec[]>) => {
+    const key = line.style + line.weight;
+    const found = strokes.get(key);
+    if (found) found.lines.push(line.line);
+    else
+      strokes.set(key, {
+        dash: dashOf(line.style),
+        lines: [line.line],
+        width: widthOf(line),
+      });
+  };
+  for (const { lines } of figure.marks) lines?.forEach(add);
+  for (const { anchor, at, size, leader, text } of figure.names) {
+    if (!leader || !anchor) continue;
+    const line = labelLeader(anchor, at, text, size ?? 14);
+    if (line) add(line);
   }
   return [...strokes.values()];
 }

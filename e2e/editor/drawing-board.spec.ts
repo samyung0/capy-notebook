@@ -3747,12 +3747,15 @@ test('solid segment controls keep Auto and offer explicit exam styles', async ({
   await field('Line style').selectOption('dotted');
   await field('Weight').selectOption('3');
   await field('Parallel marks').selectOption('2');
+  await field('Equal-side marks').selectOption('3');
   for (const width of [1280, 360]) {
     await page.setViewportSize({ height: 740, width });
     await expect(field('Line style')).toHaveValue('dotted');
     await expect(field('Weight')).toHaveValue('3');
     await expect(field('Parallel marks')).toHaveValue('2');
     await expect(field('Parallel marks')).toBeInViewport();
+    await expect(field('Equal-side marks')).toHaveValue('3');
+    await expect(field('Equal-side marks')).toBeInViewport();
   }
   await field('Line style').selectOption('auto');
   await expect(field('Line style')).toHaveValue('auto');
@@ -4492,6 +4495,75 @@ async function openPhonePyramid(page: Page) {
   return { choose, click, marks, panel };
 }
 
+test('solid card preview shows the board zoom and leaves the editor open', async ({
+  page,
+}) => {
+  const { click, panel, marks } = await openPhonePyramid(page);
+  const zoom = await page.evaluate(() => {
+    const root = document.querySelector('affine-edgeless-root') as unknown as {
+      gfx: { viewport: { zoom: number } };
+    };
+    return Math.round(root.gfx.viewport.zoom * 100);
+  });
+  await click('Card preview');
+  const dialog = page.getByRole('dialog', { name: 'Card preview' });
+  await expect(dialog).toContainText(zoom + '%');
+  await expect
+    .poll(() => dialog.locator('canvas').evaluate((c) => c.width))
+    .toBeGreaterThan(300);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  expect(await marks()).toEqual([]);
+});
+
+test('divide an edge by ratio and reversed distance, then mark an equal side', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, choose, marks, panel } = await openPhonePyramid(page);
+  const divide = async () => {
+    await click('Point');
+    await click('Divide edge');
+    await choose('Edge', 'A → B');
+  };
+  const input = (name: string) =>
+    panel.getByRole('spinbutton', { exact: true, name });
+  await divide();
+  await input('First part').fill('5');
+  await input('Second part').fill('3');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ at: { edge: [0, 1], t: 0.625 }, type: 'point' }]);
+  await divide();
+  await choose('Divide by', 'Percentage');
+  await input('Percentage').fill('62.5');
+  await expect(panel.getByRole('status')).toContainText('already a point');
+  await choose('Divide by', 'Distance');
+  await click('Reverse');
+  await input('Distance').fill('1');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { type: 'point' },
+      { at: { edge: [0, 1], t: 0.8 }, type: 'point' },
+    ]);
+  await page.setViewportSize({ height: 780, width: 1160 });
+  await click('Segment between two points');
+  await choose('Equal-side marks', '2');
+  await page.mouse.click(504, 576);
+  await page.mouse.click(762, 648);
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { type: 'point' },
+      { type: 'point' },
+      { ticks: 2, type: 'segment' },
+    ]);
+});
+
 test.describe('solid touch labels', () => {
   test.use({ hasTouch: true });
 
@@ -4550,6 +4622,10 @@ test('dragging a vertex name offsets the text in one step and still allows renam
   await expect
     .poll(marks)
     .toMatchObject([{ labelOffset: [32, -23], text: 'P' }]);
+  await click('Label leader');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ labelOffset: [32, -23], leader: true, text: 'P' }]);
   await click('Reset label position');
   await expect.poll(marks).toMatchObject([{ text: 'P' }]);
   expect((await marks())?.[0]).not.toHaveProperty('labelOffset');

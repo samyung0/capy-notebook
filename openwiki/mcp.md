@@ -1212,6 +1212,10 @@ Exam diagrams use the same fields in the editor, viewer and Rust picture.
 `canvas-math` shows how to offset labels, mark parallel sides, vary line weight
 and fill between arcs or functions. `canvas-geometry` explains how an added
 solid segment can override Auto while the underlying mesh keeps its hidden edges.
+Solid segments accept `ticks` (1–3) for equal lengths alongside `parallel`.
+Use `leader: true` on a `name` or `point` for a line back to its anchor.
+An edge point stores its fraction `t` from the first endpoint, including when
+the author divides an edge by ratio, percentage or physical distance.
 A solid `text` mark belongs to one part. Its anchor is a fractional
 position in the drawing frame (`x` and `y` in 0–1) or a point along an
 edge or on a flat face. Free labels stay in the frame as the solid turns.

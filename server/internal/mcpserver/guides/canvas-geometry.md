@@ -235,7 +235,7 @@ Each mark has `id`, `type` and `on`: the parts it stands on, bottom up, each `{"
 A place (point) is one of:
 
 - `{"part", "corner"}`: a corner;
-- `{"part", "edge": [a, b], "t"}`: t from 0 at corner a to 1 at b;
+- `{"part", "edge": [a, b], "t"}`: t from 0 at corner a to 1 at b. For AP ∶ PB = 5 ∶ 3 on AB, put P at `{"part":0,"edge":[0,1],"t":0.625}`. For a distance from A divide it by the true 3D length of AB. The fraction stays fixed when the solid is resized;
 - `{"part", "face", "u", "v"}`: on a flat face.
   - On a polygon face, u is a share along its first side and v along its last, both from its first corner (the corner listed first in its letters above), each 0 to 1. On a three-sided face u + v is at most 1. The face's middle is (0.5, 0.5) on a four-sided face and (1/3, 1/3) on a three-sided one.
   - On a disc, u and v are shares of the radius to the right and to the front: its centre is (0, 0) and its rim at u² + v² = 1.
@@ -244,6 +244,7 @@ Mark types:
 
 - `name` replaces a corner's letter with `text`. List one part in `on`. Give `at` as **an object** with `part` 0 and the corner number. Use the same number in the id `name-<part id>-<kind>-<corner>`. For example, to rename D to X on cuboid p1, use `{"id": "name-p1-cuboid-3", "type": "name", "on": [{"id": "p1", "kind": "cuboid"}], "at": {"part": 0, "corner": 3}, "text": "X"}`. A corner shared by two parts takes its name on either part. The later mark shows.
 - `point`: `{"at": <place>, "text"}`, a dot and its name (`""` for none).
+  - Set `"leader":true` on a `point` or `name` to draw a thin line from the anchor to the label. Use `labelOffset` to move the label clear of other lines.
 - `text` places an independent label. Supply one owner in `on`, 1–{{.Limit.SOLID_TEXT_MAX}} UTF-16 units of `text` and an `at` with `part` 0. For example, `{"id":"caption","type":"text","on":[{"id":"box","kind":"cuboid"}],"at":{"part":0,"x":0.2,"y":0.1},"text":"Front view"}` stays 20% across and 10% down the card as the solid turns. Both fractions range from 0 to 1. For a label that turns with the solid, use an edge place (edge and t) or a face place (face, u and v) instead. A circular rim uses its disc's face coordinates.
 - `shade` fills a face or region with translucent ink behind the lines and names. Give `at` as an array of 3 to {{.Limit.SOLID_FACE_CORNERS_MAX}} places in boundary order. Use a flat, convex polygon. For example, `{"id":"wash","type":"shade","on":[{"id":"box","kind":"cuboid"}],"at":[{"part":0,"corner":0},{"part":0,"corner":2},{"part":0,"corner":6},{"part":0,"corner":4}]}` shades the diagonal section ACGE. Add segments separately for a visible border.
 - `sectionLabel` annotates a flat convex section. Use one polygonal solid in `on` and the same ordered `at` points as a `shade` mark. Use `"measure":"area"` for area. For perpendicular distance use `"measure":"distance"` and set `base` to the zero-based index of a parallel face. Supply the outline segments and any shading separately.
@@ -254,7 +255,7 @@ Mark types:
   - Set `t` strictly between 0 and 1, measured across the part's full extent along the normal. For a horizontal cut, 0.25 is a quarter of the way up from the bottom. For parallel sections, give each a fresh `id` and vary `t` while keeping `tilt` and `bearing` fixed.
 - `segment`: `{"from": <place>, "to": <place>}`, dashed where it runs behind a face or through the inside (a height, a space diagonal) while hidden edges are dashed; with `hidden` one behind a face is not drawn and one through the inside is drawn whole. Its ends need no point marks.
   - This is `"style": "auto"`. Set `style` to `"solid"`, `"dashed"` or `"dotted"` to draw the entire added segment that way, independently of the solid's hidden edges. For a dotted space diagonal keep `hiddenEdges` dashed and set `"style": "dotted"` on the diagonal alone.
-  - Optional `weight` is 1 (thin), 2 (normal) or 3 (bold). Use `parallel` 1 to 3 for matching chevrons. On an automatic segment of a custom solid, they sit on its longest visible span. A projection too short for them omits them.
+  - Optional `weight` is 1 (thin), 2 (normal) or 3 (bold). Use `parallel` 1 to 3 for matching chevrons and `ticks` 1 to 3 for equal lengths. Give equal sides the same number of ticks. For a mesh edge, add a segment joining its corners. On an automatic segment of a custom solid, they sit on its longest visible span. A projection too short for them omits them.
 - `angle`: `{"at": [<place>, <vertex place>, <place>], "text"}`.
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.

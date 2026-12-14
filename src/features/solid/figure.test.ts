@@ -10,8 +10,8 @@ import {
   type Figure,
   facesBend,
   figureOf,
-  parallelMarks,
   project,
+  segmentMarks,
   settledTurn,
   type Turn,
   type Vec,
@@ -484,16 +484,16 @@ it('keeps parallel chevrons facing the same way and skips short projections', ()
     [0, 0],
     [30, 0],
   ];
-  const marks = parallelMarks(ab, 3);
+  const marks = segmentMarks(ab, 3);
   expect(marks).toHaveLength(3);
   expect(marks[1]).toEqual([
     [12, -5],
     [18, 0],
     [12, 5],
   ]);
-  expect(parallelMarks([ab[1], ab[0]], 3)).toEqual(marks);
+  expect(segmentMarks([ab[1], ab[0]], 3)).toEqual(marks);
   expect(
-    parallelMarks(
+    segmentMarks(
       [
         [0, 0],
         [0, 29],
@@ -503,15 +503,96 @@ it('keeps parallel chevrons facing the same way and skips short projections', ()
   ).toHaveLength(0);
 });
 
-it('checks style, weight and parallel keys only on segments', () => {
+it('centres equal-length ticks on the span and separates them from parallel marks', () => {
+  const paths = segmentMarks(
+    [
+      [0, 0],
+      [100, 0],
+    ],
+    1,
+    2
+  );
+  expect(paths).toEqual([
+    [
+      [62, -5],
+      [68, 0],
+      [62, 5],
+    ],
+    [
+      [47.5, -5],
+      [47.5, 5],
+    ],
+    [
+      [52.5, -5],
+      [52.5, 5],
+    ],
+  ]);
+  expect(
+    segmentMarks(
+      [
+        [100, 0],
+        [0, 0],
+      ],
+      1,
+      2
+    )
+  ).toEqual(paths);
+  expect(
+    segmentMarks(
+      [
+        [0, 0],
+        [10, 0],
+      ],
+      0,
+      1
+    )
+  ).toEqual([]);
+  const fig = draw(cuboid, DEFAULT_TURN, 'dashed', [{ ...edgeAB, ticks: 3 }]);
+  expect(marked(fig, 'ab')?.chevrons).toHaveLength(3);
+});
+
+it('draws an optional thin leader from an attached name and point', () => {
+  const marks: SolidMark[] = [
+    {
+      at: corner(0, 0),
+      id: nameId(cuboid[0], 0),
+      labelOffset: [30, 10],
+      leader: true,
+      on: made('cuboid'),
+      text: 'A',
+      type: 'name',
+    },
+    {
+      at: { edge: [0, 1], part: 0, t: 0.625 },
+      id: 'm',
+      labelOffset: [0, -42],
+      leader: true,
+      on: made('cuboid'),
+      text: 'M',
+      type: 'point',
+    },
+  ];
+  for (const mark of marks) {
+    expect(isSolidMark(mark, isId)).toBe(true);
+    const fig = draw(cuboid, DEFAULT_TURN, 'dashed', [mark]);
+    expect(figureSvg(fig, { ink: '#111', quiet: '#222' })).toContain(
+      'stroke-width="0.8"'
+    );
+  }
+});
+
+it('checks style, weight, ticks and parallel keys only on segments', () => {
   for (const style of ['auto', 'solid', 'dashed', 'dotted'])
     expect(
-      isSolidMark({ ...edgeAB, parallel: 3, style, weight: 1 }, isId)
+      isSolidMark({ ...edgeAB, parallel: 3, style, ticks: 2, weight: 1 }, isId)
     ).toBe(true);
   for (const extra of [
     { style: 'dash' },
     { weight: 0 },
     { weight: 1.5 },
+    { ticks: 4 },
+    { ticks: 0 },
+    { leader: true },
     { parallel: 4 },
     { parallel: '1' },
     { parallel: null },

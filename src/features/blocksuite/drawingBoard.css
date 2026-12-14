@@ -2946,21 +2946,59 @@ html.dark:not([data-board-light]) .capy-board {
 .capy-solid-drag-hint [aria-hidden="true"] {
   visibility: hidden;
 }
-.capy-solid-editor button.capy-solid-reset-label {
+.capy-solid-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  touch-action: none;
+  border: 0;
+}
+.capy-solid-preview > div {
+  position: absolute;
+  inset: 8px 8px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+  font-size: 14px;
+  color: var(--affine-text-primary-color);
+  pointer-events: none;
+}
+.capy-solid-preview button {
+  pointer-events: auto;
+}
+.capy-solid-label-actions {
   position: absolute;
   top: 8px;
   right: 132px;
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 140px);
+}
+.capy-solid-editor .capy-solid-label-actions button {
   height: 40px;
   padding: 0 10px;
   font-size: 13px;
   color: var(--affine-text-primary-color);
+  text-align: center;
   background: var(--affine-background-overlay-panel-color);
   border: 1px solid var(--affine-border-color);
 }
-@container viewport (420px <= width < 570px) {
-  .capy-solid-editor button.capy-solid-reset-label {
+.capy-solid-editor .capy-solid-label-actions button[aria-pressed="true"] {
+  color: var(--affine-primary-color);
+  border-color: currentColor;
+}
+@container viewport (420px <= width < 660px) {
+  .capy-solid-label-actions {
     top: 56px;
     right: 8px;
+    flex-direction: column;
     max-width: 120px;
     text-align: center;
   }
@@ -3085,6 +3123,15 @@ html.dark:not([data-board-light]) .capy-board {
 }
 
 .capy-solid-sizes,
+.capy-solid-ratio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.capy-solid-ratio input {
+  width: 100%;
+}
 .capy-solid-actions {
   display: flex;
   gap: 8px;

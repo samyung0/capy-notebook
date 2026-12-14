@@ -244,6 +244,7 @@ pub struct SegmentPen {
     pub style: Option<Style>,
     pub weight: u8,
     pub parallel: u8,
+    pub ticks: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,10 +260,12 @@ pub enum Measure {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<R> {
     Name {
+        leader: bool,
         at: R,
         text: Option<String>,
     },
     Point {
+        leader: bool,
         at: R,
         text: Option<String>,
     },
@@ -313,8 +316,16 @@ impl<R> Body<R> {
     /// `withRefs`: each ref put through `to`.
     fn with_refs<S>(self, mut to: impl FnMut(R) -> S) -> Body<S> {
         match self {
-            Body::Name { at, text } => Body::Name { at: to(at), text },
-            Body::Point { at, text } => Body::Point { at: to(at), text },
+            Body::Name { at, text, leader } => Body::Name {
+                at: to(at),
+                text,
+                leader,
+            },
+            Body::Point { at, text, leader } => Body::Point {
+                at: to(at),
+                text,
+                leader,
+            },
             Body::Text { at, text } => Body::Text { at: to(at), text },
             Body::Shade { at } => Body::Shade {
                 at: at.into_iter().map(to).collect(),
@@ -437,6 +448,7 @@ impl<'a> Fields<'a> {
             style,
             weight: level("weight", 2)?,
             parallel: level("parallel", 0)?,
+            ticks: level("ticks", 0)?,
         })
     }
 
@@ -621,6 +633,14 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             .collect::<Result<Vec<_>, Refusal>>()?,
         _ => return Err(f.wrong()),
     };
+    let leader = match f.get("leader") {
+        None => false,
+        Some(Any::Bool(value)) if matches!(kind.as_str(), "point" | "name") => *value,
+        _ => return Err(f.wrong()),
+    };
+    if kind != "segment" && f.has("ticks") {
+        return Err(f.wrong());
+    }
     let size = if f.has("size") {
         let n = f.number("size")?;
         if n.fract() != 0.0
@@ -653,10 +673,12 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
     let text = || f.text();
     let body = match kind.as_str() {
         "name" => Body::Name {
+            leader,
             at: f.inner(f.get("at"))?.corner()?,
             text: text()?,
         },
         "point" => Body::Point {
+            leader,
             at: f.inner(f.get("at"))?.point()?,
             text: text()?,
         },
@@ -976,7 +998,8 @@ mod tests {
                 pen: SegmentPen {
                     style: None,
                     weight: 2,
-                    parallel: 0
+                    parallel: 0,
+                    ticks: 0,
                 },
                 from: Ref {
                     part: Some(1),

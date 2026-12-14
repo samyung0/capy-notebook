@@ -51,8 +51,8 @@ import {
   lineOnFace,
   PITCH_MAX,
   type Projection,
-  parallelMarks,
   project,
+  segmentMarks,
   settledTurn,
   sideOutlines,
   TURN_PER_PIXEL,
@@ -139,6 +139,7 @@ import { holdBoardViewer, openBoardEditor, toolTip } from './boardEditorShell';
 import { isId } from './boardRules';
 import {
   HIDDEN_EDGE_NAMES,
+  paintSolidCard,
   SOLID_KIND_NAMES,
   SolidElementModel,
   setSolidEditor,
@@ -160,6 +161,7 @@ import {
   type Operation,
   onOriginal,
 } from './solidConstruction';
+import { EdgeDivision } from './solidDivision';
 import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
 import {
@@ -579,6 +581,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let newAngle: string | undefined;
   let round: RoundCut | undefined;
   let planes: PlaneGuide | undefined;
+  let division: EdgeDivision | undefined;
   const planeSnapshot = () => JSON.stringify([model.form, model.markList]);
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
   /** Whether it was turned here: only then does leaving write the turn. */
@@ -617,6 +620,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     newAngle = undefined;
     round = undefined;
     planes = undefined;
+    division = undefined;
     picked = null;
     chosen = null;
     typing = null;
@@ -659,6 +663,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
   let closeSurface: (() => void) | undefined;
+  let preview: HTMLDialogElement | undefined;
   const shell = openBoardEditor(gfx, model.id, {
     // The marks in view and those of removed parts: those of a part's other
     // kinds stay for a change back.
@@ -696,7 +701,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         editing.blur();
         return true;
       }
-      if (movingText || (planes && !planes.direct) || round) {
+      if (movingText || division || (planes && !planes.direct) || round) {
         pick('select');
         return true;
       }
@@ -724,6 +729,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return true;
     },
     onLeave: () => {
+      preview?.close();
       closeSurface?.();
       cancelAnimationFrame(frame);
       resizes.disconnect();
@@ -747,11 +753,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return !!found;
     },
     onUpdate: () => {
+      if (preview?.open) drawPreview?.();
       if (planes && planes.snapshot !== planeSnapshot()) {
         planes = undefined;
         picked = null;
       }
       if (round && round.snapshot !== planeSnapshot()) round = undefined;
+      if (division && division.snapshot !== planeSnapshot())
+        division = undefined;
       // Undo or a peer changed the parts: what was half picked, chosen or being
       // typed belongs to another solid.
       if (reshape) {
@@ -1003,7 +1012,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         named &&
         text === letter &&
         !model.markList.some(
-          (m) => m.id === named && (m.size !== undefined || m.labelOffset)
+          (m) =>
+            m.id === named &&
+            (m.size !== undefined ||
+              m.labelOffset ||
+              (m.type === 'name' && m.leader))
         )
       )
         writeMarks(withoutMark(model.markList, named));
@@ -1566,6 +1579,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   const click = (at: Vec) => {
     if (round) return;
+    if (division) {
+      division.pick(projection(), at);
+      drawControls();
+      redraw();
+      return;
+    }
     if (planes && !planes.direct) {
       planes.pick(planes.hit(projection(), at));
       drawControls();
@@ -1720,8 +1739,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         strokeLine([chain[0], end]);
         ctx.setLineDash([]);
         ctx.lineWidth = 1.5;
-        if (pen.parallel)
-          for (const arrow of parallelMarks([chain[0], end], pen.parallel))
+        if (pen.parallel || pen.ticks)
+          for (const arrow of segmentMarks(
+            [chain[0], end],
+            pen.parallel,
+            pen.ticks
+          ))
             strokeLine(arrow);
       } else strokeLine([...chain, ...(end ? [end] : [])]);
     }
@@ -2008,6 +2031,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.strokeStyle = BLUE;
     ctx.fillStyle = BLUE;
     ctx.lineCap = 'round';
+    if (division) {
+      ctx.lineWidth = 2;
+      division.highlight(p, pointer, strokeLine, dotAt);
+      ctx.restore();
+      return;
+    }
     if (planes && !planes.direct) {
       ctx.lineWidth = 3;
       planes.highlight(p, pointer, fillFace, strokeLine, dotAt);
@@ -2387,6 +2416,18 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         },
         current.parallel ?? 0,
         (value) => set('parallel', value || undefined)
+      ),
+      row(
+        m.graph_mark_ticks(),
+        [0, 1, 2, 3] as const,
+        {
+          0: m.drawing_board_solid_none,
+          1: () => '1',
+          2: () => '2',
+          3: () => '3',
+        },
+        current.ticks ?? 0,
+        (value) => set('ticks', value || undefined)
       ),
     ];
   };
@@ -2878,16 +2919,114 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       caption
     );
 
+  // Limit the backing store to the viewport even for a very large zoomed card.
+  let drawPreview: (() => void) | undefined;
+  const previewCard = () => {
+    const dialog = document.createElement('dialog');
+    const surface = document.createElement('canvas');
+    const brush = surface.getContext('2d');
+    if (!brush) return;
+    preview = dialog;
+    dialog.className = 'capy-solid-preview';
+    dialog.setAttribute('aria-label', m.drawing_board_solid_preview());
+    const zoom = gfx.viewport.zoom;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'capy-editor-done';
+    close.textContent = m.action_close();
+    close.onclick = () => dialog.close();
+    const bar = document.createElement('div');
+    bar.append(
+      m.drawing_board_solid_preview() + ' · ' + Math.round(zoom * 100) + '%',
+      close
+    );
+    dialog.append(surface, bar);
+    root.append(dialog);
+    let x = 0,
+      y = 0;
+    const paint = () => {
+      const { width, height } = fitCanvas(surface, brush, dialog);
+      const paper = PAPER[theme.theme];
+      brush.fillStyle = paper.paper;
+      brush.fillRect(0, 0, width, height);
+      const [, , w, h] = model.deserializedXYWH;
+      brush.translate(width / 2 + x, height / 2 + y);
+      brush.scale(zoom, zoom);
+      brush.rotate((model.rotate * Math.PI) / 180);
+      brush.translate(-w / 2, -h / 2);
+      paintSolidCard(brush, model, paper, turned ? turn : model);
+    };
+    let drag: Vec | undefined;
+    surface.onpointerdown = (e) => {
+      if (!e.isPrimary) return;
+      surface.setPointerCapture(e.pointerId);
+      drag = [e.clientX - x, e.clientY - y];
+    };
+    surface.onpointermove = (e) => {
+      if (!drag || !surface.hasPointerCapture(e.pointerId)) return;
+      x = e.clientX - drag[0];
+      y = e.clientY - drag[1];
+      paint();
+    };
+    surface.onlostpointercapture = () => {
+      drag = undefined;
+    };
+    drawPreview = paint;
+    const observer = new ResizeObserver(paint);
+    dialog.onclose = () => {
+      observer.disconnect();
+      dialog.remove();
+      drawPreview = undefined;
+      preview = undefined;
+    };
+    dialog.showModal();
+    observer.observe(dialog);
+  };
+  const dividePanel = (current: EdgeDivision) =>
+    current.panel(
+      () => {
+        drawControls();
+        redraw();
+      },
+      () => pick('point'),
+      () => {
+        if (
+          current !== division ||
+          current.snapshot !== planeSnapshot() ||
+          model.isLocked() ||
+          gfx.doc.readonly
+        )
+          return;
+        const mark = current.mark;
+        if (mark && addMark(mark)) pick('select');
+      }
+    );
+  const toggleLeader = (id: string) => {
+    const mark =
+      model.markList.find((m) => m.id === id) ??
+      (framed?.id === id ? framed.automatic : undefined);
+    if (!mark || (mark.type !== 'point' && mark.type !== 'name')) return;
+    const next = { ...mark };
+    if (next.leader) delete next.leader;
+    else next.leader = true;
+    saveLabel(next);
+  };
   const resetLabel = (id: string) => {
     const mark = model.markList.find((m) => m.id === id);
     if (!mark?.labelOffset) return;
     const next = { ...mark };
     delete next.labelOffset;
+    saveLabel(next);
+  };
+  const saveLabel = (next: SolidMark | PlacedMark) => {
+    const { id } = next;
     const corner = selectedCorner;
     const automatic =
       corner &&
       next.type === 'name' &&
       !next.size &&
+      !next.leader &&
+      !next.labelOffset &&
       solidOf(model.form).corners.some(
         ({ ref, letter }) =>
           ref.part === corner.part &&
@@ -2936,11 +3075,29 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           : null;
     render(
       html`${
-        round
-          ? roundPanel(round)
-          : planes
-            ? planePanel(planes, caption)
-            : html`<div class="capy-solid-panel">
+        division
+          ? dividePanel(division)
+          : round
+            ? roundPanel(round)
+            : planes
+              ? planePanel(planes, caption)
+              : html`<div class="capy-solid-panel">
+          ${
+            tool === 'point' && solidOf(model.form).markable.size > 0
+              ? html`<button class="capy-solid-add-button" type="button" @click=${() => {
+                  const p = projection();
+                  division = new EdgeDivision(
+                    p,
+                    figureNow(p),
+                    shown(),
+                    planeSnapshot()
+                  );
+                  pointer = null;
+                  drawControls();
+                  redraw();
+                }}>${m.drawing_board_divide()}</button>`
+              : nothing
+          }
           ${caption ?? (current ? segmentRows(current) : tool === 'label' ? labelRows() : segment && segment.type === 'length' ? dimensionRows(segment) : formRows(model.form))}
           ${segment && segment.type === 'segment' ? segmentDimension(segment.id) : nothing}
           ${
@@ -2963,7 +3120,22 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           }
         </div>`
       }
-        ${segment?.labelOffset ? html`<button type="button" class="capy-solid-reset-label" @click=${() => resetLabel(segment.id)}>${m.drawing_board_reset_label_position()}</button>` : nothing}
+        <div class="capy-solid-label-actions">
+          ${!chosen && !typing && !division && !round && !planes && !picked ? html`<button type="button" @click=${previewCard}>${m.drawing_board_solid_preview()}</button>` : nothing}
+          ${
+            chosen &&
+            (
+              segment?.type === 'name' ||
+                segment?.type === 'point' ||
+                (!segment && selectedCorner)
+            )
+              ? html`<button type="button" aria-pressed=${String(!!segment?.leader)} @click=${() => {
+                  if (chosen) toggleLeader(chosen);
+                }}>${m.graph_mark_leader()}</button>`
+              : nothing
+          }
+          ${segment?.labelOffset ? html`<button type="button" @click=${() => resetLabel(segment.id)}>${m.drawing_board_reset_label_position()}</button>` : nothing}
+        </div>
         ${
           typing
             ? html`<input

@@ -6611,7 +6611,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     centre a mark uses is a smaller dot. An added segment's Auto style follows the solid's hidden
     edges. Solid, Dashed and Dotted override that choice on the entire added
     segment, including over a coincident mesh edge. The Segment tool sets the
-    next line's style, weight and parallel marks. Select edits one already drawn.
+    next line's style, weight, parallel marks and equal-side ticks. Select edits one already drawn.
+    To mark a mesh edge, draw the segment between its endpoints. One to three
+    ticks sit at the centre of the longest eligible span. Parallel chevrons
+    move aside when combined with ticks. Each set needs enough projected
+    length to fit and reappears as the solid turns.
     With Auto, a segment lying in a face dashes while every
     such face faces away, so does one straight up a round side whose side faces away
     there. One through the inside, or in the face two stacked parts share (a stacked
@@ -6647,6 +6651,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     controls for stacked parts, and Hidden edges. **Stack on top** adds
     the first compatible kind when space remains. **Yaw** and **Pitch**
     in degrees share the drag controls' turn, saved on Done.
+    With the selection cleared, Card preview draws the current turn and marks
+    in the card's frame at board zoom. Drag to pan an oversized preview.
+    Close or Escape returns to editing. At 100% an ordinary edge is 2 px
+    in both views. The board scales ink with its zoom, while the editor keeps
+    the pen steady and temporarily highlights selected lines.
     ☰ and Done sit top right, and Select, Point, Segment, Angle, Label, Erase, then
     Reset, Front, Side and Top along the foot (the views on a second row under 420 px,
     the panel below the top row under 420 px). A drag on empty paper turns the solid
@@ -6664,7 +6673,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     circle, perpendicular to ABCD, up the side) and the reading shows a segment's angle
     to level, or the angle being marked. Point stores the caught place with a name (a
     centre O, O′…; a midpoint M; an apex V; else the first free letter); a named point
-    takes none. Angle's first click takes a named point (corners, placed points, an
+    takes none. Point → Divide edge accepts a straight edge by tap or list,
+    in either direction. Enter a ratio, percentage or distance in cm. Apply
+    saves one point at the fraction along the 3D edge, so resizing the solid
+    preserves the proportion. Endpoints and existing points are excluded.
+    Label leader links a selected corner or point name to its projected anchor.
+    Angle's first click takes a named point (corners, placed points, an
     apex), else a segment or edge (then a face: one the line has one end on and the
     other off), else a face with straight sides (then a face sharing an edge with it);
     a face is picked among those whose outline holds the pointer by the nearest centre,

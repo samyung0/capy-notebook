@@ -476,25 +476,36 @@ export type FigureLine<Path extends Vec[] = [Vec, Vec]> = {
 };
 
 /** Point the same way even when the two segments were drawn in opposite directions. */
-export function parallelMarks(
+export function segmentMarks(
   [[x, y], [a, b]]: [Vec, Vec],
-  count: number
+  parallel = 0,
+  ticks = 0
 ): Vec[][] {
   const dx = a - x,
     dy = b - y;
   const length = Math.hypot(dx, dy);
-  if (!count || length < 12 + 6 * count) return [];
+  if (length < EPS) return [];
   const by = dx < 0 || (dx === 0 && dy < 0) ? -length : length;
   const u = dx / by,
     v = dy / by;
-  return Array.from({ length: count }, (_, i) => {
-    const shift = 6 * (i - (count - 1) / 2);
-    const at = (along: number, across: number): Vec => [
-      (x + a) / 2 + (along + shift) * u - across * v,
-      (y + b) / 2 + (along + shift) * v + across * u,
-    ];
-    return [at(-3, -5), at(3, 0), at(-3, 5)];
-  });
+  const at = (along: number, across: number): Vec => [
+    (x + a) / 2 + along * u - across * v,
+    (y + b) / 2 + along * v + across * u,
+  ];
+  const paths: Vec[][] = [];
+  if (length >= (12 + 6 * parallel) * (ticks ? 2 : 1)) {
+    for (let i = 0; i < parallel; i++) {
+      const shift = (ticks ? length * 0.15 : 0) + 6 * (i - (parallel - 1) / 2);
+      paths.push([at(shift - 3, -5), at(shift + 3, 0), at(shift - 3, 5)]);
+    }
+  }
+  if (length >= 6 + 5 * ticks) {
+    for (let i = 0; i < ticks; i++) {
+      const shift = 5 * (i - (ticks - 1) / 2);
+      paths.push([at(shift, -5), at(shift, 5)]);
+    }
+  }
+  return paths;
 }
 
 /** A styled segment replaces the mesh underneath it, even partway along an
@@ -573,7 +584,11 @@ export type Figure = {
   edges: Vec[][];
   hidden: Vec[][];
   marks: FigureMark[];
-  names: (FigureLabel & { corner?: CornerRef; mark?: string })[];
+  names: (FigureLabel & {
+    corner?: CornerRef;
+    mark?: string;
+    leader?: boolean;
+  })[];
 };
 
 const refKey = ({ corner, part }: CornerRef) => `${part}-${corner}`;
@@ -806,6 +821,30 @@ function measured(
   return placedLabel(p, anchor, text, mark, runs, names, lines, rim, span);
 }
 
+/** Stop at the label box, leaving the letters clear. */
+export function labelLeader(
+  anchor: Vec,
+  at: Vec,
+  text: string,
+  size: number,
+  minDistance = 0
+): FigureLine | undefined {
+  const dx = at[0] - anchor[0],
+    dy = at[1] - anchor[1];
+  if (Math.hypot(dx, dy) <= minDistance) return;
+  const ratio = size / 13;
+  const f = Math.min(
+    (3 + 4 * text.length * ratio) / Math.abs(dx),
+    (10 * ratio) / Math.abs(dy)
+  );
+  if (f < 1)
+    return {
+      line: [anchor, [at[0] - dx * f, at[1] - dy * f]],
+      style: 'solid',
+      weight: 1,
+    };
+}
+
 function placedLabel(
   p: Projection,
   anchor: Vec,
@@ -823,20 +862,8 @@ function placedLabel(
   const at = labelOffset
     ? manualPosition(p.frame, anchor, labelOffset, text, size)
     : measurementLabel(p.frame, anchor, text, avoid, names, !!span, ratio);
-  const dx = at[0] - anchor[0],
-    dy = at[1] - anchor[1];
-  if (Math.hypot(dx, dy) > 28) {
-    const f = Math.min(
-      (3 + 4 * text.length * ratio) / Math.abs(dx),
-      (10 * ratio) / Math.abs(dy)
-    );
-    if (f < 1)
-      lines.push({
-        line: [anchor, [at[0] - dx * f, at[1] - dy * f]],
-        style: 'solid',
-        weight: 1,
-      });
-  }
+  const line = labelLeader(anchor, at, text, size ?? 13, 28);
+  if (line) lines.push(line);
   const label = { anchor, at, size, text };
   names.push(label);
   return { label, lines };
@@ -979,6 +1006,7 @@ export function figureOf(
       anchor,
       at: position ?? at,
       corner: ref,
+      leader: name?.leader,
       mark: name?.id,
       size: name?.size,
       text,
@@ -1202,6 +1230,7 @@ export function figureOf(
                 )
               : (namePlace(names, runs, label, screen, mark.text, mark.size) ??
                 label),
+            leader: mark.leader,
             mark: mark.id,
             size: mark.size,
             text: mark.text,
@@ -1228,7 +1257,7 @@ export function figureOf(
         // span, breaking ties by the segment's stored direction.
         let span: FigureLine['line'] | undefined;
         let longest = 0;
-        if (mark.parallel)
+        if (mark.parallel || mark.ticks)
           for (const { line: piece, style: ink } of lines) {
             if (masks && !manual && ink !== 'solid') continue;
             const [[x, y], [u, v]] = piece;
@@ -1240,10 +1269,9 @@ export function figureOf(
           }
         return [
           {
-            chevrons:
-              mark.parallel && span
-                ? parallelMarks(span, mark.parallel)
-                : undefined,
+            chevrons: span
+              ? segmentMarks(span, mark.parallel, mark.ticks)
+              : undefined,
             id: mark.id,
             lines,
             squares: rightAngles(mark.id, line),
