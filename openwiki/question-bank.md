@@ -1125,10 +1125,11 @@ Runtime errors have their own label. The numbered sample buttons show
 each outcome. The first failure opens automatically, with the console
 beside the other values for the selected case. The button runs only the public `samples` locally.
 It sends no results. Assignment autosave can still save the source.
-Checking a practice answer or explicitly submitting an assignment fetches
-ordered hidden inputs from the corresponding
-`coding-inputs` route for the quiz, shared quiz, embedded quiz, review,
-bank question or running assignment. Both runs use a dedicated browser
+Checking a practice answer fetches ordered hidden inputs from the
+corresponding `coding-inputs` route for the quiz, shared quiz, embedded
+quiz, review or bank question, runs them and sends source and outputs in the
+one check request. An assignment takes two requests (Epo 2026-12-14): see
+[assignments](study-progress.md#assignments). Both runs use a dedicated browser
 worker. TypeScript compiles to JavaScript once per run using the local
 TypeScript compiler. Syntax and type errors block execution even with Code
 help off. Sample runs and the teacher check display the first compiler
@@ -1158,12 +1159,23 @@ are provided.
 warm for 60 seconds. Each case receives a new `javaCase.worker.ts` with
 the compiled WebAssembly module and its own input. Only the compiler uses
 TeaVM's JS loader. The case worker instantiates the module with restricted
-imports, bounds linear memory to 16 MiB and has the same two-second deadline.
+imports, bounds linear memory to 16 MiB and has the same two-second deadline,
+which starts once the worker has loaded (it posts `ready`), as the other
+runner's does. The imports hold the `Math` functions `java.lang.Math` and
+`Random` compile to; `System.in`, `System.nanoTime` and `Thread.sleep` have
+no import and fail every case with a runtime error.
 The linear memory limit excludes browser-managed WebAssembly GC objects.
+An engine without JS string builtins leaves them as imports of the compiled
+module: the compiler worker reports no runner, which blocks the run.
 Verify the argument bridge and worker tests when upgrading the compiler.
-A compiler/runtime startup failure blocks submission. In particular the
-pinned compiler can emit invalid WASM for a conditional `while (true) {}`
-loop, which the browser rejects before the execution timer starts.
+A compiler/runtime startup failure blocks submission. The pinned compiler
+emits invalid WASM for a loop that never exits and changes nothing, such as
+`while (true) {}` or one that only prints: the function ends without its
+return value and the browser refuses the module. `javaRepair.ts` finds each
+such function by halving over the code section and ends it with an
+`unreachable` that is never run, so each case runs: an input that reaches the
+loop exceeds the time limit and the others return (Epo 2026-12-14). A module
+that is still refused blocks submission as before.
 
 The shared editor uses the current Catppuccin palette and a steady drawn
 caret. Code help is opt-in. The active editor loads the TypeScript language
@@ -1175,11 +1187,13 @@ Assignment draft and submit requests each have a 4 MiB JSON body limit
 across all answers. Starter code, test inputs, expected outputs and
 teacher reference answers are absent from this payload.
 
-The browser submits `{source, outputs}` in hidden test order. Failed runs
+The browser sends each part's outputs in hidden test order: with the source
+in a practice check, after the submit for an assignment. Failed runs
 use null, distinct from an empty string. Go compares exactly and awards
 the fraction of hidden tests passed, rounded down to a half mark. Samples
 carry no marks. A checked learner sees the test results without the private
-test pairs. Hidden inputs are observable and browser outputs are claims.
+test pairs. Hidden inputs are observable (an assignment's only once its
+attempt is submitted) and browser outputs are claims.
 The score cannot establish that the submitted program produced them.
 Teachers can retrieve the original cases and work for independent checking
 through MCP. See [assignments](study-progress.md#assignments).

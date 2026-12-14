@@ -330,7 +330,7 @@ export function AssignmentTake({
       setSubmitError(null);
       dirty.current = false;
       submitAttempt(
-        { answers: latest.current, id: attempt.id, runCode: fromDialog },
+        { answers: latest.current, id: attempt.id },
         {
           onError: (error) => {
             if (isApiError(error) && error.status === 409) {

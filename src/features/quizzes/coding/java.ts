@@ -11,29 +11,24 @@ export type JavaCase = {
 let idle: Worker | undefined;
 let release: number | undefined;
 
-function request<T>(
+const unavailable = () => new Error('Java runner unavailable');
+
+// One answer from a worker, within `limit` ms; `message` asks for it.
+function reply<T>(
   worker: Worker,
-  message: string | JavaCase,
-  signal?: AbortSignal
+  limit: number,
+  late: () => Error,
+  signal?: AbortSignal,
+  message?: string | JavaCase
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const abort = () => {
+    const stop = (error: Error) => {
       close();
-      reject(new DOMException('Aborted', 'AbortError'));
+      reject(error);
     };
-    const fail = () => {
-      close();
-      reject(new Error('Java runner unavailable'));
-    };
-    const timer = window.setTimeout(
-      typeof message === 'string'
-        ? fail
-        : () => {
-            close();
-            reject(new DOMException('Timed out', 'TimeoutError'));
-          },
-      typeof message === 'string' ? 60_000 : 2000
-    );
+    const abort = () => stop(new DOMException('Aborted', 'AbortError'));
+    const fail = () => stop(unavailable());
+    const timer = window.setTimeout(() => stop(late()), limit);
     function close() {
       window.clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
@@ -51,7 +46,7 @@ function request<T>(
       resolve(data);
     };
     try {
-      worker.postMessage(message);
+      if (message !== undefined) worker.postMessage(message);
     } catch {
       fail();
     }
@@ -77,7 +72,13 @@ async function build(source: string, signal?: AbortSignal) {
     });
   idle = undefined;
   try {
-    const result = await request<JavaBuild>(compiler, source, signal);
+    const result = await reply<JavaBuild>(
+      compiler,
+      60_000,
+      unavailable,
+      signal,
+      source
+    );
     keepWarm(compiler);
     return result;
   } catch (error) {
@@ -106,11 +107,16 @@ export async function runJava(
       { type: 'module' }
     );
     try {
+      // Two seconds for the case itself, as the other runner gives: a slow
+      // first download of the worker is no failed test.
+      await reply<'ready'>(worker, 60_000, unavailable, signal);
       rows.push(
-        await request<RunResult>(
+        await reply<RunResult>(
           worker,
-          { debug, input, module: result.module },
-          signal
+          2000,
+          () => new DOMException('Timed out', 'TimeoutError'),
+          signal,
+          { debug, input, module: result.module }
         )
       );
     } catch (error) {

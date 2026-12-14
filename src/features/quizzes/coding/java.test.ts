@@ -81,3 +81,42 @@ public class Solution {
     output: null,
   });
 }, 30_000);
+
+it('runs a Java program whose loop never exits on the inputs that skip the loop', async () => {
+  const build = await compile(`public class Solution {
+  public static String solve(String input) {
+    if (input.isEmpty()) { while (true) { System.out.println(input); } }
+    return input;
+  }
+}`);
+  if (!build || 'error' in build)
+    throw new Error('Java build failed: ' + JSON.stringify(build));
+  expect(await execute({ ...build, debug: false, input: 'next' })).toEqual({
+    output: 'next',
+  });
+}, 30_000);
+
+it('links the Math functions a Java program compiles to', async () => {
+  const build = await compile(`public class Solution {
+  public static String solve(String input) {
+    double root = Math.sqrt(Math.pow(Double.parseDouble(input), 2));
+    return Math.random() < 1 ? String.valueOf(Math.floor(root)) : "";
+  }
+}`);
+  if (!build || 'error' in build)
+    throw new Error('Java build failed: ' + JSON.stringify(build));
+  expect(await execute({ ...build, debug: true, input: '3.5' })).toEqual({
+    output: '3.0',
+  });
+}, 30_000);
+
+it('reports no Java runner where the engine lacks JS string builtins', async () => {
+  vi.spyOn(WebAssembly.Module, 'imports').mockReturnValueOnce([
+    { kind: 'function', module: 'wasm:js-string', name: 'length' },
+  ]);
+  expect(
+    await compile(
+      'public class Solution { public static String solve(String s) { return s; } }'
+    )
+  ).toBeNull();
+}, 30_000);

@@ -596,6 +596,8 @@ components:
         closesAt:
           format: date-time
           type: string
+        codingWaiting:
+          type: boolean
         correct:
           format: double
           type: number
@@ -689,6 +691,7 @@ components:
         - total
         - waitingMarks
         - waitingAnswers
+        - codingWaiting
         - showAnswers
         - gradesHidden
         - answers
@@ -2565,6 +2568,26 @@ components:
           type: object
       required:
         - parts
+      type: object
+    CodingResultsBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CodingResultsBody.json
+          format: uri
+          readOnly: true
+          type: string
+        outputs:
+          additionalProperties:
+            items:
+              nullable: true
+              type: string
+            nullable: true
+            type: array
+          type: object
+      required:
+        - outputs
       type: object
     CodingRun:
       additionalProperties: false
@@ -11324,7 +11347,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get hidden inputs for browser execution without expected outputs
+      summary: Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
+      tags:
+        - Assignments
+  /api/assignment-attempts/{id}/coding-results:
+    post:
+      operationId: submitAssignmentCodingResults
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodingResultsBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentAttempt"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
       tags:
         - Assignments
   /api/assignment-attempts/{id}/drawings/{partId}:

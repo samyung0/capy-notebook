@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { runCode } from './run';
-import { withCodingOutputs } from './submit';
+import { codingOutputs, withCodingOutputs } from './submit';
 
 vi.mock('./run', () => ({ runCode: vi.fn() }));
 
@@ -30,4 +30,20 @@ it('leaves a blank program and other question types alone', async () => {
   const load = vi.fn();
   expect(await withCodingOutputs(answers, load)).toBe(answers);
   expect(load).not.toHaveBeenCalled();
+});
+
+it("runs a submitted attempt's waiting parts and leaves out one whose runner fails", async () => {
+  const answers = { a: { source: 'py' }, b: { source: 'java' }, c: 'text' };
+  const load = async () => ({
+    parts: {
+      a: { inputs: ['1', '2'], language: 'python' as const },
+      b: { inputs: ['3'], language: 'java' as const },
+    },
+  });
+  vi.mocked(runCode).mockImplementation(async (language) => {
+    if (language === 'java') throw new Error('Java runner unavailable');
+    return [{ output: 'x' }, { error: 'timeout', output: null }];
+  });
+  expect(await codingOutputs(answers, load)).toEqual({ a: ['x', null] });
+  expect(runCode).toHaveBeenCalledWith('python', 'py', ['1', '2']);
 });

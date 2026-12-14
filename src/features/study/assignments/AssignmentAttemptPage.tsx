@@ -1,6 +1,11 @@
 import { Link } from '@tanstack/react-router';
-import { useCallback, useRef, useState } from 'react';
-import { useAssignment, useAssignmentAttempt } from '@/api/hooks';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useAssignment,
+  useAssignmentAttempt,
+  useMe,
+  useSendCodingResults,
+} from '@/api/hooks';
 import { ErrorState } from '@/components/app/ErrorState';
 import { SkeletonList } from '@/components/ui/feedback';
 import { IconButton } from '@/components/ui/IconButton';
@@ -70,6 +75,25 @@ export function AssignmentAttemptPage({
   // Seen running on this page, it was submitted here (A4 comes first); opened
   // later, it goes straight to its results.
   const ranHere = useRef(false);
+  // The member's own submitted code runs on its hidden inputs here, once per
+  // opening (Epo 2026-12-14): after the submit, or on a later visit when the
+  // tab closed first. Until its outputs arrive the part waits for staff. An
+  // attempt the server submitted from what was saved (time ran out, or the
+  // assignment closed) is never `codingWaiting`: it stays with staff.
+  const { data: me } = useMe();
+  const { mutate: sendCodingResults } = useSendCodingResults();
+  const codeRan = useRef('');
+  useEffect(() => {
+    if (
+      data?.status !== 'submitted' ||
+      !data.codingWaiting ||
+      data.userId !== me?.id ||
+      codeRan.current === data.id
+    )
+      return;
+    codeRan.current = data.id;
+    sendCodingResults(data);
+  }, [data, me?.id, sendCodingResults]);
   const [seenResults, setSeenResults] = useState(false);
   const closedHere = useCallback(() => setSeenResults(true), []);
   if (data?.status === 'running') ranHere.current = true;

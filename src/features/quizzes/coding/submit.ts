@@ -41,3 +41,24 @@ export async function withCodingOutputs(
   }
   return checked;
 }
+
+// After an assignment's submit locked the code: run each waiting part on its
+// hidden inputs. A part whose runner fails is left out and waits for staff.
+export async function codingOutputs(
+  answers: Answers,
+  load: () => Promise<TestInputs>
+): Promise<Record<string, (string | null)[]>> {
+  const [{ parts }, { runCode }] = await Promise.all([load(), import('./run')]);
+  const outputs: Record<string, (string | null)[]> = {};
+  for (const [id, { language, inputs }] of Object.entries(parts)) {
+    const answer = answers[id];
+    if (!isCodingSubmission(answer)) continue;
+    try {
+      const rows = await runCode(language, answer.source, inputs);
+      outputs[id] = rows.map((row) => row.output);
+    } catch {
+      // No outputs for this part.
+    }
+  }
+  return outputs;
+}

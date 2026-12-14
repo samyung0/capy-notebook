@@ -3,6 +3,7 @@ import compilerUrl from '@live-codes/java-wasm/dist/teavm/compiler.wasm?url';
 import loaderUrl from '@live-codes/java-wasm/dist/teavm/compiler.wasm-runtime.js?url';
 import runtimeUrl from '@live-codes/java-wasm/dist/teavm/runtime-classlib-teavm.bin?url';
 import type { JavaBuild } from './java';
+import { compileJava } from './javaRepair';
 
 type Diagnostic = {
   severity: string;
@@ -89,9 +90,17 @@ async function compile(source: string): Promise<JavaBuild> {
       return { error };
     }
     const bytes = c.getWebAssemblyOutputFile('answer.wasm');
-    const module = await WebAssembly.compile(bytes, {
-      builtins: ['js-string'],
-    });
+    const module = await compileJava(
+      new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length)
+    );
+    // An engine without JS string builtins leaves them as imports no case
+    // worker supplies: the runner is unavailable, not the program wrong.
+    if (
+      WebAssembly.Module.imports(module).some(
+        (item) => item.module === 'wasm:js-string'
+      )
+    )
+      throw new Error('Java needs JS string builtins');
     return { module };
   } finally {
     listener.destroy();

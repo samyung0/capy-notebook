@@ -63,6 +63,7 @@ import type {
   CloneMaterialReq,
   CloneWorkspaceResp,
   CodingInputsBody,
+  CodingResultsBody,
   CollaborationTokenResponse,
   Comment,
   ConfirmExtractionReq,
@@ -586,7 +587,7 @@ export const getAssignmentCodingInputsUrl = (id: string,) => {
 }
 
 /**
- * @summary Get hidden inputs for browser execution without expected outputs
+ * @summary Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
  */
 export const assignmentCodingInputs = async (id: string, options?: RequestInit): Promise<assignmentCodingInputsResponse> => {
 
@@ -604,6 +605,71 @@ export const assignmentCodingInputs = async (id: string, options?: RequestInit):
 
   const data: assignmentCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as assignmentCodingInputsResponse
+}
+
+
+
+export type submitAssignmentCodingResultsResponse200 = {
+  data: AssignmentAttempt
+  status: 200
+}
+
+export type submitAssignmentCodingResultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type submitAssignmentCodingResultsResponseSuccess = (submitAssignmentCodingResultsResponse200) & {
+  headers: Headers;
+};
+export type submitAssignmentCodingResultsResponseError = (submitAssignmentCodingResultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type submitAssignmentCodingResultsResponse = (submitAssignmentCodingResultsResponseSuccess | submitAssignmentCodingResultsResponseError)
+
+export const getSubmitAssignmentCodingResultsUrl = (id: string,) => {
+
+
+
+
+  return `/api/assignment-attempts/${id}/coding-results`
+}
+
+/**
+ * @summary Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
+ */
+export const submitAssignmentCodingResults = async (id: string,
+    codingResultsBody: NonReadonly<CodingResultsBody>, options?: RequestInit): Promise<submitAssignmentCodingResultsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getSubmitAssignmentCodingResultsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(codingResultsBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: submitAssignmentCodingResultsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as submitAssignmentCodingResultsResponse
 }
 
 

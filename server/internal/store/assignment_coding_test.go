@@ -14,6 +14,14 @@ func TestCodingDraftWaitsForStaff(t *testing.T) {
 	if _, _, marks, count := attemptTotals(graded); count != 1 || marks != 2 || given["p"] == nil {
 		t.Fatal(graded, given)
 	}
+	// The member's submit waits for their browser; the server's own, for staff.
+	waiting := graded[0]["parts"].([]any)[0].(map[string]any)
+	if !codingWaits(waiting) {
+		t.Fatal(waiting)
+	}
+	if staffOnlyCoding(graded); codingWaits(waiting) || waiting["pending"] != true {
+		t.Fatal(waiting)
+	}
 	if _, err := applyPartMarks(graded[0], []AssignmentPartMark{{PartID: "p", Mark: new(1.0)}}, "teacher", time.Now()); err != nil {
 		t.Fatal(err)
 	}

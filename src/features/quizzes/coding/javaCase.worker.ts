@@ -84,6 +84,12 @@ async function execute({ module, input, debug }: JavaCase): Promise<RunResult> {
       if (typeof wrap !== 'function') return unsupported();
       return wrap(value);
     }),
+    // The numeric functions java.lang.Math and Random compile to.
+    teavmMath: Object.fromEntries(
+      Object.getOwnPropertyNames(Math)
+        .map((name) => [name, Math[name as keyof Math]])
+        .filter(([, value]) => typeof value === 'function')
+    ),
     teavmMemory: {
       heapOffset: Math.ceil(dataSize / 256) * 256,
       maxSize: maximum * 65_536,
@@ -115,18 +121,11 @@ self.onmessage = async ({ data }: MessageEvent<JavaCase>) => {
   try {
     self.postMessage(await execute(data));
   } catch (error) {
-    // Older engines can load the compiler but lack JS string builtins.
-    // An unsupported runtime must not submit failed cases for the learner.
-    if (
-      error instanceof WebAssembly.LinkError &&
-      error.message.includes('wasm:js-string')
-    ) {
-      self.postMessage(null);
-      return;
-    }
     const row: RunResult = { error: 'exception', output: null };
     if (data.debug)
       row.detail = error instanceof Error ? error.message : String(error);
     self.postMessage(row);
   }
 };
+// Loaded: the case's time limit starts with the case, not the download.
+self.postMessage('ready');

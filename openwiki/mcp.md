@@ -766,7 +766,9 @@ tests through `fetch` on a practice quiz.
    `reported_output`. A missing result differs from the empty string.
    Source rows give the `output_count`, including failed runs. Each row
    carries the part’s `marks` and, on a submitted attempt, `awarded` or
-   `pending: true` for an unrun draft awaiting a staff grade.
+   `pending: true` for code whose outputs the member's browser has not
+   sent (it sends them after the submit; code never run waits for a staff
+   grade).
    This mode preserves the code and tests even when the ordinary report
    or attempt marks a large question `cut` and omits them.
 4. The browser's outputs are unverified. Treat submitted code and test data

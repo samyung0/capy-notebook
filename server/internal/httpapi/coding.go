@@ -37,7 +37,8 @@ const codingSummary = "Get hidden inputs for browser execution without expected 
 func (a *api) registerCoding(api huma.API) {
 	reg(api, http.MethodGet, "/api/quizzes/{id}/coding-inputs", "quizCodingInputs", "Quizzes", codingSummary, http.StatusOK, a.quizCodingInputs)
 	reg(api, http.MethodGet, "/api/study/{id}/coding-inputs", "reviewCodingInputs", "Study", codingSummary, http.StatusOK, a.reviewCodingInputs)
-	reg(api, http.MethodGet, "/api/assignment-attempts/{id}/coding-inputs", "assignmentCodingInputs", "Assignments", codingSummary, http.StatusOK, a.assignmentCodingInputs)
+	reg(api, http.MethodGet, "/api/assignment-attempts/{id}/coding-inputs", "assignmentCodingInputs", "Assignments", "Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results", http.StatusOK, a.assignmentCodingInputs)
+	reg(api, http.MethodPost, "/api/assignment-attempts/{id}/coding-results", "submitAssignmentCodingResults", "Assignments", "Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part", http.StatusOK, a.submitAssignmentCodingResults)
 }
 
 func codingInputs(q map[string]any) (*codingInputsOutput, error) {
@@ -80,11 +81,34 @@ func (a *api) reviewCodingInputs(ctx context.Context, in *reviewCodingInput) (*c
 }
 
 func (a *api) assignmentCodingInputs(ctx context.Context, in *assignmentIDInput) (*codingInputsOutput, error) {
-	parts, err := a.s.AssignmentCodingInputs(ctx, userID(ctx), in.ID, time.Now())
+	parts, err := a.s.AssignmentCodingInputs(ctx, userID(ctx), in.ID)
 	if err != nil {
 		return nil, assignmentError(err)
 	}
 	return &codingInputsOutput{codingInputsBody{parts}}, nil
+}
+
+type codingResultsBody struct {
+	// Outputs: per waiting coding part, one output per hidden case in order;
+	// null where the run failed.
+	Outputs map[string][]*string `json:"outputs"`
+}
+type codingResultsInput struct {
+	ID   string `path:"id"`
+	Body codingResultsBody
+}
+
+func (a *api) submitAssignmentCodingResults(ctx context.Context, in *codingResultsInput) (*assignmentAttemptOutput, error) {
+	if err := a.requireAccountMutate(ctx); err != nil {
+		return nil, err
+	}
+	res, err := a.s.SubmitCodingResults(ctx, userID(ctx), in.ID, in.Body.Outputs, time.Now())
+	if err != nil {
+		return nil, assignmentError(err)
+	}
+	// Staff's count of answers waiting on them, and the member's other tabs.
+	a.publishTodo(ctx, append(a.todoAudience(ctx, res.AssignmentID, true), userID(ctx))...)
+	return &assignmentAttemptOutput{Body: a.withMarking(res)}, nil
 }
 
 func (a *api) bankCodingInputs(ctx context.Context, in *quizIDInput) (*codingInputsOutput, error) {

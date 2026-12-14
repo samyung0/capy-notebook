@@ -127,6 +127,8 @@ export * from './cloneMaterialReq.ts';
 export * from './cloneWorkspaceResp.ts';
 export * from './codingInputsBody.ts';
 export * from './codingInputsBodyParts.ts';
+export * from './codingResultsBody.ts';
+export * from './codingResultsBodyOutputs.ts';
 export * from './codingRun.ts';
 export * from './cognitiveLevel.ts';
 export * from './collaborationTokenResponse.ts';

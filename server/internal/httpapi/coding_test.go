@@ -33,15 +33,41 @@ func TestCodingAssignment(t *testing.T) {
 		t.Fatal(started.Body)
 	}
 	path := "/api/assignment-attempts/" + attempt.ID
+	answer := map[string]any{"source": "def solve(s): return s.upper()"}
+	// Hidden inputs wait for the submit, and a submit carries code only.
+	if rec := doReq(t, h, http.MethodGet, path+"/coding-inputs", "u_viewer", nil); rec.Code != 404 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	withOutputs := map[string]any{"source": answer["source"], "outputs": []any{"TWO", "SECRET"}}
+	if rec := doReq(t, h, http.MethodPost, path+"/submit", "u_viewer", map[string]any{"answers": map[string]any{"p1": withOutputs}}); rec.Code != 422 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	submitted := doReq(t, h, http.MethodPost, path+"/submit", "u_viewer", map[string]any{"answers": map[string]any{"p1": answer}})
+	if submitted.Code != 200 || !strings.Contains(submitted.Body.String(), `"codingWaiting":true`) || strings.Contains(submitted.Body.String(), "secret") {
+		t.Fatal(submitted.Code, submitted.Body)
+	}
 	if rec := doReq(t, h, http.MethodGet, path+"/coding-inputs", "u_other", nil); rec.Code != 404 {
 		t.Fatal(rec.Code)
 	}
 	if rec := doReq(t, h, http.MethodGet, path+"/coding-inputs", "u_viewer", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), `["two","secret"]`) || strings.Contains(rec.Body.String(), "SECRET") {
 		t.Fatal(rec.Body)
 	}
-	submitted := doReq(t, h, http.MethodPost, path+"/submit", "u_viewer", map[string]any{"answers": map[string]any{"p1": map[string]any{"source": "def solve(s): return s.upper()", "outputs": []any{"TWO", nil}}}})
-	if submitted.Code != 200 || strings.Contains(submitted.Body.String(), "SECRET") || !strings.Contains(submitted.Body.String(), `"awarded":1.5`) {
-		t.Fatal(submitted.Code, submitted.Body)
+	results := func(outputs ...any) map[string]any {
+		return map[string]any{"outputs": map[string]any{"p1": outputs}}
+	}
+	if rec := doReq(t, h, http.MethodPost, path+"/coding-results", "u_viewer", results("TWO")); rec.Code != 422 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	marked := doReq(t, h, http.MethodPost, path+"/coding-results", "u_viewer", results("TWO", nil))
+	if marked.Code != 200 || strings.Contains(marked.Body.String(), "SECRET") || !strings.Contains(marked.Body.String(), `"awarded":1.5`) || !strings.Contains(marked.Body.String(), `"codingWaiting":false`) {
+		t.Fatal(marked.Code, marked.Body)
+	}
+	// A part takes its outputs once, and gives no inputs again.
+	if rec := doReq(t, h, http.MethodPost, path+"/coding-results", "u_viewer", results("TWO", "SECRET")); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"awarded":1.5`) {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	if rec := doReq(t, h, http.MethodGet, path+"/coding-inputs", "u_viewer", nil); rec.Code != 200 || strings.Contains(rec.Body.String(), "two") {
+		t.Fatal(rec.Body)
 	}
 	if rec := doReq(t, h, http.MethodGet, path, "u_editor", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "SECRET") || !strings.Contains(rec.Body.String(), "s.upper()") {
 		t.Fatal(rec.Body)

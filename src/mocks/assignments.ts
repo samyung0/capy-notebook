@@ -40,6 +40,7 @@ import {
   type Question,
   type QuestionPart,
 } from '@/features/questions/types';
+import { isCodingSubmission } from '@/features/quizzes/coding/submit';
 import {
   answerId,
   drawingParts,
@@ -2135,6 +2136,18 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
   };
 }
 
+/** A submitted coding part no browser has run and no staff member marked. */
+const codingWaits = (part: QuestionPart) =>
+  part.answer.type === 'coding' && part.pending === true;
+
+/** The member's browser still owes outputs: never for an attempt the mock
+ * submitted itself when its time ran out, which stays with staff. */
+const runsCode = (attempt: Attempt) =>
+  !!attempt.submittedAt &&
+  !attempt.autoSubmitted &&
+  !attempt.paper &&
+  attempt.graded.some((q) => q.parts.some(codingWaits));
+
 function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
   const member = viewers(row.workspaceId).find(
     (m) => m.userId === attempt.userId
@@ -2144,6 +2157,7 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
     assignmentId: row.id,
     autoSubmitted: attempt.autoSubmitted,
     closesAt: row.noLate ? row.dueAt : undefined,
+    codingWaiting: runsCode(attempt),
     deadlineAt: attempt.deadlineAt,
     filesDeleted: attempt.filesDeleted,
     id: attempt.id,
@@ -3218,16 +3232,46 @@ export const assignmentHandlers = (viewer: Viewer) => {
     }),
     http.get('/api/assignment-attempts/:id/coding-inputs', ({ params }) => {
       const found = attemptOf(params.id);
-      if (
-        !found ||
-        found.attempt.userId !== db.user.id ||
-        found.attempt.submittedAt ||
-        found.attempt.paper ||
-        !found.row.questions
-      )
-        return gone();
-      return HttpResponse.json(codingInputs(found.row.questions));
+      if (!found || found.attempt.userId !== db.user.id) return gone();
+      if (!runsCode(found.attempt)) return HttpResponse.json({ parts: {} });
+      // Only the parts still waiting for this browser's outputs.
+      return HttpResponse.json(
+        codingInputs(
+          found.attempt.graded.map((q) => ({
+            ...q,
+            parts: q.parts.filter(codingWaits),
+          })) as Question[]
+        )
+      );
     }),
+    http.post(
+      '/api/assignment-attempts/:id/coding-results',
+      async ({ params, request }) => {
+        const found = attemptOf(params.id);
+        if (!found || found.attempt.userId !== db.user.id) return gone();
+        if (!runsCode(found.attempt))
+          return HttpResponse.json(
+            attemptView(found.attempt, found.row, viewer)
+          );
+        const { outputs } = (await request.json()) as {
+          outputs: Record<string, (string | null)[]>;
+        };
+        const { answers } = found.attempt;
+        found.attempt.graded = found.attempt.graded.map((q) => ({
+          ...q,
+          parts: q.parts.map((part) => {
+            const saved = answers[part.id];
+            const sent = outputs[part.id];
+            if (!sent || !codingWaits(part) || !isCodingSubmission(saved))
+              return part;
+            const { pending: _p, ...rest } = part;
+            answers[part.id] = { outputs: sent, source: saved.source };
+            return gradeClosedPart(rest, answers[part.id], 'assignment');
+          }),
+        }));
+        return HttpResponse.json(attemptView(found.attempt, found.row, viewer));
+      }
+    ),
     http.put(
       '/api/assignment-attempts/:id/answers',
       async ({ params, request }) => {

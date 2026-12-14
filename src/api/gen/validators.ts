@@ -200,6 +200,7 @@ export const GetAssignmentAttemptResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -252,7 +253,7 @@ export const SaveAssignmentAnswersResponse = zod.void()
 
 
 /**
- * @summary Get hidden inputs for browser execution without expected outputs
+ * @summary Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
  */
 export const AssignmentCodingInputsParams = zod.object({
   "id": zod.string()
@@ -264,6 +265,61 @@ export const AssignmentCodingInputsResponse = zod.object({
   "inputs": zod.array(zod.string()).nullable(),
   "language": zod.string()
 }))
+})
+
+
+/**
+ * @summary Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
+ */
+export const SubmitAssignmentCodingResultsParams = zod.object({
+  "id": zod.string()
+})
+
+export const SubmitAssignmentCodingResultsBody = zod.object({
+  "outputs": zod.record(zod.string(), zod.array(zod.string().nullable()).nullable())
+})
+
+export const SubmitAssignmentCodingResultsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "answers": zod.record(zod.string(), zod.unknown()),
+  "assignmentId": zod.string(),
+  "autoSubmitted": zod.boolean(),
+  "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
+  "correct": zod.number(),
+  "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
+  "filesDeleted": zod.boolean().optional(),
+  "gradesHidden": zod.boolean(),
+  "id": zod.string(),
+  "late": zod.boolean(),
+  "latePenaltyPct": zod.int(),
+  "mark": zod.number(),
+  "marking": zod.boolean().optional(),
+  "now": zod.iso.datetime({"offset":true}),
+  "paper": zod.enum(['upload', 'reading', 'read']).optional(),
+  "paperFiles": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.string(),
+  "marked": zod.boolean(),
+  "name": zod.string(),
+  "revision": zod.int(),
+  "sizeBytes": zod.int(),
+  "status": zod.string()
+})),
+  "questions": zod.array(zod.record(zod.string(), zod.unknown())),
+  "removedAssetIds": zod.array(zod.string()),
+  "showAnswers": zod.boolean(),
+  "startedAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['running', 'submitted']),
+  "submittedAt": zod.iso.datetime({"offset":true}).optional(),
+  "title": zod.string(),
+  "total": zod.number(),
+  "userAvatarUrl": zod.string().optional(),
+  "userId": zod.string(),
+  "userName": zod.string(),
+  "waitingAnswers": zod.int(),
+  "waitingMarks": zod.number(),
+  "workspaceId": zod.string()
 })
 
 
@@ -361,6 +417,7 @@ export const MarkAssignmentAnswerResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -460,6 +517,7 @@ export const RegradeAssignmentQuestionResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -514,6 +572,7 @@ export const SubmitAssignmentAttemptResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -1666,6 +1725,7 @@ export const StartAssignmentResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
