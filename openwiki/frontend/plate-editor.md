@@ -3215,6 +3215,11 @@ design, option d), and the nudge's release file on 2026-10-17.
   An older editor would read a coding answer as a short answer and overwrite the program and tests.
   `MIN_SOURCE` stays 52. The deploy request names "client protocol 52 -> 53,
   material 46 -> 53".
+  Program-style coding questions (Epo 2026-12-14) raised `CLIENT_PROTOCOL`
+  and `MIN_MATERIAL` to 54: a coding answer's content map may hold
+  `program`, and an older tab would show and run that part as a `solve`
+  function. `MIN_SOURCE` stays 52. The deploy request names "client protocol
+  53 -> 54, material 53 -> 54".
 
 #### When to bump
 

@@ -2,7 +2,7 @@ import sdkUrl from '@live-codes/java-wasm/dist/teavm/compile-classlib-teavm.bin?
 import compilerUrl from '@live-codes/java-wasm/dist/teavm/compiler.wasm?url';
 import loaderUrl from '@live-codes/java-wasm/dist/teavm/compiler.wasm-runtime.js?url';
 import runtimeUrl from '@live-codes/java-wasm/dist/teavm/runtime-classlib-teavm.bin?url';
-import type { JavaBuild } from './java';
+import type { JavaBuild, JavaSource } from './java';
 import { compileJava } from './javaRepair';
 
 type Diagnostic = {
@@ -42,6 +42,19 @@ const driver = `public class Driver {
     }
 }`;
 
+// A whole program: the driver only reports what ended it. The case worker
+// reads the text after the NUL as the error and the trap as a failed run.
+const programDriver = `public class Driver {
+    public static void main(String[] args) throws Throwable {
+        try {
+            Main.main(new String[0]);
+        } catch (Throwable problem) {
+            System.err.print("\\u0000" + problem);
+            throw problem;
+        }
+    }
+}`;
+
 async function binary(url: string) {
   const response = await fetch(url);
   if (!response.ok) throw new Error('Missing Java runtime');
@@ -63,7 +76,7 @@ async function init(): Promise<Compiler> {
 }
 
 let compiler: Compiler | undefined;
-async function compile(source: string): Promise<JavaBuild> {
+async function compile({ source, program }: JavaSource): Promise<JavaBuild> {
   compiler ??= await init();
   const c = compiler;
   let error = '';
@@ -71,13 +84,15 @@ async function compile(source: string): Promise<JavaBuild> {
     if (error || d.severity !== 'error') return;
     const location =
       d.fileName === 'Driver.java'
-        ? 'Solution.solve(String)'
+        ? program
+          ? 'Main.main(String[])'
+          : 'Solution.solve(String)'
         : d.fileName + ':' + d.lineNumber;
     error = (location + ' ' + d.message).slice(0, 500);
   });
   try {
-    c.addSourceFile('Solution.java', source);
-    c.addSourceFile('Driver.java', driver);
+    c.addSourceFile(program ? 'Main.java' : 'Solution.java', source);
+    c.addSourceFile('Driver.java', program ? programDriver : driver);
     if (
       !c.compile() ||
       !(await c.generateWebAssembly({
@@ -108,7 +123,7 @@ async function compile(source: string): Promise<JavaBuild> {
     c.clearOutputFiles();
   }
 }
-self.onmessage = async ({ data }: MessageEvent<string>) => {
+self.onmessage = async ({ data }: MessageEvent<JavaSource>) => {
   try {
     self.postMessage(await compile(data));
   } catch {

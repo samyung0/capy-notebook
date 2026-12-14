@@ -211,3 +211,16 @@ it('preserves embedded NULs in a quoted sample preview', async () => {
     output: null,
   });
 });
+
+it('gives a JavaScript function room for a million numbers', async () => {
+  const [row] = await run({
+    inputs: ['1000000'],
+    language: 'javascript',
+    source: `function solve(n) {
+      // Filled natively: the test is of room, not of speed on a busy machine.
+      const list = new Array(Number(n)).fill(7);
+      return String(list.length + list[n - 1]);
+    }`,
+  });
+  expect(row).toEqual({ output: '1000007' });
+});

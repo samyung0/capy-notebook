@@ -132,6 +132,9 @@ export type CodingCase = { input: string; expected: string };
 export type CodingPrompt = {
   type: 'coding';
   language: keyof typeof codingLanguageNames;
+  /** A whole program (Epo 2026-12-14): each test's input arrives on standard
+   * input and what it prints is compared. Absent: `solve(input)`. */
+  program?: true;
   starter: string;
   samples: CodingCase[];
 };

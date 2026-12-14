@@ -48,6 +48,7 @@ describe('coding answers', () => {
   const answer: CodingAnswer = {
     hidden: [{ expected: ' 42\n', input: '' }],
     language: 'python',
+    program: true,
     samples: [{ expected: '', input: '🦫'.repeat(CODING_TEXT_MAX) }],
     starter: ' '.repeat(CODING_SOURCE_MAX),
     type: 'coding',

@@ -1,6 +1,6 @@
 import { CONSOLE_UNITS, withConsole } from './console';
 import type { JavaCase } from './java';
-import { checked, PREVIEW_LIMIT } from './output';
+import { checked, PREVIEW_LIMIT, printedRow } from './output';
 import type { RunResult } from './run';
 
 const unsupported = () => {
@@ -51,10 +51,21 @@ function argumentsBridge(args: string[], wrap: (s: string) => unknown) {
   };
 }
 
-async function execute({ module, input, debug }: JavaCase): Promise<RunResult> {
+async function execute({
+  module,
+  input,
+  debug,
+  program,
+}: JavaCase): Promise<RunResult> {
   const args = [input];
   let log = '',
     result = '';
+  // A program's own streams: stdout is its answer, stderr its console, and
+  // after the driver's NUL comes the error that ended it.
+  let printed = '',
+    problem: string | undefined;
+  const stdin = new TextEncoder().encode(input);
+  let read = 0;
   const [section] = WebAssembly.Module.customSections(
     module,
     'teavm.memoryRequirements'
@@ -71,12 +82,24 @@ async function execute({ module, input, debug }: JavaCase): Promise<RunResult> {
     teavm: { decorateException: noop, takeStackTrace: noop },
     teavmConsole: {
       putcharStderr: (ch: number) => {
-        if (result.length < 2 * PREVIEW_LIMIT + 2)
-          result += String.fromCharCode(ch);
+        if (!program) {
+          if (result.length < 2 * PREVIEW_LIMIT + 2)
+            result += String.fromCharCode(ch);
+        } else if (problem !== undefined) {
+          if (problem.length < 240) problem += String.fromCharCode(ch);
+        } else if (ch === 0) problem = '';
+        else if (log.length < CONSOLE_UNITS) log += String.fromCharCode(ch);
       },
       putcharStdout: (ch: number) => {
-        if (debug && log.length < CONSOLE_UNITS) log += String.fromCharCode(ch);
+        if (program) {
+          if (printed.length < 2 * PREVIEW_LIMIT + 1)
+            printed += String.fromCharCode(ch);
+        } else if (debug && log.length < CONSOLE_UNITS)
+          log += String.fromCharCode(ch);
       },
+      // System.in holds the test's input, for a function too (Epo
+      // 2026-12-14): one UTF-8 byte a call, -1 at its end.
+      readStdin: () => (read < stdin.length ? stdin[read++] : -1),
     },
     teavmDate: { currentTimeMillis: Date.now },
     teavmJso: argumentsBridge(args, (value) => {
@@ -103,6 +126,20 @@ async function execute({ module, input, debug }: JavaCase): Promise<RunResult> {
   instance = await WebAssembly.instantiate(module, imports);
   const entry = instance.exports.main;
   if (!(entry instanceof WebAssembly.Global)) return unsupported();
+  if (program) {
+    let row: RunResult;
+    try {
+      entry.value(args);
+      row = printedRow(printed);
+    } catch (error) {
+      row = printedRow(
+        printed,
+        problem ?? (error instanceof Error ? error.message : String(error))
+      );
+    }
+    if (debug) return withConsole(row, log);
+    return row.output === null ? { error: row.error, output: null } : row;
+  }
   entry.value(args);
   let row: RunResult;
   if (result[0] === 'S') row = checked(result.slice(1));

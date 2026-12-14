@@ -1,10 +1,13 @@
 import type { RunResult } from './run';
 
 export type JavaBuild = { module: WebAssembly.Module } | { error: string };
+/** `program`: class Main with `main`, not `Solution.solve`. */
+export type JavaSource = { source: string; program: boolean };
 export type JavaCase = {
   module: WebAssembly.Module;
   input: string;
   debug: boolean;
+  program: boolean;
 };
 
 // Keep one idle compiler across edits. A simultaneous run gets its own worker.
@@ -19,7 +22,7 @@ function reply<T>(
   limit: number,
   late: () => Error,
   signal?: AbortSignal,
-  message?: string | JavaCase
+  message?: JavaSource | JavaCase
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = (error: Error) => {
@@ -63,7 +66,7 @@ function keepWarm(compiler: Worker) {
   }, 60_000);
 }
 
-async function build(source: string, signal?: AbortSignal) {
+async function build(source: JavaSource, signal?: AbortSignal) {
   window.clearTimeout(release);
   const compiler =
     idle ??
@@ -91,9 +94,10 @@ export async function runJava(
   source: string,
   inputs: string[],
   signal: AbortSignal | undefined,
-  debug: boolean
+  debug: boolean,
+  program: boolean
 ): Promise<RunResult[]> {
-  const result = await build(source, signal);
+  const result = await build({ program, source }, signal);
   if ('error' in result)
     return inputs.map(() => ({
       detail: result.error,
@@ -116,7 +120,7 @@ export async function runJava(
           2000,
           () => new DOMException('Timed out', 'TimeoutError'),
           signal,
-          { debug, input, module: result.module }
+          { debug, input, module: result.module, program }
         )
       );
     } catch (error) {

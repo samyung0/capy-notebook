@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import type { JavaBuild, JavaCase } from './java';
+import type { JavaBuild, JavaCase, JavaSource } from './java';
 import type { RunResult } from './run';
 
 // Load the real compiler and guest bindings. Only replace the two worker
@@ -35,14 +35,15 @@ function channel<Input, Output>() {
     return response;
   };
 }
-let compile: (source: string) => Promise<JavaBuild>;
+let compile: (source: string, program?: boolean) => Promise<JavaBuild>;
 let execute: (data: JavaCase) => Promise<RunResult>;
 beforeAll(async () => {
   vi.stubGlobal(
     'fetch',
     (url: string) => new Response(readFileSync(asset(url.split('/').at(-1)!)))
   );
-  compile = channel<string, JavaBuild>();
+  const build = channel<JavaSource, JavaBuild>();
+  compile = (source, program = false) => build({ program, source });
   await import('./javaCompiler.worker');
   execute = channel<JavaCase, RunResult>();
   await import('./javaCase.worker');
@@ -65,18 +66,26 @@ public class Solution {
   const build = await compile(source);
   if (!build || 'error' in build)
     throw new Error('Java build failed: ' + JSON.stringify(build));
-  expect(await execute({ ...build, debug: true, input: '2 3' })).toEqual({
+  expect(
+    await execute({ ...build, debug: true, input: '2 3', program: false })
+  ).toEqual({
     console: '1\n',
     output: '5',
   });
-  expect(await execute({ ...build, debug: true, input: '4 5' })).toEqual({
+  expect(
+    await execute({ ...build, debug: true, input: '4 5', program: false })
+  ).toEqual({
     console: '1\n',
     output: '9',
   });
-  expect(await execute({ ...build, debug: false, input: '3 4' })).toEqual({
+  expect(
+    await execute({ ...build, debug: false, input: '3 4', program: false })
+  ).toEqual({
     output: '7',
   });
-  expect(await execute({ ...build, debug: false, input: '' })).toEqual({
+  expect(
+    await execute({ ...build, debug: false, input: '', program: false })
+  ).toEqual({
     error: 'exception',
     output: null,
   });
@@ -91,7 +100,9 @@ it('runs a Java program whose loop never exits on the inputs that skip the loop'
 }`);
   if (!build || 'error' in build)
     throw new Error('Java build failed: ' + JSON.stringify(build));
-  expect(await execute({ ...build, debug: false, input: 'next' })).toEqual({
+  expect(
+    await execute({ ...build, debug: false, input: 'next', program: false })
+  ).toEqual({
     output: 'next',
   });
 }, 30_000);
@@ -105,7 +116,9 @@ it('links the Math functions a Java program compiles to', async () => {
 }`);
   if (!build || 'error' in build)
     throw new Error('Java build failed: ' + JSON.stringify(build));
-  expect(await execute({ ...build, debug: true, input: '3.5' })).toEqual({
+  expect(
+    await execute({ ...build, debug: true, input: '3.5', program: false })
+  ).toEqual({
     output: '3.0',
   });
 }, 30_000);
@@ -119,4 +132,53 @@ it('reports no Java runner where the engine lacks JS string builtins', async () 
       'public class Solution { public static String solve(String s) { return s; } }'
     )
   ).toBeNull();
+}, 30_000);
+
+it('runs a whole Java program on standard input and fails one that ends in an error', async () => {
+  const build = await compile(
+    `import java.util.Scanner;
+public class Main {
+  public static void main(String[] args) {
+    Scanner in = new Scanner(System.in);
+    int n = in.nextInt();
+    long sum = 0;
+    for (int i = 0; i < n; i++) sum += in.nextInt();
+    System.err.println("read " + n);
+    System.out.println("Σ " + sum);
+  }
+}`,
+    true
+  );
+  if (!build || 'error' in build)
+    throw new Error('Java build failed: ' + JSON.stringify(build));
+  const run = { ...build, program: true };
+  expect(
+    await execute({ ...run, debug: true, input: '3\n10 20 33\n' })
+  ).toEqual({ console: 'read 3\n', output: 'Σ 63\n' });
+  expect(await execute({ ...run, debug: false, input: '1 5' })).toEqual({
+    output: 'Σ 5\n',
+  });
+  // The input ends early: what was printed does not count.
+  expect(await execute({ ...run, debug: true, input: '2 1' })).toEqual({
+    detail: expect.stringContaining('NoSuchElementException'),
+    error: 'exception',
+    output: null,
+  });
+  expect(
+    await compile('public class Main { static int unused; }', true)
+  ).toMatchObject({ error: expect.stringContaining('Main.main(String[])') });
+}, 30_000);
+
+it('feeds a Java function its input on System.in as well', async () => {
+  const build = await compile(`import java.util.Scanner;
+public class Solution {
+  public static String solve(String input) {
+    return new Scanner(System.in).nextLine().toUpperCase();
+  }
+}`);
+  if (!build || 'error' in build)
+    throw new Error('Java build failed: ' + JSON.stringify(build));
+  expect(
+    await execute({ ...build, debug: false, input: 'héllo\n', program: false })
+  ).toEqual({ output: 'HÉLLO' });
 }, 30_000);

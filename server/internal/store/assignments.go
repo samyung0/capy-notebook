@@ -2002,7 +2002,7 @@ func stillAnswers(before, after map[string]any, value any) bool {
 	}
 	switch before["type"] {
 	case "coding":
-		return before["language"] == after["language"] && questions.ValidCodingSubmission(value)
+		return before["language"] == after["language"] && before["program"] == after["program"] && questions.ValidCodingSubmission(value)
 	case "mcq":
 		chosen, ok := value.([]any)
 		was, _ := before["options"].([]any)

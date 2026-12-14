@@ -238,7 +238,10 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the " +
 				"part's group); coding {language: javascript, typescript, python or java (class Solution with public static String solve(String input)), " +
 				"starter: code defining solve(input) returning a string, samples: [{input, expected}], " +
-				"hidden: [{input, expected}], reference?: private sample solution string}. " + codingLimits + " For a coding assignment keep " +
+				"hidden: [{input, expected}], reference?: private sample solution string, program?: true (a whole " +
+				"program instead of solve: it reads input on standard input and its printed output is compared, " +
+				"ignoring space ending a line and line breaks ending the output; JavaScript and TypeScript get Node's require, " +
+				"process and readline, Java is class Main with main)}. " + codingLimits + " For a coding assignment keep " +
 				"the source quiz hidden and use save_assignment with kind graded_quiz. An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
 				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +

@@ -768,11 +768,9 @@ function PartRunner({
       <div>
         <CodingRunner
           disabled={disabled}
-          items={
-            review && results && isAuthoredPart(part)
-              ? part.itemResults
-              : undefined
-          }
+          // Which hidden tests passed is the answer's detail, not its mark:
+          // it shows where a page draws the marks itself (`results` off).
+          items={review && isAuthoredPart(part) ? part.itemResults : undefined}
           onChange={onChange}
           pending={review && results && isAuthoredPart(part) && part.pending}
           prompt={answer}

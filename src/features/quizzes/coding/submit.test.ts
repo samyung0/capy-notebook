@@ -21,7 +21,11 @@ it('checks mixed answers with one input request and keeps the draft free of outp
     a: { outputs: ['1', null, ''], source },
   });
   expect(load).toHaveBeenCalledTimes(1);
-  expect(runCode).toHaveBeenCalledWith('java', source, ['1', '2', '3']);
+  expect(runCode).toHaveBeenCalledWith(
+    expect.objectContaining({ language: 'java' }),
+    source,
+    ['1', '2', '3']
+  );
   expect(draft.a).toEqual({ source });
 });
 
@@ -36,14 +40,22 @@ it("runs a submitted attempt's waiting parts and leaves out one whose runner fai
   const answers = { a: { source: 'py' }, b: { source: 'java' }, c: 'text' };
   const load = async () => ({
     parts: {
-      a: { inputs: ['1', '2'], language: 'python' as const },
+      a: {
+        inputs: ['1', '2'],
+        language: 'python' as const,
+        program: true as const,
+      },
       b: { inputs: ['3'], language: 'java' as const },
     },
   });
-  vi.mocked(runCode).mockImplementation(async (language) => {
+  vi.mocked(runCode).mockImplementation(async ({ language }) => {
     if (language === 'java') throw new Error('Java runner unavailable');
     return [{ output: 'x' }, { error: 'timeout', output: null }];
   });
   expect(await codingOutputs(answers, load)).toEqual({ a: ['x', null] });
-  expect(runCode).toHaveBeenCalledWith('python', 'py', ['1', '2']);
+  expect(runCode).toHaveBeenCalledWith(
+    expect.objectContaining({ language: 'python', program: true }),
+    'py',
+    ['1', '2']
+  );
 });

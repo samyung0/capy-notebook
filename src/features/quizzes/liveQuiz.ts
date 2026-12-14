@@ -73,7 +73,7 @@ import { roomFigureBinding } from './roomFigureBinding';
  * `shuffle` and `locked` (option id -> true; Shuffle options, Epo
  * 2026-11-15), a canvas part's `shared` (answered in the canvas above, Epo
  * 2026-11-23), a short answer's unit, matching left items, and a coding
- * part's language, starter and samples. The keys document, which only
+ * part's language, program flag, starter and samples. The keys document, which only
  * editors with write access join, holds `keys`: part id -> {type, solution,
  * correct | accepted | markscheme | gaps | options | pairs | items | hidden | reference},
  * and an mcq's author `multiple` flag (Multiple answer, Epo 2026-11-15). Editors type ordering
@@ -234,6 +234,7 @@ function readCoding(answer: YMap | undefined): CodingPrompt {
   if (!language) throw new Error('Missing coding language');
   return {
     language,
+    ...(plain<boolean>(answer, 'program') === true && { program: true }),
     samples: plain<CodingCase[]>(answer, 'samples') ?? [],
     starter: plain<string>(answer, 'starter') ?? '',
     type: 'coding',
@@ -818,6 +819,7 @@ function writeContentAnswer(part: YMap, answer: QuestionAnswer): PartIds {
   switch (answer.type) {
     case 'coding':
       setPlain(map, 'language', answer.language);
+      setPlain(map, 'program', answer.program);
       setPlain(map, 'starter', answer.starter);
       setPlain(map, 'samples', answer.samples);
       break;

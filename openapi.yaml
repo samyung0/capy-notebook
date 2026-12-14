@@ -2620,6 +2620,8 @@ components:
           type: array
         language:
           type: string
+        program:
+          type: boolean
       required:
         - language
         - inputs

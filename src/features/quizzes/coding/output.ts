@@ -1,5 +1,6 @@
 import { CODING_TEXT_MAX } from '@/features/questions/codingLimits';
 import type { RunResult } from './run';
+import { printed } from './submission';
 
 // The display is for samples only. An invalid return must still submit
 // null, even when its printed form matches the expected string.
@@ -25,4 +26,17 @@ export function checked(output: unknown, preview?: unknown): RunResult {
       ? chars.slice(0, PREVIEW_LIMIT).join('') + '…'
       : chars.join('');
   return { detail, error: 'invalid', output: null };
+}
+
+/** A program's row. An uncaught error or a non-zero exit code fails the test
+ * whatever was printed (Epo 2026-12-14). Otherwise the printed text is the
+ * output; past the limit it goes as it is compared, without the line ends
+ * that never count. */
+export function printedRow(stdout: string, failure?: string): RunResult {
+  if (failure !== undefined)
+    return { detail: failure, error: 'exception', output: null };
+  const row = checked(stdout);
+  if (row.output !== null) return row;
+  const compared = checked(printed(stdout));
+  return compared.output === null ? row : compared;
 }

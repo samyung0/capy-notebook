@@ -9,4 +9,5 @@ export interface CodingRun {
   /** @nullable */
   inputs: string[] | null;
   language: string;
+  program?: boolean;
 }

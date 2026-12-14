@@ -1,0 +1,210 @@
+// What the Node layer over QuickJS offers a program (../node.ts), for code
+// help and the TypeScript check. Loaded as text: it types the student's
+// file, never the app's.
+declare namespace NodeLayer {
+  type Listener = (...args: any[]) => void;
+  interface Emitter {
+    on(event: string, listener: Listener): this;
+    addListener(event: string, listener: Listener): this;
+    once(event: string, listener: Listener): this;
+    off(event: string, listener: Listener): this;
+    removeListener(event: string, listener: Listener): this;
+    removeAllListeners(event?: string): this;
+    emit(event: string, ...args: any[]): boolean;
+    listenerCount(event: string): number;
+  }
+  interface Readable extends Emitter {
+    on(event: 'data', listener: (chunk: string) => void): this;
+    on(event: 'end' | 'close', listener: () => void): this;
+    on(event: string, listener: Listener): this;
+    isTTY: boolean;
+    fd: number;
+    setEncoding(encoding?: string): this;
+    resume(): this;
+    pause(): this;
+    read(): string | null;
+    [Symbol.asyncIterator](): AsyncIterableIterator<string>;
+  }
+  interface Writable {
+    isTTY: boolean;
+    fd: number;
+    write(text: string): boolean;
+    end(): void;
+  }
+  interface Interface extends Emitter {
+    on(event: 'line', listener: (line: string) => void): this;
+    on(event: 'close', listener: () => void): this;
+    on(event: string, listener: Listener): this;
+    question(query: string, callback: (answer: string) => void): void;
+    setPrompt(prompt: string): void;
+    prompt(): void;
+    pause(): this;
+    resume(): this;
+    close(): void;
+    [Symbol.asyncIterator](): AsyncIterableIterator<string>;
+  }
+  interface PromiseInterface extends Omit<Interface, 'question'> {
+    question(query: string): Promise<string>;
+  }
+  interface Options {
+    input?: Readable;
+    output?: Writable;
+    terminal?: boolean;
+    crlfDelay?: number;
+  }
+  interface Buffer {
+    length: number;
+    toString(encoding?: string): string;
+  }
+  interface Readline {
+    createInterface(options?: Options): Interface;
+    promises: ReadlinePromises;
+  }
+  interface ReadlinePromises {
+    createInterface(options?: Options): PromiseInterface;
+  }
+  interface Fs {
+    readFileSync(file: 0 | '/dev/stdin', encoding: string | { encoding: string }): string;
+    readFileSync(file: 0 | '/dev/stdin'): Buffer;
+    writeFileSync(file: 1 | 2 | '/dev/stdout' | '/dev/stderr', text: string): void;
+    writeSync(fd: 1 | 2, text: string): number;
+    existsSync(file: string): boolean;
+  }
+  interface Events {
+    new (): Emitter;
+    EventEmitter: Events;
+  }
+  interface Util {
+    format(...values: any[]): string;
+    inspect(value: any): string;
+    inherits(child: Function, parent: Function): void;
+    promisify(fn: Function): (...args: any[]) => Promise<any>;
+  }
+  interface Os {
+    EOL: string;
+    platform(): string;
+    hostname(): string;
+    homedir(): string;
+    tmpdir(): string;
+    cpus(): unknown[];
+    totalmem(): number;
+    freemem(): number;
+  }
+  interface Timers {
+    setTimeout: typeof setTimeout;
+    setInterval: typeof setInterval;
+    setImmediate: typeof setImmediate;
+    clearTimeout: typeof clearTimeout;
+    clearInterval: typeof clearInterval;
+    clearImmediate: typeof clearImmediate;
+  }
+  interface Process extends Emitter {
+    argv: string[];
+    env: Record<string, string | undefined>;
+    exitCode: number | undefined;
+    platform: string;
+    pid: number;
+    version: string;
+    versions: Record<string, string>;
+    stdin: Readable;
+    stdout: Writable;
+    stderr: Writable;
+    exit(code?: number): never;
+    cwd(): string;
+    nextTick(fn: Listener, ...args: any[]): void;
+    uptime(): number;
+    hrtime: { (): [number, number]; bigint(): bigint };
+    memoryUsage(): { heapUsed: number; rss: number };
+  }
+}
+declare const process: NodeLayer.Process;
+declare const global: typeof globalThis;
+declare const module: { exports: any };
+declare const exports: any;
+declare function require(name: 'fs' | 'node:fs'): NodeLayer.Fs;
+declare function require(name: 'readline' | 'node:readline'): NodeLayer.Readline;
+declare function require(name: 'readline/promises' | 'node:readline/promises'): NodeLayer.ReadlinePromises;
+declare function require(name: 'events' | 'node:events'): NodeLayer.Events;
+declare function require(name: 'util' | 'node:util'): NodeLayer.Util;
+declare function require(name: 'os' | 'node:os'): NodeLayer.Os;
+declare function require(name: 'process' | 'node:process'): NodeLayer.Process;
+declare function require(name: 'timers' | 'node:timers'): NodeLayer.Timers;
+declare function setTimeout(fn: NodeLayer.Listener, ms?: number, ...args: any[]): number;
+declare function setInterval(fn: NodeLayer.Listener, ms?: number, ...args: any[]): number;
+declare function setImmediate(fn: NodeLayer.Listener, ...args: any[]): number;
+declare function clearTimeout(id?: number): void;
+declare function clearInterval(id?: number): void;
+declare function clearImmediate(id?: number): void;
+declare function queueMicrotask(fn: () => void): void;
+declare const console: Record<
+  'log' | 'info' | 'debug' | 'warn' | 'error' | 'table' | 'trace',
+  (...values: any[]) => void
+>;
+declare module 'fs' {
+  const fs: NodeLayer.Fs;
+  export default fs;
+  export const existsSync: NodeLayer.Fs['existsSync'];
+  export const readFileSync: NodeLayer.Fs['readFileSync'];
+  export const writeFileSync: NodeLayer.Fs['writeFileSync'];
+  export const writeSync: NodeLayer.Fs['writeSync'];
+}
+declare module 'readline' {
+  const readline: NodeLayer.Readline;
+  export default readline;
+  export const createInterface: NodeLayer.Readline['createInterface'];
+  export const promises: NodeLayer.ReadlinePromises;
+  export type Interface = NodeLayer.Interface;
+}
+declare module 'readline/promises' {
+  const readline: NodeLayer.ReadlinePromises;
+  export default readline;
+  export const createInterface: NodeLayer.ReadlinePromises['createInterface'];
+  export type Interface = NodeLayer.PromiseInterface;
+}
+declare module 'events' {
+  const EventEmitter: NodeLayer.Events;
+  export default EventEmitter;
+  export { EventEmitter };
+}
+declare module 'util' {
+  const util: NodeLayer.Util;
+  export default util;
+  export const format: NodeLayer.Util['format'];
+  export const inspect: NodeLayer.Util['inspect'];
+  export const inherits: NodeLayer.Util['inherits'];
+  export const promisify: NodeLayer.Util['promisify'];
+}
+declare module 'os' {
+  const os: NodeLayer.Os;
+  export default os;
+  export const EOL: string;
+  export const platform: NodeLayer.Os['platform'];
+  export const hostname: NodeLayer.Os['hostname'];
+  export const homedir: NodeLayer.Os['homedir'];
+  export const tmpdir: NodeLayer.Os['tmpdir'];
+}
+declare module 'process' {
+  const process: NodeLayer.Process;
+  export default process;
+  export const argv: NodeLayer.Process['argv'];
+  export const env: NodeLayer.Process['env'];
+  export const stdin: NodeLayer.Process['stdin'];
+  export const stdout: NodeLayer.Process['stdout'];
+  export const stderr: NodeLayer.Process['stderr'];
+  export const exit: NodeLayer.Process['exit'];
+  export const cwd: NodeLayer.Process['cwd'];
+  export const nextTick: NodeLayer.Process['nextTick'];
+}
+declare module 'timers' {
+  const timers: NodeLayer.Timers;
+  export default timers;
+  export { setTimeout, setInterval, setImmediate, clearTimeout, clearInterval, clearImmediate };
+}
+declare module 'node:fs' { export * from 'fs'; export { default } from 'fs'; }
+declare module 'node:readline' { export * from 'readline'; export { default } from 'readline'; }
+declare module 'node:readline/promises' { export * from 'readline/promises'; export { default } from 'readline/promises'; }
+declare module 'node:events' { export * from 'events'; export { default } from 'events'; }
+declare module 'node:util' { export * from 'util'; export { default } from 'util'; }
+declare module 'node:os' { export * from 'os'; export { default } from 'os'; }
+declare module 'node:process' { export * from 'process'; export { default } from 'process'; }
+declare module 'node:timers' { export * from 'timers'; export { default } from 'timers'; }

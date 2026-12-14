@@ -10,7 +10,7 @@
 //! the author's flag is set), `shuffle` and `locked` (ticks by option id;
 //! Shuffle options, Epo 2026-11-15), a canvas part's `shared` (answered in the
 //! canvas above, Epo 2026-11-23), a short answer's `unit` and matching
-//! `left` items. Coding parts keep language, starter and samples here and
+//! `left` items. Coding parts keep language, program, starter and samples here and
 //! the hidden cases and optional sample answer exclusively in the keys document.
 //! A group has no order of its own: it sits where its first part sits, and a
 //! merge's leftovers read repaired (`q::repair_groups`, Epo 2026-11-04).
@@ -71,7 +71,7 @@ const ANSWER_TYPES: &[&str] = &[
     "mcq", "boolean", "short", "matching", "ordering", "open", "gaps", "canvas", "coding",
 ];
 const CODING_PRIVATE: &[&str] = &["hidden", "reference"];
-const CODING_PUBLIC: &[&str] = &["language", "starter", "samples"];
+const CODING_PUBLIC: &[&str] = &["language", "program", "starter", "samples"];
 /// The question block kinds a live quiz holds: the embed catalog's question
 /// blocks (chart, plot, graph) and the plain ones it does not list; a canvas
 /// in any but a solution.
