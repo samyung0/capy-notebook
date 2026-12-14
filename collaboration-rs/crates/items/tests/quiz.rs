@@ -224,7 +224,8 @@ fn coding_answers_round_trip_with_hidden_cases_only_in_keys() {
             "id": "p", "marks": 1, "solution": [],
             "blocks": [{"type": "text", "text": "Uppercase the input."}],
             "answer": {
-                "type": "coding", "language": "typescript", "starter": "function solve(s: string): string {\n  ",
+                "type": "coding", "language": "typescript", "program": true,
+                "starter": "function solve(s: string): string {\n  ",
                 "samples": [{"input": "x", "expected": "X"}],
                 "reference": "function solve(privateInput: string): string { return privateInput.toUpperCase() }",
                 "hidden": [{"input": "private", "expected": "PRIVATE"}, {"input": "", "expected": ""}]

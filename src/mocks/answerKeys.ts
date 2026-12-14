@@ -22,13 +22,18 @@ import {
 export function codingInputs(questions: Question[]) {
   const parts = new Map<
     string,
-    { inputs: string[]; language: CodingPrompt['language'] }
+    {
+      inputs: string[];
+      language: CodingPrompt['language'];
+      program?: true;
+    }
   >();
   for (const { answer, id } of questions.flatMap((q) => q.parts)) {
     if (answer.type !== 'coding') continue;
     parts.set(id, {
       inputs: answer.hidden.map((test) => test.input),
       language: answer.language,
+      ...(answer.program && { program: true }),
     });
   }
   return { parts: Object.fromEntries(parts) };
@@ -36,11 +41,12 @@ export function codingInputs(questions: Question[]) {
 
 function codingPrompt({
   language,
+  program,
   samples,
   starter,
   type,
 }: CodingAnswer): CodingPrompt {
-  return { language, samples, starter, type };
+  return { language, ...(program && { program }), samples, starter, type };
 }
 
 /** As on the wire, graded questions keep their results but omit hidden cases.

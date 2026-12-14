@@ -263,7 +263,8 @@ export const AssignmentCodingInputsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "parts": zod.record(zod.string(), zod.object({
   "inputs": zod.array(zod.string()).nullable(),
-  "language": zod.string()
+  "language": zod.string(),
+  "program": zod.boolean().optional()
 }))
 })
 
@@ -2172,7 +2173,8 @@ export const BankCodingInputsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "parts": zod.record(zod.string(), zod.object({
   "inputs": zod.array(zod.string()).nullable(),
-  "language": zod.string()
+  "language": zod.string(),
+  "program": zod.boolean().optional()
 }))
 })
 
@@ -8974,7 +8976,8 @@ export const EmbeddedCodingInputsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "parts": zod.record(zod.string(), zod.object({
   "inputs": zod.array(zod.string()).nullable(),
-  "language": zod.string()
+  "language": zod.string(),
+  "program": zod.boolean().optional()
 }))
 })
 
@@ -9113,7 +9116,8 @@ export const SharedCodingInputsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "parts": zod.record(zod.string(), zod.object({
   "inputs": zod.array(zod.string()).nullable(),
-  "language": zod.string()
+  "language": zod.string(),
+  "program": zod.boolean().optional()
 }))
 })
 
@@ -9535,7 +9539,8 @@ export const QuizCodingInputsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "parts": zod.record(zod.string(), zod.object({
   "inputs": zod.array(zod.string()).nullable(),
-  "language": zod.string()
+  "language": zod.string(),
+  "program": zod.boolean().optional()
 }))
 })
 
@@ -10622,7 +10627,8 @@ export const ReviewCodingInputsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "parts": zod.record(zod.string(), zod.object({
   "inputs": zod.array(zod.string()).nullable(),
-  "language": zod.string()
+  "language": zod.string(),
+  "program": zod.boolean().optional()
 }))
 })
 

@@ -9,8 +9,11 @@ const (
 )
 
 func validateCoding(a map[string]any) error {
-	if err := keys(a, "type language starter samples hidden", "reference"); err != nil {
+	if err := keys(a, "type language starter samples hidden", "reference program"); err != nil {
 		return err
+	}
+	if program, ok := a["program"]; ok && program != true {
+		return fail("invalid program")
 	}
 	if !enum(a["language"], "javascript typescript python java") || !str(a["starter"], CodingSourceMax, false) {
 		return fail("invalid coding language or starter")
@@ -33,9 +36,11 @@ func validateCoding(a map[string]any) error {
 	return nil
 }
 
-// CodingRun contains only what the browser needs to call solve in test order.
+// CodingRun contains only what the browser needs to run the tests in order:
+// calling solve, or, for a program, feeding each input on standard input.
 type CodingRun struct {
 	Language string   `json:"language"`
+	Program  bool     `json:"program,omitempty"`
 	Inputs   []string `json:"inputs"`
 }
 
@@ -57,14 +62,29 @@ func CodingInputs(qs []map[string]any) map[string]CodingRun {
 				c, _ := v.(map[string]any)
 				inputs[i], _ = c["input"].(string)
 			}
-			out[id] = CodingRun{lang, inputs}
+			out[id] = CodingRun{lang, a["program"] == true, inputs}
 		}
 	}
 	return out
 }
 
 func codingPrompt(a map[string]any) map[string]any {
-	return map[string]any{"type": "coding", "language": a["language"], "starter": a["starter"], "samples": a["samples"]}
+	prompt := map[string]any{"type": "coding", "language": a["language"], "starter": a["starter"], "samples": a["samples"]}
+	if a["program"] == true {
+		prompt["program"] = true
+	}
+	return prompt
+}
+
+// printed is a program's output as it is compared (Epo 2026-12-14): spaces,
+// tabs and carriage returns ending a line, and line breaks ending the output,
+// do not count. A function's return value is compared exactly.
+func printed(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t\r")
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
 // HideCodingCases edits a graded copy. Its nested answers can still be
@@ -115,7 +135,11 @@ func codingResults(a map[string]any, value any) []bool {
 	for i, raw := range cases {
 		c, _ := raw.(map[string]any)
 		actual, ok := outputs[i].(string)
-		results[i] = ok && actual == c["expected"]
+		expected, _ := c["expected"].(string)
+		if a["program"] == true {
+			actual, expected = printed(actual), printed(expected)
+		}
+		results[i] = ok && actual == expected
 	}
 	return results
 }

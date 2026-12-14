@@ -650,6 +650,7 @@ function questionSchemas<H extends z.ZodType<CodingCase[]>>(
     z.strictObject({
       hidden,
       language: z.enum(['javascript', 'typescript', 'python', 'java']),
+      program: z.literal(true).optional(),
       reference: untrimmedText(CODING_SOURCE_MAX).optional(),
       samples: codingCases,
       starter: untrimmedText(CODING_SOURCE_MAX),

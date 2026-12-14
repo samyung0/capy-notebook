@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capy Notebook · Coding questions: program style</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fustat:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --font-sans: "Fustat", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --page: #f7f7f7; --card: #ffffff; --card-dark: #eff1f2; --fg: #222222; --fg-2: #4b4b4b; --muted: #6b6b6b;
+  --border: #d6d6d6; --divider: #e6e6e6; --accent: #8c7bd9; --tint-accent-bg: #ece6f6; --tint-accent-fg: #5b4aa8;
+  --ok-bg: #e7f6ee; --ok-fg: #2f7d56; --err-bg: #fdeaec; --err-fg: #b8475a; --action: #222222;
+  --kw: #8839ef; --fn: #1e66f5; --str: #40a02b; --num: #fe640b; --cm: #8c8fa1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--fg); font: 14px/1.45 var(--font-sans); }
+main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: grid; gap: 34px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 0 0 4px; }
+.note { color: var(--fg-2); margin: 0 0 12px; max-width: 78ch; }
+.row { display: grid; gap: 18px; }
+@media (min-width: 900px) { .row.two { grid-template-columns: 1fr 1fr; } }
+.card { background: var(--card); border: 1.5px solid var(--accent); border-radius: 10px; padding: 18px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.card.plain { border: 1px solid var(--border); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.select { display: inline-flex; align-items: center; gap: 10px; justify-content: space-between; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--card-dark); font-weight: 500; white-space: nowrap; }
+.select::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--fg-2); border-bottom: 1.5px solid var(--fg-2); transform: rotate(45deg) translateY(-2px); }
+.select.new { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hint { color: var(--muted); margin: 0; }
+.code { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; min-width: 0; }
+.code .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px; background: var(--page); border-bottom: 1px solid var(--border); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--card); }
+.seg span { padding: 4px 8px; font-weight: 600; white-space: nowrap; font-size: 13px; }
+.seg span.on { background: var(--tint-accent-bg); color: var(--tint-accent-fg); }
+.picks { display: flex; gap: 6px; flex-wrap: wrap; }
+pre { margin: 0; padding: 10px 12px; font: 13px/1.6 var(--font-mono); background: var(--card-dark); overflow: auto; white-space: pre; }
+pre.white { background: var(--card); }
+.kw { color: var(--kw); } .fn { color: var(--fn); } .st { color: var(--str); } .nu { color: var(--num); } .cm { color: var(--cm); }
+.menu { width: 250px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.08); justify-self: end; }
+.menu div { padding: 6px 9px; border-radius: 6px; }
+.menu div.on { background: var(--card-dark); font-weight: 600; }
+.menu div.sep { height: 1px; padding: 0; margin: 4px 0; background: var(--divider); }
+.menu div.new { outline: 2px solid var(--accent); outline-offset: -2px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 10px; border: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; color: var(--fg-2); background: var(--page); }
+td pre { padding: 0; background: none; font-size: 12.5px; }
+.tests { display: flex; gap: 6px; flex-wrap: wrap; }
+.t { height: 32px; min-width: 56px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-weight: 600; }
+.t.ok { background: var(--ok-bg); color: var(--ok-fg); } .t.bad { background: var(--err-bg); color: var(--err-fg); }
+.t.sel { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+dt { color: var(--muted); } dd { margin: 0; font: 13px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-all; }
+.btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-weight: 600; display: inline-flex; align-items: center; }
+.between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--tint-accent-fg); background: var(--tint-accent-bg); border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
+.fail { color: var(--err-fg); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Coding questions: program style</h1>
+    <p class="note">Today a coding answer is a function, <code>solve(input)</code>, and its return value is compared. Program style adds whole programs: each test's input arrives on standard input and what the program prints is compared. Purple outlines mark what is new. Everything else is the editor as it is today.</p>
+  </header>
+
+  <section>
+    <h2><span class="tag">1</span>Teacher: where the style is chosen</h2>
+    <p class="note">A is a second menu beside the language. B folds the style into the language menu, as Moodle CodeRunner lists "python3 (function)" and "python3 (program)". HackerRank and Codeforces offer only programs, so they have no such choice.</p>
+    <div class="row two">
+      <div class="card">
+        <div class="head"><strong>A · Style menu beside the language</strong><span class="select">Coding</span></div>
+        <div>Read n, then n numbers. Print their sum.</div>
+        <p class="hint">Read the test's input from standard input and print the answer.</p>
+        <div class="code">
+          <div class="bar">
+            <span class="seg"><span class="on">Starter code</span><span>Sample answer (optional)</span></span>
+            <span class="picks"><span class="select new">Program</span><span class="select">JavaScript</span></span>
+          </div>
+<pre><span class="kw">const</span> lines = <span class="fn">require</span>(<span class="st">'fs'</span>).<span class="fn">readFileSync</span>(<span class="nu">0</span>, <span class="st">'utf8'</span>).<span class="fn">split</span>(<span class="st">'\n'</span>);</pre>
+        </div>
+        <div class="menu">
+          <div>Function <span class="hint">· solve(input) returns the answer</span></div>
+          <div class="on new">Program <span class="hint">· reads input, prints the answer</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="head"><strong>B · Style inside the language menu</strong><span class="select">Coding</span></div>
+        <div>Read n, then n numbers. Print their sum.</div>
+        <p class="hint">Read the test's input from standard input and print the answer.</p>
+        <div class="code">
+          <div class="bar">
+            <span class="seg"><span class="on">Starter code</span><span>Sample answer (optional)</span></span>
+            <span class="select new">Node.js program</span>
+          </div>
+<pre><span class="kw">const</span> lines = <span class="fn">require</span>(<span class="st">'fs'</span>).<span class="fn">readFileSync</span>(<span class="nu">0</span>, <span class="st">'utf8'</span>).<span class="fn">split</span>(<span class="st">'\n'</span>);</pre>
+        </div>
+        <div class="menu">
+          <div>JavaScript</div><div>TypeScript</div><div>Python</div><div>Java</div>
+          <div class="sep"></div>
+          <div class="on new">Node.js program</div>
+          <div class="new">Node.js program (TypeScript)</div>
+          <div class="new">Python program</div>
+          <div class="new">Java program</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="tag">2</span>Starter code a new program question begins with</h2>
+    <p class="note">As today, switching language swaps the starter only while it is still the untouched default.</p>
+    <div class="card plain">
+      <table>
+        <tr><th style="width:150px">Language</th><th>Starter</th></tr>
+        <tr><td>JavaScript, TypeScript</td><td><pre><span class="kw">const</span> lines = <span class="fn">require</span>(<span class="st">'fs'</span>).<span class="fn">readFileSync</span>(<span class="nu">0</span>, <span class="st">'utf8'</span>).<span class="fn">split</span>(<span class="st">'\n'</span>);</pre></td></tr>
+        <tr><td>Python</td><td><pre>line = <span class="fn">input</span>()</pre></td></tr>
+        <tr><td>Java</td><td><pre><span class="kw">import</span> java.util.Scanner;
+
+<span class="kw">public class</span> Main {
+  <span class="kw">public static void</span> <span class="fn">main</span>(String[] args) {
+    Scanner in = <span class="kw">new</span> <span class="fn">Scanner</span>(System.in);
+
+  }
+}</pre></td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="tag">3</span>Student: answering a program question</h2>
+    <p class="note">The same runner as today. What changes: the hint, "Your output" is what the program printed, and Console shows only the error stream (<code>console.error</code>, <code>System.err</code>, <code>sys.stderr</code>), since ordinary printing is now the answer.</p>
+    <div class="row two">
+      <div class="card plain">
+        <div>Read n, then n numbers. Print their sum.</div>
+        <p class="hint">Read the input from standard input and print your answer. <span class="hint">Use console.error to see debug output when you run samples.</span></p>
+        <div class="code">
+          <div class="bar"><strong style="padding:0 6px">JavaScript</strong><span class="btn">Run sample tests</span></div>
+<pre class="white"><span class="kw">const</span> rl = <span class="fn">require</span>(<span class="st">'readline'</span>).<span class="fn">createInterface</span>({ input: process.stdin });
+<span class="kw">const</span> rows = [];
+rl.<span class="fn">on</span>(<span class="st">'line'</span>, (line) =&gt; rows.<span class="fn">push</span>(line));
+rl.<span class="fn">on</span>(<span class="st">'close'</span>, () =&gt; {
+  <span class="kw">const</span> nums = rows[<span class="nu">1</span>].<span class="fn">split</span>(<span class="st">' '</span>).<span class="fn">map</span>(Number);
+  console.<span class="fn">error</span>(<span class="st">'read'</span>, nums.length, <span class="st">'numbers'</span>);
+  console.<span class="fn">log</span>(nums.<span class="fn">reduce</span>((a, b) =&gt; a + b, <span class="nu">0</span>));
+});</pre>
+        </div>
+        <div class="between"><strong>Sample tests</strong><span class="hint">1 of 2 passed</span></div>
+        <div class="tests"><span class="t ok">✓ 1</span><span class="t bad sel">✕ 2</span></div>
+        <div><strong>Sample 2</strong> &nbsp;<span class="fail">Failed</span></div>
+        <dl>
+          <dt>Input</dt><dd>"2\n1.5 2"</dd>
+          <dt>Expected output</dt><dd>"3.5"</dd>
+          <dt>Your output</dt><dd>"3.5\n"</dd>
+          <dt>Console</dt><dd>read 2 numbers</dd>
+        </dl>
+        <p class="hint">Shown failing only if output must match exactly, final line break included. See decision 2.</p>
+      </div>
+
+      <div class="card plain">
+        <div>The same question in Java</div>
+        <p class="hint">Write class Main with public static void main. Read the input from System.in and print your answer.</p>
+        <div class="code">
+          <div class="bar"><strong style="padding:0 6px">Java</strong><span class="btn">Run sample tests</span></div>
+<pre class="white"><span class="kw">import</span> java.util.Scanner;
+
+<span class="kw">public class</span> Main {
+  <span class="kw">public static void</span> <span class="fn">main</span>(String[] args) {
+    Scanner in = <span class="kw">new</span> <span class="fn">Scanner</span>(System.in);
+    <span class="kw">int</span> n = in.<span class="fn">nextInt</span>();
+    <span class="kw">long</span> sum = <span class="nu">0</span>;
+    <span class="kw">for</span> (<span class="kw">int</span> i = <span class="nu">0</span>; i &lt; n; i++) sum += in.<span class="fn">nextInt</span>();
+    System.out.<span class="fn">println</span>(sum);
+  }
+}</pre>
+        </div>
+        <div class="between"><strong>Sample tests</strong><span class="hint">1 of 1 passed</span></div>
+        <div class="tests"><span class="t ok sel">✓ 1</span></div>
+        <div><strong>Sample 1</strong> &nbsp;<span style="color:var(--ok-fg);font-weight:600">Passed</span></div>
+        <dl>
+          <dt>Input</dt><dd>"3\n10 20 33"</dd>
+          <dt>Expected output</dt><dd>"63"</dd>
+          <dt>Your output</dt><dd>"63\n"</dd>
+        </dl>
+        <p class="hint">Shown passing only if a final line break is ignored. See decision 2.</p>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

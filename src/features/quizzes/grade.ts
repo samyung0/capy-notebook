@@ -6,7 +6,10 @@ import {
   type LearnerQuestion,
   modelMarked,
 } from '@/features/questions/types';
-import { isCodingSubmission } from '@/features/quizzes/coding/submission';
+import {
+  codingPassed,
+  isCodingSubmission,
+} from '@/features/quizzes/coding/submission';
 
 /**
  * A learner's answer per part, as the server takes it: option indices for
@@ -134,7 +137,7 @@ function itemResults(part: QuestionPart, value: Answer | undefined): boolean[] {
         isCodingSubmission(value) &&
         !!value.source.trim() &&
         value.outputs?.length === answer.hidden.length &&
-        value.outputs[i] === expected
+        codingPassed(answer.program, value.outputs[i], expected)
     );
   if (answer.type === 'matching')
     return answer.pairs.map(

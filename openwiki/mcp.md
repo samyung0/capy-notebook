@@ -743,6 +743,13 @@ Use a standalone function such as `function solve(input: string): string`
 for TypeScript. The browser checks syntax and types before emitting JavaScript. A local
 regrade should do the same with the original source and the ECMAScript
 library and console declarations in `src/features/quizzes/coding/intelligence/javascript.ts`.
+With `"program": true` the answer is a whole program instead: each test's
+input is on standard input and what it prints is compared, ignoring spaces,
+tabs and carriage returns ending a line and line breaks ending the output
+(see [program style](question-bank.md#program-style)). JavaScript and
+TypeScript programs get the Node layer (`require`, `process`, `readline`),
+Java is class `Main` with `main`. `get_assignment`'s `coding_only` rows
+carry `program`, so a local regrade knows which way to run and compare.
 The starter and optional private `reference` solution each take up to
 16,384 characters. Each list takes 1–20 cases, each
 input and expected output up to 2,048 characters. For an online assignment,

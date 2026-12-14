@@ -1,4 +1,5 @@
 import ts from 'typescript-browser';
+import node from './node.d.ts.txt?raw';
 import type { Analysis } from './service';
 
 // QuickJS has the ECMAScript library and our debug console, no browser DOM.
@@ -14,15 +15,29 @@ const libraries = import.meta.glob<string>(
 if (!Object.keys(libraries).length)
   throw new Error('Missing ECMAScript declarations');
 const library = '/lib.d.ts';
+// A function's debug console, or a program's Node layer.
+const extras = {
+  '/console.d.ts':
+    'declare const console: Record<"log" | "warn" | "error", (...values: unknown[]) => void>;',
+  '/node.d.ts': node,
+};
+type Extra = keyof typeof extras;
+let extra: Extra = '/console.d.ts';
 let file = '/solution.js';
-const declarations =
-  Object.values(libraries).join('\n') +
-  '\ndeclare const console: Record<"log" | "warn" | "error", (...values: unknown[]) => void>;';
-const snapshot = ts.ScriptSnapshot.fromString(declarations);
+const fixed: Record<string, string | undefined> = {
+  ...extras,
+  [library]: Object.values(libraries).join('\n'),
+};
+const snapshots = Object.fromEntries(
+  Object.entries(fixed).map(([path, text]) => [
+    path,
+    ts.ScriptSnapshot.fromString(text ?? ''),
+  ])
+);
 let source = '';
 let version = 0;
 const service = ts.createLanguageService({
-  fileExists: (path) => path === library || path === file,
+  fileExists: (path) => path in fixed || path === file,
   getCompilationSettings: () => ({
     allowJs: true,
     checkJs: true,
@@ -35,20 +50,20 @@ const service = ts.createLanguageService({
   }),
   getCurrentDirectory: () => '/',
   getDefaultLibFileName: () => library,
-  getScriptFileNames: () => [library, file],
+  getScriptFileNames: () => [library, extra, file],
   getScriptSnapshot: (path) =>
-    path === library
-      ? snapshot
-      : path === file
-        ? ts.ScriptSnapshot.fromString(source)
-        : undefined,
+    path === file ? ts.ScriptSnapshot.fromString(source) : snapshots[path],
   getScriptVersion: (path) => (path === file ? String(version) : '0'),
-  readFile: (path) =>
-    path === library ? declarations : path === file ? source : undefined,
+  readFile: (path) => (path === file ? source : fixed[path]),
 });
 
-function update(language: 'javascript' | 'typescript', text: string) {
+function update(
+  language: 'javascript' | 'typescript',
+  text: string,
+  program: boolean
+) {
   const path = language === 'typescript' ? '/solution.ts' : '/solution.js';
+  extra = program ? '/node.d.ts' : '/console.d.ts';
   if (source !== text || file !== path) {
     file = path;
     source = text;
@@ -63,8 +78,11 @@ function diagnostics() {
 
 // Running is independent of the editor switch. Resolve the same virtual
 // library and check the entire file before emitting JavaScript for QuickJS.
-export function compile(text: string): { code: string } | { error: string } {
-  update('typescript', text);
+export function compile(
+  text: string,
+  program: boolean
+): { code: string } | { error: string } {
+  update('typescript', text, program);
   const error = diagnostics().find(
     (d) => d.category === ts.DiagnosticCategory.Error
   );
@@ -91,10 +109,11 @@ export function compile(text: string): { code: string } | { error: string } {
 
 export function check(
   language: 'javascript' | 'typescript',
+  program: boolean,
   text: string,
   position?: number
 ): Analysis {
-  update(language, text);
+  update(language, text, program);
   if (position !== undefined) {
     const items = service.getCompletionsAtPosition(file, position, {});
     return {

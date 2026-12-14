@@ -8,7 +8,7 @@ import { isCodingSubmission } from './submission';
 type TestInputs = {
   parts: Record<
     string,
-    { language: CodingPrompt['language']; inputs: string[] }
+    Pick<CodingPrompt, 'language' | 'program'> & { inputs: string[] }
   >;
 };
 
@@ -25,8 +25,7 @@ export async function withCodingOutputs(
   const [{ parts }, { runCode }] = await Promise.all([load(), import('./run')]);
   const checked = { ...answers };
   for (const [id, { source }] of entries) {
-    const { language, inputs } = parts[id];
-    const rows = await runCode(language, source, inputs);
+    const rows = await runCode(parts[id], source, parts[id].inputs);
     checked[id] = { outputs: rows.map((row) => row.output), source };
   }
   return checked;
@@ -40,11 +39,11 @@ export async function codingOutputs(
 ): Promise<Record<string, (string | null)[]>> {
   const [{ parts }, { runCode }] = await Promise.all([load(), import('./run')]);
   const outputs: Record<string, (string | null)[]> = {};
-  for (const [id, { language, inputs }] of Object.entries(parts)) {
+  for (const [id, part] of Object.entries(parts)) {
     const answer = answers[id];
     if (!isCodingSubmission(answer)) continue;
     try {
-      const rows = await runCode(language, answer.source, inputs);
+      const rows = await runCode(part, answer.source, part.inputs);
       outputs[id] = rows.map((row) => row.output);
     } catch {
       // No outputs for this part.

@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import {
+  type CodingAnswer,
+  type CodingCase,
   type CodingPrompt,
   type CodingSubmission,
   codingLanguageNames,
@@ -9,13 +11,204 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { type RunResult, runCode } from './run';
+import { codingPassed } from './submission';
 
 const SourceEditor = lazy(() => import('./SourceEditor'));
+
+/** What shows in the console of a sample run: a function's ordinary
+ * printing, a program's error stream, since its printing is its answer. */
+function debugPrint({ language, program }: CodingPrompt) {
+  if (language === 'java')
+    return program ? 'System.err.println()' : 'System.out.println()';
+  if (language === 'python')
+    return program ? 'print(..., file=sys.stderr)' : 'print()';
+  return program ? 'console.error()' : 'console.log()';
+}
 
 function renderOutput(row: RunResult) {
   if (row.output !== null) return JSON.stringify(row.output);
   if (row.error === 'timeout') return m.coding_timeout();
   return row.detail || m.coding_error();
+}
+
+/** What one test came to: its mark on the numbered button, and its detail. */
+type Outcome = {
+  passed: boolean;
+  label: string;
+  text: string;
+  console?: string;
+  truncated?: boolean;
+};
+
+/** A list of tests as numbered buttons, the chosen one's values under them:
+ * the sample tests while answering, and the hidden tests on results. A test
+ * without its case (a member never reads a hidden pair) shows its mark only. */
+function CaseList({
+  title,
+  summary,
+  name,
+  cases,
+  outcomes,
+  selected,
+  onSelect,
+}: {
+  title: string;
+  summary?: string;
+  name: (number: number) => string;
+  cases: (CodingCase | undefined)[];
+  outcomes: (Outcome | undefined)[];
+  selected: number;
+  onSelect: (index: number) => void;
+}) {
+  // Marks alone have nothing to open.
+  const opens = cases.some(Boolean);
+  const index = selected < cases.length ? selected : 0;
+  const shown = cases[index];
+  const outcome = outcomes[index];
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <strong>{title}</strong>
+        <span aria-live="polite" className="text-fg-muted">
+          {summary}
+        </span>
+      </div>
+      <div
+        aria-label={title}
+        className="grid @min-[17rem]:grid-cols-5 @min-[35rem]:grid-cols-10 grid-cols-4 gap-1.5"
+        role="group"
+      >
+        {cases.map((_, i) => {
+          const result = outcomes[i];
+          const label = name(i + 1);
+          return (
+            <Button
+              aria-label={
+                result
+                  ? [
+                      label,
+                      result.passed ? m.coding_pass() : m.coding_fail(),
+                    ].join(', ')
+                  : label
+              }
+              aria-pressed={opens ? index === i : undefined}
+              className={cn(
+                'h-8 w-full max-w-18 gap-1 px-1 disabled:opacity-100 aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action',
+                result &&
+                  (result.passed
+                    ? 'bg-tint-success text-tint-success-fg'
+                    : 'bg-tint-error text-tint-error-fg')
+              )}
+              disabled={!opens}
+              key={i}
+              onClick={() => onSelect(i)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {result && (
+                <Icon name={result.passed ? 'check' : 'x'} size={14} />
+              )}
+              {i + 1}
+            </Button>
+          );
+        })}
+      </div>
+      {shown && (
+        <div className="grid min-w-0 gap-2 border-line border-t pt-3">
+          <div className="flex items-center gap-3 font-semibold">
+            {name(index + 1)}
+            {outcome && (
+              <span
+                className={cn(
+                  outcome.passed ? 'text-tint-success-fg' : 'text-tint-error-fg'
+                )}
+              >
+                {outcome.passed ? m.coding_pass() : m.coding_fail()}
+              </span>
+            )}
+          </div>
+          <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 break-all">
+            <dt className="text-fg-muted">{m.question_coding_input()}</dt>
+            <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
+              {JSON.stringify(shown.input)}
+            </dd>
+            <dt className="text-fg-muted">{m.question_coding_expected()}</dt>
+            <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
+              {JSON.stringify(shown.expected)}
+            </dd>
+            {outcome && (
+              <>
+                <dt className="text-fg-muted">{outcome.label}</dt>
+                <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
+                  {outcome.text}
+                </dd>
+              </>
+            )}
+            {outcome?.console && (
+              <>
+                <dt className="text-fg-muted">{m.coding_console()}</dt>
+                <dd className="min-w-0">
+                  <pre
+                    className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono"
+                    dir="auto"
+                  >
+                    {outcome.console}
+                  </pre>
+                  {outcome.truncated && (
+                    <span className="text-fg-muted text-xs">
+                      {m.coding_console_truncated()}
+                    </span>
+                  )}
+                </dd>
+              </>
+            )}
+          </dl>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The hidden tests of a marked answer, the first failure open. Staff read
+ * each case with the output the member's browser reported; a member reads
+ * which tests passed. */
+function HiddenResults({
+  items,
+  cases,
+  outputs,
+}: {
+  items: boolean[];
+  cases?: CodingCase[];
+  outputs?: (string | null)[];
+}) {
+  const [selected, setSelected] = useState(() =>
+    Math.max(0, items.indexOf(false))
+  );
+  return (
+    <CaseList
+      cases={items.map((_, i) => cases?.[i])}
+      name={(number) => m.question_coding_test({ number })}
+      onSelect={setSelected}
+      outcomes={items.map((passed, i) => {
+        const output = outputs?.[i];
+        return {
+          label: m.coding_output(),
+          passed,
+          text:
+            typeof output === 'string'
+              ? JSON.stringify(output)
+              : m.coding_error(),
+        };
+      })}
+      selected={selected}
+      summary={m.coding_samples_passed({
+        count: items.filter(Boolean).length,
+        total: items.length,
+      })}
+      title={m.question_coding_hidden()}
+    />
+  );
 }
 
 export function CodingRunner({
@@ -27,7 +220,8 @@ export function CodingRunner({
   items,
   pending,
 }: {
-  prompt: CodingPrompt;
+  /** Staff's results carry the key: the hidden cases with their answers. */
+  prompt: CodingPrompt | CodingAnswer;
   value?: CodingSubmission;
   onChange: (value: CodingSubmission) => void;
   review: boolean;
@@ -40,10 +234,9 @@ export function CodingRunner({
   const [running, setRunning] = useState(false);
   const [rows, setRows] = useState<RunResult[]>([]);
   const [selected, setSelected] = useState(0);
-  const index = selected < prompt.samples.length ? selected : 0;
-  const sample = prompt.samples[index];
-  const row = rows[index];
   const [failure, setFailure] = useState('');
+  const passed = (row: RunResult, i: number) =>
+    codingPassed(prompt.program, row.output, prompt.samples[i].expected);
   useEffect(() => () => active.current?.abort(), []);
   function stop() {
     active.current?.abort();
@@ -69,7 +262,7 @@ export function CodingRunner({
     setFailure('');
     try {
       const results = await runCode(
-        prompt.language,
+        prompt,
         source,
         prompt.samples.map((c) => c.input),
         controller.signal,
@@ -82,9 +275,7 @@ export function CodingRunner({
         return;
       }
       setRows(results);
-      const firstFailure = results.findIndex(
-        (result, i) => result.output !== prompt.samples[i].expected
-      );
+      const firstFailure = results.findIndex((result, i) => !passed(result, i));
       if (firstFailure >= 0) setSelected(firstFailure);
     } catch {
       if (!controller.signal.aborted) setFailure(m.coding_unavailable());
@@ -99,17 +290,14 @@ export function CodingRunner({
     <section className="grid min-w-0 gap-3 text-sm">
       {!review && (
         <p className="text-fg-muted">
-          {prompt.language === 'java'
-            ? m.question_coding_java_hint()
-            : m.question_coding_hint()}{' '}
-          {m.coding_console_hint({
-            method:
-              prompt.language === 'java'
-                ? 'System.out.println()'
-                : prompt.language === 'python'
-                  ? 'print()'
-                  : 'console.log()',
-          })}
+          {prompt.program
+            ? prompt.language === 'java'
+              ? m.coding_program_java_hint()
+              : m.coding_program_hint()
+            : prompt.language === 'java'
+              ? m.question_coding_java_hint()
+              : m.question_coding_hint()}{' '}
+          {m.coding_console_hint({ method: debugPrint(prompt) })}
         </p>
       )}
       <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
@@ -136,6 +324,7 @@ export function CodingRunner({
             <SourceEditor
               language={prompt.language}
               onChange={edit}
+              program={prompt.program}
               value={source}
             />
           </Suspense>
@@ -150,124 +339,43 @@ export function CodingRunner({
             {failure}
           </p>
         )}
-        <div className="flex items-center justify-between gap-2">
-          <strong>{m.question_coding_samples()}</strong>
-          <span aria-live="polite" className="text-fg-muted">
-            {rows.length > 0 &&
-              m.coding_samples_passed({
-                count: rows.filter(
-                  (result, i) => result.output === prompt.samples[i].expected
-                ).length,
-                total: rows.length,
-              })}
-          </span>
-        </div>
-        <div
-          aria-label={m.question_coding_samples()}
-          className="grid @min-[17rem]:grid-cols-5 @min-[35rem]:grid-cols-10 grid-cols-4 gap-1.5"
-          role="group"
-        >
-          {prompt.samples.map(({ expected }, i) => {
-            const result = rows[i];
-            const passed = result?.output === expected;
-            const label = m.question_coding_sample({ number: i + 1 });
+        <CaseList
+          cases={prompt.samples}
+          name={(number) => m.question_coding_sample({ number })}
+          onSelect={setSelected}
+          outcomes={prompt.samples.map((_, i) => {
+            const row = rows[i];
             return (
-              <Button
-                aria-label={
-                  result
-                    ? [label, passed ? m.coding_pass() : m.coding_fail()].join(
-                        ', '
-                      )
-                    : label
-                }
-                aria-pressed={index === i}
-                className={cn(
-                  'h-8 w-full max-w-18 gap-1 px-1 aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action',
-                  result &&
-                    (passed
-                      ? 'bg-tint-success text-tint-success-fg'
-                      : 'bg-tint-error text-tint-error-fg')
-                )}
-                key={i}
-                onClick={() => setSelected(i)}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {result && <Icon name={passed ? 'check' : 'x'} size={14} />}
-                {i + 1}
-              </Button>
+              row && {
+                console: row.console,
+                label:
+                  row.output === null && row.error !== 'invalid'
+                    ? m.coding_runtime_error()
+                    : m.coding_actual(),
+                passed: passed(row, i),
+                text: renderOutput(row),
+                truncated: row.truncated,
+              }
             );
           })}
-        </div>
-        {sample && (
-          <div className="grid min-w-0 gap-2 border-line border-t pt-3">
-            <div className="flex items-center gap-3 font-semibold">
-              {m.question_coding_sample({ number: index + 1 })}
-              {row && (
-                <span
-                  className={
-                    row.output === sample.expected
-                      ? 'text-tint-success-fg'
-                      : 'text-tint-error-fg'
-                  }
-                >
-                  {row.output === sample.expected
-                    ? m.coding_pass()
-                    : m.coding_fail()}
-                </span>
-              )}
-            </div>
-            <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 break-all">
-              <dt className="text-fg-muted">{m.question_coding_input()}</dt>
-              <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
-                {JSON.stringify(sample.input)}
-              </dd>
-              <dt className="text-fg-muted">{m.question_coding_expected()}</dt>
-              <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
-                {JSON.stringify(sample.expected)}
-              </dd>
-              {row && (
-                <>
-                  <dt className="text-fg-muted">
-                    {row.output === null && row.error !== 'invalid'
-                      ? m.coding_runtime_error()
-                      : m.coding_actual()}
-                  </dt>
-                  <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
-                    {renderOutput(row)}
-                  </dd>
-                </>
-              )}
-              {row?.console && (
-                <>
-                  <dt className="text-fg-muted">{m.coding_console()}</dt>
-                  <dd className="min-w-0">
-                    <pre
-                      className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono"
-                      dir="auto"
-                    >
-                      {row.console}
-                    </pre>
-                    {row.truncated && (
-                      <span className="text-fg-muted text-xs">
-                        {m.coding_console_truncated()}
-                      </span>
-                    )}
-                  </dd>
-                </>
-              )}
-            </dl>
-          </div>
-        )}
+          selected={selected}
+          summary={
+            rows.length > 0
+              ? m.coding_samples_passed({
+                  count: rows.filter(passed).length,
+                  total: rows.length,
+                })
+              : undefined
+          }
+          title={m.question_coding_samples()}
+        />
         {pending && <p>{m.coding_pending()}</p>}
         {items && items.length > 0 && (
-          <strong>
-            {m.question_coding_passed({
-              count: items.filter(Boolean).length,
-              total: items.length,
-            })}
-          </strong>
+          <HiddenResults
+            cases={'hidden' in prompt ? prompt.hidden : undefined}
+            items={items}
+            outputs={value?.outputs}
+          />
         )}
       </div>
     </section>

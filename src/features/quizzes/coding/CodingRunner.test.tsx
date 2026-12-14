@@ -48,7 +48,7 @@ it('opens the first failed sample and shows the selected console for a full set 
   );
   await act(async () => run?.click());
   expect(runCode).toHaveBeenCalledWith(
-    'javascript',
+    expect.objectContaining({ language: 'javascript' }),
     'function solve(s) {return s}',
     samples.map((c) => c.input),
     expect.any(AbortSignal),
@@ -103,5 +103,115 @@ it('displays an invalid return as-is and a compile error once without grading sa
   await act(async () => run?.click());
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(error.detail);
   expect(host.querySelector('dl')?.querySelectorAll('dd')).toHaveLength(2);
+  act(() => root.unmount());
+});
+
+it('shows staff each hidden test with the reported output, and a member only which passed', async () => {
+  const prompt = {
+    language: 'javascript' as const,
+    samples: [{ expected: '1', input: '1' }],
+    starter: '',
+    type: 'coding' as const,
+  };
+  const value = { outputs: ['4', null, '9'], source: 'function solve() {}' };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const render = (hidden?: { expected: string; input: string }[]) =>
+    act(async () =>
+      root.render(
+        <CodingRunner
+          disabled
+          items={[true, false, true]}
+          onChange={vi.fn()}
+          prompt={hidden ? { ...prompt, hidden } : prompt}
+          review
+          value={value}
+        />
+      )
+    );
+  await render([
+    { expected: '4', input: '2' },
+    { expected: '6', input: 'x' },
+    { expected: '9', input: '3' },
+  ]);
+  const list = () =>
+    host.querySelector(`[aria-label="${m.question_coding_hidden()}"]`);
+  expect(list()?.parentElement?.textContent).toContain(
+    m.coding_samples_passed({ count: 2, total: 3 })
+  );
+  // The first failed test is open: its case, and no output as it failed to run.
+  const texts = () =>
+    [...host.querySelectorAll('dl')].at(-1)?.textContent ?? '';
+  expect(texts()).toBe(
+    [
+      m.question_coding_input(),
+      '"x"',
+      m.question_coding_expected(),
+      '"6"',
+      m.coding_output(),
+      m.coding_error(),
+    ].join('')
+  );
+  await act(async () => list()?.querySelectorAll('button')[2].click());
+  expect(texts()).toContain(m.coding_output() + '"9"');
+
+  await render();
+  expect(
+    [...(list()?.querySelectorAll('button') ?? [])].map((btn) => [
+      btn.getAttribute('aria-label'),
+      btn.disabled,
+    ])
+  ).toEqual([
+    [m.question_coding_test({ number: 1 }) + ', ' + m.coding_pass(), true],
+    [m.question_coding_test({ number: 2 }) + ', ' + m.coding_fail(), true],
+    [m.question_coding_test({ number: 3 }) + ', ' + m.coding_pass(), true],
+  ]);
+  expect(host.querySelectorAll('dl')).toHaveLength(1);
+  act(() => root.unmount());
+});
+
+it("passes a program's sample on what it printed, line ends aside", async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <CodingRunner
+        disabled={false}
+        onChange={vi.fn()}
+        prompt={{
+          language: 'java',
+          program: true,
+          samples: [
+            { expected: '63', input: '3\n10 20 33' },
+            { expected: '7', input: '1\n7' },
+          ],
+          starter: 'public class Main {}',
+          type: 'coding',
+        }}
+        review={false}
+      />
+    )
+  );
+  expect(host.textContent).toContain(m.coding_program_java_hint());
+  expect(host.textContent).toContain('System.err.println()');
+  vi.mocked(runCode).mockResolvedValue([
+    { console: 'read 3', output: '63 \r\n\n' },
+    { output: ' 7\n' },
+  ]);
+  await act(async () => host.querySelector('button')?.click());
+  expect(runCode).toHaveBeenLastCalledWith(
+    expect.objectContaining({ language: 'java', program: true }),
+    'public class Main {}',
+    ['3\n10 20 33', '1\n7'],
+    expect.any(AbortSignal),
+    true
+  );
+  expect(host.textContent).toContain(
+    m.coding_samples_passed({ count: 1, total: 2 })
+  );
+  // The failed one opens, with the output as printed.
+  expect(
+    [...host.querySelectorAll('dd')].map((item) => item.textContent)
+  ).toEqual(['"1\\n7"', '"7"', '" 7\\n"']);
   act(() => root.unmount());
 });

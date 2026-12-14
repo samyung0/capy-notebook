@@ -23,7 +23,7 @@ function stillAnswers(before: AnyPart, after: AnyPart, value: Answer): boolean {
   const b = after.answer;
   if (a.type !== b.type) return false;
   if (a.type === 'coding' && b.type === 'coding')
-    return a.language === b.language;
+    return a.language === b.language && a.program === b.program;
   if (a.type === 'mcq' && 'options' in b)
     return (
       Array.isArray(value) &&

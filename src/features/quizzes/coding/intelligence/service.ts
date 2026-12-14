@@ -5,6 +5,8 @@ import type { CodingPrompt } from '@/features/questions/types';
 export type Query = {
   id: number;
   language: Exclude<CodingPrompt['language'], 'java'>;
+  /** A whole program: JavaScript and TypeScript get the Node layer's types. */
+  program?: boolean;
   source: string;
   position?: number;
 };

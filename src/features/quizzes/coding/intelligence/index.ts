@@ -20,6 +20,7 @@ let releaseActive: (() => void) | undefined;
 
 export function intelligence(
   language: Query['language'],
+  program: boolean,
   onUnavailable: () => void
 ) {
   let worker: Worker | undefined;
@@ -69,7 +70,7 @@ export function intelligence(
         () => (pending.size ? fail() : release()),
         60_000
       );
-      const query: Query = { id: ++id, language, position, source };
+      const query: Query = { id: ++id, language, position, program, source };
       worker.postMessage(query);
       return new Promise((resolve) => pending.set(query.id, resolve));
     } catch {

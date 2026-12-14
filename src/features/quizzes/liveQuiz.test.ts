@@ -100,6 +100,7 @@ it('keeps hidden coding cases and their edits entirely in the keys document', ()
   const keys = new Y.Doc();
   const prompt = {
     language: 'python' as const,
+    program: true as const,
     samples: [{ expected: '6', input: '3\n' }],
     starter: 'def solve(n):\n    ',
     type: 'coding' as const,
@@ -129,6 +130,15 @@ it('keeps hidden coding cases and their edits entirely in the keys document', ()
   writeQuestion(content, keys, question);
   expect(Y.encodeStateAsUpdate(content)).toEqual(state);
   expect(readQuestions(content, keys)).toEqual([question]);
+
+  // Back to a function: the flag leaves the content document.
+  const { program: _, ...plain } = prompt;
+  question.parts[0].answer = {
+    ...plain,
+    hidden: [{ expected: '12', input: '6' }],
+  };
+  writeQuestion(content, keys, question);
+  expect(readLearnerQuestions(content)[0].parts[0].answer).toEqual(plain);
 });
 
 it('gives learners no key, and matching and ordering only from the pushed lists', () => {

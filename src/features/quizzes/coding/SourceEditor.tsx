@@ -83,11 +83,14 @@ const catppuccin = [
 export default function SourceEditor({
   label = m.coding_editor(),
   language,
+  program = false,
   value,
   onChange,
 }: {
   label?: string;
   language: CodingPrompt['language'];
+  /** A whole program: code help knows the Node layer, not the debug console. */
+  program?: boolean;
   value: string;
   onChange: (code: string) => void;
 }) {
@@ -154,7 +157,7 @@ export default function SourceEditor({
     import('./intelligence')
       .then(({ intelligence }) => {
         if (cancelled) return;
-        const service = intelligence(language, fail);
+        const service = intelligence(language, program, fail);
         destroy = service.destroy;
         editor.dispatch({ effects: tools.reconfigure(service.extension) });
       })
@@ -165,7 +168,7 @@ export default function SourceEditor({
       if (view.current === editor)
         editor.dispatch({ effects: tools.reconfigure([]) });
     };
-  }, [help, language, label, tools]);
+  }, [help, language, program, label, tools]);
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.doc.toString() !== value)

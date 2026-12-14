@@ -34,6 +34,7 @@ import { Textarea } from '@/components/ui/TextArea';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { ToolbarPopoverItem } from '@/components/ui/ToolbarPopover';
 import { runCode } from '@/features/quizzes/coding/run';
+import { codingPassed } from '@/features/quizzes/coding/submission';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';
@@ -43,6 +44,7 @@ import { MatchingGrid } from './MatchingGrid';
 import { CorrectTag } from './QuestionView';
 import {
   type CodingAnswer,
+  type CodingPrompt,
   codingLanguageNames,
   type MarkItem,
   multipleAnswers,
@@ -385,6 +387,17 @@ export const codingStarters = {
   python: 'def solve(input):\n    pass',
   typescript: 'function solve(input: string): string {\n  return "";\n}',
 };
+/** What a whole program begins with: reading standard input. */
+const programStarters: typeof codingStarters = {
+  java: 'import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n    }\n}',
+  javascript:
+    "const lines = require('fs').readFileSync(0, 'utf8').split('\\n');",
+  python: 'line = input()',
+  typescript:
+    "const lines = require('fs').readFileSync(0, 'utf8').split('\\n');",
+};
+const starterOf = ({ language, program }: CodingPrompt) =>
+  (program ? programStarters : codingStarters)[language];
 const emptyTest = () => ({ expected: '', input: '' });
 
 export function emptyAnswer(type: QuestionType): QuestionAnswer {
@@ -1388,12 +1401,18 @@ const SourceEditor = lazy(
 );
 
 function CheckAnswer({ answer }: { answer: CodingAnswer }) {
-  const { language, reference, samples, hidden } = answer;
+  const { language, program, reference, samples, hidden } = answer;
   const [status, setStatus] = useState('');
   const [running, setRunning] = useState(false);
   const active = useRef<AbortController | null>(null);
   // A result describes exactly one version of the code and tests.
-  const version = JSON.stringify([language, reference, samples, hidden]);
+  const version = JSON.stringify([
+    language,
+    program,
+    reference,
+    samples,
+    hidden,
+  ]);
   useEffect(() => {
     setStatus('');
     setRunning(false);
@@ -1410,7 +1429,7 @@ function CheckAnswer({ answer }: { answer: CodingAnswer }) {
     const tests = [...samples, ...hidden];
     try {
       const rows = await runCode(
-        language,
+        answer,
         reference,
         tests.map((t) => t.input),
         signal
@@ -1422,7 +1441,7 @@ function CheckAnswer({ answer }: { answer: CodingAnswer }) {
         return;
       }
       const failed = rows.findIndex(
-        (row, i) => row.output !== tests[i].expected
+        (row, i) => !codingPassed(program, row.output, tests[i].expected)
       );
       setStatus(
         failed < 0
@@ -1473,12 +1492,23 @@ function CodingFields({
     reference: m.question_coding_reference(),
     starter: m.question_coding_starter(),
   };
+  // A new language or style brings its starter while the old one is untouched.
+  const restyle = (next: CodingAnswer) =>
+    onChange(
+      answer.starter === starterOf(answer)
+        ? { ...next, starter: starterOf(next) }
+        : next
+    );
   return (
     <div className="@container grid min-w-0 gap-3">
       <p className="text-fg-muted text-sm">
-        {answer.language === 'java'
-          ? m.question_coding_java_hint()
-          : m.question_coding_hint()}
+        {answer.program
+          ? answer.language === 'java'
+            ? m.coding_program_java_hint()
+            : m.question_coding_program_hint()
+          : answer.language === 'java'
+            ? m.question_coding_java_hint()
+            : m.question_coding_hint()}
       </p>
       <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2 border-line border-b bg-page p-2">
@@ -1497,37 +1527,67 @@ function CodingFields({
               </Button>
             ))}
           </ButtonGroup>
-          <Select
-            onValueChange={(language) => {
-              if (
-                language !== 'javascript' &&
-                language !== 'typescript' &&
-                language !== 'python' &&
-                language !== 'java'
-              )
-                return;
-              const starter =
-                answer.starter === codingStarters[answer.language]
-                  ? codingStarters[language]
-                  : answer.starter;
-              onChange({ ...answer, language, starter });
-            }}
-            value={answer.language}
-          >
-            <SelectTrigger
-              aria-label={m.question_coding_language()}
-              className="h-8 w-auto min-w-32 px-2.5 text-sm"
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              onValueChange={(style) => {
+                const { program: _, ...rest } = answer;
+                restyle(
+                  style === 'program' ? { ...rest, program: true } : rest
+                );
+              }}
+              value={answer.program ? 'program' : 'function'}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end" variant="menu">
-              {Object.entries(codingLanguageNames).map(([value, label]) => (
-                <SelectItem key={value} size="menu" value={value}>
-                  {label}
+              <SelectTrigger
+                aria-label={m.question_coding_style()}
+                className="h-8 w-auto min-w-28 px-2.5 text-sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end" variant="menu">
+                <SelectItem
+                  hint={m.question_coding_style_function_hint()}
+                  size="menu"
+                  value="function"
+                >
+                  {m.question_coding_style_function()}
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+                <SelectItem
+                  hint={m.question_coding_style_program_hint()}
+                  size="menu"
+                  value="program"
+                >
+                  {m.question_coding_style_program()}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              onValueChange={(language) => {
+                if (
+                  language !== 'javascript' &&
+                  language !== 'typescript' &&
+                  language !== 'python' &&
+                  language !== 'java'
+                )
+                  return;
+                restyle({ ...answer, language });
+              }}
+              value={answer.language}
+            >
+              <SelectTrigger
+                aria-label={m.question_coding_language()}
+                className="h-8 w-auto min-w-32 px-2.5 text-sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end" variant="menu">
+                {Object.entries(codingLanguageNames).map(([value, label]) => (
+                  <SelectItem key={value} size="menu" value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <Suspense
           fallback={<div className="min-h-40 p-3">{m.common_loading()}</div>}
@@ -1537,6 +1597,7 @@ function CodingFields({
             label={labels[field]}
             language={answer.language}
             onChange={(value) => onChange({ ...answer, [field]: value })}
+            program={answer.program}
             value={answer[field] ?? ''}
           />
         </Suspense>

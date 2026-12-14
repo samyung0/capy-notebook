@@ -8,13 +8,14 @@ type codingRow struct {
 	QuestionID     string   `json:"question_id"`
 	PartID         string   `json:"part_id"`
 	Language       string   `json:"language"`
+	Program        bool     `json:"program,omitempty" jsonschema:"A whole program: each input goes on standard input and what it prints is compared, ignoring space ending a line and line breaks ending the output. Otherwise solve(input), compared exactly."`
 	Marks          float64  `json:"marks" jsonschema:"Maximum marks for the part"`
 	Pending        bool     `json:"pending,omitempty" jsonschema:"Saved source awaiting staff grading because no hidden outputs were submitted"`
 	Awarded        *float64 `json:"awarded,omitempty" jsonschema:"Current marks on the submitted part"`
 	Kind           string   `json:"kind" jsonschema:"starter (assignment), source (submitted answer), sample or hidden"`
 	Index          int      `json:"index" jsonschema:"Zero-based within this part and kind"`
 	Text           *string  `json:"text,omitempty" jsonschema:"A starter or source chunk. Concatenate in index order without separators. No source rows for an unanswered part."`
-	Input          *string  `json:"input,omitempty" jsonschema:"The exact string to pass to solve(input)"`
+	Input          *string  `json:"input,omitempty" jsonschema:"The exact string to pass to solve(input), or to put on a program's standard input"`
 	Expected       *string  `json:"expected,omitempty" jsonschema:"The expected result string"`
 	ReportedOutput *string  `json:"reported_output,omitempty" jsonschema:"For a hidden test, what the browser reported, if anything. Unverified."`
 	OutputCount    *int     `json:"output_count,omitempty" jsonschema:"On source rows, the number of browser results, including failed runs. A saved draft can have zero results and await staff grading."`
@@ -37,7 +38,7 @@ func codingPage(in getAssignmentIn, questions []any, answers map[string]any) (ge
 			}
 			partID, _ := p["id"].(string)
 			lang, _ := def["language"].(string)
-			base := codingRow{QuestionID: id, PartID: partID, Language: lang}
+			base := codingRow{QuestionID: id, PartID: partID, Language: lang, Program: def["program"] == true}
 			base.Marks, _ = p["marks"].(float64)
 			base.Pending, _ = p["pending"].(bool)
 			if awarded, ok := p["awarded"].(float64); ok && !base.Pending {
@@ -104,7 +105,11 @@ func omitCodingData(q, answers map[string]any) bool {
 		p, _ := part.(map[string]any)
 		def, _ := p["answer"].(map[string]any)
 		if def["type"] == "coding" {
-			p["answer"] = map[string]any{"type": "coding", "language": def["language"]}
+			short := map[string]any{"type": "coding", "language": def["language"]}
+			if def["program"] == true {
+				short["program"] = true
+			}
+			p["answer"] = short
 			id, _ := p["id"].(string)
 			delete(answers, id)
 			cut = true

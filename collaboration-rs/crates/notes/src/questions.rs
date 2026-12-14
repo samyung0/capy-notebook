@@ -1328,6 +1328,12 @@ pub fn coding_field(name: &str, value: &Value, live: bool) -> Check {
             one_of(value, name, &["javascript", "typescript", "python", "java"])?;
         }
         "starter" | "reference" => bounded_text(value, SOURCE_MAX, name)?,
+        // A whole program on standard input (Epo 2026-12-14); absent for solve(input).
+        "program" => {
+            if value != &Value::Bool(true) {
+                return fail("answer: program must be true");
+            }
+        }
         "samples" | "hidden" => {
             let min = if live { 0 } else { 1 };
             for case in array(value, name, min, CASES_MAX)? {
@@ -1354,9 +1360,10 @@ fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
                 map,
                 what,
                 &["type", "language", "starter", "samples", "hidden"],
-                &["reference"],
+                &["reference", "program"],
             )?;
             optional(map, "reference", |v| coding_field("reference", v, false))?;
+            optional(map, "program", |v| coding_field("program", v, false))?;
             for field in ["language", "starter", "samples", "hidden"] {
                 coding_field(field, &map[field], false)?;
             }

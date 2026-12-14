@@ -1102,7 +1102,8 @@ nodes and old question JSON are rejected, without a compatibility converter.
 ### Coding questions
 
 Use a regular quiz or bank part with a `coding` answer. The teacher sets
-`language` (`javascript`, `typescript`, `python` or `java`), `starter` and two ordered lists of
+`language` (`javascript`, `typescript`, `python` or `java`), the style
+(a function, or with `program: true` a [whole program](#program-style)), `starter` and two ordered lists of
 string pairs (`input`, `expected`). Each list takes 1–20 cases. Each string
 takes up to 2,048 characters, and starter and submitted source each take
 up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
@@ -1142,8 +1143,11 @@ Python provides the standard library modules bundled with its WASI build.
 Runners do not install packages. Sample runs capture `console.log`,
 `console.warn`, `console.error` and Python `print` up to 4,096 characters per
 case. Logs never enter submissions. A worker has 60 seconds to initialize
-and two seconds per case. QuickJS also limits its heap to 8 MiB, stack
-to 256 KiB and execution to 500 ms. Python has no app-set memory ceiling.
+and two seconds per case. QuickJS also limits its heap to 64 MiB (Epo
+2026-12-14; 8 MiB before, too little for an array of a million numbers), stack
+to 256 KiB and execution to 500 ms. The heap limit refuses one large
+allocation; many medium ones pass it, and the 500 ms deadline is what ends
+runaway code, whose memory goes when the run's worker closes. Python has no app-set memory ceiling.
 
 For Java use a single file containing `public class Solution` with
 `public static String solve(String input)`. Write debug output with
@@ -1162,7 +1166,8 @@ TeaVM's JS loader. The case worker instantiates the module with restricted
 imports, bounds linear memory to 16 MiB and has the same two-second deadline,
 which starts once the worker has loaded (it posts `ready`), as the other
 runner's does. The imports hold the `Math` functions `java.lang.Math` and
-`Random` compile to; `System.in`, `System.nanoTime` and `Thread.sleep` have
+`Random` compile to and `readStdin`, which gives `System.in` the case's
+input a UTF-8 byte at a time; `System.nanoTime` and `Thread.sleep` have
 no import and fail every case with a runtime error.
 The linear memory limit excludes browser-managed WebAssembly GC objects.
 An engine without JS string builtins leaves them as imports of the compiled
@@ -1183,16 +1188,84 @@ service for JavaScript and TypeScript or Pyrefly WASM for Python on demand. Comp
 and diagnostics run in one local worker, released on disable, unmount,
 switching active editors or 60 seconds of inactivity.
 
+#### Program style
+
+A coding answer with `program: true` is a whole program (Epo 2026-12-14);
+without it, the answer is the `solve(input)` function above. The teacher
+picks Function or Program in a menu beside the language
+(`CodingFields` in `editorFields.tsx`); a new style or language brings its
+starter while the starter is untouched. The flag sits with the public
+fields: the learner's prompt, the quiz's content document and the
+`coding-inputs` answer (`CodingRun.program`) carry it.
+
+Each test's input arrives on standard input and what the program prints to
+standard output is its output. The comparison (`printed` in
+`questions/coding.go` and in `coding/submission.ts`) drops spaces, tabs and
+carriage returns ending a line and line breaks ending the output, on both
+sides; everything else counts. A function's return value is still compared
+exactly. A program that ends with an uncaught error or a non-zero exit code
+fails that test whatever it printed: the browser reports null. A sample run
+shows the printed text as Your output and the error stream
+(`console.error`, `sys.stderr`, `System.err`) as Console; the printed text
+past 2,048 characters, white space at its end aside, is an invalid output.
+
+- **JavaScript and TypeScript** run in the same QuickJS context and limits
+  as a function, under a Node layer written in the guest (`coding/node.ts`):
+  `require` of `fs` (standard input and output only: `readFileSync(0)`,
+  `/dev/stdin`, `writeSync`), `readline`, `readline/promises`, `events`,
+  `util`, `os`, `process` and `timers`, with or without `node:`;
+  `process.stdin`, `stdout`, `stderr`, `argv`, `exit`, `exitCode`; `console`
+  on standard output and error; timers on a clock of their own, so a wait
+  costs no time. Any other module throws "Cannot find module". A file
+  with an `import` or `export` statement runs as an ES module (Epo
+  2026-12-14): it may import the same modules, by default or by name, and
+  use top-level `await`, and an error after an `await` fails the test; any
+  other file stays a script, so sloppy code still runs. The host
+  turns the loop (promise jobs, then one timer) until nothing is left, the
+  program exits or the 500 ms deadline passes, which is a timeout: a timer
+  that never stops ends there, and so does a job that hangs after printing.
+  `process.stdin` gives the input as one chunk (`data`, or `readable` with
+  `read()`), then `end`; a readline interface reads the same input beside
+  it, and its `question` writes the prompt only to an `output` it was given.
+  `console.log` prints values as Node does on
+  one line; Node wraps long objects and arrays, this layer does not. QuickJS
+  reports no unhandled promise rejection, so the layer watches what it can:
+  a callback it runs (timer, listener, `nextTick`, `question`) whose promise
+  rejects, and a file whose last statement is a rejected call (`main();`),
+  fail the test. A rejected call followed by more statements ends unnoticed. TypeScript and Code help read the layer's types from
+  `intelligence/node.d.ts.txt` instead of the debug console's.
+- **Python** runs the source as `__main__` with bounded standard output and
+  error. The input is on file descriptor 0 itself (the worker answers
+  `fd_read` for it byte for byte), so `input()`, `sys.stdin` and `open(0)`
+  all read it. `sys.exit` with a non-zero
+  code or a message, and any uncaught exception, fail the test; the last
+  240 characters of the traceback show as the error.
+- **Java** is one file with class `Main` and `public static void main`. A
+  driver calls it and reports what ended it. `System.exit` does not compile
+  in the pinned TeaVM library.
+
+A function's test also has its input on standard input in Python and Java,
+so `new Scanner(System.in)` or `input()` inside `solve` reads it (Epo
+2026-12-14); JavaScript has no standard input outside a program.
+An assignment's saved draft goes with a part whose style changed, as with
+its language (`stillAnswers`, in the browser and in Go).
+
 Assignment draft and submit requests each have a 4 MiB JSON body limit
 across all answers. Starter code, test inputs, expected outputs and
 teacher reference answers are absent from this payload.
 
 The browser sends each part's outputs in hidden test order: with the source
 in a practice check, after the submit for an assignment. Failed runs
-use null, distinct from an empty string. Go compares exactly and awards
+use null, distinct from an empty string. Go compares exactly (a program's
+output [as printed](#program-style)) and awards
 the fraction of hidden tests passed, rounded down to a half mark. Samples
-carry no marks. A checked learner sees the test results without the private
-test pairs. Hidden inputs are observable (an assignment's only once its
+carry no marks. A marked answer lists its hidden tests as the sample tests
+are listed while answering (`CaseList` in `CodingRunner.tsx`): numbered
+buttons marked passed or failed with "N of M passed", on practice results
+and on assignment results, where the page draws the marks itself. Staff's
+copy carries the cases, so a test opens to its input, expected output and
+the output the browser reported; a learner's copy has no private pairs, so
+its tests show which passed and open nothing. Hidden inputs are observable (an assignment's only once its
 attempt is submitted) and browser outputs are claims.
 The score cannot establish that the submitted program produced them.
 Teachers can retrieve the original cases and work for independent checking

@@ -2641,6 +2641,8 @@ func TestStillAnswers(t *testing.T) {
 		{"another number of gaps", gaps(2), gaps(3), []any{"a", "b"}, false},
 		{"another type", mcq("a"), ordering("a"), []any{float64(0)}, false},
 		{"a short answer", map[string]any{"type": "short"}, map[string]any{"type": "short", "unit": "m"}, "1", true},
+		{"a function made a program", map[string]any{"type": "coding", "language": "java"}, map[string]any{"type": "coding", "language": "java", "program": true}, map[string]any{"source": "x"}, false},
+		{"a program still a program", map[string]any{"type": "coding", "language": "java", "program": true}, map[string]any{"type": "coding", "language": "java", "program": true}, map[string]any{"source": "x"}, true},
 	} {
 		if got := stillAnswers(c.before, c.after, c.value); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
