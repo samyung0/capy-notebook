@@ -3298,6 +3298,22 @@ html.dark:not([data-board-light]) .capy-board {
 .capy-solid-panel.capy-reshape {
   gap: 9px;
 }
+.capy-plane-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+.capy-plane-points label {
+  flex-direction: column;
+  gap: 3px;
+  align-items: stretch;
+}
+.capy-plane-points select {
+  width: 100%;
+}
+.capy-solid-panel[data-slice]:has(.capy-plane-points) {
+  height: 314px;
+}
 /* Keep the projection fixed as picks add percentage fields. */
 .capy-solid-panel[data-slice] {
   height: 284px;

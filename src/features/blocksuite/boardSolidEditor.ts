@@ -1111,6 +1111,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (
       mark &&
       (mark.type === 'angle' ||
+        mark.type === 'planeAngle' ||
         mark.type === 'lineFace' ||
         mark.type === 'faceAngle' ||
         mark.type === 'text')
@@ -1296,6 +1297,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (
         existing &&
         (existing.type === 'angle' ||
+          existing.type === 'planeAngle' ||
           existing.type === 'lineFace' ||
           existing.type === 'faceAngle') &&
         ((existing.arc && nearPolyline(at, existing.arc)) ||
@@ -3062,6 +3064,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const caption =
       segment &&
       (segment.type === 'angle' ||
+        segment.type === 'planeAngle' ||
         segment.type === 'faceAngle' ||
         segment.type === 'lineFace' ||
         segment.type === 'text')

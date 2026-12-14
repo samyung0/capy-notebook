@@ -292,6 +292,10 @@ pub enum Body<R> {
         from: R,
         to: R,
     },
+    PlaneAngle {
+        at: [R; 4],
+        text: Option<String>,
+    },
     Angle {
         at: [R; 3],
         text: Option<String>,
@@ -350,6 +354,10 @@ impl<R> Body<R> {
                 pen,
                 from: to(from),
                 to: to(end),
+            },
+            Body::PlaneAngle { at, text } => Body::PlaneAngle {
+                at: at.map(to),
+                text,
             },
             Body::Angle { at, text } => Body::Angle {
                 at: at.map(to),
@@ -805,6 +813,18 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             from: f.inner(f.get("from"))?.point()?,
             to: f.inner(f.get("to"))?.point()?,
         },
+        "planeAngle" => {
+            let at = f.list("at", 4)?;
+            Body::PlaneAngle {
+                at: [
+                    at[0].point()?,
+                    at[1].point()?,
+                    at[2].point()?,
+                    at[3].point()?,
+                ],
+                text: text()?,
+            }
+        }
         "angle" => {
             let at = f.list("at", 3)?;
             Body::Angle {

@@ -661,3 +661,4 @@
 - Epo chose (2026-12-14) reserving the conversion warning row for a drag hint so the first dragged label keeps the solid steady on phones. src/features/blocksuite/boardSolidEditor.ts src/features/blocksuite/drawingBoard.css
 - Epo approved (2026-12-14) placing an exact point on a solid edge by ratio, percentage or distance. src/features/blocksuite/solidDivision.ts src/features/blocksuite/boardSolidEditor.ts
 - Epo approved (2026-12-14) optional leaders on solid vertex names and matching equal-length ticks on edges and drawn segments. src/features/solid/figure.ts src/features/solid/paint.ts collaboration-rs/crates/picture/src/kinds/solid/figure.rs
+- Epo approved (2026-12-14) constructing angles between arbitrary intersecting planes from a shared line and one point per plane, with automatic perpendiculars. src/features/blocksuite/solidPlanes.ts src/features/solid/figure.ts collaboration-rs/crates/picture/src/kinds/solid/figure.rs

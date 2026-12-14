@@ -13,7 +13,7 @@ import { m } from '@/i18n';
 export type Placement = 'auto' | 'free' | 'edge' | 'face';
 export type Labelled = Extract<
   SolidMark,
-  { type: 'angle' | 'faceAngle' | 'lineFace' | 'text' }
+  { type: 'angle' | 'planeAngle' | 'faceAngle' | 'lineFace' | 'text' }
 >;
 
 export function textAnchor(

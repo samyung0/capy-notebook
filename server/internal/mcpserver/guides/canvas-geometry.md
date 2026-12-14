@@ -260,6 +260,7 @@ Mark types:
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.
   - Add the line itself as a segment.
+- `planeAngle` takes four point places in `at` and a `text` label. For planes ABC and ABD use A, B, C, D in that order. AB is their shared line, which can be a diagonal. C and D must be off the line and the four points must be noncoplanar. The mark draws the shared line, two perpendiculars from a common foot, and the smaller angle up to 90°. An existing segment on the line keeps its style.
 - `faceAngle`: `{"faces": [{"part", "face"}, {"part", "face"}], "text"}`: the angle between two faces that share an edge.
 - `length`: `{"at": ..., "text"}`, a label beside one of:
   - an edge `{"part", "edge": [a, b]}`;
@@ -269,7 +270,7 @@ Mark types:
 
 To move a label while keeping its attachment, use `labelOffset: [dx, dy]` on the mark. Each value is from -512 to 512 drawing pixels before card scaling, positive right and down. For names, points, attached text and section measurements, the offset starts at the projected point or measurement centre. For angles and lengths it starts at the original caption. Omit it to restore automatic placement. For free text, move its fractional `at.x` and `at.y` instead.
 
-To resize a solid label, set `size` on its mark to a whole number from {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} px, before card scaling. This works on `text`, `point`, `name`, `length`, all three angles, a measured `section` and `sectionLabel`. For an automatic vertex letter, add a `name` with that letter and size. Omit `size` for 14 px names, 17 px angles or 13 px other labels.
+To resize a solid label, set `size` on its mark to a whole number from {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} px, before card scaling. This works on `text`, `point`, `name`, `length`, all angle types, a measured `section` and `sectionLabel`. For an automatic vertex letter, add a `name` with that letter and size. Omit `size` for 14 px names, 17 px angles or 13 px other labels.
 
 Text is up to {{.Limit.SOLID_TEXT_MAX}} characters. A card shows at most {{.Limit.SOLID_MARKS_MAX}} marks at once and keeps {{.Limit.SOLID_MARKS_KEPT_MAX}}, those hidden with another kind included.
 
@@ -284,7 +285,7 @@ A cuboid's space diagonal AG with its angle to the base and its edges labelled:
  {"id": "l3", "type": "length", "on": [{"id": "p1", "kind": "cuboid"}], "at": {"part": 0, "edge": [2, 6]}, "text": "3 cm"}]
 ```
 
-For a dihedral angle involving a cross-section, use two perpendiculars to the common line from the same point on it, one in each plane. On a **cube**, for example, the angle between AFH and the top face EFGH is ∠AME where M is the midpoint of FH. Use `{"part": 0, "face": 1, "u": 0.5, "v": 0.5}` for M, draw FH, MA and ME as segments and give the `angle` mark `"at": [{"part": 0, "corner": 0}, {"part": 0, "face": 1, "u": 0.5, "v": 0.5}, {"part": 0, "corner": 4}]`. Use `faceAngle` for two of the solid's own faces.
+For example, to mark the angle between plane AFH and the top face EFGH of a cube, use `{"id":"bend","type":"planeAngle","on":[{"id":"p1","kind":"cube"}],"at":[{"part":0,"corner":5},{"part":0,"corner":7},{"part":0,"corner":0},{"part":0,"corner":4}],"text":"β"}`. The common line is FH. Both perpendiculars meet its midpoint and the angle is about 54.7°. Use `faceAngle` for the inside fold between two adjoining faces.
 
 A cone on a cylinder, with the cone's apex named:
 

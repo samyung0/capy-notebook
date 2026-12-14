@@ -22,7 +22,10 @@ const penDash = (dash: number[], scale: number) =>
   scale === 1 || !dash.length ? dash : dash.map((n) => n / scale);
 
 const isAngle = (type: Figure['marks'][number]['type']) =>
-  type === 'angle' || type === 'lineFace' || type === 'faceAngle';
+  type === 'angle' ||
+  type === 'planeAngle' ||
+  type === 'lineFace' ||
+  type === 'faceAngle';
 
 const SHADE = 0.22;
 const EDGE = 2;

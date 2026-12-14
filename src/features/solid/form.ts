@@ -293,6 +293,11 @@ type MarkBody = { size?: number; labelOffset?: [number, number] } & (
       text: string;
       type: 'lineFace';
     }
+  | {
+      at: [PointRef, PointRef, PointRef, PointRef];
+      text: string;
+      type: 'planeAngle';
+    }
   | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
   | { at: LengthAt; text: string; type: 'length'; dimension?: Dimension }
 );
@@ -311,8 +316,8 @@ export type SolidMark = { id: string; on: MarkPart[] } & MarkBody;
 export type PlacedMark = { id: string } & MarkBody;
 export type MarkType = SolidMark['type'];
 
-/** The most parts a mark stands on: an angle's three points. */
-const MARK_PARTS_MAX = 3;
+/** Maximum distinct owners, even for a four-point plane angle. */
+export const MARK_PARTS_MAX = 3;
 
 /** How many marks a card keeps, those hidden with other kinds or removed parts
  * among them: each part's in-view cap. */
@@ -341,6 +346,7 @@ function refsOf(mark: PlacedMark): PartRef[] {
       return [mark.from, mark.to];
     case 'sectionLabel':
     case 'shade':
+    case 'planeAngle':
     case 'angle':
       return mark.at;
     case 'lineFace':
@@ -372,6 +378,11 @@ function withRefs<M extends PlacedMark>(
       case 'sectionLabel':
       case 'shade':
         return { ...mark, at: mark.at.map((r) => to(r)) };
+      case 'planeAngle':
+        return {
+          ...mark,
+          at: [to(mark.at[0]), to(mark.at[1]), to(mark.at[2]), to(mark.at[3])],
+        };
       case 'angle':
         return {
           ...mark,
@@ -898,10 +909,11 @@ export function isSolidMark(
             mark[key] === 3
         )
       );
+    case 'planeAngle':
     case 'angle':
       return (
         keys('at', 'text', 'type') &&
-        isTriple(mark.at, isPoint, 3) &&
+        isTriple(mark.at, isPoint, mark.type === 'planeAngle' ? 4 : 3) &&
         isText(mark.text)
       );
     case 'lineFace':

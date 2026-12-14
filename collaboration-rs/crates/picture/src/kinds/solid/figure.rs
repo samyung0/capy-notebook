@@ -356,6 +356,52 @@ fn length_edge(p: &Projection, part: Option<usize>, edge: [f64; 2]) -> Option<([
     ))
 }
 
+/// `planeBend`: perpendiculars in ABC and ABD from a common foot on AB.
+fn plane_bend(a: V3, b: V3, c: V3, d: V3) -> Option<[V3; 3]> {
+    let axis = sub(b, a);
+    let span = length3(axis);
+    if span < EPS {
+        return None;
+    }
+    let project = |point| {
+        let t = dot(sub(point, a), axis) / (span * span);
+        let arm = sub(point, add(a, mul(axis, t)));
+        (length3(arm) >= EPS).then_some((arm, t))
+    };
+    let (u, tu) = project(c)?;
+    let (v, tv) = project(d)?;
+    if length3(cross(unit(u), unit(v))) < EPS {
+        return None;
+    }
+    let t = if (tu - tv).abs() < EPS && (0.0..=1.0).contains(&tu) && (0.0..=1.0).contains(&tv) {
+        (tu + tv) / 2.0
+    } else {
+        0.5
+    };
+    let middle = add(a, mul(axis, t));
+    let clip = |arm, foot: f64| {
+        let scale = if (foot - t).abs() < EPS {
+            1.0
+        } else if foot > t {
+            t / foot
+        } else {
+            (1.0 - t) / (1.0 - foot)
+        };
+        mul(arm, scale)
+    };
+    let first = clip(u, tu);
+    let second = clip(v, tv);
+    if length3(first) < EPS || length3(second) < EPS {
+        return None;
+    }
+    let end = if dot(unit(first), unit(second)) < -1e-12 {
+        sub(middle, second)
+    } else {
+        add(middle, second)
+    };
+    Some([add(middle, first), middle, end])
+}
+
 /// `angleArc`: an angle at `v` between the arms to `a` and `b`, its arc and
 /// its label's place.
 fn angle_arc(p: &Projection, v: V3, a: V3, b: V3) -> Option<(Vec<V2>, V2)> {
@@ -657,6 +703,7 @@ fn points_of(body: &Body<Ref<Option<usize>>>) -> Vec<&Ref<Option<usize>>> {
     match body {
         Body::Point { at, .. } => vec![at],
         Body::Segment { from, to, .. } => vec![from, to],
+        Body::PlaneAngle { at, .. } => at.iter().collect(),
         Body::Angle { at, .. } => at.iter().collect(),
         Body::LineFace { line, .. } => line.iter().collect(),
         _ => Vec::new(),
@@ -1460,10 +1507,32 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     ..FigureMark::new(id, MarkKind::Segment)
                 });
             }
-            Body::Angle { at, text } => {
-                let [Some(a), Some(v), Some(b)] = at.each_ref().map(|r| point_of(solid, r)) else {
-                    continue;
+            Body::Angle { text, .. } | Body::PlaneAngle { text, .. } => {
+                let mut lines = Vec::new();
+                let [a, v, b] = match body {
+                    Body::PlaneAngle { at, .. } => {
+                        let [Some(a), Some(b), Some(c), Some(d)] =
+                            at.each_ref().map(|r| point_of(solid, r))
+                        else {
+                            continue;
+                        };
+                        let Some(bend) = plane_bend(a, b, c, d) else {
+                            continue;
+                        };
+                        lines = angle_arm(a, b);
+                        bend
+                    }
+                    Body::Angle { at, .. } => {
+                        let [Some(a), Some(v), Some(b)] = at.each_ref().map(|r| point_of(solid, r))
+                        else {
+                            continue;
+                        };
+                        [a, v, b]
+                    }
+                    _ => unreachable!(),
                 };
+                lines.extend(angle_arm(v, a));
+                lines.extend(angle_arm(v, b));
                 let Some((arc, label)) = angle_arc(p, v, a, b) else {
                     continue;
                 };
@@ -1474,10 +1543,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         at: space.position(label, text, 17.0),
                         text: text.clone(),
                     }),
-                    lines: [a, b]
-                        .into_iter()
-                        .flat_map(|end| angle_arm(v, end))
-                        .collect(),
+                    lines,
                     ..FigureMark::new(id, MarkKind::Angle)
                 });
             }
@@ -2370,6 +2436,22 @@ mod tests {
         assert_eq!(outline.len(), 49);
         assert!(near(outline[0], [264.0, 158.85925415690673]));
         assert!(near(outline[48], [36.0, 158.8592541569067]));
+    }
+
+    #[test]
+    fn plane_angles_follow_their_shared_line() {
+        let [a, m, b] = plane_bend([0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 1., 1.]).unwrap();
+        assert_eq!(m, [0., 0., 0.]);
+        assert!(
+            (dot(unit(sub(a, m)), unit(sub(b, m))) - std::f64::consts::FRAC_1_SQRT_2).abs() < EPS
+        );
+        assert!(plane_bend([0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]).is_none());
+        let marks = r#"[{"id":"p","type":"planeAngle","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"corner":0},{"part":0,"corner":2},{"part":0,"corner":1},{"part":0,"corner":4}],"text":"β"}]"#;
+        let figure = drawn(CUBOID, marks, DEFAULT, Look::Shown, CARD);
+        let angle = mark(&figure, "p");
+        assert_eq!(angle.lines.len(), 3);
+        assert!(angle.arc.is_some());
+        assert_eq!(angle.label.as_ref().unwrap().text, "β");
     }
 
     #[test]

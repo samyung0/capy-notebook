@@ -349,6 +349,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
             }
             keys(&required) && refs.point(mark.get("from")) && refs.point(mark.get("to"))
         }
+        "planeAngle" => keys(&["at", "text", "type"]) && Refs::list(at, 4, |p| refs.point(p)),
         "angle" => keys(&["at", "text", "type"]) && Refs::list(at, 3, |p| refs.point(p)),
         "lineFace" => {
             keys(&["face", "line", "text", "type"])
@@ -659,6 +660,11 @@ mod tests {
         assert!(mark(
             json!({ "id": "a", "on": on, "type": "angle", "at": [{ "part": 0, "corner": 6 }, { "part": 0, "corner": 0 }, { "part": 0, "corner": 2 }], "text": "θ" })
         ));
+        let axis = json!({"id":"axis","on":on,"type":"planeAngle","at":[{"part":0,"corner":0},{"part":0,"corner":2},{"part":0,"corner":1},{"part":0,"corner":4}],"text":"α"});
+        assert!(mark(axis.clone()));
+        let mut short = axis;
+        short["at"].as_array_mut().unwrap().pop();
+        assert!(!mark(short));
         assert!(mark(
             json!({ "id": "lf", "on": on, "type": "lineFace", "line": [{ "part": 0, "corner": 0 }, { "part": 0, "corner": 6 }], "face": { "part": 0, "face": 0 }, "text": "θ" })
         ));

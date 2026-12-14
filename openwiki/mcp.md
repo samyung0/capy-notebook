@@ -1212,6 +1212,9 @@ Exam diagrams use the same fields in the editor, viewer and Rust picture.
 `canvas-math` shows how to offset labels, mark parallel sides, vary line weight
 and fill between arcs or functions. `canvas-geometry` explains how an added
 solid segment can override Auto while the underlying mesh keeps its hidden edges.
+A solid `planeAngle` takes four point references in `at`. The first pair
+defines the shared line. The other two select the planes, one point per
+plane. The viewer draws the smaller angle, including interior sections.
 Solid segments accept `ticks` (1–3) for equal lengths alongside `parallel`.
 Use `leader: true` on a `name` or `point` for a line back to its anchor.
 An edge point stores its fraction `t` from the first endpoint, including when

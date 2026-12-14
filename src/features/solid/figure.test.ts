@@ -431,6 +431,36 @@ const edgeAB = {
   type: 'segment',
 } as const;
 
+it('stores four references for a plane angle and reuses a styled diagonal', () => {
+  const form = stack(NEW_PARTS.cube);
+  const angle: SolidMark = {
+    at: [corner(0, 5), corner(0, 7), corner(0, 0), corner(0, 4)],
+    id: 'bend',
+    labelOffset: [25, 10],
+    on: made('cube'),
+    size: 20,
+    text: 'β',
+    type: 'planeAngle',
+  };
+  expect(isSolidMark(angle, isId)).toBe(true);
+  expect(isSolidMark({ ...angle, at: angle.at.slice(1) }, isId)).toBe(false);
+  const line: SolidMark = {
+    ...edgeAB,
+    from: angle.at[0],
+    on: angle.on,
+    style: 'dotted',
+    to: angle.at[1],
+  };
+  for (const turn of [DEFAULT_TURN, { pitch: -25, yaw: 54 }]) {
+    const fig = draw(form, turn, 'shown', [line, angle]);
+    const bend = marked(fig, angle.id);
+    expect(bend?.lines).toHaveLength(2);
+    expect(bend?.label).toMatchObject({ size: 20, text: 'β' });
+    expect(bend?.arc).toBeDefined();
+    expect(marked(fig, line.id)?.lines?.[0].style).toBe('dotted');
+  }
+});
+
 it('keeps Auto and overrides interior, hidden and visible segments', () => {
   const ac = { ...edgeAB, to: corner(0, 2) };
   const ag = { ...edgeAB, to: corner(0, 6) };

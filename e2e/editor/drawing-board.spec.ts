@@ -4734,6 +4734,49 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
   await expect.poll(marks).toHaveLength(1);
 });
 
+test('solid plane angle uses a diagonal and two points in one editable mark', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, marks, panel } = await openPhonePyramid(page);
+  await choose('Solid', 'Cube');
+  const start = async () => {
+    await click('Angle');
+    await choose('Angle', 'Two planes');
+    await choose('Line start', 'F');
+    await choose('Line end', 'H');
+  };
+  await start();
+  await choose('Point in plane 1', 'E');
+  await expect(
+    panel
+      .getByRole('combobox', { name: 'Point in plane 2' })
+      .getByRole('option', { exact: true, name: 'G' })
+  ).toHaveJSProperty('disabled', true);
+  await click('Cancel');
+  await expect.poll(marks).toEqual([]);
+  await start();
+  const before = await panel.boundingBox();
+  await choose('Point in plane 1', 'A');
+  await choose('Point in plane 2', 'E');
+  await expect(panel.locator('output')).toHaveText('54.7°');
+  expect(await panel.boundingBox()).toEqual(before);
+  await click('Apply');
+  await click('β');
+  await expect.poll(marks).toMatchObject([
+    {
+      at: [5, 7, 0, 4].map((corner) => ({ corner, part: 0 })),
+      text: 'β',
+      type: 'planeAngle',
+    },
+  ]);
+  await click('Select (drag empty paper to turn)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toHaveLength(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(marks).toMatchObject([{ text: 'β', type: 'planeAngle' }]);
+});
+
 test('solid constructions preview true measurements and save a projected line, angles and an external dimension', async ({
   page,
 }) => {

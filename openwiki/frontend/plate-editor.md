@@ -6493,6 +6493,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     face. They save as segments with a face coordinate, so reconstruct them
     after a deformation that changes the perpendicular. The two angle tools
     save editable `lineFace` and `faceAngle` marks.
+    **Angle → Two planes** also handles internal planes. Choose the shared
+    line by tapping an edge or segment with named endpoints, or pick its
+    two endpoints individually. Choose one additional point per plane by tap
+    or list. Collinear triples and coincident planes cannot be applied.
+    The four points use the same three-part ownership limit as other marks.
+    Apply stores one `planeAngle` with the ordered point references. Its
+    label, size and drag offset work like a three-point angle's.
     **Label → Dimension arrows** puts an editable length outside a straight
     edge, segment or round outline with extension lines and arrowheads.
     Near, Medium and Far set the spacing. **Flip side** changes the sign.
@@ -6584,7 +6591,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     and Erase prefer the linework and names over fills beneath them.
   - **Marks** (S1): a keyed list of corner names, placed points, segments, angles at
     three points, the angle between a line and a face (`lineFace`), the angle between
-    two faces (`faceAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
+    two faces (`faceAngle`), the smaller angle between planes (`planeAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
     is stored where it sits on a part: a corner (an apex, a sphere's centre), a share
     `t` along an edge, or a place on a flat face (shares of a polygon's first and last
     sides; shares of a disc's radius along x and z, so a rim point is at radius 1),
@@ -6637,6 +6644,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     the foot and the arc at the line's end on the face; a `faceAngle` draws, from the
     shared edge's middle, a line square to the edge in each face until it leaves the
     face (an arm in the face two stacked parts share dashing), and the arc between them.
+    A `planeAngle` uses a shared perpendicular foot when both projections
+    coincide on the line segment. Otherwise the perpendiculars pass through
+    its midpoint and reach the sides of the two triangles. The second ray
+    reverses for an obtuse pair so the angle stays at most 90°. Existing mesh
+    edges and segments supply any coincident strokes. Recompute from the
+    four points after dimension changes.
     Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.

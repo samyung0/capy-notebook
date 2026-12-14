@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest';
-import { DEFAULT_TURN, figureOf, project } from './figure';
+import {
+  DEFAULT_TURN,
+  degreesAt,
+  figureOf,
+  planeBend,
+  project,
+} from './figure';
 import { type SolidForm, storedMark } from './form';
-import { solidOf } from './mesh';
+import { dot, solidOf, sub, type Vec3 } from './mesh';
 import { type PlaneSource, planeMark } from './planeMarks';
 
 const form: SolidForm = [{ h: 6, id: '12345678', kind: 'pyramid', w: 5 }];
@@ -90,4 +96,42 @@ it('keeps perpendicular feet on a finite custom face and refuses one beyond it',
     'm'
   );
   expect(foot).toBeNull();
+});
+
+it('constructs both plane angles in the 2022 Paper 2 cube using the diagram lettering', () => {
+  const F: Vec3 = [0, 0, 0],
+    A: Vec3 = [1, 0, 0],
+    G: Vec3 = [0, 1, 0],
+    H: Vec3 = [0, 1, 1];
+  const alpha = planeBend(A, F, G, H);
+  const beta = planeBend(F, H, A, G);
+  if (!alpha || !beta) throw new Error('Missing cube angle');
+  expect(alpha.middle).toEqual(F);
+  expect(degreesAt(alpha.middle, ...alpha.arms)).toBeCloseTo(45);
+  expect(beta.middle).toEqual([0, 0.5, 0.5]);
+  expect(degreesAt(beta.middle, ...beta.arms)).toBeCloseTo(90);
+});
+
+it('clips the perpendiculars to the triangles when the two projections differ', () => {
+  const a: Vec3 = [0, 0, 0],
+    b: Vec3 = [4, 0, 0],
+    c: Vec3 = [0, 4, 0],
+    d: Vec3 = [4, 4, 4];
+  const bend = planeBend(a, b, c, d);
+  expect(bend).toEqual({
+    arms: [
+      [2, 2, 0],
+      [2, 2, 2],
+    ],
+    middle: [2, 0, 0],
+  });
+  expect(planeBend(b, a, c, d)).toEqual(bend);
+  if (!bend) throw new Error('Missing angle');
+  for (const arm of bend.arms)
+    expect(dot(sub(b, a), sub(arm, bend.middle))).toBeCloseTo(0);
+  const acute = planeBend(a, b, c, [4, -4, -4]);
+  expect(acute).toEqual(bend);
+  expect(planeBend(a, b, c, [1, 1, 0])).toBeNull();
+  expect(planeBend(a, a, c, d)).toBeNull();
+  expect(planeBend(a, b, b, d)).toBeNull();
 });

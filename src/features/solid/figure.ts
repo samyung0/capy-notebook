@@ -391,6 +391,48 @@ export function degreesAt(v: Vec3, a: Vec3, b: Vec3) {
   return Math.acos(Math.max(-1, Math.min(1, dot(u, w)))) / D;
 }
 
+export function perpendicularToLine(a: Vec3, b: Vec3, point: Vec3) {
+  const axis = sub(b, a);
+  const span = length3(axis);
+  if (span < EPS) return null;
+  const t = dot(sub(point, a), axis) / (span * span);
+  const arm = sub(point, add(a, mul(axis, t)));
+  return length3(arm) < EPS ? null : { arm, t };
+}
+
+/** Plane ABC against ABD. Keep a shared foot if there is one. Otherwise
+ * intersect each triangle with the normal plane through the midpoint of AB. */
+export function planeBend(a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
+  const u = perpendicularToLine(a, b, c);
+  const v = perpendicularToLine(a, b, d);
+  if (!u || !v || length3(cross(unit(u.arm), unit(v.arm))) < EPS) return null;
+  const t =
+    Math.abs(u.t - v.t) < EPS && u.t >= 0 && u.t <= 1 && v.t >= 0 && v.t <= 1
+      ? (u.t + v.t) / 2
+      : 0.5;
+  const middle = add(a, mul(sub(b, a), t));
+  const clip = ({ arm, t: foot }: { arm: Vec3; t: number }) => {
+    const scale =
+      Math.abs(foot - t) < EPS
+        ? 1
+        : foot > t
+          ? t / foot
+          : foot < t
+            ? (1 - t) / (1 - foot)
+            : 1;
+    return mul(arm, scale);
+  };
+  const first = clip(u);
+  const second = clip(v);
+  if (length3(first) < EPS || length3(second) < EPS) return null;
+  // Planes are unoriented. Reverse the second ray when its angle is obtuse.
+  const end =
+    dot(unit(first), unit(second)) < -1e-12
+      ? sub(middle, second)
+      : add(middle, second);
+  return { arms: [add(middle, first), end] as [Vec3, Vec3], middle };
+}
+
 /** A right angle's square at `corner`, along the screen lines to `a` and `b`. */
 function squareAt(corner: Vec, a: Vec, b: Vec): Vec[] | null {
   const along = (to: Vec): Vec | null => {
@@ -600,6 +642,7 @@ function pointsOf(mark: PlacedMark): PointRef[] {
       return [mark.at];
     case 'segment':
       return [mark.from, mark.to];
+    case 'planeAngle':
     case 'angle':
       return mark.at;
     case 'lineFace':
@@ -1279,9 +1322,23 @@ export function figureOf(
           },
         ];
       }
+      case 'planeAngle':
       case 'angle': {
-        const [a, v, b] = mark.at.map((ref) => pointOf(solid, ref));
-        if (!(a && v && b)) return [];
+        const [first, second, third, fourth] = mark.at.map((ref) =>
+          pointOf(solid, ref)
+        );
+        if (!(first && second && third)) return [];
+        let a = first,
+          v = second,
+          b = third;
+        let axis: FigureLine[] = [];
+        if (mark.type === 'planeAngle') {
+          const bend = fourth && planeBend(first, second, third, fourth);
+          if (!bend) return [];
+          v = bend.middle;
+          [a, b] = bend.arms;
+          axis = angleArm(first, second);
+        }
         const arc = angleArc(p, v, a, b);
         if (!arc) return [];
         return [
@@ -1289,8 +1346,8 @@ export function figureOf(
             arc: arc.arc,
             id: mark.id,
             label: mark.text ? caption(p.frame, arc.at, mark, 17) : undefined,
-            lines: [...angleArm(v, a), ...angleArm(v, b)],
-            type: 'angle',
+            lines: [...axis, ...angleArm(v, a), ...angleArm(v, b)],
+            type: mark.type,
           },
         ];
       }
