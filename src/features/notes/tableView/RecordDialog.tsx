@@ -67,7 +67,7 @@ export function RecordDialog({
             <CommitInput
               aria-label={title.name}
               autoFocus={focusTitle}
-              className="w-full font-semibold text-2xl leading-tight max-sm:text-lg"
+              className="w-full font-content-heading text-2xl leading-tight max-sm:text-lg"
               maxLength={TABLE_VIEW_LIMITS.cell}
               onCommit={(text) =>
                 write((current) =>
@@ -78,7 +78,7 @@ export function RecordDialog({
               value={name === undefined ? '' : String(name)}
             />
           ) : (
-            <span className="w-full font-semibold text-2xl leading-tight max-sm:text-lg">
+            <span className="w-full font-content-heading text-2xl leading-tight max-sm:text-lg">
               {name || m.table_view_untitled()}
             </span>
           )}

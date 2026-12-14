@@ -71,8 +71,9 @@ test('a new workspace lists first', async ({ page }) => {
     .first()
     .fill('Newest workspace');
   await page.keyboard.press('Enter');
-  // The cards' names are the page's h2s, under its h1.
+  // The first card is the new workspace's. Cards are Explore's collection
+  // face (Epo 2026-12-13), which titles them without a heading.
   await expect(
-    page.getByRole('main').getByRole('heading', { level: 2 }).first()
-  ).toHaveText('Newest workspace', { timeout: 30_000 });
+    page.getByRole('main').locator('a[href^="/workspaces/"]').first()
+  ).toContainText('Newest workspace', { timeout: 30_000 });
 });

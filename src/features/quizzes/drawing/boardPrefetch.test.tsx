@@ -31,6 +31,7 @@ const link = vi.hoisted(() => ({
   resolve: (_asset: { blob: Blob }) => undefined as void,
 }));
 vi.mock('@/features/materials/assetLoader', () => ({
+  assetUrl: () => 'blob:mock',
   holdAsset: () => () => undefined,
   loadAsset: (id: string) =>
     new Promise((resolve) => {

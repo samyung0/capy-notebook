@@ -55,6 +55,8 @@ test('a phone shows the list, then one question with a way back', async ({
   });
   await expect(rows(page).first()).toBeVisible({ timeout: 30_000 });
   await expect(back).toBeHidden();
+  await expect(button(page, m.action_back())).toBeVisible();
+  await expect(button(page, m.a11y_open_navigation())).toHaveCount(0);
   await rows(page).nth(2).click();
   await expect(back).toBeVisible();
   await expect(back).toBeFocused();
@@ -155,4 +157,11 @@ test.describe('taking an assignment', () => {
       })
     ).toHaveCount(26);
   });
+});
+
+test('tablet flashcard study opens with Back at the top', async ({ page }) => {
+  await page.setViewportSize({ height: 740, width: 820 });
+  await page.goto('/flashcards/dk_1');
+  await expect(button(page, m.action_back())).toBeVisible({ timeout: 30_000 });
+  await expect(button(page, m.a11y_open_navigation())).toHaveCount(0);
 });

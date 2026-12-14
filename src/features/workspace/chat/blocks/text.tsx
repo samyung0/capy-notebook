@@ -153,7 +153,10 @@ export function Callout({ props }: { props: CalloutProps }) {
     >
       <Icon className="mt-px" name={CALLOUT_ICON[props.kind]} size={16} />
       <div className="min-w-0 flex-1">
-        <p className="mb-1 font-semibold text-[13.5px]" data-copy="strong">
+        <p
+          className="mb-1 font-content-heading text-[13.5px]"
+          data-copy="strong"
+        >
           {props.title}
         </p>
         <Prose className="text-fg text-sm" text={props.text} />

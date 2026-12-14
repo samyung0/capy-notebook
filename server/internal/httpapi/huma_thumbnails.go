@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/image/webp"
 
+	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -27,7 +28,7 @@ const (
 	thumbnailMaxWidth  = 480
 	thumbnailMaxHeight = 960
 	// As the ingest render stores its thumbnails: a key names its bytes.
-	thumbnailCacheControl = "public, max-age=31536000, immutable"
+	thumbnailCacheControl = blob.PreviewCacheControl
 )
 
 type captureThumbnailInput struct {

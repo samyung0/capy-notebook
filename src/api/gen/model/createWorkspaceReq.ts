@@ -19,6 +19,11 @@ export interface CreateWorkspaceReq {
      */
   description?: string;
   /**
+     * Only on clone, the source workspace's uploaded icon to copy
+     * @maxLength 64
+     */
+  iconAsset?: string;
+  /**
      * @minLength 1
      * @pattern ^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$
      */

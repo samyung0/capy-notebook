@@ -79,12 +79,39 @@ async function typeIntoNote(page: Page, typed: string) {
   await expect(editable(page)).toContainText(typed);
 }
 
+test('the editor actions disappear on the first frame of Preview', async ({
+  page,
+}) => {
+  await page.goto(SCENARIOS);
+  const button = page.getByRole('button', {
+    exact: true,
+    name: m.editor_embed_preview(),
+  });
+  await expect(button).toBeEnabled({ timeout: 30_000 });
+  const visibility = await button.evaluate((control) => {
+    const mount = control.closest('[data-note-mount]')!;
+    return new Promise<string>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!mount.hasAttribute('inert')) return;
+        observer.disconnect();
+        requestAnimationFrame(() =>
+          resolve(getComputedStyle(control).visibility)
+        );
+      });
+      observer.observe(mount, { attributeFilter: ['inert'], attributes: true });
+      control.click();
+    });
+  });
+  expect(visibility).toBe('hidden');
+  await expect(preview(page)).toBeVisible();
+});
+
 test('Edit comes back with the caret where it was', async ({ page }) => {
   await typeIntoNote(page, ' Before preview.');
   await pressPreview(page);
   await expect(preview(page)).toContainText('Before preview.');
   await pressEdit(page);
-  await expect(editable(page)).toBeVisible({ timeout: 30_000 });
+  await expect(editable(page)).toBeFocused({ timeout: 30_000 });
   await page.keyboard.type(' Back.');
   await expect(editable(page)).toContainText('Before preview. Back.');
 });
@@ -540,4 +567,82 @@ test("Preview draws an embedded quiz's long answer offline: its code came with t
   await answer.click();
   await page.keyboard.type('Water moves by osmosis.');
   await expect(answer).toContainText('Water moves by osmosis.');
+});
+
+test('the sticky table title column stays frosted in Edit and Preview', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'capy.pageFrame',
+      JSON.stringify({ frosted: ['center'], pattern: 'mesh' })
+    );
+  });
+  await page.goto(`/materials/${MATRIX}`);
+  const checkTopic = async (root: Locator) => {
+    const topic = root
+      .locator('td')
+      .filter({ hasText: 'Electron transport chain' })
+      .first();
+    await expect(topic).toHaveCSS('position', 'sticky', { timeout: 30_000 });
+    await expect(topic).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // One frost behind the whole column, not a blur per cell (Epo 2026-12-14).
+    const frost = root.locator('[data-title-frost]');
+    await expect(frost).toHaveCount(1);
+    await expect(frost).toHaveCSS('backdrop-filter', /blur/);
+  };
+  await checkTopic(editable(page));
+  await pressPreview(page);
+  await checkTopic(preview(page));
+});
+
+test('a note browses and edits one embedded card at a time on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 760, width: 360 });
+  await page.goto('/workspaces/ws_bio?material=mat_note_1');
+  // The organelles deck follows the first quiz. Embeds join when in view.
+  const block = editable(page).locator('.slate-material_ref').nth(1);
+  await block.scrollIntoViewIfNeeded({ timeout: 30_000 });
+  const deck = block.getByRole('group', { name: m.generate_flashcards() });
+  const action = (name: string) =>
+    deck.getByRole('button', { exact: true, name });
+  await expect(action(m.flashcards_edit_card())).toHaveText('Nucleus');
+  await expect(action(m.flashcards_edit_card())).toHaveCount(1);
+  await action(m.action_next()).click();
+  await expect(deck).toContainText('Mitochondria');
+  await action(m.action_previous()).click();
+  const position = m.flashcards_card_of_total({ position: 1, total: 4 });
+  await expect(
+    deck.getByText(position).evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).resolves.toBe(true);
+  await action(position).click();
+  await page.getByRole('menuitem', { name: /Golgi apparatus/ }).click();
+  await action(m.flashcards_edit_card()).click();
+  const dialog = page.getByRole('dialog', {
+    name: new RegExp(m.flashcards_edit_card()),
+  });
+  const front = dialog.locator('#card-front');
+  await expect(front).toHaveValue('Golgi apparatus');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await action(m.flashcards_add_card()).click();
+  await front.fill('Lysosome');
+  await dialog.locator('#card-back').fill('Digests cell waste');
+  const previewFront = dialog.getByRole('button', {
+    name: m.flashcards_show_answer(),
+  });
+  await expect(previewFront).toHaveText('Lysosome');
+  await previewFront.click();
+  await expect(
+    dialog.getByRole('button', { exact: true, name: m.flashcards_answer() })
+  ).toContainText('Digests cell waste');
+  await page.keyboard.press('Escape');
+  await expect(action(m.flashcards_edit_card())).toHaveText('Lysosome');
+  await action(m.flashcards_add_card()).click();
+  await expect(front).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(
+    action(m.flashcards_card_of_total({ position: 5, total: 5 }))
+  ).toBeVisible();
 });

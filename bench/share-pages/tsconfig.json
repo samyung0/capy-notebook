@@ -1,23 +1,7 @@
 {
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "moduleDetection": "force",
-    "strict": true,
-    "skipLibCheck": true,
-    "noEmit": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "types": ["node", "vite/client"],
-    "jsx": "react-jsx",
-    "allowImportingTsExtensions": true,
-    // The near-limit note comes from the app's own builder.
-    "paths": {
-      "@/*": ["../../src/*"],
-      "@paraglide/*": ["../../src/i18n/paraglide/*"]
-    }
+    "types": ["node", "vite/client"]
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "../../src/**/*.d.ts"]
 }

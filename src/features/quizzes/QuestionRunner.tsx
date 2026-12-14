@@ -44,6 +44,7 @@ import { isCodingSubmission } from '@/features/quizzes/coding/submit';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';
+import { useHydrated } from '@/lib/useHydrated';
 import { CodingRunner } from './coding/CodingRunner';
 import { CanvasAnswer } from './drawing/CanvasAnswer';
 import { CanvasView } from './drawing/CanvasFrame';
@@ -89,6 +90,7 @@ function OpenAnswerField({
   onChange: (value: string) => void;
   value: string;
 }) {
+  const hydrated = useHydrated();
   const own = useRef(value);
   const [shown, setShown] = useState({ key: 0, value });
   if (value !== shown.value)
@@ -97,6 +99,7 @@ function OpenAnswerField({
       value,
     });
   const [tools, setTools] = useState<HTMLSpanElement | null>(null);
+  if (!hydrated) return <OpenAnswerView text={value} />;
   return (
     <>
       <Suspense fallback={<OpenAnswerView text={value} />}>

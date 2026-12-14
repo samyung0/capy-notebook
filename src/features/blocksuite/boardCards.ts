@@ -113,7 +113,7 @@ export type WorkspaceLinks = {
         title: string;
         preview?: MaterialPreview;
         /** On the account's page, the workspace it sits in; none when in none. */
-        workspace?: { iconId?: string; name: string };
+        workspace?: { iconId?: string; iconImageUrl?: string; name: string };
       }[]
     | undefined;
   /** A quiz or set in its editor, a film in the file viewer. */

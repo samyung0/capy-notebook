@@ -1,11 +1,16 @@
+import type { ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import {
   COLUMN_ICON,
+  COLUMN_WIDTH,
   OPTION_CHIP_CLASS,
   OPTION_CHIP_SHAPE,
   tableViewDate,
+  tableWidth,
+  WIDTH_CLASS,
+  widthVars,
 } from './display';
 import {
   cellOption,
@@ -19,6 +24,49 @@ import {
 /* A table view's cells and header labels as every table draws them: the
    editor's, its record dialog and the read-only table (a note's View, share
    pages in the Worker). No state or browser API. */
+
+/** A table as wide as its columns, inside its sideways scroller. Over a
+ * frosted panel one frost lies behind the title column for the whole table:
+ * the cells scrolling under it blur, and the title cells (`STICKY_CLASS`,
+ * above it) stay clear. One backdrop, not one per row (Epo 2026-12-14). */
+export function TableFrame({
+  children,
+  columns,
+}: {
+  children: ReactNode;
+  columns: TableViewColumn[];
+}) {
+  const first = columns[0];
+  return (
+    // As wide as the note, its columns at their fixed widths and the end
+    // column (a `<col>` with no width) taking the rest, so each row's line
+    // runs the block's width (AFFiNE's look, Epo 2026-11-12); past the note's
+    // width the columns after the title scroll sideways.
+    <div
+      className="relative w-[max(100%,var(--w-phone))] sm:w-[max(100%,var(--w-wide))]"
+      style={widthVars(tableWidth(columns))}
+    >
+      {children}
+      {first && (
+        // Positioned without a z-index, after the table: it paints over the
+        // scrolling cells and under the title cells' z-[1].
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 w-full"
+        >
+          <div
+            className={cn(
+              WIDTH_CLASS,
+              'sticky left-0 h-full frosted:backdrop-blur-xl'
+            )}
+            data-title-frost
+            style={widthVars(COLUMN_WIDTH[first.kind])}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** A column header's label: its type's icon and its name. */
 export function ColumnLabel({ column }: { column: TableViewColumn }) {

@@ -170,7 +170,7 @@ export default function AccountChat() {
   // The Chat panel's row: Back, the Chats menu below lg, the title and New
   // chat.
   const header = (
-    <div className="flex h-12.25 shrink-0 items-center gap-1 pt-2.5 pr-2 pl-1.5">
+    <div className="flex flat:h-11 h-12.25 shrink-0 items-center gap-1 flat:border-divider flat:border-b flat:pt-0 pt-2.5 pr-2 pl-1.5">
       <ToolbarButton label={m.action_back()} onClick={back}>
         <Icon className="-translate-y-px" name="navigationBack" />
       </ToolbarButton>
@@ -193,10 +193,10 @@ export default function AccountChat() {
 
   return (
     <>
-      <div className="flex h-full min-h-0 gap-2.5">
+      <div className="flex h-full min-h-0 flat:gap-0 gap-2.5">
         {lg && (
           <Panel
-            className="w-75 shrink-0 xl:w-85"
+            className="flat:w-72 w-75 shrink-0 flat:border-line flat:border-r xl:w-85"
             frost="left"
             sectionClassName="h-full gap-0"
           >

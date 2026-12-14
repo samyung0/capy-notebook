@@ -4,6 +4,7 @@ import type * as React from 'react';
 import { useEditorHeld } from '@/features/collaboration/CollaborationHold';
 
 import { cn } from '@/lib/cn';
+import { onMenuCloseAutoFocus } from '@/lib/pressFeedback';
 import { Spinner } from './feedback';
 import { Icon, type IconName } from './Icon';
 
@@ -43,12 +44,9 @@ const selectTriggerVariants = cva(
       variant: 'border',
     },
     variants: {
-      // At the end of a SettingRow: the sharing tab's 144px on phones, long
-      // values ellipsized (the list shows them whole); from sm 224px, room
-      // for the longest value a row holds ("Quizzes and flashcards", "After
-      // assignment close") whole (Epo 2026-11-21).
+      // Row values get 144px on phones and 100–248px from sm (capy-components.css).
       layout: {
-        row: 'w-36 shrink-0 sm:w-56',
+        row: 'w-36 shrink-0',
       },
       size: {
         // Button and Input md's height.
@@ -56,7 +54,7 @@ const selectTriggerVariants = cva(
         sm: 'px-2.5 pt-2 pb-0.5 text-xs',
       },
       variant: {
-        border: 'rounded-input border border-line',
+        border: 'border border-line',
         ghost: 'border-none',
         'ghost-hover': 'rounded-input bg-surface hover:bg-surface-hover-bg',
         underline: 'border-line border-b',
@@ -85,6 +83,7 @@ function SelectTrigger({
         selectTriggerVariants({ layout, size, variant }),
         className
       )}
+      data-layout={layout || undefined}
       data-loading={loading || undefined}
       data-size={size}
       data-slot="select-trigger"
@@ -129,7 +128,7 @@ function SelectContent({
           position === 'popper' &&
             'min-w-[max(--spacing(36),var(--radix-select-trigger-width))] data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
           // The same inset as Menu, so rows sit evenly inside the border.
-          'px-1 py-1.5',
+          'p-1',
           variant === 'menu' &&
             'min-w-[max(--spacing(44),var(--radix-select-trigger-width))] rounded-lg',
           className
@@ -137,6 +136,7 @@ function SelectContent({
         data-align-trigger={position === 'item-aligned'}
         data-slot="select-content"
         inert={held}
+        onCloseAutoFocus={onMenuCloseAutoFocus}
         position={position}
         {...props}
       >
@@ -175,10 +175,10 @@ const selectItemVariants = cva(
     variants: {
       size: {
         // Menu's rows, with room on the right for the check.
-        md: 'py-2 pr-8 pl-2.5 leading-(--body-line-height)',
+        md: 'flat:pointer-fine:py-1.25 py-2 flat:pointer-fine:leading-5 leading-(--body-line-height)',
         // Matches ToolbarPopoverItem.
         menu: 'h-7 rounded-lg py-0 pr-8 pl-2 text-sm leading-(--body-line-height) hover:bg-surface-hover-bg/80 data-highlighted:bg-surface-hover-bg/80',
-        sm: 'px-2.5 py-2 text-xs',
+        sm: 'px-2.5 flat:pointer-fine:py-1.5 py-2 text-xs',
       },
     },
   }

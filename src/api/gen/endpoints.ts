@@ -10,6 +10,7 @@ import type {
   AddTopicReq,
   AgentOperation,
   AnonymousAsset,
+  AnonymousFilm,
   AnonymousFlashcards,
   AnonymousNote,
   AnonymousQuiz,
@@ -11074,6 +11075,58 @@ export const getAnonymousNoteBoard = async (token: string,
 
   const data: getAnonymousNoteBoardResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getAnonymousNoteBoardResponse
+}
+
+
+
+export type getAnonymousNoteFilmResponse200 = {
+  data: AnonymousFilm
+  status: 200
+}
+
+export type getAnonymousNoteFilmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getAnonymousNoteFilmResponseSuccess = (getAnonymousNoteFilmResponse200) & {
+  headers: Headers;
+};
+export type getAnonymousNoteFilmResponseError = (getAnonymousNoteFilmResponseDefault) & {
+  headers: Headers;
+};
+
+export type getAnonymousNoteFilmResponse = (getAnonymousNoteFilmResponseSuccess | getAnonymousNoteFilmResponseError)
+
+export const getGetAnonymousNoteFilmUrl = (token: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/public/notes/${token}/films/${fileId}`
+}
+
+/**
+ * @summary Get a film linked and owned by a shared note’s owner
+ */
+export const getAnonymousNoteFilm = async (token: string,
+    fileId: string, options?: RequestInit): Promise<getAnonymousNoteFilmResponse> => {
+
+  const res = await fetch(getGetAnonymousNoteFilmUrl(token,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAnonymousNoteFilmResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getAnonymousNoteFilmResponse
 }
 
 

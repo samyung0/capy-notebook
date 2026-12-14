@@ -305,11 +305,30 @@ func TestCopiesKeepTheCoverImage(t *testing.T) {
 	}
 	copied("bank duplicate", paths["bank"], bank.Cover)
 	source := items[0].get()
-	clone, err := s.CloneWorkspace(ctx, cloner, ws.ID, WorkspaceCreate{Name: "Clone", Tags: []TagRef{}, Cover: source})
+	icon, err := uploadCover(t, s, author, items[0].owner, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UpdateWorkspace(ctx, author, ws.ID, WorkspacePatch{IconAsset: &icon.ID}); err != nil {
+		t.Fatal(err)
+	}
+	clone, err := s.CloneWorkspace(ctx, cloner, ws.ID, WorkspaceCreate{Name: "Clone", Tags: []TagRef{}, Cover: source, IconAsset: icon.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	copied("workspace clone", paths["workspace"], clone.Cover)
+	copied("workspace icon", icon.ObjectPath, imageCover(clone.IconAsset))
+	if _, err = s.UpdateWorkspace(ctx, cloner, clone.ID, WorkspacePatch{ClearCover: true}); err != nil {
+		t.Fatal(err)
+	}
+	copied("icon after clearing banner", icon.ObjectPath, imageCover(clone.IconAsset))
+	empty := ""
+	if _, err = s.UpdateWorkspace(ctx, cloner, clone.ID, WorkspacePatch{IconAsset: &empty}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.GetEditorAsset(ctx, clone.IconAsset); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cleared icon: %v", err)
+	}
 	var quizCover *cover.Cover
 	if err := s.pool.QueryRow(ctx, `SELECT cover FROM materials WHERE workspace_id=$1 AND kind='quiz'`, clone.ID).Scan(&quizCover); err != nil {
 		t.Fatal(err)

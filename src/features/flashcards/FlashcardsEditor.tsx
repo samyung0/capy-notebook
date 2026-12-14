@@ -25,6 +25,7 @@ import {
   CompactCardGrid,
   CompactCardTile,
 } from './CardView';
+import { useDeckCard } from './deckCard';
 import {
   addCard,
   addCardIssue,
@@ -33,8 +34,9 @@ import {
   removeCard,
   useCards,
 } from './liveSet';
+import { NoteCardDeck } from './NoteCardDeck';
 
-/** Edits a live flashcard set as a grid of turned cards (Epo 2026-10-10): adding, editing
+/** Edits a live flashcard set as a grid of card fronts (Epo 2026-10-10): adding, editing
  * and removing a card change the set at once for everyone in it; there is
  * no Save, Reset or Done. A card added and left blank goes away when its
  * dialog closes, as the old save left blank cards out. */
@@ -67,7 +69,7 @@ export function PaintedCards({
         {cards.map((card, index) => (
           <CardTile
             card={card}
-            headerImage
+            face="front"
             key={card.id}
             n={index + 1}
             ref={card.id === openCardId ? scrollToCard : undefined}
@@ -108,7 +110,7 @@ export function FlashcardsEditor({
   showTitle?: boolean;
   /** Off inside a note (the card dialog carries them). */
   showUndo?: boolean;
-  /** Small front-only cards, as a note's block shows them. */
+  /** An embedded editor inside a note or a canvas dialog. */
   compact?: boolean;
 }) {
   const { doc, history: undo } = room;
@@ -120,6 +122,9 @@ export function FlashcardsEditor({
   const [editing, setEditing] = useState<{ id: string; added: boolean } | null>(
     null
   );
+  // A note's deck keeps its card while its embed is off screen.
+  const deck = compact && !!onEmpty;
+  const [shown, setShown] = useDeckCard(setId, deck, cards[0]?.id);
   // The card waiting on the remove confirmation (main 621c3dd0).
   const [removing, setRemoving] = useState<string | null>(null);
 
@@ -128,6 +133,10 @@ export function FlashcardsEditor({
       onEmpty?.();
       return;
     }
+    if (id === shown) {
+      const index = cards.findIndex((card) => card.id === id);
+      setShown((cards[index + 1] ?? cards[index - 1])?.id);
+    }
     removeCard(doc, id);
   }
 
@@ -135,6 +144,7 @@ export function FlashcardsEditor({
     if (editing?.added) {
       const card = readCards(doc).find((c) => c.id === editing.id);
       if (card && isBlank(card)) removeCard(doc, editing.id);
+      else if (card && deck) setShown(card.id);
     }
     setEditing(null);
   }
@@ -222,7 +232,16 @@ export function FlashcardsEditor({
           {showTitle && meta}
         </div>
       )}
-      {compact ? (
+      {/* Only the note owns its block (onEmpty). Canvas dialogs keep the small tiles. */}
+      {deck ? (
+        <NoteCardDeck
+          cards={cards}
+          onAdd={add}
+          onEdit={(id) => setEditing({ added: false, id })}
+          onSelect={setShown}
+          selectedId={shown}
+        />
+      ) : compact ? (
         <CompactCardGrid>
           {cards.map((card) => (
             <CompactCardTile
@@ -240,7 +259,7 @@ export function FlashcardsEditor({
             <CardTile
               aside={toolbar(card.id)}
               card={card}
-              headerImage
+              face="front"
               key={card.id}
               label={m.flashcards_edit_card()}
               n={index + 1}

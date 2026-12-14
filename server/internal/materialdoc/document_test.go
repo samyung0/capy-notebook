@@ -1028,6 +1028,9 @@ func TestResizableBlocksTakeOnlyTheResizeWidth(t *testing.T) {
 		"graph": func() map[string]any {
 			return map[string]any{"type": "graph", "id": "b", "block": stem[1], "children": []any{textLeaf("")}}
 		},
+		"film": func() map[string]any {
+			return map[string]any{"type": FilmType, "id": "b", "fileId": "f_a", "children": []any{textLeaf("")}, "transparent": true, "hideControls": false}
+		},
 		"image": func() map[string]any {
 			return map[string]any{"type": "img", "id": "b", "assetId": "asset", "children": []any{textLeaf("")}}
 		},

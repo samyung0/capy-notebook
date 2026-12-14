@@ -9,6 +9,7 @@ import type { FileKind } from './fileKind.ts';
 import type { FilePreview } from './filePreview.ts';
 import type { FileRights } from './fileRights.ts';
 import type { FileStatus } from './fileStatus.ts';
+import type { FilmDisplay } from './filmDisplay.ts';
 import type { Provenance } from './provenance.ts';
 import type { Trashed } from './trashed.ts';
 
@@ -17,6 +18,7 @@ export interface File {
   readonly $schema?: string;
   addedAt: string;
   errorId?: string;
+  filmDisplay?: FilmDisplay;
   hasBytes: boolean;
   hidden?: boolean;
   id: string;

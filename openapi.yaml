@@ -262,6 +262,22 @@ components:
         - id
         - kind
       type: object
+    AnonymousFilm:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/AnonymousFilm.json
+          format: uri
+          readOnly: true
+          type: string
+        filmDisplay:
+          $ref: "#/components/schemas/FilmDisplay"
+        url:
+          type: string
+      required:
+        - url
+      type: object
     AnonymousFlashcards:
       additionalProperties: false
       properties:
@@ -2268,6 +2284,10 @@ components:
           type: string
         workspaceIconId:
           type: string
+        workspaceIconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
+          type: string
         workspaceId:
           description: The workspace whose Canvas tab this is; none for a canvas of the caller's own
           type: string
@@ -2864,7 +2884,7 @@ components:
           maxLength: 40
           type: string
         pattern:
-          description: The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover
+          description: Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero
           type: string
         seed:
           description: Varies the generated art (Shuffle); empty uses the owner's id
@@ -2880,6 +2900,8 @@ components:
             - type
             - geo
             - hero
+            - abstract
+            - flat
             - image
           type: string
         x:
@@ -3249,6 +3271,10 @@ components:
           description: Optional workspace description
           maxLength: 500
           type: string
+        iconAsset:
+          description: Only on clone, the source workspace's uploaded icon to copy
+          maxLength: 64
+          type: string
         iconId:
           minLength: 1
           pattern: ^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$
@@ -3319,11 +3345,15 @@ components:
           type: string
         pageFrame:
           $ref: "#/components/schemas/PageFrame"
+        radius:
+          enum:
+            - normal
+            - pill
+          type: string
         style:
           enum:
             - capy
-            - fisheye
-            - notion
+            - flat
           type: string
         theme:
           enum:
@@ -3333,6 +3363,7 @@ components:
           type: string
       required:
         - style
+        - radius
         - theme
         - pageFrame
       type: object
@@ -4139,6 +4170,8 @@ components:
           type: string
         errorId:
           type: string
+        filmDisplay:
+          $ref: "#/components/schemas/FilmDisplay"
         hasBytes:
           type: boolean
         hidden:
@@ -4356,6 +4389,17 @@ components:
         - ready
         - failed
       type: string
+    FilmDisplay:
+      additionalProperties: false
+      properties:
+        hideControls:
+          type: boolean
+        transparent:
+          type: boolean
+      required:
+        - transparent
+        - hideControls
+      type: object
     Flashcard:
       additionalProperties: false
       properties:
@@ -4593,6 +4637,10 @@ components:
             - workspace
           type: string
         iconId:
+          type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
           type: string
         id:
           type: string
@@ -5242,6 +5290,10 @@ components:
       properties:
         iconId:
           type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
+          type: string
         name:
           type: string
         role:
@@ -5392,6 +5444,10 @@ components:
       properties:
         iconId:
           type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
+          type: string
         kind:
           enum:
             - start
@@ -5428,6 +5484,10 @@ components:
       properties:
         iconId:
           type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
+          type: string
         members:
           format: int64
           type: integer
@@ -5445,6 +5505,10 @@ components:
       additionalProperties: false
       properties:
         iconId:
+          type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
           type: string
         items:
           format: int64
@@ -6203,6 +6267,11 @@ components:
         questionCount:
           format: int64
           type: integer
+        settingsTags:
+          description: Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role.
+          items:
+            $ref: "#/components/schemas/MaterialListTag"
+          type: array
         sharePath:
           type: string
         sizeBytes:
@@ -6234,6 +6303,17 @@ components:
         - createdAt
         - updatedAt
         - sizeBytes
+      type: object
+    MaterialListTag:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        value:
+          type: string
+      required:
+        - id
+        - value
       type: object
     MaterialPage:
       additionalProperties: false
@@ -6776,6 +6856,10 @@ components:
           format: date-time
           type: string
         workspaceIconId:
+          type: string
+        workspaceIconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
           type: string
         workspaceName:
           type: string
@@ -8268,6 +8352,10 @@ components:
         href:
           type: string
         iconId:
+          type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
           type: string
         id:
           type: string
@@ -9765,6 +9853,10 @@ components:
       properties:
         iconId:
           type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
+          type: string
         items:
           items:
             $ref: "#/components/schemas/Assignment"
@@ -10272,6 +10364,8 @@ components:
           format: uri
           readOnly: true
           type: string
+        filmDisplay:
+          $ref: "#/components/schemas/FilmDisplay"
         name:
           maxLength: 120
           minLength: 1
@@ -10515,6 +10609,10 @@ components:
           description: Optional workspace description; empty clears it
           maxLength: 500
           type: string
+        iconAsset:
+          description: A workspace cover upload for the icon. Empty restores the catalog icon.
+          maxLength: 64
+          type: string
         iconId:
           minLength: 1
           pattern: ^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$
@@ -10744,6 +10842,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        author:
+          $ref: "#/components/schemas/MaterialAuthor"
+          description: The current owner’s public profile when named
         autoProcess:
           type: boolean
         canClone:
@@ -10770,7 +10871,12 @@ components:
         hasQuiz:
           description: The workspace holds a quiz the caller may open (single read only)
           type: boolean
+        iconAsset:
+          type: string
         iconId:
+          type: string
+        iconImageUrl:
+          readOnly: true
           type: string
         id:
           type: string
@@ -11040,6 +11146,10 @@ components:
             $ref: "#/components/schemas/WorkspaceSummaryFile"
           type: array
         iconId:
+          type: string
+        iconImageUrl:
+          description: A custom icon's image, an hour-stable link; absent for a catalog icon
+          readOnly: true
           type: string
         name:
           type: string
@@ -16548,6 +16658,40 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a board a shared note's embedded quiz shows, as board JSON
+      tags:
+        - Sharing
+  /api/public/notes/{token}/films/{fileId}:
+    get:
+      operationId: getAnonymousNoteFilm
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film linked and owned by a shared note’s owner
       tags:
         - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/coding-inputs:

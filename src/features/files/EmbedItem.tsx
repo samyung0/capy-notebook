@@ -24,14 +24,14 @@ export const EmbedItem = memo(function EmbedItem({
   pickKey,
   selected,
   view,
-  workspaceIconId,
+  workspaceIconSrc,
 }: {
   item: EditorAssetItem;
   onDelete: (item: EditorAssetItem) => void;
   pickKey: string;
   selected: boolean;
   view: ListView;
-  workspaceIconId?: string;
+  workspaceIconSrc?: string;
 }) {
   const kind = item.purpose === 'audio' ? 'audio' : 'image';
   // A cover image's item; a quiz's or set's is its material.
@@ -110,7 +110,7 @@ export const EmbedItem = memo(function EmbedItem({
       }
       view={view}
       workspace={item.workspaceName}
-      workspaceIconId={workspaceIconId}
+      workspaceIconSrc={workspaceIconSrc}
       workspaceLost={item.lostAccess}
     />
   );

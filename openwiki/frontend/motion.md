@@ -19,6 +19,10 @@ The CSS recipes share timing while keeping component semantics separate:
   Dropdown triggers retain their button semantics and press animation inside a
   stationary MenuAnchor. A shared Radix scope connects that anchor to dropdown
   content, including trigger-width matching; submenu triggers retain their own anchors.
+  On close, Radix returns focus to the trigger. After pointer dismissal,
+  `pressFeedback.ts` marks the refocused dropdown or select trigger with
+  `data-pointer-return` to hide its residual ring until blur or a key press.
+  Keyboard dismissal keeps the ring. Custom close focus handlers take precedence.
   Shared PopoverTrigger owns a stationary PopoverAnchor wrapper, including for
   Workspaces Filter. Triggerless editor popovers keep
   their explicit anchors. The motion browser suite samples Filter positioning through

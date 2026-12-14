@@ -44,6 +44,29 @@
   line-gap-override: 0%;
 }
 
+/* Google Sans Flex (2000 UPM, ascent 1932 = 96.6%, descent 572 = 28.6%,
+   line-gap 0): Arial scaled to match body and heading widths. */
+@font-face {
+  font-family: "Google Sans Flex Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+  font-weight: 100 549;
+  size-adjust: 100.5%;
+  ascent-override: 96.12%;
+  descent-override: 28.46%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Google Sans Flex Fallback";
+  src:
+    local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold");
+  font-weight: 550 900;
+  size-adjust: 99.5%;
+  ascent-override: 97.09%;
+  descent-override: 28.74%;
+  line-gap-override: 0%;
+}
+
 @font-face {
   font-family: "JetBrains Mono Fallback";
   src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono");

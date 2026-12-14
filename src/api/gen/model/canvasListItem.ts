@@ -18,6 +18,8 @@ export interface CanvasListItem {
   title: string;
   updatedAt: string;
   workspaceIconId?: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly workspaceIconImageUrl?: string;
   /** The workspace whose Canvas tab this is; none for a canvas of the caller's own */
   workspaceId?: string;
   workspaceName?: string;

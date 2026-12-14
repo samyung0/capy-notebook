@@ -40,7 +40,7 @@ export function PanelTabRow({
   return (
     // pt-2.5 in h-12.25 centres the row 29.5px down, level with the centre
     // header (60px less its 1px border).
-    <div className="relative flex h-12.25 shrink-0 items-center gap-1 pt-2.5 pr-2 pl-1.5 sm:pl-4.5">
+    <div className="relative flex flat:h-11 h-12.25 shrink-0 items-center gap-1 flat:border-divider flat:border-b flat:pt-0 pt-2.5 pr-2 pl-1.5 sm:pl-4.5">
       {typeof title === 'string' ? (
         <h2 className="t-subtitle ml-1 min-w-0 flex-1 truncate">{title}</h2>
       ) : (

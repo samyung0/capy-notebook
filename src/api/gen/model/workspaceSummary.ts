@@ -17,6 +17,8 @@ export interface WorkspaceSummary {
   /** Unfiled files */
   files: WorkspaceSummaryFile[];
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   name: string;
   privacy: Privacy;
   tags: string[];

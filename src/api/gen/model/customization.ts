@@ -4,6 +4,7 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { CustomizationRadius } from './customizationRadius.ts';
 import type { CustomizationStyle } from './customizationStyle.ts';
 import type { CustomizationTheme } from './customizationTheme.ts';
 import type { PageFrame } from './pageFrame.ts';
@@ -12,6 +13,7 @@ export interface Customization {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   pageFrame: PageFrame;
+  radius: CustomizationRadius;
   style: CustomizationStyle;
   theme: CustomizationTheme;
 }

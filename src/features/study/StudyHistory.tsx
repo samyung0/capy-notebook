@@ -206,7 +206,11 @@ export function StudyHistory({ workspaceId }: { workspaceId?: string }) {
                   status: <Status row={r} />,
                   topic: topicText(r),
                   workspace: (
-                    <WorkspaceCell iconId={r.iconId} name={r.workspaceName} />
+                    <WorkspaceCell
+                      iconId={r.iconId}
+                      iconImageUrl={r.iconImageUrl}
+                      name={r.workspaceName}
+                    />
                   ),
                 },
                 className: 'relative h-11 hover:bg-surface-hover-bg',

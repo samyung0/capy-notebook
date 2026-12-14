@@ -58,6 +58,14 @@ const note: AnonymousNote = {
         type: 'video',
         videoId: 'dQw4w9WgXcQ',
       },
+      {
+        children: [text('')],
+        fileId: 'f_shared',
+        id: 'film',
+        transparent: true,
+        type: 'film',
+        width: '75%',
+      },
       { assetId: 'asset_1', children: [text('')], id: 'img', type: 'img' },
       {
         children: [text('')],
@@ -122,6 +130,8 @@ describe('renderSharePage', () => {
     expect(html).not.toContain('<iframe');
     expect(html).toContain('src="/p/notes/mat_note.sig/assets/asset_1"');
     expect(html).toContain('data-island="media"');
+    expect(html).toContain('data-island="film"');
+    expect(html).toContain('data-film-id="f_shared"');
     // Embeds render on the server too, then hydrate from the state.
     expect(html).toContain('data-island="embed"');
     expect(html).toContain('Mitochondria');
@@ -234,6 +244,15 @@ describe('a streamed note', () => {
     const comparable = (html: string) =>
       html.replaceAll(IMAGE_PRELOAD, '').replaceAll(REACT_ID, '_ID_');
     expect(comparable(joined)).toBe(comparable(whole.first));
+    for (let level = 1; level <= 6; level++) {
+      expect(joined).toContain(`href="#section-${level}"`);
+      expect(joined).toMatch(
+        new RegExp(`<h${level} [^>]*id="section-${level}"`)
+      );
+    }
+    expect(joined).toContain(
+      'src="/p/notes/mat_note.sig/assets/asset_every_block_audio"'
+    );
     const ids = [...joined.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
     expect(new Set(ids).size).toBe(ids.length);
   });

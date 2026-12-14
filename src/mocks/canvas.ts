@@ -48,7 +48,12 @@ const canvases = new Map<string, MockCanvas>();
 /** Canvases made so far, counted per workspace and for one's own (''). */
 const made = new Map<string, number>();
 
-type MockWorkspace = { iconId: string; name: string; role?: WorkspaceRole };
+type MockWorkspace = {
+  iconId: string;
+  iconImageUrl?: string;
+  name: string;
+  role?: WorkspaceRole;
+};
 /** A workspace's icon, name and the mock user's role in it, for the list's
  * rows and for who may draw. Set by `canvasHandlers`. */
 let workspaceOf: (id: string) => MockWorkspace | undefined = () => undefined;
@@ -461,6 +466,8 @@ export const canvasHandlers = (
                 ...(canvas.workspaceId
                   ? {
                       workspaceIconId: workspaces(canvas.workspaceId)?.iconId,
+                      workspaceIconImageUrl: workspaces(canvas.workspaceId)
+                        ?.iconImageUrl,
                       workspaceId: canvas.workspaceId,
                       workspaceName: workspaces(canvas.workspaceId)?.name,
                     }

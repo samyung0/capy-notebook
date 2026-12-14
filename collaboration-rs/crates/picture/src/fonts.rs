@@ -38,12 +38,13 @@ macro_rules! faces {
 
 /// Every embedded face by file name.
 const FILES: &[(&str, &[u8])] = faces![
-    "fustat-300-normal.ttf",
+    "gsf-soft-300-normal.ttf",
+    "gsf-soft-400-normal.ttf",
+    "gsf-soft-500-normal.ttf",
+    "gsf-soft-600-normal.ttf",
+    "gsf-soft-700-normal.ttf",
+    "gsf-soft-800-normal.ttf",
     "fustat-400-normal.ttf",
-    "fustat-500-normal.ttf",
-    "fustat-600-normal.ttf",
-    "fustat-700-normal.ttf",
-    "fustat-800-normal.ttf",
     "comic-neue-300-normal.ttf",
     "comic-neue-300-italic.ttf",
     "comic-neue-400-normal.ttf",
@@ -79,11 +80,11 @@ const FILES: &[(&str, &[u8])] = faces![
     "noto-sans-latin-ext-400-italic.ttf",
     "noto-sans-latin-ext-600-normal.ttf",
     "noto-sans-latin-ext-600-italic.ttf",
-    "fustat-latin-ext-400-normal.ttf",
-    "fustat-latin-ext-500-normal.ttf",
-    "fustat-latin-ext-600-normal.ttf",
-    "fustat-latin-ext-700-normal.ttf",
-    "fustat-latin-ext-800-normal.ttf",
+    "gsf-soft-latin-ext-400-normal.ttf",
+    "gsf-soft-latin-ext-500-normal.ttf",
+    "gsf-soft-latin-ext-600-normal.ttf",
+    "gsf-soft-latin-ext-700-normal.ttf",
+    "gsf-soft-latin-ext-800-normal.ttf",
     "LiberationSans-Regular.ttf",
     "LiberationSans-Bold.ttf",
     "LiberationSans-Italic.ttf",
@@ -101,10 +102,10 @@ const FILES: &[(&str, &[u8])] = faces![
 /// One @font-face: italic or not, its declared weight, its file.
 type Declared = (bool, u16, &'static str);
 
-const FUSTAT: &[Declared] = &[
-    (false, 300, "fustat-300-normal.ttf"),
-    (false, 400, "fustat-400-normal.ttf"),
-    (false, 600, "fustat-600-normal.ttf"),
+const GSF_SOFT: &[Declared] = &[
+    (false, 300, "gsf-soft-300-normal.ttf"),
+    (false, 400, "gsf-soft-400-normal.ttf"),
+    (false, 600, "gsf-soft-600-normal.ttf"),
 ];
 /// Comic Neue has no 600: its 700 is declared at 600.
 const COMIC_NEUE: &[Declared] = &[
@@ -133,11 +134,11 @@ const JETBRAINS_MONO: &[Declared] = &[
 /// The board's font families (`FontFamily`) and their faces, as
 /// `drawingBoard.css` declares them.
 const FAMILIES: &[(&str, &[Declared])] = &[
-    ("blocksuite:surface:Inter", FUSTAT),
-    ("blocksuite:surface:Poppins", FUSTAT),
-    ("blocksuite:surface:Satoshi", FUSTAT),
-    ("blocksuite:surface:BebasNeue", FUSTAT),
-    ("blocksuite:surface:OrelegaOne", FUSTAT),
+    ("blocksuite:surface:Inter", GSF_SOFT),
+    ("blocksuite:surface:Poppins", GSF_SOFT),
+    ("blocksuite:surface:Satoshi", GSF_SOFT),
+    ("blocksuite:surface:BebasNeue", GSF_SOFT),
+    ("blocksuite:surface:OrelegaOne", GSF_SOFT),
     ("blocksuite:surface:ComicNeue", COMIC_NEUE),
     ("blocksuite:surface:Kalam", COMIC_NEUE),
     ("blocksuite:surface:Lora", LORA),
@@ -199,27 +200,29 @@ const SYSTEM: &[(&str, &[Declared])] = &[
     ("Times New Roman", LIBERATION_SERIF),
 ];
 
-/// A note's faces (`kinds::note`): the app's "Fustat Variable" (its range
-/// is 200 to 800) pinned at the weights a note's text, its footnote numbers
+/// A board note's faces (`kinds::note`): `"Google Sans Flex Soft"` (`ROND 40`,
+/// `wght 300..800`) pinned at the weights a note's text, its footnote numbers
 /// and its missing-picture card take, then its Latin Extended file
-/// ([FUSTAT_VARIABLE_EXT]), and Liberation Mono, the open face in inline
-/// code's stack (plan §4).
-const FUSTAT_VARIABLE: &[Declared] = &[
-    (false, 400, "fustat-400-normal.ttf"),
-    (false, 500, "fustat-500-normal.ttf"),
-    (false, 600, "fustat-600-normal.ttf"),
-    (false, 700, "fustat-700-normal.ttf"),
-    (false, 800, "fustat-800-normal.ttf"),
+/// ([GSF_SOFT_VARIABLE_EXT]), `"Fustat Variable"` at 400 for standalone
+/// formula cards' host strut (`kinds::formula::layout::APP`), and Liberation
+/// Mono, the open face in inline code's stack (plan §4).
+const GSF_SOFT_VARIABLE: &[Declared] = &[
+    (false, 400, "gsf-soft-400-normal.ttf"),
+    (false, 500, "gsf-soft-500-normal.ttf"),
+    (false, 600, "gsf-soft-600-normal.ttf"),
+    (false, 700, "gsf-soft-700-normal.ttf"),
+    (false, 800, "gsf-soft-800-normal.ttf"),
 ];
-/// "Fustat Variable"'s Latin Extended file, which its package declares before
-/// the latin one (tried after it), for accented letters; kept to its range.
-const FUSTAT_VARIABLE_EXT: &[Declared] = &[
-    (false, 400, "fustat-latin-ext-400-normal.ttf"),
-    (false, 500, "fustat-latin-ext-500-normal.ttf"),
-    (false, 600, "fustat-latin-ext-600-normal.ttf"),
-    (false, 700, "fustat-latin-ext-700-normal.ttf"),
-    (false, 800, "fustat-latin-ext-800-normal.ttf"),
+/// `"Google Sans Flex Soft"`'s Latin Extended file, declared before the latin
+/// one (tried after it), for accented letters; kept to its range.
+const GSF_SOFT_VARIABLE_EXT: &[Declared] = &[
+    (false, 400, "gsf-soft-latin-ext-400-normal.ttf"),
+    (false, 500, "gsf-soft-latin-ext-500-normal.ttf"),
+    (false, 600, "gsf-soft-latin-ext-600-normal.ttf"),
+    (false, 700, "gsf-soft-latin-ext-700-normal.ttf"),
+    (false, 800, "gsf-soft-latin-ext-800-normal.ttf"),
 ];
+const FUSTAT_APP: &[Declared] = &[(false, 400, "fustat-400-normal.ttf")];
 const LIBERATION_MONO: &[Declared] = &[
     (false, 400, "LiberationMono-Regular.ttf"),
     (true, 400, "LiberationMono-Italic.ttf"),
@@ -227,7 +230,8 @@ const LIBERATION_MONO: &[Declared] = &[
     (true, 700, "LiberationMono-BoldItalic.ttf"),
 ];
 const NOTES: &[(&str, &[Declared])] = &[
-    ("Fustat Variable", FUSTAT_VARIABLE),
+    ("Google Sans Flex Soft", GSF_SOFT_VARIABLE),
+    ("Fustat Variable", FUSTAT_APP),
     ("Liberation Mono", LIBERATION_MONO),
 ];
 
@@ -492,8 +496,8 @@ impl Fonts {
             .declared(declared, weight, italic)
             .map_err(|_| Refusal::Font(family.to_owned()))?;
         let mut chain = vec![face];
-        if std::ptr::eq(declared, FUSTAT_VARIABLE) {
-            chain.push(self.declared(FUSTAT_VARIABLE_EXT, weight, italic)?);
+        if std::ptr::eq(declared, GSF_SOFT_VARIABLE) {
+            chain.push(self.declared(GSF_SOFT_VARIABLE_EXT, weight, italic)?);
         }
         chain.extend(self.tail(weight, italic)?);
         Ok((face, chain))
@@ -865,9 +869,15 @@ mod tests {
             let ((_, _, file), synthetic) = select(declared, weight, italic).unwrap();
             (file, synthetic)
         };
-        assert_eq!(file(FUSTAT, 500, false), ("fustat-400-normal.ttf", false));
-        assert_eq!(file(FUSTAT, 700, false), ("fustat-600-normal.ttf", false));
-        assert_eq!(file(FUSTAT, 300, true), ("fustat-300-normal.ttf", true));
+        assert_eq!(
+            file(GSF_SOFT, 500, false),
+            ("gsf-soft-400-normal.ttf", false)
+        );
+        assert_eq!(
+            file(GSF_SOFT, 700, false),
+            ("gsf-soft-600-normal.ttf", false)
+        );
+        assert_eq!(file(GSF_SOFT, 300, true), ("gsf-soft-300-normal.ttf", true));
         assert_eq!(
             file(COMIC_NEUE, 700, true),
             ("comic-neue-700-italic.ttf", false)
@@ -886,14 +896,14 @@ mod tests {
     }
 
     #[test]
-    fn every_face_loads_and_fustat_rounds_as_chrome() {
+    fn every_face_loads_and_gsf_soft_rounds_as_chrome() {
         let fonts = Fonts::load().unwrap();
         let face = fonts.face("blocksuite:surface:Inter", 400, false).unwrap();
-        // Fustat: ascent 1000, descent 420 per 1000; 6.72 rounds to 7.
+        // GSF Soft: ascent 1932, descent 572 per 2000; 15.456 rounds to 15, 4.576 to 5.
         let vertical = fonts.vertical(face, 16.0).unwrap();
         assert_eq!(
             (vertical.ascent, vertical.descent, vertical.line_gap),
-            (16.0, 7.0, 0.0)
+            (15.0, 5.0, 0.0)
         );
         assert_eq!(
             fonts.face("Comic Sans", 400, false),
@@ -926,7 +936,7 @@ mod tests {
                 ("noto-sans-math-400-normal.ttf", slant),
                 ("noto-sans-cyrillic-600-normal.ttf", slant),
                 ("noto-sans-greek-600-normal.ttf", slant),
-                ("fustat-600-normal.ttf", slant),
+                ("gsf-soft-600-normal.ttf", slant),
                 ("noto-sans-tc-600.ttf", slant),
                 ("noto-sans-sc-600.ttf", slant),
                 ("noto-sans-jp-600.ttf", slant),
@@ -945,10 +955,10 @@ mod tests {
             ]
         );
         assert_eq!(
-            names("Fustat Variable", 500, false)[..7],
+            names("Google Sans Flex Soft", 500, false)[..7],
             [
-                ("fustat-500-normal.ttf", 0.0),
-                ("fustat-latin-ext-500-normal.ttf", 0.0),
+                ("gsf-soft-500-normal.ttf", 0.0),
+                ("gsf-soft-latin-ext-500-normal.ttf", 0.0),
                 ("noto-sans-greek-400-normal.ttf", 0.0),
                 ("noto-sans-cyrillic-400-normal.ttf", 0.0),
                 ("noto-sans-math-400-normal.ttf", 0.0),
@@ -1079,7 +1089,10 @@ mod tests {
         for (file, bytes) in FILES {
             // A note's Latin Extended adds nothing: every board face lacks
             // what it holds, which the Noto Latin Extended face has.
-            if file.starts_with("noto-sans-") || file.starts_with("fustat-latin-ext-") {
+            if file.starts_with("noto-sans-")
+                || file.starts_with("gsf-soft-latin-ext-")
+                || file.starts_with("fustat-")
+            {
                 continue;
             }
             let own = coverage(bytes);
@@ -1200,7 +1213,8 @@ mod tests {
             ("blocksuite:surface:ComicNeue", 700, true),
             ("blocksuite:surface:Lora", 400, false),
             ("blocksuite:surface:JetBrainsMono", 300, true),
-            ("Fustat Variable", 500, false),
+            ("Google Sans Flex Soft", 400, false),
+            ("Fustat Variable", 400, false),
             ("Liberation Mono", 400, false),
             ("Arial", 400, false),
             ("Times New Roman", 700, true),

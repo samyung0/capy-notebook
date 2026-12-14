@@ -89,7 +89,9 @@ function Card({
       role="button"
       tabIndex={0}
     >
-      <span className={cn('min-w-0 font-semibold', !name && 'text-fg-muted')}>
+      <span
+        className={cn('min-w-0 font-content-heading', !name && 'text-fg-muted')}
+      >
         {name || m.table_view_untitled()}
       </span>
       {fields.length > 0 && (

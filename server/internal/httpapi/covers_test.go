@@ -70,6 +70,11 @@ func TestCoverUploadsAndReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	base := "/api/workspaces/" + ws.ID + "/cover-uploads"
+	for _, tc := range []struct{ size, want int }{{1 << 20, http.StatusCreated}, {1<<20 + 1, http.StatusBadRequest}} {
+		rec, _ := createUpload(t, h, base, "u_owner", map[string]any{"name": "art.webp", "sizeBytes": tc.size, "contentType": "image/webp"})
+		expectStatus(t, rec, tc.want, "cover size limit")
+	}
 	image := testPNG(200)
 	meta := map[string]any{"name": "cover.png", "sizeBytes": len(image), "contentType": "image/png"}
 	upload := func(base, user string) string {
@@ -124,6 +129,38 @@ func TestCoverUploadsAndReads(t *testing.T) {
 		})
 	}
 
+	path := "/api/workspaces/" + ws.ID
+	icon := upload(path+"/cover-uploads", "u_owner")
+	iconRec := doReq(t, h, http.MethodPatch, path, "u_owner", map[string]any{"iconAsset": icon})
+	var artwork struct{ IconAsset, IconImageURL string }
+	if iconRec.Code != http.StatusOK || json.Unmarshal(iconRec.Body.Bytes(), &artwork) != nil || artwork.IconAsset != icon || artwork.IconImageURL == "" {
+		t.Fatalf("icon: %d %s", iconRec.Code, iconRec.Body.String())
+	}
+	// The reads drawing the workspace icon elsewhere carry the custom one
+	// (Epo 2026-12-14): search, a bank's shares and the public summary.
+	var results []struct{ ID, IconImageURL string }
+	if rec := doReq(t, h, http.MethodGet, "/api/search?q="+url.QueryEscape(ws.Name), "u_owner", nil); rec.Code != http.StatusOK ||
+		json.Unmarshal(rec.Body.Bytes(), &results) != nil || len(results) == 0 || results[0].ID != ws.ID || results[0].IconImageURL != artwork.IconImageURL {
+		t.Fatalf("search: %d %s", rec.Code, rec.Body.String())
+	}
+	var shared struct {
+		Shares []struct{ IconImageURL string }
+	}
+	if rec := doReq(t, h, http.MethodPut, "/api/item-banks/"+bank.ID+"/shares/"+ws.ID, "u_owner", map[string]any{"role": "viewer"}); rec.Code != http.StatusOK ||
+		json.Unmarshal(rec.Body.Bytes(), &shared) != nil || len(shared.Shares) != 1 || shared.Shares[0].IconImageURL != artwork.IconImageURL {
+		t.Fatalf("bank share: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE workspaces SET privacy='link' WHERE id=$1`, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	var summary store.WorkspaceSummary
+	if rec := doReq(t, h, http.MethodGet, "/api/public/workspaces/"+store.ShareToken(nil, ws.ID)+"/summary", "", nil); rec.Code != http.StatusOK ||
+		json.Unmarshal(rec.Body.Bytes(), &summary) != nil || summary.IconImageURL != artwork.IconImageURL {
+		t.Fatalf("public summary: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE workspaces SET privacy='private' WHERE id=$1`, ws.ID); err != nil {
+		t.Fatal(err)
+	}
 	// The editor who uploaded the workspace's cover, once removed, still sees
 	// that charge on their Files page and deletes it; the owner's settings
 	// save then resends the cover and still saves, the cover left without a

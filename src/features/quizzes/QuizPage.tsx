@@ -34,6 +34,7 @@ export function quizMeta(questions: (Question | LearnerQuestion)[]) {
  * render for taking and viewing; review needs the graded questions. */
 export function QuizQuestionList<Q extends Question | LearnerQuestion>({
   questions,
+  anchors,
   answers = {},
   onChange,
   review,
@@ -44,6 +45,7 @@ export function QuizQuestionList<Q extends Question | LearnerQuestion>({
   className,
 }: {
   questions: Q[];
+  anchors?: boolean;
   answers?: Answers;
   onChange?: (partId: string, value: Answers[string]) => void;
   /** All questions, or per question (a quiz checked one question at a time). */
@@ -62,6 +64,7 @@ export function QuizQuestionList<Q extends Question | LearnerQuestion>({
         <li
           className="grid scroll-mt-6 gap-4"
           data-question-id={question.id}
+          id={anchors ? 'question-' + (i + 1) : undefined}
           key={question.id}
         >
           <QuestionRunner

@@ -19,6 +19,7 @@ export function mockWorkspaceSummary(id: string): WorkspaceSummary | undefined {
     description: workspace.description,
     files: sources.filter((file) => !file.topicId).map(projectFile),
     iconId: workspace.iconId,
+    iconImageUrl: workspace.iconImageUrl,
     name: workspace.name,
     privacy: workspace.privacy,
     tags: workspace.tags.map((tag) => tag.value),

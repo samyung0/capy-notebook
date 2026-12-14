@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useOwnedFiles, useOwnedMaterials } from '@/api/hooks';
+import { ListViewToggle, useListView } from '@/components/app/ListToolbar';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { Spinner } from '@/components/ui/feedback';
@@ -13,6 +14,7 @@ import {
 import { sizeLabel } from '@/features/study/practice/practiceText';
 import { m } from '@/i18n';
 import { materialIconName } from '@/lib/fileIcons';
+import { PREF_KEYS } from '@/lib/localPrefs';
 
 /** What a note's pick dialog lists: the quizzes, flashcard sets or films. */
 export type EmbedPickKind = 'quiz' | 'flashcards' | 'film';
@@ -23,7 +25,6 @@ const TITLE = {
   quiz: () => m.editor_quiz(),
 };
 const SEARCH = {
-  film: () => m.embed_pick_search_films(),
   flashcards: () => m.embed_pick_search_flashcards(),
   quiz: () => m.embed_pick_search_quizzes(),
 };
@@ -81,6 +82,56 @@ export function useFilmRows(workspaceId: string) {
   return { list, rows: items && paperFileRows(items) };
 }
 
+type Choices = {
+  list: { error: unknown; isError: boolean; refetch: () => unknown };
+  rows: PickRow[] | undefined;
+};
+
+/** Shared by notes and slides. The list response includes signed thumbnails,
+ * so browsing choices never downloads a film. */
+export function FilmChoices({
+  list,
+  rows,
+  query,
+  onQuery,
+  picked,
+  onPick,
+}: Choices & {
+  query: string;
+  onQuery: (query: string) => void;
+  picked?: string;
+  onPick: (id: string) => void;
+}) {
+  const [view, setView] = useListView(PREF_KEYS.filmPickerView);
+  const { error, isError, refetch } = list;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col sm:h-[min(56dvh,480px)] sm:flex-auto">
+      <div className="flex shrink-0 items-center gap-3">
+        <SearchInput
+          aria-label={m.embed_pick_search_films()}
+          onChange={(event) => onQuery(event.target.value)}
+          placeholder={m.embed_pick_search_films()}
+          value={query}
+          wrapperClassName="h-8 min-w-0 flex-1"
+        />
+        <ListViewToggle onViewChange={setView} view={view} />
+      </div>
+      <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
+        <PickList
+          empty={m.film_none()}
+          failed={isError ? { error, retry: () => void refetch() } : undefined}
+          label={m.editor_film()}
+          onPick={onPick}
+          picked={picked}
+          query={query}
+          rows={rows}
+          view={view}
+        />
+      </div>
+    </div>
+  );
+}
+
 type PickProps = {
   onClose: () => void;
   /** Once it has gone: focus goes back to the note, not where the dialog
@@ -130,10 +181,7 @@ function PickDialog({
   rows,
 }: PickProps & {
   kind: EmbedPickKind;
-  list: { error: unknown; isError: boolean; refetch: () => unknown };
-  /** Undefined while loading. */
-  rows: PickRow[] | undefined;
-}) {
+} & Choices) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string>();
   const [inserting, setInserting] = useState(false);
@@ -166,49 +214,59 @@ function PickDialog({
       open
       pending={inserting}
       title={TITLE[kind]()}
-      width={600}
+      width={kind === 'film' ? 720 : 600}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <SearchInput
-          aria-label={SEARCH[kind]()}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={SEARCH[kind]()}
-          value={query}
-          wrapperClassName="h-8 min-w-0"
+      {kind === 'film' ? (
+        <FilmChoices
+          list={list}
+          onPick={setPicked}
+          onQuery={setQuery}
+          picked={picked}
+          query={query}
+          rows={rows}
         />
-        <div className="mt-2 min-h-60 flex-1 overflow-y-auto">
-          <PickList
-            empty={kind === 'film' ? m.film_none() : undefined}
-            failed={
-              list.isError
-                ? { error: list.error, retry: () => void list.refetch() }
-                : undefined
-            }
-            label={TITLE[kind]()}
-            onPick={setPicked}
-            picked={picked}
-            query={query}
-            rows={rows}
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <SearchInput
+            aria-label={SEARCH[kind]()}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={SEARCH[kind]()}
+            value={query}
+            wrapperClassName="h-8 min-w-0"
           />
-          {/* Right under the last row (Epo 2026-11-27). */}
-          {onCreate && (
-            <Button
-              className="mt-2"
-              disabled={inserting}
-              onClick={() => {
-                onCreate();
-                onClose();
-              }}
-              size="md"
-              type="button"
-              variant="outline"
-            >
-              <Icon name="plus" />
-              {m.embed_pick_create_new()}
-            </Button>
-          )}
+          <div className="mt-2 min-h-60 flex-1 overflow-y-auto">
+            <PickList
+              failed={
+                list.isError
+                  ? { error: list.error, retry: () => void list.refetch() }
+                  : undefined
+              }
+              label={TITLE[kind]()}
+              onPick={setPicked}
+              picked={picked}
+              query={query}
+              rows={rows}
+            />
+            {/* Right under the last row (Epo 2026-11-27). */}
+            {onCreate && (
+              <Button
+                className="mt-2"
+                disabled={inserting}
+                onClick={() => {
+                  onCreate();
+                  onClose();
+                }}
+                size="md"
+                type="button"
+                variant="outline"
+              >
+                <Icon name="plus" />
+                {m.embed_pick_create_new()}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </SimpleDialog>
   );
 }

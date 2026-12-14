@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -8,15 +9,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
@@ -76,9 +82,10 @@ type uploadLink struct {
 type uploadDest struct {
 	// workspaceID is "" for the user's files outside workspaces; materialID
 	// names the note or quiz an asset goes in.
-	workspaceID, topicID, materialID string
-	name, contentType                string
-	size                             int64
+	workspaceID, topicID, materialID, bankID string
+	artwork                                  string
+	name, contentType                        string
+	size                                     int64
 	// duration is an audio file's length in seconds, which the agent
 	// measured from its local copy (Epo 2026-12-02), as the browser reads
 	// it; 0 when not given.
@@ -88,14 +95,43 @@ type uploadDest struct {
 	place string
 }
 
-// asset reports whether the upload is an image or audio clip of a material.
-func (d uploadDest) asset() bool { return d.materialID != "" }
+// asset distinguishes editor images, clips and artwork from source files.
+func (d uploadDest) asset() bool { return d.materialID != "" || d.artwork != "" }
+
+func (d uploadDest) target() store.MCPItem {
+	switch {
+	case d.materialID != "":
+		return store.MCPItem{Kind: store.MCPItemMaterial, ID: d.materialID}
+	case d.bankID != "":
+		return bankItem(d.bankID)
+	case d.artwork != "":
+		return store.MCPItem{Kind: store.MCPItemWorkspace, ID: d.workspaceID}
+	}
+	return store.MCPItem{}
+}
+
+// Use the same metadata-only patch as the picker. Each route checks access
+// again at PUT time and only accepts a finished upload of this item.
+func (d uploadDest) artworkPath() string {
+	if d.bankID != "" {
+		return pathOf("item-banks", d.bankID)
+	}
+	if d.materialID != "" {
+		return pathOf("materials", d.materialID, "metadata")
+	}
+	return pathOf("workspaces", d.workspaceID)
+}
 
 // path is the app's upload route for the destination: POST creates an
 // upload, POST {path}/{id}/complete finishes it and DELETE {path}/{id} gives
 // it up.
 func (d uploadDest) path() string {
 	switch {
+	case d.artwork != "":
+		if d.materialID != "" {
+			return pathOf("materials", d.materialID, "cover-uploads")
+		}
+		return d.artworkPath() + "/cover-uploads"
 	case d.asset():
 		return pathOf("materials", d.materialID, "editor-assets", "uploads")
 	case d.workspaceID == "":
@@ -118,7 +154,9 @@ func (d uploadDest) batchRemoved(batch string) string {
 func (d uploadDest) metadata(batch string) map[string]any {
 	if d.asset() {
 		purpose := "image"
-		if strings.HasPrefix(d.contentType, "audio/") {
+		if d.artwork != "" {
+			purpose = "cover"
+		} else if strings.HasPrefix(d.contentType, "audio/") {
 			purpose = "audio"
 		}
 		return map[string]any{"name": d.name, "purpose": purpose, "sizeBytes": d.size, "contentType": d.contentType}
@@ -210,6 +248,8 @@ func (u *uploadLinks) release(link *uploadLink, spent bool) {
 }
 
 type uploadIn struct {
+	BankID      string        `json:"bank_id,omitempty"`
+	Artwork     string        `json:"artwork,omitempty"`
 	WorkspaceID string        `json:"workspace_id,omitempty"`
 	TopicID     string        `json:"topic_id,omitempty"`
 	MaterialID  string        `json:"material_id,omitempty"`
@@ -230,6 +270,9 @@ type attachedFile struct {
 
 // aim is where the upload goes: the workspace, or a material's (its item).
 func (in uploadIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	if in.BankID != "" {
+		return store.MCPWrite{Item: bankItem(in.BankID)}
+	}
 	if in.MaterialID != "" {
 		return aimAt(ctx, s, store.MCPItem{Kind: store.MCPItemMaterial, ID: in.MaterialID})
 	}
@@ -251,7 +294,7 @@ type uploadOut struct {
 
 // uploaded is what an upload made, as the PUT answers it too.
 type uploaded struct {
-	Type   string `json:"type" jsonschema:"file, or asset for an image or audio clip of a note or quiz"`
+	Type   string `json:"type" jsonschema:"file, or asset for artwork, an image or an audio clip"`
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Status string `json:"status,omitempty" jsonschema:"A file's processing status; list_files follows it"`
@@ -288,6 +331,9 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 				"the bytes)")
 		}
 	}
+	if dest.artwork != "" && !strings.HasPrefix(dest.contentType, "image/") {
+		return uploadOut{}, refusal("artwork requires an image")
+	}
 	if dest.asset() && !strings.HasPrefix(dest.contentType, "image/") && !strings.HasPrefix(dest.contentType, "audio/") {
 		return uploadOut{}, refusal("a note's upload is an image or an audio clip, a quiz's or flashcard set's an image")
 	}
@@ -307,10 +353,7 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 		c.wrote("upload", dest.place, made.item())
 		return uploadOut{Uploaded: &made}, nil
 	}
-	var item store.MCPItem
-	if dest.asset() {
-		item = store.MCPItem{Kind: store.MCPItemMaterial, ID: dest.materialID}
-	}
+	item := dest.target()
 	link := &uploadLink{call: c.ref(), dest: dest}
 	location := t.ul.mint(link)
 	c.wrote("create_upload_link", dest.place, item)
@@ -320,10 +363,16 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 
 // uploadDest checks the arguments' shape; the app's routes check the rest.
 func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDest, error) {
-	dest := uploadDest{materialID: in.MaterialID, topicID: in.TopicID, name: in.Name, size: in.SizeBytes,
+	dest := uploadDest{artwork: in.Artwork, bankID: in.BankID, materialID: in.MaterialID, topicID: in.TopicID, name: in.Name, size: in.SizeBytes,
 		contentType: in.ContentType}
 	switch {
-	case (in.WorkspaceID == "") == (in.MaterialID == ""):
+	case in.Artwork == "icon" && in.WorkspaceID == "":
+		return dest, refusal("an icon requires workspace_id")
+	case in.Artwork != "" && ((in.Artwork != "cover" && in.Artwork != "icon") || in.WorkspaceID == "none" || in.TopicID != "" || in.Duration != 0):
+		return dest, refusal("give artwork=cover and one workspace_id, material_id or bank_id for a banner")
+	case in.BankID != "" && (in.Artwork != "cover" || in.WorkspaceID != "" || in.MaterialID != ""):
+		return dest, refusal("bank_id requires artwork=cover and no other destination")
+	case in.BankID == "" && (in.WorkspaceID == "") == (in.MaterialID == ""):
 		return dest, refusal(`give workspace_id (or "none") for a file, or material_id for an image of a note, quiz, set or canvas, or an audio clip of a note`)
 	case in.MaterialID != "" && in.TopicID != "":
 		return dest, refusal("topic_id goes with workspace_id")
@@ -336,7 +385,7 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 	if in.WorkspaceID != "none" {
 		dest.workspaceID, dest.place = in.WorkspaceID, in.WorkspaceID
 	}
-	if dest.asset() {
+	if in.MaterialID != "" {
 		place, err := t.store.MCPItemPlace(ctx, store.MCPItem{Kind: store.MCPItemMaterial, ID: in.MaterialID})
 		if errors.Is(err, store.ErrNotFound) {
 			return dest, refusal("not found or not allowed")
@@ -396,6 +445,14 @@ var errBodyCut = refusal("the file's bytes broke off before size_bytes: send it 
 // the rest take none. stored reports whether the bytes reached the bucket
 // and the complete ran: before that, no file or asset can have been made.
 func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batch string, body io.Reader) (made uploaded, stored bool, err error) {
+	color := ""
+	if dest.artwork != "" {
+		var data []byte
+		if data, color, err = dest.readArtwork(body); err != nil {
+			return uploaded{}, false, err
+		}
+		body = bytes.NewReader(data)
+	}
 	var start struct {
 		UploadID string            `json:"uploadId"`
 		URL      string            `json:"url"`
@@ -439,10 +496,86 @@ func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batc
 	if err := t.serve(ctx, userID, http.MethodPost, upload+"/complete", nil, nil, &out); err != nil {
 		return uploaded{}, true, err
 	}
+	if dest.artwork != "" {
+		// The picker's default focal point, the centre.
+		patch := map[string]any{"cover": map[string]any{"style": "image", "asset": out.AssetID, "color": color, "x": 0.5, "y": 0.5}}
+		if dest.artwork == "icon" {
+			patch = map[string]any{"iconAsset": out.AssetID}
+		}
+		if err := t.serve(ctx, userID, http.MethodPatch, dest.artworkPath(), nil, patch, nil); err != nil {
+			return uploaded{}, true, err
+		}
+	}
 	if dest.asset() {
 		return uploaded{Type: "asset", ID: out.AssetID, Name: out.Name}, true, nil
 	}
 	return uploaded{Type: "file", ID: out.ID, Name: out.Name, Status: out.Status}, true, nil
+}
+
+// iconSide is the app's workspace icon size (fitWorkspaceIcon in
+// src/api/covers.ts).
+const iconSide = 256
+
+// iconExt is a shrunk icon's extension by its content type.
+var iconExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png"}
+
+// readArtwork reads artwork's bytes whole, at most the 1 MiB cover cap the
+// create checked, and refuses past the app's limits from the header alone,
+// before anything is decoded or stored, with the app's image refusals (Epo
+// 2026-12-14). As the app's picker does, a banner takes the image's average
+// colour, and an icon past iconSide on a side is shrunk to fit it: d then
+// names the JPEG (opaque) or PNG stored, which is what its create charges.
+// Pixels Go cannot decode (an animated WebP, an arithmetic-coded JPEG) get
+// the app's unreadable image refusal; an icon within iconSide is stored as
+// sent, undecoded.
+func (d *uploadDest) readArtwork(body io.Reader) (data []byte, color string, err error) {
+	data, err = io.ReadAll(io.LimitReader(body, d.size))
+	if err != nil || int64(len(data)) < d.size {
+		return nil, "", errBodyCut
+	}
+	if err := imagecheck.CheckEditorImage(bytes.NewReader(data)); err != nil {
+		return nil, "", refusal(err.Error())
+	}
+	if d.artwork == "icon" {
+		_, width, height, _ := imagecheck.Size(bytes.NewReader(data))
+		if width <= iconSide && height <= iconSide {
+			return data, "", nil
+		}
+		if data, d.contentType, err = assetthumb.FitIcon(data, iconSide); err != nil {
+			return nil, "", refusal(imagecheck.Unreadable().Error())
+		}
+		d.name = strings.TrimSuffix(d.name, path.Ext(d.name)) + iconExt[d.contentType]
+		d.size = int64(len(data))
+		return data, "", nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", refusal(imagecheck.Unreadable().Error())
+	}
+	return data, averageColor(img), nil
+}
+
+// averageColor is img's alpha-weighted average colour as #rrggbb, as the
+// picker reads it off the image drawn on one canvas pixel (averageColor in
+// CoverPicker.tsx), from at most 256 samples a side.
+func averageColor(img image.Image) string {
+	b := img.Bounds()
+	stepX, stepY := max(1, (b.Dx()+255)/256), max(1, (b.Dy()+255)/256)
+	var r, g, bl, a uint64
+	for y := b.Min.Y; y < b.Max.Y; y += stepY {
+		for x := b.Min.X; x < b.Max.X; x += stepX {
+			// RGBA is alpha-premultiplied: dividing by the alpha sum weighs
+			// each pixel by its alpha, as the canvas does.
+			pr, pg, pb, pa := img.At(x, y).RGBA()
+			r, g, bl, a = r+uint64(pr), g+uint64(pg), bl+uint64(pb), a+uint64(pa)
+		}
+	}
+	if a == 0 {
+		// A transparent image reads as the canvas's transparent black.
+		return "#000000"
+	}
+	channel := func(sum uint64) uint64 { return (sum*255 + a/2) / a }
+	return fmt.Sprintf("#%02x%02x%02x", channel(r), channel(g), channel(bl))
 }
 
 // putBucket sends size bytes of body to the bucket link a create answered,
@@ -623,6 +756,10 @@ func (u *uploadRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"Capy takes this account's uploads more slowly for now: PUT the file to this link again after Retry-After seconds.")
 	case errors.Is(err, errBodyCut):
 		writeJSON(w, http.StatusBadRequest, "body_incomplete", string(errBodyCut))
+	case errors.As(err, new(refusal)):
+		// The bytes' own refusal, before anything was stored: an artwork
+		// image the app's cover upload refuses.
+		writeJSON(w, http.StatusUnprocessableEntity, "upload_refused", err.Error())
 	case errors.As(err, &route):
 		if route.retry > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(route.retry)))
@@ -648,7 +785,7 @@ func (u *uploadRoute) record(ctx context.Context, link *uploadLink, made uploade
 	case err != nil:
 		w.Item, outcome = store.MCPItem{}, store.MCPWriteUnknown
 		if link.dest.asset() {
-			w.Item = store.MCPItem{Kind: store.MCPItemMaterial, ID: link.dest.materialID}
+			w.Item = link.dest.target()
 		}
 	}
 	ctx, cancel := obs.Detach(ctx, activityTimeout)

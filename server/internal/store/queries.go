@@ -28,6 +28,7 @@ import (
 /* ------------------------------------------------------------------ patches */
 
 type WorkspacePatch struct {
+	IconAsset   *string
 	AutoProcess *bool     `json:"autoProcess"`
 	Description *string   `json:"description"`
 	Name        *string   `json:"name"`
@@ -39,6 +40,7 @@ type WorkspacePatch struct {
 }
 
 type WorkspaceCreate struct {
+	IconAsset   string
 	Name        string
 	Tags        []TagRef
 	Description *string
@@ -95,7 +97,7 @@ func (s *Store) Search(ctx context.Context, userID, q string) ([]SearchResult, e
 	out := []SearchResult{}
 	like := containsPattern(q)
 
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, `+searchTypos("w.name")+`,
+	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), `+searchTypos("w.name")+`,
 			COALESCE((SELECT array_agg(t.name) FROM entity_tags et JOIN tags t ON t.id=et.tag_id
 				WHERE et.workspace_id=w.id), '{}')
 		FROM workspaces w
@@ -112,12 +114,12 @@ func (s *Store) Search(ctx context.Context, userID, q string) ([]SearchResult, e
 	}
 	for rows.Next() {
 		var typos int
-		var id, name, iconID string
+		var id, name, iconID, iconAsset string
 		var tags []string
-		if err := rows.Scan(&id, &name, &iconID, &typos, &tags); err != nil {
+		if err := rows.Scan(&id, &name, &iconID, &iconAsset, &typos, &tags); err != nil {
 			return nil, err
 		}
-		out = append(out, SearchResult{Typos: typos, ID: id, Kind: "workspace", IconID: iconID, Title: name, Subtitle: strings.Join(tags, " · "), Href: "/workspaces/" + id})
+		out = append(out, SearchResult{Typos: typos, ID: id, Kind: "workspace", IconID: iconID, IconAsset: iconAsset, Title: name, Subtitle: strings.Join(tags, " · "), Href: "/workspaces/" + id})
 	}
 	rows.Close()
 
@@ -300,26 +302,25 @@ func firstOfEachKind(results []SearchResult, n int) []SearchResult {
 
 /* --------------------------------------------------------------- workspaces */
 
-// The owner plan is a subselect rather than a join so every caller of wsCols
-// keeps its existing FROM clause.
+// Read the same owner profile as Explore with the workspace, including on a shared read.
+const wsFrom = " FROM workspaces w JOIN users owner ON owner.id=w.user_id "
 const wsCols = `w.id, w.name, w.description, w.privacy, w.share_role,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
 		FROM entity_tags et JOIN tags t ON t.id=et.tag_id
 		WHERE et.workspace_id=w.id), '[]'::jsonb),
-	w.user_id,
-	(SELECT CASE
-			WHEN NOT EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id=u.id)
-				THEN u.plan_tier
+	w.user_id, ` + authorNameSQL + `, ` + authorAvatarSQL + `,
+	CASE
+			WHEN NOT EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id=owner.id)
+				THEN owner.plan_tier
 			ELSE COALESCE((SELECT live.plan_tier FROM user_subscriptions live
-				WHERE live.user_id=u.id
+				WHERE live.user_id=owner.id
 				  AND live.status IN ('active','trialing','past_due')
 				  AND (live.current_period_end IS NULL OR live.current_period_end > now() - ` + renewalTolerance + `)
 				ORDER BY (live.plan_tier='pro') DESC,
-				  live.current_period_end DESC NULLS FIRST LIMIT 1), 'free') END
-		 FROM users u WHERE u.id=w.user_id),
+				  live.current_period_end DESC NULLS FIRST LIMIT 1), 'free') END,
 	(SELECT count(*) FROM topics c WHERE c.workspace_id=w.id),
 	(SELECT count(*) FROM files f WHERE f.workspace_id=w.id AND f.trashed_at IS NULL),
-	w.created_at, w.auto_process, w.icon_id, w.cover, w.kind`
+	w.created_at, w.auto_process, w.icon_id, w.cover, w.kind, COALESCE(w.icon_asset_id,'')`
 
 // memberRoleCol resolves the requester's ($1) persisted role next to wsCols;
 // the query must LEFT JOIN workspace_members AS me on that user.
@@ -329,8 +330,8 @@ const memberRoleCol = `CASE WHEN w.user_id=$1 THEN 'owner' ELSE COALESCE(me.role
 func (s *Store) scanWorkspace(row pgx.Row, extra ...any) (Workspace, error) {
 	var w Workspace
 	dest := append([]any{&w.ID, &w.Name, &w.Description, &w.Privacy, &w.ShareRole, &w.Tags,
-		&w.OwnerUserID, &w.OwnerPlanTier, &w.TopicCount,
-		&w.FileCount, &w.CreatedAt, &w.AutoProcess, &w.IconID, &w.Cover, &w.Kind}, extra...)
+		&w.OwnerUserID, &w.Author.Name, &w.Author.AvatarURL, &w.OwnerPlanTier, &w.TopicCount,
+		&w.FileCount, &w.CreatedAt, &w.AutoProcess, &w.IconID, &w.Cover, &w.Kind, &w.IconAsset}, extra...)
 	err := row.Scan(dest...)
 	if err != nil {
 		return w, err
@@ -364,7 +365,7 @@ func (s *Store) ListWorkspaces(ctx context.Context, userID, q, sortKey, tag stri
 	// The id set is visibleWorkspacesSQL (owned, member and still-open visited
 	// workspaces), each read through a user index; an OR across the joins
 	// scanned every workspace in the database.
-	sb := "SELECT " + wsCols + ", " + memberRoleCol + " FROM workspaces w JOIN users owner ON owner.id=w.user_id LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1 LEFT JOIN workspace_visits mv ON mv.workspace_id=w.id AND mv.user_id=$1 WHERE owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL AND owner.suspended_at IS NULL AND w.id IN (" + visibleWorkspacesSQL("$1") + ")"
+	sb := "SELECT " + wsCols + ", " + memberRoleCol + wsFrom + "LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1 LEFT JOIN workspace_visits mv ON mv.workspace_id=w.id AND mv.user_id=$1 WHERE owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL AND owner.suspended_at IS NULL AND w.id IN (" + visibleWorkspacesSQL("$1") + ")"
 	args := []any{userID}
 	if q != "" {
 		args = append(args, containsPattern(q))
@@ -411,7 +412,7 @@ func (s *Store) GetWorkspace(ctx context.Context, userID, id string) (Workspace,
 	if err := s.AssertWorkspaceMemberEditor(ctx, userID, id); err != nil {
 		return Workspace{}, err
 	}
-	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+" FROM workspaces w WHERE w.id=$1", id))
+	w, err := s.scanWorkspace(s.pool.QueryRow(ctx, "SELECT "+wsCols+wsFrom+"WHERE w.id=$1", id))
 	if isNoRows(err) {
 		return w, ErrNotFound
 	}
@@ -513,7 +514,7 @@ func (s *Store) createWorkspaceTx(ctx context.Context, tx pgx.Tx, userID string,
 		return "", ErrNotFound
 	}
 	// A new workspace has no cover upload yet: its image cover comes after.
-	if input.Cover.IsImage() {
+	if input.Cover.IsImage() || input.IconAsset != "" {
 		return "", ErrCoverImage
 	}
 	// Workspaces themselves do not consume storage bytes, so they miss the
@@ -715,7 +716,7 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	}
 	// Removing the cover alone is a recovery action a frozen account keeps.
 	clearsCoverOnly := p.ClearCover && p.Cover == nil && p.Name == nil && p.Description == nil &&
-		p.AutoProcess == nil && p.IconID == nil && p.Tags == nil
+		p.AutoProcess == nil && p.IconID == nil && p.IconAsset == nil && p.Tags == nil
 	if !clearsCoverOnly {
 		if err := s.assertEditableTx(ctx, tx, ownerID, userID); err != nil {
 			return Workspace{}, err
@@ -723,23 +724,47 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	}
 	// The row is locked (lockWorkspaceMemberEditorTx).
 	var storedCover *cover.Cover
-	if err := tx.QueryRow(ctx, `SELECT cover FROM workspaces WHERE id=$1`, id).Scan(&storedCover); err != nil {
+	var storedIcon string
+	if err := tx.QueryRow(ctx, `SELECT cover,COALESCE(icon_asset_id,'') FROM workspaces WHERE id=$1`, id).Scan(&storedCover, &storedIcon); err != nil {
 		return Workspace{}, err
 	}
 
+	nextIcon := storedIcon
+	if p.IconAsset != nil {
+		nextIcon = *p.IconAsset
+	}
+	nextCover := storedCover
+	if p.Cover != nil || p.ClearCover {
+		nextCover = p.Cover
+	}
+	if nextCover.IsImage() && nextCover.Asset == nextIcon {
+		return Workspace{}, ErrCoverImage
+	}
+	owner := coverOwner{workspaceID: id}
+	if nextIcon != storedIcon && nextIcon != "" {
+		if err := activateArtworkTx(ctx, tx, owner, nextIcon); err != nil {
+			return Workspace{}, err
+		}
+	}
+	if nextCover.IsImage() && !keepsImage(storedCover, nextCover) {
+		if err := activateArtworkTx(ctx, tx, owner, nextCover.Asset); err != nil {
+			return Workspace{}, err
+		}
+	}
 	ct, err := tx.Exec(ctx, `UPDATE workspaces SET
+		icon_asset_id=NULLIF($8,''),
 		name=COALESCE($2,name), description=COALESCE($3,description),
 		auto_process=COALESCE($4,auto_process), icon_id=COALESCE($5,icon_id),
 		cover=CASE WHEN $7 THEN NULL ELSE COALESCE($6::jsonb,cover) END WHERE id=$1`,
-		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover.Stored(), p.ClearCover)
+		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover.Stored(), p.ClearCover, nextIcon)
 	if err != nil {
 		return Workspace{}, err
 	}
 	if ct.RowsAffected() == 0 {
 		return Workspace{}, ErrNotFound
 	}
-	if p.Cover != nil || p.ClearCover {
-		if err := syncCoverTx(ctx, tx, coverOwner{workspaceID: id}, storedCover, p.Cover); err != nil {
+	if p.Cover != nil || p.ClearCover || p.IconAsset != nil {
+		if err := pruneArtworkTx(ctx, tx, owner, nextCover, nextIcon); err != nil {
 			return Workspace{}, err
 		}
 	}
@@ -1145,18 +1170,18 @@ func (s *Store) DeleteTopic(ctx context.Context, actorID, id string) error {
 const fileCols = `id, COALESCE(workspace_id, ''), topic_id, position, name, kind, size_bytes, added_at, status, indexed, COALESCE(blob_path, '') <> '',
 	CASE WHEN status='ready' AND (kind='pdf' AND blob_path IS NOT NULL)
 		THEN '/api/files/' || id || '/preview' END,
-	revision, provenance, index_limit, COALESCE(thumbnail_key, ''), preview, user_id, hidden`
+	revision, provenance, index_limit, COALESCE(thumbnail_key, ''), preview, user_id, hidden, film_display`
 
 // fileListCols is fileCols qualified for joins.
 const fileListCols = `f.id, COALESCE(f.workspace_id, ''), f.topic_id, f.position, f.name, f.kind, f.size_bytes, f.added_at, f.status, f.indexed, COALESCE(f.blob_path, '') <> '',
 	CASE WHEN f.status='ready' AND (f.kind='pdf' AND f.blob_path IS NOT NULL)
 		THEN '/api/files/' || f.id || '/preview' END,
-	f.revision, f.provenance, f.index_limit, COALESCE(f.thumbnail_key, ''), f.preview, f.user_id, f.hidden`
+	f.revision, f.provenance, f.index_limit, COALESCE(f.thumbnail_key, ''), f.preview, f.user_id, f.hidden, f.film_display`
 
 func scanFile(row pgx.Row) (File, error) {
 	var f File
 	var provenance []byte
-	err := row.Scan(&f.ID, &f.WorkspaceID, &f.TopicID, &f.Position, &f.Name, &f.Kind, &f.SizeBytes, &f.AddedAt, &f.Status, &f.Indexed, &f.HasBytes, &f.PreviewURL, &f.Revision, &provenance, &f.IndexLimit, &f.ThumbnailKey, &f.Preview, &f.PayerID, &f.Hidden)
+	err := row.Scan(&f.ID, &f.WorkspaceID, &f.TopicID, &f.Position, &f.Name, &f.Kind, &f.SizeBytes, &f.AddedAt, &f.Status, &f.Indexed, &f.HasBytes, &f.PreviewURL, &f.Revision, &provenance, &f.IndexLimit, &f.ThumbnailKey, &f.Preview, &f.PayerID, &f.Hidden, &f.FilmDisplay)
 	if err == nil {
 		f.Provenance, err = decodeProvenance(provenance)
 	}
@@ -1291,8 +1316,9 @@ func (s *Store) GetFile(ctx context.Context, id string) (File, error) {
 
 // FilePatch carries the mutable fields for a file rename / re-file.
 type FilePatch struct {
-	Name    *string
-	TopicID **string // double pointer: nil = leave, &nil = clear, &&v = set
+	FilmDisplay *FilmDisplay
+	Name        *string
+	TopicID     **string // double pointer: nil = leave, &nil = clear, &&v = set
 }
 
 func nextContentPosition(ctx context.Context, q rowQueryer, wsID string, topicID *string) (int64, error) {
@@ -1336,6 +1362,16 @@ func (s *Store) UpdateFile(ctx context.Context, actorID, id string, p FilePatch)
 	// A standalone file has no topics to be filed in.
 	if wsID == "" && p.TopicID != nil {
 		return File{}, ErrNotFound
+	}
+	if p.FilmDisplay != nil {
+		result, err := tx.Exec(ctx, `UPDATE files SET film_display=$3
+ WHERE id=$1 AND workspace_id IS NOT DISTINCT FROM NULLIF($2,'') AND trashed_at IS NULL AND kind='film'`, id, wsID, p.FilmDisplay)
+		if err != nil {
+			return File{}, err
+		}
+		if result.RowsAffected() == 0 {
+			return File{}, ErrNotFound
+		}
 	}
 	if p.Name != nil {
 		// A rename keeps the file's extension, which names its kind and the
@@ -2222,6 +2258,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	return s.GetMaterial(ctx, id)
 }
 
+const materialTagsSQL = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
+				FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.material_id=m.id), '[]'::jsonb)`
+
 // MaterialMeta is what a material's page shows under its title (Epo
 // 2026-12-08): its tags, by name, and the name of whoever last edited it
 // (nil once that account is gone).
@@ -2229,8 +2268,7 @@ func (s *Store) MaterialMeta(ctx context.Context, id string) ([]Tag, *string, er
 	var tags []Tag
 	var editor *string
 	err := s.pool.QueryRow(ctx, `SELECT
-			COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
-				FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.material_id=m.id), '[]'::jsonb),
+			`+materialTagsSQL+`,
 			(SELECT u.name FROM users u WHERE u.id=m.updated_by)
 		FROM materials m WHERE m.id=$1`, id).Scan(&tags, &editor)
 	if isNoRows(err) {

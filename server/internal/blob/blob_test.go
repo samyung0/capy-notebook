@@ -163,13 +163,18 @@ func TestPresignGetTypesAndDispositionFollowTheExtension(t *testing.T) {
 			}
 		}
 	}
-	// The hour-stable thumbnail link stays as it was: no overrides.
+	// A preview keeps the stored type and disposition and asks for private caching.
 	stable, err := store.PresignStableGet(t.Context(), "thumbs/f_1/abc.webp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(stable, "response-") {
-		t.Errorf("stable link carries response overrides: %s", stable)
+	u, err := url.Parse(stable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if q.Get("response-cache-control") != "private, max-age=3600" || q.Has("response-content-type") || q.Has("response-content-disposition") {
+		t.Errorf("preview response overrides = %v", q)
 	}
 }
 

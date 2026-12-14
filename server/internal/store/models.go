@@ -46,7 +46,8 @@ type User struct {
 // required and bounded, and unknown fields are refused, so a stored value is
 // always one the app can apply.
 type Customization struct {
-	Style     string    `json:"style" enum:"capy,fisheye,notion"`
+	Style     string    `json:"style" enum:"capy,flat"`
+	Radius    string    `json:"radius" enum:"normal,pill"`
 	Theme     string    `json:"theme" enum:"latte,frappe,mocha"`
 	PageFrame PageFrame `json:"pageFrame"`
 }
@@ -92,6 +93,7 @@ type StudyPreferences struct {
 }
 
 type Workspace struct {
+	Author MaterialAuthor `json:"author"`
 	// AutoProcess lets automatic processing reparse and reindex edited files
 	// and notes; off, edits wait for the owner's Process.
 	AutoProcess bool   `json:"autoProcess"`
@@ -99,6 +101,7 @@ type Workspace struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	IconID      string `json:"iconId"`
+	IconAsset   string `json:"iconAsset,omitempty"`
 	// Kind is what the workspace is used for, class or personal.
 	Kind WorkspaceKind `json:"kind"`
 	// Cover is the card's art; nil means no cover, the default.
@@ -173,16 +176,23 @@ type Topic struct {
 	FileIDs     []string `json:"fileIds" nullable:"false"`
 }
 
+// FilmDisplay is a film's presentation in notes and on the canvas.
+type FilmDisplay struct {
+	Transparent  bool `json:"transparent"`
+	HideControls bool `json:"hideControls"`
+}
+
 type File struct {
-	ID          string     `json:"id"`
-	WorkspaceID string     `json:"workspaceId"`
-	TopicID     *string    `json:"topicId"` // null = unfiled (not omitempty)
-	Position    int64      `json:"position"`
-	Name        string     `json:"name"`
-	Kind        FileKind   `json:"kind"`
-	SizeBytes   int64      `json:"sizeBytes"`
-	AddedAt     time.Time  `json:"addedAt"`
-	Status      FileStatus `json:"status,omitempty"`
+	FilmDisplay *FilmDisplay `json:"filmDisplay,omitempty"`
+	ID          string       `json:"id"`
+	WorkspaceID string       `json:"workspaceId"`
+	TopicID     *string      `json:"topicId"` // null = unfiled (not omitempty)
+	Position    int64        `json:"position"`
+	Name        string       `json:"name"`
+	Kind        FileKind     `json:"kind"`
+	SizeBytes   int64        `json:"sizeBytes"`
+	AddedAt     time.Time    `json:"addedAt"`
+	Status      FileStatus   `json:"status,omitempty"`
 	// Indexed is true after ingest has written retrieval chunks. Ready files
 	// stored without parsing stay false: they are viewable but invisible to
 	// chat and generate.
@@ -699,9 +709,11 @@ type Notification struct {
 	// Joined at read time for the row's icon: the workspace it is about and,
 	// for an accepted invite, the member who joined. The list fills them; the
 	// stream's created events do not, so the browser refetches the list.
-	WorkspaceName   string `json:"workspaceName,omitempty"`
-	WorkspaceIconID string `json:"workspaceIconId,omitempty"`
-	MemberAvatarURL string `json:"memberAvatarUrl,omitempty"`
+	WorkspaceName         string `json:"workspaceName,omitempty"`
+	WorkspaceIconID       string `json:"workspaceIconId,omitempty"`
+	WorkspaceIconAsset    string `json:"-"`
+	WorkspaceIconImageURL string `json:"workspaceIconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	MemberAvatarURL       string `json:"memberAvatarUrl,omitempty"`
 	// These fields are used internally when publishing cache events and are not
 	// part of the public notification response.
 	UserID            string `json:"-"`
@@ -719,9 +731,12 @@ type SearchResult struct {
 	Kind     SearchKind `json:"kind"`
 	FileKind FileKind   `json:"fileKind,omitempty"`
 	IconID   string     `json:"iconId,omitempty"`
-	Title    string     `json:"title"`
-	Subtitle string     `json:"subtitle,omitempty"`
-	Href     string     `json:"href"`
+	// IconAsset is a workspace result's custom icon, signed into IconImageURL.
+	IconAsset    string `json:"-"`
+	IconImageURL string `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Title        string `json:"title"`
+	Subtitle     string `json:"subtitle,omitempty"`
+	Href         string `json:"href"`
 	// Typos is how many edits the title needed (0 when it holds the query),
 	// for Search to look further only when closer hits are few.
 	Typos int `json:"-"`

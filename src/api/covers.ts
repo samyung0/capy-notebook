@@ -1,4 +1,3 @@
-import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
 import { uploadDirect } from './directUpload';
 
@@ -14,14 +13,17 @@ export interface CoverTarget {
 /** A cover image's long side: a 267px card and the picker's 400px frame at
  * 2x, with room to crop a tall photo; the server keeps no smaller copy. */
 const COVER_MAX_SIDE = 1600;
-/** An uploaded image's cap, 2 MiB on every plan (`plan_limits.image_bytes`). */
-const COVER_MAX_BYTES = PLAN_LIMITS.free.imageMaxBytes;
+/** A new cover's cap after fitting, as in Limits.EditorAssetBytes. */
+const COVER_MAX_BYTES = 1024 ** 2;
 
 /** Shrinks a picked image for a cover off the main thread: WebP, JPEG where
  * the browser has no WebP encoder; an unreadable or oversized one is refused
  * with its copy. */
 export const fitCoverImage = (picked: File) =>
   fitImageOffThread(picked, COVER_MAX_BYTES, { maxSide: COVER_MAX_SIDE });
+
+export const fitWorkspaceIcon = (picked: File) =>
+  fitImageOffThread(picked, COVER_MAX_BYTES, { maxSide: 256 });
 
 function coverUploadsPath(target: CoverTarget) {
   const id = encodeURIComponent(target.id);

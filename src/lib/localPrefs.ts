@@ -22,6 +22,7 @@ export const PREF_KEYS = {
    * screen, so coming back to the workspace finds it (Epo 2026-10-27, T19),
    * and gone when Agent moves off it. */
   filesView: 'capy.files.view',
+  filmPickerView: 'capy.filmPicker.view',
   /** The flashcard run this browser continues: its attempt and each card's
    * ratings (flashcardRun.ts), per signed-in user on the app page (another
    * account on the same browser starts its own) and apart on share pages. */

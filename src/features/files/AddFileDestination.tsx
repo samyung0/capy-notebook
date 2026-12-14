@@ -10,7 +10,7 @@ import {
 import { FIELD_WIDTH } from '@/features/workspace/TopicSelect';
 import { useStorageStatus } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 
 /** The Select's value for No workspace. */
 const NONE = 'none';
@@ -66,8 +66,8 @@ export function AddFileDestination({
               <span className="flex min-w-0 items-center gap-2">
                 <img
                   alt=""
-                  className="size-4.5 shrink-0 -translate-y-px rounded-[4px]"
-                  src={iconUrl(ws.iconId)}
+                  className="size-4.5 shrink-0 -translate-y-px rounded-[4px] object-cover"
+                  src={workspaceIconUrl(ws)}
                 />
                 <span className="truncate">{ws.name}</span>
               </span>

@@ -11,6 +11,8 @@ export interface SearchResult {
   fileKind?: FileKind;
   href: string;
   iconId?: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   id: string;
   kind: SearchKind;
   subtitle?: string;

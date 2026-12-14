@@ -4,10 +4,12 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { FilmDisplay } from './filmDisplay.ts';
 
 export interface UpdateFileReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  filmDisplay?: FilmDisplay;
   /**
      * @minLength 1
      * @maxLength 120

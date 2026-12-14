@@ -379,9 +379,18 @@ export async function handleSiteRequest(
       });
       responseHeaders.set('Cache-Control', SHARED_CACHE);
       responseHeaders.set(IMAGE_POLICY_HEADER, IMAGE_POLICY);
+      // Drawn films run in their own same-origin frame. Allow only the
+      // engine document on notes, keeping script restrictions unchanged.
+      const policy =
+        kind === 'notes'
+          ? PAGE_POLICY.replace(
+              'frame-src ',
+              `frame-src ${appOrigin}/films/engine-frame.html `
+            )
+          : PAGE_POLICY;
       responseHeaders.set(
         PAGE_POLICY_HEADER,
-        await allowTemplateScripts(PAGE_POLICY, template)
+        await allowTemplateScripts(policy, template)
       );
       if (data.privacy === 'link')
         responseHeaders.set('X-Robots-Tag', 'noindex, nofollow');

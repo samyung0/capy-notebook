@@ -8,7 +8,6 @@ import {
 } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { iconUrl } from '@/lib/icon-catalog';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { OneColumnChrome } from './CenterContentHeader';
 
@@ -77,8 +76,8 @@ export function EmptyCenter({
               {/* Sized as an open file's icon in the same spot. */}
               <img
                 alt=""
-                className="size-4.5 shrink-0 rounded-[4px] md:size-5"
-                src={iconUrl(oneColumn.workspaceIconId)}
+                className="size-4.5 shrink-0 rounded-[4px] object-cover md:size-5"
+                src={oneColumn.workspaceIconSrc}
               />
               <span className="min-w-0 truncate">
                 {oneColumn.workspaceName}

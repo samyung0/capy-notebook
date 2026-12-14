@@ -120,6 +120,7 @@ vi.mock('@/api/hooks', () => ({
 vi.mock('@/components/app/layout', () => ({
   PageHeader: () => null,
   PagePanel: ({ children }: { children: ReactNode }) => children,
+  StudyPanel: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@/features/quizzes/liveQuizReads', () => ({
   useLiveQuizQuestions: (_id: string, questions: unknown) => questions,

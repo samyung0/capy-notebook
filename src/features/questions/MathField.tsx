@@ -12,6 +12,7 @@ import {
   loadedMathLive,
   loadMathLive,
   loadMathLiveModule,
+  setMathKeyboardContainer,
 } from '@/features/materials/mathLive';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -25,10 +26,14 @@ export interface MathFieldControls {
 export interface MathFieldProps {
   autoFocus?: boolean;
   displayMode?: boolean;
+  /** A template just inserted: its first placeholder is selected for typing.
+   * A saved formula reopened keeps the caret at its end, so Copy as LaTeX
+   * takes all of it (Epo 2026-12-14). */
+  inserted?: boolean;
   minHeight?: number;
   onCancel?: () => void;
   onChange: (value: string) => void;
-  onCommit?: (value: string) => void;
+  onCommit?: (value: string, reason: 'enter' | 'blur') => void;
   onControlsReady?: (controls: MathFieldControls | null) => void;
   /** An accent underline in place of the outline, for a formula on ruled
    * lines (a learner's long answer, Epo 2026-11-16). */
@@ -44,6 +49,7 @@ export function MathField({
   onCancel,
   onControlsReady,
   displayMode,
+  inserted = false,
   minHeight,
   underline = false,
   autoFocus = true,
@@ -53,6 +59,7 @@ export function MathField({
   const callbacks = useRef({ onCancel, onChange, onCommit, onControlsReady });
   callbacks.current = { onCancel, onChange, onCommit, onControlsReady };
   const initial = useRef(value);
+  const fresh = useRef(inserted);
   const [error, setError] = useState('');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const toggleKeyboard = useCallback(() => {
@@ -94,14 +101,22 @@ export function MathField({
         callbacks.current.onChange(element.value);
       };
       let finished = false;
-      const commit = () => {
+      const commit = (reason: 'enter' | 'blur') => {
         if (!finished) {
           finished = true;
           element.menuItems = [];
-          callbacks.current.onCommit?.(element.value);
+          callbacks.current.onCommit?.(element.value, reason);
         }
       };
-      const blur = commit;
+      const blur = () => commit('blur');
+      // Menu keys belong to MathLive, not to these handlers.
+      const inMenu = (event: Event) =>
+        event
+          .composedPath()
+          .some(
+            (target) =>
+              target instanceof Element && target.matches('[role="menu"]')
+          );
       const isConjugateBoundary = (position: number) => {
         if (position < 0 || position > element.lastOffset) return false;
         const info = element.getElementInfo(position);
@@ -128,12 +143,7 @@ export function MathField({
           event.metaKey ||
           event.altKey ||
           !element.selectionIsCollapsed ||
-          event
-            .composedPath()
-            .some(
-              (target) =>
-                target instanceof Element && target.matches('[role="menu"]')
-            )
+          inMenu(event)
         )
           return;
         const forward = event.key === 'ArrowRight';
@@ -177,18 +187,27 @@ export function MathField({
           element.mode = 'math';
         }
       };
+      // Whether the last key typed a character, until a press or the formula
+      // menu acts on the field: a command that typing just expanded (\frac,
+      // x/) keeps the field open on Enter, a template from the menu does not.
+      let typed = false;
+      const typedKey = (event: KeyboardEvent) => {
+        const menu = inMenu(event);
+        if (event.key === 'Enter' && !menu) return;
+        typed =
+          !menu &&
+          event.key.length === 1 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey;
+      };
+      const pressed = () => {
+        typed = false;
+      };
       const key = (event: KeyboardEvent) => {
         event.stopPropagation();
         // Menu Escape/Enter belong to MathLive, not the enclosing editor.
-        if (
-          event
-            .composedPath()
-            .some(
-              (target) =>
-                target instanceof Element && target.matches('[role="menu"]')
-            )
-        )
-          return;
+        if (inMenu(event)) return;
         if (event.key === 'Escape') {
           event.preventDefault();
           if (window.mathVirtualKeyboard.visible) {
@@ -199,15 +218,31 @@ export function MathField({
           element.menuItems = [];
           callbacks.current.onCancel?.();
         }
-        if (event.key === 'Enter' && !event.shiftKey) {
+        // MathLive consumes Enter to complete LaTeX and select the first placeholder.
+        if (
+          event.key === 'Enter' &&
+          !event.shiftKey &&
+          !event.defaultPrevented
+        ) {
           event.preventDefault();
-          commit();
+          // A command typing just expanded leaves its first placeholder
+          // ready (Epo 2026-12-13); one from the menu commits as it is.
+          if (
+            typed &&
+            !element.selectionIsCollapsed &&
+            element.getValue(element.selection, 'latex-unstyled') ===
+              '\\placeholder{}'
+          )
+            return;
+          commit('enter');
         }
       };
       element.addEventListener('beforeinput', beforeInput);
       element.addEventListener('input', input);
       element.addEventListener('blur', blur);
       element.addEventListener('keydown', key);
+      element.addEventListener('keydown', typedKey, true);
+      element.addEventListener('pointerdown', pressed, true);
       element.addEventListener('keydown', textBoundaryKey, true);
       element.addEventListener('keydown', conjugateArrow, true);
       host.current.append(element);
@@ -220,14 +255,17 @@ export function MathField({
       styles.textContent = mathFieldStyles;
       element.shadowRoot?.append(styles);
       element.setValue(initial.current, {
-        selectionMode: 'after',
+        selectionMode:
+          fresh.current && initial.current.includes('\\placeholder{')
+            ? 'placeholder'
+            : 'after',
         silenceNotifications: true,
       });
       field.current = element;
       // Keep keyboard taps inside the modal's focus and pointer boundary.
-      window.mathVirtualKeyboard.container =
-        host.current.closest<HTMLElement>('[data-slot="dialog-content"]') ??
-        document.body;
+      setMathKeyboardContainer(
+        host.current.closest<HTMLElement>('[data-slot="dialog-content"]')
+      );
       const keyboardChanged = () =>
         setKeyboardVisible(window.mathVirtualKeyboard.visible);
       window.mathVirtualKeyboard.addEventListener(
@@ -265,11 +303,13 @@ export function MathField({
           keyboardChanged
         );
         window.mathVirtualKeyboard.hide();
-        window.mathVirtualKeyboard.container = document.body;
+        setMathKeyboardContainer(null);
         element.removeEventListener('beforeinput', beforeInput);
         element.removeEventListener('input', input);
         element.removeEventListener('blur', blur);
         element.removeEventListener('keydown', key);
+        element.removeEventListener('keydown', typedKey, true);
+        element.removeEventListener('pointerdown', pressed, true);
         element.removeEventListener('keydown', textBoundaryKey, true);
         element.removeEventListener('keydown', conjugateArrow, true);
         element.remove();

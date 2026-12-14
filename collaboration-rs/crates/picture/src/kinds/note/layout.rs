@@ -34,7 +34,7 @@ const SMALL: f64 = 14.0;
 /// at its 14.8px, which its blocks inherit as pixels.
 const LINE_HEIGHT: f64 = 22.8;
 /// The note's text weight (`drawingBoard.css`).
-const WEIGHT: u16 = 500;
+const WEIGHT: u16 = 400;
 /// A quote's 17px in, 10px above and below, 26px lines and 8px margin.
 const QUOTE_INDENT: f64 = 17.0;
 const QUOTE_PADDING: f64 = 10.0;
@@ -582,7 +582,7 @@ mod tests {
 
     /// An inline note keeps no margin at its ends: text and a bulleted item
     /// are one line, 10px, and a 24px row; it is as wide as its text (Chrome:
-    /// 101.445 by 56.797).
+    /// 100.984 by 56.797).
     #[test]
     fn an_inline_note_drops_its_end_margins() {
         let blocks = [
@@ -595,7 +595,7 @@ mod tests {
         let env = Env::new(&fonts, &images);
         let read = read(&blocks, 0, Align::Left).unwrap();
         let widest = max_content(&env, &read).unwrap();
-        assert!((widest - 101.445).abs() < 0.02, "{widest}");
+        assert!((widest - 100.984).abs() < 0.02, "{widest}");
     }
 
     fn picture(size: Option<(f64, f64)>, caption: &str) -> Block {
@@ -625,7 +625,7 @@ mod tests {
     /// A caption is a line under its picture: the textarea 4px down, as many
     /// rows of 20.3px as it wraps into, on the block's 22.8px strut; a
     /// picture whose file is gone is the 76px card, full width (Chrome on
-    /// /dev/drawing: 302.484 with checks.png, 312.891 without).
+    /// /dev/drawing: 303.484 with checks.png, 313.391 without).
     #[test]
     fn captions_and_missing_pictures_take_their_lines() {
         let blocks = [
@@ -640,14 +640,14 @@ mod tests {
         let checks =
             std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/checks.png")).unwrap();
         let images = HashMap::from([("checks".to_owned(), checks)]);
-        assert!((laid(&blocks, &images).0 - 302.484).abs() < 0.01);
+        assert!((laid(&blocks, &images).0 - 303.484).abs() < 0.01);
         let blocks = [
             p("text", "Above"),
             picture(Some((120.0, 90.0)), ""),
             picture(Some((300.0, 50.0)), "Cap"),
             p("text", "Below"),
         ];
-        assert!((laid(&blocks, &HashMap::new()).0 - 312.891).abs() < 0.01);
+        assert!((laid(&blocks, &HashMap::new()).0 - 313.391).abs() < 0.01);
     }
 
     /// An empty block's children container keeps its 24px of padding in an

@@ -36,8 +36,9 @@ func TestCustomization(t *testing.T) {
 		httpapi.Config{AuthDisabled: true, DevUserID: userID})
 	valid := func() map[string]any {
 		return map[string]any{
-			"style": "capy",
-			"theme": "mocha",
+			"style":  "flat",
+			"radius": "pill",
+			"theme":  "mocha",
 			"pageFrame": map[string]any{
 				"pattern": "arc", "colours": "custom", "strength": 0.75,
 				"dots":    []map[string]any{{"x": 0.9, "y": 0.25}, {"x": 0.5, "y": 0.3}},
@@ -46,6 +47,7 @@ func TestCustomization(t *testing.T) {
 		}
 	}
 	bad := []func(map[string]any){
+		func(b map[string]any) { b["radius"] = "square" },
 		func(b map[string]any) { b["theme"] = "neon" },
 		func(b map[string]any) { b["extra"] = true },
 		func(b map[string]any) { b["pageFrame"].(map[string]any)["pattern"] = "stripes" },
@@ -75,7 +77,7 @@ func TestCustomization(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := me.Customization
-	if got.Theme != "mocha" || got.PageFrame.Pattern != "arc" || len(got.PageFrame.Dots) != 2 || got.PageFrame.Strength != 0.75 ||
+	if got.Style != "flat" || got.Radius != "pill" || got.Theme != "mocha" || got.PageFrame.Pattern != "arc" || len(got.PageFrame.Dots) != 2 || got.PageFrame.Strength != 0.75 ||
 		len(got.PageFrame.Frosted) != 2 {
 		t.Fatalf("customization = %+v", got)
 	}

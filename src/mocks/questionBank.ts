@@ -440,7 +440,7 @@ export const questionBankHandlers = [
           ],
         },
         {
-          cover: { color: '#2f6f5e', kind: 'latin', style: 'doodles' },
+          cover: { color: '#2f6f5e', pattern: 'tiles', style: 'abstract' },
           description:
             'Graded music exams; Grade 5 theory is needed before the higher practical grades.',
           fullLabel: 'Associated Board of the Royal Schools of Music',
@@ -455,7 +455,7 @@ export const questionBankHandlers = [
           ],
         },
         {
-          cover: { color: '#c2410c', style: 'type' },
+          cover: { color: '#c2410c', style: 'flat' },
           description:
             'The written test for a private car licence: one paper on rules, signs and safe driving.',
           fullLabel: 'Private car driving theory test',

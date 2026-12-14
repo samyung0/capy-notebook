@@ -49,7 +49,7 @@ function Values({
           <tr>
             {columns.map((column, index) => (
               <th
-                className="border-divider border-b px-1 py-0.5 text-left font-semibold"
+                className="border-divider border-b px-1 py-0.5 text-left font-content-heading"
                 key={index}
               >
                 {column}
@@ -61,7 +61,10 @@ function Values({
           {rows.map((row, index) => (
             <tr key={index}>
               {row.map((cell, cellIndex) => (
-                <td className="px-1 py-0.5 first:font-semibold" key={cellIndex}>
+                <td
+                  className="px-1 py-0.5 first:font-content-heading"
+                  key={cellIndex}
+                >
                   {typeof cell === 'number' ? format(cell) : cell}
                 </td>
               ))}
@@ -87,7 +90,7 @@ function Frame({
   return (
     <figure className="flex flex-col gap-1.5">
       <div className="mx-auto w-full max-w-[480px]">
-        <figcaption className="wrap-anywhere mb-2 text-center font-semibold text-[13.5px]">
+        <figcaption className="wrap-anywhere mb-2 text-center font-content-heading text-[13.5px]">
           {title}
           {unit ? (
             <span className="ml-1.5 font-normal text-fg-muted">{unit}</span>

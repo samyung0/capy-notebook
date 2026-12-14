@@ -133,10 +133,10 @@ function useNavPath() {
 // The phone drawer keeps the taller row for touch. A touch tints a row without the
 // buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
-  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8';
+  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7';
 
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
-const ROW_GAP = 'gap-1 sm:gap-0.5';
+const ROW_GAP = 'gap-1 sm:gap-0.5 flat:sm:gap-1';
 
 function Row({
   item,
@@ -172,9 +172,7 @@ function Row({
         <Icon name={item.icon} size={19} />
         {!!unreadCount && <PendingDot className="-top-1 -right-1" />}
       </span>
-      <span className="translate-y-px font-semibold" data-label>
-        {item.label}
-      </span>
+      <span className="translate-y-px font-semibold">{item.label}</span>
     </Link>
   );
 }
@@ -237,7 +235,7 @@ export function Sidebar({
 
   const body = (
     <nav aria-label={m.a11y_main_navigation()}>
-      <div className="flex items-center justify-between px-3 pt-1 pb-5">
+      <div className="flex items-center justify-between flat:px-2 px-3 pt-1 flat:pb-4 pb-5">
         <p className="t-card-title font-extrabold tracking-tight">
           {m.app_name()}
         </p>
@@ -284,7 +282,7 @@ export function Sidebar({
         <div key={section.label}>
           <div
             className={cn(
-              't-label px-3 pt-0 pb-1.5 text-fg-muted',
+              't-label flat:px-2 px-3 pt-0 pb-1.5 text-fg-muted',
               index > 0 && 'mt-4'
             )}
           >
@@ -349,7 +347,7 @@ export function Sidebar({
     <Card
       asChild
       className={cn(
-        'm-2.5 mr-0 ml-1 flex w-52 shrink-0 items-stretch gap-0 overflow-y-auto px-1.5 pt-4 pb-2.5',
+        'm-2.5 mr-0 ml-1 flex w-52 shrink-0 items-stretch gap-0 overflow-y-auto px-1.5 pt-4 pb-2.5 flat:lg:m-0 flat:lg:rounded-none flat:lg:border-line flat:lg:border-r flat:lg:pt-2.5',
         className
       )}
       data-frosted={frosted || undefined}

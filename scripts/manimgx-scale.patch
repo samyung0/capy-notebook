@@ -1,0 +1,64 @@
+diff --git a/rust/engine/src/player.rs b/rust/engine/src/player.rs
+index 3165d27..0fbac3b 100644
+--- a/rust/engine/src/player.rs
++++ b/rust/engine/src/player.rs
+@@ -1134,4 +1134,11 @@ impl Player {
+     }
+
++    #[cfg(feature = "web")]
++    pub(crate) fn scale_by(&mut self, id: u32, factor: f64) -> bool {
++        self.due = true;
++        let (pivot, followers) = self.held(id);
++        self.takes.scale_by(id, factor as f32, pivot, &followers)
++    }
++
+     /// Turn object `id` in 3D about its pivot or centre by a drag of (dx, dy) pixels, as a
+     /// trackball, its followers with it.
+diff --git a/rust/engine/src/project.rs b/rust/engine/src/project.rs
+index a5105f6..d6e0343 100644
+--- a/rust/engine/src/project.rs
++++ b/rust/engine/src/project.rs
+@@ -831,4 +831,17 @@ impl Projector {
+     }
+
++    /// Scale the current pose about its placed pivot, keeping its 3D orientation.
++    #[cfg(any(feature = "web", test))]
++    pub(crate) fn scale_by(&mut self, id: u32, factor: f32, pivot: Option<[f32; 3]>, followers: &[u32]) -> bool {
++        let Some((now, centre)) = self.posed_centre(id, pivot) else { return false };
++        let mut scale = IDENTITY;
++        for i in 0..3 {
++            scale[i][i] = factor;
++            scale[i][3] = (1.0 - factor) * centre[i];
++        }
++        self.hold_pose(id, after(&scale, &now), followers);
++        true
++    }
++
+     /// Turn object `id` in 3D about its pivot or centre as a trackball turns: by a drag of `by`
+     /// pixels of the frame last drawn (rows down), on top of its pose, its followers with it. A
+@@ -1353,4 +1366,10 @@ mod tests {
+         // the follower went round the same pivot: from (32, 32) to (24, 40)
+         assert!(near(p.bounds(8), [20.0, 36.0, 28.0, 44.0]), "{:?}", p.bounds(8));
++        // zoom the rotated object about the same pivot, then undo only the zoom
++        assert!(p.scale_by(7, 2.0, Some([-0.25, 0.0, 0.0]), &[8]));
++        assert!(near(p.bounds(7), [14.0, 30.0, 34.0, 66.0]));
++        assert!(near(p.bounds(8), [18.0, 42.0, 30.0, 54.0]));
++        assert!(p.scale_by(7, 0.5, Some([-0.25, 0.0, 0.0]), &[8]));
++        assert!(near(p.bounds(7), [18.0, 30.0, 30.0, 50.0]));
+         // a quarter about the world's z (counterclockwise) through the pivot, as posed: level again
+         assert!(p.turn(7, [0.0, 0.0, 1.0], std::f32::consts::FRAC_PI_2, Some([-0.25, 0.0, 0.0]), &[8]));
+diff --git a/rust/engine/src/web.rs b/rust/engine/src/web.rs
+index 87b56ae..0dc740c 100644
+--- a/rust/engine/src/web.rs
++++ b/rust/engine/src/web.rs
+@@ -267,4 +267,10 @@ impl Player {
+     }
+
++    /// Scale object `id` and its followers about its current pivot or centre, preserving turns.
++    #[wasm_bindgen(js_name = scaleBy)]
++    pub fn scale_by(&mut self, id: u32, factor: f64) -> bool {
++        self.player.scale_by(id, factor)
++    }
++
+     /// Turn object `id` in 3D about its own centre as a trackball does, by a drag of (dx, dy)
+     /// canvas pixels since the last call (a drag right turns its front right, down turns it

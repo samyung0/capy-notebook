@@ -365,7 +365,7 @@ call in Go, naming the bank and what the user may do, since the routes answer
 404 to a reader without the role too. A bank sits in no workspace: its reads
 log nothing, and its writes log a row outside workspaces (item `item_bank`),
 except a create with `workspace_id`, whose row is in that workspace
-(decision 8: MCP activity only). Sharing, privacy, share links, covers and
+(decision 8: MCP activity only). Sharing, privacy, share links and
 deleting a whole bank stay in the app (D7, decisions 2 and 10).
 
 | Tool | Routes | Result |
@@ -577,7 +577,8 @@ only their own; the study members routes answer staff alone, so a learner's
 `member_id` reads "not found or not allowed". The routes also take their own
 Assignment rate class on top of the tool's `mcp` class (§7). Results pass
 the app's camelCase JSON through as the pages read it, without presigned
-links (an assignment's file cards drop `thumbnailUrl`). Submitting answers
+links (an assignment's file cards drop `thumbnailUrl`; `get_study`'s and
+`list_attempts`' rows drop the workspace's signed `iconImageUrl`). Submitting answers
 through an agent is not offered (D9).
 
 **The app's words** (Epo 2026-12-02, "shouldnt the naming conform with
@@ -1516,6 +1517,26 @@ and Sentry (messages, exceptions and spans as well as the URL) hash the token
 segment (`obs.LogPath`, `tokenPathPattern`).
 
 ## Upload links
+
+Artwork uses `create_upload_link` with `artwork: "cover"` and one real
+`workspace_id`, `bank_id` or `material_id` (note, quiz, set). A workspace
+also accepts `artwork: "icon"`. Send the final image up to 1 MiB. The PUT
+or attached upload reads the image whole first (the create's check already
+held it to the 1 MiB artwork cap) and, from its header alone, before any
+decode, refuses it with the app's image refusals, storing nothing and
+answering 422 `upload_refused`: not a PNG, JPEG, GIF or WebP whose size
+reads, or past `imagecheck.MaxSide` on a side (Epo 2026-12-14). As the app's
+picker does, a banner's cover takes the image's alpha-weighted average
+colour, sampled as the picker reads it off one canvas pixel, and the centre
+focal point; an icon past 256 px on a side (the app's icon size) is shrunk to
+fit it (`assetthumb.FitIcon`: CatmullRom, aspect kept, turned upright) and
+stored as a JPEG at quality 85 when opaque or a PNG keeping its transparency,
+its name's extension, content type and the create's charged size following
+the stored bytes; a smaller icon is stored as sent, undecoded. A banner or an
+over-size icon whose pixels Go cannot decode (an animated WebP, an
+arithmetic-coded JPEG) gets the unreadable refusal. It then runs the item's cover upload
+and its metadata patch, immediately replacing that image. A rejected patch leaves the upload
+in the ordinary unattached artwork sweep. Sharing and privacy are unchanged.
 
 `create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,
 or `"none"` for the user's files outside workspaces) or `material_id` (an

@@ -228,3 +228,42 @@ test('a part takes sub-parts, and its group ungroups keeping them', async ({
   await expect(card.locator('[data-group-id]')).toHaveCount(0);
   await expect(parts).toHaveCount(4);
 });
+
+test('chart grid handles edit the selected series and keep values with their rows', async ({
+  page,
+}) => {
+  const card = await openQuestionCard(page, '/materials/qz_1', 8);
+  await card
+    .getByRole('button', {
+      name: m.question_ui_edit_block({ type: m.question_ui_chart() }),
+    })
+    .click();
+  const dialog = page.getByRole('dialog', { name: m.question_ui_chart() });
+  const control = (name: string) =>
+    dialog.getByRole('button', { exact: true, name });
+  const action = (name: string) =>
+    page.getByRole('menuitem', { exact: true, name });
+  const series = (number: number) =>
+    dialog.getByLabel(m.question_ui_series_name({ number }));
+  await control(m.editor_insert_col_after()).click();
+  await series(3).fill('Sample');
+  await series(3).press('Enter');
+  await control(m.editor_column()).nth(1).click();
+  await action(m.editor_delete_col()).click();
+  await expect(series(2)).toHaveValue('Sample');
+  await control(m.editor_row()).nth(1).click();
+  await action(m.editor_insert_row_before()).click();
+  await expect(
+    dialog.getByLabel(m.question_ui_label_number({ number: 3 }))
+  ).toHaveValue('Plasma membrane');
+  const value = dialog.getByLabel(
+    m.question_ui_series_row({ name: 'Sample', number: 2 })
+  );
+  await value.fill('12');
+  await value.press('Enter');
+  await control(m.editor_insert_row_after()).click();
+  await expect(
+    dialog.getByLabel(m.question_ui_label_number({ number: 5 }))
+  ).toBeVisible();
+  await expect(value).toHaveValue('12');
+});

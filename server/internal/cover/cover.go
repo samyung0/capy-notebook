@@ -14,10 +14,10 @@ import (
 )
 
 type Cover struct {
-	Style   string `json:"style" enum:"symbols,doodles,shelf,paper,type,geo,hero,image"`
+	Style   string `json:"style" enum:"symbols,doodles,shelf,paper,type,geo,hero,abstract,flat,image"`
 	Color   string `json:"color" pattern:"^#[0-9a-f]{6}$" doc:"The art's colour; an image cover's shows while its image loads"`
 	Kind    string `json:"kind,omitempty" enum:"math,latin,kana" doc:"The symbols, icons or paper of a symbols, doodles or paper cover"`
-	Pattern string `json:"pattern,omitempty" doc:"The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover"`
+	Pattern string `json:"pattern,omitempty" doc:"Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero"`
 	Line    string `json:"line,omitempty" maxLength:"40" doc:"A paper cover's handwritten line"`
 	Seed    string `json:"seed,omitempty" maxLength:"16" pattern:"^[a-z0-9]*$" doc:"Varies the generated art (Shuffle); empty uses the owner's id"`
 	// Asset, X and Y are an image cover's: its image, uploaded through the
@@ -47,10 +47,11 @@ func (c *Cover) Stored() *Cover {
 }
 
 var (
-	color        = regexp.MustCompile(`^#[0-9a-f]{6}$`)
-	seed         = regexp.MustCompile(`^[a-z0-9]{0,16}$`)
-	GeoPatterns  = []string{"octogons", "overlappingCircles", "plusSigns", "xes", "sineWaves", "hexagons", "overlappingRings", "plaid", "triangles", "squares", "concentricCircles", "diamonds", "tessellation", "nestedSquares", "mosaicSquares", "chevrons"}
-	HeroPatterns = []string{"bankNote", "bubbles", "current", "diagonalLines", "endlessClouds", "formalInvitation", "fourPointStars", "graphPaper", "hexagons", "jigsaw", "overlappingCircles", "plus", "polkaDots", "signal", "texture", "wiggle", "xEquals", "zigZag"}
+	color            = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+	seed             = regexp.MustCompile(`^[a-z0-9]{0,16}$`)
+	AbstractPatterns = []string{"arches", "sunburst", "fan", "orbit", "waves", "petals", "steps", "ribbons", "tiles"}
+	GeoPatterns      = []string{"octogons", "overlappingCircles", "plusSigns", "xes", "sineWaves", "hexagons", "overlappingRings", "plaid", "triangles", "squares", "concentricCircles", "diamonds", "tessellation", "nestedSquares", "mosaicSquares", "chevrons"}
+	HeroPatterns     = []string{"bankNote", "bubbles", "current", "diagonalLines", "endlessClouds", "formalInvitation", "fourPointStars", "graphPaper", "hexagons", "jigsaw", "overlappingCircles", "plus", "polkaDots", "signal", "texture", "wiggle", "xEquals", "zigZag"}
 	// Palette is the covers' colour choice in the app and for defaults.
 	Palette = []string{"#7866cf", "#2a78d6", "#1b9e6f", "#d0505e", "#eb6834", "#c48a00", "#5b6472"}
 	// PaperPalette is a paper cover's colours: the paper itself (cream, white,
@@ -58,11 +59,11 @@ var (
 	PaperPalette = []string{"#fbf9f3", "#ffffff", "#eceef1", "#f8efc9"}
 )
 
-// Default is a GeoPattern in a palette colour, both picked from the id so it
+// Default is an abstract pattern in a palette colour, both picked from the id so it
 // is the same every time.
 func Default(id string) Cover {
 	sum := sha256.Sum256([]byte(id))
-	return Cover{Style: "geo", Color: Palette[int(sum[0])%len(Palette)], Pattern: GeoPatterns[int(sum[1])%len(GeoPatterns)]}
+	return Cover{Style: "abstract", Color: Palette[int(sum[0])%len(Palette)], Pattern: AbstractPatterns[int(sum[1])%len(AbstractPatterns)]}
 }
 
 // Check accepts only the fields the cover's style draws.
@@ -92,6 +93,10 @@ func (c Cover) Check() error {
 		return fmt.Errorf("a %s cover takes kind only for symbols, doodles and paper", c.Style)
 	}
 	switch c.Style {
+	case "abstract":
+		if !slices.Contains(AbstractPatterns, c.Pattern) {
+			return fmt.Errorf("unknown abstract pattern %q", c.Pattern)
+		}
 	case "geo":
 		if !slices.Contains(GeoPatterns, c.Pattern) {
 			return fmt.Errorf("unknown geo pattern %q", c.Pattern)
@@ -100,9 +105,9 @@ func (c Cover) Check() error {
 		if !slices.Contains(HeroPatterns, c.Pattern) {
 			return fmt.Errorf("unknown hero pattern %q", c.Pattern)
 		}
-	case "symbols", "doodles", "paper", "shelf", "type", StyleImage:
+	case "symbols", "doodles", "paper", "shelf", "type", "flat", StyleImage:
 		if c.Pattern != "" {
-			return errors.New("only geo and hero covers take a pattern")
+			return errors.New("only abstract, geo and hero covers take a pattern")
 		}
 	default:
 		return fmt.Errorf("unknown cover style %q", c.Style)

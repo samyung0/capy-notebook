@@ -14,7 +14,7 @@ import { FileIcon } from '@/components/ui/FileIcon';
 import { Icon } from '@/components/ui/Icon';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import type { TodoSort } from '@/lib/listSearch';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { Th } from '../practice/studyPage';
@@ -381,9 +381,9 @@ export function TodoTable({
           />
           <img
             alt=""
-            className="size-5.5 shrink-0 rounded-[5px]"
+            className="size-5.5 shrink-0 rounded-[5px] object-cover"
             height={22}
-            src={iconUrl(workspace.iconId)}
+            src={workspaceIconUrl(workspace)}
             width={22}
           />
           <span className="t-subtitle truncate">{workspace.name}</span>

@@ -367,7 +367,8 @@ func elementTypes() []Element {
 	film := void("film", IndexNone)
 	film.TopLevel = true
 	film.Required = []string{"id", "fileId"}
-	film.Fields = []string{"type", "id", "fileId", "children"}
+	film.Resizable = true
+	film.Fields = []string{"type", "id", "fileId", "children", "width", "transparent", "hideControls"}
 	film.Forbidden = []string{"assetId", "url", "src"}
 	film.Materials = []string{Note}
 

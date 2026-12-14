@@ -266,6 +266,9 @@ type MaterialListFilter struct {
 	Cursor    string
 }
 
+// MaterialListTag keeps the list schema distinct from apimodel.Tag.
+type MaterialListTag Tag
+
 // MaterialListItem is one Create page row: enough to render the card without
 // loading the document, plus the per-kind counts the card shows.
 type MaterialListItem struct {
@@ -292,6 +295,8 @@ type MaterialListItem struct {
 	// IsOwner: the caller owns it, so it may rename, share and delete it; All
 	// files also lists other members' blocks.
 	IsOwner bool `json:"isOwner,omitempty"`
+
+	SettingsTags *[]MaterialListTag `json:"settingsTags,omitempty" nullable:"false" doc:"Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role."`
 }
 
 type MaterialPage struct {
@@ -361,7 +366,10 @@ func (s *Store) ListOwnedMaterials(ctx context.Context, ownerID string, f Materi
 			CASE WHEN m.kind='quiz' THEN (SELECT (SELECT count(*) FROM jsonb_array_elements(elem->'children') child WHERE child->>'type'='quiz_question')
 				FROM jsonb_array_elements(m.content->'value') elem WHERE elem->>'type'='quiz' LIMIT 1) END,
 			CASE WHEN m.kind='flashcards' THEN (SELECT count(*) FROM flashcard_cards fc WHERE fc.material_id=m.id) END,
-			m.preview, m.cover, `+lostMaterialSQL+`, m.hidden, m.owner_user_id=$1
+			m.preview, m.cover, `+lostMaterialSQL+`, m.hidden, m.owner_user_id=$1,
+			CASE WHEN m.owner_user_id=$1 AND m.kind IN ('quiz','flashcards')
+				AND (m.workspace_id IS NULL OR `+editableWorkspaceSQL("m.workspace_id", "$1")+`)
+				THEN `+materialTagsSQL+` END
 		FROM materials m
 		LEFT JOIN topics c ON c.id=m.topic_id`+where+
 		orderClause(sort, "m.id", f.Ascending)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
@@ -376,7 +384,7 @@ func (s *Store) ListOwnedMaterials(ctx context.Context, ownerID string, f Materi
 			&item.TopicID, &item.TopicName,
 			&item.Privacy, &item.CreatedAt, &item.UpdatedAt, &item.SizeBytes,
 			&item.QuestionCount, &item.CardCount, &item.Preview, &item.Cover, &item.LostAccess, &item.Hidden,
-			&item.IsOwner); err != nil {
+			&item.IsOwner, &item.SettingsTags); err != nil {
 			return MaterialPage{}, err
 		}
 		item.SharePath = materialSharePath(s.shareLinkSecret, string(item.Kind), item.ID, item.WorkspaceID, "")

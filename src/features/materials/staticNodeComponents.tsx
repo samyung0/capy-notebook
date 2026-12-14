@@ -60,8 +60,7 @@ import {
   TH_CLASS,
   TOC_BOX_CLASS,
   TOC_EMPTY_CLASS,
-  TOC_ITEM_CLASS,
-  tocItemIndent,
+  tocItemProps,
   UL_CLASS,
 } from '@/features/notes/nodeStyles';
 import {
@@ -75,7 +74,7 @@ import { TableViewTable } from '@/features/notes/tableView/TableViewTable';
 import { QuestionView } from '@/features/questions/QuestionView';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { CannotShow } from './CannotShow';
+
 import type {
   FilmElement as FilmNode,
   FlashcardElement as FlashcardNode,
@@ -102,6 +101,7 @@ import {
   FigureView,
   HtmlEmbedView,
   MermaidView,
+  StaticFilm,
   StaticMediaAsset,
 } from './staticViews';
 import { tableColumnWidths } from './tableColumns';
@@ -243,6 +243,28 @@ function Callout(props: SlateElementProps) {
   );
 }
 
+export const HeadingAnchorContext = createContext<ReadonlyMap<
+  unknown,
+  string
+> | null>(null);
+function heading(as: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
+  return function Heading(props: SlateElementProps) {
+    const id = useContext(HeadingAnchorContext)?.get(props.element.id);
+    return (
+      <SlateElement
+        {...props}
+        as={as}
+        attributes={
+          { ...props.attributes, id } as SlateElementProps['attributes']
+        }
+        className={HEADING_CLASS[as]}
+      >
+        {props.children}
+      </SlateElement>
+    );
+  };
+}
+
 /** The whole note's blocks when the editor holds only some of them: a shared
  * note streams its blocks in slices (src/share/server.tsx), and its table of
  * contents still lists every heading. */
@@ -261,14 +283,13 @@ function Toc(props: SlateElementProps) {
           <nav aria-label={m.toc_title()} className="flex flex-col gap-0">
             {headings.map((node, order) => (
               <Button
-                className={TOC_ITEM_CLASS}
+                {...tocItemProps(node.type as string)}
                 data-toc-order={order}
                 key={(node.id as string | undefined) ?? order}
                 onClick={(event) =>
                   scrollToTocHeading(event.currentTarget, order)
                 }
                 size="xs"
-                style={tocItemIndent(node.type as string)}
                 type="button"
                 variant="ghost-hover"
               >
@@ -434,29 +455,38 @@ function MaterialRefElement(props: SlateElementProps) {
   );
 }
 
-// The app's View only: a shared page draws no film.
+// Only the app's viewer uses the signed-in file hooks.
 const FilmEmbed = lazy(() =>
   import('@/features/films/FilmEmbed').then((mod) => ({
     default: mod.FilmEmbed,
   }))
 );
 
-/** A film in View (Epo 2026-11-27): it plays in place as in Edit. A shared
- * page serves only standalone notes and a standalone file has no share link,
- * so there it can't be shown. */
 function FilmElement(props: SlateElementProps) {
-  const { fileId } = props.element as unknown as FilmNode;
+  const { fileId, width, hideControls, transparent } =
+    props.element as unknown as FilmNode;
   const shared = useContext(PublicPageContext);
   return (
     <SlateElement {...props} className="my-4">
       <div contentEditable={false}>
         {shared ? (
-          <CannotShow label={m.film_cannot_show()} />
+          <Island
+            name="film"
+            props={{ fileId, hideControls, transparent, width }}
+          >
+            <StaticFilm fileId={fileId} width={width} />
+          </Island>
         ) : (
           <Suspense
             fallback={<Skeleton className="aspect-video w-full rounded-none" />}
           >
-            <FilmEmbed fileId={fileId} />
+            <FilmEmbed
+              fileId={fileId}
+              hideControls={hideControls}
+              key={fileId}
+              transparent={transparent}
+              width={width}
+            />
           </Suspense>
         )}
       </div>
@@ -577,12 +607,12 @@ export const staticNoteComponents = {
   flashcard_front: element('p', FLASHCARD_FRONT_CLASS),
   flashcards: FlashcardsElement,
   graph: QuestionFigure,
-  h1: element('h1', HEADING_CLASS.h1),
-  h2: element('h2', HEADING_CLASS.h2),
-  h3: element('h3', HEADING_CLASS.h3),
-  h4: element('h4', HEADING_CLASS.h4),
-  h5: element('h5', HEADING_CLASS.h5),
-  h6: element('h6', HEADING_CLASS.h6),
+  h1: heading('h1'),
+  h2: heading('h2'),
+  h3: heading('h3'),
+  h4: heading('h4'),
+  h5: heading('h5'),
+  h6: heading('h6'),
   highlight: mark('mark', HIGHLIGHT_MARK_CLASS),
   hr: Hr,
   html_embed: HtmlEmbedElement,

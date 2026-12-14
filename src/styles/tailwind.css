@@ -1,17 +1,19 @@
 /* Self-hosted variable fonts: one file per script covers every weight, and
    no cross-origin stylesheet blocks the first paint. */
 @import "@fontsource-variable/fustat";
+@import "@fontsource-variable/google-sans-flex/rond.css";
 @import "@fontsource-variable/jetbrains-mono";
 @import "./fontFallbacks.css";
 @import "./cjkFont.css";
 @import "tailwindcss" source("../");
+@import "./tokens/themes/shared.css";
 @import "./tokens/themes/capy.css";
-@import "./tokens/themes/fisheye.css";
-@import "./tokens/themes/notion.css";
 @import "./tokens/catppuccin.css";
 @import "tw-animate-css";
 @import "./tokens/motion.css";
+@import "./capy-components.css";
 
+@custom-variant flat (&:is(html[data-style="flat"] *));
 @custom-variant dark (&:is(.dark *));
 
 /* Inside a panel frosted over the page frame (data-frosted, see "The painted
@@ -27,6 +29,10 @@
 @theme inline {
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
+  --font-weight-content-body: var(--content-weight-body);
+  --font-weight-content-heading: var(--content-weight-heading);
+  --font-weight-content-strong: var(--content-weight-strong);
+  --font-weight-content-mark: var(--content-weight-mark);
 
   /* Surfaces → bg-* */
   --color-page: var(--surface-page);
@@ -142,24 +148,21 @@
   --shadow-chip: var(--shadow-chip);
 }
 
-[data-style="capy"],
-[data-style="fisheye"] {
+[data-style] {
   --top-inset-bar-radius: var(--radius-card-lg);
   --top-inset-bar-height: 60px;
   --top-inset-bar-width: 100%;
 }
 
 @media (min-width: 1024px) {
-  [data-style="capy"],
-  [data-style="fisheye"] {
+  [data-style] {
     --top-inset-bar-width: 330px;
     --top-inset-bar-radius: var(--radius-card-lg);
   }
 }
 
 @media (min-width: 1280px) {
-  [data-style="capy"],
-  [data-style="fisheye"] {
+  [data-style] {
     --top-inset-bar-width: 360px;
     --top-inset-bar-radius: var(--radius-card-xl);
   }
@@ -280,21 +283,21 @@
   }
 }
 
-/* 16px on phones, 24px from sm, 36px from lg: account pages and the
+/* 16px on phones, 24px from sm, 36px in Capy from lg: account pages and the
  * workspace's Study and Dashboard pages alike (Epo 2026-11-11). */
 @utility page-px {
-  @apply px-4 sm:px-6 lg:px-9;
+  @apply px-4 sm:px-6 lg:px-9 flat:lg:px-6;
 }
 
 @utility page-bleed {
-  @apply -mx-4 sm:-mx-6 lg:-mx-9;
+  @apply -mx-4 sm:-mx-6 lg:-mx-9 flat:lg:-mx-6;
 }
 
 /* A page's tab strip: each tab's own 12px padding makes up the rest, so the
  * first label lines up with page-px. Inside a padded page pair it with
  * page-bleed and w-auto, so the underline runs edge to edge. */
 @utility page-tabs-px {
-  @apply px-1 sm:px-3 lg:px-6;
+  @apply px-1 sm:px-3 lg:px-6 flat:lg:px-3;
 }
 
 /* The gap between a page's tab row and a body that starts with text or a
@@ -335,7 +338,7 @@
    from 768px, scaling with the width as the page title does. */
 @utility t-result-score {
   font-size: clamp(1.75rem, calc(1.75rem + 8 * (100vw - 360px) / 408), 2.25rem);
-  font-weight: 800;
+  font-weight: var(--content-weight-mark);
   line-height: 1;
 }
 
@@ -361,7 +364,12 @@
 
 /* The Plate settings font picker shows each option in its own font. */
 @utility font-note-fustat {
-  font-family: var(--note-font-fustat);
+  font-family: var(--font-fustat);
+}
+@utility font-note-gsf {
+  font-family: var(--note-font-gsf);
+  font-variation-settings: "ROND" 40;
+  font-weight: 400;
 }
 @utility font-note-system {
   font-family: var(--note-font-system);
@@ -415,14 +423,6 @@
     min(calc((100% - 880px) * 1000), 96px)
   );
 }
-/* The space over the Plate note's title: 40px, and 64px from the same box
-   width, by the same step. Not a container query: with a query container in
-   the note's scroller WebKit's scroll anchoring stops holding a reader's place
-   as blocks go in above (measured 2026-11-10, Playwright WebKit 26.5; the
-   same note holds without the container). */
-@utility note-column-head {
-  padding-top: clamp(40px, calc((100% - 640px) * 1000), 64px);
-}
 
 /* A note font size, unitless in --note-fs, that shrinks on narrow screens: at
    360px wide it keeps 16px plus half of what it has above 16px, growing
@@ -475,6 +475,11 @@
 /* ============================================================
    Base layer
    ============================================================ */
+/* Pointer dismissal keeps the menu trigger focused for subsequent Tab. */
+[data-pointer-return]:focus-visible {
+  @apply outline-none ring-0;
+}
+
 @layer base {
   a:focus-visible,
   button:focus-visible,
@@ -593,19 +598,23 @@ math-field {
 }
 
 @layer components {
-  /* Note text (noteFont.ts): Fustat or the system font. A pick on
-     <html data-note-font> wins; otherwise notion gets the system font. A note
-     (.note-editor) keeps Notion's rhythm in either font (Epo 2026-11-10, mock
-     N2): text blocks 8px apart on a 1.5 line (nodeStyles.ts reads the gaps).
-     The roomy gaps sit on :root for note blocks drawn outside a note. The
-     Fustat stack repeats capy.css. */
+  /* Content reading font and font-aware weight tokens:
+     - Both styles use Google Sans Flex Soft on notes, chat answers, quizzes,
+       flashcards and CSV previews. Only notes honour a browser font pick.
+     - Content weight tokens step ~100 units lighter where Google Sans Flex Soft
+       draws, floored at 550 where Capy CJK draws Semibold, while defaulting to
+       Fustat's weights everywhere else. */
   :root {
-    --note-font-fustat:
-      "Fustat Variable", "Fustat", "Fustat Fallback", var(--font-cjk),
+    --note-font-gsf:
+      "Google Sans Flex Variable", "Google Sans Flex Fallback", var(--font-cjk),
       system-ui, -apple-system, "Segoe UI", sans-serif;
     --note-font-system:
       ui-sans-serif, system-ui, -apple-system, "Segoe UI", var(--font-cjk),
       sans-serif;
+    --content-weight-body: 500;
+    --content-weight-heading: 600;
+    --content-weight-strong: 700;
+    --content-weight-mark: 800;
     --note-gap: calc(var(--spacing) * 2);
     --note-p-py: calc(var(--spacing) * 2);
     --note-li-py: calc(var(--spacing) * 1.5);
@@ -620,15 +629,53 @@ math-field {
     --note-leading: 1.5;
   }
 
-  :root[data-style="notion"][data-note-font="fustat"] .note-editor {
-    --font-sans: var(--note-font-fustat);
+  :root:not([data-note-font="fustat"], [data-note-font="system"]) .note-editor,
+  :root .streamdown-body,
+  :root [data-content-surface] {
+    --font-sans: var(--note-font-gsf);
+    font-family: var(--note-font-gsf);
+    font-variation-settings: "ROND" 40;
+    font-weight: 400;
+    --body-font-weight: 400;
+    --meta-font-weight: 400;
+    --subtitle-font-weight: 500;
+    --card-title-font-weight: 600;
+    --large-card-title-font-weight: 700;
+    --label-font-weight: 600;
+    --content-weight-body: 400;
+    --content-weight-heading: 550;
+    --content-weight-strong: 600;
+    --content-weight-mark: 700;
   }
 
-  :root[data-note-font="system"] .note-editor,
-  :root[data-style="notion"]:not([data-note-font="fustat"]) .note-editor {
+  :root[data-note-font="fustat"] .note-editor {
+    --font-sans: var(--font-fustat);
+    font-family: var(--font-fustat);
+    font-variation-settings: normal;
+  }
+
+  :root[data-note-font="system"] .note-editor {
     --font-sans: var(--note-font-system);
-    /* capy's body weight (500) suits Fustat; system text reads at 400. */
+    font-family: var(--note-font-system);
+    font-variation-settings: normal;
+    /* System text reads at 400, Fustat at 500. */
     font-weight: 400;
+  }
+
+  /* Keep monospace text/code and math free of GSF roundness axis inheritance:
+     the edit field, the static preview (MathPreview's host, whose shadow root
+     inherits it) and a shared page's static markup alike (Epo 2026-12-14). */
+  :is(.note-editor, .streamdown-body, [data-content-surface])
+    :is(
+      .font-mono,
+      code,
+      pre,
+      .katex,
+      math-field,
+      [data-math-preview],
+      .ML__latex
+    ) {
+    font-variation-settings: normal;
   }
 
   /* Taking an assignment on a phone: no workspace header or chat button
@@ -1011,6 +1058,45 @@ html[data-page-frame]
   )
   > :not([data-slot="hover-actions"]) {
   mask-image: linear-gradient(to left, transparent 2.25rem, #000 3.25rem);
+}
+
+/* Keep the native range hit area and keyboard handling. Forced colors uses
+   the browser's own track and thumb. */
+@media (forced-colors: none) {
+  .film-slider {
+    appearance: none;
+    background: transparent;
+    --film-track: linear-gradient(to right, var(--action-accent-bg) var(--film-fill), var(--border-default) var(--film-fill));
+  }
+  .film-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--film-track);
+  }
+  .film-slider::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--film-track);
+  }
+  .film-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--surface-overlay-bg);
+    border-radius: 50%;
+    background: var(--action-accent-bg);
+    box-shadow: var(--shadow-chip);
+  }
+  .film-slider::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--surface-overlay-bg);
+    border-radius: 50%;
+    background: var(--action-accent-bg);
+    box-shadow: var(--shadow-chip);
+  }
 }
 
 /* A grabbable object's cue on a stopped film (FilmPlayer): a faint, slow

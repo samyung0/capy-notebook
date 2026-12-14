@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import type { MathfieldElement } from 'mathlive';
 import { openQuestionCard } from '../helpers/quizEditor';
 import { m } from '../i18n';
@@ -94,7 +94,7 @@ test('question formula accepts physical digits and retains them after commit', a
   await editor
     .getByRole('button', { exact: true, name: m.question_ui_formula() })
     .first()
-    .dblclick();
+    .click();
   const formula = editor.locator('math-field:not([read-only])');
   await expect(formula).toBeVisible();
   await expect(
@@ -122,7 +122,7 @@ test('question formula accepts physical digits and retains them after commit', a
   const viewing = await rendered.locator('.ML__base').boundingBox();
   expect(Math.abs(viewing!.width - editing!.width)).toBeLessThan(0.1);
   expect(Math.abs(viewing!.height - editing!.height)).toBeLessThan(0.1);
-  await preview.dblclick();
+  await preview.click();
   await expect(formula).toHaveJSProperty('value', tex);
   await formula.press('ControlOrMeta+A');
   await formula.press('5');
@@ -139,7 +139,7 @@ test('question formula accepts physical digits and retains them after commit', a
   await editor
     .getByRole('button', { exact: true, name: m.question_ui_formula() })
     .first()
-    .dblclick();
+    .click();
   await expect(formula).toHaveJSProperty('value', '5');
 });
 
@@ -216,7 +216,7 @@ test('a wide display formula scrolls in its own box with an edge fade, a fitting
     .toEqual({ fade: '0px 0px', fits: true, mask: 'none' });
 });
 
-test('a question formula selects on click for Delete and edits on double click', async ({
+test('one click edits a question formula and Escape selects it for Delete', async ({
   page,
 }) => {
   const card = await openQuestionCard(page, '/materials/qz_1');
@@ -237,17 +237,117 @@ test('a question formula selects on click for Delete and edits on double click',
   const field = editor.locator('math-field:not([read-only])');
   await expect(formulas.first()).toBeVisible();
   const count = await formulas.count();
-  await formulas.first().dblclick();
+  await formulas.first().click();
   await expect(field).toBeVisible();
   await field.press('Enter');
   await expect(field).toHaveCount(0);
-  // Closing the field sends focus to the dialog for a moment, and a click in
-  // that moment leaves it there, where Delete misses the editor.
-  await expect(async () => {
-    await formulas.first().click();
-    await expect(editor).toBeFocused({ timeout: 200 });
-  }).toPass();
+  await formulas.first().click();
+  await field.press('Escape');
+  await expect(editor).toBeFocused();
   await expect(field).toHaveCount(0);
   await page.keyboard.press('Delete');
   await expect(formulas).toHaveCount(count - 1);
+});
+
+test('the quiz edits formulas with the on-screen keyboard and keeps bold at the reading weight', async ({
+  page,
+}) => {
+  await page.goto('/materials/qz_1');
+  await expect(page.locator('[data-save-state="saved"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.locator('[data-question-row]').nth(4).click();
+  const card = page.locator('[data-question-open]');
+  const bold = card.locator('strong').filter({ hasText: '1. Synthesize' });
+  await expect(bold).toHaveCSS('font-weight', '600');
+  await bold.click();
+  await expect(card.locator('[contenteditable=true] strong')).toHaveCSS(
+    'font-weight',
+    '600'
+  );
+  await card
+    .getByRole('button', { name: m.question_ui_display_formula() })
+    .click();
+  const field = card.locator('math-field:not([read-only])');
+  await expect(field).toBeVisible();
+  await field.press('5');
+  await expect(field).toHaveJSProperty('value', '5');
+  await card
+    .getByRole('button', { name: m.question_ui_formula_keyboard() })
+    .click();
+  await page
+    .locator('.ML__keyboard [data-keycap-value="5"]')
+    .filter({ visible: true })
+    .click();
+  await expect(field).toHaveJSProperty('value', '55');
+  await field.press('Enter');
+  await expect(field).toHaveCount(0);
+});
+
+async function insertAnswerFormula(page: Page, name: string) {
+  await page.goto('/quizzes/qz_1/attempt');
+  await page.locator('[data-question-row]').nth(9).click({ timeout: 30_000 });
+  const editor = page.locator('.ruled-lines[contenteditable=true]').first();
+  await editor.click();
+  await page
+    .getByRole('button', { exact: true, name: m.question_ui_formula() })
+    .first()
+    .click();
+  const menu = page.locator('[data-slot=popover-content]');
+  await menu.getByRole('button', { name }).click();
+  const field = editor.locator('math-field:not([read-only])');
+  await expect(field).toBeFocused();
+  return { editor, field };
+}
+
+test('completing a fraction leaves its numerator ready for typing', async ({
+  page,
+}) => {
+  const { editor, field } = await insertAnswerFormula(
+    page,
+    m.editor_math_new()
+  );
+  await page.keyboard.type('\\frac');
+  await page.keyboard.press('Enter');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('12');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('34');
+  await expect(field).toHaveJSProperty('value', '\\frac{12}{34}');
+  await field.press('Enter');
+  await expect(editor).toBeFocused();
+  // Selected with Escape and deleted, Undo brings it back closed: its button,
+  // not its field (Epo 2026-12-14).
+  const formula = editor.getByRole('button', {
+    exact: true,
+    name: m.question_ui_formula(),
+  });
+  await formula.click();
+  await field.press('Escape');
+  await page.keyboard.press('Delete');
+  await expect(formula).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(formula).toHaveCount(1);
+  await expect(field).toHaveCount(0);
+});
+
+test('a long answer takes vector text under the arrow, then ordinary text after the formula', async ({
+  page,
+}) => {
+  const { editor, field } = await insertAnswerFormula(
+    page,
+    m.editor_math_vector()
+  );
+  await page.keyboard.type('AB');
+  await expect(field).toHaveJSProperty('value', '\\vec{AB}');
+  await editor.click({ position: { x: 120, y: 12 } });
+  await page.keyboard.type('after');
+  const trailing = editor.locator('[data-slate-void] + [data-slate-node=text]');
+  await expect(trailing).toHaveText('after');
+  await editor.getByRole('button', { name: m.question_ui_formula() }).click();
+  await expect(field).toHaveJSProperty('value', '\\vec{AB}');
+  await field.press('Enter');
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('right ');
+  await expect(trailing).toHaveText('right after');
 });

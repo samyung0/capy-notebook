@@ -61,10 +61,10 @@ export const FontFamilyList = Object.entries(FontFamilyMap) as {
 }[FontFamily][];
 
 /** Capy (local change 44): the fonts the font menu offers, with their names. The
- * board has faces only for these (Inter is drawn in the app's Fustat); AFFiNE's
- * others load from its CDN and never drew here. */
+ * board has faces only for these (Inter is drawn in Google Sans Flex Soft);
+ * AFFiNE's others load from its CDN and never drew here. */
 export const BoardFontFamilyList: [FontFamily, string][] = [
-  [FontFamily.Inter, 'Fustat'],
+  [FontFamily.Inter, 'Google Sans Flex'],
   [FontFamily.ComicNeue, 'Comic Neue'],
   [FontFamily.Lora, 'Lora'],
   [FontFamily.JetBrainsMono, 'JetBrains Mono'],

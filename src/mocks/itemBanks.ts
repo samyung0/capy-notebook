@@ -208,7 +208,7 @@ const banks: MockBank[] = [
     updatedAt: at(4),
   },
   {
-    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    cover: { color: '#1b9e6f', pattern: 'waves', style: 'abstract' },
     // A chart over a multi-part open question.
     description: 'Light, carbon dioxide and temperature as limiting factors.',
     id: 'bk_pub_plants',
@@ -369,7 +369,7 @@ const rank: Record<ItemBankRole, number> = { editor: 2, owner: 3, viewer: 1 };
 export const itemBankHandlers = (
   workspaces: () => Pick<
     Workspace,
-    'iconId' | 'id' | 'isOwner' | 'name' | 'role'
+    'iconId' | 'iconImageUrl' | 'id' | 'isOwner' | 'name' | 'role'
   >[],
   me: ExploreAuthor,
   /** A quiz material in the workspace holding these questions. */
@@ -428,6 +428,7 @@ export const itemBankHandlers = (
               ? [
                   {
                     iconId: ws.iconId,
+                    iconImageUrl: ws.iconImageUrl,
                     name: ws.name,
                     role: share.role,
                     workspaceId: ws.id,

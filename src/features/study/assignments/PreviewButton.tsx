@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
 import { Button, PageButton } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
 import { ItemAction } from '@/features/materials/ItemActions';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -48,10 +47,7 @@ export function QuizPreviewButton({ quizId }: { quizId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <ItemAction
-        icon={<Icon name="view" size={16} />}
-        onClick={() => setOpen(true)}
-      >
+      <ItemAction icon="view" onClick={() => setOpen(true)}>
         {m.assignment_preview()}
       </ItemAction>
       {open && (

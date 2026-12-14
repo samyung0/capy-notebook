@@ -264,6 +264,14 @@ describe('Universal Plate material documents', () => {
   it('takes only the resize width on resizable blocks', () => {
     const leaf = [{ text: '' }];
     const blocks = [
+      {
+        children: leaf,
+        fileId: 'f_a',
+        hideControls: true,
+        id: 'b',
+        transparent: false,
+        type: 'film',
+      },
       { assetId: 'asset', children: leaf, id: 'b', type: 'img' },
       {
         children: leaf,

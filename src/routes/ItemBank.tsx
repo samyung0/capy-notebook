@@ -267,7 +267,7 @@ export default function ItemBankPage() {
           <PageHeader
             actions={
               bank.role === 'owner' ? (
-                // Share, then the ⋮ with Change cover (board PickOpen).
+                // Share, then the menu with bank settings.
                 <div className="flex items-center gap-2">
                   <Button
                     iconLeft="link"

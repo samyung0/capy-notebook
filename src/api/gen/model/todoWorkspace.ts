@@ -8,6 +8,8 @@ import type { Assignment } from './assignment.ts';
 
 export interface TodoWorkspace {
   iconId: string;
+  /** A custom icon's image, an hour-stable link; absent for a catalog icon */
+  readonly iconImageUrl?: string;
   items: Assignment[];
   manages: boolean;
   name: string;

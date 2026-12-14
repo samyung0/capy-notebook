@@ -21,8 +21,8 @@ It needs `UAT_TARGET_AUTHORIZED=true`, `UAT_ALLOWED_HOSTS`, `UAT_APP_URL`,
    files in two topics (`e2e/fixtures/files/basic/`), a quiz
    (`fixtures/quiz.json`), a flashcard set (`fixtures/cards.json`, written
    through the set's live room as its editor does, since live rooms are the
-   only writers of set content) and a
-   standalone note: the every-block note
+   only writers of set content) and four standalone notes. The first three
+   are the every-block note
    (`server/internal/materialdoc/testdata/every-block-note.json`) without its
    uploaded assets and material links, plus a second copy that also leaves
    out the blocks only the browser can draw (Mermaid diagrams and interactive
@@ -31,7 +31,12 @@ It needs `UAT_TARGET_AUTHORIZED=true`, `UAT_ALLOWED_HOSTS`, `UAT_APP_URL`,
    (`src/mocks/noteContent/loadTest.ts`, every kind of block padded to 95% of
    the 2 MB content limit), long enough that the Worker streams it (its
    blocks after the first screen arrive in slices, each with the rules it
-   adds). Nothing is parsed, embedded or sent to a model.
+   adds). For the fourth note (`notes-films`), the owner uploads three
+   CMVs from `src/mocks/fixtures/films/` to a separate private workspace.
+   The video (`shapes_video`), interactive 3D knot (`trefoil`) and slider
+   scene (`live_fractals`) sit at half width so all three players start
+   without scrolling. The original workspace still has four files.
+   Nothing is sent for ingest or to a model.
 3. Waits until each item's public API answers 200, each by its signed
    token (the workspace summary API takes `{id}.{signature}`, never the bare
    id). It never requests the page itself, so the first page request is a
@@ -101,7 +106,15 @@ hit the cache, and the inlined CSS's size and comparison. Results land in the gi
 profile and state, the HTML report, the full Lighthouse result (`.lhr.json`) and the
 DevTools trace (`.trace.json`, opens in the Performance panel).
 
-The medians must stay within `BUDGETS` in the script (signed off 2026-10-11
+For `notes-films`, every Lighthouse navigation must receive HTTP 200 for
+three distinct film links. The JSON records the count in `attempts[].filmLinks`.
+This checks that the players request their sources. Playback and WebGPU
+support depend on the runner. Raw reports, traces and Lighthouse results
+for this page are omitted because they can contain signed storage URLs.
+The cache and CSS checks apply immediately. Film performance metrics are
+report-only pending a UAT baseline.
+
+For the other six pages the medians must stay within `BUDGETS` in the script (signed off 2026-10-11
 from two runs: the worst median with some headroom), or the run fails:
 paint times per profile and edge state, mobile blocking time and LCP and
 the transfer size per page, CLS everywhere, and the uncached render's

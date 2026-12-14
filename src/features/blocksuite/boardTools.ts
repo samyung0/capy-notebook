@@ -107,7 +107,7 @@ import { figureSvg } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { errorCopy } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import {
   addCard,
   type CardMaterialKind,
@@ -2807,6 +2807,7 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
         width: 12px;
         height: 12px;
         border-radius: 3px;
+        object-fit: cover;
       }
       .card .ws span {
         overflow: hidden;
@@ -3585,7 +3586,13 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
                   ? html`<span class="ws"
                       >${
                         workspace.iconId
-                          ? html`<img alt="" src=${iconUrl(workspace.iconId)} />`
+                          ? html`<img
+                              alt=""
+                              src=${workspaceIconUrl({
+                                iconId: workspace.iconId,
+                                iconImageUrl: workspace.iconImageUrl,
+                              })}
+                            />`
                           : nothing
                       }<span>${workspace.name}</span></span
                     >`

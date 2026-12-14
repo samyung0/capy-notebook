@@ -27,13 +27,18 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   danger-light Log out button on its right (`ProfileRow`), no menu. An open
   file or material (`MaterialOpen`) has no top row at any width: the
   document's header and its back button take the top (Epo 2026-12-08).
+  Quiz attempts, flashcard study, review sessions and their results use
+  `StudyPanel` (2026-12-13). They start with their own Back button and omit
+  the phone row even during loading. A paused page without Back keeps the
+  navigation row.
 - Over a page frame the sidebar's rows hover with a translucent tint
   (`--surface-page-hover` and `--surface-card-hover-bg` are redefined under
   `[data-frosted]`), so the frost shows through. A row's hover ⋮
   (`HoverActions`) drops its fill there and the row's label fades out under
   it instead.
 - The opened workspace has no app sidebar. Its panels sit straight on the
-  shell, 8px apart, so the frame shows around and between them.
+  shell. Capy leaves 8px between panels for the frame. Flat runs the panels
+  to the edges and uses a full-height 1px divider as the resize handle.
 - **Names (Epo, 2026-11-05):** the app's front page (`/`,
   `src/routes/Workspaces.tsx`) is **Workspaces**, and `/workspaces` redirects
   there; there is no Home. A workspace's front page, its landing with no file
@@ -70,33 +75,27 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
 
 ## Workspace rail
 
-From md (768px, so iPads keep it, Epo 2026-11-06) every workspace page leads with a labelled icon rail
-(`WorkspaceRail.tsx`): 62px wide, as wide as its items (Epo 2026-11-13; 68px
-until 2026-11-24), labels over nine characters (Assignments, Workspaces) at
-10px against 11px, straight on the shell with no panel of its own
-(Epo 2026-11-04), so it has the app sidebar's page colour and a frame shows
-through behind it, with
-← Workspaces (to `/`), the workspace's icon as a 34px badge that only
-says where you are, then, in this order since Epo 2026-11-24
-(`workspaceSections`, by `studyView`): Dashboard (Hugeicons'
-`DashboardSquare01Icon`); Canvas for members (the drawing board,
-`frontend/plate-editor.md`); To do, which a class's owner and editors see as
-Assignments, with the count of what waits there by its icon; Study (an open
-book: the viewer's own marks and mastery, a class's staff every member's, with
-Practice a tab of it); Files (a folder); Agent (the AI icon); and Members
-(every member: a class's owner and editors with each member's marks, everyone
-else the people without marks; a link or public visitor has none). Each icon
-over its 11px label in a 48px-high item, 8px apart, that takes the sidebar's dark
-fill while current. Labels sit on the frame plainly, with no halo (Epo 2026-11-08). The app sidebar's rows are 32px high and 2px apart from `sm` (the
-phone drawer keeps 36px and 4px for touch).
+From md (768px, so iPads keep it, Epo 2026-11-06) every workspace page
+leads with a labelled icon rail (`WorkspaceRail.tsx`). It sits on the shell
+so the frame shows through. Both styles use 66px by 48px items with an
+icon over an 11px label (10px for labels over nine characters). Capy leaves
+8px between items. Flat leaves 6px and adds a 4px inset on each side and a
+1px divider. Both use the same active fill and allow vertical scrolling on a
+short screen with the rail scrollbar hidden. The Files list scrolls separately.
+
+Workspaces leads back to `/`. The sections follow in the order in
+`workspaceSections` (Epo 2026-11-26). Dashboard, Canvas for members, Files,
+Assignments with its pending count, Study, Agent and Members appear according
+to the viewer's role and `studyView`. A public visitor has no Members page.
+
 At its foot, Settings (a gear, for whoever has Workspace settings, Epo
 2026-11-13) opens the Workspace settings dialog, and under it your avatar (44px,
 no ring) opens the profile menu upwards, headed by
 the workspace's part: Invite member (owners and editors; it opens Members), Workspace settings, and Clone for readers who may.
 
 There is no right panel (Epo 2026-11-04). Files and Chat are pages (Epo
-2026-11-14), each a side panel beside the rail from lg and a centre; the other
-sections are pages without one. The side panel is 340px by default, resizable
+2026-11-14), each with a side panel beside the rail from 1260px and a centre; the other
+sections are pages without one. The side panel opens at 340px in Capy and 280px in Flat, resizable
 from 220px up to half the group, so the viewer never drops under its 400px
 least width. A drag past its least width folds it on release. It keeps its
 width between Files and Chat and comes back at the width it closed at until the
@@ -160,26 +159,62 @@ The AI icon (`ai` in `Icon.tsx`, a curved four-point star stroked like the
 rest; Epo picks the final shape from a mock) marks the agent: the rail's
 Agent, the sidebar's Agent, the chat panel's title and empty state, and Generate in the AI generate form.
 
-## Styles
+## Styles, corners and reading type
 
-A style is the app's look on `<html data-style>`: `capy` (the default),
-`fisheye` or `notion`; the theme (`data-theme`: Latte, Frappé, Mocha) picks
-its light or dark palette. Settings → Customizations → Theme chooses it.
+A style is the app's look on `<html data-style>`: `capy` (the default) or
+`flat` (flush panels). Corner roundness is a separate setting on
+`<html data-radius>`: `normal` (the default) or `pill` (`capy.radius` in
+`localStorage`, synced in `users.customization.radius`, forwarded in Office
+`set-appearance`). The theme (`data-theme`: Latte, Frappé,
+Mocha) picks its light or dark palette. Settings → Customizations and
+`ThemeDrawer` share the Capy and Flat picker (`StyleChooser`). Both also
+offer Corners, Mode and Page frame.
 
-- Capy and Fisheye share colours and type (`src/styles/tokens/themes/capy.css`,
-  selected with `:is([data-style="capy"], [data-style="fisheye"])`). Each has
-  its own shape: radii and control heights. Capy's block sits in `capy.css`,
-  Fisheye's in `fisheye.css`, Notion's in `notion.css`.
+- Both layouts use the palette, type scale, control sizes and Normal corners
+  in `src/styles/tokens/themes/capy.css`, plus Fustat and Pill overrides in
+  `shared.css`. Controls share `src/styles/capy-components.css`. Only Capy
+  groups settings into cards. Flat has square, edge-to-edge shell panels.
+- The `flat:` Tailwind variant scopes layout changes. Its 28px desktop nav
+  rows with 4px gaps, 44px workspace section headers and square shell
+  panels keep controls compact. From 768px Workspaces shares its heading
+  row with the filters and New workspace. The rail, Files and chat keep
+  Capy's breakpoints. On a fine pointer Flat uses 30px single-line menu
+  and select rows. Touch retains the larger rows. Members leaves 20px below
+  its title and 16px between sharing controls in Flat.
+- App UI chrome in both styles uses **Fustat** (`500/800` scale) with a dark active
+  sidebar row (`bg-action text-action-fg`), calmer Latte surfaces (`#f5f6f8`
+  page, softer dividers and borders), accent-filled checked `Switch`, tonal
+  `Select` (`layout="row"` auto-sizes `100–248px` from `sm` and `144px` on
+  phones, with a compact menu and accent-tinted bold checked item that still
+  deepens under the pointer or keyboard highlight; a disabled one takes the
+  field's disabled fill and does not hover), card-track `SegmentedControl`
+  (full width with even segments on phones, each segment its label's width
+  from `sm`), and in Capy, grouped `SettingGroup` cards across all Settings tabs
+  at a `44rem` narrow max-width. The style names come from paraglide
+  (`STYLE_LABELS` in `StyleChooser`). Dark-theme hover fills (a row's ⋮, the
+  profile pill) are the same in both styles.
+- `index.html`'s boot loader paints each theme's page, text and card-hover
+  colours from `capy.css`, so the shell takes over without a colour change
+  (`BootLoader.test.tsx` keeps them equal).
+- Content reading surfaces in both styles default to **Google Sans Flex Soft**
+  (`@fontsource-variable/google-sans-flex/rond.css` with
+  `font-variation-settings: "ROND" 40`, metric-matched `"Google Sans Flex
+  Fallback"`, base weight `400`): Plate notes (`.note-editor` and Markdown file
+  previews), quizzes, flashcards, CSV previews (`CsvView`), and chat answers
+  (`.streamdown-body`). `share.html` preloads its latin face
+  (`google-sans-flex-latin-rond-normal.woff2`) beside Fustat's, as shared
+  notes, quizzes and sets read in it. Content components read `--content-weight-{body,heading,
+  strong,mark}` (`font-content-*`), which step ~100 units lighter on GSF Soft
+  (floored at `550`, where `Capy CJK` draws Semibold; inline bold in notes and in both quiz editing and reading uses `strong` at `600`).
 - Shape tokens: `--radius-input`, `--radius-button`, `--radius-button-lg`,
-  `--radius-button-xl` (Button `lg`: a pill in Fisheye and Notion),
+  `--radius-button-xl` (Button `lg` uses 10px in Normal),
   `--radius-tile` (preview-card thumbnails and quick-review tiles; the
   thumbnail's outer focus ring is 1px more, its image 1px less),
   `--radius-card`, `--radius-card-lg`, `--radius-card-xl` (shell panels),
-  `--radius-flashcard` (study and grid flashcards; Capy keeps Fisheye's 24px).
-  `--radius-toolbar` and `--radius-toolbar-button` are every floating bar and
-  its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
-  BlockSuite's menus (8 and 5px in Capy and Notion, 14 and 10px in Fisheye);
-  see "The note's and the board's chrome" in
+  `--radius-flashcard` (study and grid flashcards; 24px in both Normal and
+  Pill). `--radius-toolbar` and `--radius-toolbar-button` are every floating bar
+  and its buttons, BlockSuite's and the app's shared `BlockToolbar` alike, and
+  BlockSuite's menus (8 and 5px in Normal, 14 and 10px in Pill); see "The note's and the board's chrome" in
   [plate-editor.md](plate-editor.md#the-notes-and-the-boards-chrome).
 - Control heights: `--button-h-sm`, `--button-h-lg` and `--control-h`
   (Button, Input and Select `md`, one value so a button beside a field lines
@@ -188,8 +223,8 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   control's height uses `h-(--control-h)`.
   A page or file header's action (New workspace, the workspace
   Dashboard's Upload and Make a quiz, New assignment, Add practice, a
-  file's Preview, a quiz's or set's Practice) is `PageButton`: 36px (`h-9`) in every
-  style and on every screen (Epo 2026-11-16). The center header row
+  file's Preview, a quiz's or set's Practice) is `PageButton`, sized by
+  `--page-button-h` (`34px` in both styles). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
   Files view is, cannot squeeze it below its 44px.
   An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row
@@ -200,16 +235,19 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   A ready file without an index, of any type, shows no "not indexed" strip
   (Epo 2026-12-10); a failed one still says so. Preview and Practice are not in the header: a
   note's, quiz's or set's sit in the quiet row above its title
-  (`ItemActionRow`; `NoteHeading`, `QuizPaneTitle`, `PaintedCards`), at every
-  width. A note's, quiz's or set's cover shows as a 160px banner on its page
+  (`ItemActionRow` in `NoteHeading`, `QuizPaneTitle` and `PaintedCards`) at every
+  width. Actions have 14px icons, a 4px gap to the label and 28px hit areas
+  spaced 4px apart.
+  The header and `TagSelect` use the same 22px `TagBadge` with a light page
+  fill. The input's remove button has a 24px target. A note's, quiz's or set's cover shows as a 160px banner on its page
   (`MaterialBanner`: across the note's area and the set's pane, over the
-  quiz's column; under it a note's row sits 22px down in place of the
-  column's top space). Its editors get Edit details at the end of the row
-  (Epo 2026-12-08, boards EditRow and EditDialog): a dialog with the name and
-  the banner (the workspace dialog's `CoverField`, Change banner and Remove,
-  the cover picker for a style or an upload), saved as one metadata patch
-  (`ItemDetailsDialog`). A banner's hover "Change banner" opens the same
-  dialog.
+  quiz's column; under it a note's row sits 22px down). Every item has one,
+  its own cover or its default. A note holds the banner's 160px box from the
+  first paint, before its read answers (`ItemBannerSpace`), so its title does
+  not move when the banner lands (Epo 2026-12-14). Editors open Edit details on a note or Settings on
+  a quiz or set. The same dialog opens from Change banner. Name, tags and
+  banner save in one metadata patch (`ItemDetailsDialog`). The shared
+  `CoverField` opens the picker for art, uploads and Reset cover.
   Neighbours sit about 10px apart by their ink: the save status is pulled 4px
   in after the name or chip, and ⋮ sits in the toolbar's square box like Undo
   and Redo (Epo 2026-11-20: a 24px-wide box read as squished in its focus
@@ -224,13 +262,16 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   and the accent in dark. The status's label (Saved) shows from a 42rem
   header (`@2xl/header`, `data-wide` on WebKit), 36rem until then.
 
-|                                                      | Capy              | Fisheye               |
-| ---------------------------------------------------- | ----------------- | --------------------- |
-| card-xl / card-lg / card                             | 14 / 12 / 10px    | 28 / 24 / 18px        |
-| input / button / button-lg / button-xl               | 8 / 8 / 10 / 10px | 18 / 12 / 18px / pill |
-| tile / flashcard                                     | 10 / 24px         | 14 / 24px             |
-| button sm / lg (phone, then `sm`)                    | 28 / 40→44px      | 30 / 48→52px          |
-| control: button, input, select md (phone, then `sm`) | 36→40px           | 40→44px               |
+| Capy and Flat | Normal | Pill |
+| --- | --- | --- |
+| card-xl / card-lg / card | 14 / 12 / 11px | 24 / 20 / 16px |
+| input / button / button-lg / button-xl | 8 / 8 / 10 / 10px | 12 / 12 / 14 / 14px |
+| select / segmented / segmented thumb | 9 / 10 / 7px | Fully rounded |
+| settings group (Capy) | 12px | 18px |
+| tile / flashcard | 10 / 24px | 14 / 24px |
+| toolbar / toolbar-button | 8 / 5px | 14 / 10px |
+| button height sm / lg | 28 / 38px | 28 / 38px |
+| button, input and select height md (phone, then `sm`) | 36→34px | 36→34px |
 
 A stored or synced style the app no longer knows (an old `classroom`) is
 ignored, and the default applies.
@@ -261,19 +302,28 @@ to Epo as visual options, not a call made in code.
   surface (`--surface-overlay-bg` with an `--border-overlay` ring and
   `text-fg`), so it stands apart from the dark page (T2). Behaviour (one at a
   time, counts, timers) is in `error-handling.md`; motion in `motion.md`.
-- **Workspace card** (below `sm`, canvas board P1: a 40px cover at the side, the
-  icon before the name at 20px, the ⋮ at the top right; from `sm`:
-  `WorkspaceCardFace` in `src/components/ui/WorkspaceCard.tsx`,
-  board K3 row H2): the cover is a 76px banner across the top (plain
-  `--surface-page-hover` without one, N1), the 36px icon sits on its
-  bottom-left edge in a 2px card-coloured ring, and the ⋮ on the banner is
-  `CardActions`, the one button the file cards use too: a plain 24px circle in
-  the card's colour, with a larger invisible hit area. With a mouse
-  (`pointer-fine`), at any width (Epo 2026-11-19), it shows on the card's
-  hover, focus or open menu; on touch screens it always shows. Below: the name (14px bold, one line, L1), the topic
-  count (`chapterCount` until chapters become topics), then access and tags as
-  22px boxes with 6px corners. The card border is `--divider`. The settings
-  cover picker previews the same face; covers and the picker are unchanged.
+- **Collection cards** (2026-12-13). Explore, the workspace grid, the cover
+  picker, and quizzes and sets in Files and Recent files use one landscape
+  `CollectionCardFace`. A chosen banner fills the surface. Without one the
+  item ID selects a stable Abstract pattern and colour. Notes, quizzes
+  and sets show the same automatic art on their banners. Reset cover
+  restores it. The Flat colour style has no artwork or shading.
+  Workspace cards in
+  the grid and picker show the current
+  owner's avatar and name at the top. A file count, tags and a sharing
+  indicator sit below the title. Tags truncate first on narrow cards.
+  Explore shows the author and personal materials show the containing
+  workspace, with the kind and count below the title. Personal grids keep
+  their ⋮ and Files selection overlay.
+  Workspaces and Explore use `CollectionGrid` for cards and loading placeholders.
+  Cards stay within 360px. On narrow phones Workspaces uses one column for
+  the file count and tags while Explore uses two. The column count follows
+  the available panel width as the sidebar opens and closes.
+  Bank tables and Files list mode keep their columns.
+- Workspace settings lets an editor select a catalog icon or upload an image
+  on a saved workspace. The dashboard and workspace pickers use the signed
+  image. The card stays icon-free. Projections carrying only a catalog ID
+  (including the public summary) still use the catalog.
 - **Answer boxes** (board K5): options, True / False and ordering items; see
   `question-bank.md` § Answer keys and server grading.
 
@@ -287,11 +337,11 @@ saves the profile as Confirm does (the button shows the spinner) and opens
 the drawer only once the save succeeds; a failed save keeps the dialog.
 It slides in from the right. On phones (below 640px) it is a full-screen sheet
 laid out like a phone dialog: close on the left of the title, in the dialog's
-title style and padding. It scrolls with its scrollbar hidden. It holds Theme
-(two cards, Capy and Fisheye; Notion is left out until it is finished, though
-Settings lists it), Mode (Latte, Frappé, Mocha) and the Page frame section
-(`PageFrameSection.tsx`). Every change applies at once and
-stays on this device (localStorage) until the user presses Sync.
+title style and padding. It scrolls with its scrollbar hidden. The drawer
+and Settings → Customizations use `PageFrameSection.tsx` below the style,
+corners and mode controls. Pick Arc, Mesh or Glow to reveal Strength,
+Frosted and Colours. Every change applies at once and stays on this device
+(localStorage) until the user presses Sync.
 
 ## Page frame
 
@@ -333,7 +383,7 @@ How it is drawn:
 - The three colours are registered (`@property … <color>`). While the Page
   frame section is open (`data-page-frame-edit`) they ease into a preset or a
   shuffle, and the dots and slider glide with them. While a dot or the slider
-  drags (`data-page-frame-live`), the drawer redraws itself on every move but
+  drags (`data-page-frame-live`), the picker redraws itself on every move but
   hands the page frame a sample every third frame (~20 a second), and the
   colours glide linearly over 50 ms between samples, so the window repaints
   from samples instead of from every pointer move. Outside the section,
@@ -342,10 +392,10 @@ How it is drawn:
 - Frosted panels (`[data-frosted]`) turn 60% white (55% ink in dark
   themes). Each panel names its place: `Panel frost="left|center|right"`,
   `PagePanel` is the centre and the shell's sidebar is the left; `useFrosted`
-  sets `data-frosted` only when the frame lists that place, so the stylesheet
-  has one rule for all three. Left is the sidebar and the workspace's left
-  panel; centre is the page panel, the workspace viewer and the bank's
-  questions; right is the bank's topics.
+  sets `data-frosted` only while a pattern is visible and the frame lists
+  that place. None keeps the selection for the next pattern. Left covers the
+  sidebar and the file or chat list. Centre covers the page panel, workspace
+  viewer, account chat and bank questions. Right covers the bank's topics.
 - Inside a frosted panel a few tokens turn translucent, the same for every
   panel: hovers, `--divider` (Tabs' line, rules), `--border-default`, and
   fields (`--surface-field-bg`, so selects and inputs). `--frost-fill` is the
@@ -363,9 +413,13 @@ How it is drawn:
   and turns frosted glass like the chat dock's field (`tailwind.css`).
 - Anything that paints its own fill across a panel hides the frost, so it
   drops it there: the workspace viewer's wrapper fills only in fullscreen,
-  the note toolbar and source editor go transparent, a CSV's sticky header
-  blurs instead, and the Members Topics grid's All members row turns a light
-  wash.
+  the note toolbar and source editor go transparent, and the Members Topics
+  grid's All members row turns a light wash. The sticky header in CSVs and
+  the sticky title column in a note's table view blur the content scrolling
+  beneath them. The table shares that treatment in Edit and Preview: its
+  title cells go clear over one frost for the whole column (`TableFrame` in
+  `src/features/notes/tableView/cells.tsx`), not a blur per cell, since a
+  table holds up to 500 rows (Epo 2026-12-14).
 - Office views: `set-appearance` carries `frosted` (Office protocol 13) when
   the centre frosts over a shown frame and no show is presenting. The
   runtime then marks its `<html>` `data-frosted` and `office-runtime.css`
@@ -396,8 +450,8 @@ Storage, all local:
 
 ## Sync
 
-Sync, under the Page frame section, sends the device's style, theme and frame
-as `PUT /api/me/customization`. Changes never save on their own.
+Sync, under the Page frame section, sends the device's style, radius, theme and
+frame as `PUT /api/me/customization`. Changes never save on their own.
 
 The server stores it in `users.customization`. That column is nullable jsonb,
 and NULL means the user never synced.

@@ -1,27 +1,36 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { anonymousAssetUrl, gradeAnonymousQuiz } from '@/api/anonymous';
 import type { AnonymousQuiz } from '@/api/types';
-import { PublicActionMenu } from '@/components/app/PublicActionMenu';
-import { PublicByline, PublicPage } from '@/components/app/PublicHeader';
+import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
 import { AssetUrlContext } from '@/features/materials/MediaAssetView';
 import { AttemptBody } from '@/features/quizzes/AttemptBody';
+import { questionSummary } from '@/features/quizzes/QuizSplit';
 import { useLocalRun } from '@/features/quizzes/quizRun';
 import { m } from '@/i18n';
 import { type LocalQuizAttempt, localQuizAttempts } from '@/lib/localDb';
+import { Reader, type Section } from './Reader';
 
+const LAST_WORD = /\s+\S*$/;
+const QuizSections = createContext<Section[]>([]);
 function Frame({
-  children,
   header,
+  children,
 }: {
-  children: ReactNode;
   header?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <PublicPage>
-      {header}
+    <Reader header={header} sections={useContext(QuizSections)}>
       {children}
-    </PublicPage>
+    </Reader>
   );
 }
 
@@ -38,6 +47,18 @@ export function SharedQuiz({
 }) {
   const [past, setPast] = useState<LocalQuizAttempt[]>([]);
   const quizId = quiz.id;
+  const sections = useMemo(
+    () =>
+      quiz.questions.map((question, i) => {
+        const text = questionSummary(question);
+        const excerpt =
+          text.length > 52
+            ? text.slice(0, 52).replace(LAST_WORD, '') + '…'
+            : text;
+        return { id: 'question-' + (i + 1), title: i + 1 + '. ' + excerpt };
+      }),
+    [quiz.questions]
+  );
   useEffect(() => {
     localQuizAttempts(quizId)
       .then(setPast)
@@ -60,37 +81,40 @@ export function SharedQuiz({
     <AssetUrlContext.Provider
       value={(assetId) => anonymousAssetUrl(token, assetId)}
     >
-      <AttemptBody
-        actions={<PublicActionMenu kind="quiz" token={token} />}
-        byline={
-          <PublicByline author={quiz.author} updatedAt={quiz.updatedAt} />
-        }
-        control={control}
-        footer={
-          <div className="mt-6 grid gap-2 text-fg-muted">
-            <p className="t-meta">{m.quiz_saved_in_browser()}</p>
-            {past.length > 0 && (
-              <>
-                <p className="t-meta font-semibold">{m.quiz_past_attempts()}</p>
-                <ul className="t-meta grid gap-1">
-                  {past.map((attempt) => (
-                    <li key={attempt.id}>
-                      {new Date(attempt.takenAt).toLocaleString()} ·{' '}
-                      {attempt.correct} / {attempt.total}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        }
-        frame={Frame}
-        name={quiz.name}
-        neverMarks
-        provenance={quiz.provenance}
-        questions={quiz.questions}
-        trail={[]}
-      />
+      <QuizSections.Provider value={sections}>
+        <AttemptBody
+          byline={
+            <PublicByline author={quiz.author} updatedAt={quiz.updatedAt} />
+          }
+          control={control}
+          footer={
+            <div className="mt-6 grid gap-2 text-fg-muted">
+              <p className="t-meta">{m.quiz_saved_in_browser()}</p>
+              {past.length > 0 && (
+                <>
+                  <p className="t-meta font-semibold">
+                    {m.quiz_past_attempts()}
+                  </p>
+                  <ul className="t-meta grid gap-1">
+                    {past.map((attempt) => (
+                      <li key={attempt.id}>
+                        {new Date(attempt.takenAt).toLocaleString()} ·{' '}
+                        {attempt.correct} / {attempt.total}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          }
+          frame={Frame}
+          name={quiz.name}
+          neverMarks
+          provenance={quiz.provenance}
+          questions={quiz.questions}
+          trail={[]}
+        />
+      </QuizSections.Provider>
     </AssetUrlContext.Provider>
   );
 }

@@ -10,9 +10,18 @@ import {
 import type { PageFrame } from '@/api/types';
 import { onSyncedCustomization } from './customizationEvents';
 import { pageFrameStyle, sanitizePageFrame } from './pageFrame';
-import { STYLES, type Style, THEMES, type Theme, ThemeContext } from './theme';
+import {
+  RADII,
+  type Radius,
+  STYLES,
+  type Style,
+  THEMES,
+  type Theme,
+  ThemeContext,
+} from './theme';
 
 const STYLE_KEY = 'capy.style';
+const RADIUS_KEY = 'capy.radius';
 const THEME_KEY = 'capy.theme';
 /** The frame's settings, and its resolved paint for the pre-paint scripts in
  * index.html and share.html (shared pages read only this, never the API). */
@@ -31,7 +40,7 @@ function readFrame(): PageFrame {
 
 function readStored<T extends string>(
   key: string,
-  allowed: T[],
+  allowed: readonly T[],
   fallback: T
 ): T {
   if (typeof localStorage === 'undefined') return fallback;
@@ -57,6 +66,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       STYLES.map((s) => s.value),
       'capy'
     )
+  );
+  const [radius, setRadiusState] = useState<Radius>(() =>
+    readStored<Radius>(RADIUS_KEY, RADII, 'normal')
   );
   const [theme, setThemeState] = useState<Theme>(() =>
     readStored<Theme>(
@@ -90,15 +102,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.style = style;
+    root.dataset.radius = radius;
     root.dataset.theme = theme;
     if (THEMES.find((t) => t.value === theme)?.isDark)
       root.classList.add('dark');
     else root.classList.remove('dark');
-  }, [style, theme]);
+  }, [style, radius, theme]);
 
   const setStyle = useCallback((t: Style) => {
     setStyleState(t);
     localStorage.setItem(STYLE_KEY, t);
+  }, []);
+
+  const setRadius = useCallback((r: Radius) => {
+    setRadiusState(r);
+    localStorage.setItem(RADIUS_KEY, r);
   }, []);
 
   const setTheme = useCallback((m: Theme) => {
@@ -115,26 +133,39 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onSyncedCustomization((c) => {
-        const style = STYLES.find((s) => s.value === c.style)?.value;
-        const theme = THEMES.find((t) => t.value === c.theme)?.value;
-        if (style) setStyle(style);
-        if (theme) setTheme(theme);
+        const nextStyle = STYLES.find((s) => s.value === c.style)?.value;
+        const nextRadius = RADII.find((r) => r === c.radius);
+        const nextTheme = THEMES.find((t) => t.value === c.theme)?.value;
+        if (nextStyle) setStyle(nextStyle);
+        if (nextRadius) setRadius(nextRadius);
+        if (nextTheme) setTheme(nextTheme);
         setPageFrame(sanitizePageFrame(c.pageFrame));
       }),
-    [setStyle, setTheme, setPageFrame]
+    [setStyle, setRadius, setTheme, setPageFrame]
   );
 
   const value = useMemo(
     () => ({
       isDark: THEMES.find((t) => t.value === theme)?.isDark ?? false,
       pageFrame,
+      radius,
       setPageFrame,
+      setRadius,
       setStyle,
       setTheme,
       style,
       theme,
     }),
-    [theme, style, pageFrame, setTheme, setStyle, setPageFrame]
+    [
+      theme,
+      style,
+      radius,
+      pageFrame,
+      setTheme,
+      setStyle,
+      setRadius,
+      setPageFrame,
+    ]
   );
 
   return (

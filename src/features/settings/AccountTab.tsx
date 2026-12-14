@@ -7,7 +7,12 @@ import { USE_MSW } from '@/api/auth';
 import { qk } from '@/api/client';
 import { UpdateMeBody, updateMeBodyNameMax } from '@/api/gen/validators';
 import { useMe, useUpdateMe } from '@/api/hooks';
-import { DangerZone, SettingRow, TabHeader } from '@/components/app/tabPanel';
+import {
+  DangerZone,
+  SettingGroup,
+  SettingRow,
+  TabHeader,
+} from '@/components/app/tabPanel';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Skeleton, Spinner } from '@/components/ui/feedback';
@@ -93,109 +98,118 @@ function AccountForm({ user }: { user?: ClerkUser }) {
   return (
     <>
       <TabHeader title={m.settings_account()} />
-      <form className="flex flex-col gap-8" onSubmit={(e) => void save(e)}>
-        {formError && (
-          <p
-            className="rounded-button bg-tint-error px-3 py-2 text-sm text-tint-error-fg"
-            role="alert"
+      <div className="flex flex-col gap-5">
+        <SettingGroup>
+          <form
+            className="flex flex-col gap-6 [[data-style=capy]_&]:p-4"
+            onSubmit={(e) => void save(e)}
           >
-            {formError}
-          </p>
-        )}
-        <div className="mb-2 flex flex-col gap-1.5">
-          <InputTitle>{m.settings_avatar()}</InputTitle>
-          <div className="flex items-center gap-5">
-            {me ? (
-              <Avatar
-                className="size-14 text-[22.4px]"
-                name={me.name}
-                src={
-                  photo.preview ??
-                  (avatarIconId ? iconUrl(avatarIconId) : me.avatarUrl)
-                }
-              />
-            ) : (
-              <Skeleton className="size-14 shrink-0 rounded-full" />
+            {formError && (
+              <p
+                className="rounded-button bg-tint-error px-3 py-2 text-sm text-tint-error-fg"
+                role="alert"
+              >
+                {formError}
+              </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <Controller
-                control={control}
-                name="avatarIconId"
-                render={({ field }) => (
-                  <IconPicker
-                    disabled={isSubmitting}
-                    onChange={(id) => {
-                      field.onChange(id);
-                      photo.clear();
-                    }}
-                    value={field.value}
+            <div className="flex flex-col gap-1.5">
+              <InputTitle>{m.settings_avatar()}</InputTitle>
+              <div className="flex items-center gap-5">
+                {me ? (
+                  <Avatar
+                    className="size-14 text-[22.4px]"
+                    name={me.name}
+                    src={
+                      photo.preview ??
+                      (avatarIconId ? iconUrl(avatarIconId) : me.avatarUrl)
+                    }
                   />
+                ) : (
+                  <Skeleton className="size-14 shrink-0 rounded-full" />
                 )}
-              />
-              {user && (
-                <>
-                  <Button
-                    disabled={isSubmitting}
-                    iconLeft="upload"
-                    onClick={photo.open}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    {m.onboarding_upload()}
-                  </Button>
-                  <input {...photo.inputProps} disabled={isSubmitting} />
-                  <PhotoEditorDialog {...photo.editor} />
-                </>
+                <div className="flex flex-wrap gap-2">
+                  <Controller
+                    control={control}
+                    name="avatarIconId"
+                    render={({ field }) => (
+                      <IconPicker
+                        disabled={isSubmitting}
+                        onChange={(id) => {
+                          field.onChange(id);
+                          photo.clear();
+                        }}
+                        value={field.value}
+                      />
+                    )}
+                  />
+                  {user && (
+                    <>
+                      <Button
+                        disabled={isSubmitting}
+                        iconLeft="upload"
+                        onClick={photo.open}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        {m.onboarding_upload()}
+                      </Button>
+                      <input {...photo.inputProps} disabled={isSubmitting} />
+                      <PhotoEditorDialog {...photo.editor} />
+                    </>
+                  )}
+                </div>
+              </div>
+              {photo.error && (
+                <InputError errors={[{ message: photo.error }]} />
               )}
             </div>
-          </div>
-          {photo.error && <InputError errors={[{ message: photo.error }]} />}
-        </div>
-        <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-          <Controller
-            control={control}
-            name="name"
-            render={({ field, fieldState }) => (
-              <label className="flex min-w-0 flex-col gap-1.5">
-                <InputTitle
-                  count={{
-                    max: updateMeBodyNameMax,
-                    value: textLength(field.value),
-                  }}
-                  required
-                >
-                  {m.onboarding_name()}
-                </InputTitle>
-                <Input
-                  {...field}
-                  aria-invalid={fieldState.invalid}
-                  autoComplete="nickname"
-                  disabled={isSubmitting}
-                />
-                {fieldState.invalid && (
-                  <InputError errors={[fieldState.error]} />
+            <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
+              <Controller
+                control={control}
+                name="name"
+                render={({ field, fieldState }) => (
+                  <label className="flex min-w-0 flex-col gap-1.5">
+                    <InputTitle
+                      count={{
+                        max: updateMeBodyNameMax,
+                        value: textLength(field.value),
+                      }}
+                      required
+                    >
+                      {m.onboarding_name()}
+                    </InputTitle>
+                    <Input
+                      {...field}
+                      aria-invalid={fieldState.invalid}
+                      autoComplete="nickname"
+                      disabled={isSubmitting}
+                    />
+                    {fieldState.invalid && (
+                      <InputError errors={[fieldState.error]} />
+                    )}
+                  </label>
                 )}
+              />
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <InputTitle>{m.settings_email()}</InputTitle>
+                <Input disabled readOnly value={me?.email ?? ''} />
               </label>
-            )}
-          />
-          <label className="flex min-w-0 flex-col gap-1.5">
-            <InputTitle>{m.settings_email()}</InputTitle>
-            <Input disabled readOnly value={me?.email ?? ''} />
-          </label>
-        </div>
-        <div className="flex justify-end">
-          <Button
-            disabled={isSubmitting || !isValid || (!isDirty && !photo.file)}
-            size="lg"
-            type="submit"
-            variant="accent"
-          >
-            {isSubmitting ? <Spinner /> : m.action_save()}
-          </Button>
-        </div>
-      </form>
-      <DeleteAccountRow />
+            </div>
+            <div className="flex justify-end">
+              <Button
+                disabled={isSubmitting || !isValid || (!isDirty && !photo.file)}
+                size="lg"
+                type="submit"
+                variant="accent"
+              >
+                {isSubmitting ? <Spinner /> : m.action_save()}
+              </Button>
+            </div>
+          </form>
+        </SettingGroup>
+        <DeleteAccountRow />
+      </div>
     </>
   );
 }
@@ -205,7 +219,7 @@ function AccountForm({ user }: { user?: ClerkUser }) {
 function DeleteAccountRow() {
   const [deleting, setDeleting] = useState(false);
   return (
-    <div className="mt-10">
+    <div>
       <DangerZone>
         <SettingRow
           hint={m.settings_delete_account_hint()}

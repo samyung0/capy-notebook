@@ -42,10 +42,16 @@ export function useCommitted(value: string, commit: (text: string) => void) {
     cancel,
     input: {
       onBlur: done,
-      onChange: (event: ChangeEvent<HTMLInputElement>) =>
-        setTyped(event.target.value),
-      onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === 'Enter') done();
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+        setTyped(event.target.value.replace(/[\r\n]/g, '')),
+      onKeyDown: (
+        event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
+      ) => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          if (event.currentTarget.tagName === 'TEXTAREA')
+            event.preventDefault();
+          done();
+        }
       },
       value: typed ?? value,
     },

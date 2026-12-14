@@ -83,7 +83,7 @@ import { pdfAnnotationsQuery } from './usePdfMarks';
 const PdfView = lazy(() => import('./PdfView'));
 const CsvView = lazy(() => import('./CsvView'));
 const TextView = lazy(() => import('./TextView'));
-const FilmView = lazy(() => import('@/features/films/FilmView'));
+const FilmFileView = lazy(() => import('@/features/films/FilmFileView'));
 
 const AUDIO_EXTS = new Set([
   'mp3',
@@ -338,12 +338,12 @@ function FileViewerContent({
   // in for a workspace's capabilities, so neither allows Edit before it loads.
   // No file opens in Edit while /me says files are view-only (Q853 A).
   const standalone = !file.workspaceId;
-  const canEdit =
+  const canEditMetadata =
     !trashed &&
-    !!me?.filesEditable &&
     (standalone
       ? !(mePending || frozen)
       : !!workspace?.capabilities.canEditContent);
+  const canEdit = canEditMetadata && !!me?.filesEditable;
   if (office) {
     // The capability picks View or Edit once, when the view mounts.
     if (mePending || (!standalone && workspacePending)) return <FileLoading />;
@@ -378,6 +378,7 @@ function FileViewerContent({
     <ResolvedFileView
       annotationsReadOnly={trashed || frozen || !!links.storageFull}
       canEdit={canEdit}
+      canEditMetadata={canEditMetadata}
       file={{ ...file, sha: links.sourceSHA256, url: links.url }}
       imageZoom={imageZoom}
       onImageZoomChange={onImageZoomChange}
@@ -535,6 +536,7 @@ function OfficeSlot({
 function ResolvedFileView({
   annotationsReadOnly,
   canEdit,
+  canEditMetadata,
   file,
   imageZoom,
   onImageZoomChange,
@@ -549,6 +551,7 @@ function ResolvedFileView({
   /** Content controls follow the workspace capabilities, which the reader's
    * frozen account turns off. */
   canEdit: boolean;
+  canEditMetadata: boolean;
   file: ViewableFile;
   imageZoom: number;
   onRetryLinks: () => Promise<unknown>;
@@ -611,13 +614,11 @@ function ResolvedFileView({
   if (file.kind === 'film')
     return lazyView(
       <div className="contents" ref={filmRoot}>
-        <FilmView
-          id={file.id}
-          key={`${file.url}:${previewAttempt}`}
-          name={file.name}
+        <FilmFileView
+          canEdit={canEditMetadata}
+          file={file}
+          key={`${file.id}:${file.url}:${previewAttempt}`}
           onRetry={retryPreview}
-          sha={file.sha}
-          url={file.url}
         />
       </div>
     );

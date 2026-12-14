@@ -38,6 +38,10 @@ type HistoryRow struct {
 	WorkspaceID   *string   `json:"workspaceId"`
 	WorkspaceName string    `json:"workspaceName"`
 	IconID        string    `json:"iconId"`
+	// IconAsset is the workspace's custom icon while the caller reaches the
+	// workspace, signed into IconImageURL.
+	IconAsset    string `json:"-"`
+	IconImageURL string `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
 	// Name and MaterialID are an attempt's quiz or set; empty for a revision.
 	Name       string  `json:"name"`
 	MaterialID *string `json:"materialId"`
@@ -157,6 +161,7 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 		SELECT 'revision' AS kind, rs.id::text AS id, rs.last_answer_at AS at, rs.workspace_id,
 			CASE WHEN ` + lost + ` THEN '' ELSE w.name END AS workspace_name,
 			CASE WHEN ` + lost + ` THEN '' ELSE w.icon_id END AS icon_id,
+			CASE WHEN ` + lost + ` THEN '' ELSE COALESCE(w.icon_asset_id, '') END AS icon_asset,
 			'' AS name, NULL::text AS material_id, rs.group_kind, rs.topic_id::text AS topic_id,
 			CASE WHEN rs.group_kind = 'topic' AND t.name IS NOT NULL AND NOT ` + lost + ` THEN ARRAY[t.name] ELSE '{}'::text[] END AS topics,
 			COALESCE((SELECT sum(CASE WHEN ra.kind = 'card' THEN (ra.rating >= 3)::int ELSE ra.correct END) FROM review_answers ra WHERE ra.session_id = rs.id), 0)::float8 AS correct,
@@ -168,6 +173,7 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 		WHERE rs.user_id = $1
 		UNION ALL
 		SELECT a.kind, a.id, a.taken_at, ` + attemptWS + `, a.workspace_name, COALESCE(w.icon_id, ''),
+			CASE WHEN ` + lostAccessSQL("w.id", "$1") + ` THEN '' ELSE COALESCE(w.icon_asset_id, '') END,
 			a.quiz_name, a.material_id, NULL, NULL, a.topics, a.correct, a.total,
 			jsonb_array_length(a.questions), 0, false,
 			a.material_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attempts b WHERE b.user_id = a.user_id
@@ -175,7 +181,7 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 			a.continue_hidden_at IS NOT NULL
 		FROM attempts a LEFT JOIN materials m ON m.id = a.material_id LEFT JOIN workspaces w ON w.id = ` + attemptWS + `
 		WHERE a.user_id = $1 AND a.kind IN ('quiz', 'flashcards'))
-	SELECT h.kind, h.id, h.at, h.workspace_id, h.workspace_name, h.icon_id, h.name, h.material_id, h.group_kind,
+	SELECT h.kind, h.id, h.at, h.workspace_id, h.workspace_name, h.icon_id, h.icon_asset, h.name, h.material_id, h.group_kind,
 		h.topic_id, h.topics, h.correct, h.total, h.answered, h.served, h.unfinished, h.latest
 	FROM h`
 	if len(where) > 0 {
@@ -198,7 +204,7 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 	for rows.Next() {
 		var r HistoryRow
 		var e extra
-		if err := rows.Scan(&r.Kind, &r.ID, &r.At, &r.WorkspaceID, &r.WorkspaceName, &r.IconID, &r.Name, &r.MaterialID, &r.Group,
+		if err := rows.Scan(&r.Kind, &r.ID, &r.At, &r.WorkspaceID, &r.WorkspaceName, &r.IconID, &r.IconAsset, &r.Name, &r.MaterialID, &r.Group,
 			&r.TopicID, &r.Topics, &r.Correct, &r.Total, &r.Answered, &e.served, &e.unfinished, &e.latest); err != nil {
 			return nil, err
 		}

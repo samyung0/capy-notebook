@@ -52,3 +52,19 @@ export function Badge({
     />
   );
 }
+
+/** A tag keeps the same face and height in the title area and in TagSelect. */
+export function TagBadge({
+  children,
+  value,
+}: {
+  children?: React.ReactNode;
+  value: string;
+}) {
+  return (
+    <Badge className="font-(family-name:--font-fustat) min-h-5.5 max-w-full gap-0 px-2 py-0 font-medium text-fg-secondary leading-4">
+      <span className="wrap-anywhere min-w-0"># {value}</span>
+      {children}
+    </Badge>
+  );
+}

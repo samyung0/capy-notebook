@@ -14,6 +14,7 @@ import { seoHead, snippet } from '@/lib/seoHead';
 import { SharedFlashcards } from './SharedFlashcards';
 import {
   NoteBlocks,
+  noteOutline,
   plainText,
   SharedNote,
   withoutRepeatedTitle,
@@ -148,7 +149,13 @@ export function renderSharePagePieces({
       modified: note.updatedAt,
       name: note.name,
     });
-    const props = { mathMarkup, note, toc: document.value, token };
+    const props = {
+      mathMarkup,
+      note,
+      outline: noteOutline(document.value),
+      toc: document.value,
+      token,
+    };
     // Only the blocks: what the editor root holds. Each slice is its own
     // render, so its React ids get their own prefix to stay unique.
     const blocks = (value: MaterialValue, slice: number) => {

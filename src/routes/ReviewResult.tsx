@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-router';
 import { useReviewResult } from '@/api/hooks';
 import { ErrorState } from '@/components/app/ErrorState';
-import { PagePanel } from '@/components/app/layout';
+import { PagePanel, StudyPanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { TabContent } from '@/components/app/tabPanel';
 import { ErrorAction } from '@/components/ui/Button';
@@ -53,15 +53,15 @@ export default function ReviewResult() {
     );
   if (isLoading)
     return (
-      <PagePanel>
+      <StudyPanel>
         <div className="h-full p-6">
           <Skeleton className="h-full w-full" />
         </div>
-      </PagePanel>
+      </StudyPanel>
     );
   if (isError || !data)
     return (
-      <PagePanel>
+      <StudyPanel>
         <ErrorState
           action={
             <ErrorAction asChild back>
@@ -84,14 +84,14 @@ export default function ReviewResult() {
           title={m.review_result_unavailable()}
           variant="page"
         />
-      </PagePanel>
+      </StudyPanel>
     );
 
   const s = data.session;
   // Learning is hidden: a result goes back to its workspace's Practice.
   const practice = linkOptions(studyLink(s.workspaceId, 'practice'));
   return (
-    <PagePanel
+    <StudyPanel
       header={
         <QuizPageHeader
           meta={sample ? m.tour_example() : reviewResultMeta(s)}
@@ -141,6 +141,6 @@ export default function ReviewResult() {
           />
         </div>
       </TabContent>
-    </PagePanel>
+    </StudyPanel>
   );
 }

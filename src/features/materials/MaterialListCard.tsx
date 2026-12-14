@@ -1,12 +1,15 @@
 import type { LinkProps } from '@tanstack/react-router';
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import type { MaterialListItem } from '@/api/types';
-import { ItemCard } from '@/components/app/ItemCard';
+import { CollectionCardFace } from '@/components/app/CollectionCardFace';
+import { ItemCard, PickOverlay } from '@/components/app/ItemCard';
 import type { ListView } from '@/components/app/ListToolbar';
+import { CardActions } from '@/components/ui/CardActions';
 import { Menu, type MenuItem } from '@/components/ui/Menu';
 import { formatFileSize } from '@/features/files/fileUtils';
 import { toastLostAccess } from '@/features/files/lostAccess';
 import { getLocale, m } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { coverPaint, shownCover } from '@/lib/coverArt';
 import { materialIconName } from '@/lib/fileIcons';
 import { cardCountLabel, questionCountLabel } from './countLabels';
@@ -73,7 +76,7 @@ export const MaterialCard = memo(function MaterialCard({
   linkFor,
   pickKey,
   selected,
-  workspaceIconId,
+  workspaceIconSrc,
 }: {
   item: MaterialListItem;
   view: ListView;
@@ -81,13 +84,33 @@ export const MaterialCard = memo(function MaterialCard({
   linkFor: (item: MaterialListItem) => LinkProps;
   pickKey: string;
   selected: boolean;
-  workspaceIconId?: string;
+  workspaceIconSrc?: string;
 }) {
-  // A quiz's or set's cover takes its preview's place.
-  const cover = useMemo(() => {
-    const shown = shownCover(item.cover);
-    return shown ? coverPaint(item.id, item.title, shown) : undefined;
-  }, [item.cover, item.id, item.title]);
+  if (view === 'grid' && (item.kind === 'quiz' || item.kind === 'flashcards')) {
+    return (
+      <div
+        className={cn(
+          'group/card @container relative self-start rounded-card transition-shadow hover:shadow-card',
+          selected && 'ring-2 ring-action'
+        )}
+        data-item
+        data-item-workspace={item.workspaceName || undefined}
+      >
+        <PickOverlay
+          label={m.files_select_item({ name: item.title })}
+          link={item.lostAccess ? undefined : linkFor(item)}
+          onOpen={item.lostAccess ? toastLostAccess : undefined}
+          pickKey={pickKey}
+          selected={selected}
+        />
+        <MaterialCardFace actions item={item} kind={item.kind} />
+        <CardActions className="top-2 right-2">
+          <Menu items={menuFor(item)} />
+        </CardActions>
+      </div>
+    );
+  }
+  const shown = shownCover(item.cover);
   return (
     <ItemCard
       actions={<Menu items={menuFor(item)} />}
@@ -99,15 +122,46 @@ export const MaterialCard = memo(function MaterialCard({
       pickKey={pickKey}
       selected={selected}
       thumbnail={{
-        cover,
+        cover:
+          shown && view === 'grid'
+            ? coverPaint(item.id, item.title, shown)
+            : undefined,
         pill: materialDetails(item) || undefined,
         preview: item.preview,
       }}
       title={item.title}
       view={view}
       workspace={item.workspaceName}
-      workspaceIconId={workspaceIconId}
+      workspaceIconSrc={workspaceIconSrc}
       workspaceLost={item.lostAccess}
     />
   );
 });
+
+export function MaterialCardFace({
+  item,
+  kind,
+  actions,
+}: {
+  item: MaterialListItem;
+  kind: 'quiz' | 'flashcards';
+  actions?: boolean;
+}) {
+  const workspace =
+    item.workspaceName ||
+    (item.lostAccess ? m.files_workspace_unavailable() : undefined);
+  return (
+    <CollectionCardFace
+      actions={actions}
+      cover={item.cover}
+      header={
+        <span className="truncate">
+          {workspace || relativeTime(item.createdAt)}
+        </span>
+      }
+      id={item.id}
+      line={materialKindLabel(kind) + ' · ' + materialDetails(item)}
+      name={item.title}
+    />
+  );
+}

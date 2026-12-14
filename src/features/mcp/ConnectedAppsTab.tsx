@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMCPConnectionAction, useMCPConnections } from '@/api/hooks';
 import type { MCPConnection } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
-import { SettingRow, TabHeader } from '@/components/app/tabPanel';
+import { SettingGroup, SettingRow, TabHeader } from '@/components/app/tabPanel';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Menu } from '@/components/ui/Menu';
@@ -72,7 +72,7 @@ export function ConnectedAppsTab() {
             {m.common_nothing_yet()}
           </p>
         ) : (
-          <div className="flex flex-col gap-5 sm:gap-6">
+          <SettingGroup>
             {apps.map((app) => {
               const label = appLabel(app);
               const live = app.state === 'live';
@@ -140,7 +140,7 @@ export function ConnectedAppsTab() {
                 </SettingRow>
               );
             })}
-          </div>
+          </SettingGroup>
         )
       ) : isError ? (
         <ErrorState

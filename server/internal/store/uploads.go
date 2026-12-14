@@ -39,6 +39,7 @@ const ClientUploadReuse = 24 * time.Hour
 const uploadPresignGrace = 24 * time.Hour
 
 type UploadSession struct {
+	FilmDisplay *FilmDisplay
 	ID          string
 	WorkspaceID string
 	// UserID is the storage owner charged for the reservation; CreatedBy is the
@@ -62,6 +63,7 @@ type UploadSession struct {
 }
 
 type NewUploadSession struct {
+	FilmDisplay  *FilmDisplay
 	ID           string
 	WorkspaceID  string
 	CreatedBy    string
@@ -211,13 +213,13 @@ func (s *Store) CreateUploadSession(ctx context.Context, in NewUploadSession) (U
 	_, err = tx.Exec(ctx, `INSERT INTO upload_sessions
 		(id, target, workspace_id, user_id, created_by, topic_id, topic_name,
 		 object_path, final_path, name, kind, content_type, declared_size, reserved_size, parse_mode,
-		 expires_at, batch_id, hidden, attempt_id, hand_in_assignment_id, submission, client_upload_id)
-		VALUES ($1,'source',NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$19,$13,$14,$15,$16,NULLIF($17,''),NULLIF($18,''),$20,NULLIF($21,''))`,
+		 expires_at, batch_id, hidden, attempt_id, hand_in_assignment_id, submission, client_upload_id, film_display)
+		VALUES ($1,'source',NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$19,$13,$14,$15,$16,NULLIF($17,''),NULLIF($18,''),$20,NULLIF($21,''),$22)`,
 		in.ID, in.WorkspaceID, in.CreatedBy, nullStr(in.CreatedBy), in.TopicID, in.TopicName,
 		in.ObjectPath, in.FinalPath,
 		in.Name, in.Kind, in.ContentType, in.DeclaredSize, in.ParseMode,
 		in.ExpiresAt, nullStr(in.BatchID), in.Hidden, in.AttemptID, in.HandInID, reserved, in.AttemptID != "" || in.HandInID != "",
-		in.ClientUploadID)
+		in.ClientUploadID, in.FilmDisplay)
 	if isUniqueViolation(err) && in.ClientUploadID != "" {
 		return UploadSession{}, ErrUploadClientConflict
 	}
@@ -457,12 +459,12 @@ func scanUploadSession(row interface{ Scan(...any) error }) (UploadSession, erro
 	var u UploadSession
 	err := row.Scan(&u.ID, &u.WorkspaceID, &u.UserID, &u.CreatedBy, &u.TopicID, &u.TopicName, &u.Hidden, &u.ObjectPath, &u.FinalPath,
 		&u.Name, &u.Kind, &u.ContentType, &u.DeclaredSize, &u.ParseMode,
-		&u.Status, &u.FileID, &u.ExpiresAt)
+		&u.Status, &u.FileID, &u.ExpiresAt, &u.FilmDisplay)
 	return u, err
 }
 
 const uploadSessionCols = `id, COALESCE(workspace_id, ''), user_id, created_by, topic_id, topic_name, hidden, object_path, final_path,
-	name, kind, content_type, declared_size, parse_mode, status, file_id, expires_at`
+	name, kind, content_type, declared_size, parse_mode, status, file_id, expires_at, film_display`
 
 // uploadSessionFrom restricts the shared table to the source flow, so an
 // editor-asset upload id can never be driven through the file finalize path.
@@ -615,9 +617,9 @@ func (s *Store) finalizeUploadSessionTx(
 	// list, so it never joins Recent.
 	_, err = tx.Exec(ctx, `INSERT INTO files
 		(id, workspace_id, user_id, created_by, topic_id, name, kind, size_bytes, added_at, status, parser, blob_path, source_etag, parse_mode, batch_id, source_sha256, hidden,
-		 attempt_id, hand_in_assignment_id, submission_position)
+		 attempt_id, hand_in_assignment_id, film_display, submission_position)
 		SELECT $1,NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-			s.batch_id,NULLIF($16,''),$17, s.attempt_id, s.hand_in_assignment_id,
+			s.batch_id,NULLIF($16,''),$17, s.attempt_id, s.hand_in_assignment_id, s.film_display,
 			CASE WHEN s.attempt_id IS NOT NULL THEN
 				(SELECT COALESCE(max(f.submission_position), 0) + 1 FROM files f WHERE f.attempt_id = s.attempt_id)
 			WHEN s.hand_in_assignment_id IS NOT NULL THEN
@@ -654,7 +656,7 @@ func (s *Store) finalizeUploadSessionTx(
 		ID: fileID, WorkspaceID: u.WorkspaceID, TopicID: topicID,
 		Name: u.Name, Kind: FileKind(u.Kind), SizeBytes: u.DeclaredSize,
 		AddedAt: now, Status: FileStatus(status), Indexed: false, HasBytes: u.FinalPath != "", Revision: 1,
-		Hidden: u.Hidden,
+		Hidden: u.Hidden, FilmDisplay: u.FilmDisplay,
 	}
 	if ready && FileKind(u.Kind) == FilePDF {
 		previewURL := "/api/files/" + fileID + "/preview"

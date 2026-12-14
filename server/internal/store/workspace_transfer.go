@@ -156,8 +156,7 @@ func (s *Store) ownedWorkspaces(
 	ctx context.Context,
 	userID string,
 ) ([]Workspace, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+wsCols+`
-		FROM workspaces w
+	rows, err := s.pool.Query(ctx, `SELECT `+wsCols+wsFrom+`
 		WHERE w.user_id=$1
 		ORDER BY w.name`, userID)
 	if err != nil {

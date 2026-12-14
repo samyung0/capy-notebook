@@ -4,7 +4,7 @@ import { tagsQuery } from '@/api/hooks';
 import type { Tag, TagInput } from '@/api/types';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { Badge } from './Badge';
+import { TagBadge } from './Badge';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { Popover, PopoverAnchor, PopoverContent } from './Popover';
@@ -152,11 +152,10 @@ export function TagSelect({
           ref={setAnchor}
         >
           {selected.map((t, i) => (
-            <Badge key={`${t.id ?? 'new'}:${t.value}:${i}`} size="md">
-              # {t.value}
+            <TagBadge key={`${t.id ?? 'new'}:${t.value}:${i}`} value={t.value}>
               <IconButton
                 aria-label={m.tag_remove({ name: t.value })}
-                className="-translate-y-px p-0.5"
+                className="-my-px -mr-1.5 size-6 shrink-0 rounded-full p-0 text-fg-muted hover:text-fg [&>svg]:size-3.5"
                 icon="x"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -166,7 +165,7 @@ export function TagSelect({
                 type="button"
                 variant="ghost"
               />
-            </Badge>
+            </TagBadge>
           ))}
           {!atMax && (
             <input

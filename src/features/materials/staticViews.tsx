@@ -4,14 +4,18 @@ import {
   type ReactNode,
   Suspense,
   useContext,
+  useRef,
   useState,
 } from 'react';
+import { Skeleton } from '@/components/ui/feedback';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
+import { useNearScreen } from '@/features/collaboration/useNearScreen';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import { MEDIA_CAPTION_CLASS } from '@/features/notes/nodeStyles';
 import { QuestionBlockView } from '@/features/questions/QuestionView';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { useHydrated } from '@/lib/useHydrated';
 import {
   HtmlEmbedSourceDialog,
   htmlSourceCode,
@@ -68,6 +72,7 @@ function usePreview() {
 
 /** An image or audio with its caption and an open-in-new-tab action. */
 export function StaticMediaAsset({ element }: { element: MediaAssetNode }) {
+  const hydrated = useHydrated();
   const assetUrl = useContext(AssetUrlContext);
   const caption = element.caption?.map((node) => node.text).join('');
   // Shared pages know the URL; the app signs one when clicked.
@@ -86,6 +91,7 @@ export function StaticMediaAsset({ element }: { element: MediaAssetNode }) {
       }
       element={element}
       toolbar={
+        hydrated &&
         element.assetId &&
         (href ? (
           <ToolbarButton
@@ -315,5 +321,31 @@ export function HtmlEmbedView({
         </Suspense>
       )}
     </>
+  );
+}
+
+/** Reserve the embed's size on the server. Only mount a player in view,
+ * just like FilmEmbed, to release the engine's heap on long pages. */
+export function StaticFilm({
+  fileId,
+  width,
+  children,
+}: {
+  fileId: string;
+  width?: string;
+  children?: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const { near } = useNearScreen(box, { lingerMs: 3000, margin: '0px' });
+  return (
+    <MediaFrame fill interactive width={mediaWidth(width)}>
+      <div data-film-id={fileId} ref={box}>
+        {near ? (
+          children
+        ) : (
+          <Skeleton className="aspect-video w-full rounded-none" />
+        )}
+      </div>
+    </MediaFrame>
   );
 }

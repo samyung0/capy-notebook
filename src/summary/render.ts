@@ -2,13 +2,12 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { z } from 'zod';
 import type { WorkspaceSummary } from '@/api/types';
-import { PublicActionMenu } from '@/components/app/PublicActionMenu';
 import { PublicNav } from '@/components/app/PublicHeader';
 import { Button } from '@/components/ui/Button';
 import { m } from '@/i18n';
 import { fileIconName } from '@/lib/fileIcons';
 import { escapeHTML } from '@/lib/html';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { seoHead } from '@/lib/seoHead';
 import type { ShareKind } from '@/share/state';
 import { failureCopy, SummaryFailure } from './SummaryFailure';
@@ -29,6 +28,8 @@ export const summarySchema = z.object({
   description: z.string(),
   files: z.array(file),
   iconId: z.string().regex(/^[a-z]+-[0-9]+$/),
+  // A custom icon's hour-stable link (httpapi signIcons).
+  iconImageUrl: z.string().optional(),
   name: z.string(),
   privacy: z.enum(['public', 'link']),
   tags: z.array(z.string()),
@@ -44,8 +45,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** The header's theme button, sign-in and sign-up, the same for every
- * visitor; they work without React (publicChrome.ts). */
+/** The theme switch and Sign in work without React (publicChrome.ts). */
 const publicNav = () => renderToString(createElement(PublicNav));
 
 export function renderSummary(
@@ -96,10 +96,7 @@ export function renderSummary(
       createElement('a', { href: openURL }, m.summary_open())
     )
   );
-  const actionMenu = renderToString(
-    createElement(PublicActionMenu, { kind: 'workspace', token })
-  );
-  const body = `<div class="summary-shell"><header class="summary-header"><a class="summary-brand" href="/">Capy Notebook</a>${publicNav()}</header><main class="summary-panel"><div class="summary-meta"><img class="summary-icon" src="${escapeHTML(iconUrl(summary.iconId))}" alt="" width="60" height="60"><div class="summary-title"><h1>${escapeHTML(summary.name)}</h1><div id="summary-actions" data-workspace-id="${escapeHTML(id)}">${actionMenu}</div></div>${summary.author ? `<p class="summary-byline">${summary.authorAvatarUrl ? `<img class="summary-avatar" src="${escapeHTML(summary.authorAvatarUrl)}" alt="" width="24" height="24">` : ''}${escapeHTML(summary.author)}</p>` : ''}${summary.description ? `<p class="summary-description">${escapeHTML(summary.description)}</p>` : ''}<ul class="summary-tags">${summary.tags.map((tag) => `<li># ${escapeHTML(tag)}</li>`).join('')}</ul>${openButton}</div><p class="summary-counts">${escapeHTML(counts)}</p><div class="summary-outline">${summary.topics.map((topic) => section(topic.name, topic.files)).join('')}${summary.files.length ? `<div class="summary-topic">${files(summary.files)}</div>` : ''}${!summary.topics.length && !fileCount ? `<p class="summary-empty">${escapeHTML(m.summary_empty())}</p>` : ''}</div></main><footer class="summary-footer">Capy Notebook</footer></div>`;
+  const body = `<div class="summary-shell" data-workspace-id="${escapeHTML(id)}"><header class="summary-header"><a class="summary-brand" href="/">Capy Notebook</a>${publicNav()}</header><main class="summary-panel"><div class="summary-meta"><img class="summary-icon" src="${escapeHTML(workspaceIconUrl(summary))}" alt="" width="60" height="60"><h1>${escapeHTML(summary.name)}</h1>${summary.author ? `<p class="summary-byline">${summary.authorAvatarUrl ? `<img class="summary-avatar" src="${escapeHTML(summary.authorAvatarUrl)}" alt="" width="24" height="24">` : ''}${escapeHTML(summary.author)}</p>` : ''}${summary.description ? `<p class="summary-description">${escapeHTML(summary.description)}</p>` : ''}<ul class="summary-tags">${summary.tags.map((tag) => `<li># ${escapeHTML(tag)}</li>`).join('')}</ul>${openButton}</div><p class="summary-counts">${escapeHTML(counts)}</p><div class="summary-outline">${summary.topics.map((topic) => section(topic.name, topic.files)).join('')}${summary.files.length ? `<div class="summary-topic">${files(summary.files)}</div>` : ''}${!summary.topics.length && !fileCount ? `<p class="summary-empty">${escapeHTML(m.summary_empty())}</p>` : ''}</div></main><footer class="summary-footer">Capy Notebook</footer></div>`;
   return template
     .replace('<!--capy-summary-head-->', () => header)
     .replace('<!--capy-summary-body-->', () => body);

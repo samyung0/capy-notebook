@@ -40,7 +40,6 @@ import {
   trackItemCloned,
 } from '@/lib/analytics';
 import { MATERIAL_TOKEN_STALE_MS, NOTIFICATION_PAGE_SIZE } from '@/lib/const';
-import { coverPatch } from '@/lib/coverArt';
 import { dropOpen, type OpenKey, takeOpen } from '@/lib/sentOpens';
 import { holdsNoteCopy } from '@/lib/sourceCache';
 import {
@@ -87,7 +86,6 @@ import type {
   ContentOrderItem,
   Conversation,
   ConversationPage,
-  CoverConfig,
   CreateBlankFileReq,
   CreateCommentReq,
   CreateDiscussionReq,
@@ -1653,7 +1651,13 @@ export const filesQuery = (wsId: string) =>
         // new file still to come: the open file reads its new name now.
         const converted =
           !!legacyOfficeTarget(cached.name) && cached.name !== file.name;
-        if (finished) void client.invalidateQueries({ queryKey });
+        const displayChanged =
+          file.kind === 'film' &&
+          (cached.filmDisplay?.transparent !== file.filmDisplay?.transparent ||
+            cached.filmDisplay?.hideControls !==
+              file.filmDisplay?.hideControls);
+        if (finished || displayChanged)
+          void client.invalidateQueries({ queryKey });
         // The ingest event that follows the swap may be rereading it already.
         else if (converted)
           void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
@@ -1879,7 +1883,14 @@ export function useUpdateFile(wsId: string) {
   return useMutation({
     mutationFn: ({ id, ...body }: UpdateFileReq & { id: string }) =>
       api.patch<SourceFile>(`/files/${id}`, body),
-    onSuccess: (file) => {
+    onSuccess: (file, changes) => {
+      if (changes.filmDisplay) {
+        // A quickly reopened preview needs the saved options before refetch.
+        qc.setQueryData<SourceFile>(
+          qk.file(file.id),
+          (cached) => cached && { ...cached, filmDisplay: file.filmDisplay }
+        );
+      }
       qc.invalidateQueries({ queryKey: qk.files(wsId) });
       qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
       qc.invalidateQueries({ queryKey: qk.file(file.id) });
@@ -2416,6 +2427,7 @@ export function useUploadSource(wsId: string | null) {
     meta: { errorToast: false },
     mutationFn: async ({
       file,
+      filmDisplay,
       kind,
       topicId,
       topicName,
@@ -2440,6 +2452,7 @@ export function useUploadSource(wsId: string | null) {
        * time name the upload, so adding it again after a lost answer finds
        * the first upload (Epo 2026-12-02). */
       picked: File;
+      filmDisplay?: SourceFile['filmDisplay'];
       kind: SourceFile['kind'];
       /** The submission this file belongs to and its file count; the server
        * sends one notification once every file of the batch settles. */
@@ -2491,6 +2504,7 @@ export function useUploadSource(wsId: string | null) {
           [wsId, attemptId, handInId, topic?.topicId, topic?.topicName?.trim()],
           picked
         ),
+        filmDisplay,
         handInId,
         ...(wsId ? { hidden: hidden || undefined, ...topic } : {}),
         contentType: file.type || 'application/octet-stream',
@@ -3113,7 +3127,9 @@ export function useUpdateMaterial(wsId: string) {
     mutationFn: ({ id, patch }: { id: string; patch: UpdateMaterialReq }) =>
       api.patch<MaterialUpdateResult>(`/materials/${id}/metadata`, patch),
     onSuccess: (result, { id, patch }) => {
-      invalidateOwnedMaterials(qc);
+      const artwork = patch.cover !== undefined || patch.clearCover;
+      if (artwork) invalidateAllMaterials(qc);
+      else invalidateOwnedMaterials(qc);
       qc.setQueryData<Material>(qk.material(id), (current) =>
         current
           ? {
@@ -3132,29 +3148,26 @@ export function useUpdateMaterial(wsId: string) {
           : current
       );
       if (
-        patch.title !== undefined ||
-        patch.scopeTopics !== undefined ||
-        patch.scopeFileNames !== undefined
+        !artwork &&
+        (patch.title !== undefined ||
+          patch.scopeTopics !== undefined ||
+          patch.scopeFileNames !== undefined)
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
       // New tags and a rename change the page's tags and "Last edited by";
       // a new tag joins the editor's tag list.
-      if (patch.tags !== undefined || patch.title !== undefined) {
+      if (artwork || patch.tags !== undefined || patch.title !== undefined) {
         qc.invalidateQueries({ queryKey: qk.material(id) });
       }
       if (patch.tags !== undefined) {
         qc.invalidateQueries({ queryKey: qk.tags('material') });
       }
-      // A banner (Edit details): the page reads it signed, and every card,
-      // the quiz's and set's own reads and Explore show it.
-      if (patch.cover !== undefined || patch.clearCover) {
-        qc.invalidateQueries({ queryKey: qk.material(id) });
+      if (artwork || patch.title !== undefined) {
         qc.invalidateQueries({ queryKey: qk.quiz(id) });
         qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
-        qc.invalidateQueries({ queryKey: qk.itemsRoot });
+        if (wsId) qc.invalidateQueries({ queryKey: qk.filesRecent(wsId) });
         qc.invalidateQueries({ queryKey: qk.exploreAll });
-        invalidateAllMaterials(qc);
       }
     },
   });
@@ -3566,40 +3579,6 @@ function invalidateQuiz(qc: ReturnType<typeof useQueryClient>, id: string) {
   qc.invalidateQueries({ queryKey: qk.quiz(id) });
   qc.invalidateQueries({ queryKey: qk.material(id) });
   invalidateAllMaterials(qc);
-}
-
-/** Sets a quiz's or flashcard set's card cover, or removes it (null); its
- * Files card, its Explore card and its page's banner show it. */
-export function useSetMaterialCover() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      cover,
-      id,
-      kind,
-    }: {
-      cover: CoverConfig | null;
-      id: string;
-      kind: 'quiz' | 'flashcards';
-    }) =>
-      api.patch<Quiz | FlashcardSet>(
-        `/${kind === 'quiz' ? 'quizzes' : 'flashcards'}/${id}/metadata`,
-        coverPatch(cover)
-      ),
-    // Recent (qk.recent) goes stale on every write (queryClient.ts).
-    onSuccess: ({ workspaceId }, v) => {
-      if (v.kind === 'quiz') invalidateQuiz(qc, v.id);
-      else {
-        qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
-        // The open set's banner reads its material.
-        qc.invalidateQueries({ queryKey: qk.material(v.id) });
-        invalidateAllMaterials(qc);
-      }
-      if (workspaceId)
-        qc.invalidateQueries({ queryKey: qk.filesRecent(workspaceId) });
-      qc.invalidateQueries({ queryKey: qk.exploreAll });
-    },
-  });
 }
 
 export function useUpdateQuizSharing() {

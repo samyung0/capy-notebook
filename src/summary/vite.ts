@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const MSW_SHARE_LINK =
   /^(\/share\/[a-z]+\/)([a-z]+_[A-Za-z0-9_-]+)\.mswSignature0000$/;
 
@@ -41,7 +42,14 @@ export function summaryVitePlugin(
           const { handleSiteRequest } = await server.ssrLoadModule(
             '/workers/site/handler.ts'
           );
-          const request = new Request(new URL(req.url ?? '/', appOrigin), {
+          // Vite's CLI port and loopback host can differ from VITE_PORT.
+          // The film frame's policy needs the origin actually serving the note.
+          const host = req.headers.host;
+          const origin =
+            appOrigin.startsWith('http://') && host && LOCAL_HOST.test(host)
+              ? 'http://' + host
+              : appOrigin;
+          const request = new Request(new URL(req.url ?? '/', origin), {
             method: req.method,
           });
           // Browser MSW cannot intercept the Worker's server-side requests;
@@ -72,39 +80,50 @@ export function summaryVitePlugin(
               })) ?? new Response(null, { status: 404 })
             );
           };
-          const response: Response = await handleSiteRequest(
-            request,
-            {
-              API_ORIGIN: apiOrigin,
-              APP_ORIGIN: appOrigin,
-              ASSETS: {
-                // The Worker asks for summary.html or share.html, and for the
-                // stylesheets it inlines, which this dev server serves.
-                fetch: async (asset: Request) => {
-                  const { pathname } = new URL(asset.url);
-                  if (
-                    pathname !== '/share.html' &&
-                    pathname !== '/summary.html'
-                  )
-                    return fetch(
-                      new URL(pathname, `http://${req.headers.host}`)
+          const servePage = () =>
+            handleSiteRequest(
+              request,
+              {
+                API_ORIGIN: apiOrigin,
+                APP_ORIGIN: origin,
+                ASSETS: {
+                  // The Worker asks for summary.html or share.html, and for the
+                  // stylesheets it inlines, which this dev server serves.
+                  fetch: async (asset: Request) => {
+                    const { pathname } = new URL(asset.url);
+                    if (
+                      pathname !== '/share.html' &&
+                      pathname !== '/summary.html'
+                    )
+                      return fetch(
+                        new URL(pathname, `http://${req.headers.host}`)
+                      );
+                    return new Response(
+                      await server.transformIndexHtml(
+                        pathname,
+                        await fs.readFile(
+                          path.resolve(server.config.root, pathname.slice(1)),
+                          'utf8'
+                        )
+                      ),
+                      {
+                        headers: {
+                          'Content-Type': 'text/html; charset=utf-8',
+                        },
+                      }
                     );
-                  return new Response(
-                    await server.transformIndexHtml(
-                      pathname,
-                      await fs.readFile(
-                        path.resolve(server.config.root, pathname.slice(1)),
-                        'utf8'
-                      )
-                    ),
-                    { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-                  );
+                  },
                 },
+                SHARE_LINK_SECRET: shareLinkSecret,
               },
-              SHARE_LINK_SECRET: shareLinkSecret,
-            },
-            useMsw ? fetchMocked : fetch
-          );
+              useMsw ? fetchMocked : fetch
+            );
+          // A fresh visitor requests server-rendered media before the
+          // browser's service worker starts. Use its same /p/ fixtures here.
+          const response: Response =
+            useMsw && pathname.startsWith('/p/')
+              ? await fetchMocked(request)
+              : await servePage();
           res.statusCode = response.status;
           response.headers.forEach((value, key) => {
             res.setHeader(key, value);

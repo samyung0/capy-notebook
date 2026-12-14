@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/Select';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { iconUrl } from '@/lib/icon-catalog';
+import { workspaceIconUrl } from '@/lib/icon-catalog';
 import {
   FIELD_WIDTH,
   NewTopicInput,
@@ -124,7 +124,6 @@ export function DestinationFields({
             aria-label={m.question_ui_workspace()}
             className={FIELD_WIDTH}
             disabled={dest.pending || disabled}
-            layout="row"
             loading={dest.pending}
           >
             <SelectValue />
@@ -144,8 +143,8 @@ export function DestinationFields({
                 <span className="flex min-w-0 items-center gap-2">
                   <img
                     alt=""
-                    className="size-5 shrink-0 -translate-y-px rounded-md"
-                    src={iconUrl(ws.iconId)}
+                    className="size-5 shrink-0 -translate-y-px rounded-md object-cover"
+                    src={workspaceIconUrl(ws)}
                   />
                   <span className="truncate">{ws.name}</span>
                 </span>

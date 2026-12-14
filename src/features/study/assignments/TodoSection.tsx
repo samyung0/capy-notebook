@@ -23,7 +23,7 @@ import { type TodoTableSection, todoRows, todoSections } from './todoRows';
 export function TodoSection({
   workspace,
 }: {
-  workspace: Pick<Workspace, 'iconId' | 'id' | 'name'>;
+  workspace: Pick<Workspace, 'iconId' | 'iconImageUrl' | 'id' | 'name'>;
 }) {
   // To do's own list (the nav's): what this class holds for the viewer, as
   // the To do page shows it, not the paged assignments list.
@@ -37,6 +37,7 @@ export function TodoSection({
     data?.workspaces.find((w) => w.workspaceId === workspace.id)?.items ?? [];
   const todoWorkspace: TodoWorkspace = {
     iconId: workspace.iconId,
+    iconImageUrl: workspace.iconImageUrl,
     items,
     manages: false,
     name: workspace.name,

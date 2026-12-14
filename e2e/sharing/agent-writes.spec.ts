@@ -863,7 +863,6 @@ test.describe('agent writes to notes', () => {
       await expect(
         page.getByText('Items: which zone floods daily?')
       ).toBeVisible();
-      await expect(page.getByText('Items mudflat')).toBeVisible();
     }
 
     type Item = { children: { id: string; text: string; type: string }[] };
@@ -937,6 +936,19 @@ test.describe('agent writes to notes', () => {
       );
     }
 
+    // The set's embed joins its room once on screen, below the note's banner,
+    // and shows one card at a time (NoteCardDeck, Epo 2026-12-13).
+    const deck = (page: Page) =>
+      page.getByRole('group', { name: m.generate_flashcards() });
+    const next = (page: Page) =>
+      deck(page).getByRole('button', { exact: true, name: m.action_next() });
+    for (const page of pages) {
+      await page.locator('.slate-material_ref').nth(1).scrollIntoViewIfNeeded();
+      await expect(deck(page)).toContainText('Items salt marsh');
+      await expect(deck(page)).toContainText(
+        m.flashcards_card_of_total({ position: 1, total: 2 })
+      );
+    }
     const cards = await items(cardsId);
     expect(cards).toHaveLength(2);
     const cardOperation = await edit(
@@ -964,15 +976,18 @@ test.describe('agent writes to notes', () => {
     expect(cardsAfter[0].id).toBe(cards[0].id);
     expect(cardsAfter).toHaveLength(2);
     for (const page of pages) {
-      await expect(page.getByText('Items salt marsh, rewritten')).toBeVisible();
-      await expect(page.getByText('Items estuary')).toBeVisible();
+      await expect(deck(page)).toContainText('Items salt marsh, rewritten');
+      await next(page).click();
+      await expect(deck(page)).toContainText('Items estuary');
       await expect(page.getByText('Items mudflat')).toHaveCount(0);
     }
     await undo(ownerApi, cardOperation);
     expect(await items(cardsId)).toEqual(cards);
     for (const page of pages) {
-      await expect(page.getByText('Items mudflat')).toBeVisible();
+      // The card shown went with the Undo: the deck is back on its first.
       await expect(page.getByText('Items estuary')).toHaveCount(0);
+      await next(page).click();
+      await expect(deck(page)).toContainText('Items mudflat');
     }
     // The note itself never changed.
     expect(await projection(ownerApi, id)).toEqual(note);

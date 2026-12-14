@@ -40,15 +40,19 @@ func canShareCanvas(workspaceRole WorkspaceRole) bool {
 // they drew in a workspace (WorkspaceID names it), or another member's shared
 // with that workspace.
 type CanvasListItem struct {
-	ID              string    `json:"id"`
-	Title           string    `json:"title"`
-	WorkspaceID     string    `json:"workspaceId,omitempty" doc:"The workspace whose Canvas tab this is; none for a canvas of the caller's own"`
-	WorkspaceName   string    `json:"workspaceName,omitempty"`
-	WorkspaceIconID string    `json:"workspaceIconId,omitempty"`
-	Shared          bool      `json:"shared" doc:"Shared with its workspace: the members hold it by their workspace role"`
-	Own             bool      `json:"own" doc:"The caller made it"`
-	CreatorName     string    `json:"creatorName,omitempty" doc:"Who made it, on another member's canvas; absent on the caller's own"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	WorkspaceID     string `json:"workspaceId,omitempty" doc:"The workspace whose Canvas tab this is; none for a canvas of the caller's own"`
+	WorkspaceName   string `json:"workspaceName,omitempty"`
+	WorkspaceIconID string `json:"workspaceIconId,omitempty"`
+	// WorkspaceIconAsset is the workspace's custom icon while the caller
+	// reaches the workspace, signed into WorkspaceIconImageURL.
+	WorkspaceIconAsset    string    `json:"-"`
+	WorkspaceIconImageURL string    `json:"workspaceIconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Shared                bool      `json:"shared" doc:"Shared with its workspace: the members hold it by their workspace role"`
+	Own                   bool      `json:"own" doc:"The caller made it"`
+	CreatorName           string    `json:"creatorName,omitempty" doc:"Who made it, on another member's canvas; absent on the caller's own"`
+	UpdatedAt             time.Time `json:"updatedAt"`
 	// ThumbnailKey is the board as an editor last drew it; the list handler
 	// signs it into ThumbnailURL.
 	ThumbnailKey string  `json:"-"`
@@ -103,7 +107,9 @@ func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, li
 	args = append(args, cursorArgs...)
 	args = append(args, limit+1)
 	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, COALESCE(m.canvas_workspace_id, ''),
-			COALESCE(w.name, ''), COALESCE(w.icon_id, ''), m.canvas_shared, m.owner_user_id=$1,
+			COALESCE(w.name, ''), COALESCE(w.icon_id, ''),
+			CASE WHEN `+lostAccessSQL("m.canvas_workspace_id", "$1")+` THEN '' ELSE COALESCE(w.icon_asset_id, '') END,
+			m.canvas_shared, m.owner_user_id=$1,
 			CASE WHEN m.owner_user_id=$1 THEN '' ELSE COALESCE(NULLIF(creator.name,''), creator.id) END,
 			m.updated_at, COALESCE(m.thumbnail_key, ''), `+canvasSort.column+`
 		FROM materials m JOIN users creator ON creator.id = m.owner_user_id
@@ -121,7 +127,7 @@ func (s *Store) ListCanvases(ctx context.Context, userID, workspaceID string, li
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CanvasListItem, error) {
 		var item CanvasListItem
 		var key time.Time
-		err := row.Scan(&item.ID, &item.Title, &item.WorkspaceID, &item.WorkspaceName, &item.WorkspaceIconID,
+		err := row.Scan(&item.ID, &item.Title, &item.WorkspaceID, &item.WorkspaceName, &item.WorkspaceIconID, &item.WorkspaceIconAsset,
 			&item.Shared, &item.Own, &item.CreatorName, &item.UpdatedAt, &item.ThumbnailKey, &key)
 		keys = append(keys, key)
 		return item, err
