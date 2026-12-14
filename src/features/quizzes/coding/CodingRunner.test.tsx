@@ -60,3 +60,41 @@ it('opens the first failed sample and shows the selected console for a full set 
   expect(host.querySelector('dl pre')?.textContent).toBe('log 19');
   act(() => root.unmount());
 });
+
+it('displays an invalid return as-is and a compile error once without grading samples', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const test = { expected: 'NaN', input: '2 3' };
+  await act(async () =>
+    root.render(
+      <CodingRunner
+        disabled={false}
+        onChange={vi.fn()}
+        prompt={{
+          language: 'typescript',
+          samples: [test, test],
+          starter: 'function solve(s: string) {return NaN}',
+          type: 'coding',
+        }}
+        review={false}
+      />
+    )
+  );
+  const run = host.querySelector('button');
+  const invalid = { detail: 'NaN', error: 'invalid' as const, output: null };
+  vi.mocked(runCode).mockResolvedValue([invalid, invalid]);
+  await act(async () => run?.click());
+  expect(
+    [...host.querySelectorAll('dd')].map((item) => item.textContent)
+  ).toEqual(['"2 3"', '"NaN"', 'NaN']);
+  const error = {
+    detail: 'solution.ts:1:12 Type error',
+    error: 'compile' as const,
+    output: null,
+  };
+  vi.mocked(runCode).mockResolvedValue([error, error]);
+  await act(async () => run?.click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(error.detail);
+  expect(host.querySelector('dl')?.querySelectorAll('dd')).toHaveLength(2);
+  act(() => root.unmount());
+});

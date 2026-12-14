@@ -1118,15 +1118,20 @@ persists locally.
 
 The learner writes `solve(input)` returning a string. CodeMirror loads in
 the answer field. Run samples shows actual and expected strings quoted so
-spaces and line breaks are visible. The numbered sample buttons show
+spaces and line breaks are visible. Other sample returns appear as values,
+so `NaN`, `"NaN"` and `undefined` remain distinct. Invalid values have a
+display-only preview of up to 4,096 characters and submit as null.
+Runtime errors have their own label. The numbered sample buttons show
 each outcome. The first failure opens automatically, with the console
 beside the other values for the selected case. It uses the public `samples` only.
 Checking or submitting fetches ordered inputs from the corresponding
 `coding-inputs` route for the quiz, shared quiz, embedded quiz, review,
 bank question or running assignment. Both runs use a dedicated browser
 worker. TypeScript compiles to JavaScript once per run using the local
-TypeScript compiler. Syntax errors block execution. Type diagnostics are
-editor feedback only and do not affect the mark. Both JavaScript and
+TypeScript compiler. Syntax and type errors block execution even with Code
+help off. Sample runs and the teacher check display the first compiler
+diagnostic once. Submitting code that fails compilation records null for
+each hidden case. Both JavaScript and
 TypeScript run in QuickJS, Python in CPython 3.12 on WASI, with
 a fresh interpreter context per case. Vite compresses the Python runtime
 for static hosting. QuickJS provides ECMAScript built-ins and a debug console.

@@ -735,8 +735,9 @@ uses `save_questions` with an ordinary quiz question. A coding part has
 
 `solve` takes one string and returns one string, in `javascript`, `typescript` or `python`.
 Use a standalone function such as `function solve(input: string): string`
-for TypeScript. The browser transpiles it before running the tests. A local
-regrade should transpile the original source before running it too.
+for TypeScript. The browser checks syntax and types before emitting JavaScript. A local
+regrade should do the same with the original source and the ECMAScript
+library and console declarations in `src/features/quizzes/coding/intelligence/javascript.ts`.
 The starter and optional private `reference` solution each take up to
 16,384 characters. Each list takes 1–20 cases, each
 input and expected output up to 2,048 characters. For an online assignment,

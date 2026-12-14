@@ -1415,6 +1415,11 @@ function CheckAnswer({ answer }: { answer: CodingAnswer }) {
         signal
       );
       if (signal.aborted) return;
+      const first = rows[0];
+      if (first?.output === null && first.error === 'compile') {
+        setStatus(first.detail || m.coding_error());
+        return;
+      }
       const failed = rows.findIndex(
         (row, i) => row.output !== tests[i].expected
       );

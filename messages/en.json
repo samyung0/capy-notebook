@@ -3712,7 +3712,7 @@
   "coding_editor": "Your code",
   "coding_unavailable": "Could not load the code runner. Check your connection and try again.",
   "coding_timeout": "Time limit exceeded",
-  "coding_invalid": "Return a string of up to 2,048 characters.",
+  "coding_runtime_error": "Runtime error",
   "coding_error": "Could not run this case.",
   "coding_limit": "Code can have up to 16,384 characters.",
   "coding_pending": "Saved code awaits staff grading because hidden tests did not run.",

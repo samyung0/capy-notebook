@@ -10,7 +10,7 @@ export type RunResult = { console?: string; truncated?: boolean } & (
   | { output: string }
   | {
       output: null;
-      error: 'timeout' | 'invalid' | 'exception';
+      error: 'timeout' | 'invalid' | 'exception' | 'compile';
       detail?: string;
     }
 );

@@ -15,7 +15,6 @@ const SourceEditor = lazy(() => import('./SourceEditor'));
 function renderOutput(row: RunResult) {
   if (row.output !== null) return JSON.stringify(row.output);
   if (row.error === 'timeout') return m.coding_timeout();
-  if (row.error === 'invalid') return m.coding_invalid();
   return row.detail || m.coding_error();
 }
 
@@ -44,7 +43,7 @@ export function CodingRunner({
   const index = selected < prompt.samples.length ? selected : 0;
   const sample = prompt.samples[index];
   const row = rows[index];
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState('');
   useEffect(() => () => active.current?.abort(), []);
   function stop() {
     active.current?.abort();
@@ -54,7 +53,7 @@ export function CodingRunner({
   function edit(code: string) {
     stop();
     setRows([]);
-    setFailed(false);
+    setFailure('');
     onChange({ source: code });
   }
   async function run() {
@@ -67,7 +66,7 @@ export function CodingRunner({
     active.current = controller;
     setRunning(true);
     setRows([]);
-    setFailed(false);
+    setFailure('');
     try {
       const results = await runCode(
         prompt.language,
@@ -77,13 +76,18 @@ export function CodingRunner({
         true
       );
       if (controller.signal.aborted) return;
+      const first = results[0];
+      if (first?.output === null && first.error === 'compile') {
+        setFailure(first.detail || m.coding_error());
+        return;
+      }
       setRows(results);
       const firstFailure = results.findIndex(
         (result, i) => result.output !== prompt.samples[i].expected
       );
       if (firstFailure >= 0) setSelected(firstFailure);
     } catch {
-      if (!controller.signal.aborted) setFailed(true);
+      if (!controller.signal.aborted) setFailure(m.coding_unavailable());
     } finally {
       if (active.current === controller) stop();
     }
@@ -131,9 +135,12 @@ export function CodingRunner({
         )}
       </div>
       <div className="@container grid min-w-0 gap-3">
-        {failed && (
-          <p className="text-tint-error-fg" role="alert">
-            {m.coding_unavailable()}
+        {failure && (
+          <p
+            className="whitespace-pre-wrap break-words font-mono text-tint-error-fg"
+            role="alert"
+          >
+            {failure}
           </p>
         )}
         <div className="flex items-center justify-between gap-2">
@@ -215,7 +222,11 @@ export function CodingRunner({
               </dd>
               {row && (
                 <>
-                  <dt className="text-fg-muted">{m.coding_actual()}</dt>
+                  <dt className="text-fg-muted">
+                    {row.output === null && row.error !== 'invalid'
+                      ? m.coding_runtime_error()
+                      : m.coding_actual()}
+                  </dt>
                   <dd className="max-h-32 overflow-auto whitespace-pre-wrap font-mono">
                     {renderOutput(row)}
                   </dd>

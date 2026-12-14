@@ -129,3 +129,85 @@ it.each([
     ]);
   }
 );
+
+it('blocks TypeScript type errors before solve, even with code help off', async () => {
+  const source =
+    'function solve(input: string): string { console.log(input); return 0/0; }';
+  const [row] = await run({
+    debug: true,
+    inputs: ['2 3'],
+    language: 'typescript',
+    source,
+  });
+  expect(row).toEqual({
+    detail: expect.stringContaining(
+      "Type 'number' is not assignable to type 'string'"
+    ),
+    error: 'compile',
+    output: null,
+  });
+  const [hidden] = await run({
+    inputs: ['private'],
+    language: 'typescript',
+    source,
+  });
+  expect(hidden).toMatchObject({ error: 'compile', output: null });
+}, 30_000);
+
+it('previews raw JavaScript values without turning them into graded strings', async () => {
+  const source =
+    'function solve(s) { return [NaN, undefined, null, -0, Infinity, 42, false, 42n, {a:[1,NaN,undefined]}, "NaN"][+s] }';
+  const cases = [
+    'NaN',
+    'undefined',
+    'null',
+    '-0',
+    'Infinity',
+    '42',
+    'false',
+    '42n',
+    '{"a":[1,NaN,undefined]}',
+  ];
+  const result = await run({
+    debug: true,
+    inputs: [...cases.map((_, i) => String(i)), '9'],
+    language: 'javascript',
+    source,
+  });
+  expect(result).toEqual([
+    ...cases.map((detail) => ({ detail, error: 'invalid', output: null })),
+    { output: 'NaN' },
+  ]);
+  expect(await run({ inputs: ['5'], language: 'javascript', source })).toEqual([
+    { error: 'invalid', output: null },
+  ]);
+});
+
+it('shows Python values using repr and preserves oversized strings on samples', async () => {
+  const result = await run({
+    debug: true,
+    inputs: ['0', '1', '2', '3'],
+    language: 'python',
+    source: 'def solve(s): return [42, None, False, "x" * 2049][int(s)]',
+  });
+  expect(result.map((row) => row.output === null && row.detail)).toEqual([
+    '42',
+    'None',
+    'False',
+    JSON.stringify('x'.repeat(2049)),
+  ]);
+});
+
+it('preserves embedded NULs in a quoted sample preview', async () => {
+  const [row] = await run({
+    debug: true,
+    inputs: ['a'],
+    language: 'javascript',
+    source: 'function solve(s){return s+"\\0b"}',
+  });
+  expect(row).toEqual({
+    detail: JSON.stringify('a\0b'),
+    error: 'invalid',
+    output: null,
+  });
+});

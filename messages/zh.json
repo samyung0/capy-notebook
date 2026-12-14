@@ -3549,7 +3549,7 @@
   "coding_editor": "你的代码",
   "coding_unavailable": "无法加载代码运行环境。请检查网络连接后重试。",
   "coding_timeout": "运行超时",
-  "coding_invalid": "请返回最多 2,048 个字符的字符串。",
+  "coding_runtime_error": "运行错误",
   "coding_error": "无法运行此测试。",
   "coding_limit": "代码最多可包含 16,384 个字符。",
   "coding_pending": "隐藏测试未运行，已保存的代码将由教师评分。",
