@@ -6498,8 +6498,20 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     Near, Medium and Far set the spacing. **Flip side** changes the sign.
     A selected segment also offers **Add dimension**. Tapping a measurement
     selects its suggested text for editing. Enter or a tap elsewhere saves it.
-    **Cross-section** opens directly on a single flat-sided preset or a closed
-    convex custom solid. **Cut** in Edit shape opens the same tool. Choose
+    **Cross-section** on a cylinder, cone, frustum, hemisphere or sphere
+    previews a horizontal, vertical or tilted plane. On a stack, select a
+    part. Height measures up from the bottom. For a tilted cut, distance
+    measures along the plane normal from the nearer supporting plane.
+    **Apply** saves one editable outline with optional shading. Select its
+    rim to change the cut. The stored fraction follows size edits. For a new
+    horizontal cut through a standalone cylinder, cone or frustum, **Base side**
+    or **Far side** keeps an editable preset when its sizes meet the minimum.
+    This replaces the part and hides its old marks until Undo.
+    On a single flat-sided preset or a closed convex custom solid,
+    **Cross-section** and **Cut** in Edit shape open the same tool.
+    **Parallel to face** takes a base face and a perpendicular distance, or
+    a percentage of the depth from that face to the farthest vertex.
+    **Base side** and **Far side** identify the halves. **Three points** lets you choose
     three corners, points along edges or places inside visible faces. Hollow
     dots show midpoints. Percentages run from the first named endpoint.
     Preview the plane where it intersects the solid. **Highlight on solid**

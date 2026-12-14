@@ -96,4 +96,18 @@ it('picks an interior face point in the original coordinates and previews the in
   expect(draftPreview(draft)).toBe(source);
   op.result = 'section';
   expect(outcome(draft)?.vertices).toHaveLength(4);
+
+  op.result = undefined;
+  op.parallel = { face: 0, unit: 'percent', value: '40' };
+  draftClick(draft, view, box, view.onScreen([0, 0, 2]));
+  expect(op.parallel.face).toBe(2);
+  expect(op.sites).toHaveLength(3);
+  op.result = 'outline';
+  expect(draftPreview(draft)).toBe(source);
+  op.result = 'section';
+  const section = outcome(draft);
+  if (!section) throw new Error('missing parallel section');
+  for (const v of section.vertices) expect(v[2]).toBeCloseTo(0.4);
+  op.parallel = { face: 2, unit: 'height', value: '1.6' };
+  expect(outcome(draft)).toEqual(section);
 });

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { mergedCap } from '@/api/mergedCap';
+import { isId } from '@/features/blocksuite/boardRules';
 import {
   type ElementEntry,
   readElements,
@@ -8,6 +9,7 @@ import {
 } from '@/features/graph/keyed';
 import {
   clearedMarks,
+  isSolidMark,
   NEW_PARTS,
   NEW_TOPS,
   nameId,
@@ -37,6 +39,58 @@ const cube = { ...NEW_PARTS.cube, id: 'cube' } as SolidBase;
 const cuboid = { ...NEW_TOPS.cuboid, id: 'cuboid' } as SolidTop;
 const pyramid = { ...NEW_TOPS.pyramid, id: 'pyramid' } as SolidTop;
 const ids = (marks: PlacedMark[]) => marks.map(({ id }) => id);
+
+it('stores a section on its own part when the cone stands on a cylinder', () => {
+  const form: SolidForm = [
+    { ...NEW_PARTS.cylinder, id: 'base' },
+    { ...NEW_TOPS.cone, id: 'top' },
+  ];
+  const cut: PlacedMark = {
+    at: { bearing: -180, part: 1, t: 0.3, tilt: 90 },
+    id: 'cut',
+    shaded: false,
+    type: 'section',
+  };
+  const saved = storedMark(form, cut);
+  expect(saved).toMatchObject({
+    at: { ...cut.at, part: 0 },
+    on: [{ id: 'top', kind: 'cone' }],
+  });
+  expect(isSolidMark(saved, isId)).toBe(true);
+  expect(placedMarks(form, [saved])).toEqual([cut]);
+});
+
+it('accepts a section strictly inside one round part with bounded angles', () => {
+  const at = { bearing: 180, part: 0, t: 0.5, tilt: 0 };
+  const cut = {
+    at,
+    id: 'cut',
+    on: [{ id: 'ball', kind: 'sphere' }],
+    shaded: true,
+    type: 'section',
+  };
+  for (const kind of ['cylinder', 'cone', 'frustum', 'sphere', 'hemisphere'])
+    expect(isSolidMark({ ...cut, on: [{ id: 'a', kind }] }, isId)).toBe(true);
+  for (const patch of [
+    { t: 0 },
+    { t: 1 },
+    { t: Number.NaN },
+    { tilt: -1 },
+    { tilt: 91 },
+    { bearing: -181 },
+    { bearing: 181 },
+    { part: 1 },
+    { extra: 1 },
+  ])
+    expect(isSolidMark({ ...cut, at: { ...at, ...patch } }, isId)).toBe(false);
+  for (const patch of [
+    { on: [{ id: 'box', kind: 'cuboid' }] },
+    { on: [...cut.on, { id: 'top', kind: 'cone' }] },
+    { shaded: 1 },
+    { extra: 1 },
+  ])
+    expect(isSolidMark({ ...cut, ...patch }, isId)).toBe(false);
+});
 
 it('stores a place on the face between two parts on the part standing on it', () => {
   const form: SolidForm = [cube, pyramid];

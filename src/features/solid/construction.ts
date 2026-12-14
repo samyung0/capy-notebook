@@ -350,7 +350,39 @@ export function sliceSolid(s: Surface, sites: CutSite[]) {
   const points = sites.map((p) => cutPoint(s, p));
   const n = normal(points);
   if (!length3(n)) return null;
-  const d = s.vertices.map((p) => dot(n, sub(p, points[0])));
+  return splitPlane(
+    s,
+    n,
+    s.vertices.map((p) => dot(n, sub(p, points[0])))
+  );
+}
+
+// Measure inward along a unit normal. The selected face always belongs
+// to the negative half, even on a custom mesh with reversed winding.
+function basePlane(s: Surface, face: number) {
+  const points = s.faces[face].map((i) => s.vertices[i]);
+  const axis = normal(points);
+  const n =
+    dot(axis, sub(mean(s.vertices), points[0])) < 0 ? mul(axis, -1) : axis;
+  const distances = s.vertices.map((p) => dot(n, sub(p, points[0])));
+  return { distances, n };
+}
+
+export function parallelDepth(s: Surface, face: number) {
+  return Math.max(...basePlane(s, face).distances);
+}
+
+export function sliceParallel(s: Surface, face: number, height: number) {
+  if (!Number.isFinite(height) || !s.faces[face] || !canSection(s)) return null;
+  const { distances, n } = basePlane(s, face);
+  return splitPlane(
+    s,
+    n,
+    distances.map((d) => d - height)
+  );
+}
+
+function splitPlane(s: Surface, n: Vec3, d: number[]) {
   if (Math.max(...d) <= EPS || Math.min(...d) >= -EPS) return null;
   const vertices = s.vertices.slice();
   // Keep intersections attached to the actual corners and edge fractions.

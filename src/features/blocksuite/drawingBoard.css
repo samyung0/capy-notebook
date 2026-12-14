@@ -3244,6 +3244,31 @@ html.dark:not([data-board-light]) .capy-board {
     height: 270px;
   }
 }
+.capy-solid-panel.capy-build[data-round-cut] {
+  gap: 7px;
+  height: 366px;
+}
+.capy-round-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+.capy-solid-panel .capy-round-numbers label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  font-size: 12px;
+}
+.capy-round-numbers label input {
+  width: 100%;
+  min-width: 0;
+}
+.capy-solid-panel[data-round-cut] select {
+  max-width: 68%;
+}
+.capy-solid-panel[data-round-cut] input[type="range"] {
+  height: 20px;
+}
 .capy-solid-editor .capy-solid-panel > * {
   flex-shrink: 0;
 }

@@ -564,7 +564,7 @@ fn trim_edges(runs: Vec<Vec<V2>>, cuts: &[[V2; 2]]) -> Vec<Vec<V2>> {
 pub struct FigureLine {
     pub style: Style,
     pub weight: u8,
-    pub line: [V2; 2],
+    pub line: Vec<V2>,
 }
 
 /// A label's place and text.
@@ -577,6 +577,7 @@ pub struct Label {
 /// A drawn mark's kind, for its label's font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
+    Section,
     Shade,
     Point,
     Segment,
@@ -737,7 +738,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     return None;
                 }
                 Some(FigureLine {
-                    line: [at(lo), at(hi)],
+                    line: vec![at(lo), at(hi)],
                     style: if back { Style::Dashed } else { Style::Solid },
                     weight,
                 })
@@ -758,9 +759,9 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         if masks.is_some() {
             for part in split(solid.vertices[edge.a], solid.vertices[edge.b], 2) {
                 if part.style == Style::Dashed {
-                    hidden.push(part.line.to_vec())
+                    hidden.push(part.line)
                 } else {
-                    edges.push(part.line.to_vec())
+                    edges.push(part.line)
                 }
             }
             continue;
@@ -954,7 +955,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
             .map(|style| FigureLine {
                 style,
                 weight: 2,
-                line: [p.on_screen(v), p.on_screen(end)],
+                line: vec![p.on_screen(v), p.on_screen(end)],
             })
             .into_iter()
             .collect()
@@ -1011,6 +1012,28 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     let mut drawn: Vec<FigureMark> = Vec::new();
     for Placed { id, body } in &marks {
         match body {
+            Body::Section { at, shaded } => {
+                let (Some(part), At::Section { t, tilt, bearing }) = (at.part, at.at) else {
+                    continue;
+                };
+                let points = super::round_section::section(solid, part, t, tilt, bearing);
+                if points.len() < 3 {
+                    continue;
+                }
+                let mut line = Vec::with_capacity(points.len() + 1);
+                line.extend(points.into_iter().map(|q| p.on_screen(q)));
+                let mut mark = FigureMark::new(id, MarkKind::Section);
+                if *shaded {
+                    mark.shade = line.clone();
+                }
+                line.push(line[0]);
+                mark.lines.push(FigureLine {
+                    line,
+                    style: Style::Solid,
+                    weight: 3,
+                });
+                drawn.push(mark);
+            }
             Body::Shade { at } => {
                 if let Some(points) = at
                     .iter()
@@ -1053,7 +1076,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         .map(|style| FigureLine {
                             style,
                             weight: pen.weight,
-                            line: screen,
+                            line: screen.to_vec(),
                         })
                         .collect()
                 };
@@ -1068,11 +1091,11 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         if masks.is_some() && pen.style.is_none() && piece.style != Style::Solid {
                             continue;
                         }
-                        let [[x, y], [u, v]] = piece.line;
+                        let [[x, y], [u, v]] = [piece.line[0], piece.line[1]];
                         let size = (x - u).powi(2) + (y - v).powi(2);
                         if size > longest + EPS {
                             longest = size;
-                            span = Some(piece.line);
+                            span = Some([piece.line[0], piece.line[1]]);
                         }
                     }
                 }
@@ -1126,7 +1149,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         lines.push(FigureLine {
                             style,
                             weight: 2,
-                            line: [p.on_screen(a), p.on_screen(b)],
+                            line: vec![p.on_screen(a), p.on_screen(b)],
                         });
                     }
                 }
@@ -1162,7 +1185,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         lines.push(FigureLine {
                             style,
                             weight: 2,
-                            line: [p.on_screen(middle), p.on_screen(arm)],
+                            line: vec![p.on_screen(middle), p.on_screen(arm)],
                         });
                     }
                 }
@@ -1268,7 +1291,7 @@ fn dimension_arrow(
     };
     let mut stroke = |a, b| {
         mark.lines.push(FigureLine {
-            line: [a, b],
+            line: vec![a, b],
             style: Style::Solid,
             weight: 1,
         })
@@ -1430,6 +1453,50 @@ mod tests {
 
     const CUBOID: &str = r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3}]"#;
     const CARD: [f64; 2] = [300.0, 250.0];
+
+    #[test]
+    fn round_sections_follow_their_owner_and_close_across_caps() {
+        let dome = drawn(
+            r#"[{"id":"b","kind":"cylinder","h":5,"r":3},{"id":"c","kind":"hemisphere"}]"#,
+            r#"[{"id":"s","type":"section","on":[{"id":"c","kind":"hemisphere"}],"at":{"part":0,"t":0.4,"tilt":47,"bearing":24},"shaded":true}]"#,
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        let cut = mark(&dome, "s");
+        let [rim] = cut.lines.as_slice() else {
+            panic!("one outline")
+        };
+        assert_eq!((rim.style, rim.weight), (Style::Solid, 3));
+        assert_eq!(rim.line.len(), 130);
+        assert_eq!(rim.line.first(), rim.line.last());
+        assert_eq!(cut.shade, rim.line[..129]);
+        assert!(near(rim.line[32], [93.65925812365359, 80.42547195172594]));
+        assert!(all_near(
+            &rim.line[64..66],
+            &[
+                [96.81824993105046, 108.75034570491664],
+                [199.7631559879142, 82.58615018736289],
+            ]
+        ));
+
+        let frustum = drawn(
+            r#"[{"id":"c","kind":"frustum","r":4,"h":5,"t":2}]"#,
+            r#"[{"id":"s","type":"section","on":[{"id":"c","kind":"frustum"}],"at":{"part":0,"t":0.38,"tilt":55,"bearing":-35},"shaded":false}]"#,
+            DEFAULT,
+            Look::Dashed,
+            CARD,
+        );
+        let cut = mark(&frustum, "s");
+        assert!(cut.shade.is_empty());
+        assert!(all_near(
+            &cut.lines[0].line[64..66],
+            &[
+                [141.86528966418882, 213.9445371512699],
+                [138.33366656458097, 131.65091463822307],
+            ]
+        ));
+    }
 
     #[test]
     fn net_corner_names_follow_the_original_faces_and_hide_when_crowded() {
@@ -1775,7 +1842,7 @@ mod tests {
             [FigureLine {
                 style: Style::Dashed,
                 weight: 2,
-                line: [[150.0, 36.0], [150.0, 177.5469423572323]]
+                line: vec![[150.0, 36.0], [150.0, 177.5469423572323]]
             }]
         );
         assert!(all_near(
@@ -1856,7 +1923,7 @@ mod tests {
             [FigureLine {
                 style: Style::Dashed,
                 weight: 2,
-                line: [[150.0, 36.0], [150.0, 100.0806661240375]]
+                line: vec![[150.0, 36.0], [150.0, 100.0806661240375]]
             }]
         );
         assert!(mark(&figure, "cb").lines[0].style == Style::Dashed);

@@ -1220,6 +1220,28 @@ it('keeps a folded sheet’s face marks attached and D clear of AD at two scales
   }
 });
 
+it('draws a round section as one closed outline and optionally fills its interior', () => {
+  const mark: SolidMark = {
+    at: { bearing: 20, part: 0, t: 0.5, tilt: 30 },
+    id: 'cut',
+    on: made('cylinder'),
+    shaded: true,
+    type: 'section',
+  };
+  const filled = draw(cylinder, DEFAULT_TURN, 'hidden', [mark]).marks[0];
+  const rim = filled.shade;
+  if (!rim) throw new Error('Missing section fill');
+  expect(rim.length).toBeGreaterThan(3);
+  expect(filled.lines).toEqual([
+    { line: [...rim, rim[0]], style: 'solid', weight: 3 },
+  ]);
+  const outline = draw(cylinder, DEFAULT_TURN, 'shown', [
+    { ...mark, shaded: false },
+  ]).marks[0];
+  expect(outline.lines).toEqual(filled.lines);
+  expect(outline.shade).toBeUndefined();
+});
+
 it('fills the projected section behind the mesh and bounds its polygon', () => {
   const p = project(cuboid, DEFAULT_TURN, FRAME, 'ball', 0);
   const ids = [0, 2, 6, 4];

@@ -288,6 +288,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
            if (3..=board_catalog::limits::SOLID_FACE_CORNERS_MAX as usize).contains(&points.len())
              && points.iter().all(|p| refs.point(Some(p))))
         }
+        "section" => picture::valid_section(mark),
         "segment" => {
             let mut required = vec!["from", "to", "type"];
             if mark.contains_key("style") {
@@ -329,7 +330,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         }
         _ => return Err("unknown solid mark type".into()),
     };
-    if !matches!(kind, "segment" | "shade") && !is_text(mark.get("text")) {
+    if !matches!(kind, "segment" | "shade" | "section") && !is_text(mark.get("text")) {
         return Err(format!(
             "this solid mark needs text of at most {SOLID_TEXT_MAX} characters"
         ));
@@ -380,6 +381,41 @@ mod tests {
 
     fn any(value: Value) -> Any {
         notes::figure_map::json_any(&value)
+    }
+
+    #[test]
+    fn section_uses_one_round_part_and_an_interior_plane() {
+        let mut mark = json!({"id":"s","type":"section","on":[{"id":"c","kind":"cylinder"}],
+            "at":{"part":0,"t":0.55,"tilt":90,"bearing":-180},"shaded":false});
+        for kind in ["cylinder", "cone", "frustum", "sphere", "hemisphere"] {
+            mark["on"][0]["kind"] = json!(kind);
+            check_solid_mark(&any(mark.clone())).unwrap();
+        }
+        for (field, value) in [
+            ("part", 1),
+            ("t", 0),
+            ("t", 1),
+            ("tilt", 91),
+            ("bearing", -181),
+            ("extra", 0),
+        ] {
+            let mut bad = mark.clone();
+            bad["at"][field] = json!(value);
+            assert!(check_solid_mark(&any(bad)).is_err());
+        }
+        for (field, value) in [
+            ("on", json!([{"id":"a","kind":"cube"}])),
+            (
+                "on",
+                json!([{"id":"a","kind":"cylinder"},{"id":"b","kind":"cone"}]),
+            ),
+            ("shaded", json!(1)),
+            ("text", json!("cut")),
+        ] {
+            let mut bad = mark.clone();
+            bad[field] = value;
+            assert!(check_solid_mark(&any(bad)).is_err());
+        }
     }
 
     #[test]

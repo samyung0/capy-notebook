@@ -9,8 +9,10 @@ import {
   fromPreset,
   hinges,
   locationOf,
+  parallelDepth,
   sheetOf,
   sitesOf,
+  sliceParallel,
   sliceSolid,
 } from './construction';
 import { DEFAULT_TURN } from './figure';
@@ -218,4 +220,37 @@ it('snaps to the middle of the far side and to oblique parallels or right angles
   expect(
     snapVertex(skew, 0, [0.8, 0, -0.21], DEFAULT_TURN, 44)?.guide.kind
   ).toBe('parallel');
+});
+
+it('cuts a square pyramid at the requested height into a frustum and its tip', () => {
+  const solid = requireShape(
+    fromPreset([{ h: 6, id: 'p', kind: 'pyramid', w: 5 }])
+  );
+  expect(parallelDepth(solid, 0)).toBe(6);
+  const cut = sliceParallel(solid, 0, 2.4);
+  if (!cut) throw new Error('missing cut');
+  const base = requireShape(cut.negative);
+  expect(base.vertices).toHaveLength(8);
+  expect(base.vertices.slice(0, 4)).toEqual(solid.vertices.slice(0, 4));
+  expect(requireShape(cut.positive).vertices).toHaveLength(5);
+  expect(areaOf(cut.section, cut.section.faces[0])).toBeCloseTo(9);
+  expect(cut.outline).toHaveLength(4);
+  expect(sliceParallel(solid, 0, 0)).toBeNull();
+  expect(sliceParallel(solid, 0, 6)).toBeNull();
+});
+
+it('measures perpendicular to an inclined face regardless of winding and origin', () => {
+  const solid = requireShape(
+    fromPreset([{ h: 6, id: 'p', kind: 'pyramid', w: 5 }])
+  );
+  for (const v of solid.vertices) v[0] += 4;
+  const [a, b, c] = solid.faces[1].reverse().map((i) => solid.vertices[i]);
+  const axis = unit(cross(sub(b, a), sub(c, a)));
+  const cut = sliceParallel(solid, 1, 1.2345);
+  if (!cut) throw new Error('missing cut');
+  expect(requireShape(cut.negative).vertices).toEqual(
+    expect.arrayContaining([a, b, c])
+  );
+  for (const v of cut.section.vertices)
+    expect(Math.abs(dot(axis, sub(v, a)))).toBeCloseTo(1.2345, 9);
 });

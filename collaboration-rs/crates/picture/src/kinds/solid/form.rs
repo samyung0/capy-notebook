@@ -210,6 +210,8 @@ pub enum At {
     LengthEdge([f64; 2]),
     /// A length label beside a round side's outline.
     Side(Side),
+    /// A cut through a round part, located along its plane normal.
+    Section { t: f64, tilt: f64, bearing: f64 },
 }
 
 /// A ref on a part: stored, `P` is its place in the mark's `on` (a number);
@@ -256,6 +258,10 @@ pub enum Body<R> {
     Shade {
         at: Vec<R>,
     },
+    Section {
+        at: R,
+        shaded: bool,
+    },
     Segment {
         pen: SegmentPen,
         from: R,
@@ -290,6 +296,7 @@ impl<R> Body<R> {
             Body::Shade { at } => Body::Shade {
                 at: at.into_iter().map(to).collect(),
             },
+            Body::Section { at, shaded } => Body::Section { at: to(at), shaded },
             Body::Segment { pen, from, to: end } => Body::Segment {
                 pen,
                 from: to(from),
@@ -495,18 +502,22 @@ impl<'a> Fields<'a> {
 pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal> {
     let f = Fields { map, what };
     let id = f.string("id")?;
+    let kind = f.string("type")?;
     let on = match f.get("on") {
         Some(Any::Array(parts)) => parts
             .iter()
             .map(|part| {
                 let part = f.inner(Some(part))?;
+                if kind == "section" && part.map.len() != 2 {
+                    return Err(f.wrong());
+                }
                 Ok((part.string("id")?, part.string("kind")?))
             })
             .collect::<Result<Vec<_>, Refusal>>()?,
         _ => return Err(f.wrong()),
     };
     let text = || f.text();
-    let body = match f.string("type")?.as_str() {
+    let body = match kind.as_str() {
         "name" => Body::Name {
             at: f.inner(f.get("at"))?.corner()?,
             text: text()?,
@@ -527,6 +538,33 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
                     .iter()
                     .map(|item| f.inner(Some(item))?.point())
                     .collect::<Result<_, _>>()?,
+            }
+        }
+        "section" => {
+            let Some(Any::Bool(shaded)) = f.get("shaded") else {
+                return Err(f.wrong());
+            };
+            let at = f.inner(f.get("at"))?;
+            let part = at.number("part")?;
+            let t = at.number("t")?;
+            let tilt = at.number("tilt")?;
+            let bearing = at.number("bearing")?;
+            if map.len() != 5
+                || !matches!(on.as_slice(), [(_, kind)] if matches!(kind.as_str(), "cylinder" | "cone" | "frustum" | "sphere" | "hemisphere"))
+                || at.map.len() != 4
+                || part != 0.0
+                || !(t > 0.0 && t < 1.0)
+                || !(0.0..=90.0).contains(&tilt)
+                || !(-180.0..=180.0).contains(&bearing)
+            {
+                return Err(f.wrong());
+            }
+            Body::Section {
+                at: Ref {
+                    part,
+                    at: At::Section { t, tilt, bearing },
+                },
+                shaded: *shaded,
             }
         }
         "segment" => Body::Segment {

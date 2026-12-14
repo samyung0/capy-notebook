@@ -57,6 +57,7 @@ import {
   type Dimension,
   type FaceRef,
   freeName,
+  isRoundKind,
   isSolidForm,
   type LengthAt,
   NEW_PARTS,
@@ -152,6 +153,7 @@ import {
   netTurn,
 } from './solidNet';
 import { PlaneGuide } from './solidPlanes';
+import { RoundCut } from './solidRoundCut';
 
 type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
 
@@ -223,8 +225,11 @@ const VIEW_BUTTONS = [
   { label: m.drawing_board_solid_top, turn: VIEWS.top },
 ];
 
-const offPolyline = (at: Vec, line: Vec[]) =>
-  Math.min(...line.slice(1).map((to, i) => offLine(at, [line[i], to]).off));
+const nearPolyline = (at: Vec, line: Vec[]) => {
+  for (let i = 1; i < line.length; i++)
+    if (offLine(at, [line[i - 1], line[i]]).off <= NEAR) return true;
+  return false;
+};
 
 /** `list` with `mark` in place of the one with its id, or added at the end;
  * null past the cap of marks in view on `form`, or of marks the card keeps,
@@ -544,6 +549,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let tool: Tool = 'select';
   let pen: SegmentPen = {};
   let labelDimension: Dimension | undefined;
+  let round: RoundCut | undefined;
   let planes: PlaneGuide | undefined;
   const planeSnapshot = () => JSON.stringify([model.form, model.markList]);
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
@@ -569,6 +575,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** The marks made on its parts as they are now, placed on them. */
   const shown = () => placedMarks(model.form, model.markList);
   const letGo = () => {
+    round = undefined;
     planes = undefined;
     picked = null;
     chosen = null;
@@ -634,7 +641,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return true;
     },
     onEscape: () => {
-      if (planes) {
+      if (planes || round) {
         pick('select');
         return true;
       }
@@ -685,6 +692,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     },
     onUpdate: () => {
       if (planes && planes.snapshot !== planeSnapshot()) planes = undefined;
+      if (round && round.snapshot !== planeSnapshot()) round = undefined;
       // Undo or a peer changed the parts: what was half picked, chosen or being
       // typed belongs to another solid.
       if (reshape) {
@@ -764,12 +772,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       reshape ? Math.min(68, Math.max(32, root.clientWidth / 7)) : PAD
     );
     const op = reshape?.draft?.op;
+    const kept = round?.kept;
     return project(
-      reshape?.draft && !onOriginal(reshape.draft.op)
-        ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
-        : reshape?.drag?.preview
-          ? [reshape.drag.preview]
-          : model.form,
+      kept
+        ? [kept]
+        : reshape?.draft && !onOriginal(reshape.draft.op)
+          ? [{ ...draftPreview(reshape.draft), id: model.form[0].id }]
+          : reshape?.drag?.preview
+            ? [reshape.drag.preview]
+            : model.form,
       shownTurn(),
       frame,
       'ball',
@@ -805,9 +816,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const markAt = (figure: Figure, at: Vec) =>
     figure.marks.find(
       (mark) =>
-        mark.lines?.some(({ line }) => offLine(at, line).off <= NEAR) ||
-        (mark.arc && offPolyline(at, mark.arc) <= NEAR) ||
-        mark.squares?.some((square) => offPolyline(at, square) <= NEAR) ||
+        mark.lines?.some(({ line }) => nearPolyline(at, line)) ||
+        (mark.arc && nearPolyline(at, mark.arc)) ||
+        mark.squares?.some((square) => nearPolyline(at, square)) ||
         (mark.dot &&
           Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR) ||
         (mark.label &&
@@ -953,6 +964,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     return (flat: Parameters<typeof lineOnFace>[2]) => flat.radius === null;
   };
 
+  const startRound = (editing?: Extract<PlacedMark, { type: 'section' }>) => {
+    letGo();
+    tool = 'select';
+    pointer = null;
+    round = new RoundCut(model.form, planeSnapshot(), editing);
+    drawControls();
+    redraw();
+  };
+
   const clickSelect = (figure: Figure, at: Vec) => {
     const mark = markAt(figure, at);
     const name = mark ? null : nameAt(figure, at);
@@ -960,6 +980,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       const marks = model.markList;
       if (mark) writeMarks(withoutMark(marks, mark.id));
       else if (name?.mark) writeMarks(withoutMark(marks, name.mark));
+      return;
+    }
+    if (mark?.type === 'section') {
+      const active = shown().find((m) => m.id === mark.id);
+      if (active?.type === 'section') startRound(active);
       return;
     }
     chosen = mark?.id ?? (name?.corner ? null : name?.mark) ?? null;
@@ -1271,6 +1296,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
 
   const click = (at: Vec) => {
+    if (round) return;
     if (planes) {
       planes.pick(planes.hit(projection(), at));
       drawControls();
@@ -1323,6 +1349,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (reshape?.draft || reshape?.drag) return;
     reshape = undefined;
     planes = undefined;
+    round = undefined;
     tool = id;
     picked = null;
     chosen = null;
@@ -1628,6 +1655,21 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         drawTagChip(ctx, hint(), to[0], to[1] - 38, width);
         ctx.restore();
       }
+      return;
+    }
+    if (round) {
+      const cut = round.mark;
+      let marks = model.markList;
+      if (cut)
+        marks = [
+          ...marks.filter((m) => m.id !== cut.id),
+          storedMark(model.form, cut),
+        ];
+      paintFigure(
+        ctx,
+        whileTurning(root, figureOf(p, model.hiddenEdges, marks)),
+        solidInk(paper)
+      );
       return;
     }
     const preview = planes?.preview;
@@ -2343,6 +2385,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     </div>`
         : nothing
     }
+    ${isRoundKind(form[0].kind) ? html`<button type="button" class="capy-solid-add-button" @click=${() => startRound()}>${m.drawing_board_build_cross_section()}</button>` : nothing}
     ${
       solidOf(form).flats.some((f) => f.radius === null)
         ? html`<button type="button" class="capy-solid-add-button" @click=${() => {
@@ -2360,6 +2403,32 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   `;
   };
 
+  const roundPanel = (cut: RoundCut) =>
+    cut.panel(
+      (kind) => SOLID_KIND_NAMES[kind](),
+      shown().length > 0,
+      () => {
+        drawControls();
+        redraw();
+      },
+      () => pick('select'),
+      () => {
+        if (
+          round !== cut ||
+          cut.snapshot !== planeSnapshot() ||
+          model.isLocked() ||
+          gfx.doc.readonly
+        )
+          return;
+        const kept = cut.kept;
+        if (kept) writeForm([kept]);
+        else {
+          const mark = cut.mark;
+          if (!mark || !addMark(mark)) return;
+        }
+        pick('select');
+      }
+    );
   const planePanel = (guide: PlaneGuide) =>
     guide.panel(
       () => {
@@ -2399,9 +2468,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           : null;
     render(
       html`${
-        planes
-          ? planePanel(planes)
-          : html`<div class="capy-solid-panel">
+        round
+          ? roundPanel(round)
+          : planes
+            ? planePanel(planes)
+            : html`<div class="capy-solid-panel">
           ${current ? segmentRows(current) : tool === 'label' ? dimensionRows() : segment && segment.type === 'length' ? dimensionRows(segment) : formRows(model.form)}
           ${segment && segment.type === 'segment' ? segmentDimension(segment.id) : nothing}
           <label>

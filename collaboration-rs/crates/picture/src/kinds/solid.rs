@@ -14,11 +14,23 @@
 mod figure;
 mod form;
 mod mesh;
+mod round_section;
 mod surface;
 
 /// Use the same face validation at write time and when drawing a saved board.
 pub fn valid_surface(fields: &std::collections::HashMap<String, yrs::Any>) -> bool {
     surface::read(fields).is_some()
+}
+
+/// Check saved sections against the same plane and owner bounds used to draw them.
+pub fn valid_section(fields: &std::collections::HashMap<String, yrs::Any>) -> bool {
+    matches!(
+        form::read_mark(fields, "section"),
+        Ok(form::Mark {
+            body: form::Body::Section { .. },
+            ..
+        })
+    )
 }
 
 use std::f64::consts::PI;

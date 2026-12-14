@@ -25,6 +25,13 @@ export const SOLID_KINDS = [
 ] as const;
 export type SolidKind = (typeof SOLID_KINDS)[number];
 
+export const isRoundKind = (kind: SolidKind) =>
+  kind === 'cylinder' ||
+  kind === 'cone' ||
+  kind === 'frustum' ||
+  kind === 'sphere' ||
+  kind === 'hemisphere';
+
 /** A solid on its own, or the bottom part of a stack: its kind and sizes. A
  * frustum's `r` is its bottom radius, `t` its top. */
 type BaseSizes =
@@ -210,6 +217,16 @@ export type PointRef =
   | { edge: [number, number]; part: number; t: number }
   | (FaceRef & { u: number; v: number });
 
+/** A cutting plane on a round part. Its normal tilts from +Y towards the
+ * bearing (+X towards +Z), in degrees. t measures the fraction of the
+ * part's extent along the normal, so resizing keeps the relative cut. */
+export type SectionAt = {
+  bearing: number;
+  part: number;
+  t: number;
+  tilt: number;
+};
+
 /** Where a length label sits: on an edge, on a segment mark (by its id), or
  * beside a round side's outline, on the screen's left or right. */
 export type LengthAt =
@@ -231,13 +248,14 @@ export type SegmentPen = {
 };
 
 /** What the editor adds: a corner's own name, a placed point and its name, a
- * segment joining two points, an angle at the middle of three points, the angle
+ * shade or section, a segment joining two points, an angle at a point, the angle
  * between a line and a face, the angle between two faces along their shared
  * edge, and a length label. */
 type MarkBody =
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
   | { at: PointRef[]; type: 'shade' }
+  | { at: SectionAt; shaded: boolean; type: 'section' }
   | ({ from: PointRef; to: PointRef; type: 'segment' } & SegmentPen)
   | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
   | {
@@ -274,13 +292,18 @@ export const nameId = ({ id, kind }: MarkPart, corner: number) =>
   `name-${id}-${kind}-${corner}`;
 
 /** A ref to a place on one part. */
-type PartRef = PointRef | FaceRef | Extract<LengthAt, { part: number }>;
+type PartRef =
+  | PointRef
+  | FaceRef
+  | SectionAt
+  | Extract<LengthAt, { part: number }>;
 
 /** The refs a mark stands on. */
 function refsOf(mark: PlacedMark): PartRef[] {
   switch (mark.type) {
     case 'name':
     case 'point':
+    case 'section':
       return [mark.at];
     case 'segment':
       return [mark.from, mark.to];
@@ -306,6 +329,8 @@ function withRefs<M extends PlacedMark>(
       case 'name':
         return { ...mark, at: to(mark.at) };
       case 'point':
+        return { ...mark, at: to(mark.at) };
+      case 'section':
         return { ...mark, at: to(mark.at) };
       case 'segment':
         return { ...mark, from: to(mark.from), to: to(mark.to) };
@@ -689,6 +714,26 @@ export function isSolidMark(
       return (
         keys('at', 'text', 'type') && isPoint(mark.at) && isText(mark.text)
       );
+    case 'section': {
+      const { at } = mark;
+      return (
+        keys('at', 'shaded', 'type') &&
+        on.length === 1 &&
+        isRoundKind(on[0].kind) &&
+        typeof mark.shaded === 'boolean' &&
+        isObject(at) &&
+        keysAre(at, ['part', 't', 'tilt', 'bearing']) &&
+        at.part === 0 &&
+        typeof at.t === 'number' &&
+        at.t > 0 &&
+        at.t < 1 &&
+        typeof at.tilt === 'number' &&
+        at.tilt >= 0 &&
+        at.tilt <= 90 &&
+        typeof at.bearing === 'number' &&
+        Math.abs(at.bearing) <= 180
+      );
+    }
     case 'shade':
       return (
         keys('at', 'type') &&

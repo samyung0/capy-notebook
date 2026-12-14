@@ -12,10 +12,12 @@ import {
   type Hinge,
   hinges,
   locationOf,
+  parallelDepth,
   raiseAxes,
   type Site,
   sheetOf,
   sitesOf,
+  sliceParallel,
   sliceSolid,
 } from '@/features/solid/construction';
 import type { Box, Projection } from '@/features/solid/figure';
@@ -43,6 +45,7 @@ import {
 } from './solidNet';
 
 type Base = { mode: 'base'; points: Vec[]; spacing: number };
+type Parallel = { face: number; unit: 'height' | 'percent'; value: string };
 type Pick =
   | { mode: 'crease'; sites: Site[]; result?: never }
   | {
@@ -50,6 +53,7 @@ type Pick =
       shaded?: boolean;
       labels?: string[];
       sites: CutSite[];
+      parallel?: Parallel;
       result?: 'positive' | 'negative' | 'section' | 'outline';
     };
 type Bend = {
@@ -122,6 +126,23 @@ export const beginRaise = (
   shift: ['0', '0'],
   value: '',
 });
+// Only the typed quantity determines the cut. The other field may be rounded for display.
+function cutValues(source: Surface, cut: Parallel) {
+  const depth = parallelDepth(source, cut.face);
+  const value = Number(cut.value);
+  const height = cut.unit === 'height' ? value : (depth * value) / 100;
+  const percent = cut.unit === 'percent' ? value : (100 * value) / depth;
+  return { depth, height, percent };
+}
+function cutResult(source: Surface, op: Extract<Pick, { mode: 'cut' }>) {
+  if (!op.parallel) return sliceSolid(source, op.sites);
+  return sliceParallel(
+    source,
+    op.parallel.face,
+    cutValues(source, op.parallel).height
+  );
+}
+
 export function outcome({ source, op }: Draft): Surface | null {
   switch (op.mode) {
     case 'net':
@@ -149,9 +170,7 @@ export function outcome({ source, op }: Draft): Surface | null {
       return crease(source, op.sites);
     case 'cut':
       if (op.result === 'outline') return source;
-      return op.result
-        ? (sliceSolid(source, op.sites)?.[op.result] ?? null)
-        : null;
+      return op.result ? (cutResult(source, op)?.[op.result] ?? null) : null;
   }
 }
 export function draftPreview(draft: Draft) {
@@ -318,6 +337,9 @@ export function draftClick(
   } else if (op.mode === 'raise' && !op.base && !op.value) {
     const flat = frontFace(p, at)?.flat;
     if (flat) op.face = faceRef(p, flat).face;
+  } else if (op.mode === 'cut' && op.parallel && !op.result) {
+    const hit = frontFace(p, at);
+    if (hit) op.parallel.face = faceRef(p, hit.flat).face;
   } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
     const site = siteAt(source, p, at);
     if (site) pickSite(op.sites, site, pickCount(op));
@@ -421,6 +443,21 @@ export function drawDraft(
         dot(mid(p.points[a], p.points[b]), 4, paper);
       for (const q of ps) dot(q, 5, accent);
     }
+  } else if (op.mode === 'cut' && op.parallel && !op.result) {
+    const slice = cutResult(source, op);
+    ctx.strokeStyle = 'transparent';
+    path(
+      source.faces[op.parallel.face].map((id) => p.points[id]),
+      true
+    );
+    if (slice) {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      path(
+        slice.section.vertices.map((q) => modelPoint(source, p, q)),
+        true
+      );
+    }
   } else if ((op.mode === 'cut' || op.mode === 'crease') && !op.result) {
     const pos = (q: Vec3) => modelPoint(source, p, q);
     const section =
@@ -463,7 +500,7 @@ export function drawDraft(
     ctx.lineWidth = 4;
     path(h.edge.map((i) => p.points[i]));
   } else if (op.mode === 'cut' && op.result === 'outline') {
-    const slice = sliceSolid(source, op.sites);
+    const slice = cutResult(source, op);
     if (slice) {
       ctx.lineWidth = 3;
       path(
@@ -527,7 +564,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     set: (v: string) => void,
     min: number,
     max: number,
-    step: number
+    step: number | 'any'
   ) =>
     html`<input aria-label=${label} type="number" inputmode="decimal" min=${min} max=${max} step=${step} .value=${live(value)} @input=${(
       event: Event
@@ -797,9 +834,9 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
             : p.a === p.b
               ? labels[p.a]
               : edgeName(p) + ' · ' + rounded(p.t * 100) + '%';
-        const sites = sitesOf(source);
-        const full = op.sites.length === pickCount(op);
-        const sliced = cutting && full ? sliceSolid(source, op.sites) : null;
+        const parallel = cutting ? op.parallel : undefined;
+        const full = !!parallel || op.sites.length === pickCount(op);
+        const sliced = cutting && full ? cutResult(source, op) : null;
         if (op.result && sliced) {
           const choice = (key: NonNullable<Pick['result']>, text: string) =>
             html`<button type="button" aria-pressed=${op.result === key} ?disabled=${!sliced[key]} @click=${edit(
@@ -809,7 +846,17 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
             )}>${text}</button>`;
           return html`
       ${actions(choice('outline', m.drawing_board_build_outline()), choice('section', m.drawing_board_build_section()))}
-      ${actions(choice('positive', m.drawing_board_build_side_a()), choice('negative', m.drawing_board_build_side_b()))}
+      ${
+        parallel
+          ? actions(
+              choice('negative', m.drawing_board_slice_near()),
+              choice('positive', m.drawing_board_slice_far())
+            )
+          : actions(
+              choice('positive', m.drawing_board_build_side_a()),
+              choice('negative', m.drawing_board_build_side_b())
+            )
+      }
       ${
         op.result === 'outline'
           ? html`<label><span>${m.drawing_board_shade_section()}</span><input type="checkbox" .checked=${!!op.shaded} @change=${edit(
@@ -821,14 +868,81 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
       }
       ${note(op.result === 'outline' ? (op.shaded ? m.drawing_board_shade_saved() : m.drawing_board_build_outline_help({ count: sliced.outline.length })) : op.result === 'section' ? m.drawing_board_build_section_help() : m.drawing_board_build_side_help())}
       ${action(
-        m.drawing_board_build_points(),
+        parallel
+          ? m.drawing_board_slice_adjust()
+          : m.drawing_board_build_points(),
         edit(() => {
           op.result = undefined;
         })
       )}
       ${actions(cancel, op.result === 'outline' ? action(m.action_apply(), () => cmd.markRegion(sliced.outline, op.shaded ? 'both' : 'outline'), false, true) : apply())}`;
         }
+        const controls = actions(
+          cancel,
+          cutting
+            ? action(
+                m.drawing_board_build_preview(),
+                edit(() => {
+                  op.result = 'outline';
+                }),
+                !sliced,
+                true
+              )
+            : action(
+                m.drawing_board_build_next(),
+                () => next && change(beginFold(next, 0, op)),
+                !next,
+                true
+              )
+        );
+        const methods = cutting
+          ? html`<div class="capy-build-actions" role="group" aria-label=${m.drawing_board_build_cross_section()}>
+        <button type="button" aria-pressed=${!parallel} @click=${edit(() => {
+          op.parallel = undefined;
+        })}>${m.drawing_board_slice_points()}</button>
+        <button type="button" aria-pressed=${!!parallel} @click=${edit(() => {
+          op.parallel ??= { face: 0, unit: 'percent', value: '50' };
+        })}>${m.drawing_board_slice_parallel()}</button>
+      </div>`
+          : nothing;
+        if (parallel) {
+          const { depth, height, percent } = cutValues(source, parallel);
+          const set = (unit: Parallel['unit']) => (value: string) => {
+            parallel.value = value;
+            parallel.unit = unit;
+          };
+          const current = (unit: Parallel['unit'], value: number) =>
+            unit === parallel.unit
+              ? parallel.value
+              : parallel.value && Number.isFinite(value)
+                ? rounded(value)
+                : '';
+          const total = { height: rounded(depth) };
+          return html`
+          ${methods}
+          <label><span>${m.drawing_board_net_base()}</span>
+          <select @change=${(e: Event) => {
+            parallel.face = (e.target as HTMLSelectElement).selectedIndex;
+            cmd.refresh();
+          }}>
+          ${source.faces.map((face, i) => html`<option .selected=${live(i === parallel.face)}>${face.map((v) => labels[v]).join('')}</option>`)}
+          </select></label>
+          <div class="capy-solid-sizes">
+           ${input(m.drawing_board_solid_height(), current('height', height), set('height'), 0, depth, 'any')}
+           ${input(m.drawing_board_slice_percentage(), current('percent', percent), set('percent'), 0, 100, 'any')}
+          </div>
+          <input type="range" class="capy-fold-range" aria-label=${m.drawing_board_slice_position()} min="1" max="99" step="1" .value=${live(String(Math.round(percent)))} @input=${(
+            e: Event
+          ) => {
+            set('percent')((e.target as HTMLInputElement).value);
+            cmd.refresh();
+          }}/>
+          ${sliced ? note(m.drawing_board_slice_help(total)) : height > 0 && height < depth ? invalid : note(m.drawing_board_slice_invalid(total))}
+          ${controls}`;
+        }
+        const sites = sitesOf(source);
         return html`
+      ${methods}
       ${note(cutting ? m.drawing_board_build_pick_cut() : m.drawing_board_build_pick_crease())}
       ${Array.from({ length: pickCount(op) }, (_, i) => {
         const site = op.sites[i];
@@ -871,24 +985,7 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
          </div>`;
       })}
       ${full && !(cutting ? sliced : next) ? note(cutting ? m.drawing_board_build_cut_error() : m.drawing_board_build_crease_error()) : nothing}
-      ${actions(
-        cancel,
-        cutting
-          ? action(
-              m.drawing_board_build_preview(),
-              edit(() => {
-                op.result = 'outline';
-              }),
-              !sliced,
-              true
-            )
-          : action(
-              m.drawing_board_build_next(),
-              () => next && change(beginFold(next, 0, op)),
-              !next,
-              true
-            )
-      )}
+      ${controls}
     `;
       }
     }
@@ -902,5 +999,5 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     raise: m.drawing_board_build_raise,
     shade: m.drawing_board_shade,
   }[op.mode];
-  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-net=${op.mode === 'net'} ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'net' || (op.mode === 'raise' && !op.base) ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
+  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-net=${op.mode === 'net'} ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'net' || (op.mode === 'cut' && !op.result) || (op.mode === 'raise' && !op.base) ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
 }

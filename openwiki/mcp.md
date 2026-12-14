@@ -1224,6 +1224,11 @@ this field when leaving the geometry intact and omit it when replacing the
 geometry. Renderers draw the current surface and dash shared edges at 100%.
 A length mark's optional `dimension` uses 1, 2 or 3 for increasing separation
 from the measured span and negative values to flip the arrow to the other side.
+For a round part, a `section` mark names its part and stores `at.part`,
+`at.t` (strictly between 0 and 1), `at.tilt` (0–90°), `at.bearing` (−180–180°)
+and a boolean `shaded`. The fraction locates the plane along its normal
+through that part. The browser and Rust renderer derive the outline from
+the part dimensions, including straight chords at the caps.
 The geometry guide covers surface bounds, face coordinates and
 the five linked point constructions. The math guide covers dimension arrows,
 leaders and pie angles. The standalone `triangularPyramid` and `rectangularPyramid` forms take width,

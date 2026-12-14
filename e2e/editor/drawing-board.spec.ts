@@ -4562,6 +4562,79 @@ test('solid constructions preview true measurements and save a projected line, a
     .toEqual(['length', 'segment', 'lineFace', 'faceAngle']);
 });
 
+test('parallel cuts keep the exact face distance and preview both sides before applying', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, panel, marks } = await openPhonePyramid(page);
+  await click('Cross-section');
+  await click('Parallel to face');
+  const field = (name: string) =>
+    panel.getByRole('spinbutton', { exact: true, name });
+  await field('Height').fill('2.4');
+  await expect(field('Percentage')).toHaveValue('40');
+  await panel.getByRole('slider').fill('25');
+  await expect(field('Height')).toHaveValue('1.5');
+  await field('Percentage').fill('40');
+  await click('Preview');
+  await click('Base side');
+  await click('Far side');
+  await expect.poll(marks).toEqual([]);
+  await click('Adjust cut');
+  await expect(field('Height')).toHaveValue('2.4');
+  await click('Preview');
+  await click('Highlight on solid');
+  await click('Apply');
+  await expect.poll(marks).toHaveLength(4);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toEqual([]);
+});
+
+test('curved cross-sections save a tilted plane and trim a cone to an editable frustum', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, panel, marks } = await openPhonePyramid(page);
+  const field = (name: string) =>
+    panel.getByRole('spinbutton', { exact: true, name });
+  await choose('Solid', 'Cylinder');
+  await click('Cross-section');
+  await click('Vertical');
+  await field('Tilt (°)').fill('25');
+  await panel.getByRole('checkbox').check();
+  await expect.poll(marks).toEqual([]);
+  await click('Apply');
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { bearing: 0, part: 0, t: 0.5, tilt: 25 },
+      shaded: true,
+      type: 'section',
+    },
+  ]);
+  // Select the upper rim of the saved ellipse in the phone view.
+  await page.mouse.click(157, 422);
+  await field('Direction (°)').fill('-35');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ at: { bearing: -35 }, shaded: true, type: 'section' }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toMatchObject([{ at: { bearing: 0 } }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toEqual([]);
+  await choose('Solid', 'Cone');
+  await click('Cross-section');
+  await field('Height').fill('2');
+  await choose('Result', 'Base side');
+  await click('Apply');
+  await expect(
+    panel.getByRole('combobox', { exact: true, name: 'Solid' })
+  ).toHaveValue('frustum');
+  await expect(field('Height')).toHaveValue('2');
+  await expect(field('Bottom radius')).toHaveValue('3');
+  await expect(field('Top radius')).toHaveValue('2');
+});
+
 test('a three-point cross-section highlights the intact pyramid in one undo step or keeps one side', async ({
   page,
 }) => {

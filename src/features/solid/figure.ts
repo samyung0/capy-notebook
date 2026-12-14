@@ -34,6 +34,7 @@ import {
   type Vec,
   type Vec3,
 } from './mesh';
+import { roundSection } from './roundSection';
 import { occluders, planarConvex, splitVisibility } from './surface';
 
 /* A solid card's drawing (Epo 2026-12-05, B1/R1/P1; 2026-12-06, S1/C1/H1): its
@@ -463,8 +464,8 @@ export function facesBend(solid: Solid, a: Flat, b: Flat) {
 
 // ---------------------------------------------------------------- the figure
 
-export type FigureLine = {
-  line: [Vec, Vec];
+export type FigureLine<Path extends Vec[] = [Vec, Vec]> = {
+  line: Path;
   style: 'solid' | 'dashed' | 'dotted';
   weight: 1 | 2 | 3;
 };
@@ -548,12 +549,12 @@ export type FigureMark = {
   dot?: Vec;
   id: string;
   label?: { at: Vec; text: string };
-  /** A segment, or the lines an angle draws for itself. */
-  lines?: FigureLine[];
   /** Right angles' squares. */
   squares?: Vec[][];
-  type: Exclude<MarkType, 'name'>;
-};
+} & (
+  | { type: 'section'; lines: [FigureLine<Vec[]>] }
+  | { type: Exclude<MarkType, 'name' | 'section'>; lines?: FigureLine[] }
+);
 
 /** What is drawn, on the screen: the edges in view (each run one line), those
  * behind, a sphere's outline, the ready-made centres the marks use, the names
@@ -874,6 +875,18 @@ export function figureOf(
 
   const drawn = marks.flatMap((mark): FigureMark[] => {
     switch (mark.type) {
+      case 'section': {
+        const rim = roundSection(solid, mark.at).map((q) => p.onScreen(q));
+        if (rim.length < 3) return [];
+        return [
+          {
+            id: mark.id,
+            lines: [{ line: [...rim, rim[0]], style: 'solid', weight: 3 }],
+            shade: mark.shaded ? rim : undefined,
+            type: 'section',
+          },
+        ];
+      }
       case 'shade': {
         const points = mark.at.map((ref) => pointOf(solid, ref));
         if (

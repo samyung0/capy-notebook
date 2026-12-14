@@ -652,3 +652,4 @@
 - Epo approved (2026-12-14) matching net edges, optional original corner letters, decluttering near closure, layout thumbnails and play/pause. src/features/blocksuite/solidNet.ts src/features/solid/figure.ts collaboration-rs/crates/picture/src/kinds/solid/figure.rs
 - Epo approved (2026-12-14) guided perpendicular projections, line-to-plane and dihedral angles, and external dimension arrows for solids. src/features/blocksuite/boardSolidEditor.ts src/features/blocksuite/solidPlanes.ts src/features/solid/figure.ts
 - Epo approved (2026-12-14) keeping tapped solid dimension labels editable until confirmation or a tap elsewhere. src/features/blocksuite/boardSolidEditor.ts
+- Epo approved (2026-12-14) parallel cuts at an exact height or ratio and curved cross-sections of cylinders, cones and spheres. src/features/solid/construction.ts src/features/solid/roundSection.ts src/features/blocksuite/solidConstruction.ts src/features/blocksuite/solidRoundCut.ts
