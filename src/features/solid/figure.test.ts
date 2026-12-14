@@ -3,6 +3,7 @@ import { isId } from '@/features/blocksuite/boardRules';
 import { catchAt } from './catch';
 import {
   type Box,
+  cardFigure,
   chain,
   DEFAULT_TURN,
   degreesAt,
@@ -1238,4 +1239,91 @@ it('fills the projected section behind the mesh and bounds its polygon', () => {
   const svg = figureSvg(fig, { ink: '#111', quiet: '#555' });
   expect(svg).toContain('fill-opacity="0.22"');
   expect(svg.indexOf('fill-opacity')).toBeLessThan(svg.indexOf('stroke-width'));
+});
+
+it('sets dimensions off a solid with extension lines and a gap for the text', () => {
+  const form = stack(NEW_PARTS.cuboid);
+  const mark: SolidMark = {
+    at: { edge: [0, 1], part: 0 },
+    dimension: 2,
+    id: 'width',
+    on: made('cuboid'),
+    text: '6 cm',
+    type: 'length',
+  };
+  const edge = cardFigure(form, VIEWS.front, 'shown', [mark], 300, 250)
+    .marks[0];
+  expect(edge.label?.at).toEqual([150, 206]);
+  expect(edge.lines?.map((l) => l.line)).toEqual([
+    [
+      [60, 188],
+      [60, 210],
+    ],
+    [
+      [240, 188],
+      [240, 210],
+    ],
+    [
+      [60, 206],
+      [126, 206],
+    ],
+    [
+      [174, 206],
+      [240, 206],
+    ],
+  ]);
+  expect(edge.chevrons?.map((c) => c[1])).toEqual([
+    [60, 206],
+    [240, 206],
+  ]);
+  expect(
+    cardFigure(
+      form,
+      VIEWS.front,
+      'shown',
+      [{ ...mark, dimension: -2 }],
+      300,
+      250
+    ).marks[0].label?.at
+  ).toEqual([150, 134]);
+  for (const level of [-3, -2, -1, 1, 2, 3])
+    expect(isSolidMark({ ...mark, dimension: level }, isId)).toBe(true);
+  for (const level of [0, 4, 1.5, '2'])
+    expect(isSolidMark({ ...mark, dimension: level }, isId)).toBe(false);
+});
+
+it('dimensions round outlines and added segments, using their full span', () => {
+  const segment: SolidMark = {
+    from: { corner: 0, part: 0 },
+    id: 's',
+    on: made('cuboid'),
+    to: { corner: 6, part: 0 },
+    type: 'segment',
+  };
+  const label: SolidMark = {
+    at: { segment: 's' },
+    dimension: 1,
+    id: 'd',
+    on: segment.on,
+    text: 'd',
+    type: 'length',
+  };
+  const figure = cardFigure(
+    stack(NEW_PARTS.cuboid),
+    DEFAULT_TURN,
+    'dashed',
+    [segment, label],
+    360,
+    300
+  );
+  expect(figure.marks.find((m) => m.id === 'd')?.chevrons).toHaveLength(2);
+  const height = cardFigure(
+    stack(NEW_PARTS.cylinder),
+    VIEWS.front,
+    'dashed',
+    [{ ...label, at: { part: 0, side: 'left' }, on: made('cylinder') }],
+    360,
+    300
+  );
+  expect(height.marks[0].chevrons).toHaveLength(2);
 });

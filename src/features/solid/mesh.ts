@@ -107,6 +107,26 @@ export type Solid = {
 export const edgeKey = (a: number, b: number) =>
   a < b ? `${a}-${b}` : `${b}-${a}`;
 
+// Unfolding may split a vertex at the cuts. Face order and the order of
+// corners within each face stay fixed, even when a different base is chosen.
+export function netOrigins(
+  faces: number[][],
+  sourceFaces: number[][]
+): number[] | null {
+  if (faces.length !== sourceFaces.length) return null;
+  const origins: number[] = [];
+  for (const [i, face] of faces.entries()) {
+    const source = sourceFaces[i];
+    if (face.length !== source.length) return null;
+    for (const [k, vertex] of face.entries()) {
+      const previous = origins[vertex];
+      if (previous !== undefined && previous !== source[k]) return null;
+      origins[vertex] = source[k];
+    }
+  }
+  return origins;
+}
+
 /** Corner letters, O and V kept for centres and apexes. */
 export const LETTERS = 'ABCDEFGHIJKLMNPQRSTUWXYZ';
 
@@ -476,6 +496,12 @@ function build(form: SolidForm): Solid {
   }
 
   const corners: Solid['corners'] = [];
+  const base = form[0];
+  const net = base.kind === 'surface' ? base.net : undefined;
+  const origins =
+    base.kind === 'surface' && net?.showLabels && net.labels
+      ? netOrigins(base.faces, net.faces)
+      : null;
   const named = new Set<number>();
   let letter = 0;
   for (const [part, shape] of parts.entries()) {
@@ -494,7 +520,8 @@ function build(form: SolidForm): Solid {
           : pyramid && corner === shape.corners.length - 1
             ? 'V'
             : (LETTERS[letter++] ?? '');
-      corners.push({ letter: text, ref: { corner, part }, vertex });
+      const original = origins && net?.labels?.[origins[corner]];
+      corners.push({ letter: original ?? text, ref: { corner, part }, vertex });
     });
   }
 

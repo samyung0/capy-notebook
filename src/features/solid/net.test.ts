@@ -6,9 +6,9 @@ import {
   hinges,
   sheetOf,
 } from './construction';
-import { figureOf, project, VIEWS } from './figure';
+import { cardFigure, DEFAULT_TURN, figureOf, project, VIEWS } from './figure';
 import { isSolidForm, NEW_PARTS, type SolidKind } from './form';
-import { length3, sub } from './mesh';
+import { length3, netOrigins, solidOf, sub } from './mesh';
 import { netLayouts } from './net';
 import type { Surface } from './surface';
 
@@ -118,4 +118,70 @@ it('dashes five fold lines on a flat cube net independently of hidden edges', ()
         () => true
       )
     ).toBe(false);
+});
+
+it('keeps the four copies of the apex V when the original letters are enabled', () => {
+  const s = preset('pyramid');
+  for (const base of s.faces.keys()) {
+    const flat = netLayouts(s, base)[0].pose(100);
+    if (!flat?.net) throw new Error('Missing pyramid layout');
+    const labels = [...'ABCDV'];
+    const net = { ...flat.net, labels, showLabels: true };
+    const part = { ...flat, id: 'sheet', net };
+    const origins = netOrigins(flat.faces, s.faces);
+    expect(isSolidForm([part], () => true)).toBe(true);
+    const letters = solidOf([part]).corners.map((c) => c.letter);
+    expect(letters).toEqual(origins?.map((i) => labels[i]));
+    if (base !== 0) continue;
+    const draw = (showLabels: boolean) =>
+      cardFigure(
+        [{ ...part, net: { ...net, showLabels } }],
+        VIEWS.front,
+        'shown',
+        [],
+        400,
+        400
+      )
+        .names.map((n) => n.text)
+        .join('');
+    expect(draw(true)).toBe('ABCDVVVV');
+    expect(draw(false)).toBe('ABCDEFGH');
+    for (const patch of [
+      { labels: ['A'] },
+      { labels: [...'ABCD', 'VV'] },
+      { showLabels: 1 },
+      { faces: [s.faces[0].slice().reverse(), ...s.faces.slice(1)] },
+    ])
+      expect(
+        isSolidForm([{ ...part, net: { ...net, ...patch } }], () => true)
+      ).toBe(false);
+  }
+});
+
+it('declutters the nearly folded strip and keeps a manually named corner', () => {
+  const pose = netLayouts(preset('cuboid'), 0)[7].pose(4);
+  if (!pose?.net) throw new Error('Missing cuboid layout');
+  const part = { ...pose, id: 'sheet' };
+  const figure = cardFigure([part], DEFAULT_TURN, 'dashed', [], 165, 140);
+  expect(figure.names.length).toBeLessThan(pose.vertices.length);
+  const hidden = pose.vertices.findIndex(
+    (_, i) => !figure.names.some((n) => n.corner?.corner === i)
+  );
+  const marked = cardFigure(
+    [part],
+    DEFAULT_TURN,
+    'dashed',
+    [
+      {
+        at: { corner: hidden, part: 0 },
+        id: 'name-sheet-surface-' + hidden,
+        on: [{ id: 'sheet', kind: 'surface' }],
+        text: 'X',
+        type: 'name',
+      },
+    ],
+    165,
+    140
+  );
+  expect(marked.names.some((n) => n.text === 'X')).toBe(true);
 });

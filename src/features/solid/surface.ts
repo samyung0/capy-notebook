@@ -15,6 +15,8 @@ import {
 } from './mesh';
 
 export type NetSource = {
+  labels?: string[];
+  showLabels?: boolean;
   vertices: Vec3[];
   faces: number[][];
   parents: number[];

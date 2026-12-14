@@ -54,6 +54,7 @@ import {
 import {
   type CornerRef,
   clearedMarks,
+  type Dimension,
   type FaceRef,
   freeName,
   isSolidForm,
@@ -143,7 +144,14 @@ import {
 } from './solidConstruction';
 import { drawGrid } from './solidGrid';
 import { drawHandles, handleAt, rounded } from './solidHandles';
-import { beginNet, netHold, netKeepsMarks, netTurn } from './solidNet';
+import {
+  advanceNet,
+  beginNet,
+  netHold,
+  netKeepsMarks,
+  netTurn,
+} from './solidNet';
+import { PlaneGuide } from './solidPlanes';
 
 type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
 
@@ -483,8 +491,12 @@ function turnByDrag(
 
 // Moving text can swap sides every frame as the label solver avoids edges.
 // Suppress only the transient editor labels. Restore them on pointer release.
-const whileTurning = (root: HTMLElement, figure: Figure): Figure =>
-  root.hasAttribute('data-turning')
+const whileTurning = (
+  root: HTMLElement,
+  figure: Figure,
+  playing = false
+): Figure =>
+  playing || root.hasAttribute('data-turning')
     ? {
         ...figure,
         marks: figure.marks.map((mark) => ({ ...mark, label: undefined })),
@@ -531,6 +543,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let frame = 0;
   let tool: Tool = 'select';
   let pen: SegmentPen = {};
+  let labelDimension: Dimension | undefined;
+  let planes: PlaneGuide | undefined;
+  const planeSnapshot = () => JSON.stringify([model.form, model.markList]);
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
   /** Whether it was turned here: only then does leaving write the turn. */
   let turned = false;
@@ -554,6 +569,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** The marks made on its parts as they are now, placed on them. */
   const shown = () => placedMarks(model.form, model.markList);
   const letGo = () => {
+    planes = undefined;
     picked = null;
     chosen = null;
     typing = null;
@@ -618,6 +634,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return true;
     },
     onEscape: () => {
+      if (planes) {
+        pick('select');
+        return true;
+      }
       if (reshape) {
         if (reshape.draft?.drag) reshape.draft.drag.end(false);
         else if (reshape.drag) {
@@ -664,6 +684,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return !!found;
     },
     onUpdate: () => {
+      if (planes && planes.snapshot !== planeSnapshot()) planes = undefined;
       // Undo or a peer changed the parts: what was half picked, chosen or being
       // typed belongs to another solid.
       if (reshape) {
@@ -803,13 +824,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const lengthTargetAt = (p: Projection, figure: Figure, at: Vec) => {
     const marks = shown();
     for (const mark of figure.marks) {
-      const line = mark.type === 'segment' && mark.lines?.[0]?.line;
+      if (mark.type !== 'segment') continue;
+      const line = mark.lines?.find(
+        ({ line }) => offLine(at, line).off <= NEAR
+      )?.line;
+      if (!line) continue;
       const segment = marks.find(({ id }) => id === mark.id);
-      if (
-        !(line && segment?.type === 'segment') ||
-        offLine(at, line).off > NEAR
-      )
-        continue;
+      if (segment?.type !== 'segment') continue;
       const [a, b] = [
         pointOf(p.solid, segment.from),
         pointOf(p.solid, segment.to),
@@ -963,14 +984,29 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       mark &&
       label &&
       inBox(at, labelBox(label.at, label.text, labelFont(mark)))
-    )
-      openField(label.at, label.text, labelFont(mark), relabel(mark.id));
+    ) {
+      // On a phone the length controls change the room below the panel.
+      const place =
+        mark.type === 'length'
+          ? figureNow(p).marks.find(({ id }) => id === mark.id)?.label
+          : label;
+      if (place)
+        openField(place.at, place.text, labelFont(mark), relabel(mark.id));
+    }
     redraw();
   };
 
   const clickLabel = (p: Projection, figure: Figure, at: Vec) => {
     const target = lengthTargetAt(p, figure, at);
-    if (!target) return;
+    if (target) labelLength(p, figure, target, labelDimension);
+  };
+
+  const labelLength = (
+    p: Projection,
+    figure: Figure,
+    target: { at: LengthAt; length: number },
+    dimension?: Dimension
+  ) => {
     const on = shown().find(
       (one) => one.type === 'length' && sameLengthAt(one.at, target.at)
     );
@@ -982,25 +1018,29 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const text = m.drawing_board_solid_length_is({
       length: shownLength(target.length),
     });
-    // A label on a segment stands on the segment's parts.
     const { at: where } = target;
-    // A label on a segment stands where the segment does; the segment is
-    // what was clicked, so it is there.
-    const segmentOn = (segment: string) => {
-      const on = model.markList.find((one) => one.id === segment)?.on;
-      if (!on) throw new Error(`No segment ${segment} to label`);
-      return on;
-    };
     const id = crypto.randomUUID();
-    const labelled = (typed: string): SolidMark => {
-      const mark = { at: where, id, text: typed, type: 'length' as const };
-      return 'segment' in where
-        ? { ...mark, on: segmentOn(where.segment) }
-        : storedMark(model.form, mark);
+    const labelled = (typed: string): SolidMark | null => {
+      const mark = {
+        at: where,
+        id,
+        text: typed,
+        type: 'length' as const,
+        ...(dimension ? { dimension } : {}),
+      };
+      if (!('segment' in where)) return storedMark(model.form, mark);
+      // A length belongs to exactly the same parts as its segment. A
+      // peer can remove the segment between opening and committing the field.
+      const on = model.markList.find(
+        (one) => one.id === where.segment && one.type === 'segment'
+      )?.on;
+      return on ? { ...mark, on } : null;
     };
+    const preview = labelled(text);
+    if (!preview) return;
     const place = figureOf(p, model.hiddenEdges, [
       ...model.markList,
-      labelled(text),
+      preview,
     ]).marks.find((one) => one.id === id)?.label?.at;
     if (place)
       openField(
@@ -1008,7 +1048,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         text,
         FONT.length,
         (typed) => {
-          if (typed) addMark(labelled(typed));
+          const mark = typed && labelled(typed);
+          if (mark) addMark(mark);
         },
         true
       );
@@ -1230,6 +1271,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
 
   const click = (at: Vec) => {
+    if (planes) {
+      planes.pick(planes.hit(projection(), at));
+      drawControls();
+      redraw();
+      return;
+    }
     if (reshape) {
       const p = projection();
       if (reshape.draft) {
@@ -1275,6 +1322,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const pick = (id: Tool) => {
     if (reshape?.draft || reshape?.drag) return;
     reshape = undefined;
+    planes = undefined;
     tool = id;
     picked = null;
     chosen = null;
@@ -1305,6 +1353,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     click,
     grab: grabHandle,
     hover: (at) => {
+      if (reshape?.draft?.op.mode === 'net') {
+        reshape.draft.op.hover = at ?? undefined;
+        redraw();
+        return;
+      }
       if (reshape) return;
       pointer = at;
       redraw();
@@ -1457,6 +1510,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   const draw = () => {
     frame = 0;
+    const op = reshape?.draft?.op;
+    if (op?.mode === 'net' && op.playback) {
+      if (advanceNet(op, performance.now())) drawControls();
+      if (op.playback) redraw();
+    }
     if (reshape?.drag) {
       // The six step buttons describe the stored shape. Only the coordinate
       // readouts and the hint change during a drag.
@@ -1485,23 +1543,26 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (reshape.coordinates && reshape.draft?.op.mode !== 'base')
         drawGrid(ctx, p, part, plane, paper.ink, paper.paper, moving, room());
       if (reshape.draft) {
-        if (reshape.draft.op.mode !== 'base')
+        const draftOp = reshape.draft.op;
+        if (draftOp.mode !== 'base') {
+          const net = draftOp.mode === 'net' ? draftOp : undefined;
+          const marks =
+            onOriginal(draftOp) || (net && netKeepsMarks(net))
+              ? model.markList
+              : [];
+          const foldedLetters =
+            net?.open === 0
+              ? net.originalLetters
+                ? net.labels
+                : LETTERS
+              : undefined;
+          const preview = figureOf(p, model.hiddenEdges, marks, foldedLetters);
           paintFigure(
             ctx,
-            whileTurning(
-              root,
-              figureOf(
-                p,
-                model.hiddenEdges,
-                onOriginal(reshape.draft.op) ||
-                  (reshape.draft.op.mode === 'net' &&
-                    netKeepsMarks(reshape.draft.op))
-                  ? model.markList
-                  : []
-              )
-            ),
+            whileTurning(root, preview, !!net?.playback),
             solidInk(paper)
           );
+        }
         drawDraft(
           ctx,
           reshape.draft,
@@ -1561,13 +1622,25 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
       return;
     }
-    const figure = figureNow(p);
+    const preview = planes?.preview;
+    const figure = preview
+      ? figureOf(p, model.hiddenEdges, [
+          ...model.markList,
+          storedMark(model.form, preview.mark),
+        ])
+      : figureNow(p);
     paintFigure(ctx, whileTurning(root, figure), solidInk(paper));
     if (root.hasAttribute('data-turning')) return;
     ctx.save();
     ctx.strokeStyle = BLUE;
     ctx.fillStyle = BLUE;
     ctx.lineCap = 'round';
+    if (planes) {
+      ctx.lineWidth = 3;
+      planes.highlight(p, pointer, fillFace, strokeLine, dotAt);
+      ctx.restore();
+      return;
+    }
     // What a click would pick, and what Select picked.
     const lit = new Set<string>();
     if (chosen) lit.add(chosen);
@@ -1741,6 +1814,61 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       ${sizeRows(form, index)}`;
   };
 
+  const dimensionRows = (mark?: Extract<SolidMark, { type: 'length' }>) => {
+    const offset = mark ? mark.dimension : labelDimension;
+    const change = (value: number) => {
+      const dimension = value ? (value as Dimension) : undefined;
+      if (!mark) {
+        labelDimension = dimension;
+        drawControls();
+        redraw();
+        return;
+      }
+      // Keep the latest text and refs if a peer edited the label.
+      const liveMark = model.markList.find((m) => m.id === mark.id);
+      if (liveMark?.type !== 'length') return;
+      const next = { ...liveMark };
+      if (dimension) next.dimension = dimension;
+      else delete next.dimension;
+      addMark(next);
+    };
+    const names = [
+      m.drawing_board_solid_dimension_text,
+      m.drawing_board_solid_dimension_near,
+      m.drawing_board_solid_dimension_medium,
+      m.drawing_board_solid_dimension_far,
+    ];
+    const spacing = Math.abs(offset ?? 0);
+    return html`<label>
+       <span>${m.drawing_board_solid_dimension()}</span>
+       <select .value=${live(String(spacing))} @change=${(e: Event) => change((e.target as HTMLSelectElement).selectedIndex * Math.sign(offset ?? 1))}>
+         ${names.map((name, i) => html`<option value=${i} ?selected=${i === spacing}>${name()}</option>`)}
+       </select>
+     </label>
+     <button class="capy-solid-add-button" type="button" ?disabled=${!offset} aria-pressed=${!!offset && offset < 0} @click=${() => offset && change(-offset)}>${m.drawing_board_solid_dimension_flip()}</button>`;
+  };
+  const segmentDimension = (id: string) => {
+    const length = model.markList.find(
+      (mark) =>
+        mark.type === 'length' && 'segment' in mark.at && mark.at.segment === id
+    );
+    if (length?.type === 'length') return dimensionRows(length);
+    const add = () => {
+      const line = shown().find((mark) => mark.id === id);
+      if (line?.type !== 'segment') return;
+      const p = projection();
+      const a = pointOf(p.solid, line.from),
+        b = pointOf(p.solid, line.to);
+      if (a && b)
+        labelLength(
+          p,
+          figureNow(p),
+          { at: { segment: id }, length: length3(sub(a, b)) },
+          2
+        );
+    };
+    return html`<button class="capy-solid-add-button" type="button" @click=${add}>${m.drawing_board_solid_dimension_add()}</button>`;
+  };
   const segmentRows = (current: SegmentPen) => {
     const set = <K extends keyof SegmentPen>(key: K, value: SegmentPen[K]) => {
       const edit = <M extends SegmentPen>(mark: M) => {
@@ -2207,9 +2335,44 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     </div>`
         : nothing
     }
+    ${
+      solidOf(form).flats.some((f) => f.radius === null)
+        ? html`<button type="button" class="capy-solid-add-button" @click=${() => {
+            letGo();
+            tool = 'select';
+            pointer = null;
+            const p = projection();
+            planes = new PlaneGuide(p, figureNow(p), shown(), planeSnapshot());
+            drawControls();
+            redraw();
+          }}>${m.graph_construct()}</button>`
+        : nothing
+    }
     ${turnRows()}
   `;
   };
+
+  const planePanel = (guide: PlaneGuide) =>
+    guide.panel(
+      () => {
+        drawControls();
+        redraw();
+      },
+      () => pick('select'),
+      (mark) => {
+        if (
+          planes !== guide ||
+          guide.snapshot !== planeSnapshot() ||
+          model.isLocked() ||
+          gfx.doc.readonly
+        )
+          return;
+        const next = addMark(mark);
+        if (!next) return;
+        pick('select');
+        if (mark.type !== 'segment') nameAngle(next, mark.id);
+      }
+    );
 
   const drawControls = () => {
     root.dataset.tool = tool;
@@ -2227,8 +2390,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           ? segment
           : null;
     render(
-      html`<div class="capy-solid-panel">
-          ${current ? segmentRows(current) : formRows(model.form)}
+      html`${
+        planes
+          ? planePanel(planes)
+          : html`<div class="capy-solid-panel">
+          ${current ? segmentRows(current) : tool === 'label' ? dimensionRows() : segment && segment.type === 'length' ? dimensionRows(segment) : formRows(model.form)}
+          ${segment && segment.type === 'segment' ? segmentDimension(segment.id) : nothing}
           <label>
             <span>${m.drawing_board_solid_hidden_edges()}</span>
             <select .value=${live(model.hiddenEdges)} @change=${setLook}>
@@ -2243,7 +2410,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
               )}
             </select>
           </label>
-        </div>
+        </div>`
+      }
         ${
           typing
             ? html`<input

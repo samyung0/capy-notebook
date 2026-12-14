@@ -189,7 +189,7 @@ The bottom part holds its kind and exactly its sizes:
 {"type":"solid","x":80,"y":80,"w":480,"h":400,"form":[{"id":"s","kind":"surface","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]}
 ```
 
-A surface saved by the Net tool can include `net`. Keep it unchanged when editing marks or the view. Omit it if you replace the vertices or faces, since it describes how the original solid unfolds. Shared edges appear dashed on a fully open net.
+A surface saved by the Net tool can include `net`. Keep it unchanged when editing marks or the view. Omit it if you replace the vertices or faces, since it describes how the original solid unfolds. Shared edges appear dashed on a fully open net. The optional `labels` array holds one capital letter per closed vertex. Set `showLabels` to true inside the net to reuse each letter at the matching split corners.
 
 Corner and face numbers follow the input order. Keep their order and the part id when editing marked geometry. For triangular faces the usual shares apply. On a larger custom face take the enclosing rectangle in the plane of the face, U along its first edge and V perpendicular towards the interior. Use fractions across that rectangle and keep the point inside the polygon. For short labels check the actual projection with `fetch`.
 
@@ -257,6 +257,7 @@ Mark types:
   - an edge `{"part", "edge": [a, b]}`;
   - a segment mark `{"segment": <its id>}`, with the segment's `on`;
   - a round part's side `{"part", "side": "left" | "right"}`, beside its outline there (a cylinder's height, a cone's slant).
+  - Optional `dimension` adds a double arrow and extension lines. Use 1 (near), 2 (medium) or 3 (far). Negative values flip the side. For example, `{"id":"width","type":"length","on":[{"id":"box","kind":"cuboid"}],"at":{"part":0,"edge":[0,1]},"dimension":2,"text":"6 cm"}` labels AB.
 
 Text is up to {{.Limit.SOLID_TEXT_MAX}} characters. A card shows at most {{.Limit.SOLID_MARKS_MAX}} marks at once and keeps {{.Limit.SOLID_MARKS_KEPT_MAX}}, those hidden with another kind included.
 

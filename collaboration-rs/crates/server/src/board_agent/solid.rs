@@ -318,7 +318,15 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         "faceAngle" => {
             keys(&["faces", "text", "type"]) && Refs::list(mark.get("faces"), 2, |f| refs.face(f))
         }
-        "length" => keys(&["at", "text", "type"]) && refs.length_at(at),
+        "length" => {
+            let valid = if let Some(value) = mark.get("dimension") {
+                finite(value).is_some_and(|n| matches!(n.abs(), 1.0 | 2.0 | 3.0))
+                    && keys(&["at", "text", "type", "dimension"])
+            } else {
+                keys(&["at", "text", "type"])
+            };
+            valid && refs.length_at(at)
+        }
         _ => return Err("unknown solid mark type".into()),
     };
     if !matches!(kind, "segment" | "shade") && !is_text(mark.get("text")) {
@@ -506,6 +514,14 @@ mod tests {
         assert!(mark(
             json!({ "id": "l", "on": on, "type": "length", "at": { "segment": "AG" }, "text": "5 cm" })
         ));
+        for level in [-3, -1, 0, 2, 3, 4] {
+            assert_eq!(
+                mark(
+                    json!({ "id": "l", "on": on, "type": "length", "at": { "segment": "AG" }, "text": "5 cm", "dimension":level })
+                ),
+                !matches!(level, 0 | 4)
+            );
+        }
         assert!(mark(
             json!({ "id": "l", "on": on, "type": "length", "at": { "part": 0, "side": "left" }, "text": "5 cm" })
         ));

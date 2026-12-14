@@ -33,7 +33,14 @@ import { planeDelta } from '@/features/solid/moveSurface';
 import { planarConvex, type Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { rounded } from './solidHandles';
-import { type Net, netKeepsMarks, netPanel, setNetBase } from './solidNet';
+import {
+  drawNetMatch,
+  type Net,
+  netKeepsMarks,
+  netPanel,
+  pinNetEdge,
+  setNetBase,
+} from './solidNet';
 
 type Base = { mode: 'base'; points: Vec[]; spacing: number };
 type Pick =
@@ -289,6 +296,7 @@ export function draftClick(
   at: Vec
 ) {
   if (op.mode === 'net') {
+    if (pinNetEdge(op, p.points, at)) return;
     const hit = frontFace(p, at);
     if (hit && !op.blocked) setNetBase(op, faceRef(p, hit.flat).face);
   } else if (op.mode === 'base') {
@@ -375,6 +383,7 @@ export function drawDraft(
       const face = op.preview.faces[op.base].map((i) => p.points[i]);
       ctx.strokeStyle = 'transparent';
       path(face, true);
+      drawNetMatch(ctx, op, p.points, paper);
     }
   } else if (op.mode === 'base') {
     const n = op.spacing;
@@ -893,5 +902,5 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
     raise: m.drawing_board_build_raise,
     shade: m.drawing_board_shade,
   }[op.mode];
-  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-net=${op.mode === 'net'} ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'raise' && !op.base ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
+  return html`<div class="capy-solid-panel capy-reshape capy-build" ?data-net=${op.mode === 'net'} ?data-slice=${op.mode === 'cut' || op.mode === 'shade'}>${op.mode === 'net' || (op.mode === 'raise' && !op.base) ? nothing : html`<strong>${title()}</strong>`}${body()}${cmd.marked && !keepMarks(op) ? note(m.drawing_board_build_marks()) : nothing}</div>`;
 }

@@ -276,6 +276,7 @@ pub enum Body<R> {
     },
     Length {
         at: LengthAt<R>,
+        dimension: Option<f64>,
         text: Option<String>,
     },
 }
@@ -307,7 +308,12 @@ impl<R> Body<R> {
                 faces: faces.map(to),
                 text,
             },
-            Body::Length { at, text } => Body::Length {
+            Body::Length {
+                at,
+                text,
+                dimension,
+            } => Body::Length {
+                dimension,
                 at: match at {
                     LengthAt::On(at) => LengthAt::On(to(at)),
                     LengthAt::Segment(id) => LengthAt::Segment(id),
@@ -551,6 +557,15 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             }
         }
         "length" => Body::Length {
+            dimension: if f.has("dimension") {
+                let level = f.number("dimension")?;
+                if !matches!(level.abs(), 1.0 | 2.0 | 3.0) {
+                    return Err(f.wrong());
+                }
+                Some(level)
+            } else {
+                None
+            },
             at: f.inner(f.get("at"))?.length_at()?,
             text: text()?,
         },

@@ -1,4 +1,5 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
+import { netOrigins } from './mesh';
 import { type Surface, validSurface } from './surface';
 
 /* A solid card's stored value (Epo 2026-12-05, B1/R1/P1; 2026-12-06 round 3,
@@ -216,6 +217,9 @@ export type LengthAt =
   | { segment: string }
   | { part: number; side: 'left' | 'right' };
 
+/** Magnitude selects the spacing. Negative offsets flip the arrows. */
+export type Dimension = 1 | 2 | 3 | -1 | -2 | -3;
+
 /** A part a mark stands on: its id and the kind it was made on. */
 export type MarkPart = { id: string; kind: SolidKind };
 
@@ -243,7 +247,7 @@ type MarkBody =
       type: 'lineFace';
     }
   | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
-  | { at: LengthAt; text: string; type: 'length' };
+  | { at: LengthAt; text: string; type: 'length'; dimension?: Dimension };
 
 /** A mark as stored: `on` holds the parts it stands on, bottom up, by id with
  * the kind each was made on (a label on a segment, its segment's), and each
@@ -512,7 +516,7 @@ export function isSolidForm(
       ]) &&
       validSurface(base.vertices, base.faces) &&
       (!('net' in base) ||
-        (Array.isArray(base.faces) && validNet(base.net, base.faces.length)))
+        (Array.isArray(base.faces) && validNet(base.net, base.faces)))
     );
   return (
     holds(base, SIZE_KEYS[kinds[0]]) &&
@@ -520,13 +524,33 @@ export function isSolidForm(
   );
 }
 
-function validNet(net: unknown, count: number) {
-  if (!isObject(net) || !keysAre(net, ['vertices', 'faces', 'parents', 'open']))
+const NET_LETTER = /^[A-Z]$/;
+function validNet(net: unknown, faces: number[][]) {
+  const count = faces.length;
+  if (
+    !isObject(net) ||
+    !keysAre(net, [
+      'vertices',
+      'faces',
+      'parents',
+      'open',
+      ...('labels' in net ? ['labels'] : []),
+      ...('showLabels' in net ? ['showLabels'] : []),
+    ])
+  )
     return false;
   return (
     Array.isArray(net.faces) &&
-    net.faces.length === count &&
+    Array.isArray(net.vertices) &&
     validSurface(net.vertices, net.faces) &&
+    netOrigins(faces, net.faces) !== null &&
+    (!('showLabels' in net) || typeof net.showLabels === 'boolean') &&
+    (!('labels' in net) ||
+      (Array.isArray(net.labels) &&
+        net.labels.length === net.vertices.length &&
+        net.labels.every(
+          (label) => typeof label === 'string' && NET_LETTER.test(label)
+        ))) &&
     Array.isArray(net.parents) &&
     net.parents.length === count &&
     net.parents.every((p) => isIndex(p, count)) &&
@@ -716,7 +740,17 @@ export function isSolidMark(
       );
     case 'length':
       return (
-        keys('at', 'text', 'type') && isLengthAt(mark.at) && isText(mark.text)
+        keys(
+          'at',
+          'text',
+          'type',
+          ...('dimension' in mark ? ['dimension'] : [])
+        ) &&
+        isLengthAt(mark.at) &&
+        isText(mark.text) &&
+        (!('dimension' in mark) ||
+          (typeof mark.dimension === 'number' &&
+            [1, 2, 3].includes(Math.abs(mark.dimension))))
       );
     default:
       return false;

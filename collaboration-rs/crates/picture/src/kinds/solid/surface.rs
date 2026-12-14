@@ -10,8 +10,14 @@ use std::collections::{HashMap, HashSet};
 use yrs::Any;
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Net {
+    pub flat: bool,
+    pub labels: Option<Vec<char>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Surface {
-    pub flat_net: bool,
+    pub net: Option<Net>,
     pub vertices: Vec<V3>,
     pub faces: Vec<Vec<usize>>,
 }
@@ -50,16 +56,20 @@ pub fn read(fields: &HashMap<String, Any>) -> Option<Surface> {
         let Any::Map(source) = net else {
             return None;
         };
-        if fields.len() != 5 || source.len() != 4 {
+        let expected = 4
+            + usize::from(source.contains_key("labels"))
+            + usize::from(source.contains_key("showLabels"));
+        if fields.len() != 5 || source.len() != expected {
             return None;
         }
+        let closed = geometry(source)?;
         let n = shape.faces.len();
         let parents = array(source.get("parents")?)?;
         let open = number(source.get("open")?)?;
         if open.fract() != 0.0
             || !(1.0..=100.0).contains(&open)
             || parents.len() != n
-            || geometry(source)?.faces.len() != n
+            || closed.faces.len() != n
         {
             return None;
         }
@@ -73,10 +83,51 @@ pub fn read(fields: &HashMap<String, Any>) -> Option<Surface> {
                 roots += 1;
             }
         }
-        shape.flat_net = open == 100.0;
         if roots != 1 {
             return None;
         }
+        // Each opened vertex maps to the same closed corner on every
+        // incident face. Separate copies at a cut may share that corner.
+        let mut origins = vec![None; shape.vertices.len()];
+        for (face, original) in shape.faces.iter().zip(&closed.faces) {
+            if face.len() != original.len() {
+                return None;
+            }
+            for (&i, &vertex) in face.iter().zip(original) {
+                if origins[i].replace(vertex).is_some_and(|v| v != vertex) {
+                    return None;
+                }
+            }
+        }
+        let show = match source.get("showLabels") {
+            None => false,
+            Some(Any::Bool(v)) => *v,
+            _ => return None,
+        };
+        let mut labels = None;
+        if let Some(raw) = source.get("labels") {
+            let letters = array(raw)?;
+            if letters.len() != closed.vertices.len() {
+                return None;
+            }
+            let mut names = Vec::with_capacity(letters.len());
+            for letter in letters {
+                let Any::String(text) = letter else {
+                    return None;
+                };
+                if text.len() != 1 || !text.as_bytes()[0].is_ascii_uppercase() {
+                    return None;
+                }
+                names.push(char::from(text.as_bytes()[0]));
+            }
+            if show {
+                labels = Some(origins.into_iter().flatten().map(|i| names[i]).collect());
+            }
+        }
+        shape.net = Some(Net {
+            flat: open == 100.0,
+            labels,
+        });
     } else if fields.len() != 4 {
         return None;
     }
@@ -140,7 +191,7 @@ fn geometry(fields: &HashMap<String, Any>) -> Option<Surface> {
     (used.len() == vertices.len() && edges.len() <= SOLID_EDGES_MAX as usize).then_some(Surface {
         vertices,
         faces,
-        flat_net: false,
+        net: None,
     })
 }
 

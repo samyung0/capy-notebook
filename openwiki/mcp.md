@@ -1217,10 +1217,14 @@ fill the polygon beneath the lines when these points form a flat convex loop.
 A standalone `surface` holds indexed faces and 3D vertices for a custom solid or
 open folded sheet. The solid editor saves unfolded surfaces with an optional
 `net` containing the original vertices and faces, a parent index per face
-(the base points to itself) and the percentage open from 1 to 100. Preserve
+(the base points to itself) and the percentage open from 1 to 100. Optional
+`labels` lists the closed corners' uppercase letters. `showLabels` repeats
+those letters on the corresponding open corners when true. Preserve
 this field when leaving the geometry intact and omit it when replacing the
 geometry. Renderers draw the current surface and dash shared edges at 100%.
-The geometry guide covers its bounds, face coordinates and
+A length mark's optional `dimension` uses 1, 2 or 3 for increasing separation
+from the measured span and negative values to flip the arrow to the other side.
+The geometry guide covers surface bounds, face coordinates and
 the five linked point constructions. The math guide covers dimension arrows,
 leaders and pie angles. The standalone `triangularPyramid` and `rectangularPyramid` forms take width,
 depth and height. An arc's `fillTo` also takes an ordered return path along connected segments and arcs. The `statistics` card supports `examBars` and box plots with a separate axis or schematic positions for symbolic labels. Use schematic data for unknowns since readers receive the entire drawing. The `statistics` card in `canvas-math` accepts an `examGrid` with just the two

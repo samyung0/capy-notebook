@@ -6464,7 +6464,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     separating two groups of panels. Choose which panel moves. The signed
     angle is measured from flat and rotates that side rigidly about the crease.
     **Net** unfolds a single convex, closed solid with flat faces. Choose a
-    base by tapping a face or using the list, then try up to eight layouts.
+    base by tapping a face or using the list, then choose from up to eight
+    layout thumbnails. The filled face in each thumbnail is the base.
+    Hover over a cut edge to see its partner. Tap to pin the pair while
+    folding. Filled ends meet filled ends and hollow ends meet hollow ends.
+    **Original letters** repeats the source letters at split corners (such
+    as the four copies of a square pyramid's V). A net hides automatic names
+    within 16 px of an already labelled corner or where the name cannot fit.
+    Renamed corners keep their manual labels. **Play** travels to the opposite
+    endpoint from flat or folded. Pause, drag the slider or choose a new
+    layout to stop. Playback and edge highlights stay local.
     The slider rotates each panel rigidly about its shared edge. When
     simultaneous rotation causes a collision at a sampled position, the
     editor tries opening the end panels earlier. Every slider position is
@@ -6476,6 +6485,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     Changing the cuts or closing the solid can hide annotations, with a
     warning before Apply. Closing the solid or editing its vertices directly
     ends the saved layout. Cancel discards the draft and its rotation.
+    **Construct** works on polygon faces. Select a point and face for a
+    perpendicular, a straight edge or added segment and face for the angle
+    to its plane, or two faces sharing an edge for the inside dihedral
+    angle. The guide shows a distance or angle from model coordinates and
+    previews the drawing before Apply. Perpendicular feet must land on the
+    face. They save as segments with a face coordinate, so reconstruct them
+    after a deformation that changes the perpendicular. The two angle tools
+    save editable `lineFace` and `faceAngle` marks.
+    **Label → Dimension arrows** puts an editable length outside a straight
+    edge, segment or round outline with extension lines and arrowheads.
+    Near, Medium and Far set the spacing. **Flip side** changes the sign.
+    A selected segment also offers **Add dimension**.
     **Cross-section** opens directly on a single flat-sided preset or a closed
     convex custom solid. **Cut** in Edit shape opens the same tool. Choose
     three corners, points along edges or places inside visible faces. Hollow

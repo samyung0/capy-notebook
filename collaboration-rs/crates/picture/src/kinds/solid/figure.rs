@@ -332,8 +332,8 @@ const ARC_SHARE: f64 = 0.125;
 const ANGLE_LABEL_OUT: f64 = 1.9;
 const ARC_STEPS: usize = 16;
 
-/// `lengthLabelAt`: where an edge's length label sits.
-fn length_label_at(p: &Projection, part: Option<usize>, edge: [f64; 2]) -> Option<V2> {
+/// The projected span and plain label position for an edge.
+fn length_edge(p: &Projection, part: Option<usize>, edge: [f64; 2]) -> Option<([V2; 2], V2, V2)> {
     let [a, b] = edge.map(|corner| {
         point_of(
             p.solid,
@@ -343,10 +343,11 @@ fn length_label_at(p: &Projection, part: Option<usize>, edge: [f64; 2]) -> Optio
             },
         )
     });
-    Some(away(
+    let (a, b) = (a?, b?);
+    Some((
+        [p.on_screen(a), p.on_screen(b)],
         p.centre,
-        p.on_screen(mul(add(a?, b?), 0.5)),
-        LENGTH_OUT,
+        away(p.centre, p.on_screen(mul(add(a, b), 0.5)), LENGTH_OUT),
     ))
 }
 
@@ -655,7 +656,13 @@ fn shown_text(text: &Option<String>) -> Option<&String> {
 }
 
 // Same candidates and UTF-16 width estimate as namePlace.
-fn name_place(names: &[Label], runs: [&[Vec<V2>]; 2], at: V2, anchor: V2, text: &str) -> V2 {
+fn name_place(
+    names: &[Label],
+    runs: [&[Vec<V2>]; 2],
+    at: V2,
+    anchor: V2,
+    text: &str,
+) -> Option<V2> {
     let w = 2.0 + 5.0 * text.encode_utf16().count() as f64;
     let h = 9.0;
     let free = |[x, y]: V2| {
@@ -687,7 +694,7 @@ fn name_place(names: &[Label], runs: [&[Vec<V2>]; 2], at: V2, anchor: V2, text: 
         })
     };
     if free(at) {
-        return at;
+        return Some(at);
     }
     for (dx, dy) in [
         (1, -1),
@@ -704,10 +711,10 @@ fn name_place(names: &[Label], runs: [&[Vec<V2>]; 2], at: V2, anchor: V2, text: 
             anchor[1] + f64::from(dy) * NAME_OUT,
         ];
         if free(next) {
-            return next;
+            return Some(next);
         }
     }
-    at
+    None
 }
 
 /// `figureOf`: the solid and the marks made on its parts as they are.
@@ -739,9 +746,9 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     };
     let mut ahead: Vec<[usize; 2]> = Vec::new();
     let mut behind: Vec<[usize; 2]> = Vec::new();
-    let flat_net = form[0].surface.as_ref().is_some_and(|s| s.flat_net);
+    let net = form[0].surface.as_ref().and_then(|s| s.net.as_ref());
     for edge in &solid.edges {
-        if flat_net && edge.faces.len() == 2 {
+        if net.is_some_and(|n| n.flat) && edge.faces.len() == 2 {
             hidden.push(vec![p.points[edge.a], p.points[edge.b]]);
             continue;
         }
@@ -826,6 +833,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
 
     // A corner's latest name mark, of those its parts keep.
     let mut names: Vec<Label> = Vec::new();
+    let mut net_anchors = Vec::<V2>::new();
     for corner in &solid.corners {
         let renamed = marks.iter().rev().find_map(|mark| match &mark.body {
             Body::Name {
@@ -840,7 +848,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         });
         let text = match renamed {
             Some(Some(text)) => text.clone(),
-            _ => corner.letter.to_owned(),
+            _ => net.and_then(|n| n.labels.as_ref()).map_or_else(
+                || corner.letter.to_owned(),
+                |labels| labels[corner.corner].to_string(),
+            ),
         };
         if text.is_empty() {
             continue;
@@ -851,8 +862,23 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         } else {
             away(p.centre, [x, y], NAME_OUT)
         };
+        if net.is_some()
+            && renamed.is_none()
+            && net_anchors
+                .iter()
+                .any(|&[a, b]| (x - a).hypot(y - b) < 16.0)
+        {
+            continue;
+        }
+        let position = name_place(&names, [&edges, &hidden], at, [x, y], &text);
+        if net.is_some() {
+            if renamed.is_none() && position.is_none() {
+                continue;
+            }
+            net_anchors.push([x, y]);
+        }
         names.push(Label {
-            at: name_place(&names, [&edges, &hidden], at, [x, y], &text),
+            at: position.unwrap_or(at),
             text,
         });
     }
@@ -1003,14 +1029,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 };
                 let screen = p.on_screen(at);
                 if let Some(text) = shown_text(text) {
+                    let label = away(p.centre, screen, NAME_OUT);
                     names.push(Label {
-                        at: name_place(
-                            &names,
-                            [&edges, &hidden],
-                            away(p.centre, screen, NAME_OUT),
-                            screen,
-                            text,
-                        ),
+                        at: name_place(&names, [&edges, &hidden], label, screen, text)
+                            .unwrap_or(label),
                         text: text.clone(),
                     });
                 }
@@ -1157,35 +1179,48 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     ..FigureMark::new(id, MarkKind::FaceAngle)
                 });
             }
-            Body::Length { at, text } => {
+            Body::Length {
+                at,
+                text,
+                dimension,
+            } => {
                 let Some(text) = shown_text(text) else {
                     continue;
                 };
                 let place = match at {
                     LengthAt::Segment(segment_id) => segment(segment_id).map(|line| {
-                        beside_line(line.map(|q| p.on_screen(q)), p.centre, SEGMENT_OUT)
+                        let span = line.map(|q| p.on_screen(q));
+                        (span, p.centre, beside_line(span, p.centre, SEGMENT_OUT))
                     }),
                     LengthAt::On(Ref {
                         part,
                         at: At::LengthEdge(edge),
-                    }) => length_label_at(p, *part, *edge),
+                    }) => length_edge(p, *part, *edge),
                     LengthAt::On(Ref {
                         part,
                         at: At::Side(side),
                     }) => side_outlines(p, *part)
                         .into_iter()
                         .find(|outline| outline.side == *side)
-                        .map(|outline| beside_line(outline.line, outline.axis, SIDE_OUT)),
+                        .map(|outline| {
+                            (
+                                outline.line,
+                                outline.axis,
+                                beside_line(outline.line, outline.axis, SIDE_OUT),
+                            )
+                        }),
                     LengthAt::On(_) => None,
                 };
-                if let Some(place) = place {
-                    drawn.push(FigureMark {
-                        label: Some(Label {
-                            at: place,
-                            text: text.clone(),
-                        }),
-                        ..FigureMark::new(id, MarkKind::Length)
+                if let Some((line, axis, label)) = place {
+                    let mut mark = FigureMark::new(id, MarkKind::Length);
+                    let at = dimension
+                        .and_then(|level| dimension_arrow(&mut mark, line, axis, text, level))
+                        .unwrap_or(label);
+                    mark.label = Some(Label {
+                        at,
+                        text: text.clone(),
                     });
+                    drawn.push(mark);
                 }
             }
             Body::Name { .. } => {}
@@ -1199,6 +1234,72 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         marks: drawn,
         names,
     }
+}
+
+fn spacing(level: f64) -> f64 {
+    12.0 + 12.0 * level.abs()
+}
+
+/// Keep the text horizontal through the arrow or beside a short projection.
+fn dimension_arrow(
+    mark: &mut FigureMark,
+    [[x, y], [u, v]]: [V2; 2],
+    axis: V2,
+    text: &str,
+    level: f64,
+) -> Option<V2> {
+    let span = js::hypot(u - x, v - y);
+    if span < 1.0 {
+        return None;
+    }
+    let (dx, dy) = ((u - x) / span, (v - y) / span);
+    let sign = level.signum()
+        * if dy * ((x + u) / 2.0 - axis[0]) > dx * ((y + v) / 2.0 - axis[1]) {
+            -1.0
+        } else {
+            1.0
+        };
+    let distance = spacing(level);
+    let at = |along: f64, out: f64| {
+        [
+            x + along * dx - sign * out * dy,
+            y + along * dy + sign * out * dx,
+        ]
+    };
+    let mut stroke = |a, b| {
+        mark.lines.push(FigureLine {
+            line: [a, b],
+            style: Style::Solid,
+            weight: 1,
+        })
+    };
+    for t in [0.0, span] {
+        stroke(at(t, 18.0), at(t, distance + 4.0));
+    }
+    let half = span / 2.0;
+    let w = 4.0 + 5.0 * text.encode_utf16().count() as f64;
+    let gap = dx.abs() * w + dy.abs() * 10.0;
+    let inline = half >= gap + 9.0;
+    if inline {
+        stroke(at(0.0, distance), at(half - gap, distance));
+        stroke(at(half + gap, distance), at(span, distance));
+    } else {
+        stroke(at(0.0, distance), at(span, distance));
+    }
+    let tip = (span / 3.0).min(7.0);
+    for (t, tail) in [(0.0, tip), (span, span - tip)] {
+        mark.chevrons.push(vec![
+            at(tail, distance - tip / 2.0),
+            at(t, distance),
+            at(tail, distance + tip / 2.0),
+        ]);
+    }
+    let offset = if inline {
+        0.0
+    } else {
+        dy.abs() * w + dx.abs() * 11.0
+    };
+    Some(at(half, distance + offset))
 }
 
 /// `bestSeen`: the line in a face from `at` best seen beside the line to
@@ -1238,8 +1339,32 @@ fn best_seen(p: &Projection, flat: &Flat, at: V3, other: V3) -> V3 {
 
 /// `cardPad`: room a card leaves round its solid for names and lengths:
 /// the mock's 36 px, less on a small card.
-fn card_pad(w: f64, h: f64) -> f64 {
-    js::min(36.0, 0.18 * js::min(w, h))
+fn card_pad(w: f64, h: f64, form: &[Part], marks: &[Mark]) -> f64 {
+    let side = js::min(w, h);
+    let mut pad = js::min(36.0, 0.18 * side);
+    if marks.iter().any(|m| {
+        matches!(
+            m.body,
+            Body::Length {
+                dimension: Some(_),
+                ..
+            }
+        )
+    }) {
+        for m in placed_marks(form, marks) {
+            if let Body::Length {
+                dimension: Some(level),
+                text,
+                ..
+            } = m.body
+                && let Some(label) = shown_text(&text)
+            {
+                let width = 4.0 + 5.0 * label.encode_utf16().count() as f64;
+                pad = pad.max((side * 0.28).min(spacing(level) + width.max(12.0)));
+            }
+        }
+    }
+    pad
 }
 
 /// `cardFigure`: a solid drawn to fill a card of `w` by `h`.
@@ -1252,7 +1377,7 @@ pub fn card_figure(
     w: f64,
     h: f64,
 ) -> Figure {
-    let p = project(solid, turn, [0.0, 0.0, w, h], card_pad(w, h));
+    let p = project(solid, turn, [0.0, 0.0, w, h], card_pad(w, h, form, marks));
     figure_of(&p, form, look, marks)
 }
 
@@ -1305,6 +1430,58 @@ mod tests {
 
     const CUBOID: &str = r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3}]"#;
     const CARD: [f64; 2] = [300.0, 250.0];
+
+    #[test]
+    fn net_corner_names_follow_the_original_faces_and_hide_when_crowded() {
+        let sheet = r#"[{"id":"n","kind":"surface","vertices":[[0,0,0],[2,0,0],[2,2,0],[0,2,0],[1,-2,0],[4,1,0],[1,4,0],[-2,1,0]],"faces":[[0,1,2,3],[0,1,4],[1,2,5],[2,3,6],[3,0,7]],"net":{"labels":["A","B","C","D","V"],"showLabels":true,"vertices":[[0,0,0],[2,0,0],[2,2,0],[0,2,0],[1,1,1.7320508076]],"faces":[[0,1,2,3],[0,1,4],[1,2,4],[2,3,4],[3,0,4]],"parents":[0,0,0,0,0],"open":100}}]"#;
+        let front = Turn {
+            pitch: 0.0,
+            yaw: 0.0,
+        };
+        let labels = |net: &str, side| {
+            drawn(net, "[]", front, Look::Shown, [side, side])
+                .names
+                .into_iter()
+                .map(|label| label.text)
+                .collect::<String>()
+        };
+        assert_eq!(labels(sheet, 400.0), "ABCDVVVV");
+        assert_eq!(labels(&sheet.replace("true", "false"), 400.0), "ABCDEFGH");
+        assert!(labels(sheet, 55.0).len() < 8);
+        for bad in [
+            sheet.replace(r#""V""#, r#""VB""#),
+            sheet.replace("true", "1"),
+            sheet.replace("[1,2,4],[2,3,4]", "[2,1,4],[2,3,4]"),
+        ] {
+            assert!(read_form(Some(&Any::from_json(&bad).unwrap()), "solid").is_err());
+        }
+    }
+
+    #[test]
+    fn dimension_arrows_clear_the_text_and_flip_across_the_edge() {
+        let marks = r#"[{"id":"width","type":"length","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"edge":[0,1]},"text":"6 cm","dimension":2}]"#;
+        let front = Turn {
+            pitch: 0.0,
+            yaw: 0.0,
+        };
+        let fig = drawn(CUBOID, marks, front, Look::Shown, CARD);
+        let edge = mark(&fig, "width");
+        assert!(near(edge.label.as_ref().unwrap().at, [150.0, 206.0]));
+        assert!(near(edge.lines[2].line[1], [126.0, 206.0]));
+        assert!(near(edge.lines[3].line[0], [174.0, 206.0]));
+        assert_eq!(edge.chevrons.len(), 2);
+        let flipped = drawn(
+            CUBOID,
+            &marks.replace(":2}", ":-2}"),
+            front,
+            Look::Shown,
+            CARD,
+        );
+        assert!(near(
+            mark(&flipped, "width").label.as_ref().unwrap().at,
+            [150.0, 134.0]
+        ));
+    }
 
     #[test]
     fn custom_face_shares_follow_the_centred_sheet() {

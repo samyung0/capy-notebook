@@ -4406,10 +4406,16 @@ test('a solid net reopens on its saved layout, folds rigidly and cancels locally
   const shape = panel.getByRole('combobox', { exact: true, name: 'Solid' });
   const slider = panel.getByRole('slider', { name: 'Unfold' });
   const base = panel.getByRole('combobox', { name: 'Base face' });
-  const layout = panel.getByRole('combobox', { name: 'Layout' });
+  const layout = (n: number) =>
+    panel.getByRole('button', { exact: true, name: 'Layout ' + n });
   await click('Net');
   await expect(slider).toHaveValue('100');
-  await layout.selectOption({ label: '8' });
+  await layout(8).click();
+  await click('Play');
+  await expect
+    .poll(async () => Number(await slider.inputValue()))
+    .toBeLessThan(100);
+  await click('Pause');
   await slider.fill('4');
   await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
   await click('Folded');
@@ -4420,7 +4426,9 @@ test('a solid net reopens on its saved layout, folds rigidly and cancels locally
   await click('Net');
   const bounds = await panel.boundingBox();
   await base.selectOption({ label: 'EFGH' });
-  await layout.selectOption({ label: '2' });
+  await layout(2).click();
+  const originals = panel.getByRole('checkbox', { name: 'Original letters' });
+  await originals.check();
   await slider.fill('66');
   expect(await panel.boundingBox()).toEqual(bounds);
   await click('Apply');
@@ -4432,7 +4440,8 @@ test('a solid net reopens on its saved layout, folds rigidly and cancels locally
   await click('Net');
   await expect(slider).toHaveValue('66');
   await expect(base).toHaveValue('EFGH');
-  await expect(layout).toHaveValue('2');
+  await expect(layout(2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(originals).toBeChecked();
   await click('Flat');
   await click('Apply');
   await click('Edit vertices and faces');
@@ -4443,6 +4452,80 @@ test('a solid net reopens on its saved layout, folds rigidly and cancels locally
   await click('Apply');
   await click('Edit vertices and faces');
   await expect(panel.getByRole('option', { name: /^Vertex/ })).toHaveCount(8);
+});
+
+test('solid constructions preview true measurements and save a projected line, angles and an external dimension', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Square pyramid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const choose = (name: string, label: string) =>
+    panel.getByRole('combobox', { exact: true, name }).selectOption({ label });
+  const marks = () =>
+    page.evaluate(() => {
+      type Card = {
+        type: string;
+        markList: { type: string; text?: string; dimension?: number }[];
+      };
+      const root = document.querySelector(
+        'affine-edgeless-root'
+      ) as unknown as { gfx: { layer: { canvasElements: Card[] } } };
+      return root.gfx.layer.canvasElements.find((el) => el.type === 'solid')
+        ?.markList;
+    });
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Construct');
+  await choose('Point', 'V');
+  await choose('Face', 'ABCD');
+  await expect(panel.locator('output')).toHaveText('6');
+  await click('Cancel');
+  await expect.poll(marks).toHaveLength(0);
+  await click('Label');
+  const before = await panel.boundingBox();
+  await choose('Dimension arrows', 'Medium');
+  expect(await panel.boundingBox()).toEqual(before);
+  // Middle of AB on the default 5 by 6 pyramid in the phone view.
+  await page.mouse.click(139, 518);
+  const field = page.locator('.capy-chart-label');
+  await field.fill('5 cm');
+  await field.press('Enter');
+  await expect
+    .poll(marks)
+    .toContainEqual(
+      expect.objectContaining({ dimension: 2, text: '5 cm', type: 'length' })
+    );
+  await click('Select (drag empty paper to turn)');
+  await click('Construct');
+  await choose('Point', 'V');
+  await choose('Face', 'ABCD');
+  await click('Apply');
+  for (const [mode, source, first, target, reading] of [
+    ['Line to plane', 'Line', 'VA', 'Face', '59.5°'],
+    ['Dihedral angle', 'First face', 'ABV', 'Second face', '67.4°'],
+  ]) {
+    await click('Construct');
+    await choose('Construction', mode);
+    await choose(source, first);
+    await choose(target, 'ABCD');
+    await expect(panel.locator('output')).toHaveText(reading);
+    await click('Apply');
+    await field.press('Enter');
+  }
+  await expect
+    .poll(async () => (await marks())?.map((mark) => mark.type))
+    .toEqual(['length', 'segment', 'lineFace', 'faceAngle']);
 });
 
 test('a three-point cross-section highlights the intact pyramid in one undo step or keeps one side', async ({
