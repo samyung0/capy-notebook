@@ -3662,6 +3662,8 @@
   "drawing_board_label_face_help": "选取可见的平面，标注会随立体转动。",
   "drawing_board_label_free_help": "点选任意位置放置文字。立体转动时，文字保持原位。",
   "drawing_board_label_move": "移动文字",
+  "drawing_board_label_drag_hint": "拖动标注可移动位置，轻点可编辑。",
+  "drawing_board_reset_label_position": "重置标注位置",
   "drawing_board_label_text": "标注文字",
   "drawing_board_label_here": "输入文字",
   "drawing_board_solid_angle": "角度",

@@ -1,4 +1,5 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
+import { LABEL_OFFSET_MAX } from '@/features/graph/model';
 import { netOrigins } from './mesh';
 import { type Surface, validSurface } from './surface';
 
@@ -264,7 +265,7 @@ export type SegmentPen = {
  * shade or section, a segment joining two points, an angle at a point, the angle
  * between a line and a face, the angle between two faces along their shared
  * edge, and a length label. */
-type MarkBody = { size?: number } & (
+type MarkBody = { size?: number; labelOffset?: [number, number] } & (
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
   | { at: TextAt; text: string; type: 'text' }
@@ -734,20 +735,40 @@ export function isSolidMark(
     isId,
     on.length === 1 && on[0].kind === 'surface'
   );
+  const hasOffset = Object.hasOwn(mark, 'labelOffset');
+  if (
+    hasOffset &&
+    (!Array.isArray(mark.labelOffset) ||
+      mark.labelOffset.length !== 2 ||
+      !mark.labelOffset.every(
+        (d) => typeof d === 'number' && Math.abs(d) <= LABEL_OFFSET_MAX
+      ))
+  )
+    return false;
   const hasSize = Object.hasOwn(mark, 'size');
   if (
-    hasSize &&
+    (hasSize || hasOffset) &&
     (mark.type === 'segment' ||
       mark.type === 'shade' ||
-      (mark.type === 'section' && !mark.measure) ||
-      typeof mark.size !== 'number' ||
+      (mark.type === 'section' && !mark.measure))
+  )
+    return false;
+  if (
+    hasSize &&
+    (typeof mark.size !== 'number' ||
       !Number.isInteger(mark.size) ||
       mark.size < BOARD_CATALOG.limits.TEXT_SIZE_MIN ||
       mark.size > BOARD_CATALOG.limits.TEXT_SIZE_MAX)
   )
     return false;
   const keys = (...rest: string[]) =>
-    keysAre(mark, ['id', 'on', ...rest, ...(hasSize ? ['size'] : [])]);
+    keysAre(mark, [
+      'id',
+      'on',
+      ...rest,
+      ...(hasSize ? ['size'] : []),
+      ...(hasOffset ? ['labelOffset'] : []),
+    ]);
   const labelKeys = () => (Object.hasOwn(mark, 'text') ? ['text'] : []);
   const validLabel = () =>
     !Object.hasOwn(mark, 'text') || (isText(mark.text) && mark.text.length > 0);
@@ -773,7 +794,8 @@ export function isSolidMark(
         mark.text.length > 0 &&
         isObject(at) &&
         ('x' in at
-          ? keysAre(at, ['part', 'x', 'y']) &&
+          ? !hasOffset &&
+            keysAre(at, ['part', 'x', 'y']) &&
             at.part === 0 &&
             isShare(at.x, 0) &&
             isShare(at.y, 0)

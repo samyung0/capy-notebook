@@ -1242,6 +1242,37 @@ it('draws a round section as one closed outline and optionally fills its interio
   expect(outline.shade).toBeUndefined();
 });
 
+it('keeps manual labels relative to the vertex and edge across rotations', () => {
+  const on = made('cuboid');
+  const marks: SolidMark[] = [
+    {
+      at: corner(0, 0),
+      id: 'name-p0-cuboid-0',
+      labelOffset: [12, -20],
+      on,
+      text: 'P',
+      type: 'name',
+    },
+    {
+      at: { edge: [0, 1], part: 0, t: 0.25 },
+      id: 'edge',
+      labelOffset: [-10, 30],
+      on,
+      text: 'Base',
+      type: 'text',
+    },
+  ];
+  for (const turn of [DEFAULT_TURN, VIEWS.front]) {
+    const p = project(cuboid, turn, { h: 250, w: 300, x: 0, y: 0 }, 'box', 36);
+    const figure = figureOf(p, 'dashed', marks);
+    const [[x, y], [u, v]] = p.points;
+    expect(figure.names[0].at).toEqual([x + 12, y - 20]);
+    expect(figure.marks[0].label?.at[0]).toBeCloseTo(x * 0.75 + u * 0.25 - 10);
+    expect(figure.marks[0].label?.at[1]).toBeCloseTo(y * 0.75 + v * 0.25 + 30);
+    expect(figure.marks[0].lines).toHaveLength(1);
+  }
+});
+
 it('leaves text on the card when turned and carries attached text with its face or edge', () => {
   const text: SolidMark = {
     at: { part: 0, x: 0.2, y: 0.8 },
@@ -1361,6 +1392,16 @@ it('sets dimensions off a solid with extension lines and a gap for the text', ()
   const edge = cardFigure(form, VIEWS.front, 'shown', [mark], 300, 250)
     .marks[0];
   expect(edge.label?.at).toEqual([150, 206]);
+  const raised = cardFigure(
+    form,
+    VIEWS.front,
+    'shown',
+    [{ ...mark, labelOffset: [16, -20] }],
+    300,
+    250
+  ).marks[0];
+  expect(raised.label?.at).toEqual([166, 186]);
+  expect(raised.lines).toHaveLength(3);
   expect(edge.lines?.map((l) => l.line)).toEqual([
     [
       [60, 188],

@@ -751,7 +751,13 @@ fn half_width(text: &str, ratio: f64) -> f64 {
     2.0 + 4.0 * text.encode_utf16().count() as f64 * ratio
 }
 
+fn manual_position(frame: [f64; 4], [x, y]: V2, [dx, dy]: V2, text: &str, size: f64) -> V2 {
+    let ratio = size / 13.0;
+    within_card(frame, [x + dx, y + dy], half_width(text, ratio), ratio)
+}
+
 struct LabelSpace<'a> {
+    offset: Option<V2>,
     size: Option<f64>,
     p: &'a Projection<'a>,
     runs: [&'a [Vec<V2>]; 3],
@@ -760,6 +766,11 @@ struct LabelSpace<'a> {
 }
 
 impl LabelSpace<'_> {
+    fn position(&self, anchor: V2, text: &str, base: f64) -> V2 {
+        self.offset.map_or(anchor, |d| {
+            manual_position(self.p.frame, anchor, d, text, self.size.unwrap_or(base))
+        })
+    }
     fn annotate(
         &self,
         mark: &mut FigureMark,
@@ -861,11 +872,15 @@ impl LabelSpace<'_> {
                     (-x, d),
                 ]
             });
-        let at = std::iter::once((0.0, 0.0))
-            .chain(positions)
-            .map(|(dx, dy)| candidate(dx, dy))
-            .find(free)
-            .unwrap_or_else(|| candidate(0.0, if has_span { -15.0 } else { 0.0 }));
+        let at = if let Some([dx, dy]) = self.offset {
+            candidate(dx, dy)
+        } else {
+            std::iter::once((0.0, 0.0))
+                .chain(positions)
+                .map(|(dx, dy)| candidate(dx, dy))
+                .find(free)
+                .unwrap_or_else(|| candidate(0.0, if has_span { -15.0 } else { 0.0 }))
+        };
         let [x, y] = at;
         let (dx, dy) = (x - anchor[0], y - anchor[1]);
         if js::hypot(dx, dy) > 28.0 {
@@ -1012,12 +1027,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         at: At::Corner(at),
                     },
                 text,
-            } if *part == Some(corner.part) && *at == corner.corner as f64 => {
-                Some((text, mark.size))
-            }
+            } if *part == Some(corner.part) && *at == corner.corner as f64 => Some((text, mark)),
             _ => None,
         });
-        let size = renamed.and_then(|(_, s)| s);
+        let size = renamed.and_then(|(_, m)| m.size);
         let text = match renamed.map(|(text, _)| text) {
             Some(Some(text)) => text.clone(),
             _ => net.and_then(|n| n.labels.as_ref()).map_or_else(
@@ -1042,14 +1055,24 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         {
             continue;
         }
-        let position = name_place(
-            &names,
-            [&edges, &hidden],
-            at,
-            [x, y],
-            &text,
-            size.unwrap_or(14.0),
-        );
+        let position = if let Some(d) = renamed.and_then(|(_, m)| m.label_offset) {
+            Some(manual_position(
+                p.frame,
+                [x, y],
+                d,
+                &text,
+                size.unwrap_or(14.0),
+            ))
+        } else {
+            name_place(
+                &names,
+                [&edges, &hidden],
+                at,
+                [x, y],
+                &text,
+                size.unwrap_or(14.0),
+            )
+        };
         if net.is_some() {
             if renamed.is_none() && position.is_none() {
                 continue;
@@ -1212,9 +1235,16 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         });
     let corner_count = names.len();
     let mut drawn: Vec<FigureMark> = Vec::new();
-    for Placed { id, body, size } in &marks {
+    for Placed {
+        id,
+        body,
+        size,
+        label_offset,
+    } in &marks
+    {
         let size = *size;
         let space = LabelSpace {
+            offset: *label_offset,
             size,
             p,
             runs: [&edges, &hidden, rim.as_slice()],
@@ -1331,15 +1361,19 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     let label = away(p.centre, screen, NAME_OUT);
                     names.push(Label {
                         size,
-                        at: name_place(
-                            &names,
-                            [&edges, &hidden],
-                            label,
-                            screen,
-                            text,
-                            size.unwrap_or(14.0),
-                        )
-                        .unwrap_or(label),
+                        at: if label_offset.is_some() {
+                            space.position(screen, text, 14.0)
+                        } else {
+                            name_place(
+                                &names,
+                                [&edges, &hidden],
+                                label,
+                                screen,
+                                text,
+                                size.unwrap_or(14.0),
+                            )
+                            .unwrap_or(label)
+                        },
                         text: text.clone(),
                     });
                 }
@@ -1403,7 +1437,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                     arc: Some(arc),
                     label: shown_text(text).map(|text| Label {
                         size,
-                        at: label,
+                        at: space.position(label, text, 17.0),
                         text: text.clone(),
                     }),
                     lines: [a, b]
@@ -1445,7 +1479,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         .zip(shown_text(text))
                         .map(|((_, at), text)| Label {
                             size,
-                            at: *at,
+                            at: space.position(*at, text, 17.0),
                             text: text.clone(),
                         }),
                     arc: arc.map(|(arc, _)| arc),
@@ -1481,7 +1515,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                         .zip(shown_text(text))
                         .map(|((_, at), text)| Label {
                             size,
-                            at: *at,
+                            at: space.position(*at, text, 17.0),
                             text: text.clone(),
                         }),
                     arc: arc.map(|(arc, _)| arc),
@@ -1524,8 +1558,10 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 if let Some((line, axis, label)) = place {
                     let mut mark = FigureMark::new(id, MarkKind::Length);
                     let at = dimension
-                        .and_then(|level| dimension_arrow(&mut mark, line, axis, text, level, size))
-                        .unwrap_or(label);
+                        .and_then(|level| {
+                            dimension_arrow(&mut mark, line, axis, text, level, &space)
+                        })
+                        .unwrap_or_else(|| space.position(label, text, 13.0));
                     mark.label = Some(Label {
                         size,
                         at,
@@ -1558,7 +1594,7 @@ fn dimension_arrow(
     axis: V2,
     text: &str,
     level: f64,
-    size: Option<f64>,
+    space: &LabelSpace,
 ) -> Option<V2> {
     let span = js::hypot(u - x, v - y);
     if span < 1.0 {
@@ -1589,13 +1625,28 @@ fn dimension_arrow(
         stroke(at(t, 18.0), at(t, distance + 4.0));
     }
     let half = span / 2.0;
-    let ratio = size.unwrap_or(13.0) / 13.0;
+    let ratio = space.size.unwrap_or(13.0) / 13.0;
     let w = 4.0 + 5.0 * text.encode_utf16().count() as f64 * ratio;
     let gap = dx.abs() * w + dy.abs() * 10.0 * ratio;
     let inline = half >= gap + 9.0;
-    if inline {
-        stroke(at(0.0, distance), at(half - gap, distance));
-        stroke(at(half + gap, distance), at(span, distance));
+    let offset = if inline {
+        0.0
+    } else {
+        dy.abs() * w + dx.abs() * 11.0 * ratio
+    };
+    let label = space.position(at(half, distance + offset), text, 13.0);
+    let mid = at(half, distance);
+    let (du, dv) = (label[0] - mid[0], label[1] - mid[1]);
+    let centre = half + dx * du + dy * dv;
+    if (dx * dv - dy * du).abs() < dy.abs() * w + dx.abs() * 10.0 * ratio
+        && (inline || space.offset.is_some())
+    {
+        if centre > gap {
+            stroke(at(0.0, distance), at(span.min(centre - gap), distance));
+        }
+        if centre + gap < span {
+            stroke(at(0.0_f64.max(centre + gap), distance), at(span, distance));
+        }
     } else {
         stroke(at(0.0, distance), at(span, distance));
     }
@@ -1607,12 +1658,7 @@ fn dimension_arrow(
             at(tail, distance + tip / 2.0),
         ]);
     }
-    let offset = if inline {
-        0.0
-    } else {
-        dy.abs() * w + dx.abs() * 11.0 * ratio
-    };
-    Some(at(half, distance + offset))
+    Some(label)
 }
 
 /// `bestSeen`: the line in a face from `at` best seen beside the line to
@@ -1744,6 +1790,35 @@ mod tests {
 
     const CUBOID: &str = r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3}]"#;
     const CARD: [f64; 2] = [300.0, 250.0];
+
+    #[test]
+    fn manual_positions_follow_a_vertex_and_an_edge_through_rotation() {
+        let marks = r#"[
+          {"type":"name","on":[{"id":"b0","kind":"cuboid"}],"id":"name-b0-cuboid-0","at":{"part":0,"corner":0},"text":"P","labelOffset":[12,-20]},
+          {"type":"text","on":[{"id":"b0","kind":"cuboid"}],"id":"edge","at":{"part":0,"edge":[0,1],"t":0.25},"text":"Base","labelOffset":[-10,30]}
+        ]"#;
+        let form = read_form(Some(&Any::from_json(CUBOID).unwrap()), "solid").unwrap();
+        let solid = build(&form);
+        for turn in [
+            DEFAULT,
+            Turn {
+                pitch: 0.0,
+                yaw: 0.0,
+            },
+        ] {
+            let f = drawn(CUBOID, marks, turn, Look::Dashed, CARD);
+            let p = project(&solid, turn, [0., 0., 300., 250.], 36.);
+            let [x, y] = p.points[0];
+            let [u, v] = p.points[1];
+            assert!(near(f.names[0].at, [x + 12., y - 20.]));
+            let edge = mark(&f, "edge");
+            assert!(near(
+                edge.label.as_ref().unwrap().at,
+                [x * 0.75 + u * 0.25 - 10., y * 0.75 + v * 0.25 + 30.]
+            ));
+            assert_eq!(edge.lines.len(), 1);
+        }
+    }
 
     #[test]
     fn free_text_stays_in_frame_while_attached_text_follows_the_solid() {

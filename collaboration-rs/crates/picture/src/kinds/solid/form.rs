@@ -373,6 +373,7 @@ impl<R> Body<R> {
 /// kind each was made on, and its refs by their place in `on`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
+    pub label_offset: Option<[f64; 2]>,
     pub size: Option<f64>,
     pub id: String,
     pub on: Vec<(String, String)>,
@@ -382,6 +383,7 @@ pub struct Mark {
 /// A placed mark (`PlacedMark`): its refs on the form's parts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
+    pub label_offset: Option<[f64; 2]>,
     pub size: Option<f64>,
     pub id: String,
     pub body: Body<Ref<Option<usize>>>,
@@ -634,7 +636,20 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
     } else {
         None
     };
-    let fields = map.len() - usize::from(size.is_some());
+    let label_offset = if f.has("labelOffset") {
+        let offset = f.pair("labelOffset")?;
+        if offset.iter().any(|n| !(-512.0..=512.0).contains(n))
+            || matches!(kind.as_str(), "segment" | "shade")
+            || (kind == "section" && !f.has("measure"))
+            || (kind == "text" && f.inner(f.get("at"))?.has("x"))
+        {
+            return Err(f.wrong());
+        }
+        Some(offset)
+    } else {
+        None
+    };
+    let fields = map.len() - usize::from(size.is_some()) - usize::from(label_offset.is_some());
     let text = || f.text();
     let body = match kind.as_str() {
         "name" => Body::Name {
@@ -805,7 +820,13 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
         },
         _ => return Err(f.wrong()),
     };
-    Ok(Mark { id, on, body, size })
+    Ok(Mark {
+        id,
+        on,
+        body,
+        size,
+        label_offset,
+    })
 }
 
 /// A stored number as an array index: none unless a whole number from 0, as
@@ -883,6 +904,7 @@ pub fn placed_marks(form: &[Part], marks: &[Mark]) -> Vec<Placed> {
             });
             Some(Placed {
                 size: mark.size,
+                label_offset: mark.label_offset,
                 id: mark.id.clone(),
                 body,
             })

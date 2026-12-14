@@ -1,7 +1,8 @@
 import { html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
+import { nudgedLabel } from '@/features/graph/measure';
 import { catchEdge, faceRef, frontFace } from '@/features/solid/catch';
-import type { Projection, Vec } from '@/features/solid/figure';
+import type { Box, Projection, Vec } from '@/features/solid/figure';
 import {
   SOLID_TEXT_MAX,
   type SolidMark,
@@ -28,15 +29,44 @@ export function textAnchor(
     const hit = frontFace(p, at);
     return hit ? { ...faceRef(p, hit.flat), ...hit.place } : null;
   }
-  const frame = p.frame;
+  return freeAt(p.frame, at);
+}
+
+function freeAt(frame: Box, at: Vec) {
   if (frame.w <= 0 || frame.h <= 0) return null;
   const x = (at[0] - frame.x) / frame.w;
   const y = (at[1] - frame.y) / frame.h;
   return {
-    part: 0,
+    part: 0 as const,
     x: Math.min(1, Math.max(0, x)),
     y: Math.min(1, Math.max(0, y)),
   };
+}
+
+// Free text uses the whole frame. A manual offset starts at the projected
+// anchor, so rotating the solid cannot flip it to a new automatic position.
+export function repositionLabel(
+  mark: SolidMark,
+  frame: Box,
+  at: Vec,
+  anchor?: Vec
+): SolidMark | null {
+  if (mark.type === 'text' && 'x' in mark.at) {
+    const next = freeAt(frame, at);
+    return next ? { ...mark, at: next } : null;
+  }
+  if (
+    !anchor ||
+    mark.type === 'segment' ||
+    mark.type === 'shade' ||
+    (mark.type === 'section' && !mark.measure)
+  )
+    return null;
+  const labelOffset = nudgedLabel(undefined, [
+    at[0] - anchor[0],
+    at[1] - anchor[1],
+  ]) ?? [0, 0];
+  return { ...mark, labelOffset };
 }
 
 const placeNames = {

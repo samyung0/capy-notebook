@@ -2935,6 +2935,37 @@ html.dark:not([data-board-light]) .capy-board {
    and the tools then Reset, Front, Side and Top along the bottom. A drag on the
    paper turns it. On a phone too narrow for the panel beside the menu, the panel
    goes under it. */
+/* The first label move creates a mark. Keep the drawing in place when
+   the conversion warning replaces the hint. */
+.capy-solid-drag-hint {
+  display: grid;
+}
+.capy-solid-drag-hint > span {
+  grid-area: 1 / 1;
+}
+.capy-solid-drag-hint [aria-hidden="true"] {
+  visibility: hidden;
+}
+.capy-solid-editor button.capy-solid-reset-label {
+  position: absolute;
+  top: 8px;
+  right: 132px;
+  height: 40px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--affine-text-primary-color);
+  background: var(--affine-background-overlay-panel-color);
+  border: 1px solid var(--affine-border-color);
+}
+@container viewport (420px <= width < 570px) {
+  .capy-solid-editor button.capy-solid-reset-label {
+    top: 56px;
+    right: 8px;
+    max-width: 120px;
+    text-align: center;
+  }
+}
+
 .capy-solid-editor[data-tool="select"] canvas {
   cursor: grab;
 }

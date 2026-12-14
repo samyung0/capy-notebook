@@ -266,6 +266,8 @@ Mark types:
   - a round part's side `{"part", "side": "left" | "right"}`, beside its outline there (a cylinder's height, a cone's slant).
   - Optional `dimension` adds a double arrow and extension lines. Use 1 (near), 2 (medium) or 3 (far). Negative values flip the side. For example, `{"id":"width","type":"length","on":[{"id":"box","kind":"cuboid"}],"at":{"part":0,"edge":[0,1]},"dimension":2,"text":"6 cm"}` labels AB.
 
+To move a label while keeping its attachment, use `labelOffset: [dx, dy]` on the mark. Each value is from -512 to 512 drawing pixels before card scaling, positive right and down. For names, points, attached text and section measurements, the offset starts at the projected point or measurement centre. For angles and lengths it starts at the original caption. Omit it to restore automatic placement. For free text, move its fractional `at.x` and `at.y` instead.
+
 To resize a solid label, set `size` on its mark to a whole number from {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} px, before card scaling. This works on `text`, `point`, `name`, `length`, all three angles, a measured `section` and `sectionLabel`. For an automatic vertex letter, add a `name` with that letter and size. Omit `size` for 14 px names, 17 px angles or 13 px other labels.
 
 Text is up to {{.Limit.SOLID_TEXT_MAX}} characters. A card shows at most {{.Limit.SOLID_MARKS_MAX}} marks at once and keeps {{.Limit.SOLID_MARKS_KEPT_MAX}}, those hidden with another kind included.

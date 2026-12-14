@@ -4475,6 +4475,7 @@ async function openPhonePyramid(page: Page) {
       type Card = {
         type: string;
         markList: {
+          labelOffset?: number[];
           type: string;
           text?: string;
           dimension?: number;
@@ -4518,6 +4519,40 @@ test.describe('solid touch labels', () => {
       .poll(marks)
       .toMatchObject([{ text: 'x cm' }, { text: 'y cm' }]);
   });
+});
+
+test('dragging a vertex name offsets the text in one step and still allows renaming and reset', async ({
+  page,
+}) => {
+  test.slow();
+  const { marks, click } = await openPhonePyramid(page);
+  await click('Select (drag empty paper to turn)');
+  // At phone width the first move replaces the drag hint with the warning.
+  // Tap the dropped label at the same spot after undo and redo.
+  await page.mouse.move(180, 464);
+  await page.mouse.down();
+  await page.mouse.move(212, 456, { steps: 5 });
+  expect(await marks()).toEqual([]);
+  await page.mouse.up();
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { at: { corner: 4, part: 0 }, labelOffset: [32, -23], text: 'V' },
+    ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toHaveLength(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(marks).toHaveLength(1);
+  await page.mouse.click(212, 456);
+  const field = page.locator('.capy-chart-label');
+  await field.fill('P');
+  await field.press('Enter');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ labelOffset: [32, -23], text: 'P' }]);
+  await click('Reset label position');
+  await expect.poll(marks).toMatchObject([{ text: 'P' }]);
+  expect((await marks())?.[0]).not.toHaveProperty('labelOffset');
 });
 
 test('a three-point angle can be renamed from its arc even after clearing the letter', async ({
@@ -4583,6 +4618,15 @@ test('free labels move onto edges and face labels keep a geometric anchor', asyn
   const caption = panel.getByRole('textbox', { name: 'Label text' });
   await caption.fill('Base');
   await caption.press('Enter');
+  await page.mouse.move(80, 313);
+  await page.mouse.down();
+  await page.mouse.move(115, 337, { steps: 4 });
+  await page.mouse.up();
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { at: { x: expect.closeTo(115 / 360, 3) }, size: 26, text: 'Base' },
+    ]);
   await click('Attach to edge');
   await page.mouse.click(139, 518);
   await expect.poll(marks).toMatchObject([

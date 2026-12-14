@@ -257,6 +257,17 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         parts: parts.len() as f64,
     };
     let kind = text(mark.get("type")).ok_or("missing solid mark type")?;
+    let offset = mark.get("labelOffset");
+    if let Some(value) = offset
+        && (matches!(kind, "segment" | "shade")
+            || (kind == "section" && !mark.contains_key("measure"))
+            || !matches!(value, Any::Array(v) if v.len()==2 && v.iter().all(|d|finite(d).is_some_and(|n|n.abs()<=512.0))))
+    {
+        return Err(
+            "labelOffset needs two drawing pixel offsets from -512 to 512 on a labelled mark"
+                .into(),
+        );
+    }
     let size = mark.get("size");
     if let Some(value) = size {
         use board_catalog::limits::{TEXT_SIZE_MAX, TEXT_SIZE_MIN};
@@ -275,6 +286,7 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         let all: Vec<&str> = ["id", "on"]
             .into_iter()
             .chain(size.map(|_| "size"))
+            .chain(offset.map(|_| "labelOffset"))
             .chain(rest.iter().copied())
             .collect();
         keys_are(mark, &all)
@@ -450,7 +462,15 @@ mod tests {
             json!({"part":0,"edge":[0,7],"t":0.5}),
             json!({"part":0,"face":5,"u":-0.5,"v":1.0}),
         ] {
+            let free = anchor.get("x").is_some();
             mark["at"] = anchor;
+            mark["labelOffset"] = json!([-512, 12.5]);
+            assert_eq!(accepts(&mark), !free);
+            for bad in [json!([513, 0]), json!([1]), json!([0, "1"])] {
+                mark["labelOffset"] = bad;
+                assert!(!accepts(&mark));
+            }
+            mark.as_object_mut().unwrap().remove("labelOffset");
             assert!(accepts(&mark));
             for size in [json!(8), json!(96)] {
                 mark["size"] = size;

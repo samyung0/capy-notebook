@@ -68,6 +68,15 @@ it('accepts bounded free and attached text on one owner, with the existing text 
     type: 'text',
   };
   const free = { part: 0, x: 0, y: 1 };
+  const attached = { ...label, at: { edge: [1, 2], part: 0, t: 0.5 } };
+  expect(
+    isSolidMark({ ...attached, labelOffset: [-512, 12.5], size: 18 }, isId)
+  ).toBe(true);
+  for (const labelOffset of [[513, 0], [1], [0, '1'], [0, Number.NaN]])
+    expect(isSolidMark({ ...attached, labelOffset }, isId)).toBe(false);
+  expect(isSolidMark({ ...label, at: free, labelOffset: [10, 10] }, isId)).toBe(
+    false
+  );
   for (const size of [8, 24, 96])
     expect(isSolidMark({ ...label, at: free, size }, isId)).toBe(true);
   for (const size of [7, 8.5, 97, '18', null])

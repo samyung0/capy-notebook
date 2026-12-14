@@ -6681,7 +6681,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     A drag previews locally and writes the mark's optional `size` once on release
     (8–96 whole pixels before card scaling). An untouched vertex gets a name
     mark on resize. This also works for point names, angle letters, lengths
-    and section measurements. An empty text
+    and section measurements. In Select, dragging the text changes its
+    position in one undo step. Free text moves in the frame. Other labels
+    store `labelOffset` in drawing pixels relative to the projected point,
+    measurement centre or original angle or dimension caption. Reset label
+    position restores automatic placement. Choosing another attachment clears
+    the offset. The drag hint and conversion warning share one row to keep
+    the drawing still when its first vertex gets a mark. An empty text
     label is removed. An emptied name hides it (a point keeps its
     dot), Erase works by click (a drag turns) and takes a point by its dot or name, and
     Clear all clears the marks in view and those of removed parts, not those kept for a

@@ -545,6 +545,8 @@ function trimEdges(runs: Vec[][], cuts: [Vec, Vec][]) {
   return pieces;
 }
 
+// A manual label follows this projected point, independent of automatic placement.
+type FigureLabel = { at: Vec; anchor?: Vec; text: string; size?: number };
 export type FigureMark = {
   shade?: Vec[];
   /** An angle's arc. */
@@ -553,7 +555,7 @@ export type FigureMark = {
   /** A placed point's dot. */
   dot?: Vec;
   id: string;
-  label?: { at: Vec; text: string; size?: number };
+  label?: FigureLabel;
   /** Right angles' squares. */
   squares?: Vec[][];
 } & (
@@ -571,13 +573,7 @@ export type Figure = {
   edges: Vec[][];
   hidden: Vec[][];
   marks: FigureMark[];
-  names: {
-    at: Vec;
-    corner?: CornerRef;
-    mark?: string;
-    text: string;
-    size?: number;
-  }[];
+  names: (FigureLabel & { corner?: CornerRef; mark?: string })[];
 };
 
 const refKey = ({ corner, part }: CornerRef) => `${part}-${corner}`;
@@ -712,6 +708,38 @@ function clampLabel(frame: Box, anchor: Vec, half: number, ratio: number): Vec {
   ];
 }
 
+function manualPosition(
+  frame: Box,
+  anchor: Vec,
+  offset: Vec,
+  text: string,
+  size = 13
+) {
+  const ratio = size / 13;
+  return clampLabel(
+    frame,
+    [anchor[0] + offset[0], anchor[1] + offset[1]],
+    2 + 4 * text.length * ratio,
+    ratio
+  );
+}
+function caption(
+  frame: Box,
+  anchor: Vec,
+  mark: { text: string; size?: number; labelOffset?: Vec },
+  base: number
+) {
+  const { text, size, labelOffset } = mark;
+  return {
+    anchor,
+    at: labelOffset
+      ? manualPosition(frame, anchor, labelOffset, text, size ?? base)
+      : anchor,
+    size,
+    text,
+  };
+}
+
 function measurementLabel(
   frame: Box,
   anchor: Vec,
@@ -757,14 +785,13 @@ function measured(
   p: Projection,
   kind: SectionMeasure,
   reading: Reading,
-  custom: string | undefined,
-  size: number | undefined,
+  mark: { text?: string; size?: number; labelOffset?: Vec },
   rim: Vec[],
   runs: Vec[][],
   names: Figure['names'],
   tilted = false
 ) {
-  const text = custom ?? measurementText(kind, reading.value);
+  const text = mark.text ?? measurementText(kind, reading.value);
   const span = measurementSpan(p, kind, reading, tilted);
   const lines: FigureLine[] = [];
   const anchor: Vec = span
@@ -776,14 +803,14 @@ function measured(
       style: kind === 'distance' ? 'dashed' : 'solid',
       weight: 1,
     });
-  return placedLabel(p, anchor, text, size, runs, names, lines, rim, span);
+  return placedLabel(p, anchor, text, mark, runs, names, lines, rim, span);
 }
 
 function placedLabel(
   p: Projection,
   anchor: Vec,
   text: string,
-  size: number | undefined,
+  { size, labelOffset }: { size?: number; labelOffset?: Vec },
   runs: Vec[][],
   names: Figure['names'],
   lines: FigureLine[] = [],
@@ -793,15 +820,9 @@ function placedLabel(
   const avoid = rim ? [...runs, rim] : runs;
   if (span) avoid.push(span);
   const ratio = (size ?? 13) / 13;
-  const at = measurementLabel(
-    p.frame,
-    anchor,
-    text,
-    avoid,
-    names,
-    !!span,
-    ratio
-  );
+  const at = labelOffset
+    ? manualPosition(p.frame, anchor, labelOffset, text, size)
+    : measurementLabel(p.frame, anchor, text, avoid, names, !!span, ratio);
   const dx = at[0] - anchor[0],
     dy = at[1] - anchor[1];
   if (Math.hypot(dx, dy) > 28) {
@@ -816,7 +837,7 @@ function placedLabel(
         weight: 1,
       });
   }
-  const label = { at, size, text };
+  const label = { anchor, at, size, text };
   names.push(label);
   return { label, lines };
 }
@@ -923,10 +944,7 @@ export function figureOf(
   }
 
   // A corner's latest name mark, of those its parts keep.
-  const renamed = new Map<
-    string,
-    { id: string; text: string; size?: number }
-  >();
+  const renamed = new Map<string, Extract<PlacedMark, { type: 'name' }>>();
   for (const mark of marks)
     if (mark.type === 'name') renamed.set(refKey(mark.at), mark);
   const runs = edges.concat(hidden);
@@ -952,10 +970,13 @@ export function figureOf(
       netAnchors.some(([x, y]) => Math.hypot(anchor[0] - x, anchor[1] - y) < 16)
     )
       continue;
-    const position = namePlace(names, runs, at, anchor, text, name?.size);
+    const position = name?.labelOffset
+      ? manualPosition(p.frame, anchor, name.labelOffset, text, name.size ?? 14)
+      : namePlace(names, runs, at, anchor, text, name?.size);
     if (declutter && !name && !position) continue;
     if (declutter) netAnchors.push(anchor);
     names.push({
+      anchor,
       at: position ?? at,
       corner: ref,
       mark: name?.id,
@@ -1086,7 +1107,7 @@ export function figureOf(
                   p,
                   p.onScreen(point),
                   text,
-                  size,
+                  mark,
                   runs,
                   occupied
                 ),
@@ -1106,8 +1127,7 @@ export function figureOf(
                 p,
                 mark.measure,
                 reading,
-                mark.text,
-                mark.size,
+                mark,
                 loop,
                 measurementRuns,
                 occupied,
@@ -1144,16 +1164,7 @@ export function figureOf(
           {
             id: mark.id,
             type: 'sectionLabel',
-            ...measured(
-              p,
-              mark.measure,
-              reading,
-              mark.text,
-              mark.size,
-              rim,
-              runs,
-              occupied
-            ),
+            ...measured(p, mark.measure, reading, mark, rim, runs, occupied),
           },
         ];
       }
@@ -1180,9 +1191,17 @@ export function figureOf(
         if (mark.text) {
           const label = away(p.centre, screen, NAME_OUT);
           names.push({
-            at:
-              namePlace(names, runs, label, screen, mark.text, mark.size) ??
-              label,
+            anchor: screen,
+            at: mark.labelOffset
+              ? manualPosition(
+                  p.frame,
+                  screen,
+                  mark.labelOffset,
+                  mark.text,
+                  mark.size ?? 14
+                )
+              : (namePlace(names, runs, label, screen, mark.text, mark.size) ??
+                label),
             mark: mark.id,
             size: mark.size,
             text: mark.text,
@@ -1241,9 +1260,7 @@ export function figureOf(
           {
             arc: arc.arc,
             id: mark.id,
-            label: mark.text
-              ? { at: arc.at, size: mark.size, text: mark.text }
-              : undefined,
+            label: mark.text ? caption(p.frame, arc.at, mark, 17) : undefined,
             lines: [...angleArm(v, a), ...angleArm(v, b)],
             type: 'angle',
           },
@@ -1280,9 +1297,7 @@ export function figureOf(
             arc: arc?.arc,
             id: mark.id,
             label:
-              arc && mark.text
-                ? { at: arc.at, size: mark.size, text: mark.text }
-                : undefined,
+              arc && mark.text ? caption(p.frame, arc.at, mark, 17) : undefined,
             lines: drawnLines,
             squares: square ? [square] : [],
             type: 'lineFace',
@@ -1309,9 +1324,7 @@ export function figureOf(
             arc: arc?.arc,
             id: mark.id,
             label:
-              arc && mark.text
-                ? { at: arc.at, size: mark.size, text: mark.text }
-                : undefined,
+              arc && mark.text ? caption(p.frame, arc.at, mark, 17) : undefined,
             lines: drawnLines,
             type: 'faceAngle',
           },
@@ -1326,16 +1339,16 @@ export function figureOf(
           dimensionArrow(
             target.line,
             target.axis,
-            mark.text,
+            mark,
             mark.dimension,
-            mark.size
+            p.frame
           );
         return [
           {
             id: mark.id,
             type: 'length',
             ...(arrow || {
-              label: { at: target.label, size: mark.size, text: mark.text },
+              label: caption(p.frame, target.label, mark, 13),
             }),
           },
         ];
@@ -1389,10 +1402,11 @@ const spacing = (level: Dimension) => 12 + 12 * Math.abs(level);
 function dimensionArrow(
   line: [Vec, Vec],
   axis: Vec,
-  text: string,
+  mark: Extract<PlacedMark, { type: 'length' }>,
   level: Dimension,
-  size?: number
+  frame: Box
 ) {
+  const { text, size } = mark;
   const [[x, y], [u, v]] = line;
   const span = Math.hypot(u - x, v - y);
   if (span < 1) return null;
@@ -1416,21 +1430,27 @@ function dimensionArrow(
   const w = 4 + 5 * text.length * ratio;
   const gap = Math.abs(dx) * w + Math.abs(dy) * 10 * ratio;
   const inline = half >= gap + 9;
-  if (inline) {
-    stroke(at(0), at(half - gap));
-    stroke(at(half + gap), at(span));
+  const offset = inline ? 0 : Math.abs(dy) * w + Math.abs(dx) * 11 * ratio;
+  const label = caption(frame, at(half, distance + offset), mark, 13);
+  // Move the gap with the caption and close it once the text clears the line.
+  const mid = at(half);
+  const uLabel = label.at[0] - mid[0],
+    vLabel = label.at[1] - mid[1];
+  const centre = half + dx * uLabel + dy * vLabel;
+  if (
+    Math.abs(dx * vLabel - dy * uLabel) <
+      Math.abs(dy) * w + Math.abs(dx) * 10 * ratio &&
+    (inline || mark.labelOffset)
+  ) {
+    if (centre > gap) stroke(at(0), at(Math.min(span, centre - gap)));
+    if (centre + gap < span) stroke(at(Math.max(0, centre + gap)), at(span));
   } else stroke(at(0), at(span));
   const tip = Math.min(7, span / 3);
   const chevrons = [0, span].map((t) => {
     const tail = t === 0 ? tip : span - tip;
     return [at(tail, distance - tip / 2), at(t), at(tail, distance + tip / 2)];
   });
-  const offset = inline ? 0 : Math.abs(dy) * w + Math.abs(dx) * 11 * ratio;
-  return {
-    chevrons,
-    label: { at: at(half, distance + offset), size, text },
-    lines,
-  };
+  return { chevrons, label, lines };
 }
 
 /** The line in a face from `at` best seen beside the line to `other`: of every

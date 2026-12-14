@@ -3808,6 +3808,8 @@
   "drawing_board_label_face_help": "Pick a visible flat face. The label stays at that spot as the solid turns.",
   "drawing_board_label_free_help": "Click anywhere to place text. It stays in place as the solid turns.",
   "drawing_board_label_move": "Move text",
+  "drawing_board_label_drag_hint": "Drag a label to move it. Tap to edit.",
+  "drawing_board_reset_label_position": "Reset label position",
   "drawing_board_label_text": "Label text",
   "drawing_board_label_here": "Type here",
   "drawing_board_solid_angle": "Angle",
