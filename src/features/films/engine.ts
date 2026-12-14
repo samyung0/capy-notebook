@@ -7,6 +7,8 @@
  * as paths.
  */
 
+import { whenIdle } from '@/lib/whenIdle';
+
 /** The interface rust/engine/src/web.rs exports (ManimGX browser/src/engine.ts). */
 export interface Engine {
   default(options: { module_or_path: string }): Promise<unknown>;
@@ -221,6 +223,18 @@ export async function loadEngine(): Promise<FilmEngine> {
     frame.remove();
     throw error;
   }
+}
+
+// CMV downloads and decoding stay parallel. Let the previous note player
+// finish starting its WebAssembly engine and yield before starting another.
+let noteTurn = Promise.resolve();
+
+export function loadNoteEngine(cancelled: () => boolean) {
+  const start = noteTurn.then(() => (cancelled() ? undefined : loadEngine()));
+  const yieldToPage = () =>
+    new Promise<void>((resolve) => whenIdle(resolve, 100));
+  noteTurn = start.then(yieldToPage, yieldToPage);
+  return start;
 }
 
 let webGpu: Promise<boolean> | undefined;

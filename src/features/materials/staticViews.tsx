@@ -7,9 +7,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Skeleton } from '@/components/ui/feedback';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
+import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import { MEDIA_CAPTION_CLASS } from '@/features/notes/nodeStyles';
 import { QuestionBlockView } from '@/features/questions/QuestionView';
@@ -328,10 +328,12 @@ export function HtmlEmbedView({
  * just like FilmEmbed, to release the engine's heap on long pages. */
 export function StaticFilm({
   fileId,
+  hideControls,
   width,
   children,
 }: {
   fileId: string;
+  hideControls?: boolean;
   width?: string;
   children?: ReactNode;
 }) {
@@ -340,11 +342,7 @@ export function StaticFilm({
   return (
     <MediaFrame fill interactive width={mediaWidth(width)}>
       <div data-film-id={fileId} ref={box}>
-        {near ? (
-          children
-        ) : (
-          <Skeleton className="aspect-video w-full rounded-none" />
-        )}
+        {near ? children : <FilmPlaceholder hideControls={hideControls} />}
       </div>
     </MediaFrame>
   );

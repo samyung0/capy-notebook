@@ -47,8 +47,15 @@ file viewer. Notes and canvas cards read the saved choices from the file,
 including after a clone. Both switches start off for existing files.
 
 In a note, hover or tap a film in Edit to resize it or open its gear menu.
-The block stores an optional `width` (20–100%, whole percentages). A narrow
-frame keeps room for the player controls. Each switch inherits its file's
+The editor, Go and Rust accept an optional `width` from 20% to 100% in whole
+percentages. Note films keep at least 288 px for the controls, or all of the
+available width in a narrower column. A resize rounds the minimum up to a
+whole percentage of that column. The saved width also sizes the placeholder.
+Until the file loads, it reserves a 16:9 picture and space for the playback
+bar unless hidden. The file can supply a different aspect ratio or inherited
+display setting. Drawn films in a note start their engines one at a time,
+yielding between starts while downloads and decoding proceed in parallel.
+Each switch inherits its file's
 value until changed. Only that switch is written to the block (`transparent`
 or `hideControls`). Reset removes both overrides and keeps the width. The
 file and other embeds are unaffected. The MSW Biology lecture note's

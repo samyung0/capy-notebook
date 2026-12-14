@@ -312,7 +312,8 @@ export function FilmPlayer({
     filmW = Math.min(filmW, (availH - (hideControls ? 0 : BAR)) * aspect);
   filmW = Math.max(0, Math.floor(filmW));
   const narrow = overlay || filmW <= NARROW;
-  const compact = fit === 'width' && !full && filmW < 270;
+  // Until the first resize observation, keep the reserved single row.
+  const compact = fit === 'width' && !full && !!space && filmW < 270;
   // A slide's clock and seek bar both start at its first frame.
   const elapsed = steps && slide ? time - slide.start : time;
   const length = steps && slide ? slide.end - slide.start : duration;
@@ -695,7 +696,13 @@ export function FilmPlayer({
     >
       <div
         className={cn('flex min-w-0 flex-col', full && 'min-h-0 flex-1')}
-        style={full ? undefined : space ? { width: filmW } : { width: '100%' }}
+        style={
+          full
+            ? undefined
+            : space && fit !== 'width'
+              ? { width: filmW }
+              : { width: '100%' }
+        }
       >
         {/* full screen: the film centred on black down to the bar, no gaps */}
         <div

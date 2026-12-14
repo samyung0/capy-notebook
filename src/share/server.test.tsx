@@ -124,6 +124,41 @@ describe('renderSharePage', () => {
     expect(html).toContain('href="/mathlive/mathlive-static.css"');
   });
 
+  it('reserves the saved film width and the playback bar unless hidden', () => {
+    const film = (hideControls: boolean) =>
+      renderSharePage({
+        canonical: 'https://app.example.test/share/notes/mat_note.sig',
+        page: {
+          kind: 'notes',
+          note: {
+            ...note,
+            content: {
+              schemaVersion: MATERIAL_SCHEMA_VERSION,
+              value: [
+                {
+                  children: [text('')],
+                  fileId: 'f_shared',
+                  hideControls,
+                  id: 'film',
+                  type: 'film',
+                  width: '50%',
+                },
+              ],
+            },
+          },
+          token: 'mat_note.sig',
+        },
+        template: TEMPLATE,
+      });
+    const visible = film(false);
+    expect(visible).toContain('width:50%');
+    expect(visible).toContain('min-width:min(100%, 288px)');
+    expect(visible).toContain('aspect-video');
+    expect(visible).toContain('h-13.5');
+    expect(visible).toContain('@max-[230px]/film:h-22');
+    expect(film(true)).not.toContain('h-13.5');
+  });
+
   it('leaves video players, images and embeds to the browser', () => {
     // The poster only: YouTube's player loads when clicked.
     expect(html).toContain('data-youtube-play="dQw4w9WgXcQ"');

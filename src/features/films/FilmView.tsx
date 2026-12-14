@@ -8,9 +8,9 @@ import {
   useState,
 } from 'react';
 import type { FilmDisplay } from '@/api/types';
-import { Skeleton } from '@/components/ui/feedback';
 import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
+import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
 import { cacheSource, hashesTo, readCachedSource } from '@/lib/sourceCache';
@@ -18,7 +18,7 @@ import { ThemeContext } from '@/theme/theme';
 import type { FilmMeta } from './cmv';
 import { type Chapter, type FilmControl, videoControl } from './control';
 import { DrawnPlayer } from './drawnPlayer';
-import { loadEngine, webGpuReady } from './engine';
+import { loadEngine, loadNoteEngine, webGpuReady } from './engine';
 import { type FilmFit, FilmPlayer } from './FilmPlayer';
 import type { FilmReply, FilmRequest } from './film.worker';
 
@@ -236,12 +236,15 @@ export default function FilmView({
     if (player.current) applyDisplay(player.current);
     setResting(false);
   }, [transparent, light]);
+  const inNote = embedded && !contain && !onClose;
   useEffect(() => {
     if (!meta || resting) return;
     let cancelled = false;
     let release: (() => void) | undefined;
-    loadEngine().then(
+    const engine = inNote ? loadNoteEngine(() => cancelled) : loadEngine();
+    engine.then(
       (loaded) => {
+        if (!loaded) return;
         release = loaded.release;
         if (cancelled || !(box.current && canvas.current)) {
           release();
@@ -297,7 +300,7 @@ export default function FilmView({
       player.current = null;
       release?.();
     };
-  }, [meta, filmWidth, resting, id]);
+  }, [meta, filmWidth, resting, id, inNote]);
 
   // a drawn film's controls: its player, or while that isn't up (loading, or
   // resting) where it will be
@@ -345,7 +348,7 @@ export default function FilmView({
   if (embedded && state.phase === 'no-webgpu')
     return <CannotShow label={m.files_film_webgpu_title()} />;
   if (embedded && state.phase === 'loading')
-    return <Skeleton className="aspect-video w-full rounded-none" />;
+    return <FilmPlaceholder hideControls={!inNote || display?.hideControls} />;
   if (state.phase === 'failed') return <FileError onRetry={onRetry} />;
   if (state.phase === 'no-webgpu')
     return (

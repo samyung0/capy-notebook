@@ -23,3 +23,4 @@
 - Epo 2026-12-13 wants the film picker to show thumbnails with grid and list views, and a static, interactive 3D shape without sliders in the MSW note. src/features/notes/blocks/EmbedPickDialog.tsx src/features/films/SlideFilmPicker.tsx src/mocks/fixtures/films/trefoil.cmv
 - Epo 2026-12-13: zooming a rotated 3D film object keeps its orientation. src/features/films/drawnPlayer.ts scripts/manimgx-scale.patch
 - Epo 2026-12-13: visitors to a shared note can play all linked films owned by the note owner. server/internal/store/anonymous_materials.go src/share/PublicFilm.tsx
+- Epo 2026-12-14 wants film embeds to reserve their size before loading, stagger startup and keep a minimum width when resized. Keep stored widths bounded in the editor and on the server. src/features/materials/MediaFrame.tsx src/features/films/{FilmPlaceholder.tsx,engine.ts} server/internal/materialdoc/document.go

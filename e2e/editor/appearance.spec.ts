@@ -390,9 +390,14 @@ test('note film keeps its own size and display settings in Preview', async ({
   const box = await handle.boundingBox();
   if (!box) throw new Error('Missing resize handle');
   await page.mouse.down();
-  await page.mouse.move(box.x - 50, box.y + box.height / 2, { steps: 6 });
+  // Drag past the minimum. The saved whole percentage must also fit the bar.
+  await page.mouse.move(box.x - initial / 2, box.y + box.height / 2, {
+    steps: 6,
+  });
   await page.mouse.up();
   const width = await film.evaluate((e) => e.style.width);
+  const parent = await film.evaluate((e) => e.parentElement!.clientWidth);
+  expect(width).toBe(String(Math.ceil(28_800 / parent)) + '%');
   expect(await film.evaluate((e) => e.clientWidth)).toBeLessThan(initial - 80);
   await film.hover();
   await film.getByRole('button', { name: m.film_embed_settings() }).click();

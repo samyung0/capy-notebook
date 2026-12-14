@@ -292,7 +292,17 @@ describe('Universal Plate material documents', () => {
     for (const block of blocks) {
       for (const width of [undefined, '20%', '55%', '100%'])
         expect(valid(block, width)).toBe(true);
-      for (const width of ['19%', '101%', 50, '50px', '50.5%', '050%', null])
+      for (const width of [
+        '19%',
+        '101%',
+        50,
+        '50px',
+        '50.5%',
+        '050%',
+        '1e99%',
+        1e99,
+        null,
+      ])
         expect(valid(block, width)).toBe(false);
     }
     // Plate's chart and graph nodes use the same rule.
