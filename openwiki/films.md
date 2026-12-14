@@ -214,7 +214,7 @@ slides are listed beside the film when the player is 860 px or wider
 (hideable), else in a "2/4" menu. The list scrolls independently to keep
 the active slide visible. It omits durations for stills. Above 520 px the
 clock tracks the current timed slide and the bar shows its title when the
-list is closed. A film without sections shows its elapsed and total time
+list is closed. A timed film without sections shows its elapsed and total time
 at every width. Space or k plays and pauses; the arrows step slides, or 5 s.
 Clicking the film plays or pauses (the arrow cursor over empty film, the grab hand over what can be taken or turned). Below 520 px the bar tightens. Bar buttons
 are borderless with a hover fill (Epo's sign-off against the bordered-button
@@ -227,8 +227,10 @@ sliders, no fade in, since the page counts a slide within 0.1 s of its end as
 stopped there (`AT_END`; a slide shorter than 0.2 s, a still, counts as
 at its end anywhere in it, and Next, back or its row show it stopped instead
 of playing it); the Live fractals mock is four
-such slides. A slide shorter than 0.2 s hides its progress line (invisible,
-keeping its room), since there is nothing to seek.
+such slides. Still slides and standalone one-frame or zero-duration
+films hide the clock, speed and progress line, keeping the line's space.
+Play advances between slides. A standalone still omits Play so a click
+keeps the current pose and slider values.
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn

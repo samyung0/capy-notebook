@@ -24,3 +24,4 @@
 - Epo 2026-12-13: zooming a rotated 3D film object keeps its orientation. src/features/films/drawnPlayer.ts scripts/manimgx-scale.patch
 - Epo 2026-12-13: visitors to a shared note can play all linked films owned by the note owner. server/internal/store/anonymous_materials.go src/share/PublicFilm.tsx
 - Epo 2026-12-14 wants film embeds to reserve their size before loading, stagger startup and keep a minimum width when resized. Keep stored widths bounded in the editor and on the server. src/features/materials/MediaFrame.tsx src/features/films/{FilmPlaceholder.tsx,engine.ts} server/internal/materialdoc/document.go
+- Epo 2026-12-14 wants still slides and standalone still films to hide the progress bar, elapsed and total time, and playback speed. src/features/films/FilmPlayer.tsx

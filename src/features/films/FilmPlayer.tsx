@@ -246,9 +246,9 @@ export function FilmPlayer({
     refresh();
   };
   // Replaying or seeking a single still would only clear the viewer's work.
-  const staticEmbed = hideControls && singleFrame && !steps;
+  const staticFilm = !steps && (singleFrame || duration === 0);
   const toggle = () => {
-    if (staticEmbed) return;
+    if (staticFilm) return;
     if (control.playing) {
       control.pause();
       refresh();
@@ -318,8 +318,9 @@ export function FilmPlayer({
   const elapsed = steps && slide ? time - slide.start : time;
   const length = steps && slide ? slide.end - slide.start : duration;
 
-  // a still slide's progress line is hidden, keeping its room
-  const still = steps && !!slide && isStill(slide.start, slide.end);
+  // Keep the track's space when moving between timed and still slides.
+  const still =
+    staticFilm || (steps && !!slide && isStill(slide.start, slide.end));
 
   const more: MenuItem[] = [
     ...(captions.length > 0
@@ -482,18 +483,20 @@ export function FilmPlayer({
           full && 'px-4'
         )}
       >
-        <IconButton
-          className={cn(
-            'size-9 p-0 text-link hover:bg-action-accent/10 [&>svg]:size-5 [&>svg]:fill-current',
-            narrow && 'size-8.5',
-            overlay && 'size-7 [&>svg]:size-4.25'
-          )}
-          icon={playing ? 'pause' : 'play'}
-          label={playing ? m.film_pause() : m.film_play()}
-          onClick={toggle}
-          variant="ghost-hover"
-        />
-        {(!steps || (!narrow && !still)) && (
+        {!staticFilm && (
+          <IconButton
+            className={cn(
+              'size-9 p-0 text-link hover:bg-action-accent/10 [&>svg]:size-5 [&>svg]:fill-current',
+              narrow && 'size-8.5',
+              overlay && 'size-7 [&>svg]:size-4.25'
+            )}
+            icon={playing ? 'pause' : 'play'}
+            label={playing ? m.film_pause() : m.film_play()}
+            onClick={toggle}
+            variant="ghost-hover"
+          />
+        )}
+        {!still && (!steps || !narrow) && (
           <span
             className={cn(
               'mr-1 flex items-baseline gap-1 whitespace-nowrap font-medium text-[0.8125rem]',
@@ -511,32 +514,34 @@ export function FilmPlayer({
             </span>
           </span>
         )}
-        <Menu
-          align="start"
-          items={RATES.map((rate) => ({
-            checked: control.rate === rate,
-            label: `${rate}×`,
-            onClick: () => {
-              control.rate = rate;
-              refresh();
-            },
-          }))}
-          side="top"
-          trigger={
-            <Button
-              aria-label={m.film_speed()}
-              className={cn(
-                'h-8 gap-1 px-2 text-[0.8125rem]',
-                overlay && 'h-7 px-1.5 text-xs'
-              )}
-              iconRight={narrow ? undefined : 'chevronDown'}
-              iconRightClassName="size-3.5 text-fg-muted"
-              variant="ghost-hover"
-            >
-              {control.rate}×
-            </Button>
-          }
-        />
+        {!still && (
+          <Menu
+            align="start"
+            items={RATES.map((rate) => ({
+              checked: control.rate === rate,
+              label: `${rate}×`,
+              onClick: () => {
+                control.rate = rate;
+                refresh();
+              },
+            }))}
+            side="top"
+            trigger={
+              <Button
+                aria-label={m.film_speed()}
+                className={cn(
+                  'h-8 gap-1 px-2 text-[0.8125rem]',
+                  overlay && 'h-7 px-1.5 text-xs'
+                )}
+                iconRight={narrow ? undefined : 'chevronDown'}
+                iconRightClassName="size-3.5 text-fg-muted"
+                variant="ghost-hover"
+              >
+                {control.rate}×
+              </Button>
+            }
+          />
+        )}
         {more.length > 0 && (
           <Menu
             align="start"
@@ -736,7 +741,7 @@ export function FilmPlayer({
                 refresh();
                 return;
               }
-              if (key === 'Tab' || staticEmbed) return;
+              if (key === 'Tab' || staticFilm) return;
               if (key === ' ' || key === 'k') toggle();
               else if (key === 'ArrowRight' && steps) go(Math.min(last, i + 1));
               else if (key === 'ArrowRight')
