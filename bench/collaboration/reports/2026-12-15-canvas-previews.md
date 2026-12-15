@@ -26,14 +26,26 @@ unchanged until mixed traffic on Linux shows headroom.
 
 ## Pictures
 
-An additional [single sweep](2026-12-15-mac/pictures.jsonl) of the existing
-asset benchmark bypassed admission. For 10 and 16 distinct placements of
-a 2400² JPEG the full child used 46 and 47 MiB peak RSS. With 16-bit RGBA
-PNGs the readings were 444 and 669 MiB, even though each file was only
-57,577 bytes. macOS does not enforce the Linux data limit and these RSS
-readings vary with allocator behaviour. Keep the ten-picture limit pending
-the [mixed Linux test](2026-12-13-picture-assets.md). Measure decode work
-separately before extrapolating from the image-free boards.
+After an [initial full-size sweep](2026-12-15-mac/pictures.jsonl),
+[three paired runs](2026-12-15-mac/paired.csv) per case repeated the
+asset benchmark, reversing order in the middle pair. The script feeds
+distinct placements directly to the child, bypassing admission. Each
+row gives the median per size. CPU from /usr/bin/time is rounded to
+hundredths of a second for user and system time.
+
+| Input per placement | Count | CPU full → compact (s) | Peak RSS full → compact (MiB) |
+| --- | ---: | ---: | ---: |
+| 600² JPEG | 10 | 0.03 → 0.02 | 25 → 15 |
+| 2400² JPEG | 10 | 0.19 → 0.19 | 47 → 38 |
+| 2400² JPEG | 16 | 0.31 → 0.30 | 47 → 38 |
+| 2400² RGBA16 PNG | 10 | 0.80 → 0.80 | 444 → 435 |
+| 2400² RGBA16 PNG | 16 | 1.32 → 1.30 | 696 → 653 |
+
+Compact output leaves the input decoding work in place. Even the largest
+PNGs here were only 57,577 bytes compressed. An aggregate download limit
+alone cannot bound their decoded cost. macOS does not enforce the Linux
+data limit and RSS varies with allocator behaviour. Keep the ten-picture
+limit pending the [mixed Linux test](2026-12-13-picture-assets.md).
 
 ## Reproduce
 
@@ -45,4 +57,15 @@ pnpm run fonts:picture
 cargo build --manifest-path collaboration-rs/Cargo.toml --release --locked -p server
 node bench/collaboration/scripts/picture-assets/preview.mjs
 node bench/collaboration/scripts/picture-assets/draw.mjs
+
+# draw.mjs clears the parent environment before each draw.
+compact=$(mktemp)
+cat > "$compact" <<'SH'
+#!/bin/sh
+export CAPY_PICTURE_SMALL=1
+exec collaboration-rs/target/release/capy-collaboration "$@"
+SH
+chmod +x "$compact"
+node bench/collaboration/scripts/picture-assets/draw.mjs "$compact"
+unlink "$compact"
 ```
