@@ -1393,13 +1393,21 @@ impl Answer {
     }
 }
 
-/// Coding fields are plain values replaced whole in live rooms. Even two
-/// concurrent writes cannot merge past these limits. Empty strings, spaces
-/// and newlines in the program and cases are significant.
-pub fn coding_field(name: &str, value: &Value, live: bool) -> Check {
-    const SOURCE_MAX: usize = 16_384;
-    const CASES_MAX: usize = 20;
-    const TEXT_MAX: usize = 2048;
+/// A coding part's starter and sample answer, in characters.
+pub const CODING_SOURCE_MAX: usize = 16_384;
+/// A coding part's sample or hidden tests.
+pub const CODING_CASES_MAX: usize = 20;
+/// A coding test's input or expected output, in characters.
+pub const CODING_TEXT_MAX: usize = 2048;
+
+/// A coding field as quiz JSON holds it. In live rooms the language and
+/// program flag are plain values and the rest merge as texts (Epo
+/// 2026-12-15), held to these caps there by the quiz's own checks. Empty
+/// strings, spaces and newlines in the program and cases are significant.
+pub fn coding_field(name: &str, value: &Value) -> Check {
+    const SOURCE_MAX: usize = CODING_SOURCE_MAX;
+    const CASES_MAX: usize = CODING_CASES_MAX;
+    const TEXT_MAX: usize = CODING_TEXT_MAX;
     match name {
         "language" => {
             one_of(value, name, &["javascript", "typescript", "python", "java"])?;
@@ -1412,8 +1420,7 @@ pub fn coding_field(name: &str, value: &Value, live: bool) -> Check {
             }
         }
         "samples" | "hidden" => {
-            let min = if live { 0 } else { 1 };
-            for case in array(value, name, min, CASES_MAX)? {
+            for case in array(value, name, 1, CASES_MAX)? {
                 let fields = object(case, name)?;
                 strict(fields, name, &["input", "expected"], &[])?;
                 bounded_text(&fields["input"], TEXT_MAX, "input")?;
@@ -1439,10 +1446,10 @@ fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
                 &["type", "language", "starter", "samples", "hidden"],
                 &["reference", "program"],
             )?;
-            optional(map, "reference", |v| coding_field("reference", v, false))?;
-            optional(map, "program", |v| coding_field("program", v, false))?;
+            optional(map, "reference", |v| coding_field("reference", v))?;
+            optional(map, "program", |v| coding_field("program", v))?;
             for field in ["language", "starter", "samples", "hidden"] {
-                coding_field(field, &map[field], false)?;
+                coding_field(field, &map[field])?;
             }
             Ok(Answer::of(kind))
         }

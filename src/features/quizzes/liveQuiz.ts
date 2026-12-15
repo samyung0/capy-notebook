@@ -73,7 +73,8 @@ import { roomFigureBinding } from './roomFigureBinding';
  * `shuffle` and `locked` (option id -> true; Shuffle options, Epo
  * 2026-11-15), a canvas part's `shared` (answered in the canvas above, Epo
  * 2026-11-23), a short answer's unit, matching left items, and a coding
- * part's language, program flag, starter and samples. The keys document, which only
+ * part's language and program flag, its starter (a text) and samples (entries
+ * of an input and an expected text). The keys document, which only
  * editors with write access join, holds `keys`: part id -> {type, solution,
  * correct | accepted | markscheme | gaps | options | pairs | items | hidden | reference},
  * and an mcq's author `multiple` flag (Multiple answer, Epo 2026-11-15). Editors type ordering
@@ -229,14 +230,37 @@ function readerOrder(
   return shuffledOrder(count, locked, () => rng.next());
 }
 
+/** A coding part's tests: entries of two texts, so co-authors' typing
+ * merges (Epo 2026-12-15). */
+const readCases = (list: YMap | undefined): CodingCase[] =>
+  ordered(list).map(({ entry }) => ({
+    expected: text(entry, 'expected'),
+    input: text(entry, 'input'),
+  }));
+
+function writeCases(list: YMap, cases: CodingCase[], prefix: string) {
+  writeEntries(
+    list,
+    cases.map((item) => ({
+      fill: (entry) => {
+        setText(entry, 'input', item.input);
+        setText(entry, 'expected', item.expected);
+      },
+      key: `${item.input}\u0000${item.expected}`,
+    })),
+    prefix,
+    (entry) => `${text(entry, 'input')}\u0000${text(entry, 'expected')}`
+  );
+}
+
 function readCoding(answer: YMap | undefined): CodingPrompt {
   const language = plain<CodingPrompt['language']>(answer, 'language');
   if (!language) throw new Error('Missing coding language');
   return {
     language,
     ...(plain<boolean>(answer, 'program') === true && { program: true }),
-    samples: plain<CodingCase[]>(answer, 'samples') ?? [],
-    starter: plain<string>(answer, 'starter') ?? '',
+    samples: readCases(mapAt(answer, 'samples')),
+    starter: text(answer, 'starter'),
     type: 'coding',
   };
 }
@@ -251,8 +275,10 @@ function readAnswer(
       return {
         answer: {
           ...readCoding(answer),
-          hidden: plain<CodingCase[]>(key, 'hidden') ?? [],
-          reference: plain<string>(key, 'reference'),
+          hidden: readCases(mapAt(key, 'hidden')),
+          ...(key?.get('reference') instanceof Y.Text && {
+            reference: text(key, 'reference'),
+          }),
         },
       };
     case 'mcq': {
@@ -524,6 +550,14 @@ export function readLearnerQuestions(
 
 type ListItem = { text: string; set?: (entry: YMap) => void };
 
+/** An entry list's item: `key` is what it reads as (against `read` of a held
+ * entry), `fill` types its texts into an entry and `set` writes the rest. */
+type EntryItem = {
+  key: string;
+  fill: (entry: YMap) => void;
+  set?: (entry: YMap) => void;
+};
+
 /** A list's entries by id, as `reorder` takes them. */
 const entriesOf = (map: YMap) =>
   new Map(ordered(map).map(({ entry, id }) => [id, entry]));
@@ -536,22 +570,41 @@ const entriesOf = (map: YMap) =>
  * (so one lands even between two editors' appends holding one key). Returns
  * the entry ids in the new order. */
 function writeList(map: YMap, next: ListItem[], prefix: string): string[] {
+  return writeEntries(
+    map,
+    next.map((item) => ({
+      fill: (entry) => setText(entry, 'text', item.text),
+      key: item.text,
+      set: item.set,
+    })),
+    prefix,
+    (entry) => text(entry, 'text')
+  );
+}
+
+/** `writeList` for entries of any texts, read back as `read` gives them. */
+function writeEntries(
+  map: YMap,
+  next: EntryItem[],
+  prefix: string,
+  read: (entry: YMap) => string
+): string[] {
   const current = ordered(map).map((item) => ({
     ...item,
-    text: text(item.entry, 'text'),
+    key: read(item.entry),
   }));
   let head = 0;
   while (
     head < current.length &&
     head < next.length &&
-    current[head].text === next[head].text
+    current[head].key === next[head].key
   )
     head++;
   let tail = 0;
   while (
     tail < current.length - head &&
     tail < next.length - head &&
-    current.at(-1 - tail)?.text === next.at(-1 - tail)?.text
+    current.at(-1 - tail)?.key === next.at(-1 - tail)?.key
   )
     tail++;
   const was = current.slice(head, current.length - tail);
@@ -561,13 +614,12 @@ function writeList(map: YMap, next: ListItem[], prefix: string): string[] {
   if (
     was.length === will.length &&
     was.length > 1 &&
-    sorted(was.map((item) => item.text)) ===
-      sorted(will.map((item) => item.text))
+    sorted(was.map((item) => item.key)) === sorted(will.map((item) => item.key))
   ) {
     // A move: entries keep their texts.
     const pool = [...was];
     const moved = will.map((item) => {
-      const at = pool.findIndex((candidate) => candidate.text === item.text);
+      const at = pool.findIndex((candidate) => candidate.key === item.key);
       return pool.splice(at, 1)[0].id;
     });
     const order = [
@@ -583,13 +635,13 @@ function writeList(map: YMap, next: ListItem[], prefix: string): string[] {
     return order;
   }
   const shared = Math.min(was.length, will.length);
-  for (let i = 0; i < shared; i++) setText(was[i].entry, 'text', will[i].text);
+  for (let i = 0; i < shared; i++) will[i].fill(was[i].entry);
   for (const removed of was.slice(shared)) map.delete(removed.id);
   const addedIds = will.slice(shared).map((item) => {
     const id = uid(prefix);
     const entry = new Y.Map<unknown>();
-    entry.set('text', new Y.Text(item.text));
     map.set(id, entry);
+    item.fill(entry);
     return id;
   });
   const order = [
@@ -820,8 +872,8 @@ function writeContentAnswer(part: YMap, answer: QuestionAnswer): PartIds {
     case 'coding':
       setPlain(map, 'language', answer.language);
       setPlain(map, 'program', answer.program);
-      setPlain(map, 'starter', answer.starter);
-      setPlain(map, 'samples', answer.samples);
+      setText(map, 'starter', answer.starter);
+      writeCases(child(map, 'samples'), answer.samples, 'case');
       break;
     case 'mcq':
       ids.options = writeList(
@@ -893,8 +945,9 @@ function writeKeys(key: YMap, part: QuestionPart, ids: PartIds) {
     );
   switch (answer.type) {
     case 'coding':
-      setPlain(key, 'hidden', answer.hidden);
-      setPlain(key, 'reference', answer.reference);
+      writeCases(child(key, 'hidden'), answer.hidden, 'case');
+      if (answer.reference === undefined) key.delete('reference');
+      else setText(key, 'reference', answer.reference);
       break;
     case 'mcq': {
       setPlain(key, 'multiple', answer.multiple);

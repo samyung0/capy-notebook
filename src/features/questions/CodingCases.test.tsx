@@ -28,8 +28,8 @@ const original = {
   })),
 };
 const changed = vi.fn();
-function Editor() {
-  const [cases, setCases] = useState(original);
+function Editor({ initial = original }: { initial?: typeof original }) {
+  const [cases, setCases] = useState(initial);
   return (
     <CodingCases
       {...cases}
@@ -41,9 +41,9 @@ function Editor() {
   );
 }
 let root: ReturnType<typeof createRoot>;
-const mount = async () => {
+const mount = async (initial = original) => {
   root = createRoot(host);
-  await act(async () => root.render(<Editor />));
+  await act(async () => root.render(<Editor initial={initial} />));
 };
 afterEach(() => {
   act(() => root.unmount());
@@ -83,6 +83,16 @@ it('pages by case number and bounds each cell in Unicode code points', async () 
     m.question_ui_remove_item({ label: m.question_coding_samples(), number: 6 })
   );
   expect(host.querySelector('tbody th')?.textContent).toBe('1');
+});
+
+// A merge may take a cell past its cap (twice at most, Epo 2026-11-22).
+it('still takes an edit that shortens a cell a merge took past its cap', async () => {
+  const long = 'x'.repeat(CODING_TEXT_MAX + 5);
+  await mount({ ...original, samples: [{ expected: '', input: long }] });
+  await edit(long + 'y');
+  expect(changed).not.toHaveBeenCalled();
+  await edit(long.slice(1));
+  expect(changed.mock.calls[0][0].samples[0].input).toBe(long.slice(1));
 });
 
 it('keeps invalid JSON through collapse, then applies only the selected tests with whitespace intact', async () => {
