@@ -11,6 +11,12 @@ it('sizes labels by the shorter card side up to the 2.5× cap', () => {
 it('enlarges the label layout while preserving board pen sizes and the preview pixel floor', () => {
   const figure: Figure = {
     circle: null,
+    discarded: [
+      [
+        [10, 5],
+        [40, 5],
+      ],
+    ],
     dots: [[18, 20]],
     edges: [
       [
@@ -38,6 +44,7 @@ it('enlarges the label layout while preserving board pen sizes and the preview p
   );
   expect(svg).toContain('transform="translate(30 20) scale(2)"');
   expect(svg).toContain('stroke-width="0.75" stroke-dasharray="3 2.5"');
+  expect(svg).toContain('stroke-width="0.8" stroke-dasharray="0.5 2.5"');
   expect(svg).toContain('stroke-width="1"');
   expect(svg).toContain('r="1.5"');
   expect(svg).toContain('font-size="13"');

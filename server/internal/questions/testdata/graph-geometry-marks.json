@@ -44,6 +44,8 @@
             "id": "size",
             "points": ["a", "o", "b"],
             "measure": true,
+            "arcScale": 2,
+            "labelDistance": 0.5,
             "arcs": 2
           },
           {
