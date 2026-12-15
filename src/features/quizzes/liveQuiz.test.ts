@@ -141,6 +141,73 @@ it('keeps hidden coding cases and their edits entirely in the keys document', ()
   expect(readLearnerQuestions(content)[0].parts[0].answer).toEqual(plain);
 });
 
+// Epo 2026-12-15: co-authors' typing in a coding part merges, as other
+// question text does.
+it('merges two authors typing in one coding part at once', () => {
+  const docs = () => ({ content: new Y.Doc(), keys: new Y.Doc() });
+  const a = docs();
+  const b = docs();
+  const answer = {
+    hidden: [
+      { expected: 'x', input: 'h1' },
+      { expected: 'y', input: 'h2' },
+    ],
+    language: 'javascript' as const,
+    reference: 'line1\nline2',
+    samples: [{ expected: '3', input: '1 2' }],
+    starter: 'line1\nline2',
+    type: 'coding' as const,
+  };
+  const question = exampleQuestion('sum', answer);
+  seedQuiz(a.content, a.keys, [question]);
+  const sync = (from: Y.Doc, to: Y.Doc) =>
+    Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
+  sync(a.content, b.content);
+  sync(a.keys, b.keys);
+  const edit = (
+    docs: { content: Y.Doc; keys: Y.Doc },
+    change: Partial<typeof answer>
+  ) =>
+    writeQuestion(docs.content, docs.keys, {
+      ...question,
+      parts: [{ ...question.parts[0], answer: { ...answer, ...change } }],
+    });
+  edit(a, {
+    hidden: [{ expected: 'x', input: 'h1-A' }, answer.hidden[1]],
+    reference: 'line1 A\nline2',
+    starter: 'line1 A\nline2',
+  });
+  edit(b, {
+    // The same test's input too, at its other end.
+    hidden: [
+      { expected: 'x', input: 'B-h1' },
+      { expected: 'y-B', input: 'h2' },
+    ],
+    reference: 'line1\nline2 B',
+    starter: 'line1\nline2 B',
+  });
+  for (const [from, to] of [
+    [a, b],
+    [b, a],
+  ]) {
+    sync(from.content, to.content);
+    sync(from.keys, to.keys);
+  }
+  const merged = {
+    ...answer,
+    hidden: [
+      { expected: 'x', input: 'B-h1-A' },
+      { expected: 'y-B', input: 'h2' },
+    ],
+    reference: 'line1 A\nline2 B',
+    starter: 'line1 A\nline2 B',
+  };
+  for (const docs of [a, b])
+    expect(readQuestions(docs.content, docs.keys)[0].parts[0].answer).toEqual(
+      merged
+    );
+});
+
 it('gives learners no key, and matching and ordering only from the pushed lists', () => {
   const { content, keys } = quiz();
   // Without the room's lists a learner sees no ordering items at all: the

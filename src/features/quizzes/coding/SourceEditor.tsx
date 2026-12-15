@@ -12,7 +12,7 @@ import {
   HighlightStyle,
   syntaxHighlighting,
 } from '@codemirror/language';
-import { Compartment, EditorState, Transaction } from '@codemirror/state';
+import { Compartment, Transaction } from '@codemirror/state';
 import {
   drawSelection,
   EditorView,
@@ -27,6 +27,7 @@ import {
   type CodingPrompt,
 } from '@/features/questions/types';
 import { m } from '@/i18n';
+import { outsideEdit, sourceCap } from './sourceSync';
 
 const catppuccin = [
   syntaxHighlighting(
@@ -120,14 +121,7 @@ export default function SourceEditor({
         catppuccin,
         keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
         EditorView.contentAttributes.of({ 'aria-label': label }),
-        EditorState.changeFilter.of((tr) => {
-          if (!tr.docChanged) return true;
-          const valid =
-            tr.newDoc.length <= CODING_SOURCE_MAX ||
-            Array.from(tr.newDoc.toString()).length <= CODING_SOURCE_MAX;
-          setTooLong(!valid);
-          return valid;
-        }),
+        sourceCap(CODING_SOURCE_MAX, setTooLong),
         EditorView.updateListener.of((update) => {
           if (
             update.docChanged &&
@@ -171,14 +165,8 @@ export default function SourceEditor({
   }, [help, language, program, label, tools]);
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.doc.toString() !== value)
-      editor.dispatch({
-        annotations: [
-          Transaction.remote.of(true),
-          Transaction.addToHistory.of(false),
-        ],
-        changes: { from: 0, insert: value, to: editor.state.doc.length },
-      });
+    const edit = editor && outsideEdit(editor.state, value);
+    if (edit) editor.dispatch(edit);
   }, [value]);
   return (
     <>

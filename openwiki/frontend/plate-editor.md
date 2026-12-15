@@ -3227,10 +3227,18 @@ design, option d), and the nudge's release file on 2026-10-17.
   an element without the keys it does not know (a spoke's fill change
   dropped a co-editor's `arcs`). `MIN_SOURCE` stays 52. The deploy request
   names "client protocol 54 -> 55, material 54 -> 55".
-  The exam styling round (Epo 2026-12-15) raises both to 56. An older
+  Merged coding text (Epo 2026-12-15) raised `CLIENT_PROTOCOL` and
+  `MIN_MATERIAL` to 56: a coding part's starter and sample answer are texts
+  and its sample and hidden tests entries of an input and an expected text,
+  so co-authors' typing merges. An older tab would write them as whole values,
+  which the room now refuses. A room saved before keeps its whole values,
+  which read as empty, so UAT's coding quizzes are deleted by hand at that
+  deploy (Epo 2026-12-15, as canvases at 44). `MIN_SOURCE` stays 52. The
+  deploy request names "client protocol 55 -> 56, material 55 -> 56".
+  The exam styling round (Epo 2026-12-15) raises both to 57. An older
   writer can drop plane settings, stem headings, cut outlines and angle
-  sizes. Source stays 52. The deploy request names "client protocol 55 -> 56,
-  material 55 -> 56".
+  sizes. Source stays 52. The deploy request names "client protocol 56 -> 57,
+  material 56 -> 57".
 
 #### When to bump
 

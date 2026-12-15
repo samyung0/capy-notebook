@@ -162,6 +162,7 @@ services:
     network_mode: host
     environment:
       <<: *pipeline-env
+      CAPY_FORMULA_OCR_SOCKET: /run/capy-formula/ocr.sock
       SENTRY_DSN: ${SENTRY_DSN_WORKER:-}
       # A converted legacy Office file (.doc, .xls, .ppt) is handed to the
       # gateway, which swaps it in for the upload.
@@ -233,6 +234,7 @@ services:
     network_mode: host
     environment:
       <<: *pipeline-env
+      CAPY_FORMULA_OCR_SOCKET: /run/capy-formula/ocr.sock
       SENTRY_DSN: ${SENTRY_DSN_WORKER:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
@@ -264,6 +266,7 @@ services:
     restart: unless-stopped
     volumes:
       - parse_spool:/var/lib/capy-parse
+      - /opt/capy-formula/run:/run/capy-formula:ro
 
   host-sampler:
     <<: *pipeline-user

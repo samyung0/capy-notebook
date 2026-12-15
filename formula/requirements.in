@@ -1,0 +1,13 @@
+# RapidLaTeXOCR 0.0.9 runtime. Its wheel requests the GUI OpenCV package,
+# so install the wheel separately with --no-deps and use headless OpenCV.
+onnxruntime
+numpy<2
+opencv-python-headless<4.12
+tokenizers==0.21.4
+pillow
+pyyaml
+chardet<6
+requests
+tqdm
+starlette
+uvicorn

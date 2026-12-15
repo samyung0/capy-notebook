@@ -21,7 +21,23 @@ export function applyTextChange(
   next: string,
   origin: unknown = LOCAL_EDIT
 ) {
-  const current = text.toString();
+  const change = textChange(text.toString(), next);
+  if (!change) return;
+  const { from, insert, to } = change;
+  const apply = () => {
+    if (to > from) text.delete(from, to - from);
+    if (insert) text.insert(from, insert);
+  };
+  if (text.doc) text.doc.transact(apply, origin);
+  else apply();
+}
+
+/** The one change from `current` to `next` that keeps their common prefix
+ * and suffix (`from`/`to` in `current`), none when they match. */
+export function textChange(
+  current: string,
+  next: string
+): { from: number; insert: string; to: number } | undefined {
   if (current === next) return;
   let start = 0;
   const max = Math.min(current.length, next.length);
@@ -37,14 +53,11 @@ export function applyTextChange(
     end++;
   if (end > 0 && isLowSurrogate(current.charCodeAt(current.length - end)))
     end--;
-  const removed = current.length - start - end;
-  const inserted = next.slice(start, next.length - end);
-  const apply = () => {
-    if (removed > 0) text.delete(start, removed);
-    if (inserted) text.insert(start, inserted);
+  return {
+    from: start,
+    insert: next.slice(start, next.length - end),
+    to: current.length - end,
   };
-  if (text.doc) text.doc.transact(apply, origin);
-  else apply();
 }
 
 const isHighSurrogate = (code: number) => code >= 0xd8_00 && code <= 0xdb_ff;

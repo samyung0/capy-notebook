@@ -1115,7 +1115,20 @@ takes up to 2,048 characters, and starter and submitted source each take
 up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
 
 Teachers edit starter code and the optional sample answer (`reference`,
-up to 16,384 characters) in separate CodeMirror tabs. The sample answer
+up to 16,384 characters) in separate CodeMirror tabs. In the live quiz these
+merge as other question text does (Epo 2026-12-15): the starter (content
+document) and sample answer (keys document) are texts, and each sample or
+hidden test is an entry `{order, input, expected}` of two texts (`writeCases`,
+Rust `sync_cases`), so two teachers typing in one part at once keep both
+edits. A co-author's typing reaches the code editor as their change alone
+(`outsideEdit`), so the caret stays put, and it lands even past the editor's
+cap (`sourceCap`), which only stops this author's typing from lengthening a
+text past it (`passesCap`, as a test cell's); the room holds each text and
+list up to twice its cap, as it does other text. Language and style
+stay single values, last save wins. Two teachers starting an empty sample
+answer at once lose one's first characters, as an open part's sample does;
+JSON Apply writes the selected list whole; a co-author typing in the cell
+being edited moves its caret to the end (Epo 2026-12-15). The sample answer
 lives in the private key alongside hidden tests. Check all tests runs the
 sample answer locally against both lists. The collapsible case editor
 shows five rows at a time. Edit input or expected output directly in

@@ -78,6 +78,7 @@ from ..store import blobstore, db
 from . import (
     capacity,
     decode,
+    formula,
     image_check,
     images,
     import_stage,
@@ -1292,6 +1293,10 @@ def _require_current_source(
         conn.commit()
 
 
+def _formula_enabled(plan: ingest_plan.ProcessingPlan) -> bool:
+    return plan.format == "pdf" and bool(cfg.formula_socket)
+
+
 def _pipeline_identity(
     processing_plan: ingest_plan.ProcessingPlan,
 ) -> str:
@@ -1308,9 +1313,10 @@ def _pipeline_identity(
     if direct:
         return f"plan-v{processing_plan.version}:{direct}:{CHUNKER_VERSION}"
     route = _parse_route(processing_plan.parser_route)
+    suffix = f":{formula.VERSION}" if _formula_enabled(processing_plan) else ""
     return (
         f"plan-v{processing_plan.version}:{route}:"
-        f"{parser_client.parser_implementation(route)}:{CHUNKER_VERSION}"
+        f"{parser_client.parser_implementation(route)}:{CHUNKER_VERSION}{suffix}"
     )
 
 
@@ -1804,6 +1810,7 @@ async def _chunks_for(
     attempt: int = 1,
     last_wait: bool = False,
     transcript_url: str = "",
+    formula_ocr: formula.FormulaOCR | None = None,
 ) -> tuple[list[Chunk], list[int], bytes | None]:
     """Parse one source into chunks, the 1-based pages the VLM left unread,
     and the parse's page-1 image for the card thumbnail. ``last_wait``: the
@@ -1948,10 +1955,15 @@ async def _chunks_for(
         content_list, unread = await _read_vlm_pages(
             content_list, raw_dir, file_id, name, last_wait=last_wait
         )
+        source = Path(local_path or "")
+        if formula_ocr is not None:
+            _set_stage("formula_ocr")
+            repaired = raw_dir / "parsed.pdf"
+            await formula_ocr.enrich(
+                content_list, repaired if repaired.is_file() else source
+            )
         _set_stage("chunking")
-        chunks = await asyncio.to_thread(
-            _page_chunks, content_list, raw_dir, Path(local_path or "")
-        )
+        chunks = await asyncio.to_thread(_page_chunks, content_list, raw_dir, source)
         _publish_progress(scope, file_id, "indexing", 55)
         # Extraction already bounded this entry (parser_client._entry_limit).
         page = raw_dir / parser_client.PAGE_IMAGE
@@ -2921,8 +2933,14 @@ async def _process_ingest_job(
         raise TerminalError(
             "ingest refused because the account is locked or over quota"
         )
+    formula_ocr = (
+        formula.FormulaOCR(cfg.formula_socket)
+        if _formula_enabled(processing_plan)
+        else None
+    )
     try:
         chunks, unread, page_image = await _chunks_for(
+            formula_ocr=formula_ocr,
             payload=payload,
             name=name,
             processing_plan=processing_plan,
@@ -2980,6 +2998,10 @@ async def _process_ingest_job(
     # for this file's own retry, nor from a shared workspace.
     if unread:
         identity = None
+    elif formula_ocr and formula_ocr.incomplete:
+        # A NULL key means missing pages. Keep these files ready without
+        # allowing a service outage to seed future PDF donor lookups.
+        identity += ":incomplete"
     if not await asyncio.to_thread(_account_allows_ingest, file_id, payload, False):
         raise TerminalError(
             "ingest refused because the account is locked or over quota"

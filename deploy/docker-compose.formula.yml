@@ -1,0 +1,41 @@
+# One project on the ingest host, shared by production, UAT and local workers.
+services:
+  formula:
+    image: capy-formula:${FORMULA_REVISION:?set the exact 40-character commit}
+    build:
+      context: ..
+      dockerfile: formula/Dockerfile
+    network_mode: none
+    init: true
+    restart: unless-stopped
+    user: "10004:10001"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=32m,uid=10004,gid=10001,mode=0700
+    volumes:
+      - /opt/capy-formula/run:/run/capy-formula
+    environment:
+      FORMULA_WORKERS: "4"
+      FORMULA_QUEUE_DEPTH: "8"
+    mem_limit: 1536m
+    memswap_limit: 2048m
+    cpu_shares: 128
+    pids_limit: 128
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/capy-formula/ocr.sock'); s.sendall(b'GET /healthz HTTP/1.0\\r\\n\\r\\n'); assert b' 204 ' in s.recv(128)"
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 4
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

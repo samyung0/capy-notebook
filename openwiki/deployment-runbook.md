@@ -3156,6 +3156,53 @@ model call a page, with looser crops (68 whole, 64 tight and 56 both of 80, agai
 ([report](../bench/extraction/reports/2026-11-04-figure-matching.md)). `/healthz`
 counts `served`, `busy` and each refusal; a rising `busy` means the pool is short.
 
+### 7.7 Formula OCR
+
+Install one [formula service](../deploy/docker-compose.formula.yml) on the
+ingest host before rolling out the ingest workers. Production, UAT and local
+share the same four RapidLaTeXOCR processes. This is a separate Compose
+project like layout. The release workflows do not install or update it.
+Use a clean checkout of the reviewed revision in `/opt/capy-formula/src`.
+Run on the host with permission to create the socket directory and run Docker.
+
+```sh
+install -d -m 0750 -o 10004 -g 10001 /opt/capy-formula/run
+cd /opt/capy-formula/src
+export FORMULA_REVISION=$(git rev-parse HEAD)
+docker compose -p capy-formula -f deploy/docker-compose.formula.yml up -d --build --wait
+curl --fail -i --unix-socket /opt/capy-formula/run/ocr.sock http://localhost/healthz
+```
+
+Expect HTTP 204. The build needs package and model downloads. The running
+service has no network, credentials or document store. Only ingest workers
+mount the socket directory read-only. Keep the directory permissions above
+because Uvicorn creates a world-writable socket inside it. The coordinators
+use the same `CAPY_FORMULA_OCR_SOCKET` value for donor selection. Outside
+these Compose projects, leaving it unset disables enrichment.
+
+After deploying UAT, ingest a PDF with picture equations. Check the worker's
+`formula OCR` counts and inspect the indexed passages for `[OCR estimate]`.
+The pool admits eight requests including running work. A busy response
+keeps the crop at the client within the 120 s document budget. Watch
+`incomplete=True`, parser latency, service restarts, memory and sustained
+swap I/O. The service has 1536 MiB RAM and up to 512 MiB swap at 128 CPU
+shares. If needed reduce `FORMULA_WORKERS` to two and recreate the service.
+
+Keep the model, filtering rules and the ingest [OCR version](../pipeline/pipeline/ingest/formula.py)
+in sync. Coordinate upgrades across environments. To roll back, restore
+the previous worker and coordinator releases in each environment before
+running `docker compose -p capy-formula -f deploy/docker-compose.formula.yml down`
+from that checkout with `FORMULA_REVISION` exported. Leaving the service
+offline while clients remain enabled produces incomplete enrichment on
+eligible PDFs. Existing indexes stay in place.
+
+Create `/opt/capy-formula/run` once and keep it. Workers that were running
+when it was deleted and re-created keep the old directory in their mounts and
+see no socket until they are recreated, so every PDF ends incomplete. The
+daily Audit runs pip-audit on `formula/requirements.txt` and scans the
+formula image with the others; bump its `OS_PACKAGES` date when the scan
+flags a fixed OS advisory, then rebuild the service as above.
+
 ## 8. Database
 
 1. Apply migrations with `/migrate` from the **same image / git SHA** as the

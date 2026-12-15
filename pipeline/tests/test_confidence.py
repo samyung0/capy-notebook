@@ -238,3 +238,12 @@ def test_font_repaired_pdf_scores_like_the_lab(tmp_path: Path) -> None:
     score_chunks(chunks, repaired_path, vlm=set())
     assert all(c.confidence < 0.9 for c in unrepaired)
     assert all(c.confidence >= 0.98 and not c.confidence_reasons for c in chunks)
+
+
+def test_a_formula_reading_does_not_count_against_the_text_layer() -> None:
+    marker = "Mean height 15 m\n\n[formula]"
+    plain, plain_reasons = confidence.score_chunk(marker, [PAGE], 0.9)
+    read, reasons = confidence.score_chunk(
+        marker + " [OCR estimate] \\frac{a}{b}=c", [PAGE], 0.9
+    )
+    assert read == plain and reasons == plain_reasons

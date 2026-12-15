@@ -32,7 +32,8 @@ def tokens(text: str) -> list[str]:
     """Words for spaced scripts and single characters for CJK runs, so a mixed
     page and a chunk in either script tokenize the same way."""
     text = unicodedata.normalize("NFKC", text).lower()
-    text = re.sub(r"\[figure\]|\[table\]", " ", text)
+    # A formula reading is never in the text layer: the formula is a picture.
+    text = re.sub(r"\[figure\]|\[table\]|\[ocr estimate\][^\n]*", " ", text)
     text = _CJK.sub(lambda m: f" {m.group(0)} ", text)
     return re.sub(r"[^\w]+", " ", text).split()
 

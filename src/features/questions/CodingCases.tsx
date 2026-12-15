@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { passesCap } from '@/api/mergedCap';
 import { Accordion } from '@/components/ui/Accordion';
 import { Button } from '@/components/ui/Button';
 import { ButtonGroup } from '@/components/ui/ButtonGroup';
@@ -45,7 +46,13 @@ function Cell({
         onBlur={() => setTooLong(false)}
         onChange={(event) => {
           const text = event.currentTarget.value;
-          const over = textLength(text) > CODING_TEXT_MAX;
+          // A merge may have taken the text past the cap: edits that do not
+          // lengthen it still go (Epo 2026-11-22).
+          const over = passesCap(
+            textLength(text),
+            textLength(value),
+            CODING_TEXT_MAX
+          );
           setTooLong(over);
           if (!over) onChange(text);
         }}
