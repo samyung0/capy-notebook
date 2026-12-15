@@ -255,22 +255,103 @@ fn coding_answers_round_trip_with_hidden_cases_only_in_keys() {
     );
 
     // An empty list can be edited live but cannot enter the graded quiz.
-    map_in(&client_keys, &["keys", "p"]).insert(
-        &mut client_keys.transact_mut(),
-        "hidden",
-        Any::Array(Arc::from([])),
-    );
+    let hidden = map_in(&client_keys, &["keys", "p", "hidden"]);
+    let ids: Vec<String> = hidden
+        .keys(&client_keys.transact())
+        .map(str::to_owned)
+        .collect();
+    for id in ids {
+        hidden.remove(&mut client_keys.transact_mut(), &id);
+    }
     accepted(&mut keys_check, &keys, &client_keys);
     assert!(projected(&content, &keys).is_empty());
 
-    answer.insert(&mut client.transact_mut(), "starter", "💻".repeat(16_384));
+    // The starter holds up to twice its 16,384 characters, as two people
+    // typing at once may leave it (Epo 2026-11-22), and no more.
+    let path = ["questions", "q", "parts", "p", "answer"];
+    let starter = text_in(&client, &path, "starter");
+    let held = starter.get_string(&client.transact()).chars().count();
+    starter.insert(&mut client.transact_mut(), 0, &"💻".repeat(32_768 - held));
     accepted(&mut check, &content, &client);
-    answer.insert(&mut client.transact_mut(), "starter", "💻".repeat(16_385));
+    starter.insert(&mut client.transact_mut(), 0, "💻");
+    let (result, _) = admit(&mut check, &content, &diff(&client, &content));
     assert!(
-        admit(&mut check, &content, &diff(&client, &content))
-            .0
-            .is_err()
+        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("32768")),
+        "{result:?}"
     );
+}
+
+/// Two co-authors typing in one coding part at once (Epo 2026-12-15): one
+/// in the starter's first line and a hidden test, the other in its second
+/// line and another hidden test. Both edits stay, on the room and on each.
+#[test]
+fn coding_texts_and_tests_merge_two_authors_typing() {
+    let question = json!({
+        "id": "q", "layout": "paper", "labels": "letters", "stem": [],
+        "parts": [{
+            "id": "p", "marks": 1, "solution": [],
+            "blocks": [{"type": "text", "text": "Add the numbers."}],
+            "answer": {
+                "type": "coding", "language": "javascript",
+                "starter": "line1\nline2",
+                "samples": [{"input": "1 2", "expected": "3"}],
+                "reference": "solve",
+                "hidden": [{"input": "h1", "expected": "x"}, {"input": "h2", "expected": "y"}]
+            }
+        }]
+    });
+    let (content, keys, a, a_keys) = rooms(std::slice::from_ref(&question));
+    let (b, b_keys) = (copy_of(&a, 3), copy_of(&a_keys, 3));
+    let path = ["questions", "q", "parts", "p", "answer"];
+    text_in(&a, &path, "starter").insert(&mut a.transact_mut(), 5, " A");
+    text_in(&b, &path, "starter").insert(&mut b.transact_mut(), 11, " B");
+    let hidden = |doc: &Doc| {
+        let list = map_in(doc, &["keys", "p", "hidden"]);
+        let txn = doc.transact();
+        let mut ids: Vec<(String, String)> = list
+            .iter(&txn)
+            .filter_map(|(id, entry)| match entry {
+                Out::YMap(entry) => match entry.get(&txn, "order") {
+                    Some(Out::Any(Any::String(order))) => Some((order.to_string(), id.to_owned())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        ids.sort();
+        ids.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    let (first, second) = (hidden(&a_keys)[0].clone(), hidden(&a_keys)[1].clone());
+    text_in(&a_keys, &["keys", "p", "hidden", &first], "input").insert(
+        &mut a_keys.transact_mut(),
+        2,
+        "-A",
+    );
+    text_in(&b_keys, &["keys", "p", "hidden", &second], "expected").insert(
+        &mut b_keys.transact_mut(),
+        1,
+        "-B",
+    );
+    let mut check = validator(Kind::Quiz, &content);
+    let mut keys_check = validator(Kind::QuizKeys, &keys);
+    accepted(&mut check, &content, &a);
+    accepted(&mut check, &content, &b);
+    accepted(&mut keys_check, &keys, &a_keys);
+    accepted(&mut keys_check, &keys, &b_keys);
+    let answer = &projected(&content, &keys)[0]["parts"][0]["answer"];
+    assert_eq!(answer["starter"], "line1 A\nline2 B");
+    assert_eq!(
+        answer["hidden"],
+        json!([{"input": "h1-A", "expected": "x"}, {"input": "h2", "expected": "y-B"}])
+    );
+
+    // A server write of the same part changes only what differs: the other
+    // test's entry, and the text typed into it, stay.
+    let mut next = projected(&content, &keys);
+    next[0]["parts"][0]["answer"]["hidden"][1]["expected"] = json!("z");
+    quiz::set_questions(&mut content.transact_mut(), &mut keys.transact_mut(), &next).unwrap();
+    assert_eq!(hidden(&keys), [first, second]);
+    assert_eq!(projected(&content, &keys), next);
 }
 
 /// The live quiz's block kinds against the embed catalog (openwiki/embeds.md):
