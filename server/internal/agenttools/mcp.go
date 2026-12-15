@@ -293,7 +293,7 @@ func mcpViewPages() *MCPTool {
 		"PDF, or an uploaded image as page 1, as images; or with asset_ids alone, up to 4 images of " +
 		"notes, quizzes, flashcard sets and bank questions by the asset ids fetch or browse_bank shows. Wherever a URL can be " +
 		"fetched, download_file and reading the file yourself comes first; for a file's text, fetch. " +
-		"Heavy: 60 heavy calls an hour, uploads included. Any page of a file the user can " +
+		"Heavy, rate limited with the other heavy calls and uploads. Any page of a file the user can " +
 		"open; with attempt_id or assignment_id, a file handed in for an assignment, as download_file " +
 		"takes them. Word, Excel and PowerPoint files have no pages here: download them, or read " +
 		"their text with fetch."

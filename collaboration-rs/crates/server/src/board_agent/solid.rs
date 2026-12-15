@@ -277,9 +277,12 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
     for key in ["arcScale", "labelDistance"] {
         if let Some(value) = mark.get(key)
             && (!matches!(kind, "angle" | "planeAngle" | "faceAngle" | "lineFace")
-                || !matches!(finite(value), Some(0.5 | 1.0 | 1.5 | 2.0 | 3.0)))
+                || !finite(value).is_some_and(|n| board_catalog::ANGLE_SCALES.contains(&n)))
         {
-            return Err(format!("{key} must be 0.5, 1, 1.5, 2 or 3 on an angle"));
+            return Err(format!(
+                "{key} must be {} on an angle",
+                board_catalog::ANGLE_SCALES_TEXT
+            ));
         }
     }
     let size = mark.get("size");

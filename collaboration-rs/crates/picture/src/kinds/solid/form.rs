@@ -690,7 +690,7 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
         if matches!(
             kind.as_str(),
             "angle" | "planeAngle" | "faceAngle" | "lineFace"
-        ) && matches!(value, 0.5 | 1.0 | 1.5 | 2.0 | 3.0)
+        ) && board_catalog::ANGLE_SCALES.contains(&value)
         {
             Ok(value)
         } else {

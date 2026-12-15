@@ -281,7 +281,9 @@ export const statisticsSchema = z.union([standardStatistics, schematicBox]);
 export type Statistics = z.infer<typeof statisticsSchema>;
 export type StatisticsKind = Statistics['kind'];
 
-export function statisticsName(kind: StatisticsKind) {
+/** The diagram's name; straight cumulative joins make a polygon, as HKDSE
+ * names it, and the smooth graph a curve. */
+export function statisticsName(kind: StatisticsKind, straight = false) {
   switch (kind) {
     case 'examBars':
       return m.drawing_board_exam_bars();
@@ -292,7 +294,9 @@ export function statisticsName(kind: StatisticsKind) {
     case 'frequencyPolygon':
       return m.drawing_board_stats_polygon();
     case 'cumulativeFrequency':
-      return m.drawing_board_stats_curve();
+      return straight
+        ? m.drawing_board_stats_cumulative_polygon()
+        : m.drawing_board_stats_curve();
     case 'histogram':
       return m.drawing_board_stats_histogram();
     case 'stemLeaf':

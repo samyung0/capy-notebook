@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -489,6 +491,55 @@ func TestFetchCanvasChecksGeometryWithoutDrawing(t *testing.T) {
 	if !strings.Contains(checks, "2.2906°") || !strings.Contains(checks, "frustum") || len(st.boards) != 0 {
 		t.Fatalf("checks %s", checks)
 	}
+	// A check reads records only: no preview or single record beside it.
+	for _, extra := range []map[string]any{{"preview": map[string]any{"x": 0, "y": 0}}, {"block_id": "g"}} {
+		args := map[string]any{"id": "cv_1", "check_drawing": true}
+		maps.Copy(args, extra)
+		res := callTool(t, session, "fetch", args)
+		if !res.IsError || resultText(res) != "check_drawing takes a canvas id and optionally cursor" {
+			t.Fatalf("%v: %s", extra, resultText(res))
+		}
+	}
+}
+
+func TestDrawingChecksReadEachPlaneElementAlone(t *testing.T) {
+	// The ellipse's center is a pair; the near tangent beside it still shows.
+	checks := drawingChecks([]json.RawMessage{json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"A","type":"point","coords":[1,0]},{"id":"P","type":"point","coords":[1.04,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"AP","points":["A","P"]},{"id":"e","type":"ellipse","center":[3,3],"radii":[1,0.5]}]}`)})
+	if len(checks) != 1 || !strings.Contains(checks[0], "2.2906°") {
+		t.Fatalf("checks %v", checks)
+	}
+}
+
+func TestDrawingChecksReportNearTangentsOnly(t *testing.T) {
+	// T is typed to three decimals; PA and PB are secants and OQ a radius
+	// carried outside, none of which is a slightly-off tangent.
+	checks := drawingChecks([]json.RawMessage{json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"T","type":"point","coords":[0.5,0.866]},{"id":"P","type":"point","coords":[2,0]},{"id":"A","type":"point","coords":[0.8,0.6]},{"id":"B","type":"point","coords":[0.8,-0.6]},{"id":"Q","type":"point","coords":[0,3]},{"id":"R","type":"point","coords":[0,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"PT","points":["P","T"]},{"type":"segment","id":"PA","points":["P","A"]},{"type":"segment","id":"PB","points":["P","B"]},{"type":"segment","id":"RQ","points":["R","Q"]}]}`)})
+	if len(checks) != 1 || !strings.Contains(checks[0], "segment PT at T") {
+		t.Fatalf("checks %v", checks)
+	}
+}
+
+func TestDrawingChecksListFindingsBeforeDimensionsAndSayWhatWasLeftOut(t *testing.T) {
+	var records []json.RawMessage
+	for n := range 13 {
+		records = append(records, json.RawMessage(fmt.Sprintf(`{"id":"s%d","type":"solid","form":[{"id":"p","kind":"cuboid","w":2,"d":3,"h":4}]}`, n)))
+	}
+	records = append(records,
+		json.RawMessage(`{"id":"a","type":"connector","source":{"position":[10,10]},"target":{"position":[50,10]}}`),
+		json.RawMessage(`{"id":"b","type":"connector","source":{"position":[50,10]},"target":{"position":[50,60]}}`),
+		json.RawMessage(`{"id":"t1","type":"text","x":0,"y":0,"w":40,"h":20}`),
+		json.RawMessage(`{"id":"t2","type":"text","x":30,"y":10,"w":40,"h":20}`),
+		json.RawMessage(`{"id":"bad","type":"text","x":"left"}`),
+	)
+	checks := drawingChecks(records)
+	if len(checks) != 12 ||
+		!strings.Contains(checks[0], "a and b meet at [50 10]") ||
+		!strings.Contains(checks[1], "t2 and t1 have overlapping text boxes") ||
+		!strings.Contains(checks[2], "bad could not be checked") ||
+		!strings.Contains(checks[3], "s0 part p (cuboid)") ||
+		checks[11] != "5 more observations on this page are not shown. Check fewer records with block_id." {
+		t.Fatalf("checks %q", checks)
+	}
 }
 
 func TestCanvasPreviewPoolBoundsRetainedBytesAndEntries(t *testing.T) {
@@ -504,5 +555,37 @@ func TestCanvasPreviewPoolBoundsRetainedBytesAndEntries(t *testing.T) {
 	}
 	if len(p.recent) != 2 || p.get(previewKey{id: "a"}) != nil {
 		t.Fatal("retained over four MiB")
+	}
+}
+
+func TestCanvasPreviewsTakeTurnsPerUserAndRefuseALongWait(t *testing.T) {
+	defer func(wait time.Duration) { previewWait = wait }(previewWait)
+	previewWait = 50 * time.Millisecond
+	p := previewPool{slots: make(chan struct{}, 2)}
+	leave, err := p.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another user still gets the second slot; the same user waits its turn.
+	other, err := p.enter(t.Context(), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.enter(t.Context(), "a"); err == nil || err.Error() != store.CollaborationBusyText {
+		t.Fatalf("second preview of a: %v", err)
+	}
+	// Both slots are taken, so a third user is refused as busy too.
+	if _, err := p.enter(t.Context(), "c"); err == nil || err.Error() != store.CollaborationBusyText {
+		t.Fatalf("third user: %v", err)
+	}
+	leave()
+	other()
+	again, err := p.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
+	if len(p.users) != 0 || len(p.slots) != 0 {
+		t.Fatalf("left %d users, %d slots", len(p.users), len(p.slots))
 	}
 }

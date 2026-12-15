@@ -285,14 +285,25 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let colour = colour::resolve(p.raw("stroke"), CONNECTOR_COLOUR)?;
     let rough = p.boolean("rough", false)?;
     let matrix = ctx.frame.origin(routed.bound.x, routed.bound.y);
-    let dash = match p.string("strokeStyle", "solid")? {
+    let style = p.string("strokeStyle", "solid")?;
+    let dash = match style {
         "dash" => Some([12.0, 12.0]),
         "dot" => Some([1.0, (stroke_width * 2.0 + 2.0) as f32]),
         _ => None,
     };
 
     let mut lines = if rough {
-        rough_line(&p, routed, stroke_width, colour, dash, matrix)?
+        let mut lines = rough_line(&p, routed, stroke_width, colour, dash, matrix)?;
+        // Round caps make a dotted line's short dashes dots, as the canvas
+        // draws a rough dotted connector.
+        if style == "dot" {
+            for line in &mut lines {
+                if let display::Item::Stroke { stroke, .. } = line {
+                    stroke.line_cap = LineCap::Round;
+                }
+            }
+        }
+        lines
     } else {
         plain_line(routed, stroke_width, colour, dash, matrix)
     };

@@ -260,7 +260,7 @@ Mark types:
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.
   - Add the line itself as a segment.
-- On any solid angle mark, `arcScale` multiplies the radius and `labelDistance` multiplies the resulting distance from the vertex to the caption. Each accepts 0.5, 1, 1.5, 2 or 3. To double the arc and keep the caption in place use `"arcScale":2,"labelDistance":0.5`.
+- On any solid angle mark, `arcScale` multiplies the radius and `labelDistance` multiplies the resulting distance from the vertex to the caption. Each accepts {{.AngleScales}}. To double the arc and keep the caption in place use `"arcScale":2,"labelDistance":0.5`.
 - `planeAngle` takes four point places in `at` and a `text` label. For planes ABC and ABD use A, B, C, D in that order. AB is their shared line, which can be a diagonal. Keep C and D off the line and the four points noncoplanar: a mark without them is stored but not drawn. The mark draws the shared line, a perpendicular from a common foot into each half-plane, towards C and towards D, and the angle between those half-planes, from 0° to 180°: the angle between a pyramid's adjacent faces can be obtuse. An existing segment on the line keeps its style.
 - `faceAngle`: `{"faces": [{"part", "face"}, {"part", "face"}], "text"}`: the angle between two faces that share an edge.
 - `length`: `{"at": ..., "text"}`, a label beside one of:

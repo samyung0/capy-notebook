@@ -226,7 +226,7 @@ impl<'a> Fields<'a> {
 
     fn angle_scale(&self, key: &str) -> Result<f64, Refusal> {
         let n = self.number(key)?.unwrap_or(1.0);
-        if matches!(n, 0.5 | 1.0 | 1.5 | 2.0 | 3.0) {
+        if board_catalog::ANGLE_SCALES.contains(&n) {
             Ok(n)
         } else {
             Err(self.wrong(key))

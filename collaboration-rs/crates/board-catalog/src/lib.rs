@@ -2501,6 +2501,11 @@ pub const EMOJI: &[&str] = &[
     "1f308",
 ];
 
+/// The sizes an angle mark's arc and label distance take.
+pub const ANGLE_SCALES: &[f64] = &[0.5, 1.0, 1.5, 2.0, 3.0];
+/// The angle mark sizes as a refusal lists them.
+pub const ANGLE_SCALES_TEXT: &str = "0.5, 1, 1.5, 2 or 3";
+
 /// The limits the keys' checks use.
 pub mod limits {
     pub const ANSWER_AREA_HEIGHT: i64 = 1200;

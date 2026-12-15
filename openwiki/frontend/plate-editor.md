@@ -6733,10 +6733,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     point’s side, preserving obtuse angles up to 180°. Existing mesh
     edges and segments supply any coincident strokes. Recompute from the
     four points after dimension changes. A marked angle can independently
-    scale its arc and its label distance to 50%, 100%, 150%, 200% or 300%.
+    scale its arc and its label distance to 50%, 100%, 150%, 200% or 300%
+    (the board catalog's `angleScales`, which every layer reads).
     On a polyhedral cut the teacher can retain the discarded edge portions
     as a dotted outline. These segments rotate with the result and supply
-    no new selectable corners.
+    no new selectable corners. A later edit carries them (`carryDiscarded`):
+    an end on a corner stays while the corner does and follows it through a
+    move, a free deform or Edit as text that keeps the corner count; a crease
+    or a second cut keeps the lines whose corners survive, beside the new
+    cut's own; a line whose corner is gone goes.
     Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.
@@ -7396,13 +7401,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   none is printed. Custom stem and leaf headings are a pair. A box can
   be shallow, outlined, bold and capless, with the axis title at the end.
   An exam bar chart can change bar width. A cumulative graph can join its
-  running totals by straight segments.
+  running totals by straight segments; its dialog is then titled a
+  cumulative frequency polygon, as HKDSE names it, and a curve otherwise.
   Statistics and plane cards can drop the outer frame and use denser,
   darker or thicker hatching. Cartesian axes also offer positive arrows
   and independent tick marks, centred or one-sided. These are drawing
   options. The student data entry restrictions still apply.
   A free connector accepts a dotted stroke in addition to the existing
-  styles. Dots on solid segments and plane marks remain independent.
+  styles; a rough one draws its dots with round caps too. Dots on solid segments and plane marks remain independent.
   Save writes a single `data` field in one undo step so edges and frequencies
   cannot merge separately. If the card changed or disappeared during editing,
   the dialog keeps the draft for copying. A full board refuses a new diagram

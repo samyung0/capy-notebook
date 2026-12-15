@@ -148,6 +148,9 @@ function renderPoints(
       strokeLineDash: dash,
       strokeWidth,
     };
+    // Round caps make a dotted line's short dashes dots, as a plain one.
+    ctx.save();
+    if (model.strokeStyle === 'dot') ctx.lineCap = 'round';
     if (curve) {
       const b = getBezierParameters(points);
       rc.path(
@@ -157,6 +160,7 @@ function renderPoints(
     } else {
       rc.linearPath(points as unknown as [number, number][], options);
     }
+    ctx.restore();
   } else {
     ctx.save();
     ctx.strokeStyle = stroke;

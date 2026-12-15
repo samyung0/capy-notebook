@@ -2558,5 +2558,12 @@ export const BOARD_CATALOG = {
     "1f4c8",
     "1f440",
     "1f308"
+  ],
+  "angleScales": [
+    0.5,
+    1,
+    1.5,
+    2,
+    3
   ]
 } as const;

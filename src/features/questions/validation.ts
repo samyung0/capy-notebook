@@ -186,7 +186,10 @@ const textSize = z
 // equal sides or angles.
 const angleScale = z
   .number()
-  .refine((n) => ANGLE_SCALES.includes(n))
+  .refine((n) => ANGLE_SCALES.includes(n), {
+    error: () =>
+      m.question_validation_angle_scale({ sizes: ANGLE_SCALES.join(', ') }),
+  })
   .optional();
 const marks = z.number().int().min(1).max(3);
 const count = z.literal([1, 2, 3]);

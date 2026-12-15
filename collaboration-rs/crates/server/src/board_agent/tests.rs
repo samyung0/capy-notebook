@@ -2890,3 +2890,58 @@ fn initial_records_are_checked_as_workspace_edits() {
     assert!(super::check_new(std::slice::from_ref(&text)).is_ok());
     assert!(super::check_new(&[text.clone(), text]).is_err());
 }
+
+/// Angle mark sizes come from the catalog and only fit angle marks; a
+/// connector may be dotted; a refusal names an enum's choices and a stem
+/// key's rule.
+#[test]
+fn angle_sizes_dotted_connectors_and_refusals_that_name_the_rule() {
+    let doc = first_state();
+    let on = json!([{"id": "b", "kind": "cuboid"}]);
+    let solid = |id: &str, mark: Value| {
+        add(
+            json!({"type": "solid", "id": id, "x": 0, "y": 0, "w": 200, "h": 180,
+            "form": [{"id": "b", "kind": "cuboid", "w": 6, "d": 4, "h": 3}], "marks": [mark]}),
+        )
+    };
+    let angle = |scale: f64| {
+        json!({"id": "t", "on": on, "type": "angle", "text": "θ", "arcScale": scale, "labelDistance": 0.5,
+            "at": [{"part": 0, "corner": 1}, {"part": 0, "corner": 0}, {"part": 0, "corner": 3}]})
+    };
+    run(&doc, json!([solid("sized", angle(2.0))])).unwrap();
+    let mark = &record(&doc, "sized")["marks"][0];
+    assert_eq!(mark["arcScale"].as_f64(), Some(2.0));
+    assert_eq!(mark["labelDistance"].as_f64(), Some(0.5));
+    let why = refused(&doc, json!([solid("odd", angle(2.5))])).message;
+    assert!(
+        why.contains("arcScale must be 0.5, 1, 1.5, 2 or 3 on an angle"),
+        "{why}"
+    );
+    let name = json!({"id": "n", "on": on, "type": "name", "at": {"part": 0, "corner": 0}, "text": "A", "arcScale": 2});
+    let why = refused(&doc, json!([solid("named", name)])).message;
+    assert!(
+        why.contains("arcScale must be 0.5, 1, 1.5, 2 or 3 on an angle"),
+        "{why}"
+    );
+
+    let connector = |id: &str, style: &str| {
+        add(
+            json!({"type": "connector", "id": id, "source": {"position": [0, 0]},
+            "target": {"position": [50, 50]}, "strokeStyle": style}),
+        )
+    };
+    run(&doc, json!([connector("dots", "dot")])).unwrap();
+    assert_eq!(record(&doc, "dots")["strokeStyle"], "dot");
+    let why = refused(&doc, json!([connector("wavy", "wavy")])).message;
+    assert!(
+        why.contains("must be one of dash, dot, none, solid"),
+        "{why}"
+    );
+
+    let stems = add(
+        json!({"type": "statistics", "id": "stems", "x": 0, "y": 300, "w": 300, "h": 200,
+        "data": {"kind": "stemLeaf", "key": " ", "rows": [{"stem": "1", "leaves": "2 3"}]}}),
+    );
+    let why = refused(&doc, json!([stems])).message;
+    assert!(why.contains(".key must be a nonblank single line"), "{why}");
+}

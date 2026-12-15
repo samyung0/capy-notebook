@@ -145,9 +145,10 @@ func canvasGuideData(c boardcatalog.Catalog) map[string]any {
 	}
 	return map[string]any{
 		"Keys": keys, "Enum": enum, "Default": defaults, "Limit": limit,
-		"Emoji":    strings.Join(codes, ", "),
-		"BoardMax": fmt.Sprintf("%d MiB", c.Limits["CANVAS_BOARD_MAX"]>>20),
-		"OpsMax":   agenttools.MCPCanvasOpsMax,
+		"Emoji":       strings.Join(codes, ", "),
+		"AngleScales": boardcatalog.AngleScalesText(),
+		"BoardMax":    fmt.Sprintf("%d MiB", c.Limits["CANVAS_BOARD_MAX"]>>20),
+		"OpsMax":      agenttools.MCPCanvasOpsMax,
 		// The question-canvases page: what a question's canvas holds.
 		"QuestionHeld": held, "QuestionRefused": refused, "DrawingsMax": drawingsMax,
 	}

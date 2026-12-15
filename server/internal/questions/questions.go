@@ -1206,8 +1206,8 @@ func graph(b map[string]any, policy Policy) error {
 		}
 		for _, key := range []string{"arcScale", "labelDistance"} {
 			if v, exists := e[key]; exists {
-				if n, ok := num(v); !ok || (n != 0.5 && n != 1 && n != 1.5 && n != 2 && n != 3) {
-					return fail(key + " must be 0.5, 1, 1.5, 2 or 3")
+				if n, ok := num(v); !ok || !boardcatalog.AngleScale(n) {
+					return fail(key + " must be " + boardcatalog.AngleScalesText())
 				}
 			}
 		}

@@ -34,7 +34,11 @@ import {
   type Vec3,
 } from '@/features/solid/mesh';
 import { planeDelta } from '@/features/solid/moveSurface';
-import { planarConvex, type Surface } from '@/features/solid/surface';
+import {
+  carryDiscarded,
+  planarConvex,
+  type Surface,
+} from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { numberField, selectField } from './solidFields';
 import { rounded } from './solidHandles';
@@ -189,17 +193,23 @@ export function outcome({ source, op }: Draft): Surface | null {
       return op.value.trim()
         ? fold(op.sheet, op.hinges[op.selected], Number(op.value))
         : null;
-    case 'crease':
-      return crease(source, op.sites);
+    case 'crease': {
+      const next = crease(source, op.sites);
+      return next && carryDiscarded(source, next, false);
+    }
     case 'cut': {
       if (op.result === 'outline') return source;
       if (!op.result) return null;
       const cut = cutResult(source, op);
       const kept = cut?.[op.result];
       if (!cut || !kept) return null;
-      return op.dotted && op.result !== 'section'
-        ? { ...kept, discarded: cut.discarded(op.result) }
-        : kept;
+      if (op.result === 'section') return kept;
+      // An earlier cut's dots stay where their corners do.
+      return carryDiscarded(
+        source,
+        op.dotted ? { ...kept, discarded: cut.discarded(op.result) } : kept,
+        false
+      );
     }
   }
 }

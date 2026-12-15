@@ -1099,6 +1099,13 @@ can't edit, and a payer at the storage limit makes it view-only.
     text boxes, stored part dimensions and the deviation of free segment
     contacts from tangency on a coordinate circle. Only records on that
     page are compared. Review dimensions against the actual question.
+    Findings come before the dimension listings; past twelve, the last line
+    counts what was left out. Plane elements are read one at a time, so a
+    shape the check does not know (an ellipse's center pair) leaves the rest
+    checked, and a record that cannot be read is named. A contact counts as
+    on the circle within 0.2% of its radius (coordinates typed to three or
+    four decimals) and is reported only under 10° from tangency, so secants
+    and radii are not; hidden elements are skipped (Epo 2026-12-15).
   - With `preview: {x, y}` alone beside a canvas material id, fetch is heavy.
     The optional boolean `small` inside preview halves both raster dimensions
     to 784 × 490 without changing the crop or the charge. The same layout
@@ -1117,7 +1124,9 @@ can't edit, and a payer at the storage limit makes it view-only.
     workspace canvas takes 2 MiB) enter the cache read; the rest are listed
     in `missing_images`. More than 10 pictures in the area is a refusal
     naming the preview area.
-    Two gateway slots bound concurrent crops, downloads and draws. An
+    Two gateway slots bound concurrent crops, downloads and draws, and each
+    user has one preview in them at a time. A preview that waits 20 s for
+    its turn and a slot is the approved busy refusal (still charged). An
     image-free crop can reuse a WebP from the last 32 draws (4 MiB total
     per gateway) after both access checks and a fresh live crop. The key
     includes canvas id, version, integer corner, scale and a hash of the

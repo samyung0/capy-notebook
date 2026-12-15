@@ -1,5 +1,7 @@
+import { BOARD_CATALOG } from '@/api/board.generated';
+
 /** Scale the printed mark independently of its arms and text size. */
-export const ANGLE_SCALES = [0.5, 1, 1.5, 2, 3];
+export const ANGLE_SCALES: readonly number[] = BOARD_CATALOG.angleScales;
 
 export type AngleStyle = {
   arcScale?: number;

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -24,7 +25,71 @@ type previewPool struct {
 	slots  chan struct{}
 	mu     sync.Mutex
 	recent []savedPreview
+	// One preview at a time per user, so one agent's burst never queues
+	// ahead of everyone else's.
+	users map[string]*previewTurn
 }
+type previewTurn struct {
+	slot    chan struct{}
+	holders int
+}
+
+// previewWait bounds how long a preview waits for its user's turn and a
+// gateway slot before it is refused as busy.
+var previewWait = 20 * time.Second
+
+// enter waits for the user's turn, then a gateway slot. The returned leave
+// frees both.
+func (p *previewPool) enter(ctx context.Context, user string) (func(), error) {
+	p.mu.Lock()
+	if p.users == nil {
+		p.users = map[string]*previewTurn{}
+	}
+	turn := p.users[user]
+	if turn == nil {
+		turn = &previewTurn{slot: make(chan struct{}, 1)}
+		p.users[user] = turn
+	}
+	turn.holders++
+	p.mu.Unlock()
+	drop := func() {
+		p.mu.Lock()
+		if turn.holders--; turn.holders == 0 {
+			delete(p.users, user)
+		}
+		p.mu.Unlock()
+	}
+	wait, cancel := context.WithTimeout(ctx, previewWait)
+	defer cancel()
+	select {
+	case turn.slot <- struct{}{}:
+	case <-wait.Done():
+		drop()
+		return nil, previewBusy(ctx)
+	}
+	select {
+	case p.slots <- struct{}{}:
+	case <-wait.Done():
+		<-turn.slot
+		drop()
+		return nil, previewBusy(ctx)
+	}
+	return func() {
+		<-p.slots
+		<-turn.slot
+		drop()
+	}, nil
+}
+
+// A wait that ran out is the approved busy refusal; a cancelled call is
+// just cancelled.
+func previewBusy(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return refusal(store.CollaborationBusyText)
+}
+
 type previewKey struct {
 	id, version string
 	previewRequest
@@ -73,12 +138,11 @@ func (p *previewPool) remember(key previewKey, data []byte) {
 func (t *tools) previewCanvas(ctx context.Context, c *call, id string, req previewRequest) (fetchOut, error) {
 	// Bound Go's live crops, downloads and base64 bodies before the two
 	// drawing slots in collab can exert backpressure.
-	select {
-	case t.previews.slots <- struct{}{}:
-		defer func() { <-t.previews.slots }()
-	case <-ctx.Done():
-		return fetchOut{}, ctx.Err()
+	leave, err := t.previews.enter(ctx, c.userID)
+	if err != nil {
+		return fetchOut{}, err
 	}
+	defer leave()
 	crop, err := t.store.ReadCanvasPreview(ctx, c.userID, id, req.at)
 	if err != nil {
 		return fetchOut{}, previewError(err)

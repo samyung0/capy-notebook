@@ -478,7 +478,7 @@ export function StatisticsEditor({
         return submit(event);
       }}
       open
-      title={statisticsName(kind)}
+      title={statisticsName(kind, draft.straight)}
       width={940}
     >
       <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-6">

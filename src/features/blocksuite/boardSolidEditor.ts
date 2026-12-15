@@ -135,7 +135,7 @@ import {
 } from '@/features/solid/paint';
 import { type Snap, snapVertex } from '@/features/solid/snapSurface';
 import { SolidView, sheetPlane } from '@/features/solid/solidView';
-import type { Surface } from '@/features/solid/surface';
+import { carryDiscarded, type Surface } from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { PAPER } from './boardData';
 import { holdBoardViewer, openBoardEditor, toolTip } from './boardEditorShell';
@@ -1455,9 +1455,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (state.free) state.free.faces = result.faces;
       pickedOn = id + ':surface';
     }
-    // A hand-edited surface no longer represents its saved hinge layout.
+    // A hand-edited surface no longer represents its saved hinge layout; a
+    // cut's dots follow the corners they meet.
     writeForm([
-      { faces: result.faces, id, kind: 'surface', vertices: result.vertices },
+      carryDiscarded(part, {
+        faces: result.faces,
+        id,
+        kind: 'surface',
+        vertices: result.vertices,
+      }),
     ]);
   };
 
@@ -2561,7 +2567,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         const id = same ? part.id : newPartId();
         // The pane stays on the solid it was editing, as after a split.
         pickedOn = id + ':surface';
-        writeForm([{ ...next, id }]);
+        writeForm([{ ...carryDiscarded(part, next), id }]);
         return true;
       },
       () => {

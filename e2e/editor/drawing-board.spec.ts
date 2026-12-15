@@ -4937,6 +4937,43 @@ test('parallel cuts keep the exact face distance and preview both sides before a
   await expect.poll(marks).toEqual([]);
 });
 
+test('a dotted cutaway is saved with the kept side and goes with Undo', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, panel } = await openPhonePyramid(page);
+  const form = () =>
+    page.evaluate(() => {
+      type Card = {
+        type: string;
+        form: { kind: string; discarded?: number[][][] }[];
+      };
+      const root = document.querySelector(
+        'affine-edgeless-root'
+      ) as unknown as { gfx: { layer: { canvasElements: Card[] } } };
+      const solid = root.gfx.layer.canvasElements.find(
+        (el) => el.type === 'solid'
+      );
+      return solid?.form.map((part) => ({
+        dotted: part.discarded?.length ?? 0,
+        kind: part.kind,
+      }));
+    });
+  await click('Cross-section');
+  await click('Parallel to face');
+  await panel
+    .getByRole('spinbutton', { exact: true, name: 'Percentage' })
+    .fill('40');
+  await click('Preview');
+  await click('Base side');
+  await panel.getByRole('checkbox', { name: 'Dotted cutaway' }).check();
+  await click('Apply');
+  // The apex is gone: its four slanted edges are dotted above the rim.
+  await expect.poll(form).toEqual([{ dotted: 4, kind: 'surface' }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(form).toEqual([{ dotted: 0, kind: 'pyramid' }]);
+});
+
 test('a section label follows the cut until the author replaces it with custom text', async ({
   page,
 }) => {

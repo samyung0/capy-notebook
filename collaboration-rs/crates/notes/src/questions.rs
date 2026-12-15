@@ -608,10 +608,13 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             )?;
             for key in ["arcScale", "labelDistance"] {
                 optional(map, key, |v| {
-                    if matches!(number(v, what)?, 0.5 | 1.0 | 1.5 | 2.0 | 3.0) {
+                    if board_catalog::ANGLE_SCALES.contains(&number(v, what)?) {
                         Ok(())
                     } else {
-                        fail(format!("{what}: {key} must be 0.5, 1, 1.5, 2 or 3"))
+                        fail(format!(
+                            "{what}: {key} must be {}",
+                            board_catalog::ANGLE_SCALES_TEXT
+                        ))
                     }
                 })?;
             }

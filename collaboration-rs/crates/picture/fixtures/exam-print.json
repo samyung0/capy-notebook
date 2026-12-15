@@ -156,10 +156,7 @@
       "yTicks": true,
       "outsideTicks": true,
       "borderless": true,
-      "axisArrows": true,
-      "denseHatch": true,
-      "darkHatch": true,
-      "thickHatch": true
+      "axisArrows": true
     },
     {
       "id": "dotted",

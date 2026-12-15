@@ -10,6 +10,8 @@ package boardcatalog
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
@@ -192,6 +194,23 @@ type Catalog struct {
 	// The emoji a picture may show, by code points: Noto Animated Emoji (Google, CC
 	// BY 4.0, credited on the Credits page), resized in public/emoji/noto.
 	Emoji []string `json:"emoji"`
+	// The sizes an angle mark's arc and label distance take (`arcScale`,
+	// `labelDistance` on graph angles and solid angle marks), as multiples of
+	// the drawn default (Epo 2026-12-15).
+	AngleScales []float64 `json:"angleScales"`
+}
+
+// AngleScale reports whether n is one of the catalog's angle mark sizes.
+func AngleScale(n float64) bool { return slices.Contains(Get().AngleScales, n) }
+
+// AngleScalesText lists the angle mark sizes for a refusal: "0.5, 1, 1.5, 2 or 3".
+func AngleScalesText() string {
+	scales := Get().AngleScales
+	text := make([]string, len(scales))
+	for i, n := range scales {
+		text[i] = strconv.FormatFloat(n, 'g', -1, 64)
+	}
+	return strings.Join(text[:len(text)-1], ", ") + " or " + text[len(text)-1]
 }
 
 // Range keeps a number of the kinds listed (every kind when none are) from Min
@@ -735,6 +754,7 @@ func Get() Catalog {
 			"2728", "2b50", "1f389", "2705", "274c", "1f4a1", "1f9e0", "1f4da",
 			"1f3af", "1f680", "1f3c6", "1f947", "23f0", "1f4c8", "1f440", "1f308",
 		},
+		AngleScales: []float64{0.5, 1, 1.5, 2, 3},
 	}
 	c.Ranges = ranges(c.Limits, c.Defaults)
 	return c
