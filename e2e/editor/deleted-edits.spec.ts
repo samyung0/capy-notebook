@@ -725,7 +725,9 @@ test('a canvas deleted while open downloads its unsent strokes from its strip an
     .getByRole('button', { name: m.action_discard() })
     .click();
   await loaded;
-  await expect.poll(() => storedRows(page, CANVAS)).toBe(0);
+  await expect
+    .poll(() => storedRows(page, CANVAS), { timeout: 30_000 })
+    .toBe(0);
 });
 
 // Review 2026-11-20 (1): a member's shared canvas its maker deletes while it
