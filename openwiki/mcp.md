@@ -315,7 +315,8 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   RFC 3339 UTC; Capy stores no time zone, so relative dates and written times
   are the user's local time, asked when unsure), what each refusal
   means and what to tell the user, and the limits (16,000-token results with
-  cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
+  cursors, which calls are heavy and how to handle `rate_limited`). Hourly
+  allowances and remaining counts stay private. Not every
   client is known to show server instructions to its model, so the advice that
   matters is in the tool descriptions too. Clients also cut them: Claude Code
   keeps the first 4,096 characters (2,048 before v2.1.296; the user's
