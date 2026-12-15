@@ -189,3 +189,29 @@ it('keeps exam bar labels separate from visual heights', () => {
   ])
     expect(accepts({ ...chart, bars: [{ ...bar, ...patch }] })).toBe(false);
 });
+
+it('accepts a headed stem-and-leaf table independently of its optional key', () => {
+  const headings = { leaves: 'Leaves (units)', stem: 'Stem (tens)' };
+  const table = {
+    borderless: true,
+    headings,
+    kind: 'stemLeaf',
+    rows: stemLeaf.rows,
+  };
+  expect(statisticsSchema.parse(table)).toEqual(table);
+  expect(accepts({ ...table, key: stemLeaf.key })).toBe(true);
+  expect(accepts({ ...table, headings: { ...headings, stem: ' ' } })).toBe(
+    false
+  );
+});
+
+it('keeps presentation options with the chart they describe', () => {
+  const boxes = { boldBox: true, noCaps: true, noFill: true, shallowBox: true };
+  expect(accepts({ ...summary, ...boxes })).toBe(true);
+  expect(
+    accepts({ ...histogram, kind: 'cumulativeFrequency', straight: true })
+  ).toBe(true);
+  expect(accepts({ ...histogram, straight: true })).toBe(false);
+  expect(accepts({ ...histogram, ...boxes })).toBe(false);
+  expect(accepts({ ...summary, borderless: 'true' })).toBe(false);
+});

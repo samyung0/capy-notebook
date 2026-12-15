@@ -102,9 +102,9 @@ To give students graph paper, add an `examGrid` to the teacher's question canvas
 
 Each axis needs all five fields. Use an empty string for an unlabelled axis or up to {{.Limit.STATS_LABEL_MAX}} characters for its title. The scale runs from `min` to `max` left to right or bottom to top. A positive `step` sets the major spacing from the minimum and must fit within the range. Use up to three decimal places and magnitude at most {{.Limit.STATS_VALUE_MAX}}. The integer `divisions` splits each major interval into 1 to {{.Limit.EXAM_GRID_DIVISIONS_MAX}} equal parts. Allow up to {{.Limit.EXAM_GRID_INTERVALS_MAX}} small intervals per axis including a partial final interval. Both endpoints are numbered. Closely spaced interior ticks can omit numbers.
 
-Use one `statistics` card for editable data. A 600 × 360 card keeps the full plot at its natural scale. Resizing preserves its proportions. On edit, send the complete `data` object together. Students can see a diagram supplied in a question without the author's input panel.
+Use one `statistics` card for editable data. A 600 × 360 card keeps the full plot at its natural scale. Resizing preserves its proportions. On edit, send the complete `data` object together. Any kind takes `borderless:true` inside `data` to remove the card outline while keeping chart axes and plot lines. Students can see a diagram supplied in a question without the author's input panel.
 
-A box plot takes the minimum, lower quartile, median, upper quartile and maximum, in that order. Ties are fine if the maximum exceeds the minimum. Use the five values specified by the paper, since different quartile conventions give different answers.
+A box plot takes the minimum, lower quartile, median, upper quartile and maximum, in that order. Ties are fine if the maximum exceeds the minimum. Use the five values specified by the paper, since different quartile conventions give different answers. For a shallow outline without whisker caps, set `shallowBox:true`, `noFill:true` and `noCaps:true`. Use `boldBox:true` for heavier lines and `titleAtEnd:true` to put an axis title at the right end of the scale.
 
 ```json
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","values":[2,5,8,9,16]}}
@@ -122,7 +122,7 @@ For unknowns use five schematic `positions` from 0 to 100 in increasing order (t
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"box","positions":[0,12,32,65,100],"labels":["a","4","9","b","23"],"axisLabel":"Length"}}
 ```
 
-For hatched bars with unknowns use `examBars`. Crowded category names automatically tilt 45°. Keep the labels above bars short. On workspace canvases, check the image with `fetch` using the canvas id and `preview` as in the canvas guide. Give 1 to {{.Limit.STATS_BINS_MAX}} bars. Each needs a category, height from 0 to 100 and a printed label (may be empty). Category and label each take up to {{.Limit.STATS_STEM_MAX}} characters. At least one bar must have positive height. Positions and heights take up to three decimal places. Axis titles take up to {{.Limit.STATS_LABEL_MAX}} characters or an empty string.
+For hatched bars with unknowns use `examBars`. Optional `barWidth` is `narrow` or `wide` (omit for standard). Set `denseHatch:true` for closer lines, `darkHatch:true` for stronger contrast and `thickHatch:true` for heavier strokes. Crowded category names automatically tilt 45°. Keep the labels above bars short. On workspace canvases, check the image with `fetch` using the canvas id and `preview` as in the canvas guide. Give 1 to {{.Limit.STATS_BINS_MAX}} bars. Each needs a category, height from 0 to 100 and a printed label (may be empty). Category and label each take up to {{.Limit.STATS_STEM_MAX}} characters. At least one bar must have positive height. Positions and heights take up to three decimal places. Axis titles take up to {{.Limit.STATS_LABEL_MAX}} characters or an empty string.
 
 ```json
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"examBars","bars":[{"category":"A","height":40,"label":"8"},{"category":"B","height":86,"label":"k"}],"xLabel":"Group","yLabel":"Count"}}
@@ -137,7 +137,7 @@ A histogram takes {{.Limit.STATS_BINS_MAX}} bins at most. Supply one more strict
 Use the same edges, raw frequencies, axis labels and bin limit for a frequency polygon or cumulative frequency curve. If the source table gives cumulative totals, subtract successive totals first. Keep the count for an empty class at zero.
 
 - `frequencyPolygon` requires at least two classes. It joins their midpoints at the supplied counts with straight segments and closes on the horizontal axis: it starts at zero at the midpoint of an empty class before the first, as wide as the first, and ends at zero at the midpoint of an empty class after the last, as wide as the last. The axis extends by those two classes. Do not add the empty end classes yourself. With unequal widths it still plots the raw counts, not densities.
-- `cumulativeFrequency` starts at the first lower boundary with zero observations and plots the running total at each upper boundary. Its smooth curve stays flat across empty classes.
+- `cumulativeFrequency` starts at the first lower boundary with zero observations and plots the running total at each upper boundary. Its smooth curve stays flat across empty classes. Use `straight:true` to join the same points with straight segments instead.
 
 ```json
 [{"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"frequencyPolygon","edges":[10,20,30,40],"frequencies":[8,16,6],"xLabel":"Distance (m)","yLabel":"Frequency"}},
@@ -146,7 +146,7 @@ Use the same edges, raw frequencies, axis labels and bin limit for a frequency p
 
 Box values and class boundaries have magnitude at most {{.Limit.STATS_VALUE_MAX}} and up to three decimal places.
 
-A stem-and-leaf diagram preserves the given order, repeats, gaps and unknowns. Supply 1 to {{.Limit.STATS_ROWS_MAX}} rows, each with a stem up to {{.Limit.STATS_STEM_MAX}} characters and leaves up to {{.Limit.STATS_LEAVES_MAX}} characters, including spaces. Use an empty leaves string for a gap. Include the key, up to {{.Limit.STATS_KEY_MAX}} characters. All labels are single lines.
+A stem-and-leaf diagram preserves the given order, repeats, gaps and unknowns. Supply 1 to {{.Limit.STATS_ROWS_MAX}} rows, each with a stem up to {{.Limit.STATS_STEM_MAX}} characters and leaves up to {{.Limit.STATS_LEAVES_MAX}} characters, including spaces. Use an empty leaves string for a gap. Supply a nonblank `key` up to {{.Limit.STATS_KEY_MAX}} characters or omit it entirely. To print a header row, give `headings` with both column titles, each nonblank and up to {{.Limit.STATS_LABEL_MAX}} characters. For example, a heading-only table with no key uses `"headings":{"stem":"Stem (tens)","leaves":"Leaves (units)"}` alongside `rows`. All labels are single lines.
 
 ```json
 {"type":"statistics","x":0,"y":0,"w":600,"h":360,"data":{"kind":"stemLeaf","rows":[{"stem":"3","leaves":"2 3 3 6"},{"stem":"4","leaves":""},{"stem":"5","leaves":"1 p"}],"key":"3 | 2 means 32"}}

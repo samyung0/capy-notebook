@@ -7,6 +7,7 @@ import {
 } from 'react-hook-form';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import { Button } from '@/components/ui/Button';
+import { CheckRow } from '@/components/ui/Checkbox';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { IconButton } from '@/components/ui/IconButton';
@@ -53,6 +54,18 @@ type Draft = {
   yLabel: string;
   rows: { stem: string; leaves: string }[];
   key: string;
+  headings: { stem: string; leaves: string };
+  barWidth: 'narrow' | 'normal' | 'wide';
+  borderless: boolean;
+  shallowBox: boolean;
+  boldBox: boolean;
+  noFill: boolean;
+  noCaps: boolean;
+  titleAtEnd: boolean;
+  denseHatch: boolean;
+  darkHatch: boolean;
+  thickHatch: boolean;
+  straight: boolean;
 };
 const emptyBar = () => ({ category: '', height: '', label: '' });
 const emptyFive = () => ['', '', '', '', ''];
@@ -80,9 +93,11 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
       initial !== 'box' && 'values' in initial ? initial : undefined;
     const schematic =
       initial !== 'box' && 'positions' in initial ? initial : undefined;
+    const style = summary ?? schematic;
     return {
       axis: axisDraft(summary?.axis),
       axisLabel: schematic?.axisLabel ?? '',
+      boldBox: style?.boldBox,
       display: schematic
         ? schematic.labels
           ? 'labels'
@@ -91,14 +106,18 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
           ? 'grid'
           : 'values',
       labels: schematic?.labels ?? emptyFive(),
+      noCaps: style?.noCaps,
+      noFill: style?.noFill,
       positions: schematic?.positions.map(String) ?? emptyFive(),
+      shallowBox: style?.shallowBox,
+      titleAtEnd: style?.titleAtEnd,
       values: summary?.values.map(String) ?? emptyFive(),
     };
   }
   if (typeof initial === 'string') {
     if (initial === 'examGrid') return { x: axisDraft(), y: axisDraft() };
     if (initial === 'examBars')
-      return { bars: [emptyBar()], xLabel: '', yLabel: '' };
+      return { bars: [emptyBar()], barWidth: 'normal', xLabel: '', yLabel: '' };
     if (initial !== 'stemLeaf')
       return {
         bins:
@@ -109,7 +128,7 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
         xLabel: '',
         yLabel: '',
       };
-    return { key: '', rows: [emptyRow()] };
+    return { headings: emptyRow(), key: '', rows: [emptyRow()] };
   }
   switch (initial.kind) {
     case 'examGrid':
@@ -120,6 +139,10 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
           ...bar,
           height: String(bar.height),
         })),
+        barWidth: initial.barWidth ?? 'normal',
+        darkHatch: initial.darkHatch,
+        denseHatch: initial.denseHatch,
+        thickHatch: initial.thickHatch,
         xLabel: initial.xLabel,
         yLabel: initial.yLabel,
       };
@@ -132,11 +155,16 @@ function draftOf(initial: Statistics | StatisticsKind): Partial<Draft> {
           frequency: String(count),
         })),
         first: String(initial.edges[0]),
+        straight: initial.straight,
         xLabel: initial.xLabel,
         yLabel: initial.yLabel,
       };
     case 'stemLeaf':
-      return { key: initial.key, rows: initial.rows };
+      return {
+        headings: initial.headings ?? emptyRow(),
+        key: initial.key ?? '',
+        rows: initial.rows,
+      };
   }
 }
 
@@ -154,17 +182,29 @@ function axisOf({ min, max, step, divisions, label }: AxisDraft) {
 
 /** Preview and submission use the same strict check as a saved board. */
 function checked(kind: StatisticsKind, draft: Draft) {
+  const frame = draft.borderless ? { borderless: true } : {};
   switch (kind) {
     case 'examGrid':
       return standardStatistics.safeParse({
         kind,
+        ...frame,
         x: axisOf(draft.x),
         y: axisOf(draft.y),
       });
-    case 'box':
+    case 'box': {
+      const style = {
+        ...frame,
+        ...(draft.shallowBox && { shallowBox: true }),
+        ...(draft.boldBox && { boldBox: true }),
+        ...(draft.noFill && { noFill: true }),
+        ...(draft.noCaps && { noCaps: true }),
+        ...((draft.display === 'grid' || draft.display === 'labels') &&
+          draft.titleAtEnd && { titleAtEnd: true }),
+      };
       if (draft.display === 'shape' || draft.display === 'labels') {
         return schematicBox.safeParse({
           kind,
+          ...style,
           positions: draft.positions.map(numeric),
           ...(draft.display === 'labels' && {
             labels: draft.labels,
@@ -174,11 +214,18 @@ function checked(kind: StatisticsKind, draft: Draft) {
       }
       return standardStatistics.safeParse({
         kind,
+        ...style,
         values: draft.values.map(numeric),
         ...(draft.display === 'grid' && { axis: axisOf(draft.axis) }),
       });
+    }
     case 'examBars':
       return standardStatistics.safeParse({
+        ...frame,
+        ...(draft.barWidth !== 'normal' && { barWidth: draft.barWidth }),
+        ...(draft.darkHatch && { darkHatch: true }),
+        ...(draft.denseHatch && { denseHatch: true }),
+        ...(draft.thickHatch && { thickHatch: true }),
         bars: draft.bars.map((bar) => ({
           ...bar,
           height: numeric(bar.height),
@@ -191,6 +238,8 @@ function checked(kind: StatisticsKind, draft: Draft) {
     case 'cumulativeFrequency':
     case 'histogram':
       return standardStatistics.safeParse({
+        ...frame,
+        ...(draft.straight && { straight: true }),
         edges: [
           numeric(draft.first),
           ...draft.bins.map((bin) => numeric(bin.edge)),
@@ -202,7 +251,11 @@ function checked(kind: StatisticsKind, draft: Draft) {
       });
     case 'stemLeaf':
       return standardStatistics.safeParse({
-        key: draft.key,
+        ...frame,
+        ...(draft.key && { key: draft.key }),
+        ...((draft.headings.stem || draft.headings.leaves) && {
+          headings: draft.headings,
+        }),
         kind,
         rows: draft.rows,
       });
@@ -225,7 +278,7 @@ function Preview({ data }: { data: Statistics | undefined }) {
     );
   }, [data, isDark]);
   return (
-    <div className="mx-auto grid aspect-5/3 w-full max-w-96 place-items-center overflow-hidden rounded-card border border-line bg-surface md:sticky md:top-0 md:order-last md:max-w-none">
+    <div className="mx-auto grid aspect-5/3 w-full max-w-96 place-items-center overflow-hidden rounded-card border border-line bg-surface md:max-w-none">
       {data && (
         <canvas
           aria-label={m.drawing_board_stats_preview()}
@@ -260,6 +313,7 @@ function fieldOf(path: PropertyKey[]): Field | undefined {
     key === 'bars' ||
     key === 'rows' ||
     key === 'key' ||
+    key === 'headings' ||
     key === 'xLabel' ||
     key === 'yLabel'
   )
@@ -285,7 +339,12 @@ export function StatisticsEditor({
     formState,
     getFieldState,
     getValues,
-  } = useForm<Draft>({ defaultValues: draftOf(initial) });
+  } = useForm<Draft>({
+    defaultValues: {
+      ...draftOf(initial),
+      borderless: typeof initial !== 'string' && initial.borderless,
+    },
+  });
   const { isSubmitting } = formState;
   const bars = useFieldArray({ control, name: 'bars' });
   const bins = useFieldArray({ control, name: 'bins' });
@@ -336,6 +395,22 @@ export function StatisticsEditor({
       />
     );
   };
+  const flag = (name: FieldPathByValue<Draft, boolean>, label: string) => (
+    <Controller
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <CheckRow
+          boxClassName="mt-0"
+          checked={!!field.value}
+          className="items-center gap-2 border-0 py-2 text-sm"
+          onChange={field.onChange}
+        >
+          {label}
+        </CheckRow>
+      )}
+    />
+  );
   const entry = (field: string, i: number) =>
     m.drawing_board_stats_entry({ field, number: i + 1 });
   const named = (axis: string, field: string) =>
@@ -407,7 +482,64 @@ export function StatisticsEditor({
       width={940}
     >
       <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-6">
-        <Preview data={result.data} />
+        <div className="contents md:sticky md:top-0 md:order-last md:flex md:flex-col md:gap-3">
+          <Preview data={result.data} />
+          <div className="order-last flex min-w-0 flex-col gap-3">
+            {examBars && (
+              <div className="grid grid-cols-2 items-center gap-2">
+                <span className="t-label">
+                  {m.drawing_board_stats_bar_width()}
+                </span>
+                <Controller
+                  control={control}
+                  name="barWidth"
+                  render={({ field }) => (
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <SelectTrigger
+                        aria-label={m.drawing_board_stats_bar_width()}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="narrow">
+                          {m.drawing_board_stats_bar_narrow()}
+                        </SelectItem>
+                        <SelectItem value="normal">
+                          {m.drawing_board_stats_bar_normal()}
+                        </SelectItem>
+                        <SelectItem value="wide">
+                          {m.drawing_board_stats_bar_wide()}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-x-2 border-divider border-t pt-1">
+              {flag('borderless', m.drawing_board_borderless())}
+              {kind === 'cumulativeFrequency' &&
+                flag('straight', m.drawing_board_stats_straight())}
+              {examBars && (
+                <>
+                  {flag('denseHatch', m.drawing_board_dense_hatch())}
+                  {flag('darkHatch', m.drawing_board_dark_hatch())}
+                  {flag('thickHatch', m.drawing_board_thick_hatch())}
+                </>
+              )}
+              {kind === 'box' && (
+                <>
+                  {flag('shallowBox', m.drawing_board_stats_shallow())}
+                  {flag('boldBox', m.drawing_board_stats_bold())}
+                  {flag('noFill', m.drawing_board_stats_no_fill())}
+                  {flag('noCaps', m.drawing_board_stats_no_caps())}
+                  {(display === 'grid' || display === 'labels') &&
+                    flag('titleAtEnd', m.drawing_board_stats_end_title())}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
         <div className="flex min-w-0 flex-col gap-3">
           {kind === 'examGrid' ? (
             <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
@@ -570,13 +702,43 @@ export function StatisticsEditor({
                   )}
                 </div>
               ) : (
-                <label
-                  className="flex min-w-0 flex-col gap-1"
-                  htmlFor={fieldId('key')}
-                >
-                  <span className="t-label">{m.drawing_board_stats_key()}</span>
-                  {input('key', m.drawing_board_stats_key())}
-                </label>
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label
+                      className="flex min-w-0 flex-col gap-1"
+                      htmlFor={fieldId('headings.stem')}
+                    >
+                      <span className="t-label">
+                        {m.drawing_board_stats_stem_heading()}
+                      </span>
+                      {input(
+                        'headings.stem',
+                        m.drawing_board_stats_stem_heading()
+                      )}
+                    </label>
+                    <label
+                      className="flex min-w-0 flex-col gap-1"
+                      htmlFor={fieldId('headings.leaves')}
+                    >
+                      <span className="t-label">
+                        {m.drawing_board_stats_leaf_heading()}
+                      </span>
+                      {input(
+                        'headings.leaves',
+                        m.drawing_board_stats_leaf_heading()
+                      )}
+                    </label>
+                  </div>
+                  <label
+                    className="flex min-w-0 flex-col gap-1"
+                    htmlFor={fieldId('key')}
+                  >
+                    <span className="t-label">
+                      {m.drawing_board_stats_key()}
+                    </span>
+                    {input('key', m.drawing_board_stats_key())}
+                  </label>
+                </>
               )}
               <div
                 className={cn(

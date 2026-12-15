@@ -36,9 +36,16 @@ function box(
   const schematic = 'positions' in data;
   const points = schematic ? data.positions : data.values;
   const axis = schematic ? undefined : data.axis;
+  const title = schematic ? data.axisLabel : axis?.label;
+  ctx.font = font(17);
+  const titleWidth =
+    data.titleAtEnd && title ? ctx.measureText(title).width : 0;
+  // Reserve the same room at the right of both the scale and the plot.
+  const room = Math.min(188, Math.max(0, titleWidth - 30));
   const x = (v: number) => {
-    if (schematic) return 56 + (488 * v) / 100;
-    if (axis) return 108 + (436 * (v - axis.min)) / (axis.max - axis.min);
+    if (schematic) return 56 + ((488 - room) * v) / 100;
+    if (axis)
+      return 108 + ((436 - room) * (v - axis.min)) / (axis.max - axis.min);
     return 56 + (488 * (v - points[0])) / (points[4] - points[0]);
   };
   if (axis) {
@@ -50,27 +57,38 @@ function box(
     ctx.beginPath();
     ctx.moveTo(108, 54);
     ctx.lineTo(108, 275);
-    gridAxis(ctx, axis, true, false);
-    gridAxis(ctx, axis, true, true);
+    gridAxis(ctx, axis, true, false, 436 - room);
+    gridAxis(ctx, axis, true, true, 436 - room);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.lineWidth = 1.5;
-    line(ctx, 103, 270, 549, 270);
-    axisLabels(ctx, paper, axis.label, '');
+    line(ctx, 103, 270, 549 - room, 270);
   }
   const [low, q1, median, q3, high] = points.map(x);
-  ctx.lineWidth = 2;
+  if (title) {
+    if (data.titleAtEnd) {
+      ctx.font = font(Math.floor(17 * Math.min(1, (30 + room) / titleWidth)));
+      ctx.fillStyle = paper.text;
+      ctx.textAlign = 'left';
+      ctx.fillText(title, axis ? 558 - room : high + 14, axis ? 270 : 252);
+    } else if (axis) axisLabels(ctx, paper, title, '');
+  }
+  const top = data.shallowBox ? 120 : 84;
+  const height = 2 * (150 - top);
+  const cap = data.shallowBox ? 16 : 34;
+  ctx.lineWidth = data.boldBox ? 3 : 2;
   ctx.strokeStyle = paper.ink;
   line(ctx, low, 150, q1, 150);
   line(ctx, q3, 150, high, 150);
-  for (const end of [low, high]) line(ctx, end, 116, end, 184);
+  if (!data.noCaps)
+    for (const end of [low, high]) line(ctx, end, 150 - cap, end, 150 + cap);
   if (q1 !== q3) {
     ctx.fillStyle = paper.minor;
-    ctx.fillRect(q1, 84, q3 - q1, 132);
-    ctx.strokeRect(q1, 84, q3 - q1, 132);
+    if (!data.noFill) ctx.fillRect(q1, top, q3 - q1, height);
+    ctx.strokeRect(q1, top, q3 - q1, height);
   }
-  ctx.lineWidth = 3;
-  line(ctx, median, 84, median, 216);
+  ctx.lineWidth = data.boldBox ? 4 : 3;
+  line(ctx, median, top, median, top + height);
 
   if (axis || (schematic && !data.labels)) return;
   // Spread crowded labels while keeping their ticks in the original positions.
@@ -104,14 +122,15 @@ function box(
     if (at !== center) line(ctx, at, 258, center, 277);
     ctx.fillText(literal(text), center, 292);
   }
-  if (schematic && data.axisLabel) axisLabels(ctx, paper, data.axisLabel, '');
+  if (title && !data.titleAtEnd) axisLabels(ctx, paper, title, '');
 }
 
 function examBars(
   ctx: DrawContext,
   paper: Paper,
-  { bars, xLabel, yLabel }: Extract<Statistics, { kind: 'examBars' }>
+  data: Extract<Statistics, { kind: 'examBars' }>
 ) {
+  const { bars, xLabel, yLabel, barWidth } = data;
   ctx.font = font(15);
   const longest = Math.max(
     ...bars.map((bar) => ctx.measureText(bar.category).width)
@@ -126,7 +145,12 @@ function examBars(
   const size = angled
     ? Math.floor(Math.min(15, pitch * Math.SQRT1_2 - 2, (15 * 96) / longest))
     : 15;
-  const width = Math.min(88, pitch * 0.6);
+  const width =
+    barWidth === 'narrow'
+      ? Math.min(52, pitch * 0.35)
+      : barWidth === 'wide'
+        ? Math.min(128, pitch * 0.85)
+        : Math.min(88, pitch * 0.6);
   ctx.textAlign = 'center';
   ctx.fillStyle = paper.text;
   ctx.strokeStyle = paper.ink;
@@ -155,7 +179,7 @@ function examBars(
     }
   }
   ctx.stroke();
-  hatchRegion(ctx, { h: bottom - 74, w: plotWidth, x: left, y: 74 });
+  hatchRegion(ctx, { h: bottom - 74, w: plotWidth, x: left, y: 74 }, data);
   ctx.strokeRect(left, 42, plotWidth, bottom - 42);
   axisLabels(ctx, paper, xLabel, yLabel);
 }
@@ -168,14 +192,15 @@ function frequencyLine(
   paper: Paper,
   xs: number[],
   ys: number[],
-  cumulative: boolean
+  cumulative: boolean,
+  straight?: boolean
 ) {
   const x = cumulative ? xs : ys.map((_, i) => (xs[i] + xs[i + 1]) / 2);
   ctx.strokeStyle = paper.ink;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(x[0], ys[0]);
-  if (cumulative) {
+  if (cumulative && !straight) {
     // Use the shallower adjacent slope at each knot. Both controls stay
     // inside their interval, including a horizontal run of empty bins.
     const slopes = ys.slice(1).map((y, i) => (ys[i] - y) / (x[i + 1] - x[i]));
@@ -211,12 +236,13 @@ function gridAxis(
   ctx: DrawContext,
   axis: ExamAxis,
   horizontal: boolean,
-  major: boolean
+  major: boolean,
+  width = 436
 ) {
   const lower = Math.round(axis.min * 1000);
   const step = Math.round(axis.step * 1000);
   const range = (Math.round(axis.max * 1000) - lower) * axis.divisions;
-  const length = horizontal ? 436 : 216;
+  const length = horizontal ? width : 216;
   const intervals = Math.ceil(range / step);
   // Also bound the paint loop for a live card before the board checks it.
   if (
@@ -286,6 +312,7 @@ function groupedPlot(
     kind,
     edges,
     frequencies,
+    straight,
     xLabel,
     yLabel,
   }: Extract<Statistics, { edges: number[] }>
@@ -387,7 +414,8 @@ function groupedPlot(
       paper,
       xs,
       values.map((n) => base - (216 * n) / (step * count)),
-      cumulative
+      cumulative,
+      straight
     );
   axisLabels(ctx, paper, xLabel, yLabel);
 }
@@ -395,11 +423,12 @@ function groupedPlot(
 function stemLeaf(
   ctx: DrawContext,
   paper: Paper,
-  { rows, key }: Extract<Statistics, { kind: 'stemLeaf' }>
+  { rows: body, key, headings }: Extract<Statistics, { kind: 'stemLeaf' }>
 ) {
-  const pitch = Math.min(40, 288 / rows.length);
+  const rows = headings ? [headings, ...body] : body;
+  const pitch = Math.min(40, (key ? 288 : 336) / rows.length);
   const height = pitch * rows.length;
-  const top = (360 - height - 48) / 2;
+  const top = (360 - height - (key ? 48 : 0)) / 2;
   const size = Math.min(24, Math.floor(pitch * 0.78));
   ctx.font = font(size);
   const width = (text: string) => ctx.measureText(text).width;
@@ -410,6 +439,14 @@ function stemLeaf(
   ctx.strokeStyle = paper.ink;
   ctx.lineWidth = 2;
   line(ctx, split, top, split, top + height);
+  if (headings)
+    line(
+      ctx,
+      split - stems * scale - 26,
+      top + pitch,
+      split + leaves * scale + 26,
+      top + pitch
+    );
   ctx.fillStyle = paper.text;
   ctx.font = font(Math.floor(size * scale));
   for (const [i, row] of rows.entries()) {
@@ -419,6 +456,7 @@ function stemLeaf(
     ctx.textAlign = 'left';
     ctx.fillText(literal(row.leaves), split + 16, y);
   }
+  if (!key) return;
   ctx.font = font(17);
   ctx.font = font(Math.floor(17 * Math.min(1, 552 / width(key))));
   ctx.textAlign = 'center';
@@ -481,8 +519,10 @@ export function drawStatistics(
       break;
   }
   ctx.restore();
-  ctx.strokeStyle = paper.edge;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x, y, w, h);
+  if (!data.borderless) {
+    ctx.strokeStyle = paper.edge;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+  }
   ctx.restore();
 }

@@ -86,8 +86,19 @@ const binsError = () =>
   m.drawing_board_stats_bins_invalid({ max: STATS_BINS_MAX });
 const rowsError = (max: number) => () =>
   m.drawing_board_stats_rows_invalid({ max });
+const borderless = z.boolean().optional();
+const boxStyle = {
+  boldBox: z.boolean().optional(),
+  borderless,
+  noCaps: z.boolean().optional(),
+  noFill: z.boolean().optional(),
+  shallowBox: z.boolean().optional(),
+  titleAtEnd: z.boolean().optional(),
+};
+
 const grouped = z
   .strictObject({
+    borderless,
     edges: z
       .array(quantity)
       .min(2, { error: binsError })
@@ -111,9 +122,15 @@ const grouped = z
         error: () => m.drawing_board_stats_positive(),
       }),
     kind: z.enum(['histogram', 'frequencyPolygon', 'cumulativeFrequency']),
+    straight: z.boolean().optional(),
     xLabel: line(STATS_LABEL_MAX),
     yLabel: line(STATS_LABEL_MAX),
   })
+  .refine(
+    (data) =>
+      data.kind === 'cumulativeFrequency' || data.straight === undefined,
+    { path: ['straight'] }
+  )
   .refine(
     (data) => data.kind !== 'frequencyPolygon' || data.frequencies.length >= 2,
     { error: () => m.drawing_board_stats_polygon_bins(), path: ['frequencies'] }
@@ -172,6 +189,7 @@ const shortLabel = line(STATS_STEM_MAX, false);
 export const schematicBox = z
   .strictObject({
     axisLabel: line(STATS_LABEL_MAX, false).optional(),
+    ...boxStyle,
     kind: z.literal('box'),
     labels: z
       .tuple([shortLabel, shortLabel, shortLabel, shortLabel, shortLabel])
@@ -186,6 +204,7 @@ export const schematicBox = z
 const numericBox = z
   .strictObject({
     axis: examAxis.optional(),
+    ...boxStyle,
     kind: z.literal('box'),
     values: five(quantity),
   })
@@ -215,7 +234,12 @@ const examBars = z.strictObject({
     .refine((bars) => bars.some((bar) => bar.height > 0), {
       error: () => m.drawing_board_exam_height_required(),
     }),
+  barWidth: z.enum(['narrow', 'wide']).optional(),
+  borderless,
+  darkHatch: z.boolean().optional(),
+  denseHatch: z.boolean().optional(),
   kind: z.literal('examBars'),
+  thickHatch: z.boolean().optional(),
   xLabel: line(STATS_LABEL_MAX, false),
   yLabel: line(STATS_LABEL_MAX, false),
 });
@@ -223,12 +247,24 @@ const examBars = z.strictObject({
 // Check the selected branch directly in the editor to retain cell errors
 // while a numerical field is still empty.
 export const standardStatistics = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('examGrid'), x: examAxis, y: examAxis }),
+  z.strictObject({
+    borderless,
+    kind: z.literal('examGrid'),
+    x: examAxis,
+    y: examAxis,
+  }),
   examBars,
   numericBox,
   grouped,
   z.strictObject({
-    key: line(STATS_KEY_MAX),
+    borderless,
+    headings: z
+      .strictObject({
+        leaves: line(STATS_LABEL_MAX),
+        stem: line(STATS_LABEL_MAX),
+      })
+      .optional(),
+    key: line(STATS_KEY_MAX).optional(),
     kind: z.literal('stemLeaf'),
     rows: z
       .array(

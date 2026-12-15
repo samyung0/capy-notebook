@@ -3946,7 +3946,9 @@ test.describe('phone statistics', () => {
     await tile.tap();
     const d = page.getByRole('dialog', { name: 'Stem-and-leaf diagram' });
     await expect(d).toBeVisible({ timeout: 8000 });
-    await d.getByLabel('Key', { exact: true }).fill('3 | 2 means 32');
+    await d.getByLabel('Stem heading').fill('Stem (tens)');
+    await d.getByLabel('Leaf heading').fill('Leaves (units)');
+    await d.getByRole('checkbox', { name: 'Borderless' }).tap();
     for (const [i, leaves] of ['2 3 3 6', '', '1 3'].entries()) {
       if (i) await d.getByRole('button', { name: 'Add row' }).tap();
       await d
@@ -3962,6 +3964,10 @@ test.describe('phone statistics', () => {
       .locator('affine-toolbar-widget')
       .getByLabel('Edit the chart')
       .tap({ timeout: 5500 });
+    await expect(d.getByLabel('Stem heading')).toHaveValue('Stem (tens)');
+    await expect(d.getByLabel('Leaf heading')).toHaveValue('Leaves (units)');
+    await expect(d.getByLabel('Key', { exact: true })).toHaveValue('');
+    await expect(d.getByRole('checkbox', { name: 'Borderless' })).toBeChecked();
     await expect(d.getByLabel('Leaves 2', { exact: true })).toHaveValue('');
     await expect(d.getByLabel('Leaves 3', { exact: true })).toHaveValue('1 3');
   });
@@ -4167,13 +4173,19 @@ test('a gridded box can become a symbolic question and then a shape alone', asyn
     ['Label', 'Time'],
   ])
     await field('X axis ' + label).fill(value);
+  await dialog.getByRole('checkbox', { name: 'Title at axis end' }).click();
   await commit.click();
   await expect.poll(data).toEqual({
+    titleAtEnd: true,
     axis: { divisions: 2, label: 'Time', max: 60, min: 0, step: 10 },
     kind: 'box',
     values,
   });
   await reopen();
+  await expect(
+    dialog.getByRole('checkbox', { name: 'Title at axis end' })
+  ).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Title at axis end' }).click();
   await field('X axis Maximum').fill('40');
   await expect(commit).toBeDisabled();
   await display('Custom labels');
