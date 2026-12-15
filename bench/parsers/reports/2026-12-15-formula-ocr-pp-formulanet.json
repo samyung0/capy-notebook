@@ -1,0 +1,497 @@
+{
+ "date": "2026-12-15",
+ "note": "Raw run records kept on the ingest host (/opt/capy-formula-bench-20261215/results); OCR output texts removed. The harness and end-to-end records behind the report's tables were lost with the Mac's temporary folder; their numbers are in the report.",
+ "variants": {
+  "current-pool4": {
+   "model": "rapid-latex-ocr-0.0.9",
+   "phase": "pool4",
+   "crops": 91,
+   "pool_ready_s": 1.99,
+   "idle": {
+    "10": {
+     "VmHWM": 319.4,
+     "VmRSS": 306.6,
+     "Pss": 255.6
+    },
+    "11": {
+     "VmHWM": 322.8,
+     "VmRSS": 322.8,
+     "Pss": 271.9
+    },
+    "12": {
+     "VmHWM": 324.1,
+     "VmRSS": 324.1,
+     "Pss": 273.4
+    },
+    "7": {
+     "VmHWM": 329.3,
+     "VmRSS": 323.7,
+     "Pss": 272.8
+    }
+   },
+   "idle_cgroup": {
+    "current": 1170.9,
+    "anon": 1077.8,
+    "file": 86.2,
+    "inactive_file": 86.1,
+    "peak": 1192.4,
+    "docker_stats_like": 1084.8
+   },
+   "books": [
+    {
+     "wall_s": 6.75,
+     "nonempty": 90
+    },
+    {
+     "wall_s": 6.64,
+     "nonempty": 90
+    }
+   ],
+   "after": {
+    "10": {
+     "VmHWM": 386.4,
+     "VmRSS": 346.4,
+     "Pss": 291.0
+    },
+    "11": {
+     "VmHWM": 401.1,
+     "VmRSS": 364.9,
+     "Pss": 309.4
+    },
+    "12": {
+     "VmHWM": 409.9,
+     "VmRSS": 375.6,
+     "Pss": 320.1
+    },
+    "7": {
+     "VmHWM": 400.7,
+     "VmRSS": 366.1,
+     "Pss": 310.6
+    }
+   },
+   "after_cgroup": {
+    "current": 1327.1,
+    "anon": 1233.1,
+    "file": 86.2,
+    "inactive_file": 86.2,
+    "peak": 1390.9,
+    "docker_stats_like": 1240.9
+   }
+  },
+  "current-shared4": {
+   "model": "rapid-latex-ocr-0.0.9",
+   "phase": "shared4",
+   "crops": 91,
+   "load_s": 0.689,
+   "idle": {
+    "VmHWM": 324.8,
+    "VmRSS": 324.8,
+    "Pss": 278.0
+   },
+   "idle_cgroup": {
+    "current": 269.9,
+    "anon": 267.2,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 269.9,
+    "docker_stats_like": 269.8
+   },
+   "books": [
+    {
+     "wall_s": 7.18,
+     "nonempty": 90
+    },
+    {
+     "wall_s": 7.28,
+     "nonempty": 90
+    }
+   ],
+   "after": {
+    "VmHWM": 714.8,
+    "VmRSS": 621.9,
+    "Pss": 570.9
+   },
+   "after_cgroup": {
+    "current": 564.3,
+    "anon": 559.0,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 657.9,
+    "docker_stats_like": 564.2
+   }
+  },
+  "ort-default": {
+   "model": "pp-formulanet-plus-s:ort-direct",
+   "phase": "single",
+   "crops": 91,
+   "load_s": 6.334,
+   "idle": {
+    "VmHWM": 871.6,
+    "VmRSS": 803.2,
+    "Pss": 792.8
+   },
+   "idle_cgroup": {
+    "current": 738.7,
+    "anon": 715.3,
+    "file": 16.3,
+    "inactive_file": 13.9,
+    "peak": 807.5,
+    "docker_stats_like": 724.8
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 17.42,
+    "read_n": 90,
+    "median_s": 0.168,
+    "p90_s": 0.254,
+    "max_s": 0.772
+   },
+   "pass2": {
+    "total_s": 17.02,
+    "read_n": 90,
+    "median_s": 0.167,
+    "p90_s": 0.254,
+    "max_s": 0.773
+   },
+   "after": {
+    "VmHWM": 871.6,
+    "VmRSS": 833.6,
+    "Pss": 823.0
+   },
+   "after_cgroup": {
+    "current": 763.9,
+    "anon": 740.2,
+    "file": 16.3,
+    "inactive_file": 13.9,
+    "peak": 807.5,
+    "docker_stats_like": 750.0
+   }
+  },
+  "ort-noarena": {
+   "model": "pp-formulanet-plus-s:ort-direct",
+   "phase": "single",
+   "crops": 91,
+   "load_s": 6.122,
+   "idle": {
+    "VmHWM": 879.6,
+    "VmRSS": 811.2,
+    "Pss": 800.9
+   },
+   "idle_cgroup": {
+    "current": 730.9,
+    "anon": 723.8,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 799.5,
+    "docker_stats_like": 730.8
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 17.01,
+    "read_n": 90,
+    "median_s": 0.168,
+    "p90_s": 0.247,
+    "max_s": 0.821
+   },
+   "pass2": {
+    "total_s": 17.79,
+    "read_n": 90,
+    "median_s": 0.172,
+    "p90_s": 0.249,
+    "max_s": 0.972
+   },
+   "after": {
+    "VmHWM": 879.6,
+    "VmRSS": 842.0,
+    "Pss": 831.5
+   },
+   "after_cgroup": {
+    "current": 756.3,
+    "anon": 748.9,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 799.5,
+    "docker_stats_like": 756.2
+   }
+  },
+  "ort-noprepack-noarena": {
+   "model": "pp-formulanet-plus-s:ort-direct",
+   "phase": "single",
+   "crops": 91,
+   "load_s": 5.957,
+   "idle": {
+    "VmHWM": 841.3,
+    "VmRSS": 729.5,
+    "Pss": 719.3
+   },
+   "idle_cgroup": {
+    "current": 649.1,
+    "anon": 642.1,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 768.4,
+    "docker_stats_like": 649.0
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 25.3,
+    "read_n": 90,
+    "median_s": 0.235,
+    "p90_s": 0.381,
+    "max_s": 1.651
+   },
+   "pass2": {
+    "total_s": 24.93,
+    "read_n": 90,
+    "median_s": 0.24,
+    "p90_s": 0.385,
+    "max_s": 1.5
+   },
+   "after": {
+    "VmHWM": 841.3,
+    "VmRSS": 760.2,
+    "Pss": 749.9
+   },
+   "after_cgroup": {
+    "current": 674.5,
+    "anon": 667.2,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 768.4,
+    "docker_stats_like": 674.4
+   }
+  },
+  "ort-noprepack": {
+   "model": "pp-formulanet-plus-s:ort-direct",
+   "phase": "single",
+   "crops": 91,
+   "load_s": 6.524,
+   "idle": {
+    "VmHWM": 841.3,
+    "VmRSS": 729.7,
+    "Pss": 719.5
+   },
+   "idle_cgroup": {
+    "current": 649.4,
+    "anon": 642.4,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 768.6,
+    "docker_stats_like": 649.3
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 25.22,
+    "read_n": 90,
+    "median_s": 0.235,
+    "p90_s": 0.384,
+    "max_s": 1.501
+   },
+   "pass2": {
+    "total_s": 24.42,
+    "read_n": 90,
+    "median_s": 0.23,
+    "p90_s": 0.358,
+    "max_s": 1.463
+   },
+   "after": {
+    "VmHWM": 841.3,
+    "VmRSS": 761.3,
+    "Pss": 751.0
+   },
+   "after_cgroup": {
+    "current": 675.7,
+    "anon": 668.4,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 768.6,
+    "docker_stats_like": 675.6
+   }
+  },
+  "ort-shared4": {
+   "model": "pp-formulanet-plus-s:ort-direct",
+   "phase": "shared4",
+   "crops": 91,
+   "load_s": 6.159,
+   "idle": {
+    "VmHWM": 873.2,
+    "VmRSS": 805.0,
+    "Pss": 794.8
+   },
+   "idle_cgroup": {
+    "current": 724.7,
+    "anon": 717.6,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 793.3,
+    "docker_stats_like": 724.6
+   },
+   "books": [
+    {
+     "wall_s": 4.89,
+     "nonempty": 90
+    },
+    {
+     "wall_s": 5.16,
+     "nonempty": 90
+    }
+   ],
+   "after": {
+    "VmHWM": 1013.7,
+    "VmRSS": 1013.7,
+    "Pss": 1003.4
+   },
+   "after_cgroup": {
+    "current": 928.6,
+    "anon": 921.1,
+    "file": 0.1,
+    "inactive_file": 0.1,
+    "peak": 930.0,
+    "docker_stats_like": 928.5
+   }
+  }
+ },
+ "probe": {
+  "onnx-lean": {
+   "model": "pp-formulanet-plus-s:onnxruntime",
+   "phase": "single",
+   "crops": 18,
+   "load_s": 6.242,
+   "idle": {
+    "VmHWM": 876.0,
+    "VmRSS": 876.0,
+    "Pss": 865.7
+   },
+   "idle_cgroup": {
+    "current": 967.8,
+    "anon": 786.5,
+    "file": 173.2,
+    "inactive_file": 173.2,
+    "peak": 967.8,
+    "docker_stats_like": 794.6
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 3.84,
+    "read_n": 18,
+    "median_s": 0.209,
+    "p90_s": 0.262,
+    "max_s": 0.387
+   },
+   "pass2": {
+    "total_s": 3.55,
+    "read_n": 18,
+    "median_s": 0.2,
+    "p90_s": 0.227,
+    "max_s": 0.325
+   },
+   "after": {
+    "VmHWM": 882.7,
+    "VmRSS": 882.7,
+    "Pss": 872.1
+   },
+   "after_cgroup": {
+    "current": 974.7,
+    "anon": 786.6,
+    "file": 178.9,
+    "inactive_file": 173.7,
+    "peak": 974.7,
+    "docker_stats_like": 801.0
+   }
+  },
+  "onnxruntime": {
+   "model": "pp-formulanet-plus-s:onnxruntime",
+   "phase": "single",
+   "crops": 18,
+   "load_s": 6.302,
+   "idle": {
+    "VmHWM": 875.1,
+    "VmRSS": 875.1,
+    "Pss": 864.9
+   },
+   "idle_cgroup": {
+    "current": 973.7,
+    "anon": 787.0,
+    "file": 179.0,
+    "inactive_file": 156.1,
+    "peak": 973.7,
+    "docker_stats_like": 817.6
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 3.75,
+    "read_n": 18,
+    "median_s": 0.2,
+    "p90_s": 0.275,
+    "max_s": 0.308
+   },
+   "pass2": {
+    "total_s": 3.64,
+    "read_n": 18,
+    "median_s": 0.191,
+    "p90_s": 0.25,
+    "max_s": 0.314
+   },
+   "after": {
+    "VmHWM": 921.9,
+    "VmRSS": 921.9,
+    "Pss": 911.5
+   },
+   "after_cgroup": {
+    "current": 1016.4,
+    "anon": 827.0,
+    "file": 180.4,
+    "inactive_file": 156.1,
+    "peak": 1016.4,
+    "docker_stats_like": 860.3
+   }
+  },
+  "paddle_static": {
+   "model": "pp-formulanet-plus-s:paddle_static",
+   "phase": "single",
+   "crops": 18,
+   "load_s": 6.444,
+   "idle": {
+    "VmHWM": 747.4,
+    "VmRSS": 747.4,
+    "Pss": 737.1
+   },
+   "idle_cgroup": {
+    "current": 581.1,
+    "anon": 519.8,
+    "file": 50.3,
+    "inactive_file": 50.3,
+    "peak": 581.2,
+    "docker_stats_like": 530.8
+   },
+   "pass2_same": true,
+   "pass1": {
+    "total_s": 17.97,
+    "read_n": 18,
+    "median_s": 0.974,
+    "p90_s": 1.278,
+    "max_s": 1.393
+   },
+   "pass2": {
+    "total_s": 17.4,
+    "read_n": 18,
+    "median_s": 0.948,
+    "p90_s": 1.075,
+    "max_s": 1.352
+   },
+   "after": {
+    "VmHWM": 834.9,
+    "VmRSS": 815.6,
+    "Pss": 805.2
+   },
+   "after_cgroup": {
+    "current": 640.3,
+    "anon": 578.2,
+    "file": 50.6,
+    "inactive_file": 50.6,
+    "peak": 660.5,
+    "docker_stats_like": 589.7
+   }
+  }
+ }
+}

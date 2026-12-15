@@ -20,6 +20,14 @@ compare parser slots with simultaneous JVMs, including the larger runs that
 triggered the host swap guard. The experimental settings apply to the
 benchmark container only.
 
+## Formula OCR
+
+The [formula OCR handoff](reports/2026-12-15-formula-ocr-handoff.md) covers the
+picture-formula pool added to PDF ingest. The [PP-FormulaNet_plus-S comparison](reports/2026-12-15-formula-ocr-pp-formulanet.md)
+measured that model against today's RapidLaTeXOCR on the same host: faster
+and small enough in one shared ONNX session, but fewer correct readings on
+the real book; it recommends staying on RapidLaTeXOCR.
+
 ## Parser budget
 
 `scripts/budget.py` is the performance gate a parser revision passes before it
