@@ -93,7 +93,7 @@ type Store interface {
 	// and DropAgentAssets deletes them when the write is refused (drawn.go).
 	EditQuestionBoard(ctx context.Context, board json.RawMessage, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error)
 	ReadCanvasPreview(ctx context.Context, actorID, materialID string, at [2]int64) (store.CanvasPreview, error)
-	DrawQuestionBoard(ctx context.Context, board json.RawMessage, images map[string][]byte) ([]byte, error)
+	DrawCanvasPreview(ctx context.Context, board json.RawMessage, images map[string][]byte, small bool) ([]byte, error)
 	ReadQuestionBoard(ctx context.Context, board json.RawMessage) (store.QuestionBoard, error)
 	// QuestionCanvasImage names a question canvas's picture, ReadableDrawing a
 	// drawn answer's stored objects, and EditorAssetBoard and DrawingBoard
@@ -168,7 +168,7 @@ func New(opts Options) http.Handler {
 	tokens.now = now
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
-	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, pictures: opts.Pictures, appURL: opts.AppURL,
+	t := &tools{previews: previewPool{slots: make(chan struct{}, 2)}, app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, pictures: opts.Pictures, appURL: opts.AppURL,
 		attachedHost: openAIFileHost, attachedClient: attachedClient, bucketClient: bucketClient, background: opts.Background}
 	if opts.attachedHost != nil {
 		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient

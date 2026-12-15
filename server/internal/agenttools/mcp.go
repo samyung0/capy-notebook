@@ -272,8 +272,9 @@ func mcpFetch() *MCPTool {
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
 		"preview": obj(map[string]any{
-			"x": intRange(fmt.Sprintf("Left edge of the %d by %d preview in canvas units.", boardcatalog.AnswerAreaWidth, boardcatalog.AnswerAreaHeight), -boardcatalog.NumberMax, boardcatalog.NumberMax),
-			"y": intRange("Top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.", -boardcatalog.NumberMax, boardcatalog.NumberMax),
+			"small": boolean("Half-size WebP for checking placement. Omit for fine details. Both use one heavy call."),
+			"x":     intRange(fmt.Sprintf("Integer left edge of the %d by %d preview in canvas units.", boardcatalog.AnswerAreaWidth, boardcatalog.AnswerAreaHeight), -boardcatalog.NumberMax, boardcatalog.NumberMax),
+			"y":     intRange("Integer top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.", -boardcatalog.NumberMax, boardcatalog.NumberMax),
 		}, "x", "y"),
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
 			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +

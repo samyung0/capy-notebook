@@ -145,6 +145,11 @@ pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result
     encode::webp(render(board, images, fonts)?)
 }
 
+/// A placement preview covers the same area as Done at half the pixel density.
+pub fn small_preview(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result<Picture, Refusal> {
+    encode::webp(render_frame(board, images, fonts, Copies::DRAW, true)?)
+}
+
 /// The picture before it is encoded: what the compare test reads.
 pub fn render(
     board: &yrs::Doc,
@@ -162,8 +167,12 @@ pub fn render_with(
     fonts: &Fonts,
     copies: Copies,
 ) -> Result<Pixmap, Refusal> {
+    render_frame(board, images, fonts, copies, false)
+}
+
+fn render_frame(board:&yrs::Doc,images:&dyn ImageSource,fonts:&Fonts,copies:Copies,small:bool)->Result<Pixmap,Refusal>{
     use yrs::Transact;
     let read = board::read(&board.transact())?;
-    let list = kinds::build(&read, images, fonts)?;
+    let list = kinds::build(&read, images, fonts, small)?;
     paint::paint(&list, images, fonts, copies)
 }

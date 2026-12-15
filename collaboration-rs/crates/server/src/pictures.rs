@@ -58,6 +58,7 @@ const UNLIMITED: i32 = 3;
 /// What the server sets on each child (never user config): its data cap and
 /// the server's faces' folder.
 const ENV_MEMORY_LIMIT: &str = "CAPY_PICTURE_MEMORY_LIMIT";
+const ENV_SMALL: &str = "CAPY_PICTURE_SMALL";
 const ENV_FONTS: &str = "CAPY_PICTURE_FONTS";
 /// The answer's first byte: a picture, the board's refusal, the server's.
 const DRAWN: u8 = b'P';
@@ -129,6 +130,10 @@ impl Drawer {
     /// Draws `board` (a Yjs update of the whole board) with its pictures'
     /// files. Dropping the future kills the child.
     pub async fn draw(&self, board: &[u8], images: &HashMap<String, Vec<u8>>) -> Outcome {
+        self.draw_frame(board,images,false).await
+    }
+
+    pub async fn draw_frame(&self, board: &[u8], images: &HashMap<String, Vec<u8>>, small:bool) -> Outcome {
         // Dropped while waiting, the acquire leaves the semaphore's queue.
         let Ok(Ok(_slot)) = tokio::time::timeout(self.wait, self.slots.acquire()).await else {
             if let Some(memory) = &self.memory {
@@ -156,6 +161,7 @@ impl Drawer {
             .envs(self.env.iter().map(|(name, value)| (name, value)))
             .env(ENV_MEMORY_LIMIT, self.memory_limit_bytes.to_string())
             .env(ENV_FONTS, &self.fonts)
+            .env(ENV_SMALL, if small { "1" } else { "0" })
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -331,6 +337,7 @@ pub fn serve() -> i32 {
         eprintln!("{ENV_FONTS} is not set");
         return UNLIMITED;
     };
+    let small = std::env::var(ENV_SMALL).is_ok_and(|v|v=="1");
     let fonts = match picture::Fonts::open(&dir) {
         Ok(fonts) => fonts,
         Err(error) => {
@@ -367,7 +374,8 @@ pub fn serve() -> i32 {
             return 1;
         }
     }
-    let answer = answer(picture::draw(&doc, &Sent(images), &fonts));
+    let draw = if small {picture::small_preview} else {picture::draw};
+    let answer = answer(draw(&doc, &Sent(images), &fonts));
     let mut stdout = std::io::stdout().lock();
     if stdout
         .write_all(&answer)

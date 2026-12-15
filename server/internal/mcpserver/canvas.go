@@ -84,7 +84,7 @@ func (t *tools) canvas(ctx context.Context, c *call, id string) (canvasInfo, err
 
 // fetchCanvas reads a canvas's board as records (§6.2), a page at a time, or
 // with block one record whole (canvasRecord).
-func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor string, preview *[2]int64) (any, error) {
+func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor string, preview *previewRequest) (any, error) {
 	info, err := t.canvas(ctx, c, id)
 	if err != nil {
 		return nil, err
@@ -327,6 +327,21 @@ func (t *tools) createCanvas(ctx context.Context, c *call, in createCanvasIn) (c
 	case "none":
 	default:
 		body["workspaceId"] = in.WorkspaceID
+	}
+	if len(in.Ops) > 0 {
+		var checked struct {
+			Valid bool `json:"valid"`
+		}
+		check := map[string]any{"ops": in.Ops}
+		if in.WorkspaceID != "none" {
+			check["workspaceId"] = in.WorkspaceID
+		}
+		if err := t.send(ctx, c, http.MethodPost, "/api/canvases/check", nil, check, &checked); err != nil {
+			return canvasOut{}, canvasRefusal(err)
+		}
+		if !checked.Valid {
+			return canvasOut{}, refusal("could not validate the initial records")
+		}
 	}
 	var info canvasInfo
 	if err := t.send(ctx, c, http.MethodPost, "/api/canvases", nil, body, &info); err != nil {

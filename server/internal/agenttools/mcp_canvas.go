@@ -109,8 +109,8 @@ func mcpCanvasDefinitions() []Definition {
 			Description: "Create a canvas (a drawing board), private to the user until they share it in " +
 				"Capy: in a workspace the user belongs to (its Canvas tab), or with workspace_id \"none\" on " +
 				"the user's own Canvas page. ops draws on it at once, as edit_canvas's add does. " + canvasFormat +
-				"When ops are refused the canvas is still made: the refusal names it, and edit_canvas takes " +
-				"the ops again. Returns the canvas's file_id, title and link, and with ops each record added " +
+				"Initial records are checked before creation. If the subsequent edit fails, the refusal names the " +
+				"new canvas to resume with edit_canvas. Returns the canvas's file_id, title and link, and with ops each record added " +
 				"with its id, type and seen.",
 			InputSchema: obj(map[string]any{
 				"title": text("The canvas's name.", fieldlimits.MaterialTitle),

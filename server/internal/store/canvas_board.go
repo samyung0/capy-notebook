@@ -81,6 +81,20 @@ func (s *Store) ReadCanvasBoard(ctx context.Context, actorID, materialID string,
 	return out, err
 }
 
+// CheckNewCanvas runs the real workspace writer without creating a material or room.
+func (s *Store) CheckNewCanvas(ctx context.Context, ops []map[string]any) error {
+	var out struct {
+		Valid bool `json:"valid"`
+	}
+	if err := s.postDocumentAuthority(ctx, "/internal/boards/check", ops, &out); err != nil {
+		return err
+	}
+	if !out.Valid {
+		return errors.New("board check returned no verdict")
+	}
+	return nil
+}
+
 // EditCanvasBoard applies ops to a canvas's board as actorID (collab checks
 // write access and admits the edit through the room as a person's update),
 // all or none.
@@ -209,7 +223,15 @@ func (s *Store) EditQuestionBoard(ctx context.Context, board json.RawMessage, op
 // takes them. A board the renderer refuses is an EditRefusal coded
 // PictureRefused.
 func (s *Store) DrawQuestionBoard(ctx context.Context, board json.RawMessage, images map[string][]byte) ([]byte, error) {
+	return s.DrawCanvasPreview(ctx, board, images, false)
+}
+
+// DrawCanvasPreview can use a half-size frame for a quick visual check.
+func (s *Store) DrawCanvasPreview(ctx context.Context, board json.RawMessage, images map[string][]byte, small bool) ([]byte, error) {
 	body := map[string]any{"board": board, "picture": true}
+	if small {
+		body["small"] = true
+	}
 	if len(images) > 0 {
 		body["images"] = images
 	}

@@ -28,6 +28,13 @@ const LINE_STYLE_LIST = [
     icon: DashLineIcon(),
   },
   {
+    key: 'Dotted',
+    value: StrokeStyle.Dot,
+    icon: html`<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <path d="M4 12h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="0.1 5"/>
+    </svg>`,
+  },
+  {
     key: 'None',
     value: StrokeStyle.None,
     icon: BanIcon(),

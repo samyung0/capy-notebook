@@ -1192,7 +1192,7 @@ func (f *fakeStore) ReadCanvasPreview(_ context.Context, userID, id string, at [
 	return f.preview, nil
 }
 
-func (f *fakeStore) DrawQuestionBoard(_ context.Context, board json.RawMessage, images map[string][]byte) ([]byte, error) {
+func (f *fakeStore) DrawCanvasPreview(_ context.Context, board json.RawMessage, images map[string][]byte, small bool) ([]byte, error) {
 	f.boards = append(f.boards, board)
 	f.imagesSent = append(f.imagesSent, images)
 	return f.board.Picture, f.boardErr

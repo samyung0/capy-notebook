@@ -2874,3 +2874,10 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
     assert_eq!(pie["spokes"][1]["arcs"], 2);
     assert_eq!(reopened["records"], picture["records"]);
 }
+
+#[test]
+fn initial_records_are_checked_as_workspace_edits(){
+    let text=json!({"op":"add","record":{"id":"caption","type":"text","x":0,"y":0,"w":120,"h":36,"text":"Figure 2"}});
+    assert!(super::check_new(std::slice::from_ref(&text)).is_ok());
+    assert!(super::check_new(&[text.clone(),text]).is_err());
+}

@@ -27,6 +27,7 @@ import (
 type canvasApp struct {
 	records []any
 	state   string
+	invalid bool
 	reads   []url.Values
 	edits   []map[string]any
 	created []map[string]any
@@ -36,6 +37,13 @@ type canvasApp struct {
 
 func (a *canvasApp) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/canvases/check", func(w http.ResponseWriter, r *http.Request) {
+		if a.invalid {
+			answer(w, 409, map[string]any{"status": 409, "detail": "ops[0].record.data.key is empty", "errors": []any{map[string]any{"message": "invalid_input"}}})
+			return
+		}
+		answer(w, 200, map[string]bool{"valid": true})
+	})
 	canvas := map[string]any{"id": "cv_1", "title": "Triangles", "workspaceId": "ws_1", "shared": true,
 		"capabilities": map[string]bool{"canEditContent": true}}
 	mux.HandleFunc("GET /api/canvases/cv_1", func(w http.ResponseWriter, _ *http.Request) {
@@ -429,4 +437,38 @@ func TestFetchCanvasPreviewListsPicturesOverTheCapAsMissing(t *testing.T) {
 	if compact(out.Metadata["missing_images"]) != `["big"]` || !reflect.DeepEqual(pictures.asked, []map[string]string{{"small": "small"}}) {
 		t.Fatalf("missing %v, pictures %v", out.Metadata["missing_images"], pictures.asked)
 	}
+}
+
+func TestCreateCanvasRejectsInvalidRecordsBeforeCreation(t *testing.T) {
+	app := &canvasApp{invalid: true}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, app.handler(), nil, fakeBlob{})
+	res := callTool(t, session, "create_canvas", map[string]any{"title": "Stats", "workspace_id": "none", "ops": []any{map[string]any{"op": "add", "record": map[string]any{"type": "statistics", "data": map[string]any{"key": ""}}}}})
+	if !res.IsError || len(app.created) > 0 || len(app.edits) > 0 {
+		t.Fatalf("expected preflight rejection before writes: %+v", res)
+	}
+}
+
+func TestFetchCanvasPreviewRechecksLiveRoomAndReusesOnlyMatchingDraws(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas",
+		preview: store.CanvasPreview{Board: json.RawMessage(`{"blocks":{}}`), Version: "one"},
+		board:   store.QuestionBoard{Picture: []byte("drawn")}}
+	session := drawSession(t, st, (&canvasApp{}).handler(), nil, fakeBlob{}, &fakePictures{})
+	box := map[string]any{"x": 0, "y": 0}
+	fetch := func(want int) {
+		t.Helper()
+		st.previewActor = ""
+		res := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "preview": box})
+		if res.IsError || len(res.Content) != 2 || len(st.boards) != want || st.previewActor != "user_mcp" {
+			t.Fatalf("draws %d, actor %s: %s", len(st.boards), st.previewActor, resultText(res))
+		}
+	}
+	fetch(1)
+	fetch(1)
+	box["small"] = true
+	fetch(2)
+	box["x"] = 1
+	fetch(3)
+	st.preview.Version = "two"
+	fetch(4)
 }

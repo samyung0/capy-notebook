@@ -375,6 +375,8 @@ export const connectorBaseDomRenderer = (
   path.setAttribute('stroke-width', String(strokeWidth));
   if (strokeStyle === 'dash') {
     path.setAttribute('stroke-dasharray', '12,12');
+  } else if (strokeStyle === 'dot') {
+    path.setAttribute('stroke-dasharray', `1,${strokeWidth * 2 + 2}`);
   } else {
     path.removeAttribute('stroke-dasharray');
   }

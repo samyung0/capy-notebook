@@ -102,7 +102,7 @@ impl<'a> Ctx<'a> {
 }
 
 /// The board's display list.
-pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<DisplayList, Refusal> {
+pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts, small: bool) -> Result<DisplayList, Refusal> {
     // Nothing is laid out of a board past its bounds.
     for item in &read.items {
         if let Err(bound) = crate::bounds::check(item)? {
@@ -112,7 +112,13 @@ pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<Dis
     // Notes at the size they lay out to, as the tab shows them.
     let (measured, notes) = note::measured(read, images, fonts)?;
     let read = measured.as_ref().unwrap_or(read);
-    let ctx = Ctx::new(read, fonts, images, notes)?;
+    let mut ctx = Ctx::new(read, fonts, images, notes)?;
+    // Reduce the raster surface before paint, keeping layout in board units.
+    if small {
+        ctx.frame.width /= 2;
+        ctx.frame.height /= 2;
+        ctx.frame.scale /= 2.0;
+    }
     // The parts' sheet; an empty one changes no pixel, so it is left out.
     let parts = layers(read, &ctx, |item| item.locked)?;
     let mut items = Vec::new();

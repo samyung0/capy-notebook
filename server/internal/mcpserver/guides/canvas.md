@@ -1,5 +1,17 @@
 # Canvases
 
+## Choose the construction before adding records
+
+| On the exam paper | Use | Check after drawing |
+| --- | --- | --- |
+| A cube, cut pyramid or frustum | A solid with named corners and segment marks (canvas-geometry) | Transcribe the given dimensions even on a schematic. Use a dotted construction segment and leave hidden edges on Auto. |
+| A tangent from P to a circle, or two lines meeting at Q | A point with a touch or cross rule (canvas-geometry) | Choose the correct branch. The radius at contact must be perpendicular to the tangent. Reuse Q on both lines. |
+| A function, such as two exponentials | Expression rows on a plane (canvas-math) | Restrict domains and set the view to match the intercepts, ticks and visible tails. Avoid tracing a formula with sampled points. |
+| A bar chart, stem-and-leaf display or box plot | One statistics record (canvas-math) | Check the scale, repeated leaves, any unknowns and whether a key belongs on the paper. |
+| A caption like Figure 2 | A text record (canvas-shapes) | Match the question’s numbering and leave clearance around arrowheads and labels. |
+
+Read the relevant guide before building the records. Check the stored dimensions and point rules with ordinary fetch. A convincing preview can hide a wrong height or a line that only looks tangent.
+
 A canvas is a drawing board: shapes, text, connectors, formulas, coordinate planes and charts on one surface, with cards (notes, quizzes, flashcard sets, films, links, emoji, images) among them. fetch reads it as records, edit_canvas changes it with ops, and create_canvas makes one, drawing its first ops at once. In a client that shows MCP Apps, each edit_canvas or create_canvas result draws the canvas for the user; elsewhere give the user its url.
 
 ## Reading
@@ -8,7 +20,7 @@ fetch with the canvas's id answers its records in `text`, a JSON list in z-order
 
 seen is a hash of the record as stored. edit, replace and remove name it: if someone changed the record since you read it, the whole call is refused with code stale and those records as they are now; send the ops again with the new seen. edit_canvas answers each record it wrote with its new seen, so the next call needs no fetch.
 
-For a visual check after editing, call fetch with only the canvas id and `"preview":{"x":-40,"y":-40}`. This heavy call returns a WebP of {{.Limit.ANSWER_AREA_WIDTH}} × {{.Limit.ANSWER_AREA_HEIGHT}} board units starting at that integer top left. Choose the corner from the records, leaving space for labels. Check metadata.area and version before judging the crop. The question renderer leaves out workspace-only cards and mind maps, and records holding a character it cannot draw (metadata.omitted lists those in the area), and draws unresolved pictures, and pictures over 1 MiB, as placeholders (missing_images). Check labels, angles, clipping and line styles against the question. Move the window for the rest of a large diagram. The image is temporary. A question board or submitted drawing already comes with a picture on the first ordinary fetch.
+For a visual check after editing, call fetch with only the canvas id and `"preview":{"x":-40,"y":-40}`. This heavy call returns a WebP of {{.Limit.ANSWER_AREA_WIDTH}} × {{.Limit.ANSWER_AREA_HEIGHT}} board units starting at that integer top left. For placement checks add `"small":true` inside preview to get 784 × 490 pixels instead of 1568 × 980. Both count as heavy calls. Batch changes before previewing, coordinate calls across agents and respect retry_after_seconds if throttled. Choose the corner from the records, leaving space for labels. Check metadata.area and version before judging the crop. The question renderer leaves out workspace-only cards and mind maps, and records holding a character it cannot draw (metadata.omitted lists those in the area), and draws unresolved pictures, and pictures over 1 MiB, as placeholders (missing_images). Check labels, angles, clipping and line styles against the question. Move the window for the rest of a large diagram. The image is temporary. A question board or submitted drawing already comes with a picture on the first ordinary fetch.
 
 ## Records
 

@@ -141,6 +141,9 @@ pub struct QuestionRequest {
     /// canvas's or a drawn sample answer's. An edit always draws it.
     #[serde(default)]
     pub picture: bool,
+    /// Placement-only MCP preview, never used for saved boards.
+    #[serde(default)]
+    pub small: bool,
 }
 
 /// The code of a board the picture renderer refuses (`picture::Refusal`):
@@ -164,6 +167,15 @@ pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value
     if path.ends_with("/read") {
         let request: ReadRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         read(app, &request).await
+    } else if path.ends_with("/check") {
+        let raw: Vec<Value> = serde_json::from_slice(&body).map_err(|_| invalid())?;
+        let charge = WorkKind::Agent.charge(body.len() as u64);
+        drop(body);
+        let work = admitted_work(app, WorkKind::Agent, Path::Edit, QUESTION_WORK, charge).await?;
+        tokio::task::spawn_blocking(move || {
+            let _work = work;
+            check_new(&raw)
+        }).await.map_err(|error| DocumentError::Unknown(error.to_string()))?
     } else if path.ends_with("/question") {
         let request: QuestionRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         drop(body);
@@ -172,6 +184,18 @@ pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value
         let request: EditRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         edit(app, &request).await
     }
+}
+
+// The same writer and initial document as a new workspace board, without
+// room admission or persistence. The actual edit still checks current state.
+fn check_new(raw: &[Value]) -> Result<Value,DocumentError> {
+    let ops = write::parse_ops(raw)?;
+    let doc = scratch(&[crate::model::BOARD_FIRST_STATE.to_vec()], &HashSet::new()).map_err(unreadable)?;
+    let edited = write::apply(&doc, &ops, rules::Board::Workspace, &mut rand::rng())?;
+    if edited.update.as_ref().is_some_and(|update| update.len()>ydoc::MAX_UPDATE_BYTES) {
+        return Err(DocumentError::Quota(UPDATE_TOO_LARGE.into()));
+    }
+    Ok(json!({"valid":true}))
 }
 
 /// A canvas's room name, read before anything else touches it: its stored
@@ -773,6 +797,9 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         true => None,
         false => Some(write::parse_ops(&request.ops)?),
     };
+    if request.small && (ops.is_some() || !request.picture || request.board.is_none()) {
+        return Err(DocumentError::Invalid("small requires a read-only picture of an existing board".into()));
+    }
     let draw = ops.is_some() || request.picture;
     drop(request.ops);
     let images = question_images(request.images, draw)?;
@@ -801,7 +828,8 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))??;
     if let Some(board) = drawn {
-        let picture = match app.pictures.draw(&board, &images).await {
+        let outcome=if request.small{app.pictures.draw_frame(&board,&images,true).await}else{app.pictures.draw(&board,&images).await};
+        let picture = match outcome {
             crate::pictures::Outcome::Drawn(picture) => picture,
             crate::pictures::Outcome::Refused(message) => {
                 return Err(DocumentError::edit(PICTURE_REFUSED, message));

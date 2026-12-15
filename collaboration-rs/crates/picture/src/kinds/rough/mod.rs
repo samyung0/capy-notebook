@@ -68,7 +68,7 @@ pub struct Paint {
     pub stroke: Option<Color>,
     pub fill: Option<Color>,
     pub stroke_width: f64,
-    pub dash: bool,
+    pub dash: Option<[f32;2]>,
     pub transform: Matrix,
 }
 
@@ -140,7 +140,7 @@ pub fn paint(drawable: &Drawable, paint: &Paint) -> Vec<display::Item> {
                             line_join: LineJoin::Miter,
                             dash: None,
                         },
-                        dash: paint.dash.then(|| Dash::new(vec![12.0, 12.0])),
+                        dash: paint.dash.map(|pattern| Dash::new(pattern.to_vec())),
                         transform,
                     });
                 }
@@ -286,7 +286,7 @@ pub fn shape(
             stroke,
             fill: fill.flatten(),
             stroke_width,
-            dash: stroke_style == "dash",
+            dash: (stroke_style == "dash").then_some([12.0,12.0]),
             transform,
         },
     ))

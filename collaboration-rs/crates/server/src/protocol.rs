@@ -169,10 +169,10 @@ pub fn message(channel: u64, kind: Kind, payload: &[u8]) -> Bytes {
 /// every JOIN and draft send. A change an older client would break (openwiki
 /// plate-editor "Client protocol") raises it to N+1 and sets the broken
 /// family's minimum to N+1; the other family keeps its minimum.
-pub const CLIENT_PROTOCOL: u32 = 55;
+pub const CLIENT_PROTOCOL: u32 = 56;
 /// The oldest client material rooms accept (`material:`, `keys:`: notes,
 /// mindmaps, diagrams, quizzes, quiz keys, flashcard sets, canvases).
-pub const MIN_MATERIAL: u32 = 55;
+pub const MIN_MATERIAL: u32 = 56;
 /// The oldest client source rooms accept (`source:`: Office and text); every
 /// BetterOffice pin bump and Office protocol bump raises it.
 pub const MIN_SOURCE: u32 = 52;
@@ -611,7 +611,9 @@ mod tests {
         assert!(outdated(MIN_MATERIAL, Some(45)));
         assert!(outdated(MIN_MATERIAL, Some(53)));
         assert!(outdated(MIN_MATERIAL, Some(54)));
-        assert!(!outdated(MIN_MATERIAL, Some(55)));
+        // Exam drawing styles and cut outlines must survive a peer edit.
+        assert!(outdated(MIN_MATERIAL, Some(55)));
+        assert!(!outdated(MIN_MATERIAL, Some(56)));
         assert!(outdated(MIN_SOURCE, Some(51)));
         assert!(!outdated(MIN_SOURCE, Some(52)));
     }

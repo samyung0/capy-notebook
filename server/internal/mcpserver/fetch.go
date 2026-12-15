@@ -63,7 +63,8 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			if !xok || !yok || float64(int64(x)) != x || float64(int64(y)) != y {
 				return nil, refusal("preview needs integer x and y coordinates")
 			}
-			at := [2]int64{int64(x), int64(y)}
+			small, _ := box["small"].(bool)
+			at := previewRequest{at: [2]int64{int64(x), int64(y)}, small: small}
 			return t.fetchCanvas(ctx, c, id, "", "", &at)
 		}
 		switch {
