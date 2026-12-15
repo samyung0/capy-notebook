@@ -51,7 +51,9 @@ func TestDirectDeepSeekMigrationMovesGhostTextCaptionsAndIngestToOpenRouter(t *t
 		  AND model_slug='deepseek/deepseek-v4-flash-0731' AND slots='{ingest}' AND thinking_levels='{instant}'
 		  AND micros_per_input_token=42 AND micros_per_cached_input_token=12 AND micros_per_output_token=1056)
 		  FROM model_configs WHERE enabled AND 'ingest'=ANY(is_default_for)`,
-		"0731 at 32 in flight": `SELECT concurrency_total=32 FROM model_capacities
+		// Ops tests commit capacity saves into the shared test database, so only
+		// the row is checked here; the bootstrap test checks 0731's 32.
+		"0731 has a capacity row": `SELECT count(*)=1 FROM model_capacities
 		  WHERE provider='openrouter' AND model='deepseek/deepseek-v4-flash-0731'`,
 		"direct DeepSeek defaults nothing": `SELECT NOT EXISTS (SELECT 1 FROM model_configs
 		  WHERE enabled AND provider_slug='deepseek' AND is_default_for <> '{}')`,

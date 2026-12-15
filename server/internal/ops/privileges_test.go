@@ -622,12 +622,12 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := owner.Exec(ctx,
-		`DELETE FROM model_configs WHERE provider_slug=$1 AND model_slug=$2 AND version >= 99`, modelRef.ProviderSlug, modelRef.ModelSlug,
+		`DELETE FROM model_configs WHERE provider_slug=$1 AND model_slug=$2 AND version > $3`, modelRef.ProviderSlug, modelRef.ModelSlug, seededVersion,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := owner.Exec(ctx,
-		`UPDATE model_configs SET enabled=true WHERE provider_slug=$1 AND model_slug=$2 AND version=1`, modelRef.ProviderSlug, modelRef.ModelSlug,
+		`UPDATE model_configs SET enabled=true WHERE provider_slug=$1 AND model_slug=$2 AND version=$3`, modelRef.ProviderSlug, modelRef.ModelSlug, seededVersion,
 	); err != nil {
 		t.Fatal(err)
 	}
