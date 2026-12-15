@@ -667,6 +667,26 @@ caught by the six tests, so they can lose their figure records. Stencil-mask
 rewriting and ODL's `--content-safety-off tiny` are not in v7 to v12; the
 tiny-text filter stays on.
 
+**Searchable PDF picture formulas.** With `CAPY_FORMULA_OCR_SOCKET` set,
+the ingest worker runs [formula OCR](../pipeline/pipeline/ingest/formula.py)
+after the scan reads and before chunking. It considers the parser's picture
+equations and unlabelled native images up to 5% of page height. The decoder
+sandbox renders small PNGs from the repaired PDF when present, otherwise the
+original. The [shared service](deployment-runbook.md#77-formula-ocr)
+checks ink, colour and connected components, then reads likely expressions.
+Identical crops share a read within a file. Repeated pictures at the same
+header or footer position are suppressed.
+
+The estimate joins the passage for keyword and embedding search. It keeps
+the source box and `[formula]` marker, including markers already spliced into
+paragraphs. Treat `[OCR estimate]` as a search hint. Use `view_page` to check
+the expression. Existing quiz rules still apply. Already indexed files keep
+their chunks. Both the coordinator and the worker include the OCR version in
+the PDF donor key. On a service or rendering failure the file can still be
+ready with the readings obtained so far. Its key ends in `:incomplete` to
+exclude it from normal donor lookups. Unread scan pages still take priority
+and leave the key null.
+
 Parsers v13 (2026-10-12; evidence in
 `bench/parsers/reports/2026-10-12-v12-vs-mineru-unseen-books.md`) and v14
 (2026-10-13; evidence in `bench/parsers/reports/2026-10-13-fresh-batch-and-next.md`),

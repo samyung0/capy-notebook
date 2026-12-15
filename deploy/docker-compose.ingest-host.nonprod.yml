@@ -177,6 +177,7 @@ services:
       - ${CAPY_INGEST_LOCAL_ENV_FILE:-/opt/capy-ingest/local.queue.env}
     environment:
       <<: *worker-env
+      CAPY_FORMULA_OCR_SOCKET: /run/capy-formula/ocr.sock
       APP_ENV: development
       CAPY_INGEST_ENVIRONMENT: local
       SENTRY_ENVIRONMENT: local
@@ -197,6 +198,7 @@ services:
       - ${CAPY_INGEST_UAT_ENV_FILE:-/opt/capy-ingest/uat.queue.env}
     environment:
       <<: *worker-env
+      CAPY_FORMULA_OCR_SOCKET: /run/capy-formula/ocr.sock
       APP_ENV: production
       CAPY_INGEST_ENVIRONMENT: uat
       SENTRY_ENVIRONMENT: uat
@@ -213,10 +215,14 @@ services:
   worker-local:
     <<: [*pipeline-service, *worker-resources]
     profiles: [local]
+    volumes:
+      - parse_spool:/var/lib/capy-parse
+      - /opt/capy-formula/run:/run/capy-formula:ro
     env_file:
       - ${CAPY_INGEST_LOCAL_ENV_FILE:-/opt/capy-ingest/local.queue.env}
     environment:
       <<: *worker-env
+      CAPY_FORMULA_OCR_SOCKET: /run/capy-formula/ocr.sock
       APP_ENV: development
       CAPY_INGEST_ENVIRONMENT: local
       SENTRY_ENVIRONMENT: local
@@ -228,10 +234,14 @@ services:
   worker-uat:
     <<: [*pipeline-service, *worker-resources]
     profiles: [uat]
+    volumes:
+      - parse_spool:/var/lib/capy-parse
+      - /opt/capy-formula/run:/run/capy-formula:ro
     env_file:
       - ${CAPY_INGEST_UAT_ENV_FILE:-/opt/capy-ingest/uat.queue.env}
     environment:
       <<: *worker-env
+      CAPY_FORMULA_OCR_SOCKET: /run/capy-formula/ocr.sock
       APP_ENV: production
       CAPY_INGEST_ENVIRONMENT: uat
       SENTRY_ENVIRONMENT: uat
