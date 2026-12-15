@@ -2,9 +2,10 @@
 // Sends files directly to the child to explore counts beyond admission.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import * as Y from "yjs";
 
+const inputs = process.env.CAPY_PICTURE_INPUT_DIR;
 const binaries = process.argv.slice(2);
 if (!binaries.length)
   binaries.push("collaboration-rs/target/release/capy-collaboration");
@@ -17,27 +18,68 @@ function length(n) {
   return bytes;
 }
 
-function request(count, image) {
+function block(blocks, id, parent, kind, props) {
+  const node = new Y.Map();
+  blocks.set(id, node);
+  node.set("sys:id", id);
+  node.set("sys:flavour", "affine:" + kind);
+  node.set("sys:version", 1);
+  node.set("sys:children", new Y.Array());
+  for (const [key, value] of Object.entries(props))
+    node.set("prop:" + key, value);
+  blocks.get(parent).get("sys:children").push([id]);
+}
+// Same locked question note as picture_child.rs, near the whole-copy
+// threshold. Its picture counts as one placement, replacing p0 on the surface.
+function question(blocks, width) {
+  function note(id, xywh, lockedBySelf) {
+    const style = new Y.Map(
+      Object.entries({
+        borderRadius: 8,
+        borderSize: 4,
+        borderStyle: "none",
+        shadowType: "",
+      }),
+    );
+    block(blocks, id, "page", "note", {
+      index: lockedBySelf ? "a1" : "a2",
+      xywh,
+      lockedBySelf,
+      displayMode: "edgeless",
+      edgeless: new Y.Map([["style", style]]),
+    });
+  }
+  note("q", JSON.stringify([0, 0, width, 100]), true);
+  block(blocks, "qi", "q", "image", { sourceId: "p0" });
+  for (let i = 0; i < 3; i++)
+    block(blocks, "q" + i, "q", "paragraph", {
+      type: "text",
+      text: new Y.Text("A part of the question that wraps over a line or two."),
+    });
+  note("a", "[1350,600,500,100]", false);
+  block(blocks, "a0", "a", "paragraph", {
+    type: "text",
+    text: new Y.Text("The answer, written beside the drawing."),
+  });
+}
+
+function request(count, image, noteWidth = 0) {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, first);
   const blocks = doc.getMap("blocks");
   const files = [length(count)];
   for (let i = 0; i < count; i++) {
     const id = "p" + i;
-    const block = new Y.Map();
-    blocks.set(id, block);
-    block.set("sys:id", id);
-    block.set("sys:flavour", "affine:image");
-    block.set("sys:version", 1);
-    block.set("sys:children", new Y.Array());
-    block.set("prop:sourceId", id);
-    block.set("prop:index", "b" + String(i).padStart(3, "0"));
-    block.set(
-      "prop:xywh",
-      JSON.stringify([(i % 5) * 380, Math.floor(i / 5) * 280, 360, 260]),
-    );
-    blocks.get("surface").get("sys:children").push([id]);
     files.push(length(id.length), Buffer.from(id), length(image.length), image);
+    if (noteWidth && i === 0) {
+      question(blocks, noteWidth);
+      continue;
+    }
+    block(blocks, id, "surface", "image", {
+      sourceId: id,
+      index: "b" + String(i).padStart(3, "0"),
+      xywh: JSON.stringify([(i % 5) * 380, Math.floor(i / 5) * 280, 360, 260]),
+    });
   }
   const board = Y.encodeStateAsUpdate(doc);
   return Buffer.concat([length(board.length), board, ...files]);
@@ -61,8 +103,63 @@ for (const [size, format] of [
     { maxBuffer: 2 << 20 },
   );
   if (image.length > 1 << 20) throw Error("fixture over 1 MiB");
+  if (inputs && format === "png64") {
+    // Nearly 10 MiB of compressed files in each draw. Keep the largest
+    // decoded size and give the gradient some texture, as picture_child does.
+    for (const [count, rows] of [
+      [10, 78],
+      [16, 46],
+    ]) {
+      const textured = execFileSync(
+        "magick",
+        [
+          "-size",
+          "2400x2400",
+          "gradient:navy-white",
+          "-seed",
+          "45",
+          "-region",
+          "2400x" + rows + "+0+0",
+          "+noise",
+          "Uniform",
+          "+region",
+          "-quality",
+          "85",
+          "png64:",
+        ],
+        { maxBuffer: 2 << 20 },
+      );
+      if (textured.length > 1 << 20 || textured.length * count > 10 << 20)
+        throw Error("adjust noise for this ImageMagick build");
+      if (count === 10) {
+        // Vary only one of note size, input bytes or placement count.
+        for (const [n, width] of [
+          [8, 1300],
+          [9, 1300],
+          [10, 1150],
+          [10, 1450],
+        ]) {
+          writeFileSync(
+            inputs + "/control-" + n + "-" + width + ".bin",
+            request(n, textured, width),
+          );
+        }
+      }
+      writeFileSync(
+        inputs + "/textured-" + count + ".bin",
+        request(count, textured, 1300),
+      );
+    }
+  }
   for (const count of [1, 10, 16, 20]) {
     const input = request(count, image);
+    if (inputs) {
+      const base = inputs + "/" + size + "-" + format + "-" + count;
+      writeFileSync(base + ".bin", input);
+      if (size === 2400 && (count === 10 || count === 16))
+        writeFileSync(base + "-mixed.bin", request(count, image, 1300));
+      continue;
+    }
     let reference;
     for (const binary of binaries) {
       const result = spawnSync(
