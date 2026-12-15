@@ -33,7 +33,10 @@ pub struct View {
 #[derive(Clone, Copy, Debug)]
 pub struct Paper {
     pub axis: Color,
-    pub edge: Color,
+    pub edge: Option<Color>,
+    pub dense_hatch: bool,
+    pub dark_hatch: bool,
+    pub thick_hatch: bool,
     pub ink: Option<Color>,
     pub major: Color,
     pub minor: Color,
@@ -50,7 +53,10 @@ fn rgb(hex: u32) -> Color {
 pub fn export_paper() -> Paper {
     Paper {
         axis: rgb(0x6f6f6c),
-        edge: rgb(0xd9d9d6),
+        edge: Some(rgb(0xd9d9d6)),
+        dense_hatch: false,
+        dark_hatch: false,
+        thick_hatch: false,
         ink: Some(rgb(0x000000)),
         major: rgb(0xdededb),
         minor: rgb(0xf1f1ef),
@@ -473,10 +479,12 @@ pub fn draw_graph(
         grid::draw(canvas, screen, grid)?;
         elements::draw(canvas, screen, elements, None)
     })?;
-    canvas.pen.stroke = Some(screen.paper.edge);
-    canvas.set_line_width(1.0);
-    canvas.set_line_dash(&[]);
-    canvas.stroke_rect(x, y, w, h);
+    if let Some(edge) = screen.paper.edge {
+        canvas.pen.stroke = Some(edge);
+        canvas.set_line_width(1.0);
+        canvas.set_line_dash(&[]);
+        canvas.stroke_rect(x, y, w, h);
+    }
     Ok(())
 }
 

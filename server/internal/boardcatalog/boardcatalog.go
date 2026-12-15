@@ -409,6 +409,14 @@ func Get() Catalog {
 			{Type: "plane", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("elements", "keyed:ELEMENTS_MAX:graphElement"),
 				opt("fit", "boolean"),
+				opt("axisArrows", "boolean"),
+				opt("borderless", "boolean"),
+				opt("darkHatch", "boolean"),
+				opt("denseHatch", "boolean"),
+				opt("outsideTicks", "boolean"),
+				opt("thickHatch", "boolean"),
+				opt("xTicks", "boolean"),
+				opt("yTicks", "boolean"),
 				opt("hideGrid", "boolean"),
 				opt("hideNumbers", "boolean"),
 				opt("hideXAxis", "boolean"),
@@ -540,7 +548,11 @@ func Get() Catalog {
 			"formula":    {"rotate": 0},
 			"group":      {},
 			"mindmap":    {"layoutType": 0, "style": 1},
-			"plane":      {"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false, "polar": false, "rotate": 0},
+			"plane": {
+				"axisArrows": false, "borderless": false, "darkHatch": false, "denseHatch": false,
+				"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false,
+				"outsideTicks": false, "polar": false, "rotate": 0, "thickHatch": false, "xTicks": false, "yTicks": false,
+			},
 			"shape": {
 				"fillColor": "#fcd34d", "filled": false, "maxWidth": false, "padding": []any{10, 20},
 				"radius": 0, "rotate": 0, "roughness": 1.4, "shadow": nil, "shapeStyle": "General",

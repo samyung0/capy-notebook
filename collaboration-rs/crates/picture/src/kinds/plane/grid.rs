@@ -7,7 +7,8 @@ use std::f64::consts::PI;
 
 use super::super::Align;
 use super::canvas::{Baseline, Canvas};
-use super::graph::{Screen, arial, halo_text};
+use super::elements::{ARROW_LENGTH, stroke_line};
+use super::graph::{Arrow, Screen, arial, halo_text};
 use super::number::intl;
 use crate::Refusal;
 
@@ -85,6 +86,10 @@ pub enum Grid {
         x_axis: bool,
         y_axis: bool,
         numbers: bool,
+        x_ticks: bool,
+        y_ticks: bool,
+        outside_ticks: bool,
+        arrows: bool,
     },
 }
 
@@ -95,6 +100,10 @@ pub fn draw(canvas: &mut Canvas, at: &Screen, grid: Grid) -> Result<(), Refusal>
         x_axis,
         y_axis,
         numbers,
+        x_ticks,
+        y_ticks,
+        outside_ticks,
+        arrows,
     } = grid
     else {
         return polar(canvas, at);
@@ -136,14 +145,49 @@ pub fn draw(canvas: &mut Canvas, at: &Screen, grid: Grid) -> Result<(), Refusal>
     let origin_y = at.y(0.0);
     canvas.pen.stroke = Some(paper.axis);
     canvas.set_line_width(1.5);
-    canvas.begin_path();
-    if y_axis && origin_x >= fx && origin_x <= fx + fw {
-        canvas.move_to(origin_x, fy);
-        canvas.line_to(origin_x, fy + fh);
+    let show_y = y_axis && origin_x >= fx && origin_x <= fx + fw;
+    let show_x = x_axis && origin_y >= fy && origin_y <= fy + fh;
+    if arrows {
+        canvas.pen.fill = Some(paper.axis);
+        if show_y {
+            stroke_line(canvas, &[[origin_x, fy + fh], [origin_x, fy]], Arrow::End);
+        }
+        if show_x {
+            stroke_line(canvas, &[[fx, origin_y], [fx + fw, origin_y]], Arrow::End);
+        }
     }
-    if x_axis && origin_y >= fy && origin_y <= fy + fh {
-        canvas.move_to(fx, origin_y);
-        canvas.line_to(fx + fw, origin_y);
+    canvas.begin_path();
+    let start = if outside_ticks { 0.0 } else { -3.0 };
+    let end = start + 6.0;
+    if show_y {
+        if !arrows {
+            canvas.move_to(origin_x, fy);
+            canvas.line_to(origin_x, fy + fh);
+        }
+        if y_ticks {
+            for y in ticks(bottom, top, step_y) {
+                if (y == 0.0 && show_x) || (arrows && at.y(y) < fy + ARROW_LENGTH) {
+                    continue;
+                }
+                canvas.move_to(origin_x - start, at.y(y));
+                canvas.line_to(origin_x - end, at.y(y));
+            }
+        }
+    }
+    if show_x {
+        if !arrows {
+            canvas.move_to(fx, origin_y);
+            canvas.line_to(fx + fw, origin_y);
+        }
+        if x_ticks {
+            for x in ticks(left, right, step_x) {
+                if (x == 0.0 && show_y) || (arrows && at.x(x) > fx + fw - ARROW_LENGTH) {
+                    continue;
+                }
+                canvas.move_to(at.x(x), origin_y + start);
+                canvas.line_to(at.x(x), origin_y + end);
+            }
+        }
     }
     canvas.stroke();
     if !numbers {
@@ -170,15 +214,17 @@ pub fn draw(canvas: &mut Canvas, at: &Screen, grid: Grid) -> Result<(), Refusal>
         }
     }
     if y_axis {
+        let padding = if y_ticks && outside_ticks { 10.0 } else { 7.0 };
         for y in ticks(bottom, top, step_y) {
             let text = axis_number(y, step_y);
             let (x, align) = if origin_x > frame_right {
                 (frame_right - EDGE_GAP, Align::Right)
-            } else if origin_x - 7.0 - text.encode_utf16().count() as f64 * 7.0 < fx + EDGE_GAP {
+            } else if origin_x - padding - text.encode_utf16().count() as f64 * 7.0 < fx + EDGE_GAP
+            {
                 // 12 px Arial digits are under 7 px wide: the app's estimate.
                 ((origin_x + 7.0).max(fx + EDGE_GAP), Align::Left)
             } else {
-                (origin_x - 7.0, Align::Right)
+                (origin_x - padding, Align::Right)
             };
             halo_text(
                 canvas,

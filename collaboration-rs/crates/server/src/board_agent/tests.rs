@@ -2769,7 +2769,7 @@ fn plane_axis_controls_survive_records_and_drawing_limits() {
     let doc = first_state();
     let plane = |id: &str, y: f64| {
         add(
-            json!({"type":"plane","id":id,"x":0,"y":0,"w":400,"h":240,"x0":-1,"y0":2,"ppu":20,"ppuY":y,"hideGrid":true,"hideXAxis":true,"hideYAxis":false,"hideNumbers":true,"elements":[]}),
+            json!({"type":"plane","id":id,"x":0,"y":0,"w":400,"h":240,"x0":-1,"y0":2,"ppu":20,"ppuY":y,"hideGrid":true,"hideXAxis":true,"hideYAxis":false,"hideNumbers":true,"axisArrows":true,"yTicks":true,"outsideTicks":true,"denseHatch":true,"borderless":true,"elements":[]}),
         )
     };
     run(&doc, json!([plane("pl", 80.0)])).unwrap();
@@ -2778,6 +2778,15 @@ fn plane_axis_controls_survive_records_and_drawing_limits() {
     assert_eq!(rec["hideXAxis"], true);
     assert_eq!(rec["hideGrid"], true);
     assert_eq!(rec["hideNumbers"], true);
+    for option in [
+        "axisArrows",
+        "yTicks",
+        "outsideTicks",
+        "denseHatch",
+        "borderless",
+    ] {
+        assert_eq!(rec[option], true);
+    }
     assert!(run(&doc, json!([plane("high", 1_000_001.0)])).is_err());
 }
 

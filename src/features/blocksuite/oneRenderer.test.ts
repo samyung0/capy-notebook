@@ -176,3 +176,60 @@ it('draws each Cartesian axis with its own scale and switches its numbers indepe
     paint({ hideGrid: false, polar: true, ppuY: 40 })
   );
 });
+
+it('prints independent axis ticks, positive arrows and no frame over blank paper', () => {
+  const { calls, ctx } = recorder();
+  drawPlane(
+    ctx,
+    frame,
+    {
+      axisArrows: true,
+      borderless: true,
+      hideGrid: true,
+      hideNumbers: true,
+      outsideTicks: true,
+      ppu: 40,
+      x0: -1,
+      xTicks: true,
+      y0: 4,
+      yTicks: true,
+    },
+    [],
+    EXPORT_PAPER
+  );
+  expect(calls).toContainEqual(['moveTo', 120, 160]);
+  expect(calls).toContainEqual(['lineTo', 120, 166]);
+  expect(calls).toContainEqual(['moveTo', 40, 80]);
+  expect(calls).toContainEqual(['lineTo', 34, 80]);
+  expect(calls).toContainEqual(['moveTo', 40, 0]);
+  expect(calls).toContainEqual(['moveTo', 400, 160]);
+  expect(calls.filter(([op]) => op === 'strokeRect')).toHaveLength(0);
+});
+
+it('uses the plane hatch controls for a filled polygon', () => {
+  const { calls, ctx } = recorder();
+  drawPlane(
+    ctx,
+    frame,
+    {
+      darkHatch: true,
+      denseHatch: true,
+      hideGrid: true,
+      hideXAxis: true,
+      hideYAxis: true,
+      ppu: 40,
+      thickHatch: true,
+      x0: -5,
+      y0: 4,
+    },
+    [
+      ...elements.filter((e) => e.type === 'point'),
+      { hatch: true, id: 'p', points: ['a', 'b', 'c'], type: 'polygon' },
+    ],
+    EXPORT_PAPER
+  );
+  const clip = calls.map(([op]) => op).lastIndexOf('clip');
+  expect(calls.slice(clip + 1, clip + 7)).toContainEqual(['globalAlpha=', 1]);
+  expect(calls.slice(clip + 1, clip + 7)).toContainEqual(['lineWidth=', 2]);
+  expect(calls).toContainEqual(['moveTo', 6, 0]);
+});

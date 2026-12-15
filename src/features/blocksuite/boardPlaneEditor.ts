@@ -1,5 +1,5 @@
 import type { GfxController } from '@blocksuite/affine/std/gfx';
-import type { GraphElement } from '@/features/graph/model';
+import type { Board, GraphElement } from '@/features/graph/model';
 import {
   type PlaneOpener,
   planePaper,
@@ -84,11 +84,9 @@ function planeBinding(
       if (
         !figure ||
         seen?.list !== elements ||
-        seen.paper.polar !== paper.polar ||
-        seen.paper.grid !== paper.grid ||
-        seen.paper.hideXAxis !== paper.hideXAxis ||
-        seen.paper.hideYAxis !== paper.hideYAxis ||
-        seen.paper.hideNumbers !== paper.hideNumbers
+        (Object.keys(paper) as (keyof typeof paper)[]).some(
+          (key) => seen?.paper[key] !== paper[key]
+        )
       ) {
         seen = { list: elements, paper };
         const [, , width, height] = model.deserializedXYWH;
@@ -111,13 +109,11 @@ function planeBinding(
     },
     remove: none('removal'),
     removeChartItem: none('chart'),
-    setBoard: (field, value) => {
+    setBoard: (field: keyof Board, value) => {
       write(() => {
         if (field === 'grid') model.hideGrid = !value;
-        else if (field === 'polar') model.polar = Boolean(value);
-        else if (field === 'hideXAxis') model.hideXAxis = Boolean(value);
-        else if (field === 'hideYAxis') model.hideYAxis = Boolean(value);
-        else if (field === 'hideNumbers') model.hideNumbers = Boolean(value);
+        else if (field !== 'bbox' && field !== 'axis')
+          model[field] = Boolean(value);
         else throw new Error(`A canvas plane has no ${field}`);
       });
     },

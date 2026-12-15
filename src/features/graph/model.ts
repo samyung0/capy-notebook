@@ -194,8 +194,22 @@ const FREE_MARKS = new Set<GraphElement['type']>([
 export const isFreeMark = (element: GraphElement): element is FreeMark =>
   FREE_MARKS.has(element.type);
 
+export type HatchStyle = {
+  darkHatch?: boolean;
+  denseHatch?: boolean;
+  thickHatch?: boolean;
+};
+
+export type PlanePrint = HatchStyle & {
+  borderless?: boolean;
+  axisArrows?: boolean;
+  xTicks?: boolean;
+  yTicks?: boolean;
+  outsideTicks?: boolean;
+};
+
 /** Axes and grid shown or not; a polar board draws rings and spokes. */
-export type Board = {
+export type Board = PlanePrint & {
   bbox: [number, number, number, number];
   axis: boolean;
   grid: boolean;

@@ -22,7 +22,7 @@ use crate::geometry::Matrix;
 /// A point's dot, in screen pixels.
 pub const DOT_RADIUS: f64 = 4.5;
 /// An arrowhead, in screen pixels.
-const ARROW_LENGTH: f64 = 12.0;
+pub(super) const ARROW_LENGTH: f64 = 12.0;
 const ARROW_SPREAD: f64 = PI / 7.0;
 /// How far from 90° an angle still draws its square, in radians.
 const RIGHT_SLACK: f64 = 1e-3;
@@ -184,7 +184,7 @@ fn line_in_frame(a: Vec2, b: Vec2, [fx, fy, fw, fh]: [f64; 4]) -> Option<[Vec2; 
 
 /// `strokeLine`: a stroke through screen points; with `arrow` it stops
 /// halfway into the head at its end, and the head is filled there.
-fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: Arrow) {
+pub(super) fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: Arrow) {
     let mut start = points[0];
     let mut head = ARROW_LENGTH;
     let mut rest = points[1..].to_vec();
@@ -243,7 +243,12 @@ fn arrow_head(canvas: &mut Canvas, from: Vec2, tip: Vec2, head: f64) {
 /// The interior alone. A curved region has no stroke of its own.
 fn fill_region(canvas: &mut Canvas, at: &Screen, hatch: bool) {
     if hatch {
-        canvas.hatch(at.frame);
+        canvas.hatch_style(
+            at.frame,
+            at.paper.dense_hatch,
+            at.paper.dark_hatch,
+            at.paper.thick_hatch,
+        );
     } else {
         canvas.pen.alpha = SHADE;
         canvas.fill();

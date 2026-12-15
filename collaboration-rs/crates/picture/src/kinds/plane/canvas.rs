@@ -408,7 +408,7 @@ impl<'a> Canvas<'a> {
 
     /// Clip the diagonal lines to the current path, preserving the path
     /// and its pen for the outline. ClipPath takes device coordinates.
-    pub fn hatch(&mut self, [x, y, w, h]: [f64; 4]) {
+    pub fn hatch_style(&mut self, [x, y, w, h]: [f64; 4], dense: bool, dark: bool, thick: bool) {
         let Some(mut color) = self.pen.stroke else {
             return;
         };
@@ -423,7 +423,7 @@ impl<'a> Canvas<'a> {
             return;
         };
         let mut lines = PathBuilder::new();
-        let step = ((w + h) / 1024.0).max(10.0);
+        let step = ((w + h) / 1024.0).max(if dense { 6.0 } else { 10.0 });
         for index in 0..=1024 {
             let k = f64::from(index) * step;
             if k > w + h {
@@ -433,9 +433,11 @@ impl<'a> Canvas<'a> {
             lines.line_to((x + k - h) as f32, (y + h) as f32);
         }
         let Some(lines) = lines.finish() else { return };
-        color.apply_opacity(0.65);
+        if !dark {
+            color.apply_opacity(0.65);
+        }
         let mut stroke = self.stroke_of(1.0);
-        stroke.width = 1.0;
+        stroke.width = if thick { 2.0 } else { 1.0 };
         self.items.push(display::Item::ClipPath {
             path,
             items: vec![display::Item::Stroke {

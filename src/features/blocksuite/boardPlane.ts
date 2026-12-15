@@ -30,7 +30,12 @@ import {
   readElements,
   writeElements,
 } from '@/features/graph/keyed';
-import type { Frame, Graph, GraphElement } from '@/features/graph/model';
+import type {
+  Frame,
+  Graph,
+  GraphElement,
+  PlanePrint,
+} from '@/features/graph/model';
 import {
   type PlaneView,
   planeBoard,
@@ -92,23 +97,25 @@ function observeElements(
   });
 }
 
-export class PlaneElementModel extends GfxPrimitiveElementModel<{
-  fit: boolean;
-  hideGrid?: boolean;
-  hideXAxis?: boolean;
-  hideYAxis?: boolean;
-  hideNumbers?: boolean;
-  ppuY?: number;
-  elements: Entries;
-  index: string;
-  polar: boolean;
-  ppu: number;
-  rotate: number;
-  seed: number;
-  x0: number;
-  xywh: SerializedXYWH;
-  y0: number;
-}> {
+export class PlaneElementModel extends GfxPrimitiveElementModel<
+  PlanePrint & {
+    fit: boolean;
+    hideGrid?: boolean;
+    hideXAxis?: boolean;
+    hideYAxis?: boolean;
+    hideNumbers?: boolean;
+    ppuY?: number;
+    elements: Entries;
+    index: string;
+    polar: boolean;
+    ppu: number;
+    rotate: number;
+    seed: number;
+    x0: number;
+    xywh: SerializedXYWH;
+    y0: number;
+  }
+> {
   get type() {
     return 'plane';
   }
@@ -182,6 +189,30 @@ export class PlaneElementModel extends GfxPrimitiveElementModel<{
   @observe(observeElements)
   @field()
   accessor elements: Entries = new Y.Map();
+
+  @field(false)
+  accessor borderless = false;
+
+  @field(false)
+  accessor darkHatch = false;
+
+  @field(false)
+  accessor denseHatch = false;
+
+  @field(false)
+  accessor thickHatch = false;
+
+  @field(false)
+  accessor axisArrows = false;
+
+  @field(false)
+  accessor xTicks = false;
+
+  @field(false)
+  accessor yTicks = false;
+
+  @field(false)
+  accessor outsideTicks = false;
 
   @field(false)
   accessor hideGrid = false;
@@ -272,6 +303,14 @@ const planeRenderer: ElementRenderer<PlaneElementModel> = (
         polar,
         ppu,
         model.ppuY,
+        model.borderless,
+        model.darkHatch,
+        model.denseHatch,
+        model.thickHatch,
+        model.axisArrows,
+        model.xTicks,
+        model.yTicks,
+        model.outsideTicks,
         model.hideGrid,
         model.hideXAxis,
         model.hideYAxis,

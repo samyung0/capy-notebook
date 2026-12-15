@@ -3664,6 +3664,15 @@ for (const width of [360, 1280]) {
       await toggle(name).click();
     await expect(toggle('X axis')).toHaveAttribute('aria-checked', 'true');
     await expect(toggle('Numbers')).toBeInViewport();
+    const printOptions = [
+      'Axis arrows',
+      'X ticks',
+      'Outward ticks',
+      'Borderless',
+      'Dark hatching',
+      'Thick hatching',
+    ];
+    for (const name of printOptions) await toggle(name).click();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -3672,6 +3681,7 @@ for (const width of [360, 1280]) {
     await expect(equal).toHaveText('Y 2×');
     for (const name of ['Grid', 'Y axis', 'Numbers'])
       await expect(toggle(name)).toHaveAttribute('aria-checked', 'false');
+    for (const name of printOptions) await expect(toggle(name)).toBeChecked();
     await equal.click();
     await expect(equal).toHaveText('Y 1×');
   });

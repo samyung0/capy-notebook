@@ -1,10 +1,10 @@
 import type { UndoTarget } from '@/features/collaboration/undo';
 import type { FigureBinding } from '@/features/questions/figureBinding';
-import type { GraphElement, Vec } from './model';
+import type { GraphElement, PlanePrint, Vec } from './model';
 import type { ShapeHold } from './tools';
 import { bboxOf, type View } from './view';
 
-type PlaneOptions = {
+type PlaneOptions = PlanePrint & {
   polar?: boolean;
   hideGrid?: boolean;
   hideXAxis?: boolean;
@@ -34,11 +34,19 @@ export const planePaper = (plane: PlaneOptions) => {
   const polar = Boolean(plane.polar);
   return {
     axis: true,
+    axisArrows: !polar && Boolean(plane.axisArrows),
+    borderless: Boolean(plane.borderless),
+    darkHatch: Boolean(plane.darkHatch),
+    denseHatch: Boolean(plane.denseHatch),
     grid: polar || !plane.hideGrid,
     hideNumbers: !polar && Boolean(plane.hideNumbers),
     hideXAxis: !polar && Boolean(plane.hideXAxis),
     hideYAxis: !polar && Boolean(plane.hideYAxis),
+    outsideTicks: !polar && Boolean(plane.outsideTicks),
     polar,
+    thickHatch: Boolean(plane.thickHatch),
+    xTicks: !polar && Boolean(plane.xTicks),
+    yTicks: !polar && Boolean(plane.yTicks),
   };
 };
 

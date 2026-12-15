@@ -1569,7 +1569,7 @@ function GraphStage({
           </PopoverTrigger>
           <ToolbarPopoverContent
             align="end"
-            className="max-h-(--radix-popover-content-available-height) w-48 overflow-y-auto"
+            className="max-h-(--radix-popover-content-available-height) w-56 overflow-y-auto"
           >
             <PopoverClose asChild>
               <ToolbarPopoverItem
@@ -1689,26 +1689,46 @@ function GraphStage({
                       ['hideXAxis', m.question_ui_x_axis()],
                       ['hideYAxis', m.question_ui_y_axis()],
                       ['hideNumbers', m.drawing_board_axis_numbers()],
+                      ['axisArrows', m.drawing_board_axis_arrows()],
+                      ['xTicks', m.drawing_board_x_ticks()],
+                      ['yTicks', m.drawing_board_y_ticks()],
+                      ['outsideTicks', m.drawing_board_outside_ticks()],
                     ] as const
                   ).map(([key, label]) => (
-                    <label
-                      className="flex h-8 cursor-pointer items-center justify-between rounded-lg px-2 hover:bg-surface-hover-bg"
+                    <PlaneToggle
+                      checked={
+                        key.startsWith('hide')
+                          ? !graph.board[key]
+                          : Boolean(graph.board[key])
+                      }
                       key={key}
-                    >
-                      <span>{label}</span>
-                      <Switch
-                        checked={
-                          key === 'grid' ? graph.board.grid : !graph.board[key]
-                        }
-                        onCheckedChange={(shown) =>
-                          hooks.setBoard(key, key === 'grid' ? shown : !shown)
-                        }
-                        size="sm"
-                      />
-                    </label>
+                      label={label}
+                      onChange={(on) =>
+                        hooks.setBoard(key, key.startsWith('hide') ? !on : on)
+                      }
+                    />
                   ))}
                 </div>
               </>
+            )}
+            {plane && !plane.shape && (
+              <div className="mt-1 border-overlay-line border-t pt-1">
+                {(
+                  [
+                    ['borderless', m.drawing_board_borderless()],
+                    ['denseHatch', m.drawing_board_dense_hatch()],
+                    ['darkHatch', m.drawing_board_dark_hatch()],
+                    ['thickHatch', m.drawing_board_thick_hatch()],
+                  ] as const
+                ).map(([key, label]) => (
+                  <PlaneToggle
+                    checked={Boolean(graph.board[key])}
+                    key={key}
+                    label={label}
+                    onChange={(on) => hooks.setBoard(key, on)}
+                  />
+                ))}
+              </div>
             )}
           </ToolbarPopoverContent>
         </Popover>
@@ -2255,5 +2275,22 @@ function KindIcon({
     >
       <ToolIcon name={kind} />
     </span>
+  );
+}
+
+function PlaneToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <label className="flex h-8 cursor-pointer items-center justify-between rounded-lg px-2 hover:bg-surface-hover-bg">
+      <span>{label}</span>
+      <Switch checked={checked} onCheckedChange={onChange} size="sm" />
+    </label>
   );
 }
