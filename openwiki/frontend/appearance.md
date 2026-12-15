@@ -136,9 +136,11 @@ The header's ⋮ carries Workspace settings and the add actions, no page links
 A phone (below md, no rail) lands on the **workspace home** (Epo 2026-12-08,
 canvas RGtN4HoTfr9U3CBFSFPKpZ board A1, `WorkspaceHome.tsx`) in place of the
 Dashboard: the workspace's name and "owner · N members", the rail's pages as
-48px rows (the Assignments count beside its row), the three newest recent
-files with their times, and Workspace settings; Search sits in its header
-before ⋮. A row opens its page, the Dashboard at `view=dashboard`. Each page's
+a single list with the Assignments count, the three most recent files with
+their times, then Workspace settings. The list shares the app drawer’s row
+spacing (`nav-row-spacing` and `nav-row-gap`), 36px rows with 4px gaps below
+`sm`. Search sits in the header before ⋮. Dashboard opens at
+`view=dashboard`. Each page's
 back arrow (named after the workspace) returns to the home, a file's to Files,
 and the home's to Workspaces.
 

@@ -283,6 +283,15 @@
   }
 }
 
+/* The app drawer and the phone workspace menu share row spacing. */
+@utility nav-row-spacing {
+  @apply h-9 gap-3 px-3 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7;
+}
+
+@utility nav-row-gap {
+  @apply gap-1 sm:gap-0.5 flat:sm:gap-1;
+}
+
 /* 16px on phones, 24px from sm, 36px in Capy from lg: account pages and the
  * workspace's Study and Dashboard pages alike (Epo 2026-11-11). */
 @utility page-px {

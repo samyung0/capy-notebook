@@ -133,10 +133,9 @@ function useNavPath() {
 // The phone drawer keeps the taller row for touch. A touch tints a row without the
 // buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
-  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7';
+  'nav-row-spacing flex w-full justify-start overflow-hidden whitespace-nowrap leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100';
 
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
-const ROW_GAP = 'gap-1 sm:gap-0.5 flat:sm:gap-1';
 
 function Row({
   item,
@@ -255,7 +254,7 @@ export function Sidebar({
       </div>
 
       {account && (
-        <div className={cn('mb-4 flex flex-col', ROW_GAP)}>
+        <div className="nav-row-gap mb-4 flex flex-col">
           <SearchRow />
           <Row
             active={pathname === NOTIFICATIONS}
@@ -288,7 +287,7 @@ export function Sidebar({
           >
             {section.label}
           </div>
-          <div className={cn('flex flex-col', ROW_GAP)}>
+          <div className="nav-row-gap flex flex-col">
             {section.items.map((i) => (
               <Row
                 active={isActive(pathname, i)}
@@ -306,13 +305,7 @@ export function Sidebar({
           turning ring re-composited every frame and made the phone menu's
           slide miss 7-12 of its frames. */}
       <div className="mt-auto" />
-      <div
-        className={cn(
-          // `line`, a shade over `divider`, shows on the page colour.
-          'mt-3 flex flex-col border-line border-t pt-2',
-          ROW_GAP
-        )}
-      >
+      <div className="nav-row-gap mt-3 flex flex-col border-line border-t pt-2">
         {account && (
           <GettingStartedRow
             className={cn(BASE_BUTTON_STYLE, ROW_CLASS, ROW_IDLE)}
