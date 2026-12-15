@@ -1,4 +1,5 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
+import type { AngleStyle } from '@/features/graph/angleStyle';
 import {
   type CornerRef,
   type Dimension,
@@ -369,14 +370,15 @@ const ARC_STEPS = 16;
 
 /** An angle at `v` between the arms to `a` and `b`: its arc and its label's
  * place, or null for no angle. */
-function angleArc(p: Projection, v: Vec3, a: Vec3, b: Vec3) {
+function angleArc(p: Projection, style: AngleStyle, v: Vec3, a: Vec3, b: Vec3) {
   const armA = sub(a, v);
   const armB = sub(b, v);
   if (length3(armA) < EPS || length3(armB) < EPS) return null;
   const u = unit(armA);
   const w = unit(armB);
   if (length3(add(u, w)) < 1e-6) return null;
-  const rho = ARC_SHARE * Math.min(length3(armA), length3(armB));
+  const rho =
+    (style.arcScale ?? 1) * ARC_SHARE * Math.min(length3(armA), length3(armB));
   const arc: Vec[] = [];
   for (let i = 0; i <= ARC_STEPS; i++) {
     const t = i / ARC_STEPS;
@@ -384,7 +386,12 @@ function angleArc(p: Projection, v: Vec3, a: Vec3, b: Vec3) {
   }
   return {
     arc,
-    at: p.onScreen(add(v, mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT))),
+    at: p.onScreen(
+      add(
+        v,
+        mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT * (style.labelDistance ?? 1))
+      )
+    ),
   };
 }
 
@@ -626,6 +633,7 @@ export type FigureMark = {
 export type Figure = {
   circle: { at: Vec; r: number } | null;
   dots: Vec[];
+  discarded: Vec[][];
   edges: Vec[][];
   hidden: Vec[][];
   marks: FigureMark[];
@@ -1348,7 +1356,7 @@ export function figureOf(
           [a, b] = bend.arms;
           axis = angleArm(first, second);
         }
-        const arc = angleArc(p, v, a, b);
+        const arc = angleArc(p, mark, v, a, b);
         if (!arc) return [];
         return [
           {
@@ -1367,7 +1375,7 @@ export function figureOf(
         const found = lineOnFace(solid, [ends[0], ends[1]], flat);
         if (!found) return [];
         const { far, foot, near } = found;
-        const arc = angleArc(p, near, far, foot);
+        const arc = angleArc(p, mark, near, far, foot);
         const drawnLines = [...strokes(near, foot), ...strokes(far, foot)];
         const square = squareAt(
           p.onScreen(foot),
@@ -1390,7 +1398,7 @@ export function figureOf(
         const [a, b] = mark.faces.map((ref) => flatOf(solid, ref));
         const bend = a && b ? facesBend(solid, a, b) : null;
         if (!(a && b && bend)) return [];
-        const arc = angleArc(p, bend.middle, ...bend.arms);
+        const arc = angleArc(p, mark, bend.middle, ...bend.arms);
         const drawnLines = bend.arms.flatMap((arm) =>
           strokes(bend.middle, arm)
         );
@@ -1434,6 +1442,7 @@ export function figureOf(
   });
   return {
     circle,
+    discarded: solid.discarded.map(([a, b]) => [p.points[a], p.points[b]]),
     dots,
     edges: trimEdges(edges, cuts),
     hidden: trimEdges(hidden, cuts),

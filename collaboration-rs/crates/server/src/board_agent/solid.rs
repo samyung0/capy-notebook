@@ -274,6 +274,14 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
     {
         return Err("leader must be a boolean on a name or point".into());
     }
+    for key in ["arcScale", "labelDistance"] {
+        if let Some(value) = mark.get(key)
+            && (!matches!(kind, "angle" | "planeAngle" | "faceAngle" | "lineFace")
+                || !matches!(finite(value), Some(0.5 | 1.0 | 1.5 | 2.0 | 3.0)))
+        {
+            return Err(format!("{key} must be 0.5, 1, 1.5, 2 or 3 on an angle"));
+        }
+    }
     let size = mark.get("size");
     if let Some(value) = size {
         use board_catalog::limits::{TEXT_SIZE_MAX, TEXT_SIZE_MIN};
@@ -292,6 +300,8 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         let all: Vec<&str> = ["id", "on"]
             .into_iter()
             .chain(leader.map(|_| "leader"))
+            .chain(mark.get("arcScale").map(|_| "arcScale"))
+            .chain(mark.get("labelDistance").map(|_| "labelDistance"))
             .chain(size.map(|_| "size"))
             .chain(offset.map(|_| "labelOffset"))
             .chain(rest.iter().copied())

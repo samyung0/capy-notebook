@@ -5,6 +5,7 @@ import {
   PICTURES_MAX,
   tooManyPictures,
 } from '@/features/blocksuite/picturesMax';
+import { ANGLE_SCALES } from '@/features/graph/angleStyle';
 import { LABEL_OFFSET_MAX } from '@/features/graph/model';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
@@ -183,6 +184,10 @@ const textSize = z
   .max(limits.QUESTION_GRAPH_TEXT_SIZE_MAX);
 // A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
 // equal sides or angles.
+const angleScale = z
+  .number()
+  .refine((n) => ANGLE_SCALES.includes(n))
+  .optional();
 const marks = z.number().int().min(1).max(3);
 const count = z.literal([1, 2, 3]);
 const style = {
@@ -312,10 +317,12 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     type: z.literal('text'),
   }),
   z.strictObject({
+    arcScale: angleScale,
     arcs: marks.optional(),
     hidden: z.boolean().optional(),
     id: identifier,
     label: graphName.optional(),
+    labelDistance: angleScale,
     labelOffset,
     measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier, identifier]),

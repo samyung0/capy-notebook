@@ -54,6 +54,7 @@ type Pick =
   | { mode: 'crease'; sites: Site[]; result?: never }
   | {
       mode: 'cut';
+      dotted?: boolean;
       shaded?: boolean;
       measure?: SectionLabel['measure'];
       labels?: string[];
@@ -190,9 +191,16 @@ export function outcome({ source, op }: Draft): Surface | null {
         : null;
     case 'crease':
       return crease(source, op.sites);
-    case 'cut':
+    case 'cut': {
       if (op.result === 'outline') return source;
-      return op.result ? (cutResult(source, op)?.[op.result] ?? null) : null;
+      if (!op.result) return null;
+      const cut = cutResult(source, op);
+      const kept = cut?.[op.result];
+      if (!cut || !kept) return null;
+      return op.dotted && op.result !== 'section'
+        ? { ...kept, discarded: cut.discarded(op.result) }
+        : kept;
+    }
   }
 }
 export function draftPreview(draft: Draft) {
@@ -965,7 +973,13 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
                 op.shaded = !op.shaded;
               }
             )}/></label>`
-          : nothing
+          : op.result === 'section'
+            ? nothing
+            : html`<label><span>${m.drawing_board_cutaway()}</span><input type="checkbox" .checked=${!!op.dotted} @change=${edit(
+                () => {
+                  op.dotted = !op.dotted;
+                }
+              )}/></label>`
       }
       ${action(
         parallel

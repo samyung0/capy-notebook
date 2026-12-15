@@ -256,8 +256,8 @@ function toAngle(
   if (!(first && vertex && second)) return Number.POSITIVE_INFINITY;
   const arm = ([x, y]: Vec): Vec => [x - vertex[0], y - vertex[1]];
   const { a1, sweep } = angleSweep(arm(first), arm(second), angle.reflex);
-  const inner = ANGLE_RADIUS;
-  const outer = ANGLE_RADIUS + ((angle.arcs ?? 1) - 1) * ARC_GAP;
+  const inner = ANGLE_RADIUS * (angle.arcScale ?? 1);
+  const outer = inner + ((angle.arcs ?? 1) - 1) * ARC_GAP;
   const [dx, dy] = arm(px);
   const r = Math.hypot(dx, dy);
   // The pointer's turn from the first arm, the way the arcs go.

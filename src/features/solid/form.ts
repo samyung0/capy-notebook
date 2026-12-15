@@ -1,7 +1,8 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
+import { ANGLE_SCALES, type AngleStyle } from '@/features/graph/angleStyle';
 import { LABEL_OFFSET_MAX } from '@/features/graph/model';
 import { netOrigins } from './mesh';
-import { type Surface, validSurface } from './surface';
+import { type Surface, validDiscarded, validSurface } from './surface';
 
 /* A solid card's stored value (Epo 2026-12-05, B1/R1/P1; 2026-12-06 round 3,
  * S1/C1/H1, and parts by id): its parts stacked face to face, each with an id
@@ -286,19 +287,22 @@ type MarkBody = { size?: number; labelOffset?: [number, number] } & (
       text?: string;
     }
   | ({ from: PointRef; to: PointRef; type: 'segment' } & SegmentPen)
-  | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
-  | {
-      face: FaceRef;
-      line: [PointRef, PointRef];
-      text: string;
-      type: 'lineFace';
-    }
-  | {
-      at: [PointRef, PointRef, PointRef, PointRef];
-      text: string;
-      type: 'planeAngle';
-    }
-  | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
+  | (AngleStyle &
+      (
+        | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
+        | {
+            face: FaceRef;
+            line: [PointRef, PointRef];
+            text: string;
+            type: 'lineFace';
+          }
+        | {
+            at: [PointRef, PointRef, PointRef, PointRef];
+            text: string;
+            type: 'planeAngle';
+          }
+        | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
+      ))
   | { at: LengthAt; text: string; type: 'length'; dimension?: Dimension }
 );
 
@@ -584,9 +588,10 @@ export function isSolidForm(
         'kind',
         'vertices',
         'faces',
-        ...('net' in base ? ['net'] : []),
+        ...('net' in base ? ['net'] : 'discarded' in base ? ['discarded'] : []),
       ]) &&
       validSurface(base.vertices, base.faces) &&
+      (!('discarded' in base) || validDiscarded(base.discarded)) &&
       (!('net' in base) ||
         (Array.isArray(base.faces) && validNet(base.net, base.faces)))
     );
@@ -764,6 +769,20 @@ export function isSolidMark(
       ))
   )
     return false;
+  const angleKeys = ['arcScale', 'labelDistance'].filter((key) =>
+    Object.hasOwn(mark, key)
+  );
+  if (
+    angleKeys.length &&
+    (!['angle', 'lineFace', 'faceAngle', 'planeAngle'].includes(
+      String(mark.type)
+    ) ||
+      !angleKeys.every(
+        (key) =>
+          typeof mark[key] === 'number' && ANGLE_SCALES.includes(mark[key])
+      ))
+  )
+    return false;
   const hasSize = Object.hasOwn(mark, 'size');
   if (
     (hasSize || hasOffset) &&
@@ -787,6 +806,7 @@ export function isSolidMark(
       ...rest,
       ...(hasSize ? ['size'] : []),
       ...(hasOffset ? ['labelOffset'] : []),
+      ...angleKeys,
       ...(hasLeader ? ['leader'] : []),
     ]);
   const labelKeys = () => (Object.hasOwn(mark, 'text') ? ['text'] : []);

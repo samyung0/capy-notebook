@@ -157,6 +157,8 @@ pub enum Kind {
         label: Option<String>,
         measure: bool,
         arcs: f64,
+        arc_scale: f64,
+        label_distance: f64,
         reflex: bool,
     },
     Arc {
@@ -219,6 +221,15 @@ impl<'a> Fields<'a> {
         match self.get(key) {
             None => Ok(None),
             Some(value) => number(value).map(Some).ok_or_else(|| self.wrong(key)),
+        }
+    }
+
+    fn angle_scale(&self, key: &str) -> Result<f64, Refusal> {
+        let n = self.number(key)?.unwrap_or(1.0);
+        if matches!(n, 0.5 | 1.0 | 1.5 | 2.0 | 3.0) {
+            Ok(n)
+        } else {
+            Err(self.wrong(key))
         }
     }
 
@@ -356,6 +367,8 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
             points: f.id_array("points")?,
             label: f.text("label")?,
             measure: f.flag("measure")?,
+            arc_scale: f.angle_scale("arcScale")?,
+            label_distance: f.angle_scale("labelDistance")?,
             arcs: f.number("arcs")?.unwrap_or(1.0),
             reflex: f.flag("reflex")?,
         },

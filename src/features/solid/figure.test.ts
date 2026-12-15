@@ -453,6 +453,12 @@ it('stores four references for a plane angle and reuses a styled diagonal', () =
   };
   for (const turn of [DEFAULT_TURN, { pitch: -25, yaw: 54 }]) {
     const fig = draw(form, turn, 'shown', [line, angle]);
+    const larger = { ...angle, arcScale: 2, labelDistance: 0.5 };
+    expect(isSolidMark(larger, isId)).toBe(true);
+    expect(isSolidMark({ ...larger, arcScale: 99 }, isId)).toBe(false);
+    const resized = marked(draw(form, turn, 'shown', [line, larger]), angle.id);
+    expect(resized?.label).toEqual(marked(fig, angle.id)?.label);
+    expect(resized?.arc).not.toEqual(marked(fig, angle.id)?.arc);
     const bend = marked(fig, angle.id);
     expect(bend?.lines).toHaveLength(2);
     expect(bend?.label).toMatchObject({ size: 20, text: 'β' });

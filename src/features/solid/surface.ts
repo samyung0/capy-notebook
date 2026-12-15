@@ -24,6 +24,8 @@ export type NetSource = {
 };
 export type Surface = {
   net?: NetSource;
+  /** Dotted portions of edges outside the cut. They never make faces or snap points. */
+  discarded?: [Vec3, Vec3][];
   kind: 'surface';
   vertices: Vec3[];
   faces: number[][];
@@ -40,6 +42,18 @@ const vertex = (p: unknown): p is Vec3 =>
   Array.isArray(p) &&
   p.length === 3 &&
   p.every((n) => typeof n === 'number' && Math.abs(n) <= SOLID_SIZE_MAX);
+
+export const validDiscarded = (lines: unknown) =>
+  Array.isArray(lines) &&
+  lines.length > 0 &&
+  lines.length <= SOLID_EDGES_MAX &&
+  lines.every(
+    (line) =>
+      Array.isArray(line) &&
+      line.length === 2 &&
+      line.every(vertex) &&
+      !samePlace(line[0], line[1])
+  );
 
 // Every other vertex must be strictly inside each directed side. This rejects
 // bow ties, star order, repeated corners and flat turns as well as concavity.

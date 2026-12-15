@@ -1143,7 +1143,7 @@ func graph(b map[string]any, policy Policy) error {
 			// label: typed text, or with measure its size; arcs: 1 to 3 marking
 			// equal angles; reflex: the angle round the other way.
 			required += " points"
-			optional += " label measure arcs reflex labelOffset"
+			optional += " label measure arcs reflex labelOffset arcScale labelDistance"
 		case "arc":
 			// clockwise: the arc the other way round (Swap ends).
 			required += " center points"
@@ -1202,6 +1202,13 @@ func graph(b map[string]any, policy Policy) error {
 		if t, exists := e["ticks"]; exists {
 			if n, ok := num(t); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
 				return fail("invalid equal-length ticks")
+			}
+		}
+		for _, key := range []string{"arcScale", "labelDistance"} {
+			if v, exists := e[key]; exists {
+				if n, ok := num(v); !ok || (n != 0.5 && n != 1 && n != 1.5 && n != 2 && n != 3) {
+					return fail(key + " must be 0.5, 1, 1.5, 2 or 3")
+				}
 			}
 		}
 		if a, exists := e["arcs"]; exists {

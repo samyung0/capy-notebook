@@ -91,6 +91,7 @@ type PartShape = {
 
 export type Solid = {
   /** Each named corner, bottom up, as its default letter and first ref. */
+  discarded: [number, number][];
   corners: { letter: string; ref: CornerRef; vertex: number }[];
   /** Each edge (by its vertices' key) with the faces beside it, inside ones
    * left out. */
@@ -177,6 +178,7 @@ function build(form: SolidForm): Solid {
   const faces: MeshFace[] = [];
   const flats: Flat[] = [];
   const parts: PartShape[] = [];
+  const discarded: [number, number][] = [];
   const smooth = new Set<string>();
   const at = (p: Vec3) => vertices.push(p) - 1;
   /** The top face the next part stands on. */
@@ -275,6 +277,8 @@ function build(form: SolidForm): Solid {
       case 'surface': {
         const centre = mean(part.vertices);
         shape.corners = part.vertices.map((p) => at(sub(p, centre)));
+        for (const [a, b] of part.discarded ?? [])
+          discarded.push([at(sub(a, centre)), at(sub(b, centre))]);
         for (const face of part.faces)
           polygons.push(face.map((i) => shape.corners[i]));
         break;
@@ -525,7 +529,17 @@ function build(form: SolidForm): Solid {
     });
   }
 
-  return { corners, edges, faces, flats, markable, parts, smooth, vertices };
+  return {
+    corners,
+    discarded,
+    edges,
+    faces,
+    flats,
+    markable,
+    parts,
+    smooth,
+    vertices,
+  };
 }
 
 // ---------------------------------------------------------------- points

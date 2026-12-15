@@ -400,7 +400,14 @@ fn plane_bend(a: V3, b: V3, c: V3, d: V3) -> Option<[V3; 3]> {
 
 /// `angleArc`: an angle at `v` between the arms to `a` and `b`, its arc and
 /// its label's place.
-fn angle_arc(p: &Projection, v: V3, a: V3, b: V3) -> Option<(Vec<V2>, V2)> {
+fn angle_arc(
+    p: &Projection,
+    arc_scale: f64,
+    label_distance: f64,
+    v: V3,
+    a: V3,
+    b: V3,
+) -> Option<(Vec<V2>, V2)> {
     let arm_a = sub(a, v);
     let arm_b = sub(b, v);
     if length3(arm_a) < EPS || length3(arm_b) < EPS {
@@ -411,14 +418,17 @@ fn angle_arc(p: &Projection, v: V3, a: V3, b: V3) -> Option<(Vec<V2>, V2)> {
     if length3(add(u, w)) < 1e-6 {
         return None;
     }
-    let rho = ARC_SHARE * js::min(length3(arm_a), length3(arm_b));
+    let rho = arc_scale * ARC_SHARE * js::min(length3(arm_a), length3(arm_b));
     let arc = (0..=ARC_STEPS)
         .map(|i| {
             let t = i as f64 / ARC_STEPS as f64;
             p.on_screen(add(v, mul(unit(add(mul(u, 1.0 - t), mul(w, t))), rho)))
         })
         .collect();
-    let at = p.on_screen(add(v, mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT)));
+    let at = p.on_screen(add(
+        v,
+        mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT * label_distance),
+    ));
     Some((arc, at))
 }
 
@@ -688,6 +698,7 @@ impl FigureMark {
 pub struct Figure {
     pub circle: Option<(V2, f64)>,
     pub dots: Vec<V2>,
+    pub discarded: Vec<Vec<V2>>,
     pub edges: Vec<Vec<V2>>,
     pub hidden: Vec<Vec<V2>>,
     pub marks: Vec<FigureMark>,
@@ -1314,6 +1325,8 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         body,
         size,
         label_offset,
+        arc_scale,
+        label_distance,
     } in &marks
     {
         let size = *size;
@@ -1534,7 +1547,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 };
                 lines.extend(angle_arm(v, a));
                 lines.extend(angle_arm(v, b));
-                let Some((arc, label)) = angle_arc(p, v, a, b) else {
+                let Some((arc, label)) = angle_arc(p, *arc_scale, *label_distance, v, a, b) else {
                     continue;
                 };
                 drawn.push(FigureMark {
@@ -1561,7 +1574,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 else {
                     continue;
                 };
-                let arc = angle_arc(p, near, far, foot);
+                let arc = angle_arc(p, *arc_scale, *label_distance, near, far, foot);
                 let mut lines = strokes(near, foot);
                 lines.extend(strokes(far, foot));
                 let square = square_at(p.on_screen(foot), p.on_screen(near), p.on_screen(far));
@@ -1589,7 +1602,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 else {
                     continue;
                 };
-                let arc = angle_arc(p, middle, arms[0], arms[1]);
+                let arc = angle_arc(p, *arc_scale, *label_distance, middle, arms[0], arms[1]);
                 let lines = arms
                     .into_iter()
                     .flat_map(|arm| strokes(middle, arm))
@@ -1661,6 +1674,11 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     Figure {
         circle,
         dots,
+        discarded: solid
+            .discarded
+            .iter()
+            .map(|&[a, b]| vec![p.points[a], p.points[b]])
+            .collect(),
         edges: trim_edges(edges, &cuts),
         hidden: trim_edges(hidden, &cuts),
         marks: drawn,
@@ -2437,6 +2455,21 @@ mod tests {
         assert_eq!(angle.lines.len(), 3);
         assert!(angle.arc.is_some());
         assert_eq!(angle.label.as_ref().unwrap().text, "β");
+        let larger = marks.replace(
+            r#""text":"β""#,
+            r#""text":"β","arcScale":2,"labelDistance":0.5"#,
+        );
+        let resized = drawn(CUBOID, &larger, DEFAULT, Look::Shown, CARD);
+        assert_eq!(mark(&resized, "p").label, angle.label);
+        assert_ne!(mark(&resized, "p").arc, angle.arc);
+    }
+
+    #[test]
+    fn dotted_cut_edges_survive_projection_without_becoming_faces() {
+        let form = r#"[{"id":"s","kind":"surface","vertices":[[0,0,0],[3,0,0],[0,0,3]],"faces":[[0,1,2]],"discarded":[[[0,0,0],[0,5,0]],[[3,0,0],[0,5,0]],[[0,0,3],[0,5,0]]]}]"#;
+        let figure = drawn(form, "[]", DEFAULT, Look::Shown, CARD);
+        assert_eq!(figure.discarded.len(), 3);
+        assert_eq!(figure.names.len(), 3);
     }
 
     #[test]

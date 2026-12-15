@@ -975,6 +975,7 @@ function drawElement(
         Math.atan2(second[1] - vertex[1], second[0] - vertex[0]) -
           Math.atan2(first[1] - vertex[1], first[0] - vertex[0])
       );
+      const radius = ANGLE_RADIUS * (element.arcScale ?? 1);
       const arcs = element.arcs ?? 1;
       const square =
         !element.reflex &&
@@ -985,7 +986,7 @@ function drawElement(
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       if (square) {
-        const side = ANGLE_RADIUS * 0.7;
+        const side = radius * 0.7;
         ctx.moveTo(v[0] + u1[0] * side, v[1] + u1[1] * side);
         ctx.lineTo(
           v[0] + (u1[0] + u2[0]) * side,
@@ -997,7 +998,7 @@ function drawElement(
         // rest of the turn when reflex; equal angles take 2 or 3 arcs.
         const { a1, sweep } = angleSweep(u1, u2, element.reflex);
         for (let k = 0; k < arcs; k++) {
-          const r = ANGLE_RADIUS + k * ARC_GAP;
+          const r = radius + k * ARC_GAP;
           ctx.moveTo(v[0] + Math.cos(a1) * r, v[1] + Math.sin(a1) * r);
           ctx.arc(v[0], v[1], r, a1, a1 + sweep, sweep < 0);
         }
@@ -1013,13 +1014,15 @@ function drawElement(
       [mx, my] = unit([mx, my]);
       const half =
         Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))) / 2;
-      const outer = ANGLE_RADIUS + (arcs - 1) * ARC_GAP;
-      const distance = element.reflex
-        ? outer * 1.6
-        : Math.min(
-            70,
-            Math.max(outer * 1.6, 15 / Math.tan(Math.max(half, 0.05)))
-          );
+      const outer = radius + (arcs - 1) * ARC_GAP;
+      const distance =
+        (element.labelDistance ?? 1) *
+        (element.reflex
+          ? outer * 1.6
+          : Math.min(
+              Math.max(70, outer * 1.6),
+              Math.max(outer * 1.6, 15 / Math.tan(Math.max(half, 0.05)))
+            ));
       if (element.reflex) [mx, my] = [-mx, -my];
       labels.push({
         align: 'center',

@@ -154,6 +154,7 @@ pub struct Corner {
 #[derive(Clone, Debug)]
 pub struct Solid {
     pub corners: Vec<Corner>,
+    pub discarded: Vec<[usize; 2]>,
     pub edges: Vec<Edge>,
     edge_at: HashMap<(usize, usize), usize>,
     pub faces: Vec<MeshFace>,
@@ -233,6 +234,7 @@ fn size(value: Option<f64>) -> f64 {
 
 /// `solidOf` (`build`): the solid a form builds.
 pub fn build(form: &[Part]) -> Solid {
+    let mut discarded = Vec::new();
     let mut vertices: Vec<V3> = Vec::new();
     let mut faces: Vec<MeshFace> = Vec::new();
     let mut flats: Vec<Flat> = Vec::new();
@@ -327,6 +329,12 @@ pub fn build(form: &[Part]) -> Solid {
                         .iter()
                         .map(|&p| at(&mut vertices, sub(p, centre)))
                         .collect();
+                    for &[a, b] in &surface.discarded {
+                        discarded.push([
+                            at(&mut vertices, sub(a, centre)),
+                            at(&mut vertices, sub(b, centre)),
+                        ]);
+                    }
                     polygons = surface
                         .faces
                         .iter()
@@ -728,6 +736,7 @@ pub fn build(form: &[Part]) -> Solid {
     }
 
     Solid {
+        discarded,
         corners,
         edges,
         edge_at,

@@ -805,6 +805,8 @@ fn draw_element(
             label,
             measure,
             arcs,
+            arc_scale,
+            label_distance,
             reflex,
         } => {
             let (Some(first), Some(vertex), Some(second)) = (
@@ -821,6 +823,7 @@ fn draw_element(
             let turn = ((second[1] - vertex[1]).atan2(second[0] - vertex[0])
                 - (first[1] - vertex[1]).atan2(first[0] - vertex[0]))
             .abs();
+            let radius = ANGLE_RADIUS * arc_scale;
             let square = !reflex
                 && *arcs == 1.0
                 && (turn.min(PI * 2.0 - turn) - PI / 2.0).abs() < RIGHT_SLACK;
@@ -828,7 +831,7 @@ fn draw_element(
             canvas.set_line_width(1.5);
             canvas.begin_path();
             if square {
-                let side = ANGLE_RADIUS * 0.7;
+                let side = radius * 0.7;
                 canvas.move_to(v[0] + u1[0] * side, v[1] + u1[1] * side);
                 canvas.line_to(v[0] + (u1[0] + u2[0]) * side, v[1] + (u1[1] + u2[1]) * side);
                 canvas.line_to(v[0] + u2[0] * side, v[1] + u2[1] * side);
@@ -836,7 +839,7 @@ fn draw_element(
                 let (a1, sweep) = angle_sweep(u1, u2, *reflex);
                 let mut k = 0.0;
                 while k < *arcs {
-                    let r = ANGLE_RADIUS + k * ARC_GAP;
+                    let r = radius + k * ARC_GAP;
                     canvas.move_to(v[0] + a1.cos() * r, v[1] + a1.sin() * r);
                     canvas.arc(v[0], v[1], r, a1, a1 + sweep, sweep < 0.0)?;
                     k += 1.0;
@@ -861,12 +864,15 @@ fn draw_element(
             }
             [mx, my] = unit([mx, my]);
             let half = (u1[0] * u2[0] + u1[1] * u2[1]).clamp(-1.0, 1.0).acos() / 2.0;
-            let outer = ANGLE_RADIUS + (arcs - 1.0) * ARC_GAP;
-            let distance = if *reflex {
-                outer * 1.6
-            } else {
-                (outer * 1.6).max(15.0 / half.max(0.05).tan()).min(70.0)
-            };
+            let outer = radius + (arcs - 1.0) * ARC_GAP;
+            let distance = label_distance
+                * if *reflex {
+                    outer * 1.6
+                } else {
+                    (outer * 1.6)
+                        .max(15.0 / half.max(0.05).tan())
+                        .min(70.0_f64.max(outer * 1.6))
+                };
             if *reflex {
                 [mx, my] = [-mx, -my];
             }

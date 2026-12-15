@@ -178,6 +178,7 @@ fn paint(
             stroke(c, &lines, base * f64::from(weight) / (2.0 * scale), dash);
         }
     };
+    stroke(c, &figure.discarded, SEGMENT / scale, &dotted);
     stroke(c, &figure.hidden, HIDDEN / scale, &dash);
     mark_strokes(c, Style::Dashed, HIDDEN, &dash);
     mark_strokes(c, Style::Dotted, SEGMENT, &dotted);

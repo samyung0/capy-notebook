@@ -23,6 +23,7 @@ import {
   POLYGON_CORNERS_MAX,
   POLYGON_CORNERS_MIN,
 } from '@/features/blocksuite/polygonShape';
+import { ANGLE_SCALES } from '@/features/graph/angleStyle';
 import { angleLabel, segmentLabel } from '@/features/graph/measure';
 import type { GraphElement, Vec } from '@/features/graph/model';
 import {
@@ -40,6 +41,7 @@ import {
 } from '@/features/graph/tools';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { SelectField } from './editorFields';
 import { GraphConstruction } from './GraphConstruction';
 import { GraphStyleFields, LabelPosition, restyled } from './GraphStyleFields';
 import { useCommitted } from './useCommitted';
@@ -604,8 +606,8 @@ export function GraphMarkBar({
   );
   const position =
     (mark.type === 'point' && mark.name) ||
-    ((mark.type === 'angle' || mark.type === 'segment') &&
-      (mark.label || mark.measure)) ? (
+    mark.type === 'angle' ||
+    (mark.type === 'segment' && (mark.label || mark.measure)) ? (
       <Popover>
         <PopoverTrigger asChild>
           <ToolbarButton label={m.graph_mark_position()}>
@@ -613,10 +615,38 @@ export function GraphMarkBar({
           </ToolbarButton>
         </PopoverTrigger>
         <ToolbarPopoverContent className="w-56 p-3">
-          <LabelPosition
-            change={(patch) => onUpdate(restyled(mark, patch))}
-            offset={mark.labelOffset}
-          />
+          {mark.type === 'angle' && (
+            <div className="flex flex-col gap-2">
+              {(['arcScale', 'labelDistance'] as const).map((key) => (
+                <SelectField
+                  key={key}
+                  label={
+                    key === 'arcScale'
+                      ? m.graph_angle_radius()
+                      : m.graph_angle_distance()
+                  }
+                  onChange={(value) =>
+                    onUpdate(
+                      restyled(mark, {
+                        [key]: value === '1' ? undefined : Number(value),
+                      })
+                    )
+                  }
+                  options={ANGLE_SCALES.map((value) => ({
+                    label: `${value * 100}%`,
+                    value: String(value),
+                  }))}
+                  value={String(mark[key] ?? 1)}
+                />
+              ))}
+            </div>
+          )}
+          {(mark.type !== 'angle' || mark.label || mark.measure) && (
+            <LabelPosition
+              change={(patch) => onUpdate(restyled(mark, patch))}
+              offset={mark.labelOffset}
+            />
+          )}
         </ToolbarPopoverContent>
       </Popover>
     ) : null;

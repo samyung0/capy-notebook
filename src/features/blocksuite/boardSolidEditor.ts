@@ -2387,6 +2387,23 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         pointer = null;
         drawControls();
         redraw();
+      },
+      (key, value) => {
+        const current = model.markList.find((m) => m.id === mark.id);
+        if (
+          !current ||
+          !(
+            current.type === 'angle' ||
+            current.type === 'faceAngle' ||
+            current.type === 'lineFace' ||
+            current.type === 'planeAngle'
+          )
+        )
+          return;
+        const next = { ...current };
+        if (value === 1) delete next[key];
+        else next[key] = value;
+        saveLabel(next);
       }
     );
   const segmentDimension = (id: string) => {

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { fromPreset } from '@/features/solid/construction';
-import { DEFAULT_TURN, project } from '@/features/solid/figure';
+import { DEFAULT_TURN, figureOf, project } from '@/features/solid/figure';
+import { isSolidForm } from '@/features/solid/form';
 import { add, mean, type Vec } from '@/features/solid/mesh';
 import {
   beginRaise,
@@ -124,4 +125,40 @@ it('picks an interior face point in the original coordinates and previews the in
   expect(outcome(draft)).toEqual(section);
   op.result = 'outline';
   expect(draftSectionLabel(draft)?.at).toEqual(refs);
+});
+
+it('clips a dotted pyramid apex to the removed side and fits it in the card', () => {
+  const source = fromPreset([{ h: 6, id: 'p', kind: 'pyramid', w: 5 }]);
+  if (!source) throw new Error('missing pyramid');
+  const draft: Draft = {
+    op: {
+      dotted: true,
+      mode: 'cut',
+      parallel: { face: 0, unit: 'percent', value: '50' },
+      result: 'negative',
+      sites: [],
+    },
+    source,
+  };
+  const shape = outcome(draft);
+  if (!shape) throw new Error('missing cut');
+  expect(shape.discarded).toHaveLength(4);
+  for (const edge of shape.discarded ?? [])
+    expect(edge.map((p) => p[1]).sort()).toEqual([0, 3]);
+  const form = [{ id: 'kept', ...shape }] as const;
+  expect(isSolidForm(form, () => true)).toBe(true);
+  const p = project(
+    form,
+    DEFAULT_TURN,
+    { h: 300, w: 300, x: 0, y: 0 },
+    'box',
+    20
+  );
+  const fig = figureOf(p, 'hidden', []);
+  expect(fig.discarded).toHaveLength(4);
+  expect(fig.names).toHaveLength(8);
+  for (const [x, y] of fig.discarded.flat()) {
+    expect(Math.min(x, y)).toBeGreaterThanOrEqual(19.99);
+    expect(Math.max(x, y)).toBeLessThanOrEqual(280.01);
+  }
 });

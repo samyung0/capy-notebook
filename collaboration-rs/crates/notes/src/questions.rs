@@ -597,6 +597,8 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 &["id", "points", "type"],
                 &[
                     "arcs",
+                    "arcScale",
+                    "labelDistance",
                     "hidden",
                     "label",
                     "labelOffset",
@@ -604,6 +606,15 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                     "reflex",
                 ],
             )?;
+            for key in ["arcScale", "labelDistance"] {
+                optional(map, key, |v| {
+                    if matches!(number(v, what)?, 0.5 | 1.0 | 1.5 | 2.0 | 3.0) {
+                        Ok(())
+                    } else {
+                        fail(format!("{what}: {key} must be 0.5, 1, 1.5, 2 or 3"))
+                    }
+                })?;
+            }
             optional(map, "arcs", |v| one_to_three(v, what, "arcs"))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "label", |v| graph_name(v, what))?;

@@ -1,4 +1,5 @@
 import { html } from 'lit';
+import { ANGLE_SCALES } from '@/features/graph/angleStyle';
 import { nudgedLabel } from '@/features/graph/measure';
 import { catchEdge, faceRef, frontFace } from '@/features/solid/catch';
 import type { Box, Projection, Vec } from '@/features/solid/figure';
@@ -104,7 +105,8 @@ export function labelEditor(
   form: Projection['form'],
   mark: Labelled,
   write: (value: string) => void,
-  move: (placement: Placement) => void
+  move: (placement: Placement) => void,
+  resize: (key: 'arcScale' | 'labelDistance', scale: number) => void
 ) {
   const angle = mark.type !== 'text';
   return html`
@@ -136,7 +138,20 @@ export function labelEditor(
         if (letter !== mark.text) write(letter);
       }}>${letter}</button>`
     )}
-  </div>`
+  </div>
+  ${(['arcScale', 'labelDistance'] as const).map((key) => {
+    const label =
+      key === 'arcScale' ? m.graph_angle_radius() : m.graph_angle_distance();
+    return html`<label><span>${label}</span>${selectField({
+      ariaLabel: label,
+      onChange: (value) => resize(key, Number(value)),
+      options: ANGLE_SCALES.map((scale) => ({
+        label: `${scale * 100}%`,
+        value: String(scale),
+      })),
+      value: String(mark[key] ?? 1),
+    })}</label>`;
+  })}`
       : placements(form).map(
           (value) => html`<button type="button" class="capy-solid-add-button"
   @click=${() => move(value)}>${value === 'free' ? m.drawing_board_label_move() : placeNames[value]()}</button>`

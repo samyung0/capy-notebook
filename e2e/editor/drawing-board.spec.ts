@@ -4820,6 +4820,11 @@ test('solid plane angle uses a diagonal and two points in one editable mark', as
   expect(await panel.boundingBox()).toEqual(before);
   await click('Apply');
   await click('β');
+  await choose('Arc radius', '200%');
+  await choose('Label distance', '50%');
+  await expect.poll(marks).toMatchObject([{ arcScale: 2, labelDistance: 0.5 }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(marks).toMatchObject([
     {
       at: [5, 7, 0, 4].map((corner) => ({ corner, part: 0 })),
@@ -4906,7 +4911,11 @@ test('parallel cuts keep the exact face distance and preview both sides before a
   await field('Percentage').fill('40');
   await click('Preview');
   await click('Base side');
+  await panel.getByRole('checkbox', { name: 'Dotted cutaway' }).check();
   await click('Far side');
+  await expect(
+    panel.getByRole('checkbox', { name: 'Dotted cutaway' })
+  ).toBeChecked();
   await expect.poll(marks).toEqual([]);
   await click('Adjust cut');
   await expect(field('Height')).toHaveValue('2.4');

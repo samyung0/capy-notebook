@@ -392,6 +392,8 @@ impl<R> Body<R> {
 /// kind each was made on, and its refs by their place in `on`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
+    pub arc_scale: f64,
+    pub label_distance: f64,
     pub label_offset: Option<[f64; 2]>,
     pub size: Option<f64>,
     pub id: String,
@@ -402,6 +404,8 @@ pub struct Mark {
 /// A placed mark (`PlacedMark`): its refs on the form's parts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
+    pub arc_scale: f64,
+    pub label_distance: f64,
     pub label_offset: Option<[f64; 2]>,
     pub size: Option<f64>,
     pub id: String,
@@ -678,7 +682,28 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
     } else {
         None
     };
-    let fields = map.len() - usize::from(size.is_some()) - usize::from(label_offset.is_some());
+    let scale = |key: &str| {
+        if !f.has(key) {
+            return Ok(1.0);
+        }
+        let value = f.number(key)?;
+        if matches!(
+            kind.as_str(),
+            "angle" | "planeAngle" | "faceAngle" | "lineFace"
+        ) && matches!(value, 0.5 | 1.0 | 1.5 | 2.0 | 3.0)
+        {
+            Ok(value)
+        } else {
+            Err(f.wrong())
+        }
+    };
+    let arc_scale = scale("arcScale")?;
+    let label_distance = scale("labelDistance")?;
+    let fields = map.len()
+        - usize::from(f.has("arcScale"))
+        - usize::from(f.has("labelDistance"))
+        - usize::from(size.is_some())
+        - usize::from(label_offset.is_some());
     let text = || f.text();
     let body = match kind.as_str() {
         "name" => Body::Name {
@@ -864,6 +889,8 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
         _ => return Err(f.wrong()),
     };
     Ok(Mark {
+        arc_scale,
+        label_distance,
         id,
         on,
         body,
@@ -946,6 +973,8 @@ pub fn placed_marks(form: &[Part], marks: &[Mark]) -> Vec<Placed> {
                 }
             });
             Some(Placed {
+                arc_scale: mark.arc_scale,
+                label_distance: mark.label_distance,
                 size: mark.size,
                 label_offset: mark.label_offset,
                 id: mark.id.clone(),
