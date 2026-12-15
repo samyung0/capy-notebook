@@ -12,9 +12,9 @@ type codingRow struct {
 	Marks          float64  `json:"marks" jsonschema:"Maximum marks for the part"`
 	Pending        bool     `json:"pending,omitempty" jsonschema:"Saved source awaiting staff grading because no hidden outputs were submitted"`
 	Awarded        *float64 `json:"awarded,omitempty" jsonschema:"Current marks on the submitted part"`
-	Kind           string   `json:"kind" jsonschema:"starter (assignment), source (submitted answer), sample or hidden"`
+	Kind           string   `json:"kind" jsonschema:"starter (assignment), source (submitted answer), reference (the sample solution), sample or hidden"`
 	Index          int      `json:"index" jsonschema:"Zero-based within this part and kind"`
-	Text           *string  `json:"text,omitempty" jsonschema:"A starter or source chunk. Concatenate in index order without separators. No source rows for an unanswered part."`
+	Text           *string  `json:"text,omitempty" jsonschema:"A starter, source or reference chunk. Concatenate in index order without separators. No source rows for an unanswered part."`
 	Input          *string  `json:"input,omitempty" jsonschema:"The exact string to pass to solve(input), or to put on a program's standard input"`
 	Expected       *string  `json:"expected,omitempty" jsonschema:"The expected result string"`
 	ReportedOutput *string  `json:"reported_output,omitempty" jsonschema:"For a hidden test, what the browser reported, if anything. Unverified."`
@@ -52,6 +52,9 @@ func codingPage(in getAssignmentIn, questions []any, answers map[string]any) (ge
 				}
 			} else if starter, ok := def["starter"].(string); ok {
 				rows = appendCode(rows, base, "starter", starter, 0)
+			}
+			if reference, ok := def["reference"].(string); ok && reference != "" {
+				rows = appendCode(rows, base, "reference", reference, 0)
 			}
 			samples, _ := def["samples"].([]any)
 			hidden, _ := def["hidden"].([]any)

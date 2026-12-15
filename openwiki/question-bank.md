@@ -1132,6 +1132,12 @@ Runtime errors have their own label. The numbered sample buttons show
 each outcome. The first failure opens automatically, with the console
 beside the other values for the selected case. The button runs only the public `samples` locally.
 It sends no results. Assignment autosave can still save the source.
+While the editor's chunk loads, and in a shared page's server HTML and
+hydration pass, an answerable part shows a skeleton of the editor's height:
+invisible copies of the starter and the Code help row size it (Epo
+2026-12-15). Read-only parts show their code.
+The review route, `GET /api/study/{id}/coding-inputs`, answers a card's
+item id with 422, as the review check does (Epo 2026-12-15).
 Checking a practice answer fetches ordered hidden inputs from the
 corresponding `coding-inputs` route for the quiz, shared quiz, embedded
 quiz, review or bank question, runs them and sends source and outputs in the

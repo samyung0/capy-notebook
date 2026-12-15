@@ -3,11 +3,13 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
+	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
 type codingInputsBody struct {
@@ -74,6 +76,9 @@ func (a *api) reviewCodingInputs(ctx context.Context, in *reviewCodingInput) (*c
 		return nil, hErr(err)
 	}
 	q, _, err := a.s.ReviewQuestion(ctx, in.ID, in.ItemID)
+	if errors.Is(err, store.ErrStudyRating) {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
 	if err != nil {
 		return nil, storedContentError(ctx, in.ID, err)
 	}

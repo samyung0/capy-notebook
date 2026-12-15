@@ -299,7 +299,7 @@ instructions and each tool's description. Both are MCP-only text, so the blind
 tests tune them without approval rounds and the chat agent is sent nothing new
 (D17).
 
-- **Server instructions** (`mcpserver/instructions.go`, about 570 words), sent
+- **Server instructions** (`mcpserver/instructions.go`, about 780 words), sent
   in every `initialize` result through the SDK's `ServerOptions.Instructions`:
   the workspace model (personal and class workspaces, staff and members, items
   outside workspaces), the reading order (`list_workspaces`, then `list_files`
@@ -317,7 +317,14 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   means and what to tell the user, and the limits (16,000-token results with
   cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
   client is known to show server instructions to its model, so the advice that
-  matters is in the tool descriptions too.
+  matters is in the tool descriptions too. Clients also cut them: Claude Code
+  keeps the first 4,096 characters (2,048 before v2.1.296; the user's
+  `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` changes it), and so a tool
+  description it loads upfront, 16,384 through tool search; OpenAI asks for
+  the first 512 characters to stand alone in ChatGPT. So general guidance
+  comes first and narrower paragraphs such as coding assignments' sit after
+  Classes (Epo 2026-12-15); at about 4,800 characters, Claude Code drops the
+  end of Refusals and Limits, which the tool descriptions repeat.
 - **Tool descriptions** start with a use-when line naming the neighbour to
   pick instead: `download_file` before `fetch` and `view_pages`, `search`
   (what items say) against `list_files` (names, places, kinds), `fetch` as the
@@ -431,7 +438,7 @@ app and `view_pages` reads a submission's file:
 | Tool | Class | Reads | Result |
 |---|---|---|---|
 | `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read, heavy with `preview` | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone; it also opens a quiz or set public on Explore to any signed-in account, the only MCP read of one the user does not belong to, which `explore` and `fetch`'s descriptions name, decision 11), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below); a drawn canvas, by a question canvas's board id or a member's drawing id, its board's records with its picture (Drawn canvases, below) |
+| `fetch` | read, heavy with `preview` | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`, which gives everyone else the learner view in the order that user's quiz page shows, seeded by user and quiz, so pages of one question agree), a question alone over a page cut to `{id, cut, json}` with the start of its JSON (`_fit_item`); with `block_id` a quiz question's id (Epo 2026-12-15), that question's stored JSON whole, paged the same way, so an editor's agent reads back a large coding question with its hidden tests and `reference`. In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone; it also opens a quiz or set public on Explore to any signed-in account, the only MCP read of one the user does not belong to, which `explore` and `fetch`'s descriptions name, decision 11), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below); a drawn canvas, by a question canvas's board id or a member's drawing id, its board's records with its picture (Drawn canvases, below) |
 | `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
@@ -756,11 +763,14 @@ input and expected output up to 2,048 characters. For an online assignment,
 pass the quiz id to `save_assignment` as `quiz_id` with `kind: "graded_quiz"`,
 `allow_uploads: false` and `upload_only: false`. Keep the original quiz hidden
 unless students should also have it for practice. Only editors see hidden
-tests through `fetch` on a practice quiz.
+tests and `reference` through `fetch` on a practice quiz; a question too large
+for a page comes back cut, and `fetch` with `block_id` set to its id reads its
+stored JSON whole, a page at a time (Epo 2026-12-15).
 
 1. Call `get_assignment` with `assignment_id` for the report, including
    members' counted `attemptId` values. Add `coding_only: true` to read
-   just the starter and cases, even on a draft or before any submissions.
+   just the starter, the `reference` solution and cases, even on a draft or
+   before any submissions.
 2. Call `get_assignment` with `attempt_id` and `coding_only: true` for the
    submitted source, browser-reported outputs and **that attempt's** cases.
    Republishing can change the assignment's current cases. Both coding reads
@@ -768,7 +778,8 @@ tests through `fetch` on a practice quiz.
 3. Pass `next_cursor` back as `cursor` with the same arguments until absent.
    Group `coding` rows by `question_id`, `part_id` and `kind`. Concatenate
    `starter` or `source` rows' `text` in zero-based `index` order without
-   separators. Unanswered parts have no source rows. Each `sample` or
+   separators, and `reference` rows (the private sample solution, when the
+   part has one) the same way. Unanswered parts have no source rows. Each `sample` or
    `hidden` row has `input` and `expected`. Only hidden cases can carry a
    `reported_output`. A missing result differs from the empty string.
    Source rows give the `output_count`, including failed runs. Each row

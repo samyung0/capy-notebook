@@ -25,6 +25,9 @@ func TestGetAssignmentCodingReview(t *testing.T) {
 	graded := question(starter, "  雪\n")
 	graded["parts"].([]any)[0].(map[string]any)["awarded"] = 2
 	pending := question(starter, "snow")
+	reference := "def solve(input):\n    return input\n"
+	reported := question(starter, "snow")
+	reported["parts"].([]any)[0].(map[string]any)["answer"].(map[string]any)["reference"] = reference
 	pending["parts"].([]any)[0].(map[string]any)["pending"] = true
 	app := jsonApp(map[string]any{
 		"/api/assignment-attempts/att_expired": map[string]any{
@@ -33,7 +36,7 @@ func TestGetAssignmentCodingReview(t *testing.T) {
 		},
 		"/api/assignments/asg_1": map[string]any{"workspaceId": "ws_1", "manage": map[string]any{}},
 		"/api/assignments/asg_1/report": map[string]any{"questions": []any{
-			map[string]any{"question": question(starter, "snow")},
+			map[string]any{"question": reported},
 		}},
 		"/api/assignments/asg_large": map[string]any{"workspaceId": "ws_1", "manage": map[string]any{}},
 		"/api/assignments/asg_large/report": map[string]any{"questions": []any{
@@ -51,8 +54,9 @@ func TestGetAssignmentCodingReview(t *testing.T) {
 		t.Fatal(unrun.Coding)
 	}
 	report, _ := readAttempt(t, session, map[string]any{"assignment_id": "asg_1", "coding_only": true})
-	if len(report.Coding) != 4 || report.Coding[0].Kind != "starter" || *report.Coding[0].Text != starter ||
-		report.Coding[1].Kind != "sample" || *report.Coding[2].Expected != "snow" {
+	if len(report.Coding) != 5 || report.Coding[0].Kind != "starter" || *report.Coding[0].Text != starter ||
+		report.Coding[1].Kind != "reference" || *report.Coding[1].Text != reference ||
+		report.Coding[2].Kind != "sample" || *report.Coding[3].Expected != "snow" {
 		t.Fatalf("assignment coding rows %+v", report.Coding)
 	}
 	large, _ := readAttempt(t, session, map[string]any{"assignment_id": "asg_large"})

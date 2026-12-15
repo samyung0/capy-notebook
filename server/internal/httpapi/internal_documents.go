@@ -151,8 +151,10 @@ func fileListItem(item documentListItem, name, kind string) documentListItem {
 }
 
 // learnerInspectedQuestions replaces each inspected quiz question, whose text
-// is the question JSON, with its answer-free questions.LearnerView.
-func learnerInspectedQuestions(children []json.RawMessage) ([]json.RawMessage, error) {
+// is the question JSON, with its answer-free learner view in the order seed
+// fixes (the user and quiz, as the quiz page), so a question read a page at a
+// time reads the same on every page.
+func learnerInspectedQuestions(children []json.RawMessage, seed string) ([]json.RawMessage, error) {
 	out := make([]json.RawMessage, len(children))
 	for i, raw := range children {
 		var child struct {
@@ -171,7 +173,7 @@ func learnerInspectedQuestions(children []json.RawMessage) ([]json.RawMessage, e
 		if err := json.Unmarshal([]byte(child.Text), &q); err != nil {
 			return nil, err
 		}
-		text, err := json.Marshal(questions.LearnerView(q))
+		text, err := json.Marshal(questions.LearnerViewsSeeded([]map[string]any{q}, seed)[0])
 		if err != nil {
 			return nil, err
 		}
@@ -366,7 +368,7 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 			}
 			if err != nil {
 				for i := range blocks {
-					if blocks[i].Children, err = learnerInspectedQuestions(blocks[i].Children); err != nil {
+					if blocks[i].Children, err = learnerInspectedQuestions(blocks[i].Children, req.UserID+"/"+req.Target.ID); err != nil {
 						a.fail(w, err)
 						return
 					}

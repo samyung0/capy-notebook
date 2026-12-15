@@ -215,3 +215,25 @@ it("passes a program's sample on what it printed, line ends aside", async () => 
   ).toEqual(['"1\\n7"', '"7"', '" 7\\n"']);
   act(() => root.unmount());
 });
+
+it('renders an answerable part on the server as a skeleton sized by its starter, not a client-render boundary', async () => {
+  const { renderToString } = await import('react-dom/server');
+  const html = renderToString(
+    <CodingRunner
+      disabled={false}
+      onChange={vi.fn()}
+      prompt={{
+        language: 'python',
+        samples: [{ expected: '1', input: '1' }],
+        starter: 'def solve(s):\n    return s',
+        type: 'coding',
+      }}
+      review={false}
+    />
+  );
+  const { document: page } = parseHTML(html);
+  expect(page.querySelector('.animate-pulse pre.invisible')?.textContent).toBe(
+    'def solve(s):\n    return s'
+  );
+  expect(html).not.toContain('<!--$!-->');
+});

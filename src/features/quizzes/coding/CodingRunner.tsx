@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
 import {
   type CodingAnswer,
@@ -10,6 +11,7 @@ import {
 } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { useHydrated } from '@/lib/useHydrated';
 import { type RunResult, runCode } from './run';
 import { codingPassed } from './submission';
 
@@ -230,6 +232,7 @@ export function CodingRunner({
   pending?: boolean;
 }) {
   const source = value?.source ?? prompt.starter;
+  const hydrated = useHydrated();
   const active = useRef<AbortController | null>(null);
   const [running, setRunning] = useState(false);
   const [rows, setRows] = useState<RunResult[]>([]);
@@ -286,6 +289,27 @@ export function CodingRunner({
   const fallback = (
     <pre className="max-h-96 overflow-auto p-3 text-sm">{source}</pre>
   );
+  // Stands in while the editor loads, and in the server HTML and the
+  // hydration pass, which cannot wait on its chunk. Invisible copies of the
+  // starter (the editor's font, line height and padding, within its minimum
+  // and maximum) and of the Code help row give it the editor's height.
+  const loading = (
+    <Skeleton className="rounded-none">
+      <pre className="invisible max-h-104 min-h-40 overflow-hidden py-3 font-mono text-sm leading-[1.4]">
+        {/* A final line break is a line in the editor too. */}
+        {source.endsWith('\n') ? `${source} ` : source}
+      </pre>
+      {prompt.language !== 'java' && (
+        <div className="invisible flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2">
+          <span className="flex items-center gap-2">
+            <span className="h-4.5 w-7.5" />
+            <span className="font-medium text-sm">{m.coding_help()}</span>
+          </span>
+          <span className="text-xs">{m.coding_help_hint()}</span>
+        </div>
+      )}
+    </Skeleton>
+  );
   return (
     <section className="grid min-w-0 gap-3 text-sm">
       {!review && (
@@ -319,8 +343,8 @@ export function CodingRunner({
           <p className="p-3 text-fg-muted">{m.assignment_not_answered()}</p>
         ) : review || disabled ? (
           fallback
-        ) : (
-          <Suspense fallback={fallback}>
+        ) : hydrated ? (
+          <Suspense fallback={loading}>
             <SourceEditor
               language={prompt.language}
               onChange={edit}
@@ -328,6 +352,8 @@ export function CodingRunner({
               value={source}
             />
           </Suspense>
+        ) : (
+          loading
         )}
       </div>
       <div className="@container grid min-w-0 gap-3">

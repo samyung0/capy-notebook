@@ -249,7 +249,8 @@ func mcpFetch() *MCPTool {
 		"returns its Plate JSON nodes instead, and is the only read of a quiz or flashcard set from " +
 		"explore that the user does not belong to: a quiz without answers, a set whole, as stored. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
-		"edit it. A canvas, as it is now: its records as JSON in z-order, each with its id, type and " +
+		"edit it; a question too large for a page shows its id, cut and the start of its JSON, and " +
+		"block_id with that id reads it whole. A canvas, as it is now: its records as JSON in z-order, each with its id, type and " +
 		"seen, which edit_canvas names (get_guide's canvas topic explains them), a record too large for " +
 		"a page cut to its id, type, seen and box (block_id reads it whole); metadata gives the board's " +
 		"version, bounds and record count. For visual feedback on a canvas material, pass preview " +
@@ -276,7 +277,8 @@ func mcpFetch() *MCPTool {
 		}, "x", "y"),
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
 			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +
-			"before parsing. On a canvas or a drawn canvas, a record's id: that record whole. Content in blocks only."),
+			"before parsing. On a quiz, a question's id: its stored JSON whole the same way. On a canvas or " +
+			"a drawn canvas, a record's id: that record whole. Content in blocks only."),
 		"cursor": cursor("next_cursor from the previous page of the same read."),
 	}, "id")
 	return &m
