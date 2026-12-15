@@ -150,7 +150,7 @@ func TestGenerateTakesAnyItemButNeedsSomeText(t *testing.T) {
 	}
 }
 
-func TestMissingTagKindAndModelsSlotReturnEmpty(t *testing.T) {
+func TestMissingTagKindReturnsEmpty(t *testing.T) {
 	h := openShareHTTP(t)
 
 	tags := doReq(t, h, http.MethodGet, "/api/tags", "u_owner", nil)
@@ -163,52 +163,5 @@ func TestMissingTagKindAndModelsSlotReturnEmpty(t *testing.T) {
 	}
 	if len(tagList) != 0 {
 		t.Fatalf("missing tag kind returned %d tags, want none", len(tagList))
-	}
-
-	models := doReq(t, h, http.MethodGet, "/api/models", "u_owner", nil)
-	if models.Code != http.StatusOK {
-		t.Fatalf("models status = %d body=%s", models.Code, models.Body.String())
-	}
-	var body struct {
-		Models           []any  `json:"models"`
-		SelectedKey      string `json:"selectedKey"`
-		DefaultKey       string `json:"defaultKey"`
-		SelectedThinking string `json:"selectedThinking"`
-	}
-	if err := json.Unmarshal(models.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if len(body.Models) != 0 || body.SelectedKey != "" || body.DefaultKey != "" {
-		t.Fatalf("missing slot leaked a chat selection: %+v", body)
-	}
-}
-
-func TestListModelsResolvesEmptyReasoningPrefs(t *testing.T) {
-	h := openShareHTTP(t)
-	rec := doReq(t, h, http.MethodGet, "/api/models?slot=chat", "u_owner", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	var body struct {
-		SelectedThinking string `json:"selectedThinking"`
-		Models           []struct {
-			Thinking struct {
-				Levels []string `json:"levels"`
-			} `json:"thinking"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	// A fresh account is pinned to deepseek/deepseek-flash, whose default is "high".
-	if body.SelectedThinking != "high" {
-		t.Fatalf("resolved thinking = %+v, want high", body)
-	}
-	for _, model := range body.Models {
-		for _, level := range model.Thinking.Levels {
-			if level == "instant" {
-				t.Fatal("chat catalog offers instant")
-			}
-		}
 	}
 }

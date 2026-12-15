@@ -24,7 +24,6 @@ import {
   materialQuery,
   materialsQuery,
   meQuery,
-  modelsQuery,
   notificationPrefsQuery,
   quizQuery,
   tasksQuery,
@@ -652,8 +651,6 @@ const appRoutes = [
     loader: ({ context: { queryClient: qc }, deps }) => {
       if (deps.tab === 'notifications') {
         qc.prefetchQuery(notificationPrefsQuery());
-      } else if (deps.tab === 'llm') {
-        qc.prefetchQuery(modelsQuery('chat'));
       }
     },
     path: '/settings',

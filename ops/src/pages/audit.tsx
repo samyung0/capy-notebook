@@ -38,7 +38,10 @@ function auditSummary(event: OperatorAuditEvent): string {
     const inserted = count(event.metadata, 'inserted_rows');
     const disabled = count(event.metadata, 'disabled_rows');
     const remapped = count(event.metadata, 'remapped_users');
-    return `Revision ${previous} to ${next}. ${inserted} inserted, ${disabled} disabled, ${remapped} user preferences remapped.`;
+    // Saves since migration 0222 remap no user preference (chat has no choice).
+    const remappedText =
+      remapped > 0 ? `, ${remapped} user preferences remapped` : '';
+    return `Revision ${previous} to ${next}. ${inserted} inserted, ${disabled} disabled${remappedText}.`;
   }
   if (event.action === 'reconciliation.requested') {
     const jobType = String(event.metadata.job_type ?? 'unknown');

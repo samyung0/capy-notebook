@@ -34,15 +34,6 @@ func (p Principal) Has(permission string) bool {
 	return false
 }
 
-type preferenceColumns struct {
-	Provider string
-	Model    string
-}
-
-var userPreferenceColumns = map[string]preferenceColumns{
-	models.SlotChat: {"chat_model_provider_slug", "chat_model_slug"},
-}
-
 type Session struct {
 	UserID      string   `json:"userId"`
 	Email       string   `json:"email,omitempty"`

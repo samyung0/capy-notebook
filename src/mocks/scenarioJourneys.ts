@@ -505,7 +505,6 @@ export async function runJourney(
     'material-load': `${scenarioPath}?material=${scenarioNote}`,
     'material-unreadable': `${scenarioPath}?material=${scenarioNote}`,
     'materials-load': scenarioPath,
-    'models-load': '/settings?tab=llm',
     'notification-count': '/',
     'notification-prefs-load': '/settings?tab=notifications',
     'profile-load': '/settings',
@@ -537,14 +536,7 @@ export async function runJourney(
     // The deletion preflight loads only once its dialog opens.
     if (id === 'deletion-check' || id === 'deletion-transfer-required')
       await ui.click(m.action_delete());
-    if (
-      [
-        'billing-load',
-        'models-load',
-        'notification-count',
-        'service-503',
-      ].includes(id)
-    )
+    if (['billing-load', 'notification-count', 'service-503'].includes(id))
       return 'This page currently suppresses the failed read instead of rendering a local error.';
     const accountTitle = (
       {
@@ -970,15 +962,10 @@ export async function runJourney(
           : m.billing_upgrade_pro()
       );
       return;
-    case 'models-save':
+    case 'note-ai-save':
       await go('/settings?tab=llm');
-      await ui.click(m.settings_llm_chat(), '[role="combobox"]');
       fail();
-      (
-        await ui.element(
-          '[role="option"][data-state="unchecked"]:not([data-disabled])'
-        )
-      ).click();
+      (await ui.element('[role="switch"]:not(:disabled)')).click();
       return;
     case 'notification-prefs':
       await go('/settings?tab=notifications');

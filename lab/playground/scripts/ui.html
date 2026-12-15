@@ -909,7 +909,7 @@ function configCard(label, c, prompt) {
   answerCitations = [];
   card(
     'stat',
-    `<b>${esc(label)}</b> · ${esc(m.provider_slug)}/${esc(m.model_slug)} (${esc(m.thinking || '')})${via} · ${esc(c.workspace_id)}${c.workspace_only ? ' · workspace only' : ''} · tools: ${esc(c.tools ? c.tools.join(', ') : 'production')} · capture ${esc(cap)} · ${esc(q)} · citations ${esc(cit)} · answer ${esc(answerFormat)}` +
+    `<b>${esc(label)}</b> · ${esc(m.provider_slug)}/${esc(m.model_slug)} (${esc(m.thinking || '')})${via} · ${esc(c.workspace_id)}${c.workspace_only ? ' · workspace only' : ''} · tools: ${esc(c.tools ? c.tools.join(', ') : 'production')} · capture ${esc(cap)} · ${esc(q)} · citations ${esc(cit)}` +
       `<details><summary>config JSON</summary><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>` +
       (prompt
         ? `<details><summary>system prompt sent</summary><pre>${esc(prompt)}</pre></details>`

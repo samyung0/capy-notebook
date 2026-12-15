@@ -9,11 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/samyung0/capy-notebook/server/internal/copytext"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
-	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 )
 
@@ -61,13 +58,11 @@ func (s *Store) Me(ctx context.Context, userID string) (User, error) {
 	var u User
 	row := s.pool.QueryRow(ctx, `SELECT id, name, COALESCE(email,''), COALESCE('/icons/' || NULLIF(avatar_icon_id,'') || '.svg', avatar_url,''), COALESCE(avatar_icon_id,''),
 		COALESCE(class_label,''), streak, locale, study_preferences, chat_steps, chat_send_key,
-		customization, chat_model_provider_slug, chat_model_slug,
-		note_ai_enabled, plan_tier, subscription_status
+		customization, note_ai_enabled, plan_tier, subscription_status
 		FROM users WHERE id=$1`, userID)
 	err := row.Scan(&u.ID, &u.Name, &u.Email, &u.AvatarURL, &u.AvatarIconID, &u.ClassLabel, &u.Streak,
 		&u.Locale, &u.StudyPreferences, &u.ChatSteps, &u.ChatSendKey,
-		&u.Customization, &u.ChatModel.ProviderSlug, &u.ChatModel.ModelSlug,
-		&u.NoteAIEnabled, &u.PlanTier, &u.SubscriptionStatus)
+		&u.Customization, &u.NoteAIEnabled, &u.PlanTier, &u.SubscriptionStatus)
 	if isNoRows(err) {
 		return u, ErrNotFound
 	}
@@ -137,24 +132,10 @@ func (s *Store) SetLocale(ctx context.Context, userID, locale string) error {
 	return tx.Commit(ctx)
 }
 
-// ModelPrefsPatch updates one or more Settings → LLM preferences. Nil fields stay.
-type ModelPrefsPatch struct {
-	ChatModel     *models.Ref
-	ChatThinking  *string
-	NoteAIEnabled *bool
-}
-
-// SetModelPrefs stores the user's chat model and note AI switch. Omitted
-// fields are left unchanged so one control cannot wipe another.
-// Thinking is stored per (user, model, slot): switching models must
-// not reuse another model's level. Empty model refs are rejected: every
-// account always has a concrete provider/model pair, populated from the registry
-// default at insert. Model refs are validated against enabled configs that
-// advertise the slot.
-func (s *Store) SetModelPrefs(ctx context.Context, userID string, patch ModelPrefsPatch) error {
-	if patch.ChatModel != nil && patch.ChatModel.Zero() {
-		return ErrModelRefRequired
-	}
+// SetNoteAI turns the user's note AI (ghost text) switch on or off. A locked
+// account (deleted, deletion-pending, suspended) is refused, as by the other
+// account setters.
+func (s *Store) SetNoteAI(ctx context.Context, userID string, enabled bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -163,143 +144,10 @@ func (s *Store) SetModelPrefs(ctx context.Context, userID string, patch ModelPre
 	if err := s.lockAccountSessionsTx(ctx, tx, userID); err != nil {
 		return err
 	}
-
-	var chatModel models.Ref
-	if err := tx.QueryRow(ctx, `
-		SELECT chat_model_provider_slug, chat_model_slug
-		  FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(
-		&chatModel.ProviderSlug, &chatModel.ModelSlug,
-	); err != nil {
-		if isNoRows(err) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if patch.ChatModel != nil {
-		if err := assertModelRef(ctx, tx, *patch.ChatModel, models.SlotChat); err != nil {
-			return err
-		}
-		chatModel = *patch.ChatModel
-	}
-	if _, err := tx.Exec(ctx, `UPDATE users SET
-		chat_model_provider_slug = CASE WHEN $2 THEN $3 ELSE chat_model_provider_slug END,
-		chat_model_slug = CASE WHEN $2 THEN $4 ELSE chat_model_slug END,
-		note_ai_enabled = COALESCE($5, note_ai_enabled),
-		updated_at = now()
-		WHERE id=$1`, userID,
-		patch.ChatModel != nil, chatModel.ProviderSlug, chatModel.ModelSlug,
-		patch.NoteAIEnabled); err != nil {
-		return err
-	}
-	if err := upsertModelThinking(ctx, tx, userID, chatModel, models.SlotChat, patch.ChatThinking); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE users SET note_ai_enabled=$2, updated_at=now() WHERE id=$1`, userID, enabled); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-func upsertModelThinking(ctx context.Context, tx pgx.Tx, userID string, ref models.Ref, slot string, thinking *string) error {
-	if thinking == nil {
-		return nil
-	}
-	if err := validateThinkingPatch(*thinking); err != nil {
-		return err
-	}
-	if *thinking != "" {
-		if err := assertCatalogThinking(ctx, tx, ref, slot, *thinking); err != nil {
-			return err
-		}
-	}
-	_, err := tx.Exec(ctx, `
-		INSERT INTO user_model_reasoning (user_id, provider_slug, model_slug, slot, thinking)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (user_id, provider_slug, model_slug, slot) DO UPDATE SET
-			thinking = EXCLUDED.thinking`,
-		userID, ref.ProviderSlug, ref.ModelSlug, slot, *thinking)
-	return err
-}
-
-func validateThinkingPatch(thinking string) error {
-	if thinking == "" || models.IsKnownThinking(thinking) {
-		return nil
-	}
-	return ErrNotFound
-}
-
-func assertCatalogThinking(ctx context.Context, tx pgx.Tx, ref models.Ref, slot, thinking string) error {
-	if slot == models.SlotChat && thinking == models.ThinkingInstant {
-		return ErrNotFound
-	}
-	var levels []string
-	err := tx.QueryRow(ctx, `
-		SELECT thinking_levels FROM model_configs
-		 WHERE provider_slug=$1 AND model_slug=$2 AND enabled AND $3 = ANY(slots)
-		 ORDER BY version DESC LIMIT 1`, ref.ProviderSlug, ref.ModelSlug, slot).Scan(&levels)
-	if isNoRows(err) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	for _, item := range levels {
-		if item == thinking {
-			return nil
-		}
-	}
-	return ErrNotFound
-}
-
-func assertModelRef(ctx context.Context, q rowQueryer, ref models.Ref, slot string) error {
-	var one int
-	err := q.QueryRow(ctx, `
-		SELECT 1 FROM model_configs
-		 WHERE provider_slug=$1 AND model_slug=$2 AND enabled AND $3 = ANY(slots)
-		 LIMIT 1`, ref.ProviderSlug, ref.ModelSlug, slot).Scan(&one)
-	if isNoRows(err) {
-		return ErrNotFound
-	}
-	return err
-}
-
-type UserLLMPrefs struct {
-	ChatModel models.Ref
-	thinking  map[modelThinkingRef]string
-}
-
-type modelThinkingRef struct {
-	models.Ref
-	Slot string
-}
-
-func (s *Store) UserLLMPrefs(ctx context.Context, userID string) (UserLLMPrefs, error) {
-	var p UserLLMPrefs
-	err := s.pool.QueryRow(ctx, `
-		SELECT chat_model_provider_slug, chat_model_slug
-		  FROM users WHERE id=$1`, userID).Scan(
-		&p.ChatModel.ProviderSlug, &p.ChatModel.ModelSlug,
-	)
-	if isNoRows(err) {
-		return p, ErrNotFound
-	}
-	if err != nil {
-		return p, err
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT provider_slug, model_slug, slot, thinking
-		  FROM user_model_reasoning WHERE user_id=$1`, userID)
-	if err != nil {
-		return p, err
-	}
-	defer rows.Close()
-	p.thinking = map[modelThinkingRef]string{}
-	for rows.Next() {
-		var ref models.Ref
-		var slot, thinking string
-		if err := rows.Scan(&ref.ProviderSlug, &ref.ModelSlug, &slot, &thinking); err != nil {
-			return p, err
-		}
-		p.thinking[modelThinkingRef{Ref: ref, Slot: slot}] = thinking
-	}
-	return p, rows.Err()
 }
 
 // NoteAIEnabled reports the user's note AI (ghost text) switch.
@@ -310,37 +158,6 @@ func (s *Store) NoteAIEnabled(ctx context.Context, userID string) (bool, error) 
 		return false, ErrNotFound
 	}
 	return enabled, err
-}
-
-func (p UserLLMPrefs) Model(slot string) models.Ref {
-	if slot == models.SlotChat {
-		return p.ChatModel
-	}
-	return models.Ref{}
-}
-
-func (p UserLLMPrefs) Thinking(slot string) string {
-	ref := p.Model(slot)
-	if ref.Zero() || p.thinking == nil {
-		return ""
-	}
-	return p.thinking[modelThinkingRef{Ref: ref, Slot: slot}]
-}
-
-// accountChatModel is the chat model written onto a brand-new user row. The
-// registry slot default is the only source of truth.
-func (s *Store) accountChatModel() (models.Ref, error) {
-	if s.registry == nil {
-		return models.Ref{}, ErrModelUnavailable
-	}
-	pin, err := s.registry.DefaultPin(models.SlotChat)
-	if err != nil {
-		return models.Ref{}, err
-	}
-	if pin.Ref.Zero() {
-		return models.Ref{}, ErrModelUnavailable
-	}
-	return pin.Ref, nil
 }
 
 // UpsertUserFromClerk inserts or refreshes a user. The Clerk name seeds the
@@ -391,9 +208,7 @@ func (s *Store) upsertUserFromClerk(ctx context.Context, id, name, email, avatar
 	if utf8.RuneCountInString(email) > fieldlimits.Email {
 		email = ""
 	}
-	// Most calls are profile refreshes for an existing account. Handle those
-	// without consulting the model registry: changing or temporarily disabling
-	// the signup defaults must not make an existing session fail. Locked rows
+	// Most calls are profile refreshes for an existing account. Locked rows
 	// intentionally do not match this update.
 	defaultIcon := ""
 	if avatarURL == "" {
@@ -435,18 +250,12 @@ func (s *Store) upsertUserFromClerk(ctx context.Context, id, name, email, avatar
 			return false, errClerkEmailHeld
 		}
 
-		chatModel, err := s.accountChatModel()
-		if err != nil {
-			return false, err
-		}
 		err = s.pool.QueryRow(ctx, `INSERT INTO users
-			(id, name, email, avatar_url, avatar_icon_id,
-			 chat_model_provider_slug, chat_model_slug)
-			VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$7,$5,$6)
+			(id, name, email, avatar_url, avatar_icon_id)
+			VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5)
 		ON CONFLICT DO NOTHING
 		RETURNING starter_workspace_provisioned_at IS NULL`,
-			id, name, email, avatarURL,
-			chatModel.ProviderSlug, chatModel.ModelSlug, defaultIcon).Scan(&needsDefaultWorkspace)
+			id, name, email, avatarURL, defaultIcon).Scan(&needsDefaultWorkspace)
 		if !isNoRows(err) {
 			return needsDefaultWorkspace, err
 		}

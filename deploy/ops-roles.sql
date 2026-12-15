@@ -215,8 +215,7 @@ GRANT SELECT (
   embedding_model_version, embedding_dim
 ) ON workspaces TO capy_ops_admin;
 GRANT SELECT (
-  id, email, locale,
-  chat_model_provider_slug, chat_model_slug
+  id, email, locale
 ) ON users TO capy_ops_admin;
 GRANT SELECT (
   user_id, email_workspace_invite, email_billing
@@ -244,10 +243,6 @@ GRANT EXECUTE ON FUNCTION model_configs_thinking_ok(text[], text[], text)
   TO capy_ops_admin;
 GRANT UPDATE (version, updated_at)
   ON model_registry_state TO capy_ops_admin;
-GRANT UPDATE (
-  chat_model_provider_slug, chat_model_slug,
-  updated_at
-) ON users TO capy_ops_admin;
 GRANT INSERT (
   id, user_id, kind, data, href, workspace_id, workspace_invite_id, at
 ) ON notifications TO capy_ops_admin;

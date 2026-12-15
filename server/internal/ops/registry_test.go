@@ -106,7 +106,7 @@ func configByRef(t *testing.T, snapshot RegistrySnapshot, ref models.Ref) Catalo
 	return found
 }
 
-func TestRegistrySaveInsertsVersionAndDisablesOldWithoutChangingPreferences(t *testing.T) {
+func TestRegistrySaveInsertsVersionAndDisablesOld(t *testing.T) {
 	registry, tx := openRegistryTestTx(t)
 	ctx := context.Background()
 	snapshot, err := snapshotFrom(ctx, tx)
@@ -127,13 +127,6 @@ func TestRegistrySaveInsertsVersionAndDisablesOldWithoutChangingPreferences(t *t
 				DraftID: draft.ID,
 			}
 		}
-	}
-	var beforePreferences [2]string
-	if err := tx.QueryRow(ctx,
-		`SELECT chat_model_provider_slug, chat_model_slug
-		 FROM users WHERE id='u_1'`,
-	).Scan(&beforePreferences[0], &beforePreferences[1]); err != nil {
-		t.Fatal(err)
 	}
 	result, err := registry.saveTx(ctx, tx, request)
 	if err != nil {
@@ -197,19 +190,6 @@ func TestRegistrySaveInsertsVersionAndDisablesOldWithoutChangingPreferences(t *t
 			t.Fatalf("slot %s has %d defaults after Save", slot, defaults)
 		}
 	}
-	var afterPreferences [2]string
-	if err := tx.QueryRow(ctx,
-		`SELECT chat_model_provider_slug, chat_model_slug
-		 FROM users WHERE id='u_1'`,
-	).Scan(&afterPreferences[0], &afterPreferences[1]); err != nil {
-		t.Fatal(err)
-	}
-	if afterPreferences != beforePreferences {
-		t.Fatalf(
-			"same-key version edit changed preferences: %q -> %q",
-			beforePreferences, afterPreferences,
-		)
-	}
 }
 
 func TestRegistrySavePreservesAuditFieldsOnUnchangedRows(t *testing.T) {
@@ -256,68 +236,6 @@ func TestRegistrySavePreservesAuditFieldsOnUnchangedRows(t *testing.T) {
 	}
 }
 
-func TestRegistrySaveRemapsRemovedPrefToDefault(t *testing.T) {
-	registry, tx := openRegistryTestTx(t)
-	ctx := context.Background()
-	snapshot, err := snapshotFrom(ctx, tx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := gridRequest(snapshot)
-	removedRef := models.Ref{ProviderSlug: "openrouter", ModelSlug: "minimax/minimax-m3.1-flash"}
-	filtered := request.Cells[:0]
-	for _, cell := range request.Cells {
-		if cell.Row == removedRef && cell.Slot == "chat" {
-			continue
-		}
-		filtered = append(filtered, cell)
-	}
-	request.Cells = filtered
-	userID := "ops_registry_" + time.Now().UTC().Format("150405000000")
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO users (id, name, email, chat_model_provider_slug, chat_model_slug)
-		VALUES ($1, 'Ops Registry Test', $2, $3, $4)`,
-		userID, userID+"@example.test", removedRef.ProviderSlug, removedRef.ModelSlug,
-	); err != nil {
-		t.Fatal(err)
-	}
-	result, err := registry.saveTx(ctx, tx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.RemappedUsers != 1 {
-		t.Fatalf("unexpected remap result: %+v", result)
-	}
-	var preference models.Ref
-	if err := tx.QueryRow(ctx,
-		`SELECT chat_model_provider_slug, chat_model_slug FROM users WHERE id=$1`, userID,
-	).Scan(&preference.ProviderSlug, &preference.ModelSlug); err != nil {
-		t.Fatal(err)
-	}
-	// The chat slot default is Flash (0116_deepseek_chat_default.sql).
-	if preference != (models.Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}) {
-		t.Fatalf("preference was not remapped: %q", preference)
-	}
-	var emails int
-	if err := tx.QueryRow(ctx,
-		`SELECT count(*) FROM email_outbox WHERE user_id=$1`, userID,
-	).Scan(&emails); err != nil {
-		t.Fatal(err)
-	}
-	if emails != 0 {
-		t.Fatalf("remap must not send mail, got %d", emails)
-	}
-	var code, toName string
-	if err := tx.QueryRow(ctx,
-		`SELECT data->>'code', data->>'toName' FROM notifications WHERE user_id=$1`, userID,
-	).Scan(&code, &toName); err != nil {
-		t.Fatal(err)
-	}
-	if code != "model_deprecated" || toName == "" {
-		t.Fatalf("unexpected remap notification: %q %q", code, toName)
-	}
-}
-
 func TestRegistrySaveRevalidatesExistingRowsAgainstSlotRequirements(t *testing.T) {
 	registry, tx := openRegistryTestTx(t)
 	ctx := context.Background()
@@ -355,12 +273,11 @@ func TestRegistrySaveRevalidatesExistingRowsAgainstSlotRequirements(t *testing.T
 	}
 }
 
-func TestRegistrySaveRemapsEveryUserPreferenceAndDisablesRetiredRows(t *testing.T) {
+func TestRegistrySaveDisablesRetiredRows(t *testing.T) {
 	registry, tx := openRegistryTestTx(t)
 	ctx := context.Background()
 	suffix := time.Now().UTC().Format("150405000000")
 	retiredRef := models.Ref{ProviderSlug: "deepseek", ModelSlug: "retired-" + suffix}
-	userID := "ops_all_prefs_" + suffix
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO model_configs (
 			version, provider_name, model_name, provider_slug, model_slug,
@@ -374,15 +291,6 @@ func TestRegistrySaveRemapsEveryUserPreferenceAndDisablesRetiredRows(t *testing.
 			ARRAY['high']::text[], 'high', '{}'::jsonb,
 			ARRAY['chat','editor'], 1, 1, 1, true, '{}'
 		)`, retiredRef.ProviderSlug, retiredRef.ModelSlug,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO users (
-			id, name, email,
-			chat_model_provider_slug, chat_model_slug
-		) VALUES ($1, 'All Prefs', $2, $3, $4)`,
-		userID, userID+"@example.test", retiredRef.ProviderSlug, retiredRef.ModelSlug,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -403,20 +311,8 @@ func TestRegistrySaveRemapsEveryUserPreferenceAndDisablesRetiredRows(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.RemappedUsers != 1 || result.DisabledRows < 1 {
-		t.Fatalf("unexpected remap result: %+v", result)
-	}
-	var preference models.Ref
-	if err := tx.QueryRow(ctx, `
-		SELECT chat_model_provider_slug, chat_model_slug
-		FROM users WHERE id=$1`, userID,
-	).Scan(&preference.ProviderSlug, &preference.ModelSlug); err != nil {
-		t.Fatal(err)
-	}
-	// The chat preference lands on the chat default.
-	want := models.Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}
-	if preference != want {
-		t.Fatalf("preference = %q, want %q", preference, want)
+	if result.DisabledRows < 1 {
+		t.Fatalf("unexpected save result: %+v", result)
 	}
 	var enabled bool
 	if err := tx.QueryRow(ctx,
@@ -426,15 +322,6 @@ func TestRegistrySaveRemapsEveryUserPreferenceAndDisablesRetiredRows(t *testing.
 	}
 	if enabled {
 		t.Fatal("retired model row remained enabled")
-	}
-	var emailCount int
-	if err := tx.QueryRow(ctx, `
-		SELECT count(*) FROM email_outbox WHERE user_id=$1`, userID,
-	).Scan(&emailCount); err != nil {
-		t.Fatal(err)
-	}
-	if emailCount != 0 {
-		t.Fatalf("remap must not send mail, got %d", emailCount)
 	}
 }
 
@@ -949,8 +836,8 @@ func TestCapacitySaveIsLiveAndIndependentOfCatalogVersion(t *testing.T) {
 		}
 	}
 	var total int
-	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='zai' AND model='glm-5.3-flash'").Scan(&total); err != nil || total != 200 {
-		t.Fatalf("GLM capacity: %d, %v", total, err)
+	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='openrouter' AND model='meta/muse-ember-1.1:free'").Scan(&total); err != nil || total != 200 {
+		t.Fatalf("Ember capacity: %d, %v", total, err)
 	}
 	request = registryRequestFromSnapshot(after)
 	for i := range request.Active {
@@ -964,7 +851,7 @@ func TestCapacitySaveIsLiveAndIndependentOfCatalogVersion(t *testing.T) {
 	if err != nil || result.InsertedRows != 0 {
 		t.Fatalf("live update: %+v, %v", result, err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='zai' AND model='glm-5.3-flash'").Scan(&total); err != nil || total != 4 {
+	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='openrouter' AND model='meta/muse-ember-1.1:free'").Scan(&total); err != nil || total != 4 {
 		t.Fatalf("updated capacity: %d, %v", total, err)
 	}
 	for _, invalid := range []*int{nil, intPointer(0), intPointer(-1)} {

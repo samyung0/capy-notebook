@@ -422,49 +422,6 @@ func (r *Registry) Default(ctx context.Context, slot string) (Config, error) {
 	return r.Get(ctx, pin.Ref, pin.Version)
 }
 
-// ResolveUser returns the latest enabled config for the user's preferred model
-// on this slot. The preference must be a non-empty ref that still resolves;
-// there is no fallback to the slot default. Account creation snapshots the
-// default onto the user row so a live request always has a concrete model ref.
-func (r *Registry) ResolveUser(ctx context.Context, pref Ref, slot string) (Config, error) {
-	if pref.Zero() {
-		return Config{}, fmt.Errorf("%w: empty preference for %s", ErrNotFound, slot)
-	}
-	return r.latestEnabled(ctx, pref, slot)
-}
-
-func (r *Registry) latestEnabled(ctx context.Context, ref Ref, slot string) (Config, error) {
-	r.mu.RLock()
-	var best Config
-	found := false
-	for _, cfg := range r.byPin {
-		if cfg.Ref() == ref && cfg.Enabled && cfg.Allows(slot) {
-			if !found || cfg.Version > best.Version {
-				best = cfg
-				found = true
-			}
-		}
-	}
-	r.mu.RUnlock()
-	if found {
-		return best, nil
-	}
-	row := r.pool.QueryRow(ctx, modelConfigSelect+`
-		 WHERE provider_slug=$1 AND model_slug=$2 AND enabled AND $3 = ANY(slots)
-		 ORDER BY version DESC LIMIT 1`, ref.ProviderSlug, ref.ModelSlug, slot)
-	cfg, err := scanConfig(row)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Config{}, fmt.Errorf("%w: %s", ErrNotFound, ref)
-	}
-	if err != nil {
-		return Config{}, err
-	}
-	r.mu.Lock()
-	r.byPin[cacheKeyFor(cfg.Ref(), cfg.Version)] = cfg
-	r.mu.Unlock()
-	return cfg, nil
-}
-
 // SnapshotIngest returns the pins written onto an ingest job at enqueue: the
 // two slots whose defaults are hot-reloadable and whose job may still be
 // queued when one moves.

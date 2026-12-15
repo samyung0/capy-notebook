@@ -12,12 +12,7 @@
 -- Official limits checked 2026-09-13:
 -- DeepInfra: 200 concurrent requests per account/model.
 -- https://docs.deepinfra.com/account/rate-limits
--- GLM-5.3-Flash keeps its zai catalog pair, which the gate keys on, and is
--- served through OpenRouter on DigitalOcean, then Z.AI (2026-10-21). DigitalOcean
--- held 150 calls in flight for 66 s with no error (first token p95 2.2 s) and
--- answered 250 at once, but half of those waited past the 15 s first-event
--- bound, so the gate is 150 in flight (decision 2026-10-21). The OpenRouter
--- account is shared and sized for production; local development keeps 8.
+-- GLM-5.3-Flash and MiniMax 3.1 Flash left the catalog in migration 0222.
 -- OpenRouter DeepSeek V4 Flash 0731 (Reka, then DigitalOcean, then StreamLake
 -- since 2026-10-20) serves the ingest descriptor. Measured on Relace
 -- 2026-10-15: no 429 at up to 96 calls in flight; 32 in flight held ~600
@@ -37,24 +32,31 @@
 -- probe from the ingest host held 64 in flight at about 5,000 calls a minute
 -- with no 429. Epo's split (2026-11-04): production 84, the value below, and
 -- UAT 16, set in Ops at deploy; local development is not counted.
--- OpenRouter MiniMax 3.1 Flash (Together, then DigitalOcean since 2026-10-30; a
--- chat choice since 2026-10-24) serves chat alone. Together held 16 calls at
--- once in the 2026-10-23 probe (total p95 3.0 s) and both held 16 in the
--- 2026-10-30 probe (slowest 1.7 s and 2.7 s), so the gate is 16.
--- DeepSeek Flash (chat's default) runs on DeepSeek's own API (2500 concurrent
--- requests per account, https://api-docs.deepseek.com/quick_start/rate_limit/)
--- at Epo's 40 in flight: chat and Generate take all 40 and ingest never runs
--- on it (Epo 2026-10-29).
+-- OpenRouter DeepSeek V4.1 Flash 1214 (InferenceNet, then Inferact vLLM, then
+-- Cloudflare) serves Make a quiz alone from migration 0220 (Epo 2026-12-15),
+-- which copies 1017's row where one exists; production 84 and UAT 16 as 1017.
+-- 2026-12-15 probe: InferenceNet, Inferact and Cloudflare each answered 64 tiny
+-- calls at once and 28 solve calls at once (Cloudflare one 429 at 32); Inferact's
+-- first tokens were the quickest (median 2.0 s at 64 in flight).
+-- OpenRouter Muse Ember 1.1 (Meta alone) is chat's default from migration 0221
+-- (Epo 2026-12-15) at 64 in flight, which the migration sets. The
+-- free endpoint answered 32 to 256 grading calls at once without a refusal on
+-- 2026-12-15, but from 64 some calls slowed to about 16 tokens a second.
+-- DeepSeek Flash runs on DeepSeek's own API (2500 concurrent requests per
+-- account, https://api-docs.deepseek.com/quick_start/rate_limit/) at Epo's 40 in
+-- flight (Epo 2026-10-29). It was chat's default until 0221 and defaults no slot
+-- since 0222 (direct DeepSeek serves web search alone, Epo 2026-12-15), so the
+-- gate holds only until an operator assigns it again.
 -- The reranker is Alibaba qwen3-rerank (Singapore): 64 in flight answered
 -- without an error in bench/rag/providers' ramp (2026-10-30).
 
 WITH capacities(provider, model, concurrency_total) AS (
   VALUES
     ('deepseek', 'deepseek-flash', 40),
-    ('zai', 'glm-5.3-flash', 150),
     ('openrouter', 'deepseek/deepseek-v4-flash-0731', 32),
     ('openrouter', 'deepseek/deepseek-v4.1-flash-1017', 84),
-    ('openrouter', 'minimax/minimax-m3.1-flash', 16),
+    ('openrouter', 'deepseek/deepseek-v4.1-flash-1214', 84),
+    ('openrouter', 'meta/muse-ember-1.1:free', 64),
     ('deepinfra', 'Qwen/Qwen3-Embedding-4B', 200),
     ('alibaba', 'qwen3-rerank', 64)
 )

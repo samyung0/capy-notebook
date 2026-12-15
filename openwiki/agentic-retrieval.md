@@ -3049,14 +3049,14 @@ the prompt requires a current read/search/inspection for those claims. Only
 passages revalidated against the index can directly ground a new answer, with
 current pending changes applied. Embedded source instructions remain untrusted.
 
-1. Go authenticates, reads `users.locale` and the
-   `users.chat_model_provider_slug` / `users.chat_model_slug` pair, resolves
-   that key to a `model_configs` row (`ratesForSlot`), opens one turn-scoped
+1. Go authenticates, reads `users.locale`, resolves the chat slot's default
+   `model_configs` row at its default thinking (`ratesForSlot`; users choose no
+   model since migration `0222`), opens one turn-scoped
    spend session, stamps `{providerSlug, modelSlug, modelVersion}` on the assistant message, and
    loads the checkpoint plus all completed history after it **before** inserting the current user
    row. Python receives `query` once, plus `assistantMessageId` and the optional
-   rolling checkpoint. Locale and model are server-owned. A missing preference
-   or unresolvable pin fails the turn as `model_unavailable`. Go rejects the
+   rolling checkpoint. Locale and model are server-owned. A slot with no
+   loadable default fails the turn as `model_unavailable`. Go rejects the
    query before persistence when it exceeds 5,000 Unicode code points, counting
    spaces and newlines. Python repeats the character check; the 8,192 estimated-token
    and 65,536 UTF-8-byte safeguards remain. The composer counts code points too,
@@ -3210,7 +3210,11 @@ current pending changes applied. Embedded source instructions remain untrusted.
    the assistant message immediately before the matching tool result in the
    next request: DeepSeek's `reasoning_content`, and OpenRouter's `reasoning`
    under that name, which OpenRouter passes back to GLM (decision 2026-10-21;
-   without it GLM on DigitalOcean built materials nobody asked for). Raw chain-of-thought
+   without it GLM on DigitalOcean built materials nobody asked for), and
+   OpenRouter's encrypted `reasoning_details` items: Muse Ember 1.1, chat's
+   default from migration 0221 (Epo 2026-12-15), thinks only in those on Meta's
+   endpoint. Readable `reasoning_details` items are not kept, because their text
+   already goes back as `reasoning`. Raw chain-of-thought
    is never streamed to the browser. The user's reasoning policy applies to
    every agent model response. Chat always requires an enabled reasoning level, including checkpoint and in-turn compaction calls; an Instant request is rejected before model admission. A provider failure before the first response
    byte is retried once on a new call id inside a three-second budget, waiting
@@ -6188,11 +6192,11 @@ call it, and a caller who cannot edit gets a quiz only they can reach.
    Only indexed text is
    read: an unindexed item, or an edit made since the last index, waits for
    its reindex, so no whole file and no pending-edit evidence reaches the
-   model (Epo 2026-11-21). The gateway resolves the user's
-   **Settings → LLM** chat preference and chat thinking (`resolveLLM` on the
-   `chat` slot; migration `0044` merged the generate slot into chat) and
-   forwards that exact pin; the browser `model` field is ignored. An unresolvable preference
-   fails as `model_unavailable`.
+   model (Epo 2026-11-21). The gateway resolves the `chat` slot's default at
+   its default thinking (`resolveLLM`; migration `0044` merged the generate
+   slot into chat, and users choose no model since `0222`) and forwards that
+   exact pin; the browser `model` field is ignored. A slot with no loadable
+   default fails as `model_unavailable`.
    `/generate` never reads the study preferences (Epo 2026-10-14: people
    choose what they generate). The dialog's Questions is `count`, required by
    both Go and the pipeline.
@@ -6388,13 +6392,18 @@ job. The screens (boards X0a, X0b, X1, X2) are in
      long side at 2,200 px, so labels read and a small figure stays small) and placed after that
      part's text as an image block whose asset is `figure:<id>` and whose description is the model's
      words; the `done` event carries the JPEGs (`figures`).
-- **Models.** The `extraction` slot's default pin (`extractionLLM`;
-  migration `0141`), which needs vision: OpenRouter's
-  `deepseek/deepseek-v4.1-flash-1017` on the extraction slot's own route,
-  InferenceNet, then Cloudflare, then Wafer's US endpoint with fallbacks off
-  (Epo 2026-11-04; the model's other calls go Wafer first), the same pin
-  that reads pages, captions images and
-  writes ghost text, so one image model serves them all. Never direct
+- **Models.** The `extraction` slot's default pin (`extractionLLM`), which needs
+  vision: OpenRouter's `deepseek/deepseek-v4.1-flash-1214` since migration `0220`
+  (Epo 2026-12-15), on InferenceNet, then Inferact vLLM (`inferact-vllm`), then
+  Cloudflare with fallbacks off; Wafer does not serve 1214. On 21 hard questions
+  with no answers given it solved as many as 1017 one a call and more eight a
+  call, at about the same cost, and left a question it could not answer empty
+  where 1017 wrote "unproved" as its answer; Relace refuses a request over 8 MiB,
+  about 30 page images (data/grading-benchmark/solve-probe-20261215). Before
+  that the pin was `deepseek/deepseek-v4.1-flash-1017` (migration `0141`), which
+  still reads pages, captions images and writes ghost text; it keeps the slot
+  among its slots and its own extraction route, InferenceNet, then Cloudflare,
+  then Wafer's US endpoint (Epo 2026-11-04), so Ops can move the slot back. Never direct
   DeepSeek, which costs too much (Epo 2026-11-03). The map and solve calls reason at
   mid (sent to OpenRouter as `medium`), copy calls at low, and the box calls with
   reasoning off. The pin needs both low and mid. 0731, Epo's first pick, reads text only (OpenRouter lists
@@ -6500,6 +6509,25 @@ job. The screens (boards X0a, X0b, X1, X2) are in
   output tokens per selected page (`output_limit`, `OUTPUT_PER_PAGE`: a runaway on
   Wafer wrote 21,700 at 17 times a normal run's cost; Epo 2026-11-04), and saves what it
   has, naming the answers left out.
+- **The thinking limit** (Epo 2026-12-15). A solve call may think
+  `SOLVE_THINKING_TOKENS_PER_QUESTION` (3,500) tokens for each question it asks for;
+  past that it is closed where it is (`models.ThinkingLimit`, `thinking_chars_max` on
+  `complete_response`) and its questions keep no answers and are not asked again
+  (named in `answersMissing`). The stream carries no token counts until its end, so the
+  call counts the thinking text's characters, 3.8 a token
+  (`THINKING_CHARS_PER_TOKEN`, measured in the 2026-12-15 probe). Closing the stream
+  stops the provider's billing at what it had written (InferenceNet, Inferact vLLM,
+  Cloudflare, Particle AI and Relace, 2026-12-15); the call sent no usage, so it is
+  abandoned like any stream that ends without usage
+  ([observability-metering.md](observability-metering.md)): it writes no
+  `usage_events` row for what it cost us, and it counts at the limit in the run's
+  output budget. The starter pays the run's `ExtractionQuestionCredits` (4) a saved
+  question, $0.002 of provider cost, answered or not. At 1214's catalog price copying
+  takes about 0.8 of them and a solve call's answer text and input about 1.0, which
+  leaves about 1,600 thinking tokens a question; batches of eight in the probe thought
+  1,100 to 1,850 a question, so the allowance is about twice what pays, to stop a
+  runaway (the probe's one, on 1017, thought 4,750 a question) rather than a hard
+  batch.
 - **Stored.** `question_extractions` keeps the run as a record, with no question text
   (Epo 2026-11-05): starter, title, status, how far it got, questions found and confirmed,
   what the map cost, pages picked, number of answer files, report (labels only), quiz, error.

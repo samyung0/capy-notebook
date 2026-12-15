@@ -20,7 +20,7 @@ Built on branch `claude/ghost-text-18f936`:
 
 - **Server.** `users.note_ai_enabled` replaces the editor model columns
   (`server/migrations/0128_note_ai_toggle.sql`; renumber to the next free
-  number at landing). `PATCH /api/me/models` takes `noteAiEnabled`. The editor
+  number at landing). `PATCH /api/me/note-ai` takes `enabled` (since migration 0222). The editor
   slot runs on its default pin. `/ai/copilot` takes `{title, before, after}`
   and refuses with 403 `note_ai_disabled` before any spend. `/ai/command` is
   gone. The ops role grants (`deploy/ops-roles.sql`) drop the editor columns.

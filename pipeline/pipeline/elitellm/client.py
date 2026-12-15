@@ -41,8 +41,9 @@ DEEPINFRA_EMBED_URL = "https://api.deepinfra.com/v1/openai/embeddings"
 # $0.50 per million input / output) is named so OpenRouter cannot pick
 # Wafer's dearer "wafer/mxfp4" ($0.16 in); by name alone it took wafer/us in
 # five calls of five (2026-11-04 probe).
-# GLM-5.3-Flash serves chat (decision 2026-10-21, replacing Z.AI's own
-# endpoint). OpenRouter bills each provider's listed price.
+# GLM-5.3-Flash and MiniMax 3.1 Flash keep their routes below though no
+# catalog row uses them since migration 0222. OpenRouter bills each provider's
+# listed price.
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_ROUTING: dict[str, dict[str, Any]] = {
     "deepseek/deepseek-v4-flash-0731": {
@@ -51,6 +52,16 @@ OPENROUTER_ROUTING: dict[str, dict[str, Any]] = {
     },
     "deepseek/deepseek-v4.1-flash-1017": {
         "order": ["wafer/us", "InferenceNet", "Cloudflare"],
+        "allow_fallbacks": False,
+    },
+    # Make a quiz (the extraction slot's default from migration 0220, Epo
+    # 2026-12-15). Wafer does not serve 1214. Inferact's "inferact-vllm" endpoint
+    # is the second (2026-12-15 provider probe,
+    # data/grading-benchmark/solve-probe-20261215/providers); Relace refuses a
+    # request body over 8 MiB, about 30 page images, and Particle AI lists $0.90
+    # output against InferenceNet's $0.698.
+    "deepseek/deepseek-v4.1-flash-1214": {
+        "order": ["InferenceNet", "inferact-vllm", "Cloudflare"],
         "allow_fallbacks": False,
     },
     "z-ai/glm-5.3-flash": {
@@ -62,6 +73,14 @@ OPENROUTER_ROUTING: dict[str, dict[str, Any]] = {
     # 2026-10-25, stopped serving the model).
     "minimax/minimax-m3.1-flash": {
         "order": ["together", "digitalocean"],
+        "allow_fallbacks": False,
+    },
+    # Chat's default (migration 0221, Epo 2026-12-15). Meta only: Google
+    # Vertex's endpoint drops add_questions' options and answers (3 of 3
+    # replays, Meta 4 of 4; 2026-12-15 playground). 1.1 is only free on
+    # OpenRouter so far.
+    "meta/muse-ember-1.1:free": {
+        "order": ["meta"],
         "allow_fallbacks": False,
     },
 }
@@ -107,6 +126,7 @@ CONTINUITY_KEYS = (
     "reasoning_content",
     "encrypted_content",
     "reasoning",
+    "reasoning_details",
     "provider_specific_fields",
 )
 
@@ -278,23 +298,28 @@ def deepseek_thinking_body(thinking: str) -> dict[str, Any]:
     return {"thinking": {"type": "enabled"}, "reasoning_effort": effort}
 
 
-# OpenRouter's effort for each thinking level a MiniMax row offers.
-MINIMAX_EFFORTS = {
+# OpenRouter's effort for each thinking level of the pins that always reason:
+# their thinking cannot be turned off (Muse Ember answers 400 "Reasoning is
+# mandatory"), so a request names one of these levels.
+EFFORT_ONLY = {
     "minimax/minimax-m3.1-flash": {"low": "low", "mid": "medium", "high": "high"},
+    "meta/muse-ember-1.1:free": {"low": "low", "mid": "medium", "high": "high"},
 }
 
 
 def openrouter_reasoning(spec: ModelConfig, thinking: str) -> dict[str, Any]:
     """GLM cannot turn reasoning off, and a request without an effort reasons
     as at max, so every GLM request names its effort (decision 2026-10-21).
-    MiniMax reasons at the chat pin's effort too. The DeepSeek pins run with
+    MiniMax and Muse Ember reason at the chat pin's effort too. The DeepSeek pins run with
     reasoning off at instant, as captions, page reads, summaries and ghost text
     ask, and otherwise at the call's effort: Make a quiz's page windows reason
     at mid on 1017 (Epo 2026-11-03)."""
-    if spec.model_slug in MINIMAX_EFFORTS:
-        if thinking not in MINIMAX_EFFORTS[spec.model_slug]:
-            raise RegistryError("MiniMax supports only low, mid, or high reasoning")
-        return {"effort": MINIMAX_EFFORTS[spec.model_slug][thinking]}
+    if spec.model_slug in EFFORT_ONLY:
+        if thinking not in EFFORT_ONLY[spec.model_slug]:
+            raise RegistryError(
+                f"{spec.model_slug} supports only low, mid, or high reasoning"
+            )
+        return {"effort": EFFORT_ONLY[spec.model_slug][thinking]}
     if spec.provider_slug != "zai":
         if thinking == "instant":
             return {"enabled": False}

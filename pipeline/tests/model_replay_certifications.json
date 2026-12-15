@@ -6,6 +6,10 @@
     }
   },
   "openrouter": {
+    "meta/muse-ember-1.1:free": {
+      "cassette": "pipeline/tests/cassettes/replay/openrouter__muse_ember_1_1_free.yaml",
+      "test": "pipeline/tests/test_model_replay.py::test_certified_two_turn_replay[openrouter/meta/muse-ember-1.1:free]"
+    },
     "minimax/minimax-m3.1-flash": {
       "cassette": "pipeline/tests/cassettes/replay/openrouter__minimax_m3_1_flash.yaml",
       "test": "pipeline/tests/test_model_replay.py::test_certified_two_turn_replay[openrouter/minimax/minimax-m3.1-flash]"

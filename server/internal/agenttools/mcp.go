@@ -465,7 +465,6 @@ func mcpOnlyDefinitions() []Definition {
 				"grade_ready (the user's grade for data.title is ready), mark_changed (their mark for " +
 				"data.title changed), workspace_invite_accepted (data.memberName joined workspace_name), " +
 				"pending_edits_too_large (data.fileName has too many unprocessed edits for AI to know of), " +
-				"model_deprecated (the chat model data.fromName was retired for data.toName), " +
 				"office_maintenance (Office files cannot be edited for about data.hours hours from " +
 				"data.startsAt), over_quota_started (a lapsed subscription left storage over the free plan, " +
 				"and a grace period began), over_quota_t7 and over_quota_t3 (the account turns read-only on " +
