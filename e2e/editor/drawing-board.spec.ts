@@ -4176,9 +4176,9 @@ test('a gridded box can become a symbolic question and then a shape alone', asyn
   await dialog.getByRole('checkbox', { name: 'Title at axis end' }).click();
   await commit.click();
   await expect.poll(data).toEqual({
-    titleAtEnd: true,
     axis: { divisions: 2, label: 'Time', max: 60, min: 0, step: 10 },
     kind: 'box',
+    titleAtEnd: true,
     values,
   });
   await reopen();

@@ -535,7 +535,7 @@ export const BOARD_CATALOG = {
           "name": "strokeStyle",
           "required": false,
           "unset": true,
-          "value": "enum:strokeStyle"
+          "value": "enum:connectorStrokeStyle"
         },
         {
           "name": "strokeWidth",
@@ -806,6 +806,54 @@ export const BOARD_CATALOG = {
         },
         {
           "name": "fit",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "axisArrows",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "borderless",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "darkHatch",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "denseHatch",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "outsideTicks",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "thickHatch",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "xTicks",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "yTicks",
           "required": false,
           "unset": true,
           "value": "boolean"
@@ -2115,13 +2163,21 @@ export const BOARD_CATALOG = {
       "style": 1
     },
     "plane": {
+      "axisArrows": false,
+      "borderless": false,
+      "darkHatch": false,
+      "denseHatch": false,
       "fit": false,
       "hideGrid": false,
       "hideNumbers": false,
       "hideXAxis": false,
       "hideYAxis": false,
+      "outsideTicks": false,
       "polar": false,
-      "rotate": 0
+      "rotate": 0,
+      "thickHatch": false,
+      "xTicks": false,
+      "yTicks": false
     },
     "shape": {
       "fillColor": "#fcd34d",
@@ -2184,6 +2240,12 @@ export const BOARD_CATALOG = {
       0,
       1,
       2
+    ],
+    "connectorStrokeStyle": [
+      "dash",
+      "dot",
+      "none",
+      "solid"
     ],
     "fontStyle": [
       "italic",

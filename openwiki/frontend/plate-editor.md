@@ -3227,6 +3227,10 @@ design, option d), and the nudge's release file on 2026-10-17.
   an element without the keys it does not know (a spoke's fill change
   dropped a co-editor's `arcs`). `MIN_SOURCE` stays 52. The deploy request
   names "client protocol 54 -> 55, material 54 -> 55".
+  The exam styling round (Epo 2026-12-15) raises both to 56. An older
+  writer can drop plane settings, stem headings, cut outlines and angle
+  sizes. Source stays 52. The deploy request names "client protocol 55 -> 56,
+  material 55 -> 56".
 
 #### When to bump
 
@@ -6717,10 +6721,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     face (an arm in the face two stacked parts share dashing), and the arc between them.
     A `planeAngle` uses a shared perpendicular foot when both projections
     coincide on the line segment. Otherwise the perpendiculars pass through
-    its midpoint and reach the sides of the two triangles. The second ray
-    reverses for an obtuse pair so the angle stays at most 90°. Existing mesh
+    its midpoint and reach the sides of the two triangles. Each ray stays on its selected
+    point’s side, preserving obtuse angles up to 180°. Existing mesh
     edges and segments supply any coincident strokes. Recompute from the
-    four points after dimension changes.
+    four points after dimension changes. A marked angle can independently
+    scale its arc and its label distance to 50%, 100%, 150%, 200% or 300%.
+    On a polyhedral cut the teacher can retain the discarded edge portions
+    as a dotted outline. These segments rotate with the result and supply
+    no new selectable corners.
     Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.
@@ -7376,7 +7384,17 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   with no observations stays flat. Readings between boundaries are estimates.
   The two line diagrams use a linear grid even when class widths differ.
   Stem-and-leaf diagrams keep up to
-  16 rows in the author's order, including empty rows, and a key.
+  16 rows in the author's order, including empty rows. Omit the key when
+  none is printed. Custom stem and leaf headings are a pair. A box can
+  be shallow, outlined, bold and capless, with the axis title at the end.
+  An exam bar chart can change bar width. A cumulative graph can join its
+  running totals by straight segments.
+  Statistics and plane cards can drop the outer frame and use denser,
+  darker or thicker hatching. Cartesian axes also offer positive arrows
+  and independent tick marks, centred or one-sided. These are drawing
+  options. The student data entry restrictions still apply.
+  A free connector accepts a dotted stroke in addition to the existing
+  styles. Dots on solid segments and plane marks remain independent.
   Save writes a single `data` field in one undo step so edges and frequencies
   cannot merge separately. If the card changed or disappeared during editing,
   the dialog keeps the draft for copying. A full board refuses a new diagram

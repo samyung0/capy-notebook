@@ -588,7 +588,7 @@ pub const ELEMENTS: &[Element] = &[
                 name: "strokeStyle",
                 required: false,
                 unset: true,
-                value: "enum:strokeStyle",
+                value: "enum:connectorStrokeStyle",
             },
             Key {
                 name: "strokeWidth",
@@ -850,6 +850,54 @@ pub const ELEMENTS: &[Element] = &[
             },
             Key {
                 name: "fit",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "axisArrows",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "borderless",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "darkHatch",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "denseHatch",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "outsideTicks",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "thickHatch",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "xTicks",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "yTicks",
                 required: false,
                 unset: true,
                 value: "boolean",
@@ -2097,13 +2145,21 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     (
         "plane",
         &[
+            ("axisArrows", "false"),
+            ("borderless", "false"),
+            ("darkHatch", "false"),
+            ("denseHatch", "false"),
             ("fit", "false"),
             ("hideGrid", "false"),
             ("hideNumbers", "false"),
             ("hideXAxis", "false"),
             ("hideYAxis", "false"),
+            ("outsideTicks", "false"),
             ("polar", "false"),
             ("rotate", "0"),
+            ("thickHatch", "false"),
+            ("xTicks", "false"),
+            ("yTicks", "false"),
         ],
     ),
     (
@@ -2168,6 +2224,15 @@ pub const ENUMS: &[(&str, &[EnumValue])] = &[
     (
         "connectorMode",
         &[EnumValue::Int(0), EnumValue::Int(1), EnumValue::Int(2)],
+    ),
+    (
+        "connectorStrokeStyle",
+        &[
+            EnumValue::Str("dash"),
+            EnumValue::Str("dot"),
+            EnumValue::Str("none"),
+            EnumValue::Str("solid"),
+        ],
     ),
     (
         "fontStyle",

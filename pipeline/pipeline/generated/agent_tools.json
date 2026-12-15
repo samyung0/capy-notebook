@@ -470,6 +470,10 @@
               "minLength": 1,
               "type": "string"
             },
+            "check_drawing": {
+              "description": "On a canvas records page, return geometry observations in metadata.checks. Review each page and any cut records. No image or changes.",
+              "type": "boolean"
+            },
             "cursor": {
               "description": "next_cursor from the previous page of the same read.",
               "minLength": 1,
@@ -500,14 +504,18 @@
             "preview": {
               "additionalProperties": false,
               "properties": {
+                "small": {
+                  "description": "Half-size WebP for checking placement. Omit for fine details. Both use one heavy call.",
+                  "type": "boolean"
+                },
                 "x": {
-                  "description": "Left edge of the 1920 by 1200 preview in canvas units.",
+                  "description": "Integer left edge of the 1920 by 1200 preview in canvas units.",
                   "maximum": 1000000000000,
                   "minimum": -1000000000000,
                   "type": "integer"
                 },
                 "y": {
-                  "description": "Top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.",
+                  "description": "Integer top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.",
                   "maximum": 1000000000000,
                   "minimum": -1000000000000,
                   "type": "integer"

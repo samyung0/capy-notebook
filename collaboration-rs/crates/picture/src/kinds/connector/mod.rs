@@ -286,8 +286,8 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let rough = p.boolean("rough", false)?;
     let matrix = ctx.frame.origin(routed.bound.x, routed.bound.y);
     let dash = match p.string("strokeStyle", "solid")? {
-        "dash" => Some([12.0,12.0]),
-        "dot" => Some([1.0,(stroke_width*2.0+2.0) as f32]),
+        "dash" => Some([12.0, 12.0]),
+        "dot" => Some([1.0, (stroke_width * 2.0 + 2.0) as f32]),
         _ => None,
     };
 
@@ -342,7 +342,7 @@ fn plain_line(
     routed: &Routed,
     stroke_width: f64,
     colour: Option<Color>,
-    dash: Option<[f32;2]>,
+    dash: Option<[f32; 2]>,
     matrix: Matrix,
 ) -> Vec<display::Item> {
     let Some(color) = colour else {
@@ -396,7 +396,7 @@ fn rough_line(
     routed: &Routed,
     stroke_width: f64,
     colour: Option<Color>,
-    dash: Option<[f32;2]>,
+    dash: Option<[f32; 2]>,
     matrix: Matrix,
 ) -> Result<Vec<display::Item>, Refusal> {
     let roughness = p.number("roughness", 1.4)?;

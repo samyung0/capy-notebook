@@ -552,9 +552,12 @@ function drawShapeMarks(
 function drawConnector([from, to]: [Vec, Vec], fields: Fields, pen: Pen) {
   const width = Math.max(Number(fields.strokeWidth) || 2, pen.pixel);
   const stroke = colour(fields.stroke, INK);
-  const dash = fields.strokeStyle === 'dot'
-    ? ` stroke-linecap="round" stroke-dasharray="1 ${num(width * 2 + 2)}"`
-    : fields.strokeStyle === 'dash' ? ' stroke-dasharray="12 12"' : '';
+  const dash =
+    fields.strokeStyle === 'dot'
+      ? ` stroke-linecap="round" stroke-dasharray="1 ${num(width * 2 + 2)}"`
+      : fields.strokeStyle === 'dash'
+        ? ' stroke-dasharray="12 12"'
+        : '';
   let out = `<path${dash} d="M${num(from[0])} ${num(from[1])}L${num(to[0])} ${num(to[1])}" stroke="${stroke}" stroke-width="${num(width)}"/>`;
   const head = (tip: Vec, tail: Vec) => {
     const angle = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]);

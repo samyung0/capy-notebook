@@ -123,10 +123,10 @@ func (a *api) checkNewCanvas(ctx context.Context, in *checkCanvasInput) (*checkC
 	}
 	for i, op := range in.Body.Ops {
 		if op["op"] != "add" {
-			return nil, canvasOpRefusal(i, "a new canvas takes add operations only")
+			return nil, canvasOpRefusal(i+1, "a new canvas takes add operations only")
 		}
 		if len(assetsIn(op)) > 0 {
-			return nil, canvasOpRefusal(i, "create the canvas first, upload its images, then add them with edit_canvas")
+			return nil, canvasOpRefusal(i+1, "create the canvas first, upload its images, then add them with edit_canvas")
 		}
 	}
 	if err := a.checkCanvasOps(ctx, canvas, in.Body.Ops); err != nil {

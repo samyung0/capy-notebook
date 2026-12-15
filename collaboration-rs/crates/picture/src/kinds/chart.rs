@@ -272,7 +272,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         }
         Ok(())
     })?;
-    c.pen.stroke = Some(paper.edge);
+    c.pen.stroke = paper.edge;
     c.set_line_width(1.0);
     c.stroke_rect(0.0, 0.0, w, h);
     Ok(c.items)

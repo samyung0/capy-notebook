@@ -167,6 +167,10 @@ fn draw(board: &[u8], memory_limit: u64) -> Output {
 
 /// [draw] with the board's pictures.
 fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
+    draw_frame(board, pictures, memory_limit, false)
+}
+
+fn draw_frame(board: &[u8], pictures: &Pictures, memory_limit: u64, small: bool) -> Output {
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../picture/fonts/server")
         .canonicalize()
@@ -176,6 +180,7 @@ fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
         .env_clear()
         .env("CAPY_PICTURE_MEMORY_LIMIT", memory_limit.to_string())
         .env("CAPY_PICTURE_FONTS", fonts)
+        .env("CAPY_PICTURE_SMALL", if small { "1" } else { "0" })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -188,6 +193,16 @@ fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
         .unwrap()
         .write_all(&request(board, pictures));
     child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_small_preview_halves_both_dimensions() {
+    let output = draw_frame(&board(&[shape("box", json!({}))]), &vec![], CAP, true);
+    assert!(output.status.success());
+    assert_eq!(output.stdout[0], b'P');
+    assert_eq!(&output.stdout[1..5], &784_u32.to_le_bytes());
+    assert_eq!(&output.stdout[5..9], &490_u32.to_le_bytes());
+    assert_eq!(&output.stdout[9..13], b"RIFF");
 }
 
 fn shape(id: &str, extra: serde_json::Value) -> serde_json::Value {

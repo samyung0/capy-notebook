@@ -404,3 +404,17 @@ func TestCanvasCopyPagesAcrossReadableWorkspaces(t *testing.T) {
 		t.Fatalf("non-member page %+v", other)
 	}
 }
+
+func TestNewCanvasChecksBeforeCreation(t *testing.T) {
+	h, _, board := openCanvasBoardHTTP(t)
+	board.reply(http.StatusOK, map[string]any{"valid": true})
+	body := map[string]any{"ops": []any{map[string]any{"op": "add", "record": map[string]any{"type": "text", "text": "Figure 2"}}}}
+	rec := mcpReq(t, h, http.MethodPost, "/api/canvases/check", "u_editor", body)
+	expectStatus(t, rec, http.StatusOK, "valid initial records")
+	if len(board.paths) != 1 || board.paths[0] != "/internal/boards/check" {
+		t.Fatalf("unexpected preflight %v", board.paths)
+	}
+	board.reply(http.StatusConflict, map[string]any{"code": "invalid_input", "message": "data.key is empty"})
+	rec = mcpReq(t, h, http.MethodPost, "/api/canvases/check", "u_editor", body)
+	expectCode(t, rec, http.StatusConflict, "invalid_input", "invalid initial records")
+}

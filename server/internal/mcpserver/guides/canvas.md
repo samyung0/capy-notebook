@@ -12,6 +12,8 @@
 
 Read the relevant guide before building the records. Check the stored dimensions and point rules with ordinary fetch. A convincing preview can hide a wrong height or a line that only looks tangent.
 
+For a read-only check use fetch with the canvas id and `"check_drawing":true`. Read metadata.checks on each page. Compare solid dimensions with the question, check loose endpoints and overlapping text boxes, and look for near tangents on coordinate planes. These observations use the records on that page only. They cannot infer which lines should meet or what dimensions were intended. Inspect cut records separately with block_id. Use a separate preview to check final label clearance.
+
 A canvas is a drawing board: shapes, text, connectors, formulas, coordinate planes and charts on one surface, with cards (notes, quizzes, flashcard sets, films, links, emoji, images) among them. fetch reads it as records, edit_canvas changes it with ops, and create_canvas makes one, drawing its first ops at once. In a client that shows MCP Apps, each edit_canvas or create_canvas result draws the canvas for the user; elsewhere give the user its url.
 
 ## Reading

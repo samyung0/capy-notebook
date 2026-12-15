@@ -130,10 +130,15 @@ impl Drawer {
     /// Draws `board` (a Yjs update of the whole board) with its pictures'
     /// files. Dropping the future kills the child.
     pub async fn draw(&self, board: &[u8], images: &HashMap<String, Vec<u8>>) -> Outcome {
-        self.draw_frame(board,images,false).await
+        self.draw_frame(board, images, false).await
     }
 
-    pub async fn draw_frame(&self, board: &[u8], images: &HashMap<String, Vec<u8>>, small:bool) -> Outcome {
+    pub async fn draw_frame(
+        &self,
+        board: &[u8],
+        images: &HashMap<String, Vec<u8>>,
+        small: bool,
+    ) -> Outcome {
         // Dropped while waiting, the acquire leaves the semaphore's queue.
         let Ok(Ok(_slot)) = tokio::time::timeout(self.wait, self.slots.acquire()).await else {
             if let Some(memory) = &self.memory {
@@ -337,7 +342,7 @@ pub fn serve() -> i32 {
         eprintln!("{ENV_FONTS} is not set");
         return UNLIMITED;
     };
-    let small = std::env::var(ENV_SMALL).is_ok_and(|v|v=="1");
+    let small = std::env::var(ENV_SMALL).is_ok_and(|v| v == "1");
     let fonts = match picture::Fonts::open(&dir) {
         Ok(fonts) => fonts,
         Err(error) => {
@@ -374,7 +379,11 @@ pub fn serve() -> i32 {
             return 1;
         }
     }
-    let draw = if small {picture::small_preview} else {picture::draw};
+    let draw = if small {
+        picture::small_preview
+    } else {
+        picture::draw
+    };
     let answer = answer(draw(&doc, &Sent(images), &fonts));
     let mut stdout = std::io::stdout().lock();
     if stdout

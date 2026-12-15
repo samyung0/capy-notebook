@@ -53,6 +53,13 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 		if err := t.heldBack(ctx, c, id); err != nil {
 			return nil, err
 		}
+		if check, _ := args["check_drawing"].(bool); check {
+			if _, preview := args["preview"]; preview || part != "" || block != "" || format != "" {
+				return nil, refusal("check_drawing takes a canvas id and optionally cursor")
+			}
+			return t.fetchCanvas(ctx, c, id, "", cursor, nil, true)
+		}
+		delete(args, "check_drawing")
 		if raw, ok := args["preview"]; ok {
 			if block != "" || cursor != "" || format != "" || part != "" {
 				return nil, refusal("preview takes only the canvas id and the top left corner")
@@ -65,7 +72,7 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			}
 			small, _ := box["small"].(bool)
 			at := previewRequest{at: [2]int64{int64(x), int64(y)}, small: small}
-			return t.fetchCanvas(ctx, c, id, "", "", &at)
+			return t.fetchCanvas(ctx, c, id, "", "", &at, false)
 		}
 		switch {
 		case part == "comments":
@@ -93,7 +100,7 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			return nil, err
 		}
 		if canvas {
-			return t.fetchCanvas(ctx, c, id, block, cursor, nil)
+			return t.fetchCanvas(ctx, c, id, block, cursor, nil, false)
 		}
 		return t.callPipeline(ctx, c, entry, args)
 	}

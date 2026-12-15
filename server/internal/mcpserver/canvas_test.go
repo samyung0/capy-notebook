@@ -472,3 +472,37 @@ func TestFetchCanvasPreviewRechecksLiveRoomAndReusesOnlyMatchingDraws(t *testing
 	st.preview.Version = "two"
 	fetch(4)
 }
+
+func TestFetchCanvasChecksGeometryWithoutDrawing(t *testing.T) {
+	app := &canvasApp{records: []any{
+		json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"A","type":"point","coords":[1,0]},{"id":"P","type":"point","coords":[1.04,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"AP","points":["A","P"]}]}`),
+		json.RawMessage(`{"id":"s","type":"solid","form":[{"id":"f","kind":"frustum","r":9,"h":8}]}`),
+	}}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas"}
+	session := appSession(t, st, app.handler(), nil, fakeBlob{})
+	result := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "check_drawing": true})
+	var out fetchOut
+	if err := json.Unmarshal([]byte(resultText(result)), &out); err != nil {
+		t.Fatal(resultText(result))
+	}
+	checks := compact(out.Metadata["checks"])
+	if !strings.Contains(checks, "2.2906°") || !strings.Contains(checks, "frustum") || len(st.boards) != 0 {
+		t.Fatalf("checks %s", checks)
+	}
+}
+
+func TestCanvasPreviewPoolBoundsRetainedBytesAndEntries(t *testing.T) {
+	var p previewPool
+	for n := range 40 {
+		p.remember(previewKey{id: strconv.Itoa(n)}, []byte("diagram"))
+	}
+	if len(p.recent) != 32 || p.get(previewKey{id: "0"}) != nil {
+		t.Fatalf("retained %d", len(p.recent))
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		p.remember(previewKey{id: id}, make([]byte, 2<<20))
+	}
+	if len(p.recent) != 2 || p.get(previewKey{id: "a"}) != nil {
+		t.Fatal("retained over four MiB")
+	}
+}

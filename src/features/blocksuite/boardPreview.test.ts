@@ -189,6 +189,8 @@ it('draws a connector saved before the board placed it, between its ends', () =>
           mode: 2,
           source: { id: 'box', position: [0.5, 1] },
           stroke: '#1971c2',
+          strokeStyle: 'dot',
+          strokeWidth: 3,
           target: { position: [950, 300] },
           type: 'connector',
         }
@@ -198,6 +200,7 @@ it('draws a connector saved before the board placed it, between its ends', () =>
     'question'
   );
   expect(svg).toContain('stroke="#1971c2"');
+  expect(svg).toContain('stroke-dasharray="1 23.33"');
 });
 
 // A placed quiz or set draws as text, as a note card does: the runner itself is

@@ -506,6 +506,25 @@ pub fn table_fits(stored: &BTreeMap<String, Held>, keys: &[Key], id: &str) -> Re
             continue;
         }
         if !fits(key.value, held, id) {
+            if key.value == "statisticsData" && plain(held, picture::invalid_stem_key) {
+                return Err(format!(
+                    "{name}.key must be a nonblank single line of at most {} characters. Omit key to hide it.",
+                    catalog::limits::STATS_KEY_MAX
+                ));
+            }
+            if let Some(kind) = key.value.strip_prefix("enum:")
+                && let Some((_, allowed)) = catalog::ENUMS.iter().find(|(k, _)| *k == kind)
+            {
+                let choices = allowed
+                    .iter()
+                    .map(|v| match v {
+                        EnumValue::Str(s) => s.to_string(),
+                        EnumValue::Int(n) => n.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!("{name} must be one of {choices}"));
+            }
             return Err(format!("{name} does not fit its rule ({})", key.value));
         }
     }

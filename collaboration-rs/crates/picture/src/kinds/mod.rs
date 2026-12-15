@@ -102,7 +102,12 @@ impl<'a> Ctx<'a> {
 }
 
 /// The board's display list.
-pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts, small: bool) -> Result<DisplayList, Refusal> {
+pub fn build(
+    read: &Read,
+    images: &dyn ImageSource,
+    fonts: &Fonts,
+    small: bool,
+) -> Result<DisplayList, Refusal> {
     // Nothing is laid out of a board past its bounds.
     for item in &read.items {
         if let Err(bound) = crate::bounds::check(item)? {

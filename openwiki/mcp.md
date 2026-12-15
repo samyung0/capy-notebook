@@ -1092,7 +1092,16 @@ can't edit, and a payer at the storage limit makes it view-only.
   x, y, w, h}`. The cursor is collab's `next`, the next record's place in
   z-order. Collab counts the JSON unescaped, so Go ends a page early when its
   escaped text would pass 36,000 bytes, and cuts a lone record the same way.
+  - With `check_drawing: true` and optionally a cursor, an ordinary canvas
+    records page includes up to twelve short observations in `metadata.checks`.
+    They cover independent coincident connector ends, overlapping unrotated
+    text boxes, stored part dimensions and the deviation of free segment
+    contacts from tangency on a coordinate circle. Only records on that
+    page are compared. Review dimensions against the actual question.
   - With `preview: {x, y}` alone beside a canvas material id, fetch is heavy.
+    The optional boolean `small` inside preview halves both raster dimensions
+    to 784 × 490 without changing the crop or the charge. The same layout
+    and drawing sandbox are used. No remaining allowance is returned.
     The gateway checks the live canvas and the room checks read permission
     again. Collab prepares a detached crop from the current state. The
     question renderer draws 1920 × 1200 units from the given integer corner
@@ -1107,7 +1116,12 @@ can't edit, and a payer at the storage limit makes it view-only.
     workspace canvas takes 2 MiB) enter the cache read; the rest are listed
     in `missing_images`. More than 10 pictures in the area is a refusal
     naming the preview area.
-    The board, image and temporary ids are never saved. Ordinary reads
+    Two gateway slots bound concurrent crops, downloads and draws. An
+    image-free crop can reuse a WebP from the last 32 draws (4 MiB total
+    per gateway) after both access checks and a fresh live crop. The key
+    includes canvas id, version, integer corner, scale and a hash of the
+    crop. Boards with picture references always check their current assets.
+    No preview or temporary id is persisted. Ordinary reads
     keep their existing record cache and never start a draw.
   - With `block_id`, fetch reads one record whole (`?record=<id>`; unknown is
     collab's 409 `not_found`), its JSON paged by `<offset>.<mark>` cursors as
@@ -1120,6 +1134,12 @@ can't edit, and a payer at the storage limit makes it view-only.
   the Files page never sends, so the Files page is unchanged.
 - **`edit_canvas`** `{file_id, ops}` and **`create_canvas`**
   `{title, workspace_id | "none", ops?}` call `POST /api/canvases/{id}/edit`.
+  - Before creating a canvas with initial records, the in-process
+    `POST /api/canvases/check` checks workspace membership, cards and adds.
+    `/internal/boards/check` applies the real workspace writer against
+    the initial state without material or room creation. The subsequent edit
+    repeats validation. If a later write fails, the refusal identifies
+    the canvas that was created. Images require an existing canvas id.
   - Before collab sees the ops, Go fills in a material card's `kind` and
     `title` (an add, a replace, or an edit's `set` naming `materialId`), and
     checks the card: the caller can open the material, and it's a quiz or set

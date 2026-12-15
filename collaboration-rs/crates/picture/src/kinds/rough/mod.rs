@@ -68,7 +68,7 @@ pub struct Paint {
     pub stroke: Option<Color>,
     pub fill: Option<Color>,
     pub stroke_width: f64,
-    pub dash: Option<[f32;2]>,
+    pub dash: Option<[f32; 2]>,
     pub transform: Matrix,
 }
 
@@ -286,7 +286,7 @@ pub fn shape(
             stroke,
             fill: fill.flatten(),
             stroke_width,
-            dash: (stroke_style == "dash").then_some([12.0,12.0]),
+            dash: (stroke_style == "dash").then_some([12.0, 12.0]),
             transform,
         },
     ))

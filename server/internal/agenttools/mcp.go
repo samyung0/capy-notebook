@@ -271,6 +271,7 @@ func mcpFetch() *MCPTool {
 			"or flashcard set from explore. Content only.", "blocks", "plate"),
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
+		"check_drawing": boolean("On a canvas records page, return geometry observations in metadata.checks. Review each page and any cut records. No image or changes."),
 		"preview": obj(map[string]any{
 			"small": boolean("Half-size WebP for checking placement. Omit for fine details. Both use one heavy call."),
 			"x":     intRange(fmt.Sprintf("Integer left edge of the %d by %d preview in canvas units.", boardcatalog.AnswerAreaWidth, boardcatalog.AnswerAreaHeight), -boardcatalog.NumberMax, boardcatalog.NumberMax),

@@ -39,7 +39,7 @@ use std::collections::HashMap;
 
 pub use fonts::{Face, FaceId, Fonts};
 pub use kinds::solid::{valid_section, valid_solid_text, valid_surface};
-pub use kinds::statistics::valid_statistics;
+pub use kinds::statistics::{invalid_stem_key, valid_statistics};
 pub use paint::Copies;
 pub use tiny_skia::Pixmap;
 
@@ -146,7 +146,11 @@ pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result
 }
 
 /// A placement preview covers the same area as Done at half the pixel density.
-pub fn small_preview(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result<Picture, Refusal> {
+pub fn small_preview(
+    board: &yrs::Doc,
+    images: &dyn ImageSource,
+    fonts: &Fonts,
+) -> Result<Picture, Refusal> {
     encode::webp(render_frame(board, images, fonts, Copies::DRAW, true)?)
 }
 
@@ -170,7 +174,13 @@ pub fn render_with(
     render_frame(board, images, fonts, copies, false)
 }
 
-fn render_frame(board:&yrs::Doc,images:&dyn ImageSource,fonts:&Fonts,copies:Copies,small:bool)->Result<Pixmap,Refusal>{
+fn render_frame(
+    board: &yrs::Doc,
+    images: &dyn ImageSource,
+    fonts: &Fonts,
+    copies: Copies,
+    small: bool,
+) -> Result<Pixmap, Refusal> {
     use yrs::Transact;
     let read = board::read(&board.transact())?;
     let list = kinds::build(&read, images, fonts, small)?;

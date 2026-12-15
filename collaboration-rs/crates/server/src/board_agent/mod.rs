@@ -175,7 +175,9 @@ pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value
         tokio::task::spawn_blocking(move || {
             let _work = work;
             check_new(&raw)
-        }).await.map_err(|error| DocumentError::Unknown(error.to_string()))?
+        })
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?
     } else if path.ends_with("/question") {
         let request: QuestionRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         drop(body);
@@ -188,11 +190,16 @@ pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value
 
 // The same writer and initial document as a new workspace board, without
 // room admission or persistence. The actual edit still checks current state.
-fn check_new(raw: &[Value]) -> Result<Value,DocumentError> {
+fn check_new(raw: &[Value]) -> Result<Value, DocumentError> {
     let ops = write::parse_ops(raw)?;
-    let doc = scratch(&[crate::model::BOARD_FIRST_STATE.to_vec()], &HashSet::new()).map_err(unreadable)?;
+    let doc = scratch(&[crate::model::BOARD_FIRST_STATE.to_vec()], &HashSet::new())
+        .map_err(unreadable)?;
     let edited = write::apply(&doc, &ops, rules::Board::Workspace, &mut rand::rng())?;
-    if edited.update.as_ref().is_some_and(|update| update.len()>ydoc::MAX_UPDATE_BYTES) {
+    if edited
+        .update
+        .as_ref()
+        .is_some_and(|update| update.len() > ydoc::MAX_UPDATE_BYTES)
+    {
         return Err(DocumentError::Quota(UPDATE_TOO_LARGE.into()));
     }
     Ok(json!({"valid":true}))
@@ -798,7 +805,9 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         false => Some(write::parse_ops(&request.ops)?),
     };
     if request.small && (ops.is_some() || !request.picture || request.board.is_none()) {
-        return Err(DocumentError::Invalid("small requires a read-only picture of an existing board".into()));
+        return Err(DocumentError::Invalid(
+            "small requires a read-only picture of an existing board".into(),
+        ));
     }
     let draw = ops.is_some() || request.picture;
     drop(request.ops);
@@ -828,7 +837,11 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))??;
     if let Some(board) = drawn {
-        let outcome=if request.small{app.pictures.draw_frame(&board,&images,true).await}else{app.pictures.draw(&board,&images).await};
+        let outcome = if request.small {
+            app.pictures.draw_frame(&board, &images, true).await
+        } else {
+            app.pictures.draw(&board, &images).await
+        };
         let picture = match outcome {
             crate::pictures::Outcome::Drawn(picture) => picture,
             crate::pictures::Outcome::Refused(message) => {

@@ -424,7 +424,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         Ok(())
     })?;
     if !borderless {
-        card.pen.stroke = Some(paper.edge);
+        card.pen.stroke = paper.edge;
         card.set_line_width(1.0);
         card.stroke_rect(0.0, 0.0, w, h);
     }
@@ -981,6 +981,12 @@ fn stem_leaf(
         Align::Center,
         Baseline::Middle,
     )
+}
+
+/// A specific correction when a supplied key fails the same check as the painter.
+pub fn invalid_stem_key(data: &Any) -> bool {
+    matches!(data,Any::Map(map) if matches!(map.get("kind"),Some(Any::String(k)) if k.as_ref()=="stemLeaf")
+        && map.get("key").is_some_and(|v|text(v,limits::STATS_KEY_MAX,true).is_none()))
 }
 
 #[cfg(test)]
