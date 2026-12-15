@@ -25,8 +25,8 @@ use crate::Refusal;
 pub const BOARD_ROOT: &str = "blocks";
 /// A question board's answer area (`boardGeometry.ts`): its size, from the
 /// top left the page block keeps as `prop:area`.
-pub const AREA_W: f64 = 1920.0;
-pub const AREA_H: f64 = 1200.0;
+pub const AREA_W: f64 = crate::catalog::limits::ANSWER_AREA_WIDTH as f64;
+pub const AREA_H: f64 = crate::catalog::limits::ANSWER_AREA_HEIGHT as f64;
 /// BlockSuite's z-order key of a model without one (a block's `index`
 /// default, as collab's records read an element's too).
 const FIRST_INDEX: &str = "a0";
@@ -274,7 +274,8 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
 /// The deepest a note's blocks nest below it, as deep as collab reads a
 /// block's subtree and any room nests a type (`ydoc::MAX_DEPTH`); a stored
 /// board may name children deeper, which this walk would follow by recursion.
-const NOTE_DEPTH: usize = ydoc::MAX_DEPTH as usize;
+const NOTE_DEPTH: usize = crate::catalog::limits::NOTE_DEPTH_MAX as usize;
+const _: () = assert!(NOTE_DEPTH <= ydoc::MAX_DEPTH as usize);
 const NOTE_BLOCKS_MAX: usize = crate::catalog::limits::NOTE_BLOCKS_MAX as usize;
 
 /// A note's walk: the blocks above (`path`, the note first), every block

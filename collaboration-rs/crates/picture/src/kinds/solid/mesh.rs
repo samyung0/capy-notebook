@@ -92,6 +92,7 @@ pub struct MeshFace {
 /// A flat face marks may stand on (`Flat`): a polygon, or a disc (`radius`).
 #[derive(Clone, Debug)]
 pub struct Flat {
+    frame: Option<Frame>,
     /// A vertex at its middle.
     pub centre: usize,
     pub corners: Vec<usize>,
@@ -318,6 +319,21 @@ pub fn build(form: &[Part]) -> Solid {
                     y: y0 + h,
                 });
             }
+            Kind::Surface => {
+                if let Some(surface) = &part.surface {
+                    let centre = mean(surface.vertices.iter().copied());
+                    shape.corners = surface
+                        .vertices
+                        .iter()
+                        .map(|&p| at(&mut vertices, sub(p, centre)))
+                        .collect();
+                    polygons = surface
+                        .faces
+                        .iter()
+                        .map(|face| face.iter().map(|&i| shape.corners[i]).collect())
+                        .collect();
+                }
+            }
             Kind::Prism => {
                 if let (Some(h), Some(l), w) = (part.h, part.l, size(part.w)) {
                     let end = [[-w / 2.0, 0.0], [w / 2.0, 0.0], [0.0, h]];
@@ -340,23 +356,29 @@ pub fn build(form: &[Part]) -> Solid {
                     ]);
                 }
             }
-            Kind::Pyramid => {
-                let w = part.w.unwrap_or(0.0);
-                let bottom = match &stacked {
-                    Some(s) => s.ids.clone(),
-                    None => square(&mut vertices, y0, w, w),
+            Kind::Pyramid | Kind::TriangularPyramid | Kind::RectangularPyramid => {
+                let bottom = if let Some(s) = &stacked {
+                    s.ids.clone()
+                } else {
+                    let w = size(part.w);
+                    let d = part.d.unwrap_or(w);
+                    if part.kind == Kind::TriangularPyramid {
+                        vec![
+                            at(&mut vertices, [-w / 2.0, y0, d / 2.0]),
+                            at(&mut vertices, [w / 2.0, y0, d / 2.0]),
+                            at(&mut vertices, [0.0, y0, -d / 2.0]),
+                        ]
+                    } else {
+                        square(&mut vertices, y0, w, d)
+                    }
                 };
                 let middle = mean(bottom.iter().map(|&id| vertices[id]));
                 let apex = at(&mut vertices, add(middle, [0.0, size(part.h), 0.0]));
                 shape.corners = bottom.iter().copied().chain([apex]).collect();
-                let c = &shape.corners;
-                polygons.extend([
-                    vec![c[0], c[1], c[2], c[3]],
-                    vec![c[0], c[1], c[4]],
-                    vec![c[1], c[2], c[4]],
-                    vec![c[2], c[3], c[4]],
-                    vec![c[3], c[0], c[4]],
-                ]);
+                polygons.push(bottom.clone());
+                for (i, &a) in bottom.iter().enumerate() {
+                    polygons.push(vec![a, bottom[(i + 1) % bottom.len()], apex]);
+                }
                 bottom_flat = Some(0);
             }
             Kind::Cylinder | Kind::Frustum => {
@@ -505,7 +527,14 @@ pub fn build(form: &[Part]) -> Solid {
                 normal,
                 part: index,
             });
+            let frame = (part.kind == Kind::Surface && corners.len() > 3).then(|| {
+                surface_frame(
+                    &corners.iter().map(|&i| vertices[i]).collect::<Vec<_>>(),
+                    centre,
+                )
+            });
             flats.push(Flat {
+                frame,
                 centre: at(vertices, centre),
                 corners,
                 face: faces.len() - 1,
@@ -589,6 +618,11 @@ pub fn build(form: &[Part]) -> Solid {
     for p in &mut vertices {
         p[1] -= shift;
     }
+    for flat in &mut flats {
+        if let Some(frame) = &mut flat.frame {
+            frame.first[1] -= shift;
+        }
+    }
     for shape in &mut parts {
         if let Some(side) = &mut shape.side {
             side.y0 -= shift;
@@ -617,6 +651,49 @@ pub fn build(form: &[Part]) -> Solid {
         }
     }
 
+    // As in panelJoins in mesh.ts, follow opposite edges across a closed
+    // band of flat quads. Keep the boundaries and any open fold lines.
+    if form.first().is_some_and(|part| part.kind == Kind::Surface) {
+        let mut joins = HashSet::new();
+        for (start, edge) in edges.iter().enumerate() {
+            if joins.contains(&start) || edge.faces.len() != 2 {
+                continue;
+            }
+            let mut path = HashSet::new();
+            let mut key = start;
+            let mut from = edge.faces[0];
+            let normal = faces[from].normal;
+            while !path.contains(&key) {
+                let next = &edges[key];
+                let [a, b] = next.faces.as_slice() else { break };
+                from = if *a == from { *b } else { *a };
+                let face = &faces[from];
+                if face.corners.len() != 4 || length3(cross(normal, face.normal)) > EPS {
+                    break;
+                }
+                path.insert(key);
+                let mut opposite = face
+                    .corners
+                    .iter()
+                    .copied()
+                    .filter(|&i| i != next.a && i != next.b);
+                let (Some(a), Some(b)) = (opposite.next(), opposite.next()) else {
+                    break;
+                };
+                let Some(&i) = edge_at.get(&edge_key(a, b)) else {
+                    break;
+                };
+                key = i;
+                if key == start && from == edge.faces[0] {
+                    joins.extend(path.iter().copied());
+                }
+            }
+        }
+        for i in joins {
+            edges[i].faces.clear();
+        }
+    }
+
     let mut corners: Vec<Corner> = Vec::new();
     let mut named: HashSet<usize> = HashSet::new();
     let mut letter = 0;
@@ -631,7 +708,11 @@ pub fn build(form: &[Part]) -> Solid {
             }
             let text = if shape.kind == Kind::Sphere {
                 "O"
-            } else if shape.kind == Kind::Pyramid && corner == 4 {
+            } else if matches!(
+                shape.kind,
+                Kind::Pyramid | Kind::TriangularPyramid | Kind::RectangularPyramid
+            ) && corner + 1 == shape.corners.len()
+            {
                 "V"
             } else {
                 letter += 1;
@@ -671,8 +752,47 @@ pub fn plane_of(solid: &Solid, flat: &Flat) -> (V3, V3) {
     (solid.faces[flat.face].normal, solid.vertices[flat.centre])
 }
 
+#[derive(Clone, Debug)]
+struct Frame {
+    first: V3,
+    u: V3,
+    v: V3,
+    centre: (f64, f64),
+}
+fn surface_frame(ps: &[V3], centre: V3) -> Frame {
+    let a = ps[0];
+    let x = unit(sub(ps[1], a));
+    let y = unit(cross(cross(x, sub(ps[2], a)), x));
+    let us = ps.iter().map(|&p| dot(x, sub(p, a)));
+    let lo = us.clone().fold(f64::INFINITY, f64::min);
+    let width = us.fold(f64::NEG_INFINITY, f64::max) - lo;
+    let height = ps.iter().map(|&p| dot(y, sub(p, a))).fold(0.0, f64::max);
+    let first = add(a, mul(x, lo));
+    let d = sub(centre, first);
+    Frame {
+        first,
+        u: mul(x, width),
+        v: mul(y, height),
+        centre: (dot(d, x) / width, dot(d, y) / height),
+    }
+}
+fn contains(solid: &Solid, flat: &Flat, p: V3) -> bool {
+    let Some(frame) = &flat.frame else {
+        return true;
+    };
+    let normal = cross(frame.u, frame.v);
+    flat.corners.iter().enumerate().all(|(i, &id)| {
+        let a = solid.vertices[id];
+        let b = solid.vertices[flat.corners[(i + 1) % flat.corners.len()]];
+        dot(cross(sub(b, a), sub(p, a)), normal) >= -SLACK
+    })
+}
+
 /// `sides`: a polygon's two sides from its first corner.
 fn sides(solid: &Solid, flat: &Flat) -> (V3, V3, V3) {
+    if let Some(f) = &flat.frame {
+        return (f.first, f.u, f.v);
+    }
     let c: Vec<V3> = flat.corners.iter().map(|&id| solid.vertices[id]).collect();
     let last = c[c.len() - 1];
     (c[0], sub(c[1], c[0]), sub(last, c[0]))
@@ -705,7 +825,8 @@ pub fn on_flat(solid: &Solid, flat: &Flat, u: f64, v: f64) -> Option<V3> {
         return Some(add(solid.vertices[flat.centre], [u * r, 0.0, v * r]));
     }
     let (first, su, sv) = sides(solid, flat);
-    Some(add(first, add(mul(su, u), mul(sv, v))))
+    let p = add(first, add(mul(su, u), mul(sv, v)));
+    contains(solid, flat, p).then_some(p)
 }
 
 /// `placeOn`: a point on a flat face's plane as its place there, or None
@@ -730,7 +851,7 @@ pub fn place_on(solid: &Solid, flat: &Flat, p: V3) -> Option<(f64, f64)> {
             (d[0] / r, d[2] / r)
         }
     };
-    if !inside(flat, u, v) {
+    if !inside(flat, u, v) || !contains(solid, flat, p) {
         return None;
     }
     let least = if flat.radius.is_none() { 0.0 } else { -1.0 };
@@ -740,6 +861,9 @@ pub fn place_on(solid: &Solid, flat: &Flat, p: V3) -> Option<(f64, f64)> {
 
 /// `centreOf`: a flat face's centre as a place there.
 pub fn centre_of(flat: &Flat) -> (f64, f64) {
+    if let Some(f) = &flat.frame {
+        return f.centre;
+    }
     match flat.radius {
         Some(_) => (0.0, 0.0),
         None if flat.corners.len() == 3 => (1.0 / 3.0, 1.0 / 3.0),
@@ -769,7 +893,7 @@ pub fn point_of(solid: &Solid, r: &Ref<Option<usize>>) -> Option<V3> {
             let flat = flat_of(solid, r.part, face)?;
             on_flat(solid, &solid.flats[flat], u, v)
         }
-        At::Face(_) | At::LengthEdge(_) | At::Side(_) => None,
+        At::Face(_) | At::LengthEdge(_) | At::Side(_) | At::Free(_) | At::Section { .. } => None,
     }
 }
 

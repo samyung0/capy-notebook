@@ -27,6 +27,7 @@ import {
   readQuestions,
   SAMPLE_KEY,
   seedQuiz,
+  withEmptyKeys,
   writeQuestion,
 } from './liveQuiz';
 
@@ -92,6 +93,119 @@ function quiz() {
 it('reads back what it was seeded with, keys and blocks included', () => {
   const { content, keys } = quiz();
   expect(readQuestions(content, keys)).toEqual(questions);
+});
+
+it('keeps hidden coding cases and their edits entirely in the keys document', () => {
+  const content = new Y.Doc();
+  const keys = new Y.Doc();
+  const prompt = {
+    language: 'python' as const,
+    program: true as const,
+    samples: [{ expected: '6', input: '3\n' }],
+    starter: 'def solve(n):\n    ',
+    type: 'coding' as const,
+  };
+  const question = exampleQuestion('double', {
+    ...prompt,
+    hidden: [{ expected: '864208642', input: '432104321' }],
+    reference: 'def solve(s): return str(int(s)*2)',
+  });
+  seedQuiz(content, keys, [question]);
+  expect(readQuestions(content, keys)).toEqual([question]);
+  const [learner] = readLearnerQuestions(content);
+  expect(learner.parts[0].answer).toEqual(prompt);
+  expect(withEmptyKeys(learner).parts[0].answer).toEqual({
+    ...prompt,
+    hidden: [],
+  });
+  const state = Y.encodeStateAsUpdate(content);
+  const visible = new TextDecoder().decode(state);
+  expect(visible).not.toContain('432104321');
+  expect(visible).not.toContain('864208642');
+
+  question.parts[0].answer = {
+    ...prompt,
+    hidden: [{ expected: '12', input: '6' }],
+  };
+  writeQuestion(content, keys, question);
+  expect(Y.encodeStateAsUpdate(content)).toEqual(state);
+  expect(readQuestions(content, keys)).toEqual([question]);
+
+  // Back to a function: the flag leaves the content document.
+  const { program: _, ...plain } = prompt;
+  question.parts[0].answer = {
+    ...plain,
+    hidden: [{ expected: '12', input: '6' }],
+  };
+  writeQuestion(content, keys, question);
+  expect(readLearnerQuestions(content)[0].parts[0].answer).toEqual(plain);
+});
+
+// Epo 2026-12-15: co-authors' typing in a coding part merges, as other
+// question text does.
+it('merges two authors typing in one coding part at once', () => {
+  const docs = () => ({ content: new Y.Doc(), keys: new Y.Doc() });
+  const a = docs();
+  const b = docs();
+  const answer = {
+    hidden: [
+      { expected: 'x', input: 'h1' },
+      { expected: 'y', input: 'h2' },
+    ],
+    language: 'javascript' as const,
+    reference: 'line1\nline2',
+    samples: [{ expected: '3', input: '1 2' }],
+    starter: 'line1\nline2',
+    type: 'coding' as const,
+  };
+  const question = exampleQuestion('sum', answer);
+  seedQuiz(a.content, a.keys, [question]);
+  const sync = (from: Y.Doc, to: Y.Doc) =>
+    Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
+  sync(a.content, b.content);
+  sync(a.keys, b.keys);
+  const edit = (
+    docs: { content: Y.Doc; keys: Y.Doc },
+    change: Partial<typeof answer>
+  ) =>
+    writeQuestion(docs.content, docs.keys, {
+      ...question,
+      parts: [{ ...question.parts[0], answer: { ...answer, ...change } }],
+    });
+  edit(a, {
+    hidden: [{ expected: 'x', input: 'h1-A' }, answer.hidden[1]],
+    reference: 'line1 A\nline2',
+    starter: 'line1 A\nline2',
+  });
+  edit(b, {
+    // The same test's input too, at its other end.
+    hidden: [
+      { expected: 'x', input: 'B-h1' },
+      { expected: 'y-B', input: 'h2' },
+    ],
+    reference: 'line1\nline2 B',
+    starter: 'line1\nline2 B',
+  });
+  for (const [from, to] of [
+    [a, b],
+    [b, a],
+  ]) {
+    sync(from.content, to.content);
+    sync(from.keys, to.keys);
+  }
+  const merged = {
+    ...answer,
+    hidden: [
+      { expected: 'x', input: 'B-h1-A' },
+      { expected: 'y-B', input: 'h2' },
+    ],
+    reference: 'line1 A\nline2 B',
+    starter: 'line1 A\nline2 B',
+  };
+  for (const docs of [a, b])
+    expect(readQuestions(docs.content, docs.keys)[0].parts[0].answer).toEqual(
+      merged
+    );
 });
 
 it('gives learners no key, and matching and ordering only from the pushed lists', () => {

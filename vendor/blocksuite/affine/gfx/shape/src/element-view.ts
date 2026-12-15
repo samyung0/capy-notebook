@@ -1,4 +1,5 @@
-import { ShapeElementModel } from '@blocksuite/affine-model';
+import { ShapeElementModel, shapeMarksReach } from '@blocksuite/affine-model';
+import { Bound } from '@blocksuite/global/gfx';
 import {
   GfxElementModelView,
   GfxViewInteractionExtension,
@@ -38,7 +39,22 @@ export const ShapeViewInteraction =
         onResizeMove({ newBound, model }) {
           const normalizedBound = normalizeShapeBound(model, newBound);
 
+          // Capy (local change 99): keep the last size the construction fits.
+          if (
+            model.marksCount &&
+            shapeMarksReach.resize?.(model, normalizedBound, false) === false
+          ) return;
           model.xywh = normalizedBound.serialize();
+        },
+        onResizeEnd(context) {
+          const { model } = context;
+          if (
+            model.marksCount &&
+            shapeMarksReach.resize?.(model, Bound.deserialize(model.xywh), true) === false
+          ) {
+            model.xywh = model.yMap.get('xywh') as typeof model.xywh;
+          }
+          context.default(context);
         },
       };
     },

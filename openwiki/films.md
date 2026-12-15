@@ -23,6 +23,12 @@ exporter is queued in `todo-queue.md`.
 Epo 2026-11-27. A note holds a film as a void `film` block `{id, fileId}`
 (Upload media's and the slash menu's Manim film, picked from the workspace's
 films); a workspace canvas as a film card (Misc › From the workspace › Film).
+On a device without WebGPU a drawn film in either shows its stored first
+frame, labelled as a still. If no editor has captured one, or the image
+cannot load, the WebGPU notice stays in its place. A video film plays through
+the browser's video element. A captured frame can be blank. Question,
+sample and student boards exclude films (Epo 2026-12-13).
+
 Both are live links to the file, not copies, and play it in place
 (`FilmEmbed`: `FilmView` `embedded` inside a note’s `MediaFrame`, `contain` inside a
 card; the file viewer gives it as much of the pane as its proportions allow,

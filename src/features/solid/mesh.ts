@@ -61,6 +61,7 @@ type MeshFace = {
 
 /** A flat face marks may stand on: a polygon, or a disc (`radius`). */
 export type Flat = {
+  frame?: { first: Vec3; u: Vec3; v: Vec3; centre: { u: number; v: number } };
   /** A vertex at its middle. */
   centre: number;
   corners: number[];
@@ -106,8 +107,59 @@ export type Solid = {
 export const edgeKey = (a: number, b: number) =>
   a < b ? `${a}-${b}` : `${b}-${a}`;
 
+// Unfolding may split a vertex at the cuts. Face order and the order of
+// corners within each face stay fixed, even when a different base is chosen.
+export function netOrigins(
+  faces: number[][],
+  sourceFaces: number[][]
+): number[] | null {
+  if (faces.length !== sourceFaces.length) return null;
+  const origins: number[] = [];
+  for (const [i, face] of faces.entries()) {
+    const source = sourceFaces[i];
+    if (face.length !== source.length) return null;
+    for (const [k, vertex] of face.entries()) {
+      const previous = origins[vertex];
+      if (previous !== undefined && previous !== source[k]) return null;
+      origins[vertex] = source[k];
+    }
+  }
+  return origins;
+}
+
 /** Corner letters, O and V kept for centres and apexes. */
-const LETTERS = 'ABCDEFGHIJKLMNPQRSTUWXYZ';
+export const LETTERS = 'ABCDEFGHIJKLMNPQRSTUWXYZ';
+
+// Walk across opposite sides of flat quads. Only a closed band has an
+// internal join here. An open strip (including a flat fold) keeps its lines.
+function panelJoins(edges: Solid['edges'], faces: MeshFace[]) {
+  const joins = new Set<string>();
+  for (const [start, edge] of edges) {
+    if (joins.has(start) || edge.faces.length !== 2) continue;
+    const path = new Set<string>();
+    let key = start;
+    let from = edge.faces[0];
+    const normal = faces[from].normal;
+    while (!path.has(key)) {
+      const next = edges.get(key);
+      if (next?.faces.length !== 2) break;
+      from = next.faces[0] === from ? next.faces[1] : next.faces[0];
+      const face = faces[from];
+      if (
+        face.corners.length !== 4 ||
+        length3(cross(normal, face.normal)) > EPS
+      )
+        break;
+      path.add(key);
+      const [a, b] = face.corners.filter((i) => i !== next.a && i !== next.b);
+      key = edgeKey(a, b);
+      if (key === start && from === edge.faces[0]) {
+        for (const join of path) joins.add(join);
+      }
+    }
+  }
+  return joins;
+}
 
 const SOLIDS = new WeakMap<SolidForm, Solid>();
 /** The solid a form builds, kept while the form is the same value. */
@@ -220,6 +272,13 @@ function build(form: SolidForm): Solid {
         next = { face: 1, ids: top, r: 0, y: y0 + h };
         break;
       }
+      case 'surface': {
+        const centre = mean(part.vertices);
+        shape.corners = part.vertices.map((p) => at(sub(p, centre)));
+        for (const face of part.faces)
+          polygons.push(face.map((i) => shape.corners[i]));
+        break;
+      }
       case 'prism': {
         if (!('l' in part)) break;
         const { h, l, w } = part;
@@ -242,21 +301,30 @@ function build(form: SolidForm): Solid {
         );
         break;
       }
-      case 'pyramid': {
-        const w = 'w' in part ? part.w : 0;
-        const bottom = stacked ? stacked.ids : square(w, w);
+      case 'pyramid':
+      case 'triangularPyramid':
+      case 'rectangularPyramid': {
+        let bottom: number[];
+        if (stacked) bottom = stacked.ids;
+        else if (part.kind === 'triangularPyramid') {
+          const { w, d } = part;
+          bottom = [
+            at([-w / 2, y0, d / 2]),
+            at([w / 2, y0, d / 2]),
+            at([0, y0, -d / 2]),
+          ];
+        } else if ('w' in part)
+          bottom = square(part.w, 'd' in part ? part.d : part.w);
+        else break;
+        // The foot of the height is the base centroid, one third of the
+        // way back from AB on a triangular base.
         const apex = at(
           add(mean(bottom.map((id) => vertices[id])), [0, part.h, 0])
         );
         shape.corners = [...bottom, apex];
-        const c = shape.corners;
-        polygons.push(
-          [c[0], c[1], c[2], c[3]],
-          [c[0], c[1], c[4]],
-          [c[1], c[2], c[4]],
-          [c[2], c[3], c[4]],
-          [c[3], c[0], c[4]]
-        );
+        polygons.push(bottom);
+        for (const [i, a] of bottom.entries())
+          polygons.push([a, bottom[(i + 1) % bottom.length], apex]);
         bottomFlat = 0;
         break;
       }
@@ -340,6 +408,13 @@ function build(form: SolidForm): Solid {
         centre: at(centre),
         corners,
         face: faces.length - 1,
+        frame:
+          part.kind === 'surface' && corners.length > 3
+            ? surfaceFrame(
+                corners.map((i) => vertices[i]),
+                centre
+              )
+            : undefined,
         part: index,
         radius,
       });
@@ -384,6 +459,8 @@ function build(form: SolidForm): Solid {
   const ys = reach.map((p) => p[1]);
   const shift = (Math.min(...ys) + Math.max(...ys)) / 2;
   for (const p of vertices) p[1] -= shift;
+  // Custom polygon origins are independent of the vertex array.
+  for (const { frame } of flats) if (frame) frame.first[1] -= shift;
   for (const { side } of parts)
     if (side) {
       side.y0 -= shift;
@@ -406,31 +483,45 @@ function build(form: SolidForm): Solid {
     }
   }
 
+  if (form[0].kind === 'surface')
+    for (const join of panelJoins(edges, faces)) edges.delete(join);
   const markable: Solid['markable'] = new Map();
   for (const [part, shape] of parts.entries()) {
     if (shape.side || shape.dome || shape.ball) continue;
     for (const [a, b] of shape.edges) {
       const key = edgeKey(shape.corners[a], shape.corners[b]);
-      if (!markable.has(key)) markable.set(key, { edge: [a, b], part });
+      if (edges.has(key) && !markable.has(key))
+        markable.set(key, { edge: [a, b], part });
     }
   }
 
   const corners: Solid['corners'] = [];
+  const base = form[0];
+  const net = base.kind === 'surface' ? base.net : undefined;
+  const origins =
+    base.kind === 'surface' && net?.showLabels && net.labels
+      ? netOrigins(base.faces, net.faces)
+      : null;
   const named = new Set<number>();
   let letter = 0;
   for (const [part, shape] of parts.entries()) {
     // A cone's apex, its only corner, takes no letter.
     if (shape.kind === 'cone') continue;
+    const pyramid =
+      shape.kind === 'pyramid' ||
+      shape.kind === 'rectangularPyramid' ||
+      shape.kind === 'triangularPyramid';
     shape.corners.forEach((vertex, corner) => {
       if (named.has(vertex)) return;
       named.add(vertex);
       const text =
         shape.kind === 'sphere'
           ? 'O'
-          : shape.kind === 'pyramid' && corner === 4
+          : pyramid && corner === shape.corners.length - 1
             ? 'V'
             : (LETTERS[letter++] ?? '');
-      corners.push({ letter: text, ref: { corner, part }, vertex });
+      const original = origins && net?.labels?.[origins[corner]];
+      corners.push({ letter: original ?? text, ref: { corner, part }, vertex });
     });
   }
 
@@ -451,8 +542,39 @@ export const planeOf = (solid: Solid, flat: Flat) => ({
   point: solid.vertices[flat.centre],
 });
 
+// A custom polygon need not be a parallelogram. Its unit box uses the
+// first edge for U and the in-plane perpendicular towards the centre for V.
+function surfaceFrame(ps: Vec3[], centre: Vec3) {
+  const a = ps[0];
+  const x = unit(sub(ps[1], a));
+  const y = unit(cross(cross(x, sub(ps[2], a)), x));
+  const us = ps.map((p) => dot(x, sub(p, a)));
+  const lo = Math.min(...us);
+  const width = Math.max(...us) - lo;
+  const height = Math.max(...ps.map((p) => dot(y, sub(p, a))));
+  const first = add(a, mul(x, lo));
+  const d = sub(centre, first);
+  return {
+    centre: { u: dot(d, x) / width, v: dot(d, y) / height },
+    first,
+    u: mul(x, width),
+    v: mul(y, height),
+  };
+}
+
+function contains(solid: Solid, flat: Flat, p: Vec3) {
+  if (!flat.frame) return true;
+  const normal = cross(flat.frame.u, flat.frame.v);
+  return flat.corners.every((id, i) => {
+    const a = solid.vertices[id];
+    const b = solid.vertices[flat.corners[(i + 1) % flat.corners.length]];
+    return dot(cross(sub(b, a), sub(p, a)), normal) >= -SLACK;
+  });
+}
+
 /** A polygon's two sides from its first corner, which its places are shares of. */
 function sides(solid: Solid, flat: Flat) {
+  if (flat.frame) return flat.frame;
   const c = flat.corners.map((id) => solid.vertices[id]);
   const [last] = c.slice(-1);
   return { first: c[0], u: sub(c[1], c[0]), v: sub(last, c[0]) };
@@ -481,7 +603,8 @@ export function onFlat(solid: Solid, flat: Flat, u: number, v: number) {
       v * flat.radius,
     ]);
   const side = sides(solid, flat);
-  return add(side.first, add(mul(side.u, u), mul(side.v, v)));
+  const point = add(side.first, add(mul(side.u, u), mul(side.v, v)));
+  return contains(solid, flat, point) ? point : null;
 }
 
 /** A point on a flat face's plane as its place there, or null off the face;
@@ -506,7 +629,7 @@ export function placeOn(solid: Solid, flat: Flat, p: Vec3) {
     const d = sub(p, solid.vertices[flat.centre]);
     [u, v] = [d[0] / flat.radius, d[2] / flat.radius];
   }
-  if (!inside(flat, u, v)) return null;
+  if (!inside(flat, u, v) || !contains(solid, flat, p)) return null;
   const least = flat.radius === null ? 0 : -1;
   const kept = (share: number) => Math.max(least, Math.min(1, share));
   return { u: kept(u), v: kept(v) };
@@ -514,11 +637,13 @@ export function placeOn(solid: Solid, flat: Flat, p: Vec3) {
 
 /** A flat face's centre as a place there. */
 export const centreOf = (flat: Flat) =>
-  flat.radius === null
-    ? flat.corners.length === 3
-      ? { u: 1 / 3, v: 1 / 3 }
-      : { u: 0.5, v: 0.5 }
-    : { u: 0, v: 0 };
+  flat.frame
+    ? flat.frame.centre
+    : flat.radius === null
+      ? flat.corners.length === 3
+        ? { u: 1 / 3, v: 1 / 3 }
+        : { u: 0.5, v: 0.5 }
+      : { u: 0, v: 0 };
 
 /** A stored point in the solid, or null where its part has no such place. */
 export function pointOf(solid: Solid, ref: PointRef): Vec3 | null {

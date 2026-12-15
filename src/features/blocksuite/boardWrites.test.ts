@@ -74,7 +74,12 @@ import { Slider } from '../../../vendor/blocksuite/affine/components/src/slider/
 import { collectedSize } from '../collaboration/collectedSize';
 import { boardFirstState } from './boardFirstState';
 import { gateBoardWrites } from './boardGates';
-import { PlaneElementModel } from './boardPlane';
+import {
+  fitCard,
+  fitView,
+  PlaneElementModel,
+  setPlaneScale,
+} from './boardPlane';
 import { openRoomStore } from './roomStore';
 
 vi.mock('@/components/ui/userToast', () => ({ userToast: vi.fn() }));
@@ -235,6 +240,39 @@ function board() {
     written,
   };
 }
+
+it('preserves Cartesian units and paper when fitting a saved plane and clears the optional scale on reset', () => {
+  const b = board();
+  const model = b.at(
+    b.add({
+      hideGrid: true,
+      hideXAxis: true,
+      ppu: 40,
+      ppuY: 20,
+      type: 'plane',
+      xywh: '[0,0,480,240]',
+    })
+  ) as PlaneElementModel;
+  model.writeList([
+    {
+      coords: [
+        [0, 0],
+        [2, 4],
+      ],
+      id: 'a',
+      type: 'polyline',
+    },
+  ]);
+  expect(model.ppuY).toBe(20);
+  fitView(model);
+  expect(model.ppuY).toBe(model.ppu / 2);
+  fitCard(model);
+  expect(model.yMap.get('ppuY')).toBe(model.ppu / 2);
+  expect(model.yMap.get('hideGrid')).toBe(true);
+  expect(model.yMap.get('hideXAxis')).toBe(true);
+  setPlaneScale(model, 80, 80);
+  expect(model.yMap.has('ppuY')).toBe(false);
+});
 
 type Board = ReturnType<typeof board>;
 

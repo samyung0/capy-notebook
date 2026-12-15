@@ -145,6 +145,14 @@ func TestListThumbnailsFollowReadAccess(t *testing.T) {
 	polled := get("u_owner", byID, http.StatusOK)
 	want(polled, private, link)
 	none(polled, public)
+	// Only films also supply the still on a live, single-file read.
+	path := "/api/files/" + private.id
+	none(get("u_viewer", path, http.StatusOK), private)
+	if _, err := pool.Exec(ctx, `UPDATE files SET kind='film', name='drawing.cmv' WHERE id=$1`, private.id); err != nil {
+		t.Fatal(err)
+	}
+	want(get("u_viewer", path, http.StatusOK), private)
+	get("u_other", path, http.StatusNotFound)
 	none(get("u_other", byID, http.StatusOK), private, link)
 }
 

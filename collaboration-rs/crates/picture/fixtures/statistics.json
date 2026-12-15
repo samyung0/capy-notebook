@@ -1,0 +1,164 @@
+{
+  "budget": 761,
+  "elements": [
+    {
+      "id": "box",
+      "type": "statistics",
+      "index": "a1",
+      "xywh": "[50,36,875,525]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "box",
+        "values": [2, 5, 8, 9, 16]
+      }
+    },
+    {
+      "id": "hist",
+      "type": "statistics",
+      "index": "a2",
+      "xywh": "[995,36,875,525]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "histogram",
+        "edges": [0, 5, 15, 20, 35, 40],
+        "frequencies": [10, 40, 15, 15, 5],
+        "xLabel": "Time (min)",
+        "yLabel": "Frequency density"
+      }
+    },
+    {
+      "id": "stem",
+      "type": "statistics",
+      "index": "a3",
+      "xywh": "[45,650,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "stemLeaf",
+        "key": "3 | 2 means 32",
+        "rows": [
+          {
+            "stem": "2",
+            "leaves": "3 5 6 7"
+          },
+          {
+            "stem": "3",
+            "leaves": "2 3 3 6 8 9"
+          },
+          {
+            "stem": "4",
+            "leaves": ""
+          },
+          {
+            "stem": "5",
+            "leaves": "1 3"
+          },
+          {
+            "stem": "6",
+            "leaves": "0 0 4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "solid0",
+      "type": "solid",
+      "index": "a4",
+      "xywh": "[695,600,535,500]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "triangularPyramid",
+          "w": 6,
+          "d": 5,
+          "h": 6
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "height": {
+            "element": {
+              "type": "segment",
+              "id": "height",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "triangularPyramid"
+                }
+              ],
+              "from": {
+                "part": 0,
+                "corner": 3
+              },
+              "to": {
+                "part": 0,
+                "face": 0,
+                "u": 0.3333333333333333,
+                "v": 0.3333333333333333
+              },
+              "style": "dotted",
+              "weight": 3
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "solid1",
+      "type": "solid",
+      "index": "a5",
+      "xywh": "[1320,600,535,500]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "rectangularPyramid",
+          "w": 6,
+          "d": 4,
+          "h": 6
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "height": {
+            "element": {
+              "type": "segment",
+              "id": "height",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "rectangularPyramid"
+                }
+              ],
+              "from": {
+                "part": 0,
+                "corner": 4
+              },
+              "to": {
+                "part": 0,
+                "face": 0,
+                "u": 0.5,
+                "v": 0.5
+              },
+              "style": "dotted",
+              "weight": 3
+            },
+            "order": "a00"
+          }
+        }
+      }
+    }
+  ]
+}

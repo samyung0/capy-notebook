@@ -219,9 +219,10 @@ export function peekAsset(id: string): LoadedAsset | undefined {
  */
 export function loadAsset(
   id: string,
-  { fresh = false }: { fresh?: boolean } = {}
+  { fresh = false, signal }: { fresh?: boolean; signal?: AbortSignal } = {}
 ): Promise<LoadedAsset> {
-  return load(id, fresh);
+  // A load its caller may abort is not shared, so aborting stops no other.
+  return signal ? loadOnce(id, fresh, undefined, signal) : load(id, fresh);
 }
 
 function load(
@@ -245,7 +246,8 @@ function load(
 async function loadOnce(
   id: string,
   fresh: boolean,
-  uploadedBoard?: Blob
+  uploadedBoard?: Blob,
+  signal?: AbortSignal
 ): Promise<LoadedAsset> {
   const at = era;
   const held = fresh ? undefined : peekAsset(id);
@@ -293,7 +295,7 @@ async function loadOnce(
     if (at === era) void storeAsset(board, info);
     return keep(id, at, info, board);
   }
-  const response = await fetch(answer.url);
+  const response = await fetch(answer.url, { signal });
   if (!response.ok)
     throw new Error(`editor asset fetch failed: ${response.status}`);
   const blob = await response.blob();

@@ -10,6 +10,7 @@ import type {
 import { Button } from '@/components/ui/Button';
 import { userToast } from '@/components/ui/userToast';
 import type { Question } from '@/features/questions/types';
+import { withCodingOutputs } from '@/features/quizzes/coding/submit';
 import { answersForCheck } from '@/features/quizzes/drawing/drawingValue';
 import type { Answers } from '@/features/quizzes/grade';
 import { QuestionRunner } from '@/features/quizzes/QuestionRunner';
@@ -61,7 +62,14 @@ export function QuestionItem({
     // keeps no drawing, so no pictures.
     mutationFn: async () =>
       api.post<GradedQuestion>('/review/check', {
-        answers: await answersForCheck(answers, false),
+        answers: await answersForCheck(
+          await withCodingOutputs(answers, () =>
+            api.get(
+              `/study/${item.materialId}/coding-inputs?itemId=${encodeURIComponent(item.itemId)}`
+            )
+          ),
+          false
+        ),
         itemId: item.itemId,
         materialId: item.materialId,
         session,

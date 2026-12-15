@@ -4,7 +4,7 @@
 //! across, an implicit curve traced on a grid of `EQUATION_CELL` pixels.
 
 use super::expression::{Expression, Shape, js_max, js_min};
-use super::graph::{Vec2, View};
+use super::graph::{Screen, Vec2, View};
 
 /// An implicit curve's grid, in screen pixels.
 const EQUATION_CELL: f64 = 4.0;
@@ -93,6 +93,69 @@ pub fn function_runs(
         runs.push(run);
     }
     runs
+}
+
+/// Sample both boundaries on one x grid, splitting the fill wherever
+/// either curve breaks. A missing second curve means the x axis.
+pub fn fill_runs(
+    first: &mut Expression,
+    second: Option<&mut Expression>,
+    [mut low, mut high]: Vec2,
+    at: &Screen,
+) -> Vec<Vec<Vec2>> {
+    let [_, _, w, h] = at.frame;
+    let view = at.view;
+    low = low.max(view.left);
+    high = high.min(view.left + w / view.ppu_x);
+    for curve in std::iter::once(&*first).chain(second.as_deref()) {
+        if curve.shape != Shape::Function {
+            return Vec::new();
+        }
+        if let Some([from, to]) = curve.domain {
+            low = low.max(from);
+            high = high.min(to);
+        }
+    }
+    if low >= high {
+        return Vec::new();
+    }
+    let samples =
+        |curve: &mut Expression| function_runs(curve, low, high, 2.0 / view.ppu_x, h / view.ppu_y);
+    let mut top = samples(first);
+    let Some(other) = second else {
+        for run in &mut top {
+            let left = run[0][0];
+            let right = run[run.len() - 1][0];
+            run.extend([[right, 0.0], [left, 0.0]]);
+        }
+        return top;
+    };
+    // Every run has at least two points. Their x coordinates come from
+    // the same grid, so overlapping runs join at exact sample locations.
+    fn span(run: &[Vec2], start: f64, end: f64) -> &[Vec2] {
+        &run[run.partition_point(|p| p[0] < start)..run.partition_point(|p| p[0] <= end)]
+    }
+    let bottom = samples(other);
+    let mut regions = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    while let (Some(a), Some(b)) = (top.get(i), bottom.get(j)) {
+        let (last_a, last_b) = (a[a.len() - 1][0], b[b.len() - 1][0]);
+        let start = a[0][0].max(b[0][0]);
+        let end = last_a.min(last_b);
+        if start < end {
+            let mut region = span(a, start, end).to_vec();
+            region.extend(span(b, start, end).iter().rev());
+            regions.push(region);
+        }
+        if last_a <= last_b {
+            i += 1;
+        }
+        if last_b <= last_a {
+            j += 1;
+        }
+    }
+    regions
 }
 
 /// `equationRuns`: where an implicit curve F(x, y) = 0 is drawn within a box
@@ -386,6 +449,30 @@ mod tests {
 
     use super::super::expression::{RowError, read};
     use super::*;
+
+    #[test]
+    fn filled_functions_share_a_domain_and_break_at_either_pole() {
+        let at = Screen {
+            frame: [0., 0., 160., 120.],
+            view: View {
+                left: -2.,
+                top: 3.,
+                ppu_x: 40.,
+                ppu_y: 20.,
+            },
+            paper: super::super::graph::export_paper(),
+        };
+        let mut line = read("y=x").unwrap();
+        line.domain = Some([-1., 4.]);
+        let mut pole = read(r"y=\frac{1}{x}").unwrap();
+        pole.domain = Some([-2., 1.]);
+        let runs = fill_runs(&mut line, Some(&mut pole), [-4., 4.], &at);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0][0][0], -1.);
+        assert!(runs[0].iter().all(|p| p[0] < 0.));
+        assert!(runs[1].iter().all(|p| p[0] > 0.));
+        assert!(runs[1].contains(&[1., 1.]));
+    }
 
     /// A refusal as rowParity.testing.ts names it: the message key, and what
     /// the message names.

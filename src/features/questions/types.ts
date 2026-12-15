@@ -14,6 +14,7 @@ export const QUESTION_TYPES = [
   'open',
   'gaps',
   'canvas',
+  'coding',
 ] as const;
 
 export type QuestionType = (typeof QUESTION_TYPES)[number];
@@ -115,7 +116,37 @@ export type QuestionBlock =
   | ImageBlock
   | CanvasBlock;
 
+export {
+  CODING_CASES_MAX,
+  CODING_SOURCE_MAX,
+  CODING_TEXT_MAX,
+} from './codingLimits';
+export const codingLanguageNames = {
+  java: 'Java',
+  javascript: 'JavaScript',
+  python: 'Python',
+  typescript: 'TypeScript',
+};
+
+export type CodingCase = { input: string; expected: string };
+export type CodingPrompt = {
+  type: 'coding';
+  language: keyof typeof codingLanguageNames;
+  /** A whole program (Epo 2026-12-14): each test's input arrives on standard
+   * input and what it prints is compared. Absent: `solve(input)`. */
+  program?: true;
+  starter: string;
+  samples: CodingCase[];
+};
+export type CodingAnswer = CodingPrompt & {
+  hidden: CodingCase[];
+  reference?: string;
+};
+/** Outputs follow the hidden inputs in order. A failed case returns null. */
+export type CodingSubmission = { source: string; outputs?: (string | null)[] };
+
 export type QuestionAnswer =
+  | CodingAnswer
   /** One or more correct options (Epo 2026-10-15): one is answered as a single
    * choice, several as checkboxes under a hint (Epo 2026-11-08). */
   | {
@@ -185,7 +216,7 @@ export type QuestionPart = {
    * told apart (`copied`, `instructions`), which shows as an error. */
   aiComment?: string;
   aiFlag?: string;
-  /** Matching and gaps parts: whether each pair or gap was right. */
+  /** Matching, gaps and coding parts: whether each pair, gap or hidden case was right. */
   itemResults?: boolean[];
 };
 export type Question = {
@@ -204,6 +235,7 @@ export type Question = {
 };
 
 export type LearnerAnswer =
+  | CodingPrompt
   /** `multiple` only when several options are correct (Epo 2026-11-08).
    * `order`, with Shuffle options: each shown option's authored index, which
    * an answer stores. */
@@ -225,6 +257,9 @@ export type LearnerPart = {
 export type LearnerQuestion = Omit<Question, 'parts'> & {
   parts: LearnerPart[];
 };
+
+export const hasCoding = (question: Question | LearnerQuestion) =>
+  question.parts.some((part) => part.answer.type === 'coding');
 
 /** Where a canvas sits: the stem, a group's blocks or a part's blocks. */
 export type CanvasPlace =

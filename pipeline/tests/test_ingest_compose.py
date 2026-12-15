@@ -235,3 +235,20 @@ def test_the_layout_service_runs_unprivileged_outside_the_release_stacks() -> No
     )
     for name in ("docker-compose.ingest-host.yml", "docker-compose.prod.yml"):
         assert "capy-layout" not in (DEPLOY / name).read_text()
+
+
+@pytest.mark.parametrize("name", COMPOSE)
+def test_only_ingest_workers_mount_the_shared_formula_socket(name: str) -> None:
+    services, _ = _parser(name)
+    socket = "/run/capy-formula/ocr.sock"
+    mount = "/opt/capy-formula/run:/run/capy-formula:ro"
+    workers = {key for key in services if key.startswith("worker")}
+    assert workers
+    assert {
+        key for key, s in services.items() if mount in s.get("volumes", [])
+    } == workers
+    for key in workers:
+        coordinator = key.replace("worker", "parse-coordinator")
+        for role in (key, coordinator):
+            assert services[role]["environment"]["CAPY_FORMULA_OCR_SOCKET"] == socket
+        assert "parse_spool:/var/lib/capy-parse" in services[key]["volumes"]

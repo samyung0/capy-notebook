@@ -9,10 +9,13 @@ import * as limits from '@/api/limits.generated';
 import { CALLS } from '@/features/graph/calls';
 import { namedPoints } from '@/features/graph/marks';
 import {
+  type Count,
   type FreeMark,
   isFreeMark,
+  type LineStyle,
   type PointRule,
   type RowElement,
+  type Vec,
 } from '@/features/graph/model';
 import { m } from '@/i18n';
 import { sameJson } from '@/lib/sameJson';
@@ -764,13 +767,16 @@ export const COMMAND_SHORTCUTS = Object.fromEntries(
  * segment's or angle's label; for points `undefined` means the row name and ''
  * none. The marks the graph editor's selection bar sets (Epo 2026-12-05, D1)
  * are kept: `dotless`, `measure`, `arcs`, `reflex` and `clockwise`. */
-export type RowStyle = {
-  dash?: boolean;
+export type RowStyle = LineStyle & {
+  parallel?: Count;
+  hatch?: boolean;
+  fillTo?: string | string[];
+  fillRange?: Vec;
+  labelOffset?: Vec;
   ticks?: number;
-  /** A segment's arrowhead, kept: no row writes one yet. */
-  arrow?: boolean;
+  arrow?: boolean | 'both';
+  leader?: boolean;
   shade?: boolean;
-  hidden?: boolean;
   label?: string;
   dotless?: boolean;
   measure?: boolean;
@@ -806,15 +812,26 @@ export type GraphRow =
     };
 
 const STYLE_KEYS: Record<RowElement['type'], (keyof RowStyle)[]> = {
-  angle: ['hidden', 'label', 'measure', 'arcs', 'reflex'],
-  arc: ['dash', 'hidden', 'clockwise'],
-  circle: ['dash', 'hidden'],
-  expression: ['dash', 'hidden'],
-  line: ['dash', 'hidden'],
-  point: ['hidden', 'dotless'],
-  polygon: ['dash', 'shade', 'hidden'],
-  sector: ['dash', 'shade', 'hidden', 'clockwise'],
-  segment: ['dash', 'ticks', 'arrow', 'hidden', 'label', 'measure'],
+  angle: ['hidden', 'label', 'labelOffset', 'measure', 'arcs', 'reflex'],
+  arc: ['dash', 'weight', 'hidden', 'clockwise', 'fillTo', 'hatch'],
+  circle: ['dash', 'weight', 'hidden'],
+  expression: ['dash', 'weight', 'hidden', 'fillTo', 'fillRange', 'hatch'],
+  line: ['dash', 'weight', 'hidden'],
+  point: ['hidden', 'dotless', 'labelOffset'],
+  polygon: ['dash', 'weight', 'shade', 'hatch', 'hidden'],
+  sector: ['dash', 'weight', 'shade', 'hatch', 'hidden', 'clockwise'],
+  segment: [
+    'dash',
+    'weight',
+    'ticks',
+    'parallel',
+    'arrow',
+    'leader',
+    'hidden',
+    'label',
+    'labelOffset',
+    'measure',
+  ],
   text: ['hidden'],
 };
 
@@ -823,8 +840,20 @@ export const styleKeys = (type: RowElement['type']) => STYLE_KEYS[type];
 
 function styled<T extends RowElement>(element: T, style: RowStyle): T {
   const out: Record<string, unknown> = { ...element };
-  for (const key of STYLE_KEYS[element.type])
+  for (const key of STYLE_KEYS[element.type]) {
+    // A command can replace a formula in the same row. An arc's boundary
+    // alone cannot turn into a filled function, or vice versa.
+    if (key === 'fillTo' || key === 'hatch') {
+      if (
+        element.type === 'expression' &&
+        (!style.fillRange || Array.isArray(style.fillTo))
+      )
+        continue;
+      if (element.type === 'arc' && (!style.fillTo || style.fillRange))
+        continue;
+    }
     if (key !== 'label' && style[key]) out[key] = style[key];
+  }
   if ((element.type === 'angle' || element.type === 'segment') && style.label)
     out.label = style.label;
   return out as T;
@@ -879,15 +908,7 @@ export function rowsFromElements(elements: GraphElement[]): GraphRow[] {
         size: element.size,
         text: element.text,
       };
-    const style: RowStyle = {};
-    for (const key of STYLE_KEYS[element.type])
-      if (key !== 'label' && key in element)
-        Object.assign(style, { [key]: element[key as keyof typeof element] });
-    if (
-      (element.type === 'angle' || element.type === 'segment') &&
-      element.label
-    )
-      style.label = element.label;
+    const style = styleOf(element);
     if (element.type === 'point') {
       const name = rowNames.get(element.id);
       if (element.name !== name) style.label = element.name ?? '';
@@ -1149,8 +1170,7 @@ function toolPointRow(
     },
     style: {
       ...(label !== undefined && { label }),
-      ...(element.hidden && { hidden: true }),
-      ...(element.dotless && { dotless: true }),
+      ...styleOf(element),
     },
   };
 }
@@ -1267,9 +1287,10 @@ export function rowsAfterEdit(
         },
       ];
     if (element.type === 'point') return row ? [row] : [];
-    // Tools move a function only by retyping its row.
+    // A function's bar restyles the curve, leaving its typed LaTeX alone.
     if (element.type === 'expression') {
-      if (row) return [row];
+      if (row?.kind === 'expression')
+        return [{ ...row, style: styleOf(element) }];
       throw new Error('No tool makes a function');
     }
     return [

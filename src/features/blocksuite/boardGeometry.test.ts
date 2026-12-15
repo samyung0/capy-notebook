@@ -4,6 +4,7 @@ import { pathOf, smoothHandles } from '@/features/graph/marks';
 import {
   clockAngle,
   minorStep,
+  pointerAngle,
   snapTo,
   ticks,
   type Vec,
@@ -106,4 +107,13 @@ it("gives a loop's seam both handles, smooth across it", () => {
   const [[ax, ay], [bx, by]] = handles[0];
   // In and out lie on one line through the seam.
   expect(ax * by - ay * bx).toBeCloseTo(0);
+});
+
+it('keeps the fractional angle for slice picks while snapping drawn spokes', () => {
+  for (const degrees of [89.8, 10.55]) {
+    const t = (degrees * Math.PI) / 180;
+    const at: Vec = [Math.sin(t), Math.cos(t)];
+    expect(pointerAngle([0, 0], at)).toBeCloseTo(degrees, 8);
+    expect(clockAngle([0, 0], at)).toBe(Math.round(degrees));
+  }
 });

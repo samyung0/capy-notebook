@@ -811,6 +811,30 @@ export const BOARD_CATALOG = {
           "value": "boolean"
         },
         {
+          "name": "hideGrid",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "hideNumbers",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "hideXAxis",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "hideYAxis",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
           "name": "polar",
           "required": false,
           "unset": true,
@@ -820,6 +844,12 @@ export const BOARD_CATALOG = {
           "name": "ppu",
           "required": true,
           "unset": false,
+          "value": "positive"
+        },
+        {
+          "name": "ppuY",
+          "required": false,
+          "unset": true,
           "value": "positive"
         },
         {
@@ -944,6 +974,81 @@ export const BOARD_CATALOG = {
           "required": true,
           "unset": false,
           "value": "keyed:SPOKES_MAX:spoke"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
+      ]
+    },
+    {
+      "type": "statistics",
+      "boards": [
+        "question",
+        "workspace"
+      ],
+      "assets": {
+        "file": "none",
+        "counts": false
+      },
+      "picture": "itself",
+      "card": "sketch",
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "data",
+          "required": true,
+          "unset": false,
+          "value": "statisticsData"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
         },
         {
           "name": "xywh",
@@ -2011,6 +2116,10 @@ export const BOARD_CATALOG = {
     },
     "plane": {
       "fit": false,
+      "hideGrid": false,
+      "hideNumbers": false,
+      "hideXAxis": false,
+      "hideYAxis": false,
       "polar": false,
       "rotate": 0
     },
@@ -2038,6 +2147,9 @@ export const BOARD_CATALOG = {
       "pitch": 24,
       "rotate": 0,
       "yaw": -34
+    },
+    "statistics": {
+      "rotate": 0
     },
     "text": {
       "color": {
@@ -2178,6 +2290,8 @@ export const BOARD_CATALOG = {
     ]
   },
   "limits": {
+    "ANSWER_AREA_HEIGHT": 1200,
+    "ANSWER_AREA_WIDTH": 1920,
     "AXIS_LINES_MAX": 100,
     "AXIS_MAX": 1000000000,
     "BARS_MAX": 24,
@@ -2189,33 +2303,52 @@ export const BOARD_CATALOG = {
     "DRAWN_PICTURE_MAX": 1048576,
     "ELEMENTS_MAX": 100,
     "ELEMENT_SIDE_MAX": 5000000,
+    "EXAM_GRID_DIVISIONS_MAX": 10,
+    "EXAM_GRID_INTERVALS_MAX": 100,
     "HIGHLIGHTER_WIDTH_MAX": 30,
     "HIGHLIGHTER_WIDTH_MIN": 10,
     "IMAGE_MAX_SIDE": 2400,
     "LABELS_MAX": 60,
     "LABEL_LENGTH_MAX": 24,
+    "LABEL_OFFSET_MAX": 512,
     "LATEX_MAX": 2000,
     "LINE_WIDTH_MAX": 12,
     "LINE_WIDTH_MIN": 2,
     "LINK_URL_MAX": 2048,
     "LIST_ORDER_MAX": 9999,
+    "MARKING_IMAGE_SIDE": 1568,
     "MATERIAL_ID_MAX": 64,
     "NOTE_BLOCKS_MAX": 100,
+    "NOTE_DEPTH_MAX": 64,
     "NUMBER_MAX": 1000000000000,
     "PICTURE_LABEL_MAX": 120,
     "PICTURE_REF_MAX": 2048,
     "PLANE_ZOOM_MAX": 1000000,
+    "QUESTION_FADE_PERCENT": 25,
     "RADIUS_MAX": 1000,
     "SHAPE_CORNERS_MAX": 12,
     "SHAPE_CORNERS_MIN": 3,
     "SHAPE_MARKS_MAX": 100,
+    "SOLID_EDGES_MAX": 48,
+    "SOLID_FACES_MAX": 24,
+    "SOLID_FACE_CORNERS_MAX": 8,
     "SOLID_MARKS_KEPT_MAX": 128,
     "SOLID_MARKS_MAX": 32,
+    "SOLID_MARK_PARTS_MAX": 3,
+    "SOLID_NET_OPEN_MAX": 100,
     "SOLID_PARTS_MAX": 4,
     "SOLID_SIZE_MAX": 20,
     "SOLID_SIZE_MIN": 1,
     "SOLID_TEXT_MAX": 16,
+    "SOLID_VERTICES_MAX": 24,
     "SPOKES_MAX": 60,
+    "STATS_BINS_MAX": 24,
+    "STATS_KEY_MAX": 48,
+    "STATS_LABEL_MAX": 32,
+    "STATS_LEAVES_MAX": 32,
+    "STATS_ROWS_MAX": 16,
+    "STATS_STEM_MAX": 6,
+    "STATS_VALUE_MAX": 1000000,
     "TEXT_SIZE_MAX": 96,
     "TEXT_SIZE_MIN": 8
   },
@@ -2274,6 +2407,14 @@ export const BOARD_CATALOG = {
         "plane"
       ],
       "what": "ppu",
+      "min": 0.000001,
+      "max": 1000000
+    },
+    {
+      "kinds": [
+        "plane"
+      ],
+      "what": "ppuY",
       "min": 0.000001,
       "max": 1000000
     },

@@ -1,5 +1,7 @@
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useId,
@@ -20,6 +22,7 @@ import {
   pictureAddRefusal,
   picturesRefusal,
 } from '@/features/blocksuite/serverDrawn';
+import { useStatisticsEditor } from '@/features/blocksuite/useStatisticsEditor';
 import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -41,6 +44,8 @@ import {
   holdOpenDrawing,
   releaseDrawingPictures,
 } from './drawingValue';
+
+const CopyCanvasDialog = lazy(() => import('./CopyCanvasDialog'));
 
 type Board = ReturnType<typeof mountDrawingBoard>;
 
@@ -162,6 +167,7 @@ export default function DrawingBoardScreen({
   const screenRef = useRef<HTMLDivElement>(null);
   const inDialog = useContext(InDialog);
   const { openPlane, planeEditor } = usePlaneEditor();
+  const { openStatistics, statisticsEditor } = useStatisticsEditor();
   /** Names this board's pictures in the page's memory where no draft does. */
   const screen = useId();
   // The board mounts once; closing reads the latest handler.
@@ -185,6 +191,7 @@ export default function DrawingBoardScreen({
   // Desktop shows the question until hidden; a phone folds it to one line.
   const [shown, setShown] = useState(true);
   const [unfolded, setUnfolded] = useState(false);
+  const [copying, setCopying] = useState<Board | null>(null);
   // Done found something outside the area: it asks first.
   const [outside, setOutside] = useState(false);
   const copy = outsideCopy[canvas ? 'canvas' : 'answer'];
@@ -295,7 +302,12 @@ export default function DrawingBoardScreen({
               },
             },
             onChange: readOnly ? undefined : keep,
+            onCopyCanvas:
+              !readOnly && isServerDrawn({ canvas, sample })
+                ? () => setCopying(board.current)
+                : undefined,
             openPlane,
+            openStatistics,
             serverDrawn: isServerDrawn({ canvas, sample }),
             ...(question && {
               question: { board: question, tip: m.question_canvas_tip() },
@@ -329,6 +341,7 @@ export default function DrawingBoardScreen({
       if (pending) void write();
       board.current?.unmount('save');
       board.current = null;
+      setCopying(null);
     };
   }, [answering, canvas, draft, question, readOnly, sample, saved]);
   useEffect(() => {
@@ -399,7 +412,7 @@ export default function DrawingBoardScreen({
       userToast({ title: m.drawing_answer_too_big(), variant: 'error' });
       return;
     }
-    const tooMany = picturesRefusal(current.pictureCount(), { canvas, sample });
+    const tooMany = picturesRefusal(current.pictureCount());
     if (tooMany) {
       userToast({ title: tooMany, variant: 'error' });
       return;
@@ -468,6 +481,7 @@ export default function DrawingBoardScreen({
   // as it is now.
   useEffect(() => {
     if (hidden) {
+      setCopying(null);
       setOutside(false);
       board.current?.putAway();
     } else if (mountNow.current) mountNow.current();
@@ -512,6 +526,22 @@ export default function DrawingBoardScreen({
       {inDialog && !hidden && <OverDialog area={screenRef} />}
       <div className="absolute inset-0 [&>div]:h-full" ref={host} />
       {planeEditor}
+      {statisticsEditor}
+      {copying && !hidden && copying === board.current && (
+        <Suspense fallback={null}>
+          <CopyCanvasDialog
+            onAdd={(addition, files) => {
+              if (board.current !== copying || hiddenNow.current) return;
+              copying.addCopy(addition, files);
+              copying.fit(fitPadding(readOnly));
+              setCopying(null);
+            }}
+            onClose={() => setCopying(null)}
+            prepare={copying.prepareCopy}
+            sample={sample}
+          />
+        </Suspense>
+      )}
       {!ready && (
         <div className="absolute inset-0 grid place-items-center">
           <Spinner />

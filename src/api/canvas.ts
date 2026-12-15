@@ -6,6 +6,7 @@ import type {
   CanvasListItem as GenCanvasListItem,
   CanvasPage as GenCanvasPage,
 } from '@/api/gen/model';
+import type { CanvasSnapshotBody } from '@/api/types';
 
 /** A person's canvases (Epo 2026-11-09): their own, and any number in each
  * workspace (Epo 2026-11-12). A canvas's drawing lives in its collaboration
@@ -25,11 +26,13 @@ export type CanvasPage = GenCanvasPage;
 export const listCanvases = (
   cursor: string,
   workspaceId: string | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includeShared?: boolean
 ) => {
   const query = new URLSearchParams();
   if (cursor) query.set('cursor', cursor);
   if (workspaceId) query.set('workspaceId', workspaceId);
+  if (includeShared) query.set('includeShared', 'true');
   const qs = query.toString();
   return api.get<CanvasPage>(`/canvases${qs ? `?${qs}` : ''}`, { signal });
 };
@@ -55,11 +58,22 @@ export const shareCanvas = (id: string, shared: boolean) =>
     shared,
   });
 
-export const canvasesQuery = (workspaceId?: string) =>
+export const canvasesQuery = (workspaceId?: string, includeShared?: true) =>
   infiniteQueryOptions({
     getNextPageParam: (last: CanvasPage) => last.nextCursor || undefined,
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) =>
-      listCanvases(pageParam, workspaceId, signal),
-    queryKey: [...qk.canvases, workspaceId ?? ''],
+      listCanvases(pageParam, workspaceId, signal, includeShared),
+    queryKey: [
+      ...qk.canvases,
+      includeShared ? { includeShared } : (workspaceId ?? ''),
+    ],
+  });
+
+/** Copy picker only. The account's switcher keeps listing one's own. */
+export const copyCanvasesQuery = () => canvasesQuery(undefined, true);
+
+export const canvasSnapshot = (id: string, signal?: AbortSignal) =>
+  api.get<CanvasSnapshotBody>(`/canvases/${encodeURIComponent(id)}/snapshot`, {
+    signal,
   });

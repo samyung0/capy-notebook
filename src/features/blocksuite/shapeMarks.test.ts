@@ -3,6 +3,7 @@ import type { GraphElement } from '@/features/graph/model';
 import {
   isShapeMark,
   markOfGraph,
+  marksBox,
   marksToGraph,
   markTypeOf,
   outlineElement,
@@ -346,4 +347,29 @@ describe('the board rules', () => {
     ])
       expect(isShapeMark(mark)).toBe(false);
   });
+});
+
+it('keeps moved labels within the drawn extent at unequal scales', () => {
+  expect(
+    marksBox(
+      [
+        {
+          coords: [-1, 0],
+          id: 'A',
+          labelOffset: [-40, 12],
+          name: 'A',
+          type: 'point',
+        },
+        { coords: [1, 0], id: 'B', type: 'point' },
+        {
+          id: 's',
+          labelOffset: [60, -20],
+          measure: true,
+          points: ['A', 'B'],
+          type: 'segment',
+        },
+      ],
+      [20, 4]
+    )
+  ).toEqual([-3, -3, 3, 5]);
 });

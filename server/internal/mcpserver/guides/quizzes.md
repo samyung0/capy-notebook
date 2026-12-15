@@ -1,6 +1,6 @@
 # Quizzes
 
-A quiz holds questions. fetch shows them as JSON in the stored format, with answers, solutions and mark schemes only when the user may edit the quiz.
+A quiz holds questions. fetch shows them as JSON in the stored format, with answers, solutions and mark schemes only when the user may edit the quiz. A question too large for one page shows its id, cut and the start of its JSON: fetch with block_id set to that id reads it whole, a page at a time; join the pages' text before parsing.
 
 ## Writing questions
 

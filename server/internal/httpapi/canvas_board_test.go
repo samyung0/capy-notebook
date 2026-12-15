@@ -341,3 +341,66 @@ func expectCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code, 
 		t.Errorf("%s → %d %s, want %d %s", what, rec.Code, rec.Body, status, code)
 	}
 }
+
+func TestCanvasCopyReadsLiveStateAndOnlyItsOwnPictures(t *testing.T) {
+	h, st, board := openCanvasBoardHTTP(t)
+	src := makeCanvas(t, h, st, "u_editor", "ws_e2e_private", true)
+	other := makeCanvas(t, h, st, "u_editor", "ws_e2e_private", false)
+	png := testPNG(108)
+	meta := map[string]any{"name": "diagram.png", "purpose": "image", "sizeBytes": len(png), "contentType": "image/png"}
+	for _, id := range []string{src.ID, other.ID} {
+		rec := postUpload(t, h, "/api/materials/"+id+"/editor-assets/uploads", "u_editor", meta, "image/png", png)
+		expectStatus(t, rec, http.StatusCreated, "adding an image")
+	}
+	path := "/api/canvases/" + src.ID + "/snapshot"
+	board.reply(http.StatusOK, map[string]any{"version": "v5", "state": "AAA="})
+	expectStatus(t, doReq(t, h, http.MethodGet, path, "u_other", nil), http.StatusNotFound, "a nonmember")
+	expectStatus(t, doReq(t, h, http.MethodGet, "/api/canvases/"+other.ID+"/snapshot", "u_viewer", nil), http.StatusNotFound, "another member's private board")
+	rec := doReq(t, h, http.MethodGet, path, "u_viewer", nil)
+	var snapshot struct {
+		State  string   `json:"state"`
+		Images []string `json:"ownImageAssetIds"`
+	}
+	images, err := st.CanvasImageAssets(context.Background(), src.ID)
+	if err != nil || len(images) != 1 || rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &snapshot) != nil ||
+		snapshot.State != "AAA=" || len(snapshot.Images) != 1 || snapshot.Images[0] != images[0] {
+		t.Fatalf("viewer snapshot %d %s, source pictures %v, err %v", rec.Code, rec.Body, images, err)
+	}
+	if len(board.sent) != 1 || board.paths[0] != "/internal/boards/read" || board.sent[0]["actor_user_id"] != "u_viewer" ||
+		board.sent[0]["material_id"] != src.ID || board.sent[0]["state"] != true {
+		t.Fatalf("sent %v %v", board.paths, board.sent)
+	}
+	board.reply(http.StatusConflict, map[string]any{"code": "not_found", "message": "access lost"})
+	expectStatus(t, doReq(t, h, http.MethodGet, path, "u_viewer", nil), http.StatusNotFound, "access lost at the room")
+	board.reply(http.StatusConflict, map[string]any{"code": "unavailable_target", "message": "room busy"})
+	expectCode(t, doReq(t, h, http.MethodGet, path, "u_viewer", nil), http.StatusConflict, "unavailable_target", "a busy room")
+	expectStatus(t, doReq(t, h, http.MethodDelete, "/api/materials/"+src.ID, "u_editor", nil), http.StatusNoContent, "trashing a canvas")
+	expectStatus(t, doReq(t, h, http.MethodGet, path, "u_editor", nil), http.StatusNotFound, "a trashed source")
+}
+
+func TestCanvasCopyPagesAcrossReadableWorkspaces(t *testing.T) {
+	h, st, _ := openCanvasBoardHTTP(t)
+	mine := makeCanvas(t, h, st, "u_viewer", "", false)
+	shared := makeCanvas(t, h, st, "u_editor", "ws_e2e_private", true)
+	makeCanvas(t, h, st, "u_editor", "ws_e2e_private", false)
+	page := func(user, cursor string) store.CanvasPage {
+		t.Helper()
+		rec := doReq(t, h, http.MethodGet, "/api/canvases?includeShared=true&limit=1&cursor="+cursor, user, nil)
+		var out store.CanvasPage
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("picker %d %s", rec.Code, rec.Body)
+		}
+		return out
+	}
+	first := page("u_viewer", "")
+	if len(first.Items) != 1 || first.Items[0].ID != mine.ID || first.NextCursor == "" {
+		t.Fatalf("first page %+v", first)
+	}
+	second := page("u_viewer", first.NextCursor)
+	if len(second.Items) != 1 || second.Items[0].ID != shared.ID || second.NextCursor != "" {
+		t.Fatalf("second page %+v", second)
+	}
+	if other := page("u_other", ""); len(other.Items) != 0 {
+		t.Fatalf("non-member page %+v", other)
+	}
+}

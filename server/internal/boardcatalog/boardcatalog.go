@@ -71,7 +71,7 @@ var Values = []string{
 	"connection", "shadow", "labelStyle", "labelOffset", "labelConstraints",
 	"groupChildren", "mindmapChildren", "booleanMap",
 	"background", "edgeless",
-	"polygonCorners", "marksFrame", "solidForm", "pitch",
+	"polygonCorners", "marksFrame", "solidForm", "pitch", "statisticsData",
 	"card:link", "card:material", "card:picture",
 }
 
@@ -158,6 +158,13 @@ type Prop struct {
 	Boards  []string `json:"boards"`
 }
 
+// The picture frame and coordinate guard shared with MCP preview requests.
+const (
+	AnswerAreaWidth  = 1920
+	AnswerAreaHeight = 1200
+	NumberMax        = 1_000_000_000_000
+)
+
 // Catalog is the whole list.
 type Catalog struct {
 	Boards   []string  `json:"boards"`
@@ -225,6 +232,7 @@ func ranges(limits map[string]int64, defaults map[string]map[string]any) []Range
 		{Kinds: []string{"connector"}, What: "roughness", Max: roughness("connector")},
 		{Kinds: []string{"shape"}, What: "radius", Max: limit("RADIUS_MAX")},
 		{Kinds: []string{"plane"}, What: "ppu", Min: 1 / limit("PLANE_ZOOM_MAX"), Max: limit("PLANE_ZOOM_MAX")},
+		{Kinds: []string{"plane"}, What: "ppuY", Min: 1 / limit("PLANE_ZOOM_MAX"), Max: limit("PLANE_ZOOM_MAX")},
 		{Kinds: []string{"plane"}, What: "rows", Max: limit("ELEMENTS_MAX")},
 		{Kinds: []string{"chart"}, What: "axisMax ÷ axisStep", Max: limit("AXIS_LINES_MAX")},
 		{Kinds: []string{}, What: "xywh width", Max: side},
@@ -401,8 +409,13 @@ func Get() Catalog {
 			{Type: "plane", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("elements", "keyed:ELEMENTS_MAX:graphElement"),
 				opt("fit", "boolean"),
+				opt("hideGrid", "boolean"),
+				opt("hideNumbers", "boolean"),
+				opt("hideXAxis", "boolean"),
+				opt("hideYAxis", "boolean"),
 				opt("polar", "boolean"),
 				req("ppu", "positive"),
+				opt("ppuY", "positive"),
 				opt("rotate", "number"),
 				req("x0", "number"),
 				req("xywh", "place"),
@@ -416,6 +429,13 @@ func Get() Catalog {
 				req("labels", "keyed:LABELS_MAX:pieLabel"),
 				opt("rotate", "number"),
 				req("spokes", "keyed:SPOKES_MAX:spoke"),
+				req("xywh", "place"),
+			)},
+			// One statistics data set per card. Histogram edges and frequencies
+			// must change together, even across concurrent edits.
+			{Type: "statistics", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
+				req("data", "statisticsData"),
+				opt("rotate", "number"),
 				req("xywh", "place"),
 			)},
 			{Type: "formula", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
@@ -514,12 +534,13 @@ func Get() Catalog {
 			{Flavour: "affine:page", Name: "area", Boards: []string{Question}},
 		},
 		Defaults: map[string]map[string]any{
-			"chart":     {"rotate": 0},
-			"connector": {"mode": 2, "roughness": 1.4, "stroke": "#929292", "strokeStyle": "solid", "strokeWidth": 4},
-			"formula":   {"rotate": 0},
-			"group":     {},
-			"mindmap":   {"layoutType": 0, "style": 1},
-			"plane":     {"fit": false, "polar": false, "rotate": 0},
+			"chart":      {"rotate": 0},
+			"statistics": {"rotate": 0},
+			"connector":  {"mode": 2, "roughness": 1.4, "stroke": "#929292", "strokeStyle": "solid", "strokeWidth": 4},
+			"formula":    {"rotate": 0},
+			"group":      {},
+			"mindmap":    {"layoutType": 0, "style": 1},
+			"plane":      {"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false, "polar": false, "rotate": 0},
 			"shape": {
 				"fillColor": "#fcd34d", "filled": false, "maxWidth": false, "padding": []any{10, 20},
 				"radius": 0, "rotate": 0, "roughness": 1.4, "shadow": nil, "shapeStyle": "General",
@@ -580,10 +601,21 @@ func Get() Catalog {
 			// A formula card's LaTeX, as a graph's formula.
 			"LATEX_MAX": fieldlimits.QuestionGraphLatex,
 			// A bar chart's bars and its axis top; a pie's lines and labels.
-			"BARS_MAX":   24,
-			"AXIS_MAX":   1_000_000_000,
-			"SPOKES_MAX": 60,
-			"LABELS_MAX": 60,
+			"BARS_MAX": 24,
+			// One typed statistics data set. Coordinates use up to three
+			// decimal places, frequencies are whole counts.
+			"EXAM_GRID_INTERVALS_MAX": 100,
+			"EXAM_GRID_DIVISIONS_MAX": 10,
+			"STATS_BINS_MAX":          24,
+			"STATS_VALUE_MAX":         1_000_000,
+			"STATS_ROWS_MAX":          16,
+			"STATS_STEM_MAX":          6,
+			"STATS_LEAVES_MAX":        32,
+			"STATS_KEY_MAX":           48,
+			"STATS_LABEL_MAX":         32,
+			"AXIS_MAX":                1_000_000_000,
+			"SPOKES_MAX":              60,
+			"LABELS_MAX":              60,
 			// A pie label's text size in pixels, as its frame's corners set it, as a
 			// graph label's.
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,
@@ -596,11 +628,21 @@ func Get() Catalog {
 			// 256 marks of about 0.2 KB, 0.45 KB at most as the editor makes them, so
 			// about 110 KB a card; with 128-character ids the rules allow 0.9 KB a
 			// mark, about 240 KB a card.
-			"SOLID_SIZE_MIN":  1,
-			"SOLID_SIZE_MAX":  20,
-			"SOLID_PARTS_MAX": 4,
-			"SOLID_MARKS_MAX": 32,
-			"SOLID_TEXT_MAX":  16,
+			"SOLID_SIZE_MIN":         1,
+			"SOLID_SIZE_MAX":         20,
+			"SOLID_PARTS_MAX":        4,
+			"SOLID_VERTICES_MAX":     24,
+			"SOLID_FACES_MAX":        24,
+			"SOLID_FACE_CORNERS_MAX": 8,
+			"SOLID_EDGES_MAX":        48,
+			"SOLID_MARKS_MAX":        32,
+			"SOLID_TEXT_MAX":         16,
+			// The most parts a mark stands on (an angle's three points), a net's
+			// opening in whole percent from 1, and a moved label's reach in
+			// drawing pixels each way.
+			"SOLID_MARK_PARTS_MAX": 3,
+			"SOLID_NET_OPEN_MAX":   100,
+			"LABEL_OFFSET_MAX":     fieldlimits.QuestionGraphLabelOffset,
 			// SOLID_PARTS_MAX × SOLID_MARKS_MAX (form.ts SOLID_MARKS_KEPT_MAX).
 			"SOLID_MARKS_KEPT_MAX": 4 * 32,
 			// A Shapes polygon with its own corners (a regular polygon, a shape whose
@@ -629,7 +671,7 @@ func Get() Catalog {
 			// makes (sides of 5e6, chart axes of AXIS_MAX). tiny-skia's fixed point
 			// panics from about 1e9 device pixels, below the guard: the renderer
 			// clips huge geometry, and the draw's child contains what it misses.
-			"NUMBER_MAX":            1_000_000_000_000,
+			"NUMBER_MAX":            NumberMax,
 			"LINE_WIDTH_MIN":        2,
 			"LINE_WIDTH_MAX":        12,
 			"HIGHLIGHTER_WIDTH_MIN": 10,
@@ -637,6 +679,7 @@ func Get() Catalog {
 			"RADIUS_MAX":            1000,
 			"PLANE_ZOOM_MAX":        1_000_000,
 			"NOTE_BLOCKS_MAX":       100,
+			"NOTE_DEPTH_MAX":        64,
 			"LIST_ORDER_MAX":        9999,
 			"ELEMENT_SIDE_MAX":      5_000_000,
 			"AXIS_LINES_MAX":        100,
@@ -653,6 +696,11 @@ func Get() Catalog {
 			// The levels a stored board's JSON nests at most, which Go checks
 			// and collab's question route parses (fieldlimits.DrawingBoardDepth).
 			"BOARD_JSON_DEPTH_MAX": fieldlimits.DrawingBoardDepth,
+			// A single frame for the editor, agent bounds and server picture.
+			"ANSWER_AREA_WIDTH":     AnswerAreaWidth,
+			"ANSWER_AREA_HEIGHT":    AnswerAreaHeight,
+			"MARKING_IMAGE_SIDE":    1568,
+			"QUESTION_FADE_PERCENT": 25,
 			// A picture on an answer board or a question's canvas after
 			// compression, and how many a board holds (Epo 2026-12-10, P8; the
 			// workspace canvas's are editor assets, under the plan's image cap).

@@ -5,10 +5,17 @@ import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
 import { PITCH_MAX } from '@/features/solid/figure';
 import { isSolidForm, isSolidMark } from '@/features/solid/form';
-import { AXIS_MAX, isColour, isTextSize, LABEL_LENGTH_MAX } from './boardData';
+import {
+  AXIS_MAX,
+  isColour,
+  isPieArcs,
+  isTextSize,
+  LABEL_LENGTH_MAX,
+} from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
 import { isPolygonCorners } from './polygonShape';
 import { isMarksFrame, isShapeMark } from './shapeMarks';
+import { statisticsSchema } from './statisticsData';
 import { isStrokePoints } from './strokePoints';
 
 /* The board's rules (Epo 2026-11-22, "sure A then"): what each stored canvas
@@ -324,7 +331,9 @@ const pieLabelFits = (label: Fields) =>
   isTextSize(label.size);
 /** A pie line, with the fill of the slice it starts. */
 const spokeFits = (spoke: Fields) =>
-  finite(spoke.angle) && (spoke.fill === undefined || isColour(spoke.fill));
+  finite(spoke.angle) &&
+  (spoke.arcs === undefined || isPieArcs(spoke.arcs)) &&
+  (spoke.fill === undefined || isColour(spoke.fill));
 
 const colour = plain(isColour);
 const number = plain(finite);
@@ -459,6 +468,7 @@ const NAMED: Record<Named, Rule> = {
   // A solid's parts stacked face to face, each with its id and sizes (Epo
   // 2026-12-06, C1 and parts by id).
   solidForm: plain((value) => isSolidForm(value, isId)),
+  statisticsData: plain((value) => statisticsSchema.safeParse(value).success),
   string,
   strokePoints,
   // The canvas's holder: BlockSuite's boxed map of element id to element.

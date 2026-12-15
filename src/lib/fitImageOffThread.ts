@@ -21,11 +21,16 @@ export type FitResponse =
 /** fitImage for a note, quiz, flashcard or bank image in its own worker, so
  * a large photo's decode and colour scan stay off the main thread (Q348,
  * review N5); an SVG is drawn as a PNG first, on the page (Q364). An image no
- * decoder reads or no size fits is refused with its copy. */
+ * decoder reads or no size fits is refused with its copy. Aborting `signal`
+ * stops the worker and rejects with its reason. */
 export async function fitImageOffThread(
   picked: File,
   maxBytes: number,
-  { maxSide, quality }: { maxSide?: number; quality?: number } = {}
+  {
+    maxSide,
+    quality,
+    signal,
+  }: { maxSide?: number; quality?: number; signal?: AbortSignal } = {}
 ) {
   const png = await pngFromSvg(picked).catch((error: unknown) => {
     throw error instanceof ImageUnreadableError
@@ -33,6 +38,7 @@ export async function fitImageOffThread(
       : error;
   });
   const file = png ?? picked;
+  signal?.throwIfAborted();
   return new Promise<File>((resolve, reject) => {
     const worker = new Worker(
       new URL('./fitImage.worker.ts', import.meta.url),
@@ -41,8 +47,17 @@ export async function fitImageOffThread(
         type: 'module',
       }
     );
-    worker.onmessage = ({ data }: MessageEvent<FitResponse>) => {
+    const stop = () => {
       worker.terminate();
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      stop();
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    worker.onmessage = ({ data }: MessageEvent<FitResponse>) => {
+      stop();
       if ('file' in data) return resolve(data.file);
       reject(
         data.code === 'unreadable'
@@ -53,7 +68,7 @@ export async function fitImageOffThread(
       );
     };
     worker.onerror = () => {
-      worker.terminate();
+      stop();
       reject(new Error('image compression failed'));
     };
     worker.postMessage({

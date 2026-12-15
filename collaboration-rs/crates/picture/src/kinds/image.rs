@@ -144,6 +144,7 @@ pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
     let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
     let orientation = decoder.orientation().map_err(|error| error.to_string())?;
     let (width, height) = decoder.dimensions();
+    let alpha_channel = decoder.color_type().has_alpha();
     let rgba = rgba8(decoder).map_err(|error| error.to_string())?;
     let mut image = DynamicImage::ImageRgba8(
         RgbaImage::from_raw(width, height, rgba).ok_or("pixels that don't fit their size")?,
@@ -153,11 +154,13 @@ pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
     let rgba = image.into_rgba8();
     let (width, height) = rgba.dimensions();
     let mut data = rgba.into_raw();
-    for pixel in data.as_chunks_mut::<4>().0 {
-        let alpha = u16::from(pixel[3]);
-        for channel in &mut pixel[..3] {
-            // Rounded as tiny-skia premultiplies.
-            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+    if alpha_channel {
+        for pixel in data.as_chunks_mut::<4>().0 {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel[..3] {
+                // Rounded as tiny-skia premultiplies.
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
         }
     }
     let size = IntSize::from_wh(width, height).ok_or("a picture with no pixels")?;
@@ -188,6 +191,16 @@ fn rgba8(decoder: impl ImageDecoder) -> image::ImageResult<Vec<u8>> {
     let at = length - total;
     decoder.read_image(&mut data[at..])?;
     if colour == ColorType::Rgba8 {
+        return Ok(data);
+    }
+    // The common JPEG / RGB PNG path knows its three channels up front.
+    // Read the whole pixel before writing, since the last few overlap.
+    if colour == ColorType::Rgb8 {
+        for i in 0..pixels {
+            let from = at + 3 * i;
+            let pixel = [data[from], data[from + 1], data[from + 2], 255];
+            data[4 * i..4 * i + 4].copy_from_slice(&pixel);
+        }
         return Ok(data);
     }
     for i in 0..pixels {

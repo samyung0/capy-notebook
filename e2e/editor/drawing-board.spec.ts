@@ -26,7 +26,12 @@ async function openBoard(page: Page, url = '/dev/drawing') {
 
 /** Picks a piece out of a toolbar slot (a click lifts it) and drops it in the middle
  * of the board. */
-async function placePiece(page: Page, slot: string, kind: string) {
+async function placePiece(
+  page: Page,
+  slot: string,
+  kind: string,
+  dropX = slot === 'capy-misc-panel' ? 0.25 : 0.5
+) {
   // The dev scenario panel sits over the toolbar's right end.
   await page.addStyleTag({
     content: '[data-testid="mock-scenario-panel"] { display: none; }',
@@ -44,7 +49,7 @@ async function placePiece(page: Page, slot: string, kind: string) {
   if (!board) throw new Error('no board');
   // Misc's panel covers the board's middle, and a drop on it puts nothing down.
   const middle = [
-    board.x + board.width * (slot === 'capy-misc-panel' ? 0.25 : 0.5),
+    board.x + board.width * dropX,
     board.y + board.height * 0.4,
   ] as const;
   await page.mouse.move(...middle, { steps: 6 });
@@ -52,8 +57,8 @@ async function placePiece(page: Page, slot: string, kind: string) {
 }
 
 /** A point on the first card, from 0 to 1 across it, on the page. */
-async function onCard(page: Page) {
-  const box = (await page.evaluate(() => {
+async function onCard(page: Page, cardType = 'plane') {
+  const box = (await page.evaluate((wanted) => {
     const root = document.querySelector('affine-edgeless-root') as unknown as {
       getBoundingClientRect(): DOMRect;
       gfx: {
@@ -70,7 +75,7 @@ async function onCard(page: Page) {
       };
     };
     const card = root.gfx.layer.canvasElements.find(
-      ({ type }) => type === 'plane'
+      ({ type }) => type === wanted
     );
     if (!card) throw new Error('no card');
     const rect = root.getBoundingClientRect();
@@ -85,7 +90,7 @@ async function onCard(page: Page) {
       x: rect.x + left,
       y: rect.y + top,
     };
-  })) as { h: number; w: number; x: number; y: number };
+  }, cardType)) as { h: number; w: number; x: number; y: number };
   return (x: number, y: number) =>
     [box.x + x * box.w, box.y + y * box.h] as const;
 }
@@ -1030,7 +1035,7 @@ test('in a plane, selected points move together, and the eraser takes what its r
   expect(spokes).toBeCloseTo(Math.round(spokes), 6);
 
   // A label goes wherever it's dragged, off the rings and spokes (Epo 2026-11-13).
-  await page.getByRole('button', { name: 'Label' }).click();
+  await page.getByRole('button', { exact: true, name: 'Label' }).click();
   await page.mouse.click(...polar(0.4, 0.6));
   await page.keyboard.type('Here');
   await page.keyboard.press('Enter');
@@ -1740,7 +1745,7 @@ test('bar and pie charts are their own cards, with no coordinates', async ({
               axisMax: number;
               barList: { label: string; value: number }[];
               labelList: { reach: number; text: string }[];
-              spokeList: unknown[];
+              spokeList: { arcs?: number }[];
               type: string;
             }[];
           };
@@ -1751,6 +1756,7 @@ test('bar and pie charts are their own cards, with no coordinates', async ({
           ({ type }) => type === 'chart'
         ) ?? {};
       return {
+        arcs: spokeList?.[0]?.arcs,
         axisMax,
         labels: labelList?.map(({ text }) => text),
         reaches: labelList?.map(({ reach }) => reach),
@@ -1816,6 +1822,11 @@ test('bar and pie charts are their own cards, with no coordinates', async ({
   await toolbar.getByLabel('Edit the chart').click();
   await page.mouse.click(...at(0.7, 0.5));
   await expect.poll(async () => (await chart()).spokes).toBe(2);
+  await page.getByRole('button', { name: /Mark a slice angle/ }).click();
+  for (const arcs of [1, 2, 3, undefined]) {
+    await page.mouse.click(...at(0.55, 0.3));
+    await expect.poll(async () => (await chart()).arcs).toBe(arcs);
+  }
   await page.getByRole('button', { name: 'Type a label' }).click();
   await page.mouse.click(...at(0.55, 0.3));
   await page.locator('.capy-chart-label').fill('Science');
@@ -2652,6 +2663,8 @@ test("a plane's curve bends by its stroke, and the workspace's objects list plot
               elementList: {
                 coords?: Vec[];
                 handles?: [Vec, Vec][];
+                fillRange?: Vec;
+                hatch?: boolean;
                 latex?: string;
                 type: string;
               }[];
@@ -2712,6 +2725,31 @@ test("a plane's curve bends by its stroke, and the workspace's objects list plot
       )
     )
     .toEqual([expect.stringContaining('\\sin')]);
+  // Shading changes the row's style while keeping its typed formula.
+  await planeEditor(page)
+    .getByRole('button', { name: 'More actions' })
+    .last()
+    .click();
+  await page
+    .getByRole('combobox', { name: 'Shading' })
+    .click({ timeout: 4500 });
+  await page.getByRole('option', { name: 'Hatched' }).click();
+  for (const [name, value] of [
+    ['x minimum', '0'],
+    ['x maximum', '3'],
+  ]) {
+    const input = page.getByRole('spinbutton', { name });
+    await input.fill(value);
+    await input.press('Enter');
+  }
+  await expect
+    .poll(async () => (await marks()).find((m) => m.type === 'expression'))
+    .toMatchObject({
+      fillRange: [0, 3],
+      hatch: true,
+      latex: expect.stringContaining('\\sin'),
+    });
+  await page.keyboard.press('Escape');
   // It takes the graph dialog's rows too: named points and what's built on them.
   for (const row of ['A=(1,2)', 'B=(4,3)', 'segment(A,B)']) await typeRow(row);
   await expect
@@ -3598,4 +3636,1635 @@ test('a preview draws every kind on the board from its data, framed as the image
       ['AAAA']
     )
   ).toBe('BoardLoadError');
+});
+
+for (const width of [360, 1280]) {
+  test(`Cartesian paper and independent Y scale survive reopening at ${width}px`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ height: 740, width });
+    await openBoard(page);
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    const open = async () => {
+      const card = await onCard(page);
+      await page.mouse.dblclick(...card(0.5, 0.5));
+      await expect(planeEditor(page)).toBeVisible();
+      return planeMenu(page);
+    };
+    const menu = await open();
+    const toggle = (name: string) =>
+      menu.getByRole('switch', { exact: true, name });
+    const equal = menu.getByRole('button', { name: 'Use equal units' });
+    await menu.getByRole('button', { name: 'Increase Y scale' }).click();
+    await expect(equal).toHaveText('Y 2×');
+    for (const name of ['Grid', 'Y axis', 'Numbers'])
+      await toggle(name).click();
+    await expect(toggle('X axis')).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle('Numbers')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(planeEditor(page)).toHaveCount(0);
+    await open();
+    await expect(equal).toHaveText('Y 2×');
+    for (const name of ['Grid', 'Y axis', 'Numbers'])
+      await expect(toggle(name)).toHaveAttribute('aria-checked', 'false');
+    await equal.click();
+    await expect(equal).toHaveText('Y 1×');
+  });
+}
+
+for (const width of [360, 1280]) {
+  test(`exam line styles persist at ${width}px`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ height: 740, width });
+    await openBoard(page);
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    await page.mouse.dblclick(...(await onCard(page))(0.5, 0.5));
+    await expect(planeEditor(page)).toBeVisible();
+    const at = await onPlane(page);
+    const button = (name: string) =>
+      page.getByRole('button', { exact: true, name });
+    await button('Segment between two points').click();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(0.28, 0.48));
+    await page.mouse.click(...at(0.72, 0.48));
+    await button('Select').click();
+    await page.mouse.click(...at(0.5, 0.48));
+    await expect(button('Line style')).toBeVisible({ timeout: 4500 });
+    await button('Line style').click();
+    const field = (name: string) =>
+      page.getByRole('combobox', { exact: true, name });
+    for (const [name, value] of [
+      ['Line', 'Dotted'],
+      ['Line weight', 'Bold'],
+      ['Parallel marks', '2'],
+      ['Arrowheads', 'Both ends (dimension)'],
+    ]) {
+      await expect(field(name)).toBeInViewport();
+      await field(name).click();
+      await page.getByRole('option', { exact: true, name: value }).click();
+      await expect(field(name)).toHaveText(value);
+    }
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(0.5, 0.7));
+    await page.mouse.click(...at(0.5, 0.48));
+    await button('Line style').click();
+    await expect(field('Parallel marks')).toHaveText('2');
+    await expect(field('Line')).toHaveText('Dotted');
+    await expect(field('Line weight')).toHaveText('Bold');
+    await expect(field('Arrowheads')).toHaveText('Both ends (dimension)');
+    await page.keyboard.press('Escape');
+    const before = await marks(page);
+    await button('Construct').click();
+    await field('Construction').click();
+    await page.getByRole('option', { name: 'Divide in a ratio' }).click();
+    await page.getByLabel('First part', { exact: true }).fill('2');
+    await page.getByLabel('Second part', { exact: true }).fill('3');
+    await button('Add construction').click();
+    await expect.poll(() => marks(page)).toBe(before + 1);
+  });
+}
+
+test('solid segment controls keep Auto and offer explicit exam styles', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] { display:none; }',
+  });
+  const at = await onCard(page);
+  await page.locator('capy-shape-button').first().click();
+  await page.getByRole('button', { exact: true, name: 'Cuboid' }).click();
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await page
+    .getByRole('button', { name: 'Segment between two points' })
+    .click({ timeout: 6500 });
+  const panel = page.locator('.capy-solid-panel');
+  const field = (name: string) =>
+    panel.getByRole('combobox', { exact: true, name });
+  await expect(field('Line style')).toHaveText('Auto');
+  await pickOption(field('Line style'), 'Dotted');
+  await pickOption(field('Weight'), 'Bold');
+  await pickOption(field('Parallel marks'), '2');
+  await pickOption(field('Equal-side marks'), '3');
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ height: 740, width });
+    await expect(field('Line style')).toHaveText('Dotted');
+    await expect(field('Weight')).toHaveText('Bold');
+    await expect(field('Parallel marks')).toHaveText('2');
+    await expect(field('Parallel marks')).toBeInViewport();
+    await expect(field('Equal-side marks')).toHaveText('3');
+    await expect(field('Equal-side marks')).toBeInViewport();
+  }
+  await pickOption(field('Line style'), 'Auto');
+  await expect(field('Line style')).toHaveText('Auto');
+});
+
+test('the teacher authors an unequal-bin histogram while the student keeps the manual tools', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate('window.__mount({plane:true,serverDrawn:true})');
+  await placePiece(page, 'capy-misc-panel', 'histogram');
+  const dialog = page.getByRole('dialog', { name: 'Histogram' });
+  await expect(dialog).toBeVisible({ timeout: 8000 });
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  await field('X axis').fill('Time (min)');
+  await field('Y axis').fill('Frequency density');
+  await field('First lower edge').fill('0');
+  await field('Upper edge 1').fill('5');
+  await field('Frequency 1').fill('15');
+  await dialog.getByRole('button', { name: 'Add bin' }).click();
+  await field('Upper edge 2').fill('5');
+  await field('Frequency 2').fill('20');
+  const commit = dialog.getByRole('button', { name: 'Save' });
+  await expect(commit).toBeDisabled();
+  await field('Upper edge 2').fill('15');
+  await expect(commit).toBeEnabled();
+  await commit.click();
+  await expect.poll(() => canvas(page)).toContain('statistics');
+  await page
+    .locator('affine-toolbar-widget')
+    .getByLabel('Edit the chart')
+    .click({ timeout: 6000 });
+  await expect(field('Frequency 2')).toHaveValue('20');
+  await field('Frequency 2').fill('30');
+  await commit.click();
+  const saved = await save(page);
+  await page.evaluate(
+    `window.__mount({ answering:true, question:{board:${JSON.stringify(saved)},tip:'Question'} })`
+  );
+  // A supplied diagram is visible and locked, and does not count as a student's answer.
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await expect
+    .poll(() =>
+      page.evaluate(`[${card}?.isLocked(),${card}?.data.frequencies]`)
+    )
+    .toEqual([true, [15, 30]]);
+  expect(await canvas(page)).toEqual([]);
+  await page.locator('capy-misc-button').click();
+  const panel = page.locator('capy-misc-panel');
+  await expect(panel.locator('.tile[data-kind="bar"]')).toBeVisible();
+  await expect(
+    panel.locator(
+      '[data-kind="examGrid"],[data-kind="examBars"],[data-kind="histogram"],[data-kind="stemLeaf"],[data-kind="box"],[data-kind="frequencyPolygon"],[data-kind="cumulativeFrequency"]'
+    )
+  ).toHaveCount(0);
+});
+test('a workspace box plot saves the five entered values', async ({ page }) => {
+  test.slow();
+  await page.goto('/workspaces/ws_bio?view=canvas');
+  await page.waitForFunction(
+    () => (window as unknown as { __board?: unknown }).__board
+  );
+  await placePiece(page, 'capy-misc-panel', 'box');
+  const d = page.getByRole('dialog', { name: 'Box plot' });
+  await expect(d).toBeVisible({ timeout: 8000 });
+  for (const [name, value] of [
+    ['Minimum', '2'],
+    ['Lower quartile', '5'],
+    ['Median', '8'],
+    ['Upper quartile', '9'],
+    ['Maximum', '16'],
+  ])
+    await d.getByLabel(name, { exact: true }).fill(value);
+  await d.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => canvas(page)).toContain('statistics');
+  await page
+    .locator('affine-toolbar-widget')
+    .getByLabel('Edit the chart')
+    .click({ timeout: 6000 });
+  const median = d.getByLabel('Median', { exact: true });
+  await median.fill('7');
+  // A collaborator updates the same plot while the dialog is open.
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await page.evaluate(
+    `{const chart=${card}; chart.surface.store.transact(()=>{chart.data={kind:'box',values:[2,5,6,9,16]};});}`
+  );
+  await d.getByRole('button', { name: 'Save' }).click();
+  await expect(d.getByText(/This diagram changed/)).toBeVisible();
+  await expect(median).toHaveValue('7');
+  expect(await page.evaluate(`${card}.data.values[2]`)).toBe(6);
+});
+test.describe('phone statistics', () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { height: 760, width: 360 },
+  });
+  test('a blank exam grid opens for editing on a phone', async ({ page }) => {
+    test.slow();
+    await openBoard(page);
+    await page.evaluate('window.__mount({serverDrawn:true})');
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    const next = page.locator('.senior-nav-button-wrapper.next icon-button');
+    await next.tap();
+    await next.tap();
+    await page.locator('capy-misc-button').tap();
+    const tile = page.locator('capy-misc-panel [data-kind="examGrid"]');
+    await expect(tile).toBeInViewport();
+    await tile.tap();
+    const dialog = page.getByRole('dialog', { name: 'Blank exam grid' });
+    await expect(dialog).toBeVisible({ timeout: 8000 });
+    for (const axis of ['X axis', 'Y axis']) {
+      for (const [label, value] of [
+        ['Minimum', '0'],
+        ['Maximum', '60'],
+        ['Tick spacing', '10'],
+        ['Subdivisions', '10'],
+      ]) {
+        await dialog
+          .getByLabel(axis + ' ' + label, { exact: true })
+          .fill(value);
+      }
+    }
+    await expect(
+      dialog.getByLabel('Y axis Subdivisions', { exact: true })
+    ).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole('button', { name: 'Save' }).tap();
+    await expect.poll(() => canvas(page)).toEqual(['statistics']);
+    await page
+      .locator('affine-toolbar-widget')
+      .getByLabel('Edit the chart')
+      .tap({ timeout: 6000 });
+    const maximum = dialog.getByLabel('Y axis Maximum', { exact: true });
+    await expect(maximum).toHaveValue('60');
+    await maximum.fill('50');
+    await dialog.getByRole('button', { name: 'Save' }).tap();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')?.data.y.max"
+        )
+      )
+      .toBe(50);
+  });
+  test('a keyed stem-and-leaf diagram keeps the gap between stems', async ({
+    page,
+  }) => {
+    test.slow();
+    await openBoard(page);
+    await page.evaluate('window.__mount({plane:true,serverDrawn:true})');
+    await page.addStyleTag({
+      content: '[data-testid="mock-scenario-panel"] { display:none; }',
+    });
+    const next = page.locator('.senior-nav-button-wrapper.next icon-button');
+    await next.tap();
+    await next.tap();
+    await page.locator('capy-misc-button').tap();
+    const tile = page.locator('capy-misc-panel [data-kind="stemLeaf"]');
+    await expect(tile).toBeVisible();
+    await expect(tile).toBeInViewport();
+    const curve = page.locator(
+      'capy-misc-panel [data-kind="cumulativeFrequency"]'
+    );
+    await expect(curve).toBeInViewport();
+    await tile.tap();
+    const d = page.getByRole('dialog', { name: 'Stem-and-leaf diagram' });
+    await expect(d).toBeVisible({ timeout: 8000 });
+    await d.getByLabel('Key', { exact: true }).fill('3 | 2 means 32');
+    for (const [i, leaves] of ['2 3 3 6', '', '1 3'].entries()) {
+      if (i) await d.getByRole('button', { name: 'Add row' }).tap();
+      await d
+        .getByLabel('Stem ' + (i + 1), { exact: true })
+        .fill(String(i + 3));
+      await d.getByLabel('Leaves ' + (i + 1), { exact: true }).fill(leaves);
+    }
+    const commit = d.getByRole('button', { name: 'Save' });
+    await expect(commit).toBeInViewport();
+    await commit.tap();
+    await expect.poll(() => canvas(page)).toContain('statistics');
+    await page
+      .locator('affine-toolbar-widget')
+      .getByLabel('Edit the chart')
+      .tap({ timeout: 5500 });
+    await expect(d.getByLabel('Leaves 2', { exact: true })).toHaveValue('');
+    await expect(d.getByLabel('Leaves 3', { exact: true })).toHaveValue('1 3');
+  });
+});
+for (const kind of ['Triangular pyramid', 'Rectangular pyramid']) {
+  test(kind + ' has independent width, depth and height', async ({ page }) => {
+    test.slow();
+    await openBoard(page);
+    const at = await onCard(page);
+    await page.locator('capy-shape-button').first().click();
+    await page
+      .getByRole('button', { exact: true, name: kind })
+      .click({ timeout: 6000 });
+    await page.mouse.click(...at(0.5, 0.4));
+    await expect.poll(() => canvas(page)).toContain('solid');
+    await page.mouse.dblclick(...at(0.5, 0.4));
+    const panel = page.locator('.capy-solid-panel');
+    await expect(panel).toBeVisible();
+    for (const [name, n] of [
+      ['Width', '6'],
+      ['Depth', '7'],
+      ['Height', '5'],
+    ]) {
+      const field = panel.getByRole('spinbutton', { name });
+      await field.fill(n, { timeout: 5000 });
+      await field.press('Enter');
+      await expect(field).toHaveValue(n);
+    }
+    await page.setViewportSize({ height: 740, width: 360 });
+    await expect(panel).toBeInViewport();
+  });
+}
+
+for (const data of [
+  {
+    edges: [120, 140, 160, 180, 200, 220],
+    frequencies: [12, 28, 30, 22, 8],
+    kind: 'frequencyPolygon',
+    title: 'Frequency polygon',
+    yLabel: 'Frequency',
+  },
+  {
+    edges: [0, 10, 20, 30, 40, 50, 60],
+    frequencies: [8, 13, 12, 17, 7, 3],
+    kind: 'cumulativeFrequency',
+    title: 'Cumulative frequency curve',
+    yLabel: 'Cumulative frequency',
+  },
+]) {
+  test(
+    data.title + ' keeps the original exam table across a save',
+    async ({ page }) => {
+      test.slow();
+      await openBoard(page);
+      await page.evaluate('window.__mount({plane:true,serverDrawn:true})');
+      await placePiece(page, 'capy-misc-panel', data.kind);
+      const dialog = page.getByRole('dialog', { name: data.title });
+      await expect(dialog).toBeVisible({ timeout: 8000 });
+      const field = (name: string) => dialog.getByLabel(name, { exact: true });
+      await field('X axis').fill('Time (minutes)');
+      await field('Y axis').fill(data.yLabel);
+      await field('First lower edge').fill(String(data.edges[0]));
+      for (const [i, n] of data.frequencies.entries()) {
+        if (i >= (data.kind === 'frequencyPolygon' ? 2 : 1))
+          await dialog.getByRole('button', { name: 'Add bin' }).click();
+        await field('Upper edge ' + (i + 1)).fill(String(data.edges[i + 1]));
+        await field('Frequency ' + (i + 1)).fill(String(n));
+      }
+      const commit = dialog.getByRole('button', { name: 'Save' });
+      await expect(commit).toBeEnabled();
+      await expect(commit).toBeInViewport({ ratio: 1 });
+      await expect(
+        dialog.getByText('Upper edge', { exact: true })
+      ).toBeInViewport({ ratio: 1 });
+      await commit.click();
+      await expect.poll(() => canvas(page)).toContain('statistics');
+      const saved = await save(page);
+      await page.evaluate(
+        `window.__mount({plane:true,serverDrawn:true,saved:${JSON.stringify(saved)}})`
+      );
+      const card =
+        "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+      await expect
+        .poll(() => page.evaluate(`${card}?.data`))
+        .toEqual({
+          edges: data.edges,
+          frequencies: data.frequencies,
+          kind: data.kind,
+          xLabel: 'Time (minutes)',
+          yLabel: data.yLabel,
+        });
+    }
+  );
+}
+
+test('students can draw on a locked blank exam grid without receiving a data series', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate(
+    "window.__mount({serverDrawn:true,answerArea:{label:'Answer area'}})"
+  );
+  await placePiece(page, 'capy-misc-panel', 'examGrid', 0.33);
+  const dialog = page.getByRole('dialog', { name: 'Blank exam grid' });
+  await expect(dialog).toBeVisible({ timeout: 8000 });
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const saveButton = dialog.getByRole('button', { name: 'Save' });
+  const data = {
+    kind: 'examGrid',
+    x: { divisions: 10, label: 'Time (min)', max: 220, min: 120, step: 20 },
+    y: { divisions: 5, label: 'Frequency', max: 35, min: 0, step: 10 },
+  };
+  for (const [name, axis] of [
+    ['X axis', data.x],
+    ['Y axis', data.y],
+  ] as const) {
+    for (const [label, value] of [
+      ['Label', axis.label],
+      ['Minimum', axis.min],
+      ['Maximum', axis.max],
+      ['Tick spacing', axis.step],
+      ['Subdivisions', axis.divisions],
+    ]) {
+      await field(name + ' ' + label).fill(String(value));
+    }
+  }
+  await field('X axis Tick spacing').fill('1');
+  await expect(saveButton).toBeDisabled();
+  await field('X axis Tick spacing').fill('20');
+  await expect(saveButton).toBeEnabled();
+
+  await saveButton.click();
+  await expect.poll(() => canvas(page)).toEqual(['statistics']);
+  const question = await save(page);
+  const mount = (saved?: string) =>
+    page.evaluate(
+      `window.__mount({answering:true,answerArea:{label:'Answer area'},saved:${JSON.stringify(saved)},question:{board:${JSON.stringify(question)},tip:'Question'}})`
+    );
+  await mount();
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await expect
+    .poll(() => page.evaluate(`[${card}?.isLocked(),${card}?.data]`))
+    .toEqual([true, data]);
+  expect(await canvas(page)).toEqual([]);
+  const at = await onCard(page, 'statistics');
+  await page.locator('edgeless-pen-tool-button').first().click();
+  await page.mouse.move(...at(0.28, 0.6));
+  await page.mouse.down();
+  for (let i = 1; i <= 15; i++)
+    await page.mouse.move(...at(0.28 + i * 0.025, 0.6 - i * 0.02));
+  await page.mouse.up();
+  await expect.poll(() => canvas(page)).toEqual(['brush']);
+  const answer = await save(page);
+  await mount(answer);
+  await expect.poll(() => canvas(page)).toEqual(['brush']);
+  expect(await page.evaluate(`[${card}.isLocked(),${card}.data]`)).toEqual([
+    true,
+    data,
+  ]);
+});
+
+test('a gridded box can become a symbolic question and then a shape alone', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate('window.__mount({serverDrawn:true})');
+  await placePiece(page, 'capy-misc-panel', 'box');
+  const dialog = page.getByRole('dialog', { name: 'Box plot' });
+  const display = async (name: string) => {
+    await dialog.getByRole('combobox', { name: 'Display' }).click();
+    await page.getByRole('option', { name }).click();
+  };
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const commit = dialog.getByRole('button', { name: 'Save' });
+  const reopen = () =>
+    page
+      .locator('affine-toolbar-widget')
+      .getByLabel('Edit the chart')
+      .click({ timeout: 6000 });
+  const data = () =>
+    page.evaluate(
+      "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')?.data"
+    );
+  const names = [
+    'Minimum',
+    'Lower quartile',
+    'Median',
+    'Upper quartile',
+    'Maximum',
+  ];
+  const values = [7, 15, 23, 37, 49];
+  await display('Numbered grid');
+  for (const [i, label] of names.entries())
+    await field(label).fill(String(values[i]));
+  for (const [label, value] of [
+    ['Minimum', '0'],
+    ['Maximum', '60'],
+    ['Tick spacing', '10'],
+    ['Subdivisions', '2'],
+    ['Label', 'Time'],
+  ])
+    await field('X axis ' + label).fill(value);
+  await commit.click();
+  await expect.poll(data).toEqual({
+    axis: { divisions: 2, label: 'Time', max: 60, min: 0, step: 10 },
+    kind: 'box',
+    values,
+  });
+  await reopen();
+  await field('X axis Maximum').fill('40');
+  await expect(commit).toBeDisabled();
+  await display('Custom labels');
+  const positions = [0, 16, 44, 80, 100];
+  const labels = ['a', '4', '', 'b', '20'];
+  for (const [i, label] of names.entries()) {
+    await field(label + ' Position').fill(String(positions[i]));
+    await field(label + ' Label').fill(labels[i]);
+  }
+  await field('X axis').fill('Hours');
+  await commit.click();
+  await expect
+    .poll(data)
+    .toEqual({ axisLabel: 'Hours', kind: 'box', labels, positions });
+  await reopen();
+  await display('Shape only');
+  await commit.click();
+  await expect.poll(data).toEqual({ kind: 'box', positions });
+});
+
+test('an exam bar height stays separate from its symbolic label on a small screen', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.evaluate('window.__mount({serverDrawn:true})');
+  await placePiece(page, 'capy-misc-panel', 'examBars');
+  const dialog = page.getByRole('dialog', { name: 'Exam bar chart' });
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ height: 780, width: 360 });
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] { display:none; }',
+  });
+  await dialog.getByRole('button', { name: 'Add bar' }).click();
+  for (const [index, v] of [
+    ['1', ['A', '40', '8']],
+    ['2', ['B', '75', 'k']],
+  ] as const) {
+    for (const [i, name] of ['Category', 'Height', 'Label'].entries()) {
+      await dialog.getByLabel(name + ' ' + index, { exact: true }).fill(v[i]);
+    }
+  }
+  await expect(dialog.getByLabel('Label 2', { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => canvas(page)).toEqual(['statistics']);
+  const saved = await save(page);
+  await page.evaluate(
+    `window.__mount({answering:true,question:{board:${JSON.stringify(saved)},tip:'Question'}})`
+  );
+  const card =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='statistics')";
+  await expect
+    .poll(() => page.evaluate(`[${card}?.isLocked(),${card}?.data.bars]`))
+    .toEqual([
+      true,
+      [
+        { category: 'A', height: 40, label: '8' },
+        { category: 'B', height: 75, label: 'k' },
+      ],
+    ]);
+});
+
+test('a teacher closes an arc with two connected sides and hatches it', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  const plane =
+    "document.querySelector('affine-edgeless-root').gfx.layer.canvasElements.find(e=>e.type==='plane')";
+  await page.evaluate(`${plane}.writeList([
+  {id:'o',type:'point',name:'O',coords:[0,0]},
+  {id:'a',type:'point',name:'A',coords:[2,0]},
+  {id:'b',type:'point',name:'B',coords:[0,2]},
+  {id:'c',type:'point',name:'C',coords:[0.5,0.5]},
+  {id:'bc',type:'segment',points:['b','c']},
+  {id:'ca',type:'segment',points:['a','c']},
+  {id:'arc',type:'arc',points:['a','b'],center:'o'}
+ ])`);
+  await page.mouse.dblclick(...(await onCard(page))(0.5, 0.5));
+  await expect(planeEditor(page)).toBeVisible();
+  await page.getByRole('button', { exact: true, name: 'Select' }).click();
+  const { points, ppu } = await planePoints(page);
+  const [x, y] = points[0].px;
+  await page.mouse.click(x + Math.SQRT2 * ppu, y - Math.SQRT2 * ppu);
+  await page
+    .getByRole('button', { exact: true, name: 'Line style' })
+    .click({ timeout: 6000 });
+  for (const [name, option] of [
+    ['Fill to', 'Segment 5'],
+    ['Next edge 2', 'Segment 6'],
+    ['Shading', 'Hatched'],
+  ]) {
+    await page
+      .getByRole('combobox', { exact: true, name })
+      .click({ timeout: 7000 });
+    await page.getByRole('option', { name: option }).click({ timeout: 5000 });
+  }
+  await expect
+    .poll(() => page.evaluate(`${plane}.elementList.find(e=>e.id==='arc')`))
+    .toMatchObject({ fillTo: ['bc', 'ca'], hatch: true });
+});
+
+test('stretching a marked square keeps the altitude perpendicular in the saved drawing', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  const gfx = "document.querySelector('affine-edgeless-root').gfx";
+  await page.evaluate(`{
+    const g=${gfx};
+    const plane=g.layer.canvasElements.find(e=>e.type==='plane');
+    const id=g.surface.addElement({type:'shape',shapeType:'rect',strokeWidth:0,
+      xywh:JSON.stringify([plane.x+plane.w/2-100,plane.y+plane.h/2-100,200,200]),
+      marks:{H:{order:'a0',element:{at:[0,0],id:'H',type:'point',shape:'rect',
+        rule:{kind:'foot',of:['rect-0','rect-2'],from:'rect-3'}}}}});
+    g.selection.set({editing:false,elements:[id]});
+  }`);
+  const right = page.locator(
+    'edgeless-selected-rect .handle[aria-label="right"]'
+  );
+  await expect(right).toBeVisible();
+  const [x, y] = await centreOf(right);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 110, y, { steps: 6 });
+  await page.mouse.up();
+  const result = await page.evaluate<{
+    w: number;
+    h: number;
+    at: number[];
+  }>(`(()=>{
+    const s=${gfx}.layer.canvasElements.find(e=>e.type==='shape');
+    return {w:s.w,h:s.h,at:s.marks.get('H').element.at};
+  })()`);
+  expect(result.w).toBeGreaterThan(result.h);
+  // Project the upper-left vertex onto the diagonal in units of the box.
+  const { w, h } = result;
+  const share = (h * h) / (w * w + h * h) - 0.5;
+  for (const coordinate of result.at) expect(coordinate).toBeCloseTo(share, 5);
+});
+
+test('attach an inverted pyramid and save the typed turn on Done', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const button = (name: string) =>
+    page.getByRole('button', { exact: true, name });
+  await page.locator('capy-shape-button').first().click();
+  await button('Square pyramid').click();
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const yaw = panel.getByRole('spinbutton', { name: /Yaw/ });
+  const pitch = panel.getByRole('spinbutton', { name: /Pitch/ });
+  await yaw.fill('40.5');
+  await pitch.fill('-20');
+  await pitch.press('Enter');
+  await button('Attach to face').click();
+  const face = panel.getByRole('combobox', { name: 'Face' });
+  await pickOption(face, 'ABE');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
+  await button('Cancel').click();
+  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveText(
+    'Square pyramid'
+  );
+  await button('Attach to face').click();
+  await pickOption(face, 'ABCD');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('5');
+  await button('Apply').click();
+  await expect(panel.getByRole('combobox', { name: 'Solid' })).toHaveText(
+    'Custom solid'
+  );
+  await button('Done').click();
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await expect(yaw).toHaveValue('40.5');
+  await expect(pitch).toHaveValue('-20');
+  await button('Edit vertices and faces').click();
+  await button('Edit as text').click();
+  await expect(page.getByRole('textbox', { name: /Vertices/ })).toHaveValue(
+    /E 0 3 0\nF 0 -8 0/
+  );
+});
+
+test('an oblique prism uses a smaller shifted footprint on the underside', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Square pyramid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Attach to face');
+  const panel = page.locator('.capy-solid-panel');
+  const apply = panel.getByRole('button', { name: 'Apply' });
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('4');
+  await panel.getByRole('spinbutton', { name: 'Base scale (%)' }).fill('50');
+  const apex = panel.getByRole('group', { name: 'Apex offset' });
+  await apex.getByRole('spinbutton', { name: 'Along AB' }).fill('1');
+  await click('Prism');
+  const top = panel.getByRole('group', { name: 'Top offset' });
+  await top.getByRole('spinbutton', { name: 'Across AB' }).fill('-1');
+  const base = panel
+    .getByRole('group', { name: 'Base offset' })
+    .getByRole('spinbutton', { name: 'Along AB' });
+  await base.fill('2');
+  await expect(apply).toBeDisabled();
+  await base.fill('0.5');
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await apply.click();
+  await click('Edit vertices and faces');
+  await click('Edit as text');
+  const vertices = page.getByRole('textbox', { name: /Vertices/ });
+  await expect(vertices).toHaveValue(/F -0.75 -3 1.25/);
+  await expect(vertices).toHaveValue(/J 0.25 -7 2.25/);
+});
+
+test('a solid net reopens on its saved layout, folds rigidly and cancels locally', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Cuboid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const shape = panel.getByRole('combobox', { exact: true, name: 'Solid' });
+  const slider = panel.getByRole('slider', { name: 'Unfold' });
+  const base = panel.getByRole('combobox', { name: 'Base face' });
+  const layout = (n: number) =>
+    panel.getByRole('button', { exact: true, name: 'Layout ' + n });
+  await click('Net');
+  await expect(slider).toHaveValue('100');
+  await layout(8).click();
+  await click('Play');
+  await expect
+    .poll(async () => Number(await slider.inputValue()))
+    .toBeLessThan(100);
+  await click('Pause');
+  await slider.fill('4');
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await click('Folded');
+  await expect(slider).toHaveValue('0');
+  await click('Cancel');
+  await expect(shape).toHaveText('Cuboid');
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Net');
+  const bounds = await panel.boundingBox();
+  await pickOption(base, 'EFGH');
+  await layout(2).click();
+  const originals = panel.getByRole('checkbox', { name: 'Original letters' });
+  await originals.check();
+  await slider.fill('66');
+  expect(await panel.boundingBox()).toEqual(bounds);
+  await click('Apply');
+  await expect(shape).toHaveText('Custom solid');
+  await click('Done');
+  await page.mouse.dblclick(...(await onCard(page, 'solid'))(0.5, 0.5));
+  await expect(shape).toHaveText('Custom solid');
+  await page.setViewportSize({ height: 780, width: 1160 });
+  await click('Net');
+  await expect(slider).toHaveValue('66');
+  await expect(base).toHaveText('EFGH');
+  await expect(layout(2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(originals).toBeChecked();
+  await click('Flat');
+  await click('Apply');
+  await click('Edit vertices and faces');
+  const part = panel.getByRole('combobox', { exact: true, name: 'Select' });
+  await expectOptions(part, /^Vertex/, 14);
+  await click('Back');
+  await click('Net');
+  await click('Folded');
+  await click('Apply');
+  await click('Edit vertices and faces');
+  await expectOptions(part, /^Vertex/, 8);
+});
+
+/** Picks an option of a shared Select; its list opens on the page, outside
+ * the panel. */
+async function pickOption(field: Locator, name: string | RegExp) {
+  await field.click();
+  await field.page().getByRole('option', { exact: true, name }).click();
+  await listGone(field.page());
+}
+
+/** Opens a shared Select, counts its options named `name`, and closes it. */
+async function expectOptions(field: Locator, name: RegExp, count: number) {
+  await field.click();
+  await expect(field.page().getByRole('option', { name })).toHaveCount(count);
+  await field.page().keyboard.press('Escape');
+  await listGone(field.page());
+}
+
+/** A closing list fades out, and holds the page's presses and keys until it has gone. */
+const listGone = (page: Page) =>
+  expect(page.locator('[data-slot="select-content"]')).toHaveCount(0);
+
+async function openPhonePyramid(page: Page) {
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Square pyramid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const choose = (name: string, label: string) =>
+    pickOption(panel.getByRole('combobox', { exact: true, name }), label);
+  const marks = () =>
+    page.evaluate(() => {
+      type Card = {
+        type: string;
+        markList: {
+          labelOffset?: number[];
+          type: string;
+          text?: string;
+          dimension?: number;
+          size?: number;
+        }[];
+      };
+      const root = document.querySelector(
+        'affine-edgeless-root'
+      ) as unknown as { gfx: { layer: { canvasElements: Card[] } } };
+      return root.gfx.layer.canvasElements.find((el) => el.type === 'solid')
+        ?.markList;
+    });
+  await page.setViewportSize({ height: 780, width: 360 });
+  return { choose, click, marks, panel };
+}
+
+test('solid card preview shows the board zoom and leaves the editor open', async ({
+  page,
+}) => {
+  const { click, panel, marks } = await openPhonePyramid(page);
+  const zoom = await page.evaluate(() => {
+    const root = document.querySelector('affine-edgeless-root') as unknown as {
+      gfx: { viewport: { zoom: number } };
+    };
+    return Math.round(root.gfx.viewport.zoom * 100);
+  });
+  await click('Card preview');
+  const dialog = page.getByRole('dialog', { name: 'Card preview' });
+  await expect(dialog).toContainText(zoom + '%');
+  await expect
+    .poll(() => dialog.locator('canvas').evaluate((c) => c.width))
+    .toBeGreaterThan(300);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  expect(await marks()).toEqual([]);
+});
+
+test('divide an edge by ratio and reversed distance, then mark an equal side', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, choose, marks, panel } = await openPhonePyramid(page);
+  const divide = async () => {
+    await click('Point');
+    await click('Divide edge');
+    await choose('Edge', 'A → B');
+  };
+  const input = (name: string) =>
+    panel.getByRole('spinbutton', { exact: true, name });
+  await divide();
+  await input('First part').fill('5');
+  await input('Second part').fill('3');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ at: { edge: [0, 1], t: 0.625 }, type: 'point' }]);
+  await divide();
+  await choose('Divide by', 'Percentage');
+  await input('Percentage').fill('62.5');
+  await expect(panel.getByRole('status')).toContainText('already a point');
+  await choose('Divide by', 'Distance');
+  await click('Reverse');
+  await input('Distance').fill('1');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { type: 'point' },
+      { at: { edge: [0, 1], t: 0.8 }, type: 'point' },
+    ]);
+  await page.setViewportSize({ height: 780, width: 1160 });
+  await click('Segment between two points');
+  await choose('Equal-side marks', '2');
+  await page.mouse.click(504, 576);
+  await page.mouse.click(762, 648);
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { type: 'point' },
+      { type: 'point' },
+      { ticks: 2, type: 'segment' },
+    ]);
+});
+
+test.describe('solid touch labels', () => {
+  test.use({ hasTouch: true });
+
+  test('a tapped dimension stays editable until Enter or a tap elsewhere', async ({
+    page,
+  }) => {
+    const { choose, click, marks } = await openPhonePyramid(page);
+    await click('Label');
+    await choose('Dimension arrows', 'Medium');
+    const field = page.locator('.capy-chart-label');
+    // AB and BC on the phone-sized pyramid.
+    await page.touchscreen.tap(139, 518);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('5 cm');
+    await expect.poll(marks).toHaveLength(0);
+    await field.fill('x cm');
+    await field.press('Enter');
+    await expect.poll(marks).toMatchObject([{ dimension: 2, text: 'x cm' }]);
+    await page.touchscreen.tap(240, 510);
+    await expect(field).toBeFocused();
+    await field.fill('y cm');
+    await page.touchscreen.tap(40, 320);
+    await expect(field).toHaveCount(0);
+    await expect
+      .poll(marks)
+      .toMatchObject([{ text: 'x cm' }, { text: 'y cm' }]);
+  });
+});
+
+test('dragging a vertex name offsets the text in one step and still allows renaming and reset', async ({
+  page,
+}) => {
+  test.slow();
+  const { marks, click } = await openPhonePyramid(page);
+  await click('Select (drag empty paper to turn)');
+  // At phone width the first move replaces the drag hint with the warning.
+  // Tap the dropped label at the same spot after undo and redo.
+  await page.mouse.move(180, 464);
+  await page.mouse.down();
+  await page.mouse.move(212, 456, { steps: 5 });
+  expect(await marks()).toEqual([]);
+  await page.mouse.up();
+  await expect
+    .poll(marks)
+    .toMatchObject([
+      { at: { corner: 4, part: 0 }, labelOffset: [32, -23], text: 'V' },
+    ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toHaveLength(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(marks).toHaveLength(1);
+  await page.mouse.click(212, 456);
+  const field = page.locator('.capy-chart-label');
+  await field.fill('P');
+  await field.press('Enter');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ labelOffset: [32, -23], text: 'P' }]);
+  await click('Label leader');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ labelOffset: [32, -23], leader: true, text: 'P' }]);
+  await click('Reset label position');
+  await expect.poll(marks).toMatchObject([{ text: 'P' }]);
+  expect((await marks())?.[0]).not.toHaveProperty('labelOffset');
+});
+
+test('a three-point angle can be renamed from its arc even after clearing the letter', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, marks, panel } = await openPhonePyramid(page);
+  await page.setViewportSize({ height: 780, width: 1160 });
+  await click('Angle');
+  // A, V, B on the pyramid. The upper arc is centred on V.
+  for (const [x, y] of [
+    [504, 576],
+    [720, 219],
+    [762, 648],
+  ])
+    await page.mouse.click(x, y);
+  const field = panel.getByRole('textbox', { name: 'Angle label' });
+  await expect(field).toBeFocused();
+  await field.fill('');
+  await field.press('Enter');
+  await expect.poll(marks).toMatchObject([{ text: '', type: 'angle' }]);
+  await click('Select (drag empty paper to turn)');
+  await page.mouse.click(708, 271);
+  await expect(field).toBeFocused();
+  await click('α');
+  await expect.poll(marks).toMatchObject([{ text: 'α', type: 'angle' }]);
+});
+
+test('free labels move onto edges and face labels keep a geometric anchor', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, choose, marks, panel } = await openPhonePyramid(page);
+  const inline = page.locator('.capy-chart-label');
+  // Free text lies on the card's frame, which starts below the panel here.
+  await click('Label');
+  await page.mouse.click(80, 340);
+  await inline.fill('Capy');
+  await inline.press('Enter');
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { part: 0, x: expect.any(Number), y: expect.any(Number) },
+      text: 'Capy',
+      type: 'text',
+    },
+  ]);
+  const placed = (await marks())?.[0]?.at as { x: number };
+  await page.mouse.click(80, 340);
+  await expect(panel.getByRole('textbox', { name: 'Label text' })).toHaveValue(
+    'Capy'
+  );
+  // The selected label moves down when the phone opens its editing panel.
+  // Drag its top right corner twice as far from its centre.
+  const resize = async () => {
+    await page.mouse.move(105, 341);
+    await page.mouse.down();
+    await page.mouse.move(130, 324, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(marks).toMatchObject([{ size: 26, text: 'Capy' }]);
+  };
+  await resize();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await marks())?.[0]?.size).toBeUndefined();
+  await resize();
+  const caption = panel.getByRole('textbox', { name: 'Label text' });
+  await caption.fill('Base');
+  await caption.press('Enter');
+  await page.mouse.move(80, 357);
+  await page.mouse.down();
+  await page.mouse.move(115, 381, { steps: 4 });
+  await page.mouse.up();
+  // 35 px across the card's frame, 341 px wide on this phone.
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { x: expect.closeTo(placed.x + 35 / 341, 2) },
+      size: 26,
+      text: 'Base',
+    },
+  ]);
+  await click('Attach to edge');
+  // Middle of AB under the two-row panel.
+  await page.mouse.click(139, 500);
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { edge: [0, 1], part: 0, t: expect.any(Number) },
+      size: 26,
+      text: 'Base',
+      type: 'text',
+    },
+  ]);
+  await click('Label');
+  await choose('Placement', 'Attach to face');
+  await page.mouse.click(155, 373);
+  await inline.fill('Slope');
+  await inline.press('Enter');
+  await expect.poll(marks).toMatchObject([
+    { size: 26, text: 'Base' },
+    {
+      at: {
+        face: expect.any(Number),
+        u: expect.any(Number),
+        v: expect.any(Number),
+      },
+      text: 'Slope',
+      type: 'text',
+    },
+  ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toHaveLength(1);
+});
+
+test('solid plane angle uses a diagonal and two points in one editable mark', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, marks, panel } = await openPhonePyramid(page);
+  await choose('Solid', 'Cube');
+  const start = async () => {
+    await click('Angle');
+    await choose('Angle', 'Two planes');
+    await choose('Line start', 'F');
+    await choose('Line end', 'H');
+  };
+  await start();
+  await choose('Point in plane 1', 'E');
+  await panel.getByRole('combobox', { name: 'Point in plane 2' }).click();
+  await expect(
+    page.getByRole('option', { exact: true, name: 'G' })
+  ).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await click('Cancel');
+  await expect.poll(marks).toEqual([]);
+  await start();
+  const before = await panel.boundingBox();
+  await choose('Point in plane 1', 'A');
+  await choose('Point in plane 2', 'E');
+  await expect(panel.locator('output')).toHaveText('54.7°');
+  expect(await panel.boundingBox()).toEqual(before);
+  await click('Apply');
+  await click('β');
+  await expect.poll(marks).toMatchObject([
+    {
+      at: [5, 7, 0, 4].map((corner) => ({ corner, part: 0 })),
+      text: 'β',
+      type: 'planeAngle',
+    },
+  ]);
+  await click('Select (drag empty paper to turn)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toHaveLength(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(marks).toMatchObject([{ text: 'β', type: 'planeAngle' }]);
+});
+
+test('solid constructions preview true measurements and save a projected line, angles and an external dimension', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, marks, panel } = await openPhonePyramid(page);
+  await click('Construct');
+  await choose('Point', 'V');
+  await choose('Face', 'ABCD');
+  await expect(panel.locator('output')).toHaveText('6');
+  await click('Cancel');
+  await expect.poll(marks).toHaveLength(0);
+  await click('Label');
+  const before = await panel.boundingBox();
+  await choose('Dimension arrows', 'Medium');
+  expect(await panel.boundingBox()).toEqual(before);
+  // Middle of AB on the default 5 by 6 pyramid in the phone view.
+  await page.mouse.click(139, 518);
+  const field = page.locator('.capy-chart-label');
+  await field.fill('5 cm');
+  await field.press('Enter');
+  await expect
+    .poll(marks)
+    .toContainEqual(
+      expect.objectContaining({ dimension: 2, text: '5 cm', type: 'length' })
+    );
+  await click('Select (drag empty paper to turn)');
+  await click('Construct');
+  await choose('Point', 'V');
+  await choose('Face', 'ABCD');
+  await click('Apply');
+  for (const [mode, source, first, target, reading] of [
+    ['Line to plane', 'Line', 'VA', 'Face', '59.5°'],
+    ['Dihedral angle', 'First face', 'ABV', 'Second face', '67.4°'],
+  ]) {
+    await click('Angle');
+    await choose('Angle', mode);
+    await choose(source, first);
+    await choose(target, 'ABCD');
+    await expect(panel.locator('output')).toHaveText(reading);
+    await click('Apply');
+    const angle = panel.getByRole('textbox', { name: 'Angle label' });
+    await expect(angle).toBeFocused();
+    await expect(angle).toHaveValue('θ');
+    if (mode === 'Line to plane') {
+      await angle.fill('x');
+      await angle.press('Enter');
+    } else await click('β');
+  }
+  await expect
+    .poll(async () => (await marks())?.slice(-2).map((mark) => mark.text))
+    .toEqual(['x', 'β']);
+  await expect
+    .poll(async () => (await marks())?.map((mark) => mark.type))
+    .toEqual(['length', 'segment', 'lineFace', 'faceAngle']);
+});
+
+test('parallel cuts keep the exact face distance and preview both sides before applying', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, panel, marks } = await openPhonePyramid(page);
+  await click('Cross-section');
+  await click('Parallel to face');
+  const field = (name: string) =>
+    panel.getByRole('spinbutton', { exact: true, name });
+  await field('Height').fill('2.4');
+  await expect(field('Percentage')).toHaveValue('40');
+  await panel.getByRole('slider').fill('25');
+  await expect(field('Height')).toHaveValue('1.5');
+  await field('Percentage').fill('40');
+  await click('Preview');
+  await click('Base side');
+  await click('Far side');
+  await expect.poll(marks).toEqual([]);
+  await click('Adjust cut');
+  await expect(field('Height')).toHaveValue('2.4');
+  await click('Preview');
+  await click('Highlight on solid');
+  const measure = panel.getByRole('combobox', { name: 'Measurement' });
+  await expectOptions(measure, /^Area · A = 9 cm²$/, 1);
+  await pickOption(measure, /^Perpendicular distance · /);
+  await click('Apply');
+  await expect.poll(marks).toHaveLength(5);
+  await expect.poll(marks).toContainEqual(
+    expect.objectContaining({
+      base: 0,
+      measure: 'distance',
+      type: 'sectionLabel',
+    })
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toEqual([]);
+});
+
+test('a section label follows the cut until the author replaces it with custom text', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, marks, panel } = await openPhonePyramid(page);
+  await choose('Solid', 'Cone');
+  await click('Cross-section');
+  const measure = panel.getByRole('combobox', { name: 'Measurement' });
+  await pickOption(measure, /^Area · /);
+  await expect(measure).toHaveText('Area · A = 7.07 cm²');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
+  await expect(measure).toHaveText('Area · A = 12.57 cm²');
+  await panel.getByRole('checkbox').check();
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ measure: 'area', type: 'section' }]);
+  // Middle of the saved cone section in the phone view.
+  await page.mouse.click(180, 490);
+  const field = page.locator('.capy-chart-label');
+  await expect(field).toHaveValue('A = 12.57 cm²');
+  await field.fill('S');
+  await field.press('Enter');
+  await expect.poll(marks).toMatchObject([{ measure: 'area', text: 'S' }]);
+  await page.mouse.click(180, 490);
+  await field.fill('');
+  await field.press('Enter');
+  await expect.poll(async () => (await marks())?.[0].text).toBeUndefined();
+  await page.mouse.click(180, 490);
+  await expect(field).toHaveValue('A = 12.57 cm²');
+});
+
+test('curved cross-sections save a tilted plane and trim a cone to an editable frustum', async ({
+  page,
+}) => {
+  test.slow();
+  const { choose, click, panel, marks } = await openPhonePyramid(page);
+  const field = (name: string) =>
+    panel.getByRole('spinbutton', { exact: true, name });
+  await choose('Solid', 'Cylinder');
+  await click('Cross-section');
+  await click('Vertical');
+  await field('Tilt (°)').fill('25');
+  await panel.getByRole('checkbox').check();
+  await expect.poll(marks).toEqual([]);
+  await click('Apply');
+  await expect.poll(marks).toMatchObject([
+    {
+      at: { bearing: 0, part: 0, t: 0.5, tilt: 25 },
+      shaded: true,
+      type: 'section',
+    },
+  ]);
+  // Select the upper rim of the saved ellipse in the phone view.
+  await page.mouse.click(157, 422);
+  await field('Direction (°)').fill('-35');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toMatchObject([{ at: { bearing: -35 }, shaded: true, type: 'section' }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toMatchObject([{ at: { bearing: 0 } }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(marks).toEqual([]);
+  await choose('Solid', 'Cone');
+  await click('Cross-section');
+  await field('Height').fill('2');
+  await choose('Result', 'Base side');
+  await click('Apply');
+  await expect(
+    panel.getByRole('combobox', { exact: true, name: 'Solid' })
+  ).toHaveText('Frustum');
+  await expect(field('Height')).toHaveValue('2');
+  await expect(field('Bottom radius')).toHaveValue('3');
+  await expect(field('Top radius')).toHaveValue('2');
+});
+
+test('a three-point cross-section highlights the intact pyramid in one undo step or keeps one side', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Square pyramid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const panel = page.locator('.capy-solid-panel');
+  const shape = panel.getByRole('combobox', { exact: true, name: 'Solid' });
+  const read = () =>
+    page.evaluate(() => {
+      type Card = {
+        type: string;
+        markList: { type: string; weight: number; style: string }[];
+      };
+      const root = document.querySelector(
+        'affine-edgeless-root'
+      ) as unknown as { gfx: { layer: { canvasElements: Card[] } } };
+      return root.gfx.layer.canvasElements.find((el) => el.type === 'solid')
+        ?.markList;
+    });
+  const preview = async () => {
+    await click('Cross-section');
+    const bounds = await panel.boundingBox();
+    for (const label of ['BV · 50%', 'VA · 50%', 'CV · 50%']) {
+      await pickOption(panel.getByRole('combobox'), label);
+      expect(await panel.boundingBox()).toEqual(bounds);
+    }
+    await click('Preview');
+    expect(await panel.boundingBox()).toEqual(bounds);
+  };
+  await preview();
+  await click('Side 2');
+  await click('Highlight on solid');
+  await click('Apply');
+  await expect(shape).toHaveText('Square pyramid');
+  const outline = await read();
+  expect(outline).toHaveLength(4);
+  for (const mark of outline ?? [])
+    expect(mark).toMatchObject({ style: 'solid', type: 'segment', weight: 3 });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Shade');
+  await pickOption(panel.getByRole('combobox'), 'ABV');
+  await click('Apply');
+  await expect
+    .poll(read)
+    .toMatchObject([
+      { at: [{ corner: 0 }, { corner: 1 }, { corner: 4 }], type: 'shade' },
+    ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await click('Shade');
+  await click('Region');
+  for (const label of ['A', 'B', 'VA · 50%'])
+    await pickOption(panel.getByRole('combobox'), label);
+  await click('Apply');
+  await expect.poll(read).toMatchObject([
+    {
+      at: [{ corner: 0 }, { corner: 1 }, { edge: [4, 0], t: 0.5 }],
+      type: 'shade',
+    },
+  ]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await preview();
+  await panel.getByRole('checkbox', { name: 'Save shading' }).check();
+  await click('Apply');
+  await expect
+    .poll(async () => (await read())?.map((m) => m.type))
+    .toEqual(['shade', 'segment', 'segment', 'segment', 'segment']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(read).toEqual([]);
+  await preview();
+  await click('Side 1');
+  await click('Apply');
+  await expect(shape).toHaveText('Custom solid');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(shape).toHaveText('Square pyramid');
+});
+
+test('free deformation splits a cuboid, undoes the change and moves selected vertices on one axis', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Cuboid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await click('Convert to custom solid');
+  const pane = page.locator('.capy-reshape');
+  const select = pane.getByRole('combobox');
+  const outputs = pane.locator('output');
+  await expectOptions(select, /^Face /, 6);
+  await click('Free deform');
+  await click('X');
+  await click('Move Vertex A by 0.5 along X');
+  await expectOptions(select, /^Face /, 7);
+  await expect(outputs).toHaveText(['-2.5', '-1.5', '2']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await click('Edit vertices and faces');
+  await expectOptions(select, /^Face /, 6);
+  await page.setViewportSize({ height: 780, width: 360 });
+  await click('Free deform');
+  await click('Z');
+  await click('Multi-select');
+  await click('G');
+  await expect(outputs).toHaveText(['0', '0', '0']);
+  await click('Move Vertices G, A by 0.5 along Z');
+  await expect(outputs).toHaveText(['0', '0', '0.5']);
+  await click('Multi-select');
+  await pickOption(select, 'Edge AB');
+  await click('Move Edge AB by 0.5 along Z');
+  await expect(outputs).toHaveText(['0', '-1.5', '2.75']);
+  await click('Constrain');
+  await click('Edit as text');
+  await expect(page.getByRole('textbox', { name: /Vertices/ })).toHaveValue(
+    /A -3 -1.5 3\nB 3 -1.5 2.5/
+  );
+});
+
+test('a custom solid saves a folded sheet as one editable part', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  await page.locator('capy-shape-button').first().click();
+  await page.getByRole('button', { exact: true, name: 'Custom solid' }).click();
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  const edit = page.getByRole('button', { name: 'Edit vertices and faces' });
+  await edit.click();
+  const data = page.getByRole('button', { name: 'Edit as text' });
+  await data.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit vertices and faces' });
+  const vertices = dialog.getByRole('textbox', { name: /Vertices/ });
+  const faces = dialog.getByRole('textbox', { name: /Faces/ });
+  await vertices.fill(
+    'A -4 0 2\nB 0 0 2\nC 0 0 -2\nD -4 0 -2\nE -2 3 2\nF -2 3 -2'
+  );
+  await faces.fill('ABCD\nBCFE');
+  await expect(
+    dialog.getByText(/From the front, .*X points right/)
+  ).toBeVisible();
+  await faces.fill('ABCD\nBCFEZ');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog.getByText(/Check face 2/)).toBeVisible();
+  await faces.fill('ABCD\nBCFE');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
+  const pane = page.getByRole('group', { exact: true, name: 'Edit shape' });
+  const select = pane.getByRole('combobox');
+  const outputs = pane.locator('output');
+  await expect(outputs).toHaveText(['-4', '0', '2']);
+  await pane
+    .getByRole('button', { name: 'Move Vertex A by 0.5 along X' })
+    .click();
+  await expect(outputs).toHaveText(['-3.5', '0', '2']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(outputs).toHaveText(['-4', '0', '2']);
+  await page.setViewportSize({ height: 740, width: 360 });
+  await pickOption(select, 'Face BCFE');
+  await expect(outputs).toHaveText(['-1', '1.5', '0']);
+  await pane
+    .getByRole('button', { name: 'Move Face BCFE by 0.5 along Y' })
+    .click();
+  await expect(outputs).toHaveText(['-1', '2', '0']);
+  await pane.getByRole('button', { name: 'Coordinates' }).click();
+  await expect(
+    pane.getByRole('button', { name: 'Coordinates' })
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { exact: true, name: 'Side' }).click();
+  await data.click();
+  await expect(vertices).toHaveValue(
+    'A -4 0 2\nB 0 0.5 2\nC 0 0.5 -2\nD -4 0 -2\nE -2 3.5 2\nF -2 3.5 -2'
+  );
+  await expect(faces).toHaveValue('ABCD\nBCFE');
+  await expect(dialog.getByRole('button', { name: 'Apply' })).toBeInViewport();
+});
+
+test('build a prism, preview a corner cut and fold a flat sheet in the solid pane', async ({
+  page,
+}) => {
+  test.slow();
+  await openBoard(page);
+  await page.addStyleTag({
+    content: '[data-testid="mock-scenario-panel"] {display:none;}',
+  });
+  const at = await onCard(page);
+  const click = (name: string) =>
+    page.getByRole('button', { exact: true, name }).click();
+  await page.locator('capy-shape-button').first().click();
+  await click('Custom solid');
+  await page.mouse.click(...at(0.5, 0.4));
+  await expect.poll(() => canvas(page)).toContain('solid');
+  await page.mouse.dblclick(...at(0.5, 0.4));
+  await click('Edit vertices and faces');
+  await page.setViewportSize({ height: 780, width: 360 });
+  const panel = page.locator('.capy-reshape');
+  const select = panel.getByRole('combobox');
+  const drawBase = async () => {
+    await click('Draw base');
+    const bounds = await panel.boundingBox();
+    const tools = await page.locator('.capy-plane-tools').boundingBox();
+    if (!bounds || !tools) throw new Error('missing drawing tools');
+    const y = (bounds.y + bounds.height + tools.y) / 2;
+    for (const [dx, dy] of [
+      [-96, 64],
+      [96, 64],
+      [96, -64],
+      [-96, -64],
+    ])
+      await page.mouse.click(180 + dx, y + dy);
+  };
+  await drawBase();
+  await click('Prism');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('4');
+  await click('Apply');
+  await expect(
+    panel.getByRole('status').filter({ hasText: /Moving this corner/ })
+  ).toBeVisible();
+  const editor = page.locator('.capy-solid-editor');
+  await editor.locator('.capy-menu > button').click();
+  await editor.getByRole('button', { name: 'Zoom in' }).click();
+  const percent = editor.getByRole('button', { name: 'Zoom to 100%' });
+  await expect(percent).toHaveText('125%');
+  await percent.click();
+  await expect(percent).toHaveText('100%');
+  await page.keyboard.press('Escape');
+  await pickOption(select, 'Edge BF');
+  await expect(panel.getByText('Length 4 units')).toBeVisible();
+  await pickOption(select, 'Face EFGH');
+  await click('Extrude');
+  await click('Pyramid');
+  await panel.getByRole('spinbutton', { name: 'Height' }).fill('2');
+  await click('Cancel');
+  await click('Cut');
+  for (const label of ['AB · 50%', 'DA · 50%', 'EA · 50%'])
+    await pickOption(select, label);
+  await click('Preview');
+  await click('Section');
+  await click('Apply');
+  await expectOptions(select, /^Vertex/, 3);
+  await page.keyboard.press('ControlOrMeta+z');
+  await click('Edit vertices and faces');
+  await expectOptions(select, /^Vertex/, 8);
+  await drawBase();
+  await click('Flat sheet');
+  await click('Fold');
+  for (const label of ['AB · 50%', 'CD · 50%']) await pickOption(select, label);
+  await click('Continue');
+  await panel.getByRole('spinbutton').fill('-75');
+  await click('Apply');
+  await click('Fold');
+  await expect(panel.getByRole('spinbutton')).toHaveValue('-75');
+  await click('Cancel');
+  const segment = editor.getByRole('button', {
+    name: 'Segment between two points',
+  });
+  await segment.click();
+  await expect(segment).toHaveAttribute('aria-pressed', 'true');
 });

@@ -10,9 +10,6 @@ mod app;
 mod auth;
 mod board;
 mod board_agent;
-// Generated (server/internal/boardcatalog); collab's board writer reads it.
-#[allow(dead_code)]
-mod board_catalog;
 mod children;
 mod client_ids;
 mod config;

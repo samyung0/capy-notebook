@@ -3,8 +3,8 @@
 //! in the card's box turned about its middle, painted in the light paper's
 //! ink (`cardPaper`, `EXPORT_PAPER` as Done images it): edges 2, hidden
 //! edges 1.4 dashed 6 5, added segments 1.6, angle arcs and right angles
-//! 1.4, placed points' dots 3.5 and ready-made centres' 3; names 14 px and
-//! lengths 13 px in Liberation Sans for Arial, angle labels 17 px in
+//! 1.4, placed points' dots 3.5 and ready-made centres' 3. At unit scale,
+//! names 14 px and lengths 13 px in Liberation Sans for Arial, angle labels 17 px in
 //! Liberation Serif italic for Times New Roman (plan §4). Labels are plain
 //! text: a solid holds no formulas.
 //!
@@ -13,7 +13,37 @@
 
 mod figure;
 mod form;
+mod measurement;
 mod mesh;
+mod round_section;
+mod surface;
+
+/// Use the same face validation at write time and when drawing a saved board.
+pub fn valid_surface(fields: &std::collections::HashMap<String, yrs::Any>) -> bool {
+    surface::read(fields).is_some()
+}
+
+/// Apply the renderer's label, coordinate and part bounds on agent writes.
+pub fn valid_solid_text(fields: &std::collections::HashMap<String, yrs::Any>) -> bool {
+    matches!(
+        form::read_mark(fields, "text"),
+        Ok(form::Mark {
+            body: form::Body::Text { .. },
+            ..
+        })
+    )
+}
+
+/// Check saved sections against the same plane and owner bounds used to draw them.
+pub fn valid_section(fields: &std::collections::HashMap<String, yrs::Any>) -> bool {
+    matches!(
+        form::read_mark(fields, "section"),
+        Ok(form::Mark {
+            body: form::Body::Section { .. } | form::Body::SectionLabel { .. },
+            ..
+        })
+    )
+}
 
 use std::f64::consts::PI;
 
@@ -24,9 +54,11 @@ use super::plane::graph::export_paper;
 use super::plane::keyed;
 use super::{Align, Ctx, Props};
 use crate::board::{Item, Value};
+use crate::geometry::Matrix;
 use crate::text::Font;
 use crate::{Refusal, display};
 use figure::{Figure, Look, MarkKind, Turn, card_figure};
+use form::Style;
 use mesh::V2;
 
 /// `DEFAULT_TURN`, which a new card writes.
@@ -40,6 +72,7 @@ const HIDDEN: f64 = 1.4;
 const SEGMENT: f64 = 1.6;
 const ARC: f64 = 1.4;
 const DASH: [f64; 2] = [6.0, 5.0];
+const DOT: [f64; 2] = [1.0, 5.0];
 const POINT_DOT: f64 = 3.5;
 const CENTRE_DOT: f64 = 3.0;
 
@@ -68,28 +101,31 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         .map(|mark| form::read_mark(mark, &format!("{what} mark")))
         .collect::<Result<Vec<_>, _>>()?;
     let solid = mesh::build(&form);
-    let figure = card_figure(&solid, &form, turn, look, &marks, w, h);
+    // Lay out labels and their spacing in a smaller frame on large cards.
+    // Inverse pen sizes keep line weights independent of the label scale.
+    let scale = (w.min(h) / 360.0).clamp(1.0, 2.5);
+    let figure = card_figure(&solid, &form, turn, look, &marks, w / scale, h / scale);
     // Turned round its middle, as a plane card is.
     let matrix = ctx
         .frame
         .origin(x, y)
         .translate(w / 2.0, h / 2.0)
         .rotate(rotate)
-        .translate(-w / 2.0, -h / 2.0);
+        .translate(-w / 2.0, -h / 2.0)
+        .multiply(Matrix::scale(scale));
     let mut canvas = Canvas::new(ctx.fonts, matrix);
     let paper = export_paper();
-    paint(&mut canvas, &figure, paper.ink, paper.number)?;
+    paint(&mut canvas, &figure, paper.ink, paper.text, scale)?;
     Ok(canvas.items)
 }
 
-/// `stroke` in `paintFigure`: the lines as one path at `width`, dashed or
-/// whole.
-fn stroke(c: &mut Canvas, lines: &[Vec<V2>], width: f64, dashed: bool) {
+/// `stroke` in `paintFigure`: the lines as one path at `width`.
+fn stroke(c: &mut Canvas, lines: &[Vec<V2>], width: f64, dash: &[f64]) {
     if lines.is_empty() {
         return;
     }
     c.set_line_width(width);
-    c.set_line_dash(if dashed { &DASH } else { &[] });
+    c.set_line_dash(dash);
     c.begin_path();
     // `trace`.
     for line in lines {
@@ -102,38 +138,71 @@ fn stroke(c: &mut Canvas, lines: &[Vec<V2>], width: f64, dashed: bool) {
 }
 
 /// `paintFigure`.
-fn paint(c: &mut Canvas, figure: &Figure, ink: Option<Color>, quiet: Color) -> Result<(), Refusal> {
+fn paint(
+    c: &mut Canvas,
+    figure: &Figure,
+    ink: Option<Color>,
+    quiet: Color,
+    scale: f64,
+) -> Result<(), Refusal> {
+    let dash = DASH.map(|d| d / scale);
+    let dotted = DOT.map(|d| d / scale);
     c.pen.stroke = ink;
     c.pen.cap = LineCap::Round;
     c.pen.join = LineJoin::Round;
-    // `markLines`: the marks' lines, dashed or whole.
-    let mark_lines = |dashed: bool| -> Vec<Vec<V2>> {
-        figure
-            .marks
-            .iter()
-            .flat_map(|mark| &mark.lines)
-            .filter(|one| one.dashed == dashed)
-            .map(|one| one.line.to_vec())
-            .collect()
+    // Translucent washes sit under all linework and names.
+    for mark in &figure.marks {
+        if let Some((first, rest)) = mark.shade.split_first() {
+            c.pen.fill = ink;
+            c.pen.alpha = 0.22;
+            c.begin_path();
+            c.move_to(first[0], first[1]);
+            for q in rest {
+                c.line_to(q[0], q[1]);
+            }
+            c.close_path();
+            c.fill();
+            c.pen.alpha = 1.0;
+        }
+    }
+    // Batch equal strokes, as in markStrokes.
+    let mark_strokes = |c: &mut Canvas, style: Style, base: f64, dash: &[f64]| {
+        for weight in 1..=3 {
+            let lines: Vec<_> = figure
+                .marks
+                .iter()
+                .flat_map(|mark| &mark.lines)
+                .filter(|line| line.style == style && line.weight == weight)
+                .map(|line| line.line.to_vec())
+                .collect();
+            stroke(c, &lines, base * f64::from(weight) / (2.0 * scale), dash);
+        }
     };
-    stroke(c, &figure.hidden, HIDDEN, true);
-    stroke(c, &mark_lines(true), HIDDEN, true);
-    stroke(c, &figure.edges, EDGE, false);
+    stroke(c, &figure.hidden, HIDDEN / scale, &dash);
+    mark_strokes(c, Style::Dashed, HIDDEN, &dash);
+    mark_strokes(c, Style::Dotted, SEGMENT, &dotted);
+    stroke(c, &figure.edges, EDGE / scale, &[]);
     if let Some((at, r)) = figure.circle {
-        c.set_line_width(EDGE);
+        c.set_line_width(EDGE / scale);
         c.set_line_dash(&[]);
         c.begin_path();
         c.arc(at[0], at[1], r, 0.0, PI * 2.0, false)?;
         c.stroke();
     }
-    stroke(c, &mark_lines(false), SEGMENT, false);
+    mark_strokes(c, Style::Solid, SEGMENT, &[]);
+    let chevrons: Vec<_> = figure
+        .marks
+        .iter()
+        .flat_map(|mark| mark.chevrons.iter().cloned())
+        .collect();
+    stroke(c, &chevrons, 1.5 / scale, &[]);
     // `markArcs`: the marks' arcs and right angles.
     let arcs: Vec<Vec<V2>> = figure
         .marks
         .iter()
         .flat_map(|mark| mark.arc.iter().chain(&mark.squares).cloned())
         .collect();
-    stroke(c, &arcs, ARC, false);
+    stroke(c, &arcs, ARC / scale, &[]);
     c.pen.fill = ink;
     // `dotsOf`: every dot and its size.
     let dots = figure.dots.iter().map(|&at| (at, CENTRE_DOT)).chain(
@@ -144,27 +213,40 @@ fn paint(c: &mut Canvas, figure: &Figure, ink: Option<Color>, quiet: Color) -> R
     );
     for ([x, y], r) in dots {
         c.begin_path();
-        c.arc(x, y, r, 0.0, PI * 2.0, false)?;
+        c.arc(x, y, r / scale, 0.0, PI * 2.0, false)?;
         c.fill();
     }
+    // Reuse the three standard fonts. Build a different one only for a resized label.
     let name = Font::new(c.fonts, "Arial", "400", false, 14.0)?;
-    for label in &figure.names {
-        c.fill_text(
-            &name,
-            &label.text,
-            label.at[0],
-            label.at[1],
-            Align::Center,
-            Baseline::Middle,
-        )?;
-    }
     let length = Font::new(c.fonts, "Arial", "400", false, 13.0)?;
     let angle = Font::new(c.fonts, "Times New Roman", "400", true, 17.0)?;
-    for mark in &figure.marks {
-        let Some(label) = &mark.label else { continue };
-        let (font, fill) = match mark.kind {
-            MarkKind::Angle | MarkKind::LineFace | MarkKind::FaceAngle => (&angle, ink),
-            _ => (&length, Some(quiet)),
+    let names = figure.names.iter().map(|label| (label, &name, false, ink));
+    let labels = figure.marks.iter().filter_map(|mark| {
+        let label = mark.label.as_ref()?;
+        let italic = matches!(
+            mark.kind,
+            MarkKind::Angle | MarkKind::LineFace | MarkKind::FaceAngle
+        );
+        Some((
+            label,
+            if italic { &angle } else { &length },
+            italic,
+            if italic { ink } else { Some(quiet) },
+        ))
+    });
+    for (label, standard, italic, fill) in names.chain(labels) {
+        let custom;
+        let font = if let Some(size) = label.size {
+            custom = Font::new(
+                c.fonts,
+                if italic { "Times New Roman" } else { "Arial" },
+                "400",
+                italic,
+                size,
+            )?;
+            &custom
+        } else {
+            standard
         };
         c.pen.fill = fill;
         c.fill_text(
@@ -195,6 +277,36 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_flat_net_dashes_folds_and_bounds_the_saved_source() {
+        let net = r#"[{"id":"n","kind":"surface","vertices":[[0,0,0],[1,0,0],[0,1,0],[0,-1,0],[1,1,0],[-1,0,0]],"faces":[[0,1,2],[0,1,3],[1,2,4],[2,0,5]],"net":{"vertices":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],"faces":[[0,1,2],[0,1,3],[1,2,3],[2,0,3]],"parents":[0,0,0,0],"open":100}}]"#;
+        let items = drawn(&card(net, r#","hiddenEdges":"shown""#)).unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|item| matches!(item, display::Item::Stroke { dash: Some(_), .. }))
+        );
+        for bad in [
+            net.replace("100", "101"),
+            net.replace("[0,0,0,0]", "[0,0,0,4]"),
+            net.replace("[0,0,1]", "[0,0,50]"),
+        ] {
+            assert!(drawn(&card(&bad, "")).is_err());
+        }
+    }
+    #[test]
+    fn a_shaded_section_is_painted_before_the_wireframe() {
+        let marks = r#","marks":{"$map":{"s":{"order":"a0","element":{"id":"s","type":"shade","on":[{"id":"b0","kind":"cuboid"}],"at":[{"part":0,"corner":0},{"part":0,"corner":2},{"part":0,"corner":6},{"part":0,"corner":4}]}}}}"#;
+        let items = drawn(&card(CUBOID, marks)).unwrap();
+        assert!(
+            matches!(items.first(), Some(display::Item::Fill{color,..}) if (color.alpha()-0.22).abs()<1e-6)
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| matches!(item,display::Item::Stroke{color,..} if color.alpha()==1.0))
+        );
+    }
     #[test]
     fn a_card_paints_hidden_edges_then_edges_then_names() {
         let items = drawn(&card(CUBOID, "")).unwrap();
@@ -228,6 +340,65 @@ mod tests {
     }
 
     #[test]
+    fn a_styled_edge_paints_its_dots_and_parallel_marks() {
+        let marks = r#","marks":{"$map":{"s":{"order":"a0","element":{"id":"s","type":"segment","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"style":"dotted","weight":3,"parallel":2}}}}"#;
+        let items = drawn(&card(CUBOID, marks)).unwrap();
+        let strokes: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Stroke { stroke, dash, .. } => Some((
+                    stroke.width,
+                    dash.as_ref().map(|dash| dash.intervals.clone()),
+                )),
+                _ => None,
+            })
+            .collect();
+        assert!(strokes.contains(&(2.4, Some(vec![1.0, 5.0]))));
+        assert!(strokes.contains(&(1.5, None)));
+        assert!(drawn(&card(CUBOID, &marks.replace("dotted", "bad"))).is_err());
+        assert!(
+            drawn(&card(
+                CUBOID,
+                &marks.replace(r#""weight":3"#, r#""weight":4"#)
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn large_cards_scale_labels_but_keep_wireframe_width_and_dash_intervals() {
+        let marks = r#","marks":{"$map":{"t":{"order":"a0","element":{"id":"t","type":"text","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"x":0.35,"y":0.55},"text":"Face"}}}}"#;
+        let output = crate::kinds::Frame::of([0.0, 0.0]).scale as f32;
+        for (h, scale) in [(250, 1.0), (720, 2.0), (1200, 2.5)] {
+            let items = drawn(&item(
+                "solid",
+                &format!(r#"{{"xywh":"[0,0,1300,{h}]","form":{CUBOID}{marks}}}"#),
+            ))
+            .unwrap();
+            let Some(display::Item::Glyphs(run)) = items.last() else {
+                panic!("label drawn last")
+            };
+            assert!((run.size * run.transform.sx / output - 13.0 * scale).abs() < 1e-5);
+            assert_eq!(run.color, export_paper().text);
+            let display::Item::Stroke {
+                stroke,
+                dash: Some(dash),
+                transform,
+                ..
+            } = &items[0]
+            else {
+                panic!("hidden edges")
+            };
+            let pen = transform.sx / output;
+            assert!((stroke.width * pen - 1.4).abs() < 1e-6);
+            assert_eq!(dash.intervals.len(), 2);
+            for (interval, expected) in dash.intervals.iter().zip([6.0, 5.0]) {
+                assert!((interval * pen - expected).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
     fn labels_take_their_fonts_and_inks() {
         let on = r#"[{"id":"p0","kind":"pyramid"}]"#;
         let marks = format!(
@@ -251,9 +422,24 @@ mod tests {
             .collect();
         let (names, labels) = runs.split_at(5);
         assert!(names.iter().all(|&(size, _)| size == 14.0));
-        let quiet = Color::from_rgba8(0x55, 0x55, 0x5b, 255);
+        let quiet = Color::from_rgba8(0x1d, 0x1d, 0x1f, 255);
         // In the marks' order: the angle's, then the length's.
         assert_eq!(labels, [(17.0, Color::BLACK), (13.0, quiet)]);
+        let resized = marks
+            .replace(r#""text":"θ""#, r#""text":"θ","size":24"#)
+            .replace(r#""text":"5""#, r#""text":"5","size":30"#);
+        let sizes: Vec<_> = drawn(&card(
+            r#"[{"id":"p0","kind":"pyramid","w":5,"h":6}]"#,
+            &resized,
+        ))
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item {
+            display::Item::Glyphs(run) => Some(run.size),
+            _ => None,
+        })
+        .collect();
+        assert_eq!(&sizes[5..], [24.0, 30.0]);
     }
 
     #[test]

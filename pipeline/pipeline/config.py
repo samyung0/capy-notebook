@@ -101,6 +101,8 @@ class Config:
     parse_coordinator_concurrency: int = int(
         _env("CAPY_PARSE_COORDINATOR_CONCURRENCY", "8")
     )
+    # Only the ingest host mounts the shared formula reader.
+    formula_socket: str = _env("CAPY_FORMULA_OCR_SOCKET")
     # VLM page reads one job sends at once; across jobs they wait in the
     # captioning model's line (Epo 2026-11-04). UAT and local 10, production 40.
     vlm_pages_per_job: int = int(_env("CAPY_VLM_PAGES_PER_JOB", "10"))

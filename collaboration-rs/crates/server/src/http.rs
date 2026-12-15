@@ -465,7 +465,7 @@ async fn board(
         MAX_INTERNAL_BODY
     };
     // Reserve the parent buffers before reading. The wire body can coexist
-    // with its parsed strings, then the decoded files with the child input.
+    // with its parsed strings, then those strings with decoded files.
     // For a stream with no known size reserve the entire allowed body.
     let _buffers = if question {
         let bytes = request

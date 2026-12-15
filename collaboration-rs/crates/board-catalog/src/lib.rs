@@ -855,6 +855,30 @@ pub const ELEMENTS: &[Element] = &[
                 value: "boolean",
             },
             Key {
+                name: "hideGrid",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "hideNumbers",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "hideXAxis",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "hideYAxis",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
                 name: "polar",
                 required: false,
                 unset: true,
@@ -864,6 +888,12 @@ pub const ELEMENTS: &[Element] = &[
                 name: "ppu",
                 required: true,
                 unset: false,
+                value: "positive",
+            },
+            Key {
+                name: "ppuY",
+                required: false,
+                unset: true,
                 value: "positive",
             },
             Key {
@@ -985,6 +1015,78 @@ pub const ELEMENTS: &[Element] = &[
                 required: true,
                 unset: false,
                 value: "keyed:SPOKES_MAX:spoke",
+            },
+            Key {
+                name: "xywh",
+                required: true,
+                unset: false,
+                value: "place",
+            },
+        ],
+    },
+    Element {
+        kind: "statistics",
+        boards: &["question", "workspace"],
+        assets: Assets {
+            file: "none",
+            counts: false,
+        },
+        picture: "itself",
+        card: "sketch",
+        keys: &[
+            Key {
+                name: "comments",
+                required: false,
+                unset: true,
+                value: "booleans",
+            },
+            Key {
+                name: "hidden",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "id",
+                required: true,
+                unset: false,
+                value: "id",
+            },
+            Key {
+                name: "index",
+                required: false,
+                unset: true,
+                value: "string",
+            },
+            Key {
+                name: "lockedBySelf",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "seed",
+                required: false,
+                unset: true,
+                value: "number",
+            },
+            Key {
+                name: "type",
+                required: true,
+                unset: false,
+                value: "string",
+            },
+            Key {
+                name: "data",
+                required: true,
+                unset: false,
+                value: "statisticsData",
+            },
+            Key {
+                name: "rotate",
+                required: false,
+                unset: true,
+                value: "number",
             },
             Key {
                 name: "xywh",
@@ -1994,7 +2096,15 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     ("mindmap", &[("layoutType", "0"), ("style", "1")]),
     (
         "plane",
-        &[("fit", "false"), ("polar", "false"), ("rotate", "0")],
+        &[
+            ("fit", "false"),
+            ("hideGrid", "false"),
+            ("hideNumbers", "false"),
+            ("hideXAxis", "false"),
+            ("hideYAxis", "false"),
+            ("polar", "false"),
+            ("rotate", "0"),
+        ],
     ),
     (
         "shape",
@@ -2024,6 +2134,7 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
             ("yaw", "-34"),
         ],
     ),
+    ("statistics", &[("rotate", "0")]),
     (
         "text",
         &[
@@ -2244,6 +2355,12 @@ pub const RANGES: &[Range] = &[
     },
     Range {
         kinds: &["plane"],
+        what: "ppuY",
+        min: 1e-06,
+        max: 1e+06,
+    },
+    Range {
+        kinds: &["plane"],
         what: "rows",
         min: 0.0,
         max: 100.0,
@@ -2321,6 +2438,8 @@ pub const EMOJI: &[&str] = &[
 
 /// The limits the keys' checks use.
 pub mod limits {
+    pub const ANSWER_AREA_HEIGHT: i64 = 1200;
+    pub const ANSWER_AREA_WIDTH: i64 = 1920;
     pub const AXIS_LINES_MAX: i64 = 100;
     pub const AXIS_MAX: i64 = 1000000000;
     pub const BARS_MAX: i64 = 24;
@@ -2332,33 +2451,52 @@ pub mod limits {
     pub const DRAWN_PICTURE_MAX: i64 = 1048576;
     pub const ELEMENTS_MAX: i64 = 100;
     pub const ELEMENT_SIDE_MAX: i64 = 5000000;
+    pub const EXAM_GRID_DIVISIONS_MAX: i64 = 10;
+    pub const EXAM_GRID_INTERVALS_MAX: i64 = 100;
     pub const HIGHLIGHTER_WIDTH_MAX: i64 = 30;
     pub const HIGHLIGHTER_WIDTH_MIN: i64 = 10;
     pub const IMAGE_MAX_SIDE: i64 = 2400;
     pub const LABELS_MAX: i64 = 60;
     pub const LABEL_LENGTH_MAX: i64 = 24;
+    pub const LABEL_OFFSET_MAX: i64 = 512;
     pub const LATEX_MAX: i64 = 2000;
     pub const LINE_WIDTH_MAX: i64 = 12;
     pub const LINE_WIDTH_MIN: i64 = 2;
     pub const LINK_URL_MAX: i64 = 2048;
     pub const LIST_ORDER_MAX: i64 = 9999;
+    pub const MARKING_IMAGE_SIDE: i64 = 1568;
     pub const MATERIAL_ID_MAX: i64 = 64;
     pub const NOTE_BLOCKS_MAX: i64 = 100;
+    pub const NOTE_DEPTH_MAX: i64 = 64;
     pub const NUMBER_MAX: i64 = 1000000000000;
     pub const PICTURE_LABEL_MAX: i64 = 120;
     pub const PICTURE_REF_MAX: i64 = 2048;
     pub const PLANE_ZOOM_MAX: i64 = 1000000;
+    pub const QUESTION_FADE_PERCENT: i64 = 25;
     pub const RADIUS_MAX: i64 = 1000;
     pub const SHAPE_CORNERS_MAX: i64 = 12;
     pub const SHAPE_CORNERS_MIN: i64 = 3;
     pub const SHAPE_MARKS_MAX: i64 = 100;
+    pub const SOLID_EDGES_MAX: i64 = 48;
+    pub const SOLID_FACES_MAX: i64 = 24;
+    pub const SOLID_FACE_CORNERS_MAX: i64 = 8;
     pub const SOLID_MARKS_KEPT_MAX: i64 = 128;
     pub const SOLID_MARKS_MAX: i64 = 32;
+    pub const SOLID_MARK_PARTS_MAX: i64 = 3;
+    pub const SOLID_NET_OPEN_MAX: i64 = 100;
     pub const SOLID_PARTS_MAX: i64 = 4;
     pub const SOLID_SIZE_MAX: i64 = 20;
     pub const SOLID_SIZE_MIN: i64 = 1;
     pub const SOLID_TEXT_MAX: i64 = 16;
+    pub const SOLID_VERTICES_MAX: i64 = 24;
     pub const SPOKES_MAX: i64 = 60;
+    pub const STATS_BINS_MAX: i64 = 24;
+    pub const STATS_KEY_MAX: i64 = 48;
+    pub const STATS_LABEL_MAX: i64 = 32;
+    pub const STATS_LEAVES_MAX: i64 = 32;
+    pub const STATS_ROWS_MAX: i64 = 16;
+    pub const STATS_STEM_MAX: i64 = 6;
+    pub const STATS_VALUE_MAX: i64 = 1000000;
     pub const TEXT_SIZE_MAX: i64 = 96;
     pub const TEXT_SIZE_MIN: i64 = 8;
 }

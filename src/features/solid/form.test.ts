@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { mergedCap } from '@/api/mergedCap';
+import { isId } from '@/features/blocksuite/boardRules';
 import {
   type ElementEntry,
   readElements,
@@ -8,6 +9,7 @@ import {
 } from '@/features/graph/keyed';
 import {
   clearedMarks,
+  isSolidMark,
   NEW_PARTS,
   NEW_TOPS,
   nameId,
@@ -37,6 +39,129 @@ const cube = { ...NEW_PARTS.cube, id: 'cube' } as SolidBase;
 const cuboid = { ...NEW_TOPS.cuboid, id: 'cuboid' } as SolidTop;
 const pyramid = { ...NEW_TOPS.pyramid, id: 'pyramid' } as SolidTop;
 const ids = (marks: PlacedMark[]) => marks.map(({ id }) => id);
+
+it('stores a section on its own part when the cone stands on a cylinder', () => {
+  const form: SolidForm = [
+    { ...NEW_PARTS.cylinder, id: 'base' },
+    { ...NEW_TOPS.cone, id: 'top' },
+  ];
+  const cut: PlacedMark = {
+    at: { bearing: -180, part: 1, t: 0.3, tilt: 90 },
+    id: 'cut',
+    shaded: false,
+    type: 'section',
+  };
+  const saved = storedMark(form, cut);
+  expect(saved).toMatchObject({
+    at: { ...cut.at, part: 0 },
+    on: [{ id: 'top', kind: 'cone' }],
+  });
+  expect(isSolidMark(saved, isId)).toBe(true);
+  expect(placedMarks(form, [saved])).toEqual([cut]);
+});
+
+it('accepts bounded free and attached text on one owner, with the existing text limit', () => {
+  const label = {
+    id: 't',
+    on: [{ id: 'a', kind: 'cube' }],
+    text: 'base',
+    type: 'text',
+  };
+  const free = { part: 0, x: 0, y: 1 };
+  const attached = { ...label, at: { edge: [1, 2], part: 0, t: 0.5 } };
+  expect(
+    isSolidMark({ ...attached, labelOffset: [-512, 12.5], size: 18 }, isId)
+  ).toBe(true);
+  for (const labelOffset of [[513, 0], [1], [0, '1'], [0, Number.NaN]])
+    expect(isSolidMark({ ...attached, labelOffset }, isId)).toBe(false);
+  expect(isSolidMark({ ...label, at: free, labelOffset: [10, 10] }, isId)).toBe(
+    false
+  );
+  for (const size of [8, 24, 96])
+    expect(isSolidMark({ ...label, at: free, size }, isId)).toBe(true);
+  for (const size of [7, 8.5, 97, '18', null])
+    expect(isSolidMark({ ...label, at: free, size }, isId)).toBe(false);
+  for (const at of [
+    free,
+    { edge: [1, 2], part: 0, t: 0.5 },
+    { face: 0, part: 0, u: 0.3, v: 0.8 },
+  ]) {
+    expect(isSolidMark({ ...label, at }, isId)).toBe(true);
+  }
+  for (const at of [
+    { ...free, x: 1.01 },
+    { ...free, part: 1 },
+    { corner: 2, part: 0 },
+    { ...free, y: Number.NaN },
+  ]) {
+    expect(isSolidMark({ ...label, at }, isId)).toBe(false);
+  }
+  for (const text of ['', 'a'.repeat(17)])
+    expect(isSolidMark({ ...label, at: free, text }, isId)).toBe(false);
+});
+
+it('checks measurement kinds against their section and bounds custom text', () => {
+  const cut = {
+    at: { bearing: 0, part: 0, t: 0.5, tilt: 0 },
+    id: 's',
+    on: [{ id: 'a', kind: 'cone' }],
+    shaded: false,
+    type: 'section',
+  };
+  for (const measure of ['radius', 'diameter', 'distance', 'area', 'slant'])
+    expect(isSolidMark({ ...cut, measure, text: 'x cm' }, isId)).toBe(true);
+  expect(
+    isSolidMark(
+      { ...cut, at: { ...cut.at, tilt: 50 }, measure: 'radius' },
+      isId
+    )
+  ).toBe(false);
+  expect(
+    isSolidMark({ ...cut, measure: 'area', text: 'a'.repeat(17) }, isId)
+  ).toBe(false);
+  const label = {
+    at: [0, 1, 2].map((corner) => ({ corner, part: 0 })),
+    base: 0,
+    id: 'a',
+    measure: 'distance',
+    on: [{ id: 'p', kind: 'pyramid' }],
+    type: 'sectionLabel',
+  };
+  expect(isSolidMark(label, isId)).toBe(true);
+  expect(isSolidMark({ ...label, base: 6 }, isId)).toBe(false);
+});
+
+it('accepts a section strictly inside one round part with bounded angles', () => {
+  const at = { bearing: 180, part: 0, t: 0.5, tilt: 0 };
+  const cut = {
+    at,
+    id: 'cut',
+    on: [{ id: 'ball', kind: 'sphere' }],
+    shaded: true,
+    type: 'section',
+  };
+  for (const kind of ['cylinder', 'cone', 'frustum', 'sphere', 'hemisphere'])
+    expect(isSolidMark({ ...cut, on: [{ id: 'a', kind }] }, isId)).toBe(true);
+  for (const patch of [
+    { t: 0 },
+    { t: 1 },
+    { t: Number.NaN },
+    { tilt: -1 },
+    { tilt: 91 },
+    { bearing: -181 },
+    { bearing: 181 },
+    { part: 1 },
+    { extra: 1 },
+  ])
+    expect(isSolidMark({ ...cut, at: { ...at, ...patch } }, isId)).toBe(false);
+  for (const patch of [
+    { on: [{ id: 'box', kind: 'cuboid' }] },
+    { on: [...cut.on, { id: 'top', kind: 'cone' }] },
+    { shaded: 1 },
+    { extra: 1 },
+  ])
+    expect(isSolidMark({ ...cut, ...patch }, isId)).toBe(false);
+});
 
 it('stores a place on the face between two parts on the part standing on it', () => {
   const form: SolidForm = [cube, pyramid];

@@ -128,7 +128,7 @@ fn every_kind() -> Value {
             json!({"type": "link", "id": "yt", "x": 860, "y": 500, "w": 240, "h": 140, "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"})
         ),
         add(
-            json!({"type": "picture", "id": "p1", "x": 1100, "y": 500, "w": 96, "h": 96, "kind": "emoji", "ref": crate::board_catalog::EMOJI[0]})
+            json!({"type": "picture", "id": "p1", "x": 1100, "y": 500, "w": 96, "h": 96, "kind": "emoji", "ref": board_catalog::EMOJI[0]})
         ),
         add(
             json!({"type": "shape", "id": "tri", "shapeType": "triangle", "x": 1000, "y": 100, "w": 104, "h": 84, "marks": [
@@ -157,6 +157,10 @@ fn every_kind() -> Value {
                 {"id": "AG", "on": [{"id": "base1", "kind": "cuboid"}], "type": "segment", "from": {"part": 0, "corner": 0}, "to": {"part": 0, "corner": 6}},
                 {"id": "len", "on": [{"id": "base1", "kind": "cuboid"}], "type": "length", "at": {"part": 0, "edge": [0, 1]}, "text": "6 cm"},
             ]})
+        ),
+        add(
+            json!({"type":"statistics","id":"stats","x":400,"y":100,"w":300,"h":180,
+            "data":{"kind":"histogram","edges":[0,5,15,20],"frequencies":[15,30,5],"xLabel":"Time (min)","yLabel":"Frequency density"}})
         ),
     ])
 }
@@ -206,7 +210,7 @@ fn every_kind_is_added_and_read_back() {
         ids,
         [
             "s1", "s2", "c1", "c2", "t1", "f1", "pl", "bars", "pie", "g1", "m1", "m2", "mm", "n1",
-            "i1", "q1", "yt", "p1", "tri", "hex", "so"
+            "i1", "q1", "yt", "p1", "tri", "hex", "so", "stats"
         ]
     );
     assert_eq!(edited.answer["removed"], json!([]));
@@ -218,7 +222,7 @@ fn every_kind_is_added_and_read_back() {
         .map(|record| record["id"].as_str().unwrap())
         .collect();
     assert_eq!(order, ids, "records read in the order they were added");
-    assert_eq!(answer["count"], 21);
+    assert_eq!(answer["count"], 22);
     assert_eq!(answer["version"], edited.answer["version"]);
     assert_eq!(
         answer["bounds"],
@@ -379,7 +383,7 @@ fn every_kind_is_added_and_read_back() {
 fn new_elements_hold_blocksuites_defaults() {
     let doc = every_kind_board();
     let added = every_kind();
-    for (kind, defaults) in crate::board_catalog::DEFAULTS {
+    for (kind, defaults) in board_catalog::DEFAULTS {
         let given = added
             .as_array()
             .unwrap()
@@ -829,6 +833,22 @@ fn geometry_is_checked_as_the_browser_checks_it() {
                 "at": { "part": 0, "edge": [0, 1], "t": i as f64 / 64.0 }, "text": "" }))
             .collect()
     };
+    let mut name = json!({ "type": "name", "id": "name-base1-cuboid-3",
+        "on": [{"id": "base1", "kind": "cuboid"}], "at": 3, "text": "X" });
+    assert!(why(solid("s", &cuboid, vec![name.clone()])).contains(
+        r#"name-base1-cuboid-3: a name needs an at object like {"part": 0, "corner": 3}"#
+    ));
+    name["at"] = json!({"part": 0, "corner": 3});
+    let mut wrong = name.clone();
+    wrong["id"] = json!("X");
+    assert!(why(solid("s", &cuboid, vec![wrong])).contains("id must be name-base1-cuboid-3"));
+    run(
+        &doc,
+        json!([add(solid("named", &cuboid, vec![name.clone()]))]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "named")["marks"][0], name);
+
     let cone_on_cube = json!([{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cone", "h": 2 }]);
     assert!(why(solid("s", &cone_on_cube, Vec::new())).contains("form does not fit"));
     let mut tilted = solid("s", &cuboid, Vec::new());
@@ -1011,6 +1031,25 @@ fn people_s_merged_figures_are_kept_as_the_editor_keeps_them() {
     .unwrap();
     run(&doc, edit("so", json!({ "form": [{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cuboid", "h": 2 }] })))
         .unwrap();
+}
+
+#[test]
+fn resizing_a_marked_shape_reprojects_its_altitude() {
+    let doc = first_state();
+    run(&doc, json!([add(json!({"id":"q","type":"shape","shapeType":"rect","x":0,"y":0,"w":102,"h":102,"strokeWidth":2,
+        "marks":[{"id":"H","type":"point","at":[0,0],"shape":"rect","rule":{"kind":"foot","of":["rect-0","rect-2"],"from":"rect-3"}}]
+    }))])).unwrap();
+    let resize = |set: Value| {
+        run(
+            &doc,
+            json!([{"op":"edit","id":"q","seen":seen(&doc,"q"),"set":set}]),
+        )
+        .unwrap()
+    };
+    resize(json!({"w":202}));
+    assert_eq!(record(&doc, "q")["marks"][0]["at"], json!([-0.3, -0.3]));
+    resize(json!({"h":202}));
+    assert_eq!(record(&doc, "q")["marks"][0]["at"], json!([0, 0]));
 }
 
 /// An edit of a polygon's corners settles its ruled marks again, as the
@@ -1563,6 +1602,7 @@ fn reads_come_in_pages_within_their_budget() {
         actor_user_id: "u".into(),
         material_id: "m".into(),
         state: false,
+        preview: None,
         from,
         budget,
         id: id.map(str::to_owned),
@@ -1570,7 +1610,7 @@ fn reads_come_in_pages_within_their_budget() {
     let all = super::page(&built, &request(0, None, None)).unwrap();
     assert_eq!(
         (all["count"].clone(), all["next"].clone()),
-        (json!(21), Value::Null)
+        (json!(22), Value::Null)
     );
     let ids = |page: &Value| -> Vec<String> {
         page["records"]
@@ -1611,7 +1651,7 @@ fn reads_come_in_pages_within_their_budget() {
         (record(&doc, "n1"), Value::Null)
     );
     assert!(super::page(&built, &request(0, None, Some("nope"))).is_err());
-    assert!(super::page(&built, &request(22, None, None)).is_err());
+    assert!(super::page(&built, &request(23, None, None)).is_err());
 }
 
 fn fixture_boards() -> Vec<(&'static str, Doc)> {
@@ -1620,6 +1660,7 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
     run(
         &edited,
         json!([
+            { "op": "edit", "id": "pl", "seen": seen(&edited, "pl"), "set": { "ppuY": 80, "hideGrid": true, "hideYAxis": true } },
             { "op": "edit", "id": "s1", "seen": seen(&edited, "s1"), "set": { "text": "Height", "x": 60, "locked": true } },
             { "op": "edit", "id": "bars", "seen": seen(&edited, "bars"), "set": { "bars": [{ "id": "b2", "label": "Tue", "value": 6 }, { "id": "b3", "label": "Wed", "value": 1 }] } },
             { "op": "edit", "id": "n1", "seen": seen(&edited, "n1"), "set": { "blocks": [{ "type": "paragraph", "text": "replaced" }], "w": 300 } },
@@ -1629,6 +1670,7 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
             { "op": "remove", "id": "p1", "seen": seen(&edited, "p1") },
             { "op": "remove", "id": "i1", "seen": seen(&edited, "i1") },
             { "op": "edit", "id": "tri", "seen": seen(&edited, "tri"), "set": { "x": 1010 } },
+            { "op":"edit", "id":"stats","seen":seen(&edited,"stats"),"set":{"data":{"kind":"box","values":[1,2,2,5,8]}} },
             { "op": "edit", "id": "so", "seen": seen(&edited, "so"), "set": { "yaw": 20, "hiddenEdges": "hidden" } },
         ]),
     )
@@ -1830,8 +1872,7 @@ fn a_question_canvas_holds_up_to_ten_pictures() {
     .expect("refused");
     assert_eq!(
         refused.message,
-        // Epo's wording for pictures and films together (2026-12-11).
-        "op 2: a question's canvas holds at most 10 pictures and films together"
+        "op 2: a question's canvas holds at most 10 pictures"
     );
 }
 
@@ -2618,4 +2659,218 @@ fn memory_of_draws_and_edits() {
         let replica = board.replica().unwrap();
         drop(replica);
     });
+}
+
+#[test]
+fn preview_filters_cards_before_loading_files_and_keeps_the_live_version() {
+    let doc = first_state();
+    run(&doc, every_kind()).unwrap();
+    let before = read(&doc);
+    let result = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(result["version"], before["version"]);
+    assert_eq!(result["images"], json!(["asset_board", "asset_note"]));
+    assert_eq!(
+        result["omitted"],
+        json!(["m1", "m2", "mm", "p1", "q1", "yt"])
+    );
+    let state = super::board_json::update_of(&result["board"]).unwrap();
+    let drawn = drawn_board(state, None, &Default::default()).unwrap();
+    webp_of(&drawn);
+    let copy = super::board_json::doc_from_json(&result["board"]).unwrap();
+    assert_eq!(record(&copy, "pl")["type"], "plane");
+    assert_eq!(record(&copy, "q1"), Value::Null);
+    assert_eq!(record(&copy, "m1"), Value::Null);
+    let crop = super::preview::prepare(copy, [-100, -750]).unwrap();
+    assert_eq!(crop["images"], json!([]));
+    let doc = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    let txn = doc.transact();
+    let layout = records::layout(&txn).unwrap();
+    assert_eq!(super::area::Area::of(&txn, &layout).json(), crop["area"]);
+}
+
+/// `omitted` lists only what the crop leaves out of its area: a card far
+/// away is dropped without being named.
+#[test]
+fn preview_lists_only_omissions_in_the_area() {
+    let doc = first_state();
+    run(
+        &doc,
+        json!([
+            add(json!({"type": "shape", "id": "s1", "x": 40, "y": 40, "w": 120, "h": 60})),
+            add(
+                json!({"type": "material", "id": "near", "x": 400, "y": 40, "w": 200, "h": 120, "kind": "quiz", "materialId": "mat_quiz", "title": "Near"})
+            ),
+            add(
+                json!({"type": "material", "id": "far", "x": 10000, "y": 10000, "w": 200, "h": 120, "kind": "quiz", "materialId": "mat_quiz", "title": "Far"})
+            ),
+        ]),
+    )
+    .unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(crop["omitted"], json!(["near"]));
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    assert_eq!(record(&copy, "far"), Value::Null);
+}
+
+/// A record whose text the renderer cannot draw is left out and named; the
+/// rest of the area still draws.
+#[test]
+fn preview_leaves_out_text_the_renderer_cannot_draw() {
+    let doc = first_state();
+    run(
+        &doc,
+        json!([
+            add(
+                json!({"type": "text", "id": "ok", "x": 40, "y": 40, "w": 200, "h": 30, "text": "Base"})
+            ),
+            add(
+                json!({"type": "text", "id": "he", "x": 40, "y": 140, "w": 200, "h": 30, "text": "שלום"})
+            ),
+        ]),
+    )
+    .unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(crop["omitted"], json!(["he"]));
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    assert_eq!(record(&copy, "ok")["text"], "Base");
+    let state = super::board_json::update_of(&crop["board"]).unwrap();
+    webp_of(&drawn_board(state, None, &Default::default()).unwrap());
+}
+
+#[test]
+fn preview_keeps_a_dense_exam_chart_and_draws_its_names() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../picture/fixtures/exam-regions.json")).unwrap();
+    let data = &fixture["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "crowded")
+        .unwrap()["data"];
+    let doc = first_state();
+    run(
+        &doc,
+        json!([add(
+            json!({"type":"statistics","id":"bars","x":150,"y":110,"w":1600,"h":960,"data":data})
+        )]),
+    )
+    .unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    assert_eq!(crop["omitted"], json!([]));
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    assert_eq!(record(&copy, "bars")["data"], *data);
+    let state = super::board_json::update_of(&crop["board"]).unwrap();
+    let drawn = drawn_board(state, None, &Default::default()).unwrap();
+    webp_of(&drawn);
+}
+
+#[test]
+fn plane_axis_controls_survive_records_and_drawing_limits() {
+    let doc = first_state();
+    let plane = |id: &str, y: f64| {
+        add(
+            json!({"type":"plane","id":id,"x":0,"y":0,"w":400,"h":240,"x0":-1,"y0":2,"ppu":20,"ppuY":y,"hideGrid":true,"hideXAxis":true,"hideYAxis":false,"hideNumbers":true,"elements":[]}),
+        )
+    };
+    run(&doc, json!([plane("pl", 80.0)])).unwrap();
+    let rec = record(&doc, "pl");
+    assert_eq!(rec["ppuY"].as_f64(), Some(80.0));
+    assert_eq!(rec["hideXAxis"], true);
+    assert_eq!(rec["hideGrid"], true);
+    assert_eq!(rec["hideNumbers"], true);
+    assert!(run(&doc, json!([plane("high", 1_000_001.0)])).is_err());
+}
+
+#[test]
+fn exam_notation_survives_an_agent_edit_and_renders() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../server/internal/questions/testdata/graph-exam-notation.json"
+    ))
+    .unwrap();
+    let elements = &fixture["question"]["stem"][1]["elements"];
+    let doc = first_state();
+    run(&doc,json!([add(json!({"type":"plane","id":"pl","x":0,"y":0,"w":480,"h":480,"x0":-3.75,"y0":2,"ppu":64,"hideGrid":true,"hideXAxis":true,"hideYAxis":true,"elements":elements}))])).unwrap();
+    let plane = record(&doc, "pl");
+    assert!(
+        plane["elements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["fillTo"] == "inner" && e["hatch"] == true)
+    );
+    assert!(
+        plane["elements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["fillTo"] == json!(["BO", "OA"]))
+    );
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let answer = drawn_board(state, None, &Default::default()).unwrap();
+    webp_of(&answer);
+}
+
+#[test]
+fn exam_diagrams_survive_a_question_board_round_trip() {
+    let diagrams = json!([
+        add(
+            json!({"type":"statistics","id":"grid","x":1250,"y":480,"w":600,"h":360,"data":{
+            "kind":"examGrid","x":{"min":120,"max":220,"step":20,"divisions":10,"label":"Time"},
+            "y":{"min":0,"max":35,"step":10,"divisions":5,"label":"Frequency"}}})
+        ),
+        add(
+            json!({"type":"statistics","id":"stems","x":50,"y":40,"w":600,"h":360,
+            "data":{"kind":"stemLeaf","rows":[{"stem":"3","leaves":"2 3 3 6"},
+                {"stem":"4","leaves":""},{"stem":"5","leaves":"1 p"}],"key":"3 | 2 means 32"}})
+        ),
+        add(
+            json!({"type":"statistics","id":"race","x":660,"y":40,"w":600,"h":360,
+          "data":{"kind":"frequencyPolygon","xLabel":"Time (minutes)","yLabel":"Frequency",
+          "edges":[120,140,160,180,200,220],"frequencies":[12,28,30,22,8]}})
+        ),
+        add(
+            json!({"type":"statistics","id":"puzzle","x":1270,"y":40,"w":600,"h":360,
+          "data":{"kind":"cumulativeFrequency","xLabel":"Time (minutes)","yLabel":"Cumulative frequency",
+          "edges":[0,10,20,30,40,50,60],"frequencies":[8,13,12,17,7,3]}})
+        ),
+        add(
+            json!({"type":"solid","id":"tri","x":50,"y":480,"w":480,"h":400,
+            "form":[{"id":"base","kind":"triangularPyramid","w":6,"d":5,"h":6}]})
+        ),
+        add(
+            json!({"type":"solid","id":"rect","x":700,"y":480,"w":480,"h":400,
+            "form":[{"id":"base","kind":"rectangularPyramid","w":6,"d":4,"h":6}]})
+        )
+    ]);
+    let mut diagrams = diagrams;
+    diagrams.as_array_mut().unwrap().extend([
+        add(json!({"type":"solid","id":"folded","x":1220,"y":480,"w":300,"h":350,
+            "form":[{"id":"s","kind":"surface","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]})),
+        add(json!({"type":"chart","id":"angles","kind":"pie","x":1550,"y":480,"w":320,"h":320,
+            "spokes":[{"id":"a","angle":0,"arcs":1},{"id":"b","angle":90,"arcs":2},{"id":"c","angle":200}],"labels":[]})),
+    ]);
+    for (i, data) in [
+        json!({"kind":"box","values":[7,15,23,37,49],"axis":{"min":0,"max":60,"step":10,"divisions":2,"label":"Time"}}),
+        json!({"kind":"box","positions":[0,12,32,65,100],"labels":["a","4","9","b","23"]}),
+        json!({"kind":"box","positions":[0,40,61,78,100]}),
+        json!({"kind":"examBars","bars":[{"category":"B","height":86,"label":"k"}],"xLabel":"Group","yLabel":"Count"})
+    ].into_iter().enumerate(){
+      diagrams.as_array_mut().unwrap().push(add(json!({"type":"statistics","id":format!("chart{i}"),"x":20+i*465,"y":900,"w":400,"h":240,"data":data})));
+    }
+    let ops = write::parse_ops(diagrams.as_array().unwrap()).unwrap();
+    let picture = drawn_board(BOARD_FIRST_STATE.to_vec(), Some(&ops), &Default::default()).unwrap();
+    webp_of(&picture);
+    let saved = super::board_json::update_of(&picture["board"]).unwrap();
+    let reopened = question_board(saved, None, false).unwrap().0;
+    assert_eq!(reopened["count"], 12);
+    let pie = reopened["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "angles")
+        .unwrap();
+    assert_eq!(pie["spokes"][1]["arcs"], 2);
+    assert_eq!(reopened["records"], picture["records"]);
 }

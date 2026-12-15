@@ -367,7 +367,7 @@ export function marksToGraph(
 /** The box the marks reach in the shape's frame units, `[left, bottom,
  * right, top]`: points, circles (an arc or sector by its circle), labels by
  * their point; null with none shown. */
-export function marksBox(elements: readonly GraphElement[]) {
+export function marksBox(elements: readonly GraphElement[], [kx, ky]: Vec) {
   const at = new Map<string, Vec>();
   for (const element of elements)
     if (element.type === 'point') at.set(element.id, element.coords);
@@ -384,6 +384,19 @@ export function marksBox(elements: readonly GraphElement[]) {
   };
   for (const element of elements) {
     if (element.hidden) continue;
+    if ('labelOffset' in element && element.labelOffset && kx && ky) {
+      // Offsets are in drawn pixels. The shape's Y axis points up.
+      const [dx, dy] = element.labelOffset;
+      const anchor = (p: Vec) => take([p[0] + dx / kx, p[1] - dy / ky]);
+      if (element.type === 'point') {
+        if (element.name) anchor(element.coords);
+      } else if (element.label || element.measure) {
+        const [a, b] = element.points.map((id) => at.get(id));
+        if (element.type === 'angle') {
+          if (b) anchor(b);
+        } else if (a && b) anchor([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      }
+    }
     if (element.type === 'point' || element.type === 'text')
       take(element.coords);
     else if (element.type === 'circle') {

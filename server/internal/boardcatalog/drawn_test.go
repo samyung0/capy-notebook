@@ -25,8 +25,8 @@ func TestServerDrawnPictureRules(t *testing.T) {
 		t.Error("an SVG is taken")
 	}
 	for got, want := range map[string]string{
-		boardcatalog.CanvasPicturesOver():      "a question's canvas holds at most 10 pictures and films together",
-		boardcatalog.PictureOneMore():          "is one too many; a question's canvas holds at most 10 pictures and films together",
+		boardcatalog.CanvasPicturesOver():      "a question's canvas holds at most 10 pictures",
+		boardcatalog.PictureOneMore():          "is one too many; a question's canvas holds at most 10 pictures",
 		boardcatalog.PictureNotImage():         "is not an image",
 		boardcatalog.PictureNotOwn():           "is not an image of this question",
 		boardcatalog.PictureNotType():          "is not a PNG, JPEG, GIF or WebP",
@@ -54,7 +54,7 @@ func TestCallersSayThemThroughDrawnGo(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, words := range []string{
-			"pictures and films", "at most %d pictures", "MiB: upload", "over a canvas picture's",
+			"a question's canvas holds", "at most %d pictures", "MiB: upload", "over a canvas picture's",
 			`GIF or WebP"`, `is not an image"`, "image of this question",
 		} {
 			if strings.Contains(string(source), words) {

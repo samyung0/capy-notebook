@@ -1,3 +1,4 @@
+import { withCodingOutputs } from '@/features/quizzes/coding/submit';
 import { answersForCheck } from '@/features/quizzes/drawing/drawingValue';
 import type { Answers } from '@/features/quizzes/grade';
 import { ApiError, parseErrorBody } from './client';
@@ -70,7 +71,9 @@ export const gradeAnonymousQuiz = async (
   body: GradeAnonymousQuizReq
 ) =>
   publicJson<GradedQuestion>(`/api/public/quizzes/${token}/grade`, {
-    body: JSON.stringify(await withDrawingsSent(body)),
+    body: JSON.stringify(
+      await withDrawingsSent(body, `/api/public/quizzes/${token}`)
+    ),
     headers: { 'Content-Type': 'application/json' },
     method: 'POST',
   });
@@ -85,7 +88,12 @@ export const gradeAnonymousNoteQuiz = async (
   publicJson<GradedQuestion>(
     `/api/public/notes/${token}/quizzes/${quizId}/grade`,
     {
-      body: JSON.stringify(await withDrawingsSent(body)),
+      body: JSON.stringify(
+        await withDrawingsSent(
+          body,
+          `/api/public/notes/${token}/quizzes/${quizId}`
+        )
+      ),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     }
@@ -93,7 +101,14 @@ export const gradeAnonymousNoteQuiz = async (
 
 /** A drawing goes as its board and image, without its pictures: a shared page
  * never marks it or stores it. */
-const withDrawingsSent = async (body: GradeAnonymousQuizReq) => ({
+const withDrawingsSent = async (body: GradeAnonymousQuizReq, path: string) => ({
   ...body,
-  answers: await answersForCheck(body.answers as Answers, false),
+  answers: await answersForCheck(
+    await withCodingOutputs(body.answers as Answers, () =>
+      publicJson(
+        `${path}/coding-inputs?questionId=${encodeURIComponent(body.questionId)}`
+      )
+    ),
+    false
+  ),
 });

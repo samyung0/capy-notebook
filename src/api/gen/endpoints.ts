@@ -54,6 +54,7 @@ import type {
   CanvasBoardBody,
   CanvasBody,
   CanvasPage,
+  CanvasSnapshotBody,
   CheckBankQuestionReq,
   CheckQuizQuestionReq,
   CheckReviewItemReq,
@@ -62,6 +63,8 @@ import type {
   CloneFileReq,
   CloneMaterialReq,
   CloneWorkspaceResp,
+  CodingInputsBody,
+  CodingResultsBody,
   CollaborationTokenResponse,
   Comment,
   ConfirmExtractionReq,
@@ -98,6 +101,7 @@ import type {
   DrawingUpload,
   DrawingsDeletedOutputBody,
   DuplicateItemBankReq,
+  EmbeddedCodingInputsParams,
   ErrorModel,
   Event,
   ExplorePage,
@@ -197,6 +201,7 @@ import type {
   ProjectMaterialReq,
   PurgeTrashedParams,
   Quiz,
+  QuizCodingInputsParams,
   RateReviewItemReq,
   ReadSourceRefreshParams,
   ReadableMaterialsInputBody,
@@ -209,6 +214,7 @@ import type {
   ReportEditIncidentReq,
   RequestAccountDeletionReq,
   RetryProcessingInputBody,
+  ReviewCodingInputsParams,
   ReviewResult,
   ReviewSession,
   SearchParams,
@@ -217,6 +223,7 @@ import type {
   SetModelPrefsReq,
   ShareItemBankReq,
   ShareRedemption,
+  SharedCodingInputsParams,
   SourceCandidateReadOutputBody,
   SourceCandidateResponse,
   SourceCheckpoint,
@@ -549,6 +556,121 @@ const res = await fetch(getSaveAssignmentAnswersUrl(id),
 
   const data: saveAssignmentAnswersResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as saveAssignmentAnswersResponse
+}
+
+
+
+export type assignmentCodingInputsResponse200 = {
+  data: CodingInputsBody
+  status: 200
+}
+
+export type assignmentCodingInputsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type assignmentCodingInputsResponseSuccess = (assignmentCodingInputsResponse200) & {
+  headers: Headers;
+};
+export type assignmentCodingInputsResponseError = (assignmentCodingInputsResponseDefault) & {
+  headers: Headers;
+};
+
+export type assignmentCodingInputsResponse = (assignmentCodingInputsResponseSuccess | assignmentCodingInputsResponseError)
+
+export const getAssignmentCodingInputsUrl = (id: string,) => {
+
+
+
+
+  return `/api/assignment-attempts/${id}/coding-inputs`
+}
+
+/**
+ * @summary Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
+ */
+export const assignmentCodingInputs = async (id: string, options?: RequestInit): Promise<assignmentCodingInputsResponse> => {
+
+  const res = await fetch(getAssignmentCodingInputsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: assignmentCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as assignmentCodingInputsResponse
+}
+
+
+
+export type submitAssignmentCodingResultsResponse200 = {
+  data: AssignmentAttempt
+  status: 200
+}
+
+export type submitAssignmentCodingResultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type submitAssignmentCodingResultsResponseSuccess = (submitAssignmentCodingResultsResponse200) & {
+  headers: Headers;
+};
+export type submitAssignmentCodingResultsResponseError = (submitAssignmentCodingResultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type submitAssignmentCodingResultsResponse = (submitAssignmentCodingResultsResponseSuccess | submitAssignmentCodingResultsResponseError)
+
+export const getSubmitAssignmentCodingResultsUrl = (id: string,) => {
+
+
+
+
+  return `/api/assignment-attempts/${id}/coding-results`
+}
+
+/**
+ * @summary Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
+ */
+export const submitAssignmentCodingResults = async (id: string,
+    codingResultsBody: NonReadonly<CodingResultsBody>, options?: RequestInit): Promise<submitAssignmentCodingResultsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getSubmitAssignmentCodingResultsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(codingResultsBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: submitAssignmentCodingResultsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as submitAssignmentCodingResultsResponse
 }
 
 
@@ -2452,6 +2574,56 @@ const res = await fetch(getCheckBankQuestionUrl(id),
 
 
 
+export type bankCodingInputsResponse200 = {
+  data: CodingInputsBody
+  status: 200
+}
+
+export type bankCodingInputsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type bankCodingInputsResponseSuccess = (bankCodingInputsResponse200) & {
+  headers: Headers;
+};
+export type bankCodingInputsResponseError = (bankCodingInputsResponseDefault) & {
+  headers: Headers;
+};
+
+export type bankCodingInputsResponse = (bankCodingInputsResponseSuccess | bankCodingInputsResponseError)
+
+export const getBankCodingInputsUrl = (id: string,) => {
+
+
+
+
+  return `/api/bank/questions/${id}/coding-inputs`
+}
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const bankCodingInputs = async (id: string, options?: RequestInit): Promise<bankCodingInputsResponse> => {
+
+  const res = await fetch(getBankCodingInputsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: bankCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as bankCodingInputsResponse
+}
+
+
+
 export type commentBankQuestionResponse204 = {
   data: void
   status: 204
@@ -3679,6 +3851,56 @@ export const getTrashedCanvasBoard = async (id: string, options?: RequestInit): 
 
   const data: getTrashedCanvasBoardResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getTrashedCanvasBoardResponse
+}
+
+
+
+export type getCanvasSnapshotResponse200 = {
+  data: CanvasSnapshotBody
+  status: 200
+}
+
+export type getCanvasSnapshotResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCanvasSnapshotResponseSuccess = (getCanvasSnapshotResponse200) & {
+  headers: Headers;
+};
+export type getCanvasSnapshotResponseError = (getCanvasSnapshotResponseDefault) & {
+  headers: Headers;
+};
+
+export type getCanvasSnapshotResponse = (getCanvasSnapshotResponseSuccess | getCanvasSnapshotResponseError)
+
+export const getGetCanvasSnapshotUrl = (id: string,) => {
+
+
+
+
+  return `/api/canvases/${id}/snapshot`
+}
+
+/**
+ * @summary A one-time read of a live canvas for copying into a question or sample answer
+ */
+export const getCanvasSnapshot = async (id: string, options?: RequestInit): Promise<getCanvasSnapshotResponse> => {
+
+  const res = await fetch(getGetCanvasSnapshotUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getCanvasSnapshotResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getCanvasSnapshotResponse
 }
 
 
@@ -11026,6 +11248,67 @@ export const getAnonymousNoteFilm = async (token: string,
 
 
 
+export type embeddedCodingInputsResponse200 = {
+  data: CodingInputsBody
+  status: 200
+}
+
+export type embeddedCodingInputsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type embeddedCodingInputsResponseSuccess = (embeddedCodingInputsResponse200) & {
+  headers: Headers;
+};
+export type embeddedCodingInputsResponseError = (embeddedCodingInputsResponseDefault) & {
+  headers: Headers;
+};
+
+export type embeddedCodingInputsResponse = (embeddedCodingInputsResponseSuccess | embeddedCodingInputsResponseError)
+
+export const getEmbeddedCodingInputsUrl = (token: string,
+    quizId: string,
+    params: EmbeddedCodingInputsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/public/notes/${token}/quizzes/${quizId}/coding-inputs?${stringifiedParams}` : `/api/public/notes/${token}/quizzes/${quizId}/coding-inputs`
+}
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const embeddedCodingInputs = async (token: string,
+    quizId: string,
+    params: EmbeddedCodingInputsParams, options?: RequestInit): Promise<embeddedCodingInputsResponse> => {
+
+  const res = await fetch(getEmbeddedCodingInputsUrl(token,quizId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: embeddedCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as embeddedCodingInputsResponse
+}
+
+
+
 export type gradeAnonymousNoteQuizResponse200 = {
   data: GradedQuestion
   status: 200
@@ -11243,6 +11526,65 @@ export const getAnonymousQuizBoard = async (token: string,
 
   const data: getAnonymousQuizBoardResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getAnonymousQuizBoardResponse
+}
+
+
+
+export type sharedCodingInputsResponse200 = {
+  data: CodingInputsBody
+  status: 200
+}
+
+export type sharedCodingInputsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sharedCodingInputsResponseSuccess = (sharedCodingInputsResponse200) & {
+  headers: Headers;
+};
+export type sharedCodingInputsResponseError = (sharedCodingInputsResponseDefault) & {
+  headers: Headers;
+};
+
+export type sharedCodingInputsResponse = (sharedCodingInputsResponseSuccess | sharedCodingInputsResponseError)
+
+export const getSharedCodingInputsUrl = (token: string,
+    params: SharedCodingInputsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/public/quizzes/${token}/coding-inputs?${stringifiedParams}` : `/api/public/quizzes/${token}/coding-inputs`
+}
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const sharedCodingInputs = async (token: string,
+    params: SharedCodingInputsParams, options?: RequestInit): Promise<sharedCodingInputsResponse> => {
+
+  const res = await fetch(getSharedCodingInputsUrl(token,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sharedCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sharedCodingInputsResponse
 }
 
 
@@ -11711,6 +12053,65 @@ const res = await fetch(getCheckQuizQuestionUrl(id),
 
   const data: checkQuizQuestionResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as checkQuizQuestionResponse
+}
+
+
+
+export type quizCodingInputsResponse200 = {
+  data: CodingInputsBody
+  status: 200
+}
+
+export type quizCodingInputsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type quizCodingInputsResponseSuccess = (quizCodingInputsResponse200) & {
+  headers: Headers;
+};
+export type quizCodingInputsResponseError = (quizCodingInputsResponseDefault) & {
+  headers: Headers;
+};
+
+export type quizCodingInputsResponse = (quizCodingInputsResponseSuccess | quizCodingInputsResponseError)
+
+export const getQuizCodingInputsUrl = (id: string,
+    params: QuizCodingInputsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/quizzes/${id}/coding-inputs?${stringifiedParams}` : `/api/quizzes/${id}/coding-inputs`
+}
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const quizCodingInputs = async (id: string,
+    params: QuizCodingInputsParams, options?: RequestInit): Promise<quizCodingInputsResponse> => {
+
+  const res = await fetch(getQuizCodingInputsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: quizCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as quizCodingInputsResponse
 }
 
 
@@ -12647,6 +13048,65 @@ export const getStandaloneSourceImport = async (jobId: string, options?: Request
 
   const data: getStandaloneSourceImportResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getStandaloneSourceImportResponse
+}
+
+
+
+export type reviewCodingInputsResponse200 = {
+  data: CodingInputsBody
+  status: 200
+}
+
+export type reviewCodingInputsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type reviewCodingInputsResponseSuccess = (reviewCodingInputsResponse200) & {
+  headers: Headers;
+};
+export type reviewCodingInputsResponseError = (reviewCodingInputsResponseDefault) & {
+  headers: Headers;
+};
+
+export type reviewCodingInputsResponse = (reviewCodingInputsResponseSuccess | reviewCodingInputsResponseError)
+
+export const getReviewCodingInputsUrl = (id: string,
+    params: ReviewCodingInputsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/study/${id}/coding-inputs?${stringifiedParams}` : `/api/study/${id}/coding-inputs`
+}
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const reviewCodingInputs = async (id: string,
+    params: ReviewCodingInputsParams, options?: RequestInit): Promise<reviewCodingInputsResponse> => {
+
+  const res = await fetch(getReviewCodingInputsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: reviewCodingInputsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as reviewCodingInputsResponse
 }
 
 

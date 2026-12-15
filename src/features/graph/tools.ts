@@ -39,7 +39,13 @@ import {
   withDependents,
 } from './marks';
 import { degreesText } from './measure';
-import { FORMULA_SIZE, type GraphElement, LABEL_SIZE, type Vec } from './model';
+import {
+  type ConstructionRule,
+  FORMULA_SIZE,
+  type GraphElement,
+  LABEL_SIZE,
+  type Vec,
+} from './model';
 import {
   CORNER_CURSOR,
   draggedSize,
@@ -49,7 +55,14 @@ import {
   drawTextFrame,
   frameCornerAt,
 } from './overlay';
-import { movable, ruleRefs, settle, slid } from './rules';
+import {
+  movable,
+  newConstructionPoint,
+  outsideReach,
+  ruleRefs,
+  settle,
+  slid,
+} from './rules';
 import { cornersOnSide, type ShapePick } from './shapeKinds';
 import {
   axisNumber,
@@ -182,6 +195,11 @@ const BARRED = new Set<GraphElement['type']>([
   'angle',
   'arc',
   'circle',
+  'curve',
+  'ellipse',
+  'expression',
+  'line',
+  'polyline',
   'point',
   'polygon',
   'sector',
@@ -221,6 +239,26 @@ function movingWith(
   return out;
 }
 
+export function feetFit(after: GraphElement[], reach: Vec) {
+  // Clamping a source (even indirectly) also invalidates the projection.
+  if (after.some((m) => m.type === 'point' && m.rule?.kind === 'foot')) {
+    const clipped = after
+      .filter((m) => m.type === 'point' && outsideReach(m.coords, reach))
+      .map((m) => m.id);
+    if (clipped.length) {
+      const affected = movingWith(after, clipped);
+      if (
+        after.some(
+          (m) =>
+            m.type === 'point' && m.rule?.kind === 'foot' && affected.has(m.id)
+        )
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
 /** Whether a pixel is inside a closed path of pixels. */
 function inside([x, y]: Vec, path: Vec[]) {
   let within = false;
@@ -255,6 +293,8 @@ export type ShapeHold = {
   /** The shape's outline as hidden elements on its ready-made points, which
    * points catch on and stand on (`on` it). */
   outline(): GraphElement[];
+  /** How far from the origin a shape can store a mark on each axis. */
+  reach?(): Vec;
   /** Whether a point stays where it is however it is dragged: a circle's
    * centre (a corner drags, F1). */
   still(id: string): boolean;
@@ -419,6 +459,8 @@ export function graphTools(host: ToolHost) {
   /** What Select clicked, boxed or dragged, as the board's Select does: Shift adds or
    * takes away, Delete removes them all (Epo 2026-11-09). */
   let selected = new Set<string>();
+  // A function or implicit curve has no control points to anchor the bar.
+  let curvePick: { id: string; at: Vec } | null = null;
   /** The selection box being dragged out on empty paper, in pixels. */
   let boxing: { adding: boolean; from: Vec; to: Vec } | null = null;
   /** What the eraser has passed over while pressed; gone in one step when it lifts. */
@@ -496,9 +538,9 @@ export function graphTools(host: ToolHost) {
     return [r * Math.cos(t), r * Math.sin(t)];
   };
   const shape = () => host.shape?.() ?? null;
-  /** Where a pixel lands with nothing caught: the grid, or on a shape's
-   * figure (N1), which has no grid or axes, where it is. */
-  const snapped = (px: Vec) => (shape() ? loose(px) : snapPlane(plane(px)));
+  /** Only a visible grid attracts marks. A shape's figure has none. */
+  const onGrid = () => !shape() && host.grid();
+  const snapped = (px: Vec) => (onGrid() ? snapPlane(plane(px)) : loose(px));
   /** Off the grid, as a label or formula is placed: to a tenth of its small step,
    * so no float dust is stored or shown in a row. */
   const loose = (px: Vec): Vec => tenths(plane(px));
@@ -676,13 +718,17 @@ export function graphTools(host: ToolHost) {
    * what they may stand on (P3); every write goes through it. */
   const settled = (list: GraphElement[]) => {
     const extra = outline();
-    return extra.length
-      ? settle([...extra, ...list]).slice(extra.length)
-      : settle(list);
+    const reach = shape()?.reach?.();
+    const after = extra.length
+      ? settle([...extra, ...list], reach).slice(extra.length)
+      : settle(list, reach);
+    if (reach && !feetFit(after, reach)) return elements();
+    return after;
   };
   const write = (next: GraphElement[]) => {
     nudging = null;
-    host.write(settled(next));
+    const result = settled(next);
+    if (result !== elements()) host.write(result);
   };
   const add = (mark: GraphElement) => {
     if (host.full()) {
@@ -800,13 +846,12 @@ export function graphTools(host: ToolHost) {
       fresh: building?.fresh ?? [],
       from: follow?.from ?? null,
       // A shape's figure has no grid (N1); a hidden one draws no points.
-      gridStep:
-        shape() || !host.grid()
-          ? 0
-          : Math.min(
-              minors()[0] * host.view().ppuX,
-              minors()[1] * host.view().ppuY
-            ),
+      gridStep: onGrid()
+        ? Math.min(
+            minors()[0] * host.view().ppuX,
+            minors()[1] * host.view().ppuY
+          )
+        : 0,
       sides: follow ? sidesBuilt() : [],
       tenths,
       typed: follow?.from ? typedAngle : null,
@@ -1970,11 +2015,12 @@ export function graphTools(host: ToolHost) {
           anchor[0] + to[0] - from[0],
           anchor[1] + to[1] - from[1],
         ];
-        let landed = snapPlane(dragged);
-        if (picked.type === 'text') landed = dragged;
-        // On a shape's figure, where it's dragged, to a tenth of a step as
-        // clicks land.
-        else if (shape()) landed = tenths(dragged);
+        const landed =
+          picked.type === 'text'
+            ? dragged
+            : onGrid()
+              ? snapPlane(dragged)
+              : tenths(dragged);
         const by: Vec = [landed[0] - anchor[0], landed[1] - anchor[1]];
         // One of several selected marks takes them all along.
         grab.preview = holdMoved(
@@ -2075,6 +2121,8 @@ export function graphTools(host: ToolHost) {
       if (event.shiftKey && selected.has(held.id)) next.delete(held.id);
       else next.add(held.id);
       selected = next;
+      if (find(held.id)?.type === 'expression')
+        curvePick = { at: plane(held.start), id: held.id };
     } else if (was && pressed && tool !== 'select') {
       // A tap on a point does the tool's job right at it: Line starts from it.
       const mark = held && find(held.id);
@@ -2172,6 +2220,14 @@ export function graphTools(host: ToolHost) {
         canvas.removeEventListener('dblclick', doubleClick);
       };
     },
+    /** Use the current points even if a peer moved one while the menu was open.
+     * The auxiliary point and its line are one undo step. */
+    canConstruct(rule: ConstructionRule) {
+      return (
+        host.measures() &&
+        !!newConstructionPoint(rule, points(), shape()?.reach?.())
+      );
+    },
     /** The one point or construction Select has picked, for the bar over it
      * (Epo 2026-12-05, D1); null while anything else is going on. */
     chosen() {
@@ -2191,6 +2247,31 @@ export function graphTools(host: ToolHost) {
       hot = null;
     },
     commitLabel,
+    construct(rule: ConstructionRule) {
+      if (!host.measures()) return false;
+      const at = points();
+      const coords = newConstructionPoint(rule, at, shape()?.reach?.());
+      if (!coords) return false;
+      const direction =
+        rule.kind === 'parallel' || rule.kind === 'perpendicular';
+      const point: Point = {
+        coords,
+        id: newId(),
+        rule,
+        type: 'point',
+        ...(direction
+          ? { dotless: true }
+          : { name: freePointName(elements()) }),
+      };
+      if (rule.kind === 'divide') return addAll([point]);
+      const pair: [string, string] = [rule.from, point.id];
+      return addAll([
+        point,
+        direction
+          ? { id: newId(), points: pair, type: 'line' }
+          : { id: newId(), points: pair, type: 'segment' },
+      ]);
+    },
     /** Whether Delete changes this mark: not a point that stays with no name
      * left, nor a shape's own not stored. */
     deletable(id: string) {
@@ -2312,16 +2393,23 @@ export function graphTools(host: ToolHost) {
         return point ? [point] : [];
       });
       const spots = [...pointsOf(mark), ...named].map(screen);
+      if (mark.type === 'expression') {
+        const { w, h } = host.size();
+        spots.push(
+          curvePick?.id === mark.id ? screen(curvePick.at) : [w / 2, h / 2]
+        );
+      }
       if (!spots.length) return null;
-      let reach = 0;
-      if (mark.type === 'circle') reach = mark.radius * host.view().ppuX;
       // An angle's arcs round its vertex, a point's name beside it.
-      else if (mark.type === 'angle' || mark.type === 'point') reach = 28;
+      const reachX =
+        mark.type === 'circle' ? mark.radius * host.view().ppuX : 28;
+      const reachY =
+        mark.type === 'circle' ? mark.radius * host.view().ppuY : 28;
       const centre = mark.type === 'circle' || mark.type === 'angle';
       const [cx, cy] = spots[mark.type === 'angle' ? 1 : 0];
-      const xs = centre ? [cx - reach, cx + reach] : spots.map(([x]) => x);
-      const ys = centre ? [cy - reach, cy + reach] : spots.map(([, y]) => y);
-      if (mark.type === 'point') ys.push(cy - reach);
+      const xs = centre ? [cx - reachX, cx + reachX] : spots.map(([x]) => x);
+      const ys = centre ? [cy - reachY, cy + reachY] : spots.map(([, y]) => y);
+      if (mark.type === 'point') ys.push(cy - reachY);
       return {
         bottom: Math.max(...ys),
         left: Math.min(...xs),

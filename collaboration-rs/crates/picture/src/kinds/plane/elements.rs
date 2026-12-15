@@ -13,7 +13,7 @@ use tiny_skia::{Color, LineCap, LineJoin};
 
 use super::super::{Align, formula};
 use super::canvas::{Baseline, Canvas};
-use super::graph::{Element, Kind, LABEL_SIZE, Screen, ShapeLine, Vec2, arial, halo_text};
+use super::graph::{Arrow, Element, Kind, LABEL_SIZE, Screen, ShapeLine, Vec2, arial, halo_text};
 use super::number::{fixed, js_string};
 use super::{curves, expression};
 use crate::Refusal;
@@ -31,7 +31,6 @@ const ANGLE_RADIUS: f64 = 24.0;
 const ARC_GAP: f64 = 4.0;
 /// A segment's label, off its middle.
 const SEGMENT_LABEL_GAP: f64 = 14.0;
-const DASH: [f64; 2] = [7.0, 5.0];
 const SHADE: f32 = 0.15;
 /// Label text wraps at this width in pixels.
 const LABEL_WIDTH: f64 = 200.0;
@@ -92,6 +91,7 @@ pub fn draw(
             canvas,
             at,
             element,
+            elements,
             &points,
             middle,
             &mut labels,
@@ -184,7 +184,9 @@ fn line_in_frame(a: Vec2, b: Vec2, [fx, fy, fw, fh]: [f64; 4]) -> Option<[Vec2; 
 
 /// `strokeLine`: a stroke through screen points; with `arrow` it stops
 /// halfway into the head at its end, and the head is filled there.
-fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: bool) {
+fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: Arrow) {
+    let mut start = points[0];
+    let mut head = ARROW_LENGTH;
     let mut rest = points[1..].to_vec();
     let tip = rest.last().copied();
     let from = if rest.len() >= 2 {
@@ -192,46 +194,90 @@ fn stroke_line(canvas: &mut Canvas, points: &[Vec2], arrow: bool) {
     } else {
         points[0]
     };
-    if let (true, Some(tip)) = (arrow, tip) {
+    if let Some(tip) = tip.filter(|_| arrow != Arrow::None) {
         let length = (tip[0] - from[0]).hypot(tip[1] - from[1]);
-        let back = length.min(ARROW_LENGTH * ARROW_SPREAD.cos() / 2.0);
+        if arrow == Arrow::Both {
+            head = head.min(length * 0.4);
+        }
+        let back = length.min(head * ARROW_SPREAD.cos() / 2.0);
         if length != 0.0 {
             let last = rest.len() - 1;
-            rest[last] = [
-                tip[0] - (tip[0] - from[0]) / length * back,
-                tip[1] - (tip[1] - from[1]) / length * back,
-            ];
+            let dx = (tip[0] - from[0]) / length * back;
+            let dy = (tip[1] - from[1]) / length * back;
+            rest[last] = [tip[0] - dx, tip[1] - dy];
+            if arrow == Arrow::Both {
+                start = [from[0] + dx, from[1] + dy];
+            }
         }
     }
     canvas.begin_path();
-    canvas.move_to(points[0][0], points[0][1]);
+    canvas.move_to(start[0], start[1]);
     for [x, y] in &rest {
         canvas.line_to(*x, *y);
     }
     canvas.stroke();
-    let (true, Some(tip)) = (arrow, tip) else {
+    let Some(tip) = tip.filter(|_| arrow != Arrow::None && head > 0.0) else {
         return;
     };
-    let turn = (tip[1] - from[1]).atan2(tip[0] - from[0]);
     canvas.set_line_dash(&[]);
+    arrow_head(canvas, from, tip, head);
+    if arrow == Arrow::Both {
+        arrow_head(canvas, tip, from, head);
+    }
+}
+
+fn arrow_head(canvas: &mut Canvas, from: Vec2, tip: Vec2, head: f64) {
+    let turn = (tip[1] - from[1]).atan2(tip[0] - from[0]);
     canvas.begin_path();
     canvas.move_to(tip[0], tip[1]);
     for side in [-1.0, 1.0] {
         canvas.line_to(
-            tip[0] - ARROW_LENGTH * (turn + side * ARROW_SPREAD).cos(),
-            tip[1] - ARROW_LENGTH * (turn + side * ARROW_SPREAD).sin(),
+            tip[0] - head * (turn + side * ARROW_SPREAD).cos(),
+            tip[1] - head * (turn + side * ARROW_SPREAD).sin(),
         );
     }
     canvas.close_path();
     canvas.fill();
 }
 
-/// `shadeAndStroke`: the path filled lightly with the ink, then stroked.
-fn shade_and_stroke(canvas: &mut Canvas, shade: bool) {
-    if shade {
+/// The interior alone. A curved region has no stroke of its own.
+fn fill_region(canvas: &mut Canvas, at: &Screen, hatch: bool) {
+    if hatch {
+        canvas.hatch(at.frame);
+    } else {
         canvas.pen.alpha = SHADE;
         canvas.fill();
         canvas.pen.alpha = 1.0;
+    }
+}
+
+/// Parallel segments carry matching chevrons, always pointing the same
+/// way even if their endpoints were entered in opposite orders.
+fn chevrons(canvas: &mut Canvas, a: Vec2, b: Vec2, count: u32, ticks: bool) {
+    let (a, b) = if a[0] > b[0] || (a[0] == b[0] && a[1] > b[1]) {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = dx.hypot(dy);
+    let needed = 12.0 + f64::from(count) * 6.0;
+    if length < if ticks { 2.0 * needed } else { needed } {
+        return;
+    }
+    let (ux, uy) = (dx / length, dy / length);
+    let centre = if ticks { 0.65 } else { 0.5 };
+    canvas.set_line_dash(&[]);
+    canvas.set_line_width(1.5);
+    canvas.begin_path();
+    for i in 0..count {
+        let step = (f64::from(i) - (f64::from(count) - 1.0) / 2.0) * 6.0;
+        let along = centre * length + step;
+        let x = a[0] + along * ux;
+        let y = a[1] + along * uy;
+        canvas.move_to(x - 3.0 * ux - 5.0 * uy, y - 3.0 * uy + 5.0 * ux);
+        canvas.line_to(x + 3.0 * ux, y + 3.0 * uy);
+        canvas.line_to(x - 3.0 * ux + 5.0 * uy, y - 3.0 * uy - 5.0 * ux);
     }
     canvas.stroke();
 }
@@ -274,6 +320,139 @@ fn arc_sweep(center: Vec2, from: Vec2, to: Vec2, clockwise: bool) -> (f64, f64, 
         end += PI * 2.0;
     }
     (start, end, r)
+}
+
+/// Each arc is traced counterclockwise by arc_sweep. Keep its actual
+/// start and end IDs so a second arc can close the region in reverse.
+struct Arc<'a> {
+    start: &'a str,
+    end: &'a str,
+    center: Vec2,
+    sweep: (f64, f64, f64),
+    radial_error: f64,
+}
+
+impl<'a> Arc<'a> {
+    fn of(kind: &'a Kind, at: &HashMap<&str, Vec2>) -> Option<Self> {
+        let (center, [a, b], clockwise) = match kind {
+            Kind::Arc {
+                center,
+                points,
+                clockwise,
+                ..
+            }
+            | Kind::Sector {
+                center,
+                points,
+                clockwise,
+                ..
+            } => (center, points, *clockwise),
+            _ => return None,
+        };
+        let center = *at.get(center.as_str())?;
+        let from = *at.get(a.as_str())?;
+        let to = *at.get(b.as_str())?;
+        let sweep = arc_sweep(center, from, to, clockwise);
+        let other_radius = (to[0] - center[0]).hypot(to[1] - center[1]);
+        let (start, end) = if clockwise { (b, a) } else { (a, b) };
+        Some(Self {
+            start,
+            end,
+            center,
+            sweep,
+            radial_error: (other_radius - sweep.2).abs(),
+        })
+    }
+
+    fn connects(&self, at: &Screen) -> bool {
+        self.start != self.end
+            && self.sweep.2 > 0.0
+            && self.radial_error * at.view.ppu_x.max(at.view.ppu_y) <= 0.5
+    }
+
+    fn append(&self, canvas: &mut Canvas, at: &Screen, reverse: bool) -> Result<(), Refusal> {
+        let [x, y] = at.s(self.center);
+        let (start, end, r) = self.sweep;
+        let (start, end) = if reverse { (end, start) } else { (start, end) };
+        canvas.ellipse(
+            x,
+            y,
+            r * at.view.ppu_x,
+            r * at.view.ppu_y,
+            -start,
+            -end,
+            !reverse,
+        )
+    }
+}
+
+/// Trace the other sides from the second named endpoint back to the first.
+/// As in regions.ts, a clockwise primary arc reverses the walk. Each edge is
+/// geometry only, so another fill cannot recurse. Discard an incomplete path.
+fn arc_region(
+    canvas: &mut Canvas,
+    at: &Screen,
+    element: &Element,
+    first: &Arc<'_>,
+    elements: &[Element],
+    points: &HashMap<&str, Vec2>,
+) -> Result<(), Refusal> {
+    let Kind::Arc {
+        fill_to, clockwise, ..
+    } = &element.kind
+    else {
+        return Ok(());
+    };
+    if fill_to.is_empty() || !first.connects(at) {
+        return Ok(());
+    }
+    canvas.begin_path();
+    first.append(canvas, at, false)?;
+    let mut current = first.end;
+    let mut seen = Vec::with_capacity(fill_to.len());
+    for i in 0..fill_to.len() {
+        let id = &fill_to[if *clockwise { fill_to.len() - 1 - i } else { i }];
+        if id == &element.id || current == first.start || seen.contains(&current) {
+            return Ok(());
+        }
+        seen.push(current);
+        let Some(edge) = elements.iter().find(|e| e.id == *id && !e.hidden) else {
+            return Ok(());
+        };
+        match &edge.kind {
+            Kind::Segment { points: [a, b], .. } => {
+                current = if current == a {
+                    b
+                } else if current == b {
+                    a
+                } else {
+                    return Ok(());
+                };
+                let Some(p) = points.get(current) else {
+                    return Ok(());
+                };
+                let [x, y] = at.s(*p);
+                canvas.line_to(x, y);
+            }
+            Kind::Arc { .. } => {
+                let Some(arc) = Arc::of(&edge.kind, points) else {
+                    return Ok(());
+                };
+                if !arc.connects(at) || (current != arc.start && current != arc.end) {
+                    return Ok(());
+                }
+                let reverse = current == arc.end;
+                arc.append(canvas, at, reverse)?;
+                current = if reverse { arc.start } else { arc.end };
+            }
+            _ => return Ok(()),
+        }
+    }
+    if current == first.start {
+        canvas.close_path();
+        fill_region(canvas, at, element.hatch);
+    }
+    Ok(())
 }
 
 /// `angleSweep`: from the first arm's screen direction, the turn to the
@@ -371,6 +550,7 @@ fn draw_element(
     canvas: &mut Canvas,
     at: &Screen,
     element: &Element,
+    elements: &[Element],
     points: &HashMap<&str, Vec2>,
     middle: Vec2,
     labels: &mut Vec<Label>,
@@ -380,14 +560,43 @@ fn draw_element(
     let point_at = |id: &str| points.get(id).map(|p| at.s(*p));
     canvas.pen.stroke = ink;
     canvas.pen.fill = ink;
-    canvas.set_line_width(width);
-    canvas.set_line_dash(if element.dash { &DASH } else { &[] });
+    canvas.set_line_width(width * element.weight / 2.0);
+    canvas.set_line_dash(element.dash);
+    let [offset_x, offset_y] = element.label_offset;
     match &element.kind {
-        Kind::Expression { latex } => {
+        Kind::Expression {
+            latex,
+            fill_range,
+            fill_to,
+        } => {
             // `markExpression`: a row that doesn't read draws nothing.
             let Ok(mut read) = expression::read(latex) else {
                 return Ok(());
             };
+            if let Some(range) = fill_range {
+                let mut partner = fill_to.as_ref().and_then(|id| {
+                    let other = elements
+                        .iter()
+                        .find(|e| e.id == *id && e.id != element.id && !e.hidden)?;
+                    let Kind::Expression { latex, .. } = &other.kind else {
+                        return None;
+                    };
+                    expression::read(latex).ok()
+                });
+                if fill_to.is_none() || partner.is_some() {
+                    let [_, top, _, h] = at.frame;
+                    let y = |v| at.y(v).clamp(top - 1.0, top + h + 1.0);
+                    canvas.begin_path();
+                    for run in curves::fill_runs(&mut read, partner.as_mut(), *range, at) {
+                        canvas.move_to(at.x(run[0][0]), y(run[0][1]));
+                        for &[x, value] in &run[1..] {
+                            canvas.line_to(at.x(x), y(value));
+                        }
+                        canvas.close_path();
+                    }
+                    fill_region(canvas, at, element.hatch);
+                }
+            }
             let [_, _, w, h] = at.frame;
             canvas.begin_path();
             for run in curves::expression_runs(&mut read, [w, h], &at.view) {
@@ -429,13 +638,15 @@ fn draw_element(
             if let (Some(a), Some(b)) = (point_at(a), point_at(b))
                 && let Some(span) = line_in_frame(a, b, at.frame)
             {
-                stroke_line(canvas, &span, false);
+                stroke_line(canvas, &span, Arrow::None);
             }
         }
         Kind::Segment {
             points: [a_id, b_id],
             ticks,
+            parallel,
             arrow,
+            leader,
             label,
             measure,
         } => {
@@ -443,6 +654,9 @@ fn draw_element(
                 return Ok(());
             };
             stroke_line(canvas, &[a, b], *arrow);
+            if *parallel > 0 {
+                chevrons(canvas, a, b, *parallel, *ticks > 0);
+            }
             if *ticks > 0 {
                 hatch(canvas, a, b, *ticks);
             }
@@ -467,19 +681,38 @@ fn draw_element(
             } else {
                 -1.0
             };
+            let x = mx + uy * SEGMENT_LABEL_GAP * side + offset_x;
+            let y = my - ux * SEGMENT_LABEL_GAP * side + offset_y;
+            if *leader && element.label_offset != [0.0, 0.0] {
+                let w = arial(canvas, LABEL_SIZE)?.width(&text)?;
+                let scale = ((x - mx).abs() / (w / 2.0 + 3.0))
+                    .max((y - my).abs() / (LABEL_SIZE / 2.0 + 3.0));
+                if scale > 1.0 {
+                    canvas.set_line_dash(&[]);
+                    canvas.set_line_width(1.0);
+                    canvas.begin_path();
+                    canvas.move_to(mx, my);
+                    canvas.line_to(x - (x - mx) / scale, y - (y - my) / scale);
+                    canvas.stroke();
+                }
+            }
             labels.push(Label {
                 align: Align::Center,
                 baseline: Baseline::Middle,
                 size: None,
                 text,
-                x: mx + uy * SEGMENT_LABEL_GAP * side,
-                y: my - ux * SEGMENT_LABEL_GAP * side,
+                x,
+                y,
             });
         }
         Kind::Polyline { coords, arrow } => {
             if coords.len() > 1 {
                 let screen: Vec<Vec2> = coords.iter().map(|p| at.s(*p)).collect();
-                stroke_line(canvas, &screen, *arrow);
+                stroke_line(
+                    canvas,
+                    &screen,
+                    if *arrow { Arrow::End } else { Arrow::None },
+                );
             }
         }
         Kind::Curve { coords, handles } => {
@@ -524,50 +757,28 @@ fn draw_element(
             )?;
             canvas.stroke();
         }
-        Kind::Arc {
-            center,
-            points: [from, to],
-            clockwise,
-        }
-        | Kind::Sector {
-            center,
-            points: [from, to],
-            clockwise,
-            ..
-        } => {
-            let (Some(center), Some(from), Some(to)) = (
-                points.get(center.as_str()),
-                points.get(from.as_str()),
-                points.get(to.as_str()),
-            ) else {
+        Kind::Arc { .. } => {
+            let Some(arc) = Arc::of(&element.kind, points) else {
                 return Ok(());
             };
-            let (start, end, r) = arc_sweep(*center, *from, *to, *clockwise);
-            let [cx, cy] = at.s(*center);
-            let sector = match &element.kind {
-                Kind::Sector { shade, .. } => Some(*shade),
-                _ => None,
-            };
+            arc_region(canvas, at, element, &arc, elements, points)?;
             canvas.begin_path();
-            if sector.is_some() {
-                canvas.move_to(cx, cy);
+            arc.append(canvas, at, false)?;
+            canvas.stroke();
+        }
+        Kind::Sector { shade, .. } => {
+            let Some(arc) = Arc::of(&element.kind, points) else {
+                return Ok(());
+            };
+            let [cx, cy] = at.s(arc.center);
+            canvas.begin_path();
+            canvas.move_to(cx, cy);
+            arc.append(canvas, at, false)?;
+            canvas.close_path();
+            if *shade || element.hatch {
+                fill_region(canvas, at, element.hatch);
             }
-            canvas.ellipse(
-                cx,
-                cy,
-                r * at.view.ppu_x,
-                r * at.view.ppu_y,
-                -start,
-                -end,
-                true,
-            )?;
-            match sector {
-                Some(shade) => {
-                    canvas.close_path();
-                    shade_and_stroke(canvas, shade);
-                }
-                None => canvas.stroke(),
-            }
+            canvas.stroke();
         }
         Kind::Polygon { points: ids, shade } => {
             let corners: Option<Vec<Vec2>> = ids.iter().map(|id| point_at(id)).collect();
@@ -579,7 +790,10 @@ fn draw_element(
                 canvas.line_to(x, y);
             }
             canvas.close_path();
-            shade_and_stroke(canvas, *shade);
+            if *shade || element.hatch {
+                fill_region(canvas, at, element.hatch);
+            }
+            canvas.stroke();
         }
         Kind::Angle {
             points: [first, vertex, second],
@@ -656,8 +870,8 @@ fn draw_element(
                 baseline: Baseline::Middle,
                 size: None,
                 text,
-                x: v[0] + mx * distance,
-                y: v[1] + my * distance,
+                x: v[0] + mx * distance + offset_x,
+                y: v[1] + my * distance + offset_y,
             });
         }
         Kind::Text { coords, text, size } => {
@@ -724,7 +938,7 @@ fn curve_segments(points: &[Vec2], handles: Option<&[[Vec2; 2]]>) -> Vec<[Vec2; 
 /// `drawPoints`: dots, and each named point's name on the side facing away
 /// from the named points' middle.
 fn draw_points(canvas: &mut Canvas, at: &Screen, elements: &[Element], labels: &mut Vec<Label>) {
-    let shown: Vec<(Vec2, Option<&str>, bool)> = elements
+    let shown: Vec<_> = elements
         .iter()
         .filter(|element| !element.hidden)
         .filter_map(|element| match &element.kind {
@@ -732,14 +946,19 @@ fn draw_points(canvas: &mut Canvas, at: &Screen, elements: &[Element], labels: &
                 coords,
                 name,
                 dotless,
-            } => Some((*coords, name.as_deref().filter(|n| !n.is_empty()), *dotless)),
+            } => Some((
+                *coords,
+                name.as_deref().filter(|n| !n.is_empty()),
+                *dotless,
+                element.label_offset,
+            )),
             _ => None,
         })
         .collect();
     let named: Vec<Vec2> = shown
         .iter()
-        .filter(|(_, name, _)| name.is_some())
-        .map(|(coords, _, _)| *coords)
+        .filter(|(_, name, ..)| name.is_some())
+        .map(|(coords, ..)| *coords)
         .collect();
     let centre = if named.is_empty() {
         [0.0, 0.0]
@@ -750,7 +969,7 @@ fn draw_points(canvas: &mut Canvas, at: &Screen, elements: &[Element], labels: &
         [x / named.len() as f64, y / named.len() as f64]
     };
     canvas.pen.fill = at.paper.ink;
-    for (coords, name, dotless) in shown {
+    for (coords, name, dotless, [offset_x, offset_y]) in shown {
         let [x, y] = at.s(coords);
         if !dotless {
             canvas.begin_path();
@@ -764,6 +983,7 @@ fn draw_points(canvas: &mut Canvas, at: &Screen, elements: &[Element], labels: &
         let dx = (coords[0] - centre[0]) * at.view.ppu_x;
         let dy = (coords[1] - centre[1]) * at.view.ppu_y;
         let length = dx.hypot(dy);
+        let (x, y) = (x + offset_x, y + offset_y);
         labels.push(if named.len() < 3 || length < 1.0 {
             Label {
                 align: Align::Left,
@@ -792,7 +1012,253 @@ fn draw_points(canvas: &mut Canvas, at: &Screen, elements: &[Element], labels: &
 
 #[cfg(test)]
 mod tests {
+    use super::super::graph::{View, element, export_paper};
     use super::*;
+    use crate::{Fonts, display::Item};
+    use serde_json::{Value, json};
+    use yrs::Any;
+
+    fn paint(rows: &Value) -> Vec<Item> {
+        let Any::Array(entries) = Any::from_json(&rows.to_string()).unwrap() else {
+            panic!("array")
+        };
+        let elements: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                let Any::Map(map) = entry else { panic!("row") };
+                element(map, "test").unwrap()
+            })
+            .collect();
+        let fonts = Fonts::load().unwrap();
+        let mut canvas = Canvas::new(&fonts, Matrix::IDENTITY);
+        let at = Screen {
+            view: View {
+                left: -2.0,
+                top: 3.0,
+                ppu_x: 40.0,
+                ppu_y: 20.0,
+            },
+            frame: [0., 0., 160., 120.],
+            paper: export_paper(),
+        };
+        draw(&mut canvas, &at, &elements, None).unwrap();
+        canvas.items
+    }
+
+    #[test]
+    fn dimension_heads_and_leader_stop_before_the_label() {
+        let items = paint(&json!([
+            {"id":"a","type":"point","coords":[0,0],"hidden":true},
+            {"id":"b","type":"point","coords":[2,0],"hidden":true},
+            {"id":"s","type":"segment","points":["a","b"],"arrow":"both",
+             "label":"14 cm","labelOffset":[0,-20],"leader":true}
+        ]));
+        let [
+            Item::Stroke { .. },
+            Item::Fill { path: end, .. },
+            Item::Fill { path: start, .. },
+            Item::Stroke { path: leader, .. },
+            ..,
+        ] = items.as_slice()
+        else {
+            panic!("shaft, two arrowheads and leader")
+        };
+        assert_eq!(end.points()[0].x, 160.);
+        assert_eq!(start.points()[0].x, 80.);
+        let path: Vec<_> = leader.points().iter().map(|p| [p.x, p.y]).collect();
+        assert_eq!(path, [[120., 60.], [120., 36.5]]);
+    }
+
+    #[test]
+    fn dotted_segment_and_parallel_chevrons_use_separate_pens() {
+        let items = paint(&json!([
+            {"id":"a","type":"point","coords":[0,0],"hidden":true},
+            {"id":"b","type":"point","coords":[2,0],"hidden":true},
+            {"id":"s","type":"segment","points":["b","a"],"parallel":2,"weight":3,"dash":"dotted"}
+        ]));
+        let [
+            Item::Stroke {
+                stroke,
+                dash: Some(dash),
+                ..
+            },
+            Item::Stroke {
+                path,
+                stroke: marks,
+                dash: None,
+                ..
+            },
+        ] = items.as_slice()
+        else {
+            panic!("stroke and marks")
+        };
+        assert_eq!(stroke.width, 3.);
+        assert_eq!(stroke.line_cap, LineCap::Round);
+        assert_eq!(dash.intervals, [1., 5.]);
+        assert_eq!(marks.width, 1.5);
+        let points: Vec<_> = path.points().iter().map(|p| [p.x, p.y]).collect();
+        assert_eq!(
+            points,
+            [
+                [114., 65.],
+                [120., 60.],
+                [114., 55.],
+                [120., 65.],
+                [126., 60.],
+                [120., 55.]
+            ]
+        );
+    }
+
+    #[test]
+    fn labels_move_in_pixels_after_projection() {
+        let mut rows = json!([
+            {"id":"a","type":"point","coords":[0,0],"name":"A"},
+            {"id":"b","type":"point","coords":[2,0]},
+            {"id":"c","type":"point","coords":[0,2]},
+            {"id":"s","type":"segment","points":["a","b"],"label":"s"},
+            {"id":"v","type":"angle","points":["b","a","c"],"measure":true}
+        ]);
+        let origins = |rows: &Value| {
+            paint(rows)
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Glyphs(run) => Some([run.glyphs[0].x, run.glyphs[0].y]),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = origins(&rows);
+        for i in [0, 3, 4] {
+            rows[i]["labelOffset"] = json!([12, -6]);
+        }
+        let after = origins(&rows);
+        assert_eq!((before.len(), after.len()), (3, 3));
+        for ([x, y], [u, v]) in before.into_iter().zip(after) {
+            assert!((u - x - 12.).abs() < 1e-4 && (v - y + 6.).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn hatch_clips_the_lines_and_keeps_the_outline() {
+        let items = paint(&json!([
+            {"id":"p","type":"point","coords":[0,0],"hidden":true},
+            {"id":"q","type":"point","coords":[1,0],"hidden":true},
+            {"id":"r","type":"point","coords":[0,1],"hidden":true},
+            {"id":"v","type":"polygon","points":["p","q","r"],"shade":true,"hatch":true,"dash":true}
+        ]));
+        let [
+            Item::ClipPath {
+                path,
+                items: inside,
+            },
+            Item::Stroke {
+                path: edge,
+                dash: Some(_),
+                ..
+            },
+        ] = items.as_slice()
+        else {
+            panic!("clip and outline")
+        };
+        assert_eq!(path.points(), edge.points());
+        let [
+            Item::Stroke {
+                path: lines,
+                color,
+                stroke,
+                dash: None,
+                ..
+            },
+        ] = inside.as_slice()
+        else {
+            panic!("hatch")
+        };
+        assert_eq!(stroke.width, 1.);
+        assert_eq!(color.alpha(), 0.65);
+        assert_eq!(lines.points().len(), 29 * 2);
+    }
+
+    #[test]
+    fn annular_sector_closes_through_reversed_edges_only_while_connected() {
+        let mut rows = json!([
+            {"id":"a","type":"point","coords":[1,0],"hidden":true},
+            {"id":"b","type":"point","coords":[0,1],"hidden":true},
+            {"id":"c","type":"point","coords":[0,0.5],"hidden":true},
+            {"id":"d","type":"point","coords":[0.5,0],"hidden":true},
+            {"id":"o","type":"point","coords":[0,0],"hidden":true},
+            {"id":"outer","type":"arc","center":"o","points":["b","a"],"clockwise":true,"fillTo":["da","inner","cb"]},
+            {"id":"inner","type":"arc","center":"o","points":["d","c"]},
+            {"id":"da","type":"segment","points":["d","a"]},
+            {"id":"cb","type":"segment","points":["c","b"]}
+        ]);
+        assert!(matches!(paint(&rows).first(), Some(Item::Fill { .. })));
+        rows[7]["hidden"] = json!(true);
+        assert!(
+            !paint(&rows)
+                .iter()
+                .any(|item| matches!(item, Item::Fill { .. }))
+        );
+    }
+
+    #[test]
+    fn lens_uses_the_two_arcs_and_validates_both_radii() {
+        let mut rows = json!([
+            {"id":"a","type":"point","coords":[-1,0],"hidden":true},
+            {"id":"b","type":"point","coords":[1,0],"hidden":true},
+            {"id":"u","type":"point","coords":[0,1],"hidden":true},
+            {"id":"v","type":"point","coords":[0,-1],"hidden":true},
+            {"id":"first","type":"arc","center":"u","points":["a","b"],"fillTo":"second"},
+            {"id":"second","type":"arc","center":"v","points":["b","a"]}
+        ]);
+        let items = paint(&rows);
+        let [
+            Item::Fill { path, .. },
+            Item::Stroke { .. },
+            Item::Stroke { .. },
+        ] = items.as_slice()
+        else {
+            panic!("lens and outlines")
+        };
+        let bounds = path.bounds();
+        assert!((bounds.width() - 80.).abs() < 1e-3);
+        assert!(bounds.top() < 52. && bounds.bottom() > 68.);
+        rows[5]["points"] = json!(["a", "b"]);
+        for clockwise in [true, false] {
+            rows[5]["clockwise"] = json!(clockwise);
+            let items = paint(&rows);
+            let Some(Item::Fill { path, .. }) = items.first() else {
+                panic!("region between the arcs")
+            };
+            // The second arc must finish at the first arc's start, without a closing chord.
+            let points = path.points();
+            assert!((points[0].x - points.last().unwrap().x).abs() < 1e-3);
+        }
+        rows[3]["coords"] = json!([1, -1]);
+        assert!(matches!(
+            paint(&rows).as_slice(),
+            [Item::Stroke { .. }, Item::Stroke { .. }]
+        ));
+    }
+
+    #[test]
+    fn function_fill_stops_at_the_x_axis_or_the_other_row() {
+        let mut rows = json!([
+            {"id":"f","type":"expression","latex":"y=2x","fillRange":[0,1]},
+            {"id":"g","type":"expression","latex":"y=-x"}
+        ]);
+        let bottom = |rows: &Value| {
+            paint(rows).iter().find_map(|item| match item {
+                Item::Fill { path, .. } => Some(path.bounds().bottom()),
+                _ => None,
+            })
+        };
+        assert_eq!(bottom(&rows), Some(60.));
+        rows[0]["fillTo"] = json!("g");
+        assert_eq!(bottom(&rows), Some(80.));
+        rows[1]["hidden"] = json!(true);
+        assert_eq!(bottom(&rows), None);
+    }
 
     #[test]
     fn labels_read_as_the_app() {

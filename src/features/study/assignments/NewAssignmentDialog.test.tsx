@@ -55,8 +55,18 @@ vi.mock('@/components/ui/Dialog', () => ({
 }));
 // Each select as its value, which the tests read.
 vi.mock('@/components/ui/Select', () => ({
-  Select: ({ children, value }: { children?: ReactNode; value?: string }) => (
-    <div data-value={value}>{children}</div>
+  Select: ({
+    children,
+    disabled,
+    value,
+  }: {
+    children?: ReactNode;
+    disabled?: boolean;
+    value?: string;
+  }) => (
+    <div data-disabled={disabled} data-value={value}>
+      {children}
+    </div>
   ),
   SelectContent: pass,
   SelectItem: pass,
@@ -88,9 +98,19 @@ vi.mock('./NoAnswersWarning', () => ({ NoAnswersWarning: () => null }));
 // A quiz's questions as members would get them: 2 marks and 3.
 vi.mock('@/features/quizzes/liveQuizReads', () => ({
   useQuizFileQuestions: (quizId: string) =>
-    quizId === 'qz1'
-      ? [{ parts: [{ marks: 2 }] }, { parts: [{ marks: 1 }, { marks: 2 }] }]
-      : undefined,
+    quizId === 'code'
+      ? [{ parts: [{ answer: { type: 'coding' }, marks: 2 }] }]
+      : quizId === 'qz1'
+        ? [
+            { parts: [{ answer: { type: 'boolean' }, marks: 2 }] },
+            {
+              parts: [
+                { answer: { type: 'boolean' }, marks: 1 },
+                { answer: { type: 'boolean' }, marks: 2 },
+              ],
+            },
+          ]
+        : undefined,
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -264,6 +284,22 @@ it("shows a quiz's Points from its questions, fixed", async () => {
   await submitForm();
   expect(send.mock.calls[0]?.[0]).toMatchObject({ title: 'Cells' });
   expect(send.mock.calls[0]?.[0].totalMarks).toBeUndefined();
+  act(() => root.unmount());
+});
+
+it('keeps a coding quiz online when copying it to a graded quiz', async () => {
+  const send = vi.fn<GradedSource['send']>(() => Promise.resolve());
+  const root = await graded({ name: 'Coding', quizId: 'code', send });
+  expect(
+    host.querySelector('[data-value="online"]')?.getAttribute('data-disabled')
+  ).toBe('true');
+  expect(host.textContent).toContain(m.assignment_coding_online());
+  await type(m.assignment_field_due(), '2026-11-27T09:00');
+  await submitForm();
+  expect(send.mock.calls[0]?.[0]).toMatchObject({
+    allowUploads: false,
+    uploadOnly: false,
+  });
   act(() => root.unmount());
 });
 

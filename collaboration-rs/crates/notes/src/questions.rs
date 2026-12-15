@@ -25,15 +25,15 @@ pub use crate::catalog::{
     QUESTION_CHART_SERIES_NAME_MAX, QUESTION_CHART_TITLE_MAX, QUESTION_CHART_VALUE_MAX,
     QUESTION_DESCRIPTION_MAX, QUESTION_GRAPH_DIMENSION_MAX, QUESTION_GRAPH_DIMENSION_MIN,
     QUESTION_GRAPH_ELEMENTS_MAX, QUESTION_GRAPH_EXPRESSION_MAX, QUESTION_GRAPH_LABEL_MAX,
-    QUESTION_GRAPH_LATEX_MAX, QUESTION_GRAPH_NAME_MAX, QUESTION_GRAPH_PATH_MAX,
-    QUESTION_GRAPH_POLYGON_MAX, QUESTION_GRAPH_TEXT_SIZE_MAX, QUESTION_GRAPH_TEXT_SIZE_MIN,
-    QUESTION_ID_MAX, QUESTION_IMAGE_DIMENSION_MAX, QUESTION_IMAGES_MAX, QUESTION_MARK_ITEM_MAX,
-    QUESTION_MARKS_MAX, QUESTION_MARKSCHEME_MAX, QUESTION_METADATA_MAX, QUESTION_PARTS_MAX,
-    QUESTION_PLOT_LABEL_MAX, QUESTION_PLOT_MARKS_MAX, QUESTION_PLOT_POINTS_MAX,
-    QUESTION_PLOT_SERIES_MAX, QUESTION_PLOT_TITLE_MAX, QUESTION_TABLE_COLUMNS_MAX,
-    QUESTION_TABLE_ROWS_MAX, QUESTION_TEXT_MAX, QUESTION_TOPICS_MAX, QUESTION_UNIT_MAX,
-    QUIZ_MARKSCHEME_MAX, QUIZ_OPEN_ANSWER_MAX, QUIZ_OPEN_PARTS_MAX, QUIZ_PARTS_MAX,
-    QUIZ_QUESTION_PARTS_MAX,
+    QUESTION_GRAPH_LABEL_OFFSET_MAX, QUESTION_GRAPH_LATEX_MAX, QUESTION_GRAPH_NAME_MAX,
+    QUESTION_GRAPH_PATH_MAX, QUESTION_GRAPH_POLYGON_MAX, QUESTION_GRAPH_TEXT_SIZE_MAX,
+    QUESTION_GRAPH_TEXT_SIZE_MIN, QUESTION_ID_MAX, QUESTION_IMAGE_DIMENSION_MAX,
+    QUESTION_IMAGES_MAX, QUESTION_MARK_ITEM_MAX, QUESTION_MARKS_MAX, QUESTION_MARKSCHEME_MAX,
+    QUESTION_METADATA_MAX, QUESTION_PARTS_MAX, QUESTION_PLOT_LABEL_MAX, QUESTION_PLOT_MARKS_MAX,
+    QUESTION_PLOT_POINTS_MAX, QUESTION_PLOT_SERIES_MAX, QUESTION_PLOT_TITLE_MAX,
+    QUESTION_TABLE_COLUMNS_MAX, QUESTION_TABLE_ROWS_MAX, QUESTION_TEXT_MAX, QUESTION_TOPICS_MAX,
+    QUESTION_UNIT_MAX, QUIZ_MARKSCHEME_MAX, QUIZ_OPEN_ANSWER_MAX, QUIZ_OPEN_PARTS_MAX,
+    QUIZ_PARTS_MAX, QUIZ_QUESTION_PARTS_MAX,
 };
 
 /// `QuestionPolicy`, plus the host a quiz figure may link: the TS reads
@@ -197,9 +197,9 @@ fn meta(value: &Value, what: &str) -> Check {
     }
 }
 
-/// A chart's or plot's title, axis title, unit, series name or label: at most
+/// Plain text, including empty strings and whitespace: at most
 /// `max` code points, as Go counts them.
-fn chart_text(value: &Value, max: usize, what: &str) -> Check {
+fn bounded_text(value: &Value, max: usize, what: &str) -> Check {
     match value.as_str() {
         Some(raw) if code_points(raw) <= max => Ok(()),
         Some(_) => fail(format!("{what}: too long")),
@@ -337,7 +337,14 @@ fn image_size(map: &Map<String, Value>, what: &str) -> Check {
 }
 
 fn style(map: &Map<String, Value>, what: &str) -> Check {
-    optional(map, "dash", |v| boolean(v, what))?;
+    optional(map, "dash", |v| {
+        if v == "dotted" {
+            Ok(())
+        } else {
+            boolean(v, what)
+        }
+    })?;
+    optional(map, "weight", |v| one_to_three(v, what, "weight"))?;
     optional(map, "hidden", |v| boolean(v, what))
 }
 
@@ -451,13 +458,46 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
     let what = "graph element";
     let map = object(value, what)?;
     let kind = map.get("type").and_then(Value::as_str).unwrap_or("");
+    optional(map, "labelOffset", |v| {
+        for n in array(v, what, 2, 2)? {
+            if number(n, what)?.abs() > QUESTION_GRAPH_LABEL_OFFSET_MAX as f64 {
+                return fail(format!("{what}: invalid label offset"));
+            }
+        }
+        Ok(())
+    })?;
+    optional(map, "hatch", |v| boolean(v, what))?;
+    optional(map, "fillTo", |v| {
+        if kind == "arc" && v.is_array() {
+            for id in array(v, what, 1, QUESTION_GRAPH_POLYGON_MAX - 1)? {
+                identifier(id, what)?;
+            }
+        } else {
+            identifier(v, what)?;
+        }
+        Ok(())
+    })?;
+    optional(map, "fillRange", |v| {
+        let pair = array(v, what, 2, 2)?;
+        let (a, b) = (number(&pair[0], what)?, number(&pair[1], what)?);
+        let reach = QUESTION_CHART_VALUE_MAX as f64;
+        if a >= b || a < -reach || b > reach {
+            return fail(format!("{what}: invalid fill interval"));
+        }
+        Ok(())
+    })?;
     let mut points = Vec::new();
     let mut center = None;
     let kind: &'static str = match kind {
         // A formula row's LaTeX as typed (Epo 2026-11-18): browsers read what
         // it draws, so no grammar is checked here.
         "expression" => {
-            strict(map, what, &["id", "latex", "type"], &["dash", "hidden"])?;
+            strict(
+                map,
+                what,
+                &["id", "latex", "type"],
+                &["dash", "weight", "hidden", "fillRange", "fillTo", "hatch"],
+            )?;
             latex(map, QUESTION_GRAPH_EXPRESSION_MAX, code_points, what)?;
             style(map, what)?;
             "expression"
@@ -469,7 +509,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["dotless", "hidden", "name", "rule"],
+                &["dotless", "hidden", "name", "rule", "labelOffset"],
             )?;
             coords(&map["coords"], what)?;
             optional(map, "dotless", |v| boolean(v, what))?;
@@ -483,17 +523,32 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             // A segment's label is typed text by its middle, or with measure
             // its length.
             let extra: &[&str] = if segment {
-                &["ticks", "arrow", "label", "measure", "dash", "hidden"]
+                &[
+                    "ticks",
+                    "parallel",
+                    "labelOffset",
+                    "arrow",
+                    "leader",
+                    "label",
+                    "measure",
+                    "dash",
+                    "weight",
+                    "hidden",
+                ]
             } else {
-                &["dash", "hidden"]
+                &["dash", "weight", "hidden"]
             };
             strict(map, what, &["id", "points", "type"], extra)?;
             for p in array(&map["points"], what, 2, 2)? {
                 points.push(identifier(p, what)?);
             }
             if segment {
+                optional(map, "parallel", |v| one_to_three(v, what, "parallel"))?;
                 optional(map, "ticks", |v| one_to_three(v, what, "ticks"))?;
-                optional(map, "arrow", |v| boolean(v, what))?;
+                if map.get("arrow").and_then(Value::as_str) != Some("both") {
+                    optional(map, "arrow", |v| boolean(v, what))?;
+                }
+                optional(map, "leader", |v| boolean(v, what))?;
                 optional(map, "label", |v| graph_name(v, what))?;
                 optional(map, "measure", |v| boolean(v, what))?;
             }
@@ -505,7 +560,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["center", "id", "radius", "type"],
-                &["dash", "hidden"],
+                &["dash", "weight", "hidden"],
             )?;
             center = Some(identifier(&map["center"], what)?);
             if number(&map["radius"], what)? <= 0.0 {
@@ -540,7 +595,14 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["id", "points", "type"],
-                &["arcs", "hidden", "label", "measure", "reflex"],
+                &[
+                    "arcs",
+                    "hidden",
+                    "label",
+                    "labelOffset",
+                    "measure",
+                    "reflex",
+                ],
             )?;
             optional(map, "arcs", |v| one_to_three(v, what, "arcs"))?;
             optional(map, "hidden", |v| boolean(v, what))?;
@@ -556,9 +618,9 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             let sector = kind == "sector";
             // clockwise: the arc the other way round (Swap ends).
             let extra: &[&str] = if sector {
-                &["shade", "dash", "hidden", "clockwise"]
+                &["shade", "hatch", "dash", "weight", "hidden", "clockwise"]
             } else {
-                &["dash", "hidden", "clockwise"]
+                &["dash", "weight", "hidden", "clockwise", "fillTo", "hatch"]
             };
             strict(map, what, &["center", "id", "points", "type"], extra)?;
             center = Some(identifier(&map["center"], what)?);
@@ -577,7 +639,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["id", "points", "type"],
-                &["shade", "dash", "hidden"],
+                &["shade", "hatch", "dash", "weight", "hidden"],
             )?;
             for p in array(&map["points"], what, 3, QUESTION_GRAPH_POLYGON_MAX)? {
                 points.push(identifier(p, what)?);
@@ -592,7 +654,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["arrow", "dash", "hidden"],
+                &["arrow", "dash", "weight", "hidden"],
             )?;
             path_points(&map["coords"], what)?;
             optional(map, "arrow", |v| boolean(v, what))?;
@@ -605,7 +667,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["dash", "handles", "hidden"],
+                &["dash", "weight", "handles", "hidden"],
             )?;
             let count = path_points(&map["coords"], what)?;
             optional(map, "handles", |v| {
@@ -624,7 +686,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 map,
                 what,
                 &["center", "id", "radii", "type"],
-                &["dash", "hidden"],
+                &["dash", "weight", "hidden"],
             )?;
             coords(&map["center"], what)?;
             coords(&map["radii"], what)?;
@@ -680,6 +742,20 @@ fn point_rule(value: &Value) -> Check {
         "cross" => {
             strict(map, what, &["kind", "of"], &[])?;
             pair("of")?;
+        }
+        "parallel" | "perpendicular" | "foot" | "bisector" => {
+            strict(map, what, &["from", "kind", "of"], &[])?;
+            pair("of")?;
+            identifier(&map["from"], what)?;
+        }
+        "divide" => {
+            strict(map, what, &["kind", "of", "ratio"], &[])?;
+            pair("of")?;
+            for n in array(&map["ratio"], what, 2, 2)? {
+                if number(n, what)? <= 0.0 {
+                    return fail(format!("{what}: positive ratio expected"));
+                }
+            }
         }
         "touch" => {
             strict(map, what, &["from", "kind", "of", "pick"], &[])?;
@@ -825,7 +901,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
             for entry in series {
                 let entry_map = object(entry, what)?;
                 strict(entry_map, what, &["name", "values"], &[])?;
-                chart_text(&entry_map["name"], QUESTION_CHART_SERIES_NAME_MAX, what)?;
+                bounded_text(&entry_map["name"], QUESTION_CHART_SERIES_NAME_MAX, what)?;
                 let values = array(
                     &entry_map["values"],
                     what,
@@ -842,9 +918,11 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                 }
                 values_of.push(numbers);
             }
-            chart_text(&map["title"], QUESTION_CHART_TITLE_MAX, what)?;
+            bounded_text(&map["title"], QUESTION_CHART_TITLE_MAX, what)?;
             for key in ["xTitle", "yTitle"] {
-                optional(map, key, |v| chart_text(v, QUESTION_CHART_TITLE_MAX, what))?;
+                optional(map, key, |v| {
+                    bounded_text(v, QUESTION_CHART_TITLE_MAX, what)
+                })?;
             }
             if values_of.iter().any(|v| v.len() != labels.len()) {
                 return fail("Each series needs a value for every label.");
@@ -888,10 +966,10 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
             let scatter = map.get("kind").and_then(Value::as_str) == Some("scatter");
             let min_points = if scatter { 1 } else { 2 };
             for key in ["title", "xTitle", "yTitle"] {
-                chart_text(&map[key], QUESTION_PLOT_TITLE_MAX, what)?;
+                bounded_text(&map[key], QUESTION_PLOT_TITLE_MAX, what)?;
             }
             optional(map, "unit", |v| {
-                chart_text(v, QUESTION_PLOT_TITLE_MAX, what)
+                bounded_text(v, QUESTION_PLOT_TITLE_MAX, what)
             })?;
             for curve in array(
                 &map["series"],
@@ -901,7 +979,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
             )? {
                 let curve = object(curve, what)?;
                 strict(curve, what, &["name", "points"], &[])?;
-                chart_text(&curve["name"], QUESTION_PLOT_LABEL_MAX, what)?;
+                bounded_text(&curve["name"], QUESTION_PLOT_LABEL_MAX, what)?;
                 for point in array(&curve["points"], what, min_points, QUESTION_PLOT_POINTS_MAX)? {
                     coords(point, what)?;
                 }
@@ -913,7 +991,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                     one_of(&line["axis"], what, &["x", "y"])?;
                     number(&line["value"], what)?;
                     optional(line, "label", |v| {
-                        chart_text(v, QUESTION_PLOT_LABEL_MAX, what)
+                        bounded_text(v, QUESTION_PLOT_LABEL_MAX, what)
                     })?;
                 }
                 Ok(())
@@ -922,7 +1000,7 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                 for mark in array(v, what, 0, QUESTION_PLOT_MARKS_MAX)? {
                     let mark = object(mark, what)?;
                     strict(mark, what, &["label", "x", "y"], &[])?;
-                    chart_text(&mark["label"], QUESTION_PLOT_LABEL_MAX, what)?;
+                    bounded_text(&mark["label"], QUESTION_PLOT_LABEL_MAX, what)?;
                     number(&mark["x"], what)?;
                     number(&mark["y"], what)?;
                 }
@@ -1187,6 +1265,7 @@ pub fn figure_caps(kind: &str, value: &Value) -> Check {
                 // it; an expression row's own cap is far below.
                 cap_units(element, "latex", QUESTION_GRAPH_LATEX_MAX, what)?;
                 cap_list(element.get("points"), QUESTION_GRAPH_POLYGON_MAX, what)?;
+                cap_list(element.get("fillTo"), QUESTION_GRAPH_POLYGON_MAX - 1, what)?;
                 cap_list(element.get("coords"), QUESTION_GRAPH_PATH_MAX, what)?;
                 cap_list(element.get("handles"), QUESTION_GRAPH_PATH_MAX, what)?;
             }
@@ -1314,6 +1393,45 @@ impl Answer {
     }
 }
 
+/// A coding part's starter and sample answer, in characters.
+pub const CODING_SOURCE_MAX: usize = 16_384;
+/// A coding part's sample or hidden tests.
+pub const CODING_CASES_MAX: usize = 20;
+/// A coding test's input or expected output, in characters.
+pub const CODING_TEXT_MAX: usize = 2048;
+
+/// A coding field as quiz JSON holds it. In live rooms the language and
+/// program flag are plain values and the rest merge as texts (Epo
+/// 2026-12-15), held to these caps there by the quiz's own checks. Empty
+/// strings, spaces and newlines in the program and cases are significant.
+pub fn coding_field(name: &str, value: &Value) -> Check {
+    const SOURCE_MAX: usize = CODING_SOURCE_MAX;
+    const CASES_MAX: usize = CODING_CASES_MAX;
+    const TEXT_MAX: usize = CODING_TEXT_MAX;
+    match name {
+        "language" => {
+            one_of(value, name, &["javascript", "typescript", "python", "java"])?;
+        }
+        "starter" | "reference" => bounded_text(value, SOURCE_MAX, name)?,
+        // A whole program on standard input (Epo 2026-12-14); absent for solve(input).
+        "program" => {
+            if value != &Value::Bool(true) {
+                return fail("answer: program must be true");
+            }
+        }
+        "samples" | "hidden" => {
+            for case in array(value, name, 1, CASES_MAX)? {
+                let fields = object(case, name)?;
+                strict(fields, name, &["input", "expected"], &[])?;
+                bounded_text(&fields["input"], TEXT_MAX, "input")?;
+                bounded_text(&fields["expected"], TEXT_MAX, "expected")?;
+            }
+        }
+        _ => return fail("unknown coding field"),
+    }
+    Ok(())
+}
+
 /// `answerSchema`.
 fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
     let what = "answer";
@@ -1321,6 +1439,20 @@ fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
     let map = object(value, what)?;
     let kind = map.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
+        "coding" => {
+            strict(
+                map,
+                what,
+                &["type", "language", "starter", "samples", "hidden"],
+                &["reference", "program"],
+            )?;
+            optional(map, "reference", |v| coding_field("reference", v))?;
+            optional(map, "program", |v| coding_field("program", v))?;
+            for field in ["language", "starter", "samples", "hidden"] {
+                coding_field(field, &map[field])?;
+            }
+            Ok(Answer::of(kind))
+        }
         "mcq" => {
             // Multiple answer (Epo 2026-11-15): checkboxes even with one correct;
             // Shuffle options with the options locked in place (Epo 2026-11-15).

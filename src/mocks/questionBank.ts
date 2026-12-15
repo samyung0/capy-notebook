@@ -16,7 +16,7 @@ import type { Question } from '@/features/questions/types';
 import { questionMarks } from '@/features/questions/types';
 import { validateQuestion } from '@/features/questions/validation';
 import type { Answers } from '@/features/quizzes/grade';
-import { gradeQuestions, learnerView } from './answerKeys';
+import { codingInputs, gradeQuestions, learnerView } from './answerKeys';
 
 const assetsUrl = 'https://bank-fixtures.invalid/assets';
 const assets = new Map<string, File>();
@@ -535,6 +535,12 @@ export const questionBankHandlers = [
     const detail = details.get(String(params.id));
     return detail
       ? HttpResponse.json(learnerDetail(detail))
+      : new HttpResponse(null, { status: 404 });
+  }),
+  http.get('/api/bank/questions/:id/coding-inputs', ({ params }) => {
+    const detail = details.get(String(params.id));
+    return detail
+      ? HttpResponse.json(codingInputs([detail.question as Question]))
       : new HttpResponse(null, { status: 404 });
   }),
   // Edit mode's read, with the key, for editors only.

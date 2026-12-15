@@ -24,7 +24,7 @@ type State = {
   fill: string;
   font: string;
   join: CanvasLineJoin;
-  /** Clip groups opened since this state was saved. */
+  /** Clip and transform groups opened since this state was saved. */
   opened: number;
   stroke: string;
   sx: number;
@@ -214,6 +214,14 @@ export class SvgRecorder implements DrawContext {
   translate(x: number, y: number) {
     this.state.tx += this.state.sx * x;
     this.state.ty += this.state.sy * y;
+  }
+  /** Label rotation about the translated origin, under a uniform card scale. */
+  rotate(angle: number) {
+    const [x, y] = this.device(0, 0);
+    this.emit(
+      `<g transform="rotate(${factor((angle * 180) / Math.PI)} ${num(x)} ${num(y)})">`
+    );
+    this.state.opened++;
   }
   scale(x: number, y: number) {
     this.state.sx *= x;

@@ -127,6 +127,7 @@ import {
   type AnswerCanvas,
   type CanvasBlock,
   canvasCount,
+  codingLanguageNames,
   type DrawnSample,
   GAP_MARKER,
   gapListsByBlock,
@@ -968,6 +969,8 @@ function canvasWhere(question: Question, part: QuestionPart) {
 function answerLine(part: QuestionPart): string {
   const { answer } = part;
   switch (answer.type) {
+    case 'coding':
+      return codingLanguageNames[answer.language];
     case 'mcq':
       return answer.options
         .map((option, i) =>
@@ -1847,7 +1850,7 @@ export function QuestionCard({
     return (
       <div className="flex flex-col gap-4.5">
         {!ownCanvas(part) && answerIn(part)}
-        <AnswerEditor answer={answer} onChange={setAnswer} />
+        <AnswerEditor answer={answer} key={part.id} onChange={setAnswer} />
         {modelMarked(answer.type) && (
           <MarkSchemeRows
             field={(text, onText, added) => (

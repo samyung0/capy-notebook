@@ -38,6 +38,20 @@ License: Apache License, Version 2.0.
 
 ---
 
+## RapidLaTeXOCR and its LaTeX-OCR weights (added at image build)
+
+`formula/Dockerfile` installs the `rapid-latex-ocr` 0.0.9 wheel from PyPI
+(https://github.com/RapidAI/RapidLaTeXOCR, pinned hash) and adds the project's
+`v0.0.0` release files `encoder.onnx`, `decoder.onnx`, `image_resizer.onnx` and
+`tokenizer.json` (pinned SHA-256), ONNX conversions of pix2tex's LaTeX-OCR
+models (https://github.com/lukas-blecher/LaTeX-OCR). None of them are in this
+repository. The image's build sets the package's default ONNX thread count to 1.
+
+License: MIT for the RapidLaTeXOCR repository and for LaTeX-OCR; the wheel's
+PyPI metadata says Apache-2.0.
+
+---
+
 ## tungstenite (vendored copy)
 
 `collaboration-rs/third_party/tungstenite` is the `tungstenite` 0.29.0 crate
@@ -149,3 +163,14 @@ with fixes to its GPU memory and the calls Capy's film controls need), at `387cc
 controls are set in (Capy hides them). License: MIT, `LICENSE` there; the
 crates compiled into it are listed with their licenses in `LICENSE-THIRD-PARTY`
 (the Pyodide build carries no x264).
+
+---
+
+## Java coding exercises
+
+The compiler worker loads the TeaVM runtime, compiler and class libraries
+from [@live-codes/java-wasm 0.1.0](https://github.com/live-codes/java).
+The package includes TeaVM and teavm-javac under Apache 2.0 and OpenJDK
+components under GPLv2 with the Classpath Exception. The [distributed
+notices and licenses](public/licenses/java-wasm.txt) include the upstream
+source references.

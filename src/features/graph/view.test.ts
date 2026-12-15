@@ -6,6 +6,7 @@ import {
   panned,
   QUESTION_ZOOM,
   revealed,
+  scalePlaneY,
   snapped,
   tickStep,
   toPlane,
@@ -31,6 +32,16 @@ it('pans by screen pixels and zooms about the pointer', () => {
   expect(zoomed.ppuY).toBe(20);
   // The plane point under the pointer stays there.
   expect(toPlane(zoomed, [150, 25])).toEqual(toPlane(view, [150, 25]));
+});
+
+it('rescales only Y around the middle and snaps at each axis’s precision', () => {
+  const next = scalePlaneY(view, 200, 100);
+  expect(next.ppuX).toBe(view.ppuX);
+  expect(next.ppuY).toBe(200);
+  expect(toPlane(next, [100, 50])).toEqual(toPlane(view, [100, 50]));
+  expect(snapped(next, [1.234, 1.234])).toEqual([1.2, 1.23]);
+  expect(scalePlaneY(next, 1e9, 100).ppuY).toBe(PLANE_ZOOM.max);
+  expect(scalePlaneY(next, 1e-9, 100).ppuY).toBe(PLANE_ZOOM.min);
 });
 
 it('stops each surface at its own zoom range', () => {

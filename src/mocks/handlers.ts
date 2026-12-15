@@ -73,7 +73,12 @@ import {
 import { getFileKind } from '@/features/workspace/sourceUpload';
 import { DEV_SHARE_LINK_SECRET, sharePath } from '@/lib/shareLink';
 import { accountChatHandlers } from './accountChat';
-import { gradeQuestions, isSentDrawing, learnerView } from './answerKeys';
+import {
+  codingInputs,
+  gradeQuestions,
+  isSentDrawing,
+  learnerView,
+} from './answerKeys';
 import {
   addHandInFile,
   addMockGradedQuiz,
@@ -821,6 +826,16 @@ const mockCreditSettings: CreditSettings = {
 
 type GradeOneBody = { questionId: string; answers: Answers };
 
+function quizInputs(material: Material | undefined, questionId: string | null) {
+  const question =
+    material?.kind === 'quiz'
+      ? db.quizFromMaterial(material).questions.find((q) => q.id === questionId)
+      : undefined;
+  return question && questionIssues(question).length === 0
+    ? HttpResponse.json(codingInputs([question]))
+    : new HttpResponse(null, { status: 404 });
+}
+
 /** A shared page's check: one question graded with its key. As on the server,
  * no model reads an open answer, so an answered one stays Not marked. */
 function gradeOne(
@@ -1404,6 +1419,12 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/quizzes/:token/coding-inputs', ({ params, request }) =>
+    quizInputs(
+      anonymousMaterial(String(params.token), 'quiz'),
+      new URL(request.url).searchParams.get('questionId')
+    )
+  ),
   http.post('/api/public/quizzes/:token/grade', async ({ params, request }) => {
     const mt = anonymousMaterial(String(params.token), 'quiz');
     if (!mt)
@@ -1493,6 +1514,16 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get(
+    '/api/public/notes/:token/quizzes/:quizId/coding-inputs',
+    ({ params, request }) => {
+      const note = anonymousMaterial(String(params.token), 'note');
+      return quizInputs(
+        note && noteEmbeds(note).find((child) => child.id === params.quizId),
+        new URL(request.url).searchParams.get('questionId')
+      );
+    }
+  ),
   http.post(
     '/api/public/notes/:token/quizzes/:quizId/grade',
     async ({ params, request }) => {
@@ -3657,6 +3688,18 @@ export const handlers = [
       questions: quiz.questions.map(learnerView),
     });
   }),
+  http.get('/api/quizzes/:id/coding-inputs', ({ params, request }) =>
+    quizInputs(
+      db.materials.find((mt) => mt.id === params.id && !mt.assignmentId),
+      new URL(request.url).searchParams.get('questionId')
+    )
+  ),
+  http.get('/api/study/:id/coding-inputs', ({ params, request }) =>
+    quizInputs(
+      db.materials.find((mt) => mt.id === params.id && !mt.assignmentId),
+      new URL(request.url).searchParams.get('itemId')
+    )
+  ),
   http.get('/api/quizzes/:id/edit', async ({ params }) => {
     const mt = db.materials.find(
       (x) => x.id === params.id && x.kind === 'quiz'

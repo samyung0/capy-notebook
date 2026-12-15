@@ -598,6 +598,8 @@ components:
         closesAt:
           format: date-time
           type: string
+        codingWaiting:
+          type: boolean
         correct:
           format: double
           type: number
@@ -691,6 +693,7 @@ components:
         - total
         - waitingMarks
         - waitingAnswers
+        - codingWaiting
         - showAnswers
         - gradesHidden
         - answers
@@ -2323,6 +2326,27 @@ components:
       required:
         - items
       type: object
+    CanvasSnapshotBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CanvasSnapshotBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ownImageAssetIds:
+          description: The only image assets eligible for copying from this canvas
+          items:
+            type: string
+          type: array
+        state:
+          description: The board at the time of the read, as a base64 Yjs V1 update
+          type: string
+      required:
+        - state
+        - ownImageAssetIds
+      type: object
     Card:
       additionalProperties: false
       properties:
@@ -2553,6 +2577,58 @@ components:
       required:
         - workspace
         - skippedMaterials
+      type: object
+    CodingInputsBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CodingInputsBody.json
+          format: uri
+          readOnly: true
+          type: string
+        parts:
+          additionalProperties:
+            $ref: "#/components/schemas/CodingRun"
+          type: object
+      required:
+        - parts
+      type: object
+    CodingResultsBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CodingResultsBody.json
+          format: uri
+          readOnly: true
+          type: string
+        outputs:
+          additionalProperties:
+            items:
+              nullable: true
+              type: string
+            nullable: true
+            type: array
+          type: object
+      required:
+        - outputs
+      type: object
+    CodingRun:
+      additionalProperties: false
+      properties:
+        inputs:
+          items:
+            type: string
+          nullable: true
+          type: array
+        language:
+          type: string
+        program:
+          type: boolean
+      required:
+        - language
+        - inputs
       type: object
     CognitiveLevel:
       enum:
@@ -4194,7 +4270,7 @@ components:
           description: "Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail"
           type: boolean
         thumbnailUrl:
-          description: Hour-stable presigned GET of the page-1 thumbnail; list rows only
+          description: Hour-stable presigned GET of the thumbnail on list rows and live film reads
           type: string
         topicId:
           nullable: true
@@ -11313,6 +11389,62 @@ paths:
       summary: Save a running attempt's answers
       tags:
         - Assignments
+  /api/assignment-attempts/{id}/coding-inputs:
+    get:
+      operationId: assignmentCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
+      tags:
+        - Assignments
+  /api/assignment-attempts/{id}/coding-results:
+    post:
+      operationId: submitAssignmentCodingResults
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodingResultsBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentAttempt"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
+      tags:
+        - Assignments
   /api/assignment-attempts/{id}/drawings/{partId}:
     delete:
       operationId: deleteAssignmentDrawing
@@ -12257,6 +12389,31 @@ paths:
       summary: Grade and record one question's answers
       tags:
         - Question bank
+  /api/bank/questions/{id}/coding-inputs:
+    get:
+      operationId: bankCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Question bank
   /api/bank/questions/{id}/comments:
     post:
       operationId: commentBankQuestion
@@ -12696,6 +12853,13 @@ paths:
     get:
       operationId: listCanvases
       parameters:
+        - description: Without a workspace filter, also include the shared canvases the caller can read across their workspaces
+          explode: false
+          in: query
+          name: includeShared
+          schema:
+            description: Without a workspace filter, also include the shared canvases the caller can read across their workspaces
+            type: boolean
         - explode: false
           in: query
           name: limit
@@ -12847,6 +13011,34 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: The stored board of a canvas in the caller's Trash, to show it read-only; a live canvas's board is its room's
+      tags:
+        - materials
+  /api/canvases/{id}/snapshot:
+    get:
+      operationId: getCanvasSnapshot
+      parameters:
+        - description: Canvas material id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Canvas material id
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CanvasSnapshotBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: A one-time read of a live canvas for copying into a question or sample answer
       tags:
         - materials
   /api/canvases/{id}/thumbnail:
@@ -16655,6 +16847,42 @@ paths:
       summary: Get a film linked and owned by a shared note’s owner
       tags:
         - Sharing
+  /api/public/notes/{token}/quizzes/{quizId}/coding-inputs:
+    get:
+      operationId: embeddedCodingInputs
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: quizId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/grade:
     post:
       operationId: gradeAnonymousNoteQuiz
@@ -16782,6 +17010,37 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a board a shared quiz shows, as board JSON
+      tags:
+        - Sharing
+  /api/public/quizzes/{token}/coding-inputs:
+    get:
+      operationId: sharedCodingInputs
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
       tags:
         - Sharing
   /api/public/quizzes/{token}/grade:
@@ -17015,6 +17274,37 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Grade one question of a quiz attempt and record it
+      tags:
+        - Quizzes
+  /api/quizzes/{id}/coding-inputs:
+    get:
+      operationId: quizCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
       tags:
         - Quizzes
   /api/quizzes/{id}/edit:
@@ -17440,6 +17730,37 @@ paths:
       summary: Get standalone source import status
       tags:
         - Content
+  /api/study/{id}/coding-inputs:
+    get:
+      operationId: reviewCodingInputs
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: itemId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodingInputsBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get hidden inputs for browser execution without expected outputs
+      tags:
+        - Study
   /api/tags:
     get:
       operationId: listTags

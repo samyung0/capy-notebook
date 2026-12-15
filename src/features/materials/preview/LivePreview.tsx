@@ -188,6 +188,8 @@ export const QuizLive = memo(function QuizLive({
  * need none. */
 function typeLabel(type: QuestionType): string | undefined {
   switch (type) {
+    case 'coding':
+      return m.question_ui_coding();
     case 'boolean':
       return m.question_ui_true_false();
     case 'matching':

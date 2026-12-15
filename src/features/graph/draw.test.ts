@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { wrapLabel } from './draw';
 import type { GraphElement } from './model';
+import { curveRegions } from './regions';
 import { graphSvg, type Measure } from './svg';
 
 /** Arial-ish widths: half the font size a character. */
@@ -373,4 +374,147 @@ it('wraps labels at word breaks, splitting words wider than a line', () => {
     wrapLabel('表面積與體積之比隨細胞邊長增加而迅速下降並趨近於零', width)
   ).toEqual(['表面積與體積之比隨細胞邊長增加而迅速下降', '並趨近於零']);
   expect(wrapLabel('short', width)).toEqual(['short']);
+});
+
+describe('exam notation', () => {
+  const a = point('A', [-1, 0]);
+  const b = point('B', [1, 0]);
+  it('ends a dimension at both points and its leader just before the label', () => {
+    const svg = drawn(a, b, {
+      arrow: 'both',
+      id: 's',
+      label: '14 cm',
+      labelOffset: [0, -20],
+      leader: true,
+      points: ['A', 'B'],
+      type: 'segment',
+    });
+    expect(ink(svg)).toEqual([
+      'M65.4 100L134.6 100',
+      'M140 100L129.2 105.2 129.2 94.8Z',
+      'M60 100L70.8 94.8 70.8 105.2Z',
+      'M100 100L100 76.5',
+    ]);
+  });
+
+  it('keeps parallel chevrons aligned when the endpoints are reversed', () => {
+    const side = (points: [string, string]) =>
+      drawn(a, b, {
+        dash: 'dotted',
+        id: 's',
+        parallel: 2,
+        points,
+        type: 'segment',
+        weight: 3,
+      });
+    const forward = side(['A', 'B']);
+    expect(forward).toContain('stroke-dasharray="1 5"');
+    expect(forward).toContain('stroke-width="3"');
+    expect(ink(forward)[1]).toBe(
+      'M94 105L100 100 94 95M100 105L106 100 100 95'
+    );
+    expect(ink(side(['B', 'A']))[1]).toBe(ink(forward)[1]);
+    expect(
+      drawn({
+        coords: [0, 0],
+        id: 'p',
+        labelOffset: [18, -6],
+        name: 'P',
+        type: 'point',
+      })
+    ).toContain('x="124" y="90"');
+  });
+  it('clips hatching to the two arcs of a crescent without stroking chords', () => {
+    const cap = {
+      center: 'O',
+      clockwise: true,
+      fillTo: 'inner',
+      hatch: true,
+      id: 'cap',
+      points: ['A', 'B'],
+      type: 'arc',
+    } as const;
+    const crescent = (x: number) =>
+      drawn(
+        a,
+        b,
+        point('O', [0, 0]),
+        point('P', [x, -0.75]),
+        { ...cap, points: ['A', 'B'] },
+        { center: 'P', id: 'inner', points: ['B', 'A'], type: 'arc' }
+      );
+    const svg = crescent(0);
+    expect(svg).toContain(
+      '<path d="M140 100A40 40 0 0 0 60 100A50 50 0 0 1 140 100Z"/></clipPath>'
+    );
+    expect(svg).toContain('stroke-opacity="0.65"');
+    expect(ink(svg).filter((path) => path.includes('A'))).toEqual([
+      'M140 100A40 40 0 0 0 60 100',
+      'M140 100A50 50 0 0 0 60 100',
+    ]);
+    expect(crescent(0.5)).not.toContain('stroke-opacity="0.65"');
+  });
+  it('hatches the annular sector in one connected path without false chords', () => {
+    const region = (hidden = false) =>
+      drawn(
+        point('o', [0, 0]),
+        point('a', [2, 0]),
+        point('b', [0, 2]),
+        point('c', [0, 1]),
+        point('d', [1, 0]),
+        {
+          center: 'o',
+          clockwise: true,
+          fillTo: ['da', 'inner', 'cb'],
+          hatch: true,
+          id: 'outer',
+          points: ['b', 'a'],
+          type: 'arc',
+        },
+        { center: 'o', id: 'inner', points: ['d', 'c'], type: 'arc' },
+        { hidden, id: 'da', points: ['d', 'a'], type: 'segment' },
+        { id: 'cb', points: ['c', 'b'], type: 'segment' }
+      );
+    expect(region()).toContain(
+      'M180 100A80 80 0 0 0 100 20L100 60A40 40 0 0 1 140 100L180 100Z'
+    );
+    expect(region(true)).not.toContain('stroke-opacity="0.65"');
+  });
+  const frame = { h: 200, w: 200, x: 0, y: 0 };
+  const view = { left: -2.5, ppuX: 40, ppuY: 40, top: 2.5 };
+  it('intersects function domains and splits at a gap in either boundary', () => {
+    const row = {
+      ...formula('y=1'),
+      fillRange: [-2, 2] as [number, number],
+      fillTo: 'other',
+    };
+    const other = { ...formula('1/x'), id: 'other' };
+    const parts = curveRegions(row, other, frame, view);
+    expect(parts).toHaveLength(2);
+    expect(parts[0].every(([x]) => x < 0)).toBe(true);
+    expect(parts[1].every(([x]) => x > 0)).toBe(true);
+    expect(curveRegions(row, undefined, frame, view)).toEqual([]);
+    expect(curveRegions(row, { ...other, hidden: true }, frame, view)).toEqual(
+      []
+    );
+    const [overlap] = curveRegions(
+      row,
+      { ...other, latex: 'y=2\\left\\lbrace 0\\le x\\le 1\\right\\rbrace' },
+      frame,
+      view
+    );
+    expect(overlap[0]).toEqual([0, 1]);
+    expect(overlap.at(-1)).toEqual([0, 2]);
+    expect(Math.max(...overlap.map(([x]) => x))).toBe(1);
+    const [toAxis] = curveRegions(
+      { ...formula('y=x^2'), fillRange: [0, 2] },
+      undefined,
+      frame,
+      view
+    );
+    expect(toAxis.slice(-2)).toEqual([
+      [2, 0],
+      [0, 0],
+    ]);
+  });
 });

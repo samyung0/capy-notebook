@@ -12,6 +12,7 @@ anything else is a failed decode.
 - ``evidence``: a PDF's page texts and the candidate headings its glyphs
   prove visible, for retrieval/headings.py and confidence.py (the parser
   freezes the same evidence for Office files, parser/odl/evidence.py).
+- ``formulas``: a batch of PDF picture regions as bounded RGB PNGs.
 - ``caption``: an image as the JPEG the caption model reads.
 - ``thumbnail``: an image's first frame as the list card's WebP.
 - ``page``: the parser's page-1 PNG from the bundle as the card's WebP.
@@ -130,6 +131,7 @@ def _format(value: object) -> bool:
 
 # Each mode's possible answers: their keys and what each key holds.
 _ANSWERS = {
+    "formulas": ({"crops": _texts},),
     "evidence": ({"page_texts": _texts, "visible_headings": _indices},),
     "caption": ({"limit": _pixel_limit}, {"raw": _true}, {"jpeg": _string}),
     "thumbnail": ({"none": _true}, {"webp": _string}),
@@ -206,6 +208,21 @@ def page_evidence(
         and any(c.isalpha() for c in block.get("text", ""))
     ]
     return _decode("evidence", pdf, source=pdf, data=json.dumps(candidates).encode())
+
+
+# Even if all 32 PNGs hit the byte limit, base64 fits in _MAX_ANSWER.
+FORMULA_BATCH = 32
+_FORMULA_BYTES = 512 << 10
+
+
+def formula_crops(pdf: Path, blocks: list[dict]) -> list[bytes]:
+    if len(blocks) > FORMULA_BATCH:
+        raise ValueError("formula batch too large")
+    regions = [(b["page_idx"], b["bbox"]) for b in blocks]
+    result = _decode("formulas", pdf, source=pdf, data=json.dumps(regions).encode())
+    if len(result["crops"]) != len(regions):
+        raise DecodeFailed("wrong formula count")
+    return [_bytes({"png": crop}, "png") for crop in result["crops"]]
 
 
 def caption_jpeg(path: Path, *, max_edge: int, max_pixels: int) -> bytes | None:
@@ -594,10 +611,34 @@ def _source_image(data: bytes, max_bytes: int, max_pixels: int) -> dict:
     return {"image": base64.b64encode(encoded).decode(), "format": kind}
 
 
+def _formulas(path: str, regions: list) -> dict:
+    import pymupdf
+
+    def render(page, box):
+        if page.rotation:
+            return ""
+        rect = pymupdf.Rect(box) * pymupdf.Rect(0, 0, 1000, 1000).torect(page.rect)
+        rect &= page.rect
+        if rect.is_empty or min(rect.width, rect.height) < 3:
+            return ""
+        # Bound allocations before rendering even on oversized PDF pages.
+        scale = min(300 / 72, 2046 / rect.width, 254 / rect.height)
+        pix = page.get_pixmap(clip=rect, matrix=pymupdf.Matrix(scale, scale))
+        png = pix.tobytes("png")
+        if len(png) > _FORMULA_BYTES:
+            return ""
+        return base64.b64encode(png).decode("ascii")
+
+    with pymupdf.open(path) as doc:
+        return {"crops": [render(doc[n], box) for n, box in regions]}
+
+
 def main(argv: list[str]) -> None:
     mode, *args = argv
     if mode == "evidence":
         answer = _evidence(args[0], json.load(sys.stdin))
+    elif mode == "formulas":
+        answer = _formulas(args[0], json.load(sys.stdin))
     elif mode == "caption":
         answer = _caption(args[0], int(args[1]), int(args[2]))
     elif mode == "thumbnail":

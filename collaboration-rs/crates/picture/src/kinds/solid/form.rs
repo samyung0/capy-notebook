@@ -17,20 +17,26 @@ pub enum Kind {
     Cuboid,
     Prism,
     Pyramid,
+    TriangularPyramid,
+    RectangularPyramid,
     Cylinder,
     Cone,
     Sphere,
     Hemisphere,
     Frustum,
+    Surface,
 }
 
 impl Kind {
     pub fn of(name: &str) -> Option<Kind> {
         Some(match name {
+            "surface" => Kind::Surface,
             "cube" => Kind::Cube,
             "cuboid" => Kind::Cuboid,
             "prism" => Kind::Prism,
             "pyramid" => Kind::Pyramid,
+            "triangularPyramid" => Kind::TriangularPyramid,
+            "rectangularPyramid" => Kind::RectangularPyramid,
             "cylinder" => Kind::Cylinder,
             "cone" => Kind::Cone,
             "sphere" => Kind::Sphere,
@@ -44,8 +50,9 @@ impl Kind {
     fn sizes(self) -> &'static [&'static str] {
         match self {
             Kind::Cone | Kind::Cylinder => &["r", "h"],
+            Kind::Surface => &[],
             Kind::Cube => &["a"],
-            Kind::Cuboid => &["w", "d", "h"],
+            Kind::Cuboid | Kind::TriangularPyramid | Kind::RectangularPyramid => &["w", "d", "h"],
             Kind::Frustum => &["r", "t", "h"],
             Kind::Hemisphere | Kind::Sphere => &["r"],
             Kind::Prism => &["w", "h", "l"],
@@ -93,6 +100,7 @@ fn fits_on(below: Kind, kind: Kind) -> bool {
 pub struct Part {
     pub id: String,
     pub kind: Kind,
+    pub surface: Option<super::surface::Surface>,
     pub a: Option<f64>,
     pub d: Option<f64>,
     pub h: Option<f64>,
@@ -130,12 +138,18 @@ pub fn read_form(value: Option<&Any>, what: &str) -> Result<Vec<Part>, Refusal> 
             Some(below) if fits_on(below.kind, kind) => kind.top_sizes(),
             Some(_) => return Err(wrong()),
         };
-        if fields.len() != sizes.len() + 2 {
+        let surface = if kind == Kind::Surface {
+            Some(super::surface::read(fields).ok_or_else(wrong)?)
+        } else {
+            None
+        };
+        if surface.is_none() && fields.len() != sizes.len() + 2 {
             return Err(wrong());
         }
         let mut read = Part {
             id,
             kind,
+            surface,
             a: None,
             d: None,
             h: None,
@@ -196,6 +210,10 @@ pub enum At {
     LengthEdge([f64; 2]),
     /// A length label beside a round side's outline.
     Side(Side),
+    /// A free label, in fractions of the card frame.
+    Free([f64; 2]),
+    /// A cut through a round part, located along its plane normal.
+    Section { t: f64, tilt: f64, bearing: f64 },
 }
 
 /// A ref on a part: stored, `P` is its place in the mark's `on` (a number);
@@ -214,20 +232,69 @@ pub enum LengthAt<R> {
     Segment(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SegmentPen {
+    pub style: Option<Style>,
+    pub weight: u8,
+    pub parallel: u8,
+    pub ticks: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    Radius,
+    Diameter,
+    Slant,
+    Distance,
+    Area,
+}
+
 /// `MarkBody`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<R> {
     Name {
+        leader: bool,
         at: R,
         text: Option<String>,
     },
     Point {
+        leader: bool,
         at: R,
         text: Option<String>,
     },
+    Text {
+        at: R,
+        text: String,
+    },
+    Shade {
+        at: Vec<R>,
+    },
+    Section {
+        at: R,
+        shaded: bool,
+        measure: Option<Measure>,
+        text: Option<String>,
+    },
+    SectionLabel {
+        at: Vec<R>,
+        base: Option<f64>,
+        text: Option<String>,
+    },
     Segment {
+        pen: SegmentPen,
         from: R,
         to: R,
+    },
+    PlaneAngle {
+        at: [R; 4],
+        text: Option<String>,
     },
     Angle {
         at: [R; 3],
@@ -244,6 +311,7 @@ pub enum Body<R> {
     },
     Length {
         at: LengthAt<R>,
+        dimension: Option<f64>,
         text: Option<String>,
     },
 }
@@ -252,11 +320,44 @@ impl<R> Body<R> {
     /// `withRefs`: each ref put through `to`.
     fn with_refs<S>(self, mut to: impl FnMut(R) -> S) -> Body<S> {
         match self {
-            Body::Name { at, text } => Body::Name { at: to(at), text },
-            Body::Point { at, text } => Body::Point { at: to(at), text },
-            Body::Segment { from, to: end } => Body::Segment {
+            Body::Name { at, text, leader } => Body::Name {
+                at: to(at),
+                text,
+                leader,
+            },
+            Body::Point { at, text, leader } => Body::Point {
+                at: to(at),
+                text,
+                leader,
+            },
+            Body::Text { at, text } => Body::Text { at: to(at), text },
+            Body::Shade { at } => Body::Shade {
+                at: at.into_iter().map(to).collect(),
+            },
+            Body::Section {
+                at,
+                shaded,
+                measure,
+                text,
+            } => Body::Section {
+                at: to(at),
+                shaded,
+                measure,
+                text,
+            },
+            Body::SectionLabel { at, base, text } => Body::SectionLabel {
+                at: at.into_iter().map(to).collect(),
+                base,
+                text,
+            },
+            Body::Segment { pen, from, to: end } => Body::Segment {
+                pen,
                 from: to(from),
                 to: to(end),
+            },
+            Body::PlaneAngle { at, text } => Body::PlaneAngle {
+                at: at.map(to),
+                text,
             },
             Body::Angle { at, text } => Body::Angle {
                 at: at.map(to),
@@ -271,7 +372,12 @@ impl<R> Body<R> {
                 faces: faces.map(to),
                 text,
             },
-            Body::Length { at, text } => Body::Length {
+            Body::Length {
+                at,
+                text,
+                dimension,
+            } => Body::Length {
+                dimension,
                 at: match at {
                     LengthAt::On(at) => LengthAt::On(to(at)),
                     LengthAt::Segment(id) => LengthAt::Segment(id),
@@ -286,6 +392,8 @@ impl<R> Body<R> {
 /// kind each was made on, and its refs by their place in `on`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
+    pub label_offset: Option<[f64; 2]>,
+    pub size: Option<f64>,
     pub id: String,
     pub on: Vec<(String, String)>,
     pub body: Body<Ref<f64>>,
@@ -294,6 +402,8 @@ pub struct Mark {
 /// A placed mark (`PlacedMark`): its refs on the form's parts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
+    pub label_offset: Option<[f64; 2]>,
+    pub size: Option<f64>,
     pub id: String,
     pub body: Body<Ref<Option<usize>>>,
 }
@@ -317,6 +427,37 @@ impl<'a> Fields<'a> {
 
     fn number(&self, key: &str) -> Result<f64, Refusal> {
         self.get(key).and_then(number).ok_or_else(|| self.wrong())
+    }
+
+    fn pen(&self) -> Result<SegmentPen, Refusal> {
+        let style = match self.get("style") {
+            None => None,
+            Some(Any::String(value)) => match value.as_ref() {
+                "auto" => None,
+                "solid" => Some(Style::Solid),
+                "dashed" => Some(Style::Dashed),
+                "dotted" => Some(Style::Dotted),
+                _ => return Err(self.wrong()),
+            },
+            _ => return Err(self.wrong()),
+        };
+        let level = |key: &str, absent: u8| {
+            if !self.has(key) {
+                return Ok(absent);
+            }
+            match self.number(key)? {
+                1.0 => Ok(1),
+                2.0 => Ok(2),
+                3.0 => Ok(3),
+                _ => Err(self.wrong()),
+            }
+        };
+        Ok(SegmentPen {
+            style,
+            weight: level("weight", 2)?,
+            parallel: level("parallel", 0)?,
+            ticks: level("ticks", 0)?,
+        })
     }
 
     fn pair(&self, key: &str) -> Result<[f64; 2], Refusal> {
@@ -345,6 +486,20 @@ impl<'a> Fields<'a> {
             None | Some(Any::Null | Any::Undefined) => Ok(None),
             Some(Any::String(text)) => Ok(Some(text.to_string())),
             Some(_) => Err(self.wrong()),
+        }
+    }
+
+    fn bounded_text(&self) -> Result<Option<String>, Refusal> {
+        match self.get("text") {
+            None => Ok(None),
+            Some(Any::String(text))
+                if !text.is_empty()
+                    && text.encode_utf16().count()
+                        <= board_catalog::limits::SOLID_TEXT_MAX as usize =>
+            {
+                Ok(Some(text.to_string()))
+            }
+            _ => Err(self.wrong()),
         }
     }
 
@@ -400,6 +555,53 @@ impl<'a> Fields<'a> {
         Ok(Ref { part, at })
     }
 
+    /// Free text uses the card frame. Attached text uses exactly one edge
+    /// or face of its owner, with the same bounds as a point on that part.
+    fn label_at(&self, owner: Kind) -> Result<Ref<f64>, Refusal> {
+        let part = self.number("part")?;
+        if part != 0.0 {
+            return Err(self.wrong());
+        }
+        let at = if self.has("x") {
+            let (x, y) = (self.number("x")?, self.number("y")?);
+            if self.map.len() != 3 || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+                return Err(self.wrong());
+            }
+            At::Free([x, y])
+        } else {
+            let (corners, faces) = if owner == Kind::Surface {
+                (
+                    board_catalog::limits::SOLID_VERTICES_MAX as usize,
+                    board_catalog::limits::SOLID_FACES_MAX as usize,
+                )
+            } else {
+                (8, 6)
+            };
+            match self.point()?.at {
+                edge @ At::Edge([a, b], t)
+                    if self.map.len() == 3
+                        && a != b
+                        && [a, b]
+                            .iter()
+                            .all(|&n| index(n).is_some_and(|i| i < corners))
+                        && (0.0..=1.0).contains(&t) =>
+                {
+                    edge
+                }
+                face @ At::Spot(f, u, v)
+                    if self.map.len() == 4
+                        && index(f).is_some_and(|i| i < faces)
+                        && (-1.0..=1.0).contains(&u)
+                        && (-1.0..=1.0).contains(&v) =>
+                {
+                    face
+                }
+                _ => return Err(self.wrong()),
+            }
+        };
+        Ok(Ref { part, at })
+    }
+
     /// A `LengthAt`.
     fn length_at(&self) -> Result<LengthAt<Ref<f64>>, Refusal> {
         if self.has("segment") {
@@ -423,30 +625,207 @@ impl<'a> Fields<'a> {
 pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal> {
     let f = Fields { map, what };
     let id = f.string("id")?;
+    let kind = f.string("type")?;
     let on = match f.get("on") {
         Some(Any::Array(parts)) => parts
             .iter()
             .map(|part| {
                 let part = f.inner(Some(part))?;
+                if matches!(kind.as_str(), "section" | "sectionLabel" | "text")
+                    && part.map.len() != 2
+                {
+                    return Err(f.wrong());
+                }
                 Ok((part.string("id")?, part.string("kind")?))
             })
             .collect::<Result<Vec<_>, Refusal>>()?,
         _ => return Err(f.wrong()),
     };
+    let leader = match f.get("leader") {
+        None => false,
+        Some(Any::Bool(value)) if matches!(kind.as_str(), "point" | "name") => *value,
+        _ => return Err(f.wrong()),
+    };
+    if kind != "segment" && f.has("ticks") {
+        return Err(f.wrong());
+    }
+    let size = if f.has("size") {
+        let n = f.number("size")?;
+        if n.fract() != 0.0
+            || matches!(kind.as_str(), "segment" | "shade")
+            || (kind == "section" && !f.has("measure"))
+            || !(board_catalog::limits::TEXT_SIZE_MIN as f64
+                ..=board_catalog::limits::TEXT_SIZE_MAX as f64)
+                .contains(&n)
+        {
+            return Err(f.wrong());
+        }
+        Some(n)
+    } else {
+        None
+    };
+    let label_offset = if f.has("labelOffset") {
+        let offset = f.pair("labelOffset")?;
+        let reach = board_catalog::limits::LABEL_OFFSET_MAX as f64;
+        if offset.iter().any(|n| !(-reach..=reach).contains(n))
+            || matches!(kind.as_str(), "segment" | "shade")
+            || (kind == "section" && !f.has("measure"))
+            || (kind == "text" && f.inner(f.get("at"))?.has("x"))
+        {
+            return Err(f.wrong());
+        }
+        Some(offset)
+    } else {
+        None
+    };
+    let fields = map.len() - usize::from(size.is_some()) - usize::from(label_offset.is_some());
     let text = || f.text();
-    let body = match f.string("type")?.as_str() {
+    let body = match kind.as_str() {
         "name" => Body::Name {
+            leader,
             at: f.inner(f.get("at"))?.corner()?,
             text: text()?,
         },
         "point" => Body::Point {
+            leader,
             at: f.inner(f.get("at"))?.point()?,
             text: text()?,
         },
+        "text" => {
+            let [(_, kind)] = on.as_slice() else {
+                return Err(f.wrong());
+            };
+            if fields != 5 {
+                return Err(f.wrong());
+            }
+            let owner = Kind::of(kind).ok_or_else(|| f.wrong())?;
+            Body::Text {
+                at: f.inner(f.get("at"))?.label_at(owner)?,
+                text: f.bounded_text()?.ok_or_else(|| f.wrong())?,
+            }
+        }
+        "shade" | "sectionLabel" => {
+            let Some(Any::Array(at)) = f.get("at") else {
+                return Err(f.wrong());
+            };
+            if !(3..=board_catalog::limits::SOLID_FACE_CORNERS_MAX as usize).contains(&at.len()) {
+                return Err(f.wrong());
+            }
+            let at: Vec<_> = at
+                .iter()
+                .map(|item| f.inner(Some(item))?.point())
+                .collect::<Result<_, _>>()?;
+            if kind == "shade" {
+                Body::Shade { at }
+            } else {
+                let [(_, owner)] = on.as_slice() else {
+                    return Err(f.wrong());
+                };
+                if !matches!(
+                    owner.as_str(),
+                    "surface"
+                        | "cube"
+                        | "cuboid"
+                        | "prism"
+                        | "pyramid"
+                        | "triangularPyramid"
+                        | "rectangularPyramid"
+                ) || at.iter().any(|r| r.part != 0.0)
+                {
+                    return Err(f.wrong());
+                }
+                let base = match f.string("measure")?.as_str() {
+                    "area" => None,
+                    "distance" => {
+                        let base = f.number("base")?;
+                        let max = if owner == "surface" {
+                            board_catalog::limits::SOLID_FACES_MAX as f64
+                        } else {
+                            6.0
+                        };
+                        if base.fract() != 0.0 || !(0.0..max).contains(&base) {
+                            return Err(f.wrong());
+                        }
+                        Some(base)
+                    }
+                    _ => return Err(f.wrong()),
+                };
+                let text = f.bounded_text()?;
+                if fields != 5 + usize::from(base.is_some()) + usize::from(text.is_some()) {
+                    return Err(f.wrong());
+                }
+                Body::SectionLabel { at, base, text }
+            }
+        }
+        "section" => {
+            let Some(Any::Bool(shaded)) = f.get("shaded") else {
+                return Err(f.wrong());
+            };
+            let at = f.inner(f.get("at"))?;
+            let part = at.number("part")?;
+            let t = at.number("t")?;
+            let tilt = at.number("tilt")?;
+            let bearing = at.number("bearing")?;
+            let [(_, owner)] = on.as_slice() else {
+                return Err(f.wrong());
+            };
+            let circular = tilt == 0.0 || matches!(owner.as_str(), "sphere" | "hemisphere");
+            let measure = if f.has("measure") {
+                Some(match f.string("measure")?.as_str() {
+                    "radius" if circular => Measure::Radius,
+                    "diameter" if circular => Measure::Diameter,
+                    "slant" if tilt == 0.0 && matches!(owner.as_str(), "cone" | "frustum") => {
+                        Measure::Slant
+                    }
+                    "distance" => Measure::Distance,
+                    "area" => Measure::Area,
+                    _ => return Err(f.wrong()),
+                })
+            } else {
+                None
+            };
+            let text = f.bounded_text()?;
+            if fields != 5 + usize::from(measure.is_some()) + usize::from(text.is_some())
+                || (text.is_some() && measure.is_none())
+                || !matches!(
+                    owner.as_str(),
+                    "cylinder" | "cone" | "frustum" | "sphere" | "hemisphere"
+                )
+                || at.map.len() != 4
+                || part != 0.0
+                || !(t > 0.0 && t < 1.0)
+                || !(0.0..=90.0).contains(&tilt)
+                || !(-180.0..=180.0).contains(&bearing)
+            {
+                return Err(f.wrong());
+            }
+            Body::Section {
+                at: Ref {
+                    part,
+                    at: At::Section { t, tilt, bearing },
+                },
+                shaded: *shaded,
+                measure,
+                text,
+            }
+        }
         "segment" => Body::Segment {
+            pen: f.pen()?,
             from: f.inner(f.get("from"))?.point()?,
             to: f.inner(f.get("to"))?.point()?,
         },
+        "planeAngle" => {
+            let at = f.list("at", 4)?;
+            Body::PlaneAngle {
+                at: [
+                    at[0].point()?,
+                    at[1].point()?,
+                    at[2].point()?,
+                    at[3].point()?,
+                ],
+                text: text()?,
+            }
+        }
         "angle" => {
             let at = f.list("at", 3)?;
             Body::Angle {
@@ -470,12 +849,27 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
             }
         }
         "length" => Body::Length {
+            dimension: if f.has("dimension") {
+                let level = f.number("dimension")?;
+                if !matches!(level.abs(), 1.0 | 2.0 | 3.0) {
+                    return Err(f.wrong());
+                }
+                Some(level)
+            } else {
+                None
+            },
             at: f.inner(f.get("at"))?.length_at()?,
             text: text()?,
         },
         _ => return Err(f.wrong()),
     };
-    Ok(Mark { id, on, body })
+    Ok(Mark {
+        id,
+        on,
+        body,
+        size,
+        label_offset,
+    })
 }
 
 /// A stored number as an array index: none unless a whole number from 0, as
@@ -552,6 +946,8 @@ pub fn placed_marks(form: &[Part], marks: &[Mark]) -> Vec<Placed> {
                 }
             });
             Some(Placed {
+                size: mark.size,
+                label_offset: mark.label_offset,
                 id: mark.id.clone(),
                 body,
             })
@@ -620,6 +1016,12 @@ mod tests {
         assert_eq!(
             placed[0].body,
             Body::Segment {
+                pen: SegmentPen {
+                    style: None,
+                    weight: 2,
+                    parallel: 0,
+                    ticks: 0,
+                },
                 from: Ref {
                     part: Some(1),
                     at: At::Corner(4.0)

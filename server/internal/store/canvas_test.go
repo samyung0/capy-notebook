@@ -218,7 +218,7 @@ func TestAWorkspacesCanvasesListTheCallersAndTheSharedOnes(t *testing.T) {
 	theirs := f.canvas(t, f.editor, true)
 	f.canvas(t, f.editor, false)
 
-	page, err := f.s.ListCanvases(ctx, f.viewer, f.ws.ID, 50, "")
+	page, err := f.s.ListCanvases(ctx, f.viewer, f.ws.ID, false, 50, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestAWorkspacesCanvasesListTheCallersAndTheSharedOnes(t *testing.T) {
 		got[theirs.ID].WorkspaceID != f.ws.ID || got[theirs.ID].WorkspaceName != f.ws.Name {
 		t.Fatalf("the viewer's workspace canvases = %+v", page.Items)
 	}
-	all, err := f.s.ListCanvases(ctx, f.viewer, "", 50, "")
+	all, err := f.s.ListCanvases(ctx, f.viewer, "", false, 50, "")
 	if err != nil || len(all.Items) != 1 || all.Items[0].ID != mine.ID || !all.Items[0].Own {
 		t.Fatalf("the viewer's own canvases = %+v, %v", all.Items, err)
 	}
@@ -246,7 +246,7 @@ func TestAWorkspacesCanvasesFollowTheirCreatorsAccount(t *testing.T) {
 	theirs := f.canvas(t, f.editor, true)
 	listed := func() int {
 		t.Helper()
-		page, err := f.s.ListCanvases(ctx, f.viewer, f.ws.ID, 50, "")
+		page, err := f.s.ListCanvases(ctx, f.viewer, f.ws.ID, false, 50, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -392,7 +392,7 @@ func TestCanvasesOfOnesOwnListWithTheWorkspaces(t *testing.T) {
 	var list []CanvasListItem
 	cursor := ""
 	for {
-		page, err := f.s.ListCanvases(ctx, f.user, "", 2, cursor)
+		page, err := f.s.ListCanvases(ctx, f.user, "", false, 2, cursor)
 		if err != nil || len(page.Items) > 2 {
 			t.Fatalf("a page of canvases = %+v, err %v", page, err)
 		}

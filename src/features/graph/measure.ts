@@ -2,7 +2,27 @@
  * length, read on the plane as the elements are drawn, so a dragged point
  * updates them. A student's answer board offers neither (the editor's
  * `measures`), as a measured value would answer the question. */
-import type { GraphElement, Vec } from './model';
+import { type GraphElement, LABEL_OFFSET_MAX, type Vec } from './model';
+
+/** Label offsets are drawing pixels, with y down, independent of the graph's units. */
+export function offsetLabel(
+  { labelOffset }: { labelOffset?: Vec },
+  x: number,
+  y: number
+) {
+  return { x: x + (labelOffset?.[0] ?? 0), y: y + (labelOffset?.[1] ?? 0) };
+}
+
+export function nudgedLabel(
+  offset: Vec | undefined,
+  [dx, dy]: Vec
+): Vec | undefined {
+  const clamp = (n: number) =>
+    Math.min(LABEL_OFFSET_MAX, Math.max(-LABEL_OFFSET_MAX, n));
+  const x = clamp((offset?.[0] ?? 0) + dx);
+  const y = clamp((offset?.[1] ?? 0) + dy);
+  return x || y ? [x, y] : undefined;
+}
 
 type Angle = Extract<GraphElement, { type: 'angle' }>;
 type Segment = Extract<GraphElement, { type: 'segment' }>;

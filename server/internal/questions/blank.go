@@ -39,6 +39,9 @@ func emptyAnswer(value any) bool {
 		}
 		return true
 	case map[string]any:
+		if source, ok := v["source"].(string); ok {
+			return strings.TrimSpace(source) == ""
+		}
 		return len(v) == 0
 	default:
 		return false

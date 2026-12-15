@@ -220,3 +220,24 @@ func (s *Store) DrawQuestionBoard(ctx context.Context, board json.RawMessage, im
 	}
 	return out.Picture, err
 }
+
+// CanvasPreview is an ephemeral crop prepared from one authorized, live
+// snapshot. Board is sent only to the drawer and is never stored.
+type CanvasPreview struct {
+	Version string          `json:"version"`
+	Board   json.RawMessage `json:"board"`
+	Area    CanvasArea      `json:"area"`
+	Images  []string        `json:"images"`
+	Omitted []string        `json:"omitted"`
+}
+
+func (s *Store) ReadCanvasPreview(ctx context.Context, actorID, materialID string, at [2]int64) (CanvasPreview, error) {
+	var out CanvasPreview
+	err := s.postDocumentAuthority(ctx, "/internal/boards/read", map[string]any{
+		"actor_user_id": actorID, "material_id": materialID, "preview": at,
+	}, &out)
+	if err == nil && (len(out.Board) == 0 || out.Version == "") {
+		return out, errors.New("canvas preview returned no board or version")
+	}
+	return out, err
+}

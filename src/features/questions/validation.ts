@@ -5,11 +5,16 @@ import {
   PICTURES_MAX,
   tooManyPictures,
 } from '@/features/blocksuite/picturesMax';
+import { LABEL_OFFSET_MAX } from '@/features/graph/model';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import { quantityValuePattern } from './quantity';
 import {
   CHART_KINDS,
+  CODING_CASES_MAX,
+  CODING_SOURCE_MAX,
+  CODING_TEXT_MAX,
+  type CodingCase,
   canvasCount,
   type GraphElement,
   gapNumbers,
@@ -125,15 +130,19 @@ const graphLabel = text.refine(
   (value) => [...value].length <= limits.QUESTION_GRAPH_LABEL_MAX,
   { error: () => m.question_validation_text_too_long() }
 );
-/** A chart's or plot's title, axis title, unit, series name or label, within
- * its own bound (plots match charts, Epo 2026-10-17). */
-const chartText = (max: number) =>
+/** Preserve whitespace and empty strings, including in coding tests. */
+const untrimmedText = (max: number) =>
   z.string().refine((value) => [...value].length <= max, {
     error: () => m.question_validation_text_too_long(),
   });
-const chartTitle = chartText(limits.QUESTION_CHART_TITLE_MAX);
-const plotTitle = chartText(limits.QUESTION_PLOT_TITLE_MAX);
-const plotLabel = chartText(limits.QUESTION_PLOT_LABEL_MAX);
+const chartTitle = untrimmedText(limits.QUESTION_CHART_TITLE_MAX);
+const plotTitle = untrimmedText(limits.QUESTION_PLOT_TITLE_MAX);
+const plotLabel = untrimmedText(limits.QUESTION_PLOT_LABEL_MAX);
+const testText = untrimmedText(CODING_TEXT_MAX);
+export const codingCases = z
+  .array(z.strictObject({ expected: testText, input: testText }))
+  .min(1)
+  .max(CODING_CASES_MAX);
 // A plot's coordinate or line value; an empty cell in its editor is NaN.
 const plotNumber = z.number({
   error: () => m.question_validation_plot_number(),
@@ -145,7 +154,6 @@ const imageSize = {
   height: z.number().int().min(1).max(limits.QUESTION_IMAGE_DIMENSION_MAX),
   width: z.number().int().min(1).max(limits.QUESTION_IMAGE_DIMENSION_MAX),
 };
-const style = { dash: z.boolean().optional(), hidden: z.boolean().optional() };
 
 const nonzeroDigit = /[1-9]/;
 const scientificSeparator = /[eE]/;
@@ -176,8 +184,27 @@ const textSize = z
 // A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
 // equal sides or angles.
 const marks = z.number().int().min(1).max(3);
+const count = z.literal([1, 2, 3]);
+const style = {
+  dash: z.union([z.boolean(), z.literal('dotted')]).optional(),
+  hidden: z.boolean().optional(),
+  weight: count.optional(),
+};
+const offset = finite.min(-LABEL_OFFSET_MAX).max(LABEL_OFFSET_MAX);
+const labelOffset = z.tuple([offset, offset]).optional();
+const hatch = z.boolean().optional();
+const fillTo = identifier.optional();
+const fillLimit = finite
+  .min(-limits.QUESTION_CHART_VALUE_MAX)
+  .max(limits.QUESTION_CHART_VALUE_MAX);
+const fillRange = z
+  .tuple([fillLimit, fillLimit])
+  .refine(([from, to]) => from < to)
+  .optional();
 // A stroke's or curve's points: one while a stroke is drawn on the plane.
 const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
+
+export const graphRatio = z.tuple([finite.positive(), finite.positive()]);
 
 /** What keeps a point where it was caught (`PointRule`, Epo 2026-12-06):
  * its shape only. A rule naming an element that is gone is dropped where it
@@ -185,6 +212,16 @@ const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
  * the element is never refused for it. */
 const pointRule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('on'), of: identifier, t: finite }),
+  z.strictObject({
+    from: identifier,
+    kind: z.literal(['parallel', 'perpendicular', 'foot', 'bisector']),
+    of: z.tuple([identifier, identifier]),
+  }),
+  z.strictObject({
+    kind: z.literal('divide'),
+    of: z.tuple([identifier, identifier]),
+    ratio: graphRatio,
+  }),
   z.strictObject({
     kind: z.literal('cross'),
     of: z.tuple([identifier, identifier]),
@@ -219,6 +256,9 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   // A formula row's LaTeX as typed (Epo 2026-11-18); what it draws is read
   // where it is drawn, so no grammar is checked here.
   z.strictObject({
+    fillRange,
+    fillTo,
+    hatch,
     id: identifier,
     latex: graphLatex(
       limits.QUESTION_GRAPH_EXPRESSION_MAX,
@@ -232,6 +272,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     dotless: z.boolean().optional(),
     hidden: z.boolean().optional(),
     id: identifier,
+    labelOffset,
     name: graphName.optional(),
     rule: pointRule.optional(),
     type: z.literal('point'),
@@ -243,10 +284,13 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     ...style,
   }),
   z.strictObject({
-    arrow: z.boolean().optional(),
+    arrow: z.union([z.boolean(), z.literal('both')]).optional(),
     id: identifier,
     label: graphName.optional(),
+    labelOffset,
+    leader: z.boolean().optional(),
     measure: z.boolean().optional(),
+    parallel: count.optional(),
     points: z.tuple([identifier, identifier]),
     ticks: marks.optional(),
     type: z.literal('segment'),
@@ -272,6 +316,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     hidden: z.boolean().optional(),
     id: identifier,
     label: graphName.optional(),
+    labelOffset,
     measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier, identifier]),
     reflex: z.boolean().optional(),
@@ -280,6 +325,16 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     center: identifier,
     clockwise: z.boolean().optional(),
+    fillTo: z
+      .union([
+        identifier,
+        z
+          .array(identifier)
+          .min(1)
+          .max(limits.QUESTION_GRAPH_POLYGON_MAX - 1),
+      ])
+      .optional(),
+    hatch,
     id: identifier,
     points: z.tuple([identifier, identifier]),
     type: z.literal('arc'),
@@ -288,6 +343,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     center: identifier,
     clockwise: z.boolean().optional(),
+    hatch,
     id: identifier,
     points: z.tuple([identifier, identifier]),
     shade: z.boolean().optional(),
@@ -295,6 +351,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     ...style,
   }),
   z.strictObject({
+    hatch,
     id: identifier,
     points: z.array(identifier).min(3).max(limits.QUESTION_GRAPH_POLYGON_MAX),
     shade: z.boolean().optional(),
@@ -386,7 +443,7 @@ const chartSchema = (live: boolean, held: Held) =>
       series: z
         .array(
           z.strictObject({
-            name: chartText(limits.QUESTION_CHART_SERIES_NAME_MAX),
+            name: untrimmedText(limits.QUESTION_CHART_SERIES_NAME_MAX),
             // null is an empty cell, drawn as nothing (Epo 2026-10-14).
             values: z
               .array(
@@ -513,7 +570,11 @@ const graphSchema = (held: Held) =>
 /** The question schemas with each list and typed text a live room's merges
  * can pass within `held` of its cap; an open part's sample answer within
  * `sampleMax` (a quiz's own cap, the bank's a question text, as Go). */
-function questionSchemas(held: Held, sampleMax: number) {
+function questionSchemas<H extends z.ZodType<CodingCase[]>>(
+  held: Held,
+  sampleMax: number,
+  hidden: H
+) {
   const text = textWithin(held(limits.QUESTION_TEXT_MAX));
   const list = z.array(text).min(1).max(held(limits.QUESTION_ANSWERS_MAX));
   const graph = graphSchema(held);
@@ -536,7 +597,7 @@ function questionSchemas(held: Held, sampleMax: number) {
           },
           // The rule of a board the server may draw (serverDrawn.ts), as a
           // question's canvas says it.
-          { error: () => tooManyPictures(true) }
+          { error: () => tooManyPictures() }
         )
         .optional(),
       type: z.literal('canvas'),
@@ -635,6 +696,15 @@ function questionSchemas(held: Held, sampleMax: number) {
           });
       }),
     z.strictObject({ correct: z.boolean(), type: z.literal('boolean') }),
+    z.strictObject({
+      hidden,
+      language: z.enum(['javascript', 'typescript', 'python', 'java']),
+      program: z.literal(true).optional(),
+      reference: untrimmedText(CODING_SOURCE_MAX).optional(),
+      samples: codingCases,
+      starter: untrimmedText(CODING_SOURCE_MAX),
+      type: z.literal('coding'),
+    }),
     z
       .strictObject({
         accepted: list,
@@ -752,8 +822,22 @@ function questionSchemas(held: Held, sampleMax: number) {
   return { block, liveFigure, question };
 }
 
-const merged = questionSchemas(mergedCap, limits.QUIZ_OPEN_ANSWER_MAX);
-const bankSchemas = questionSchemas(atCap, limits.QUESTION_TEXT_MAX);
+const merged = questionSchemas(
+  mergedCap,
+  limits.QUIZ_OPEN_ANSWER_MAX,
+  codingCases
+);
+const bankSchemas = questionSchemas(
+  atCap,
+  limits.QUESTION_TEXT_MAX,
+  codingCases
+);
+// Learner reviews omit the key. No authored question can save this empty list.
+const snapshotSchemas = questionSchemas(
+  mergedCap,
+  limits.QUIZ_OPEN_ANSWER_MAX,
+  codingCases.default([])
+);
 /** A quiz's, note's or attempt's block, its lists and typed texts up to twice
  * their caps (`questionSchemas`). */
 export const questionBlockSchema = merged.block;
@@ -762,7 +846,11 @@ export const questionSchema = merged.question;
 /** The question schema `policy` takes: the bank's at the caps, every other's
  * up to twice them. */
 export const questionSchemaFor = (policy: QuestionPolicy) =>
-  policy.bank ? bankSchemas.question : merged.question;
+  policy.bank
+    ? bankSchemas.question
+    : policy.snapshot
+      ? snapshotSchemas.question
+      : merged.question;
 
 function hostedAsset(value: string, base?: string): boolean {
   // The schema refuses a value that is no URL; the issue list still runs these

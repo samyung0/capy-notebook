@@ -239,16 +239,26 @@ export function openBoardEditor(
       !root.contains(target)
     )
       return;
+    if (target instanceof Element && target.closest('dialog')) return;
     const key = event.key.toLowerCase();
-    // A field gets its keys (a MathLive one too: its keys arrive from the math-field,
-    // and a list's, a solid's kind); root stops them on their way out to the board.
+    // A field gets its keys (a MathLive one too: its keys arrive from the
+    // math-field); root stops them on their way out to the board.
     const field =
       target instanceof HTMLInputElement ||
       target instanceof HTMLSelectElement ||
       (target instanceof Element && target.closest('math-field'));
     if (field && key !== 'escape') return;
-    event.stopPropagation();
     const command = event.metaKey || event.ctrlKey;
+    // A list's button (a solid's kind) takes its letters and arrows, so they
+    // are not tools; undo and redo still reach the board from it.
+    if (
+      target instanceof Element &&
+      target.closest('[data-slot="select-trigger"]') &&
+      key !== 'escape' &&
+      !(command && (key === 'z' || key === 'y'))
+    )
+      return;
+    event.stopPropagation();
     if (key === 'escape') {
       event.preventDefault();
       if (menu.open) menu.set(false);

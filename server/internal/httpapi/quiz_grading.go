@@ -106,6 +106,9 @@ func planGrading(qs []map[string]any, answers map[string]any, owner sampleOwner)
 			id, _ := p["id"].(string)
 			known[id] = true
 			a, _ := p["answer"].(map[string]any)
+			if a["type"] == "coding" && answers[id] != nil && !questions.ValidCodingSubmission(answers[id]) {
+				return gradePlan{}, errGradeRequest
+			}
 			if a["type"] == "ordering" && answers[id] == nil {
 				return gradePlan{}, errGradeRequest
 			}
@@ -698,6 +701,7 @@ func gradedWithModel(plan gradePlan, grades map[string]partGrade) ([]map[string]
 	var correct, total float64
 	for i, q := range plan.questions {
 		out, awarded, marks := questions.Graded(q, plan.answers, open)
+		questions.HideCodingCases(out)
 		parts, _ := out["parts"].([]any)
 		for _, raw := range parts {
 			p, _ := raw.(map[string]any)
@@ -768,6 +772,8 @@ type gradeAnonymousNoteQuizInput struct {
 // them directly, not through the site Worker, so the /api/public/ limit keys on
 // the visitor's address. A forged token is refused before the body is read.
 func (a *api) registerAnonymousGrading(api huma.API) {
+	reg(api, http.MethodGet, "/api/public/quizzes/{token}/coding-inputs", "sharedCodingInputs", "Sharing", codingSummary, http.StatusOK, a.sharedCodingInputs)
+	reg(api, http.MethodGet, "/api/public/notes/{token}/quizzes/{quizId}/coding-inputs", "embeddedCodingInputs", "Sharing", codingSummary, http.StatusOK, a.embeddedCodingInputs)
 	verified := huma.Middlewares{func(ctx huma.Context, next func(huma.Context)) {
 		if _, ok := a.s.VerifyShareToken(ctx.Param("token")); !ok {
 			_ = huma.WriteErr(api, ctx, http.StatusNotFound, "not found")

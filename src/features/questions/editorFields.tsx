@@ -1,8 +1,10 @@
 import {
   cloneElement,
   isValidElement,
+  lazy,
   type ReactElement,
   type ReactNode,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -10,6 +12,7 @@ import {
 } from 'react';
 import * as limits from '@/api/limits.generated';
 import { Button } from '@/components/ui/Button';
+import { ButtonGroup } from '@/components/ui/ButtonGroup';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import {
   CharCount,
@@ -30,13 +33,19 @@ import {
 import { Textarea } from '@/components/ui/TextArea';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { ToolbarPopoverItem } from '@/components/ui/ToolbarPopover';
+import { runCode } from '@/features/quizzes/coding/run';
+import { codingPassed } from '@/features/quizzes/coding/submission';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';
 import { ChoiceMarker } from './ChoiceMarker';
+import { CodingCases } from './CodingCases';
 import { MatchingGrid } from './MatchingGrid';
 import { CorrectTag } from './QuestionView';
 import {
+  type CodingAnswer,
+  type CodingPrompt,
+  codingLanguageNames,
   type MarkItem,
   multipleAnswers,
   type QuestionAnswer,
@@ -364,6 +373,7 @@ export function StringList({
 export const answerLabels: Record<QuestionType, () => string> = {
   boolean: m.question_ui_true_false,
   canvas: m.question_ui_canvas,
+  coding: m.question_ui_coding,
   gaps: m.question_ui_fill_in_the_gaps,
   matching: m.question_ui_matching,
   mcq: m.question_ui_multiple_choice,
@@ -371,12 +381,39 @@ export const answerLabels: Record<QuestionType, () => string> = {
   ordering: m.question_ui_ordering,
   short: m.question_ui_short_answer,
 };
+export const codingStarters = {
+  java: 'public class Solution {\n    public static String solve(String input) {\n        return "";\n    }\n}',
+  javascript: 'function solve(input) {\n  return;\n}',
+  python: 'def solve(input):\n    pass',
+  typescript: 'function solve(input: string): string {\n  return "";\n}',
+};
+/** What a whole program begins with: reading standard input. */
+const programStarters: typeof codingStarters = {
+  java: 'import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n    }\n}',
+  javascript:
+    "const lines = require('fs').readFileSync(0, 'utf8').split('\\n');",
+  python: 'line = input()',
+  typescript:
+    "const lines = require('fs').readFileSync(0, 'utf8').split('\\n');",
+};
+const starterOf = ({ language, program }: CodingPrompt) =>
+  (program ? programStarters : codingStarters)[language];
+const emptyTest = () => ({ expected: '', input: '' });
+
 export function emptyAnswer(type: QuestionType): QuestionAnswer {
   switch (type) {
     case 'mcq':
       return { correct: [], options: defaultOptions(), type };
     case 'boolean':
       return { correct: true, type };
+    case 'coding':
+      return {
+        hidden: [emptyTest()],
+        language: 'javascript',
+        samples: [emptyTest()],
+        starter: codingStarters.javascript,
+        type,
+      };
     case 'short':
       return { accepted: [m.question_default_answer()], type };
     case 'open':
@@ -418,6 +455,7 @@ const kindLabels: Record<AnswerKind, () => string> = {
 export const kindIcons: Record<AnswerKind, IconName> = {
   boolean: 'toggle',
   canvas: 'pencil',
+  coding: 'code',
   gaps: 'blanks',
   matching: 'grid',
   mcq: 'radio',
@@ -431,7 +469,7 @@ export const kindIcons: Record<AnswerKind, IconName> = {
 const KIND_GROUPS: AnswerKind[][] = [
   ['mcq', 'multiple', 'boolean'],
   ['short', 'open', 'gaps'],
-  ['matching', 'ordering', 'canvas'],
+  ['matching', 'ordering', 'canvas', 'coding'],
 ];
 
 /** `answer` turned into `kind`: Multiple choice and Multiple answer keep the
@@ -1358,9 +1396,231 @@ export function MarkSchemeRows({
   );
 }
 
-/** A closed answer's key inside the open card, by type: choices, True /
- * False, accepted answers, matching's grid, ordering's rows and the blanks'
- * answers. Long answers and canvas parts mark against `MarkSchemeRows`. */
+const SourceEditor = lazy(
+  () => import('@/features/quizzes/coding/SourceEditor')
+);
+
+function CheckAnswer({ answer }: { answer: CodingAnswer }) {
+  const { language, program, reference, samples, hidden } = answer;
+  const [status, setStatus] = useState('');
+  const [running, setRunning] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  // A result describes exactly one version of the code and tests.
+  const version = JSON.stringify([
+    language,
+    program,
+    reference,
+    samples,
+    hidden,
+  ]);
+  useEffect(() => {
+    setStatus('');
+    setRunning(false);
+    return () => active.current?.abort();
+  }, [version]);
+
+  const check = async () => {
+    if (!reference) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    setRunning(true);
+    setStatus('');
+    const tests = [...samples, ...hidden];
+    try {
+      const rows = await runCode(
+        answer,
+        reference,
+        tests.map((t) => t.input),
+        signal
+      );
+      if (signal.aborted) return;
+      const first = rows[0];
+      if (first?.output === null && first.error === 'compile') {
+        setStatus(first.detail || m.coding_error());
+        return;
+      }
+      const failed = rows.findIndex(
+        (row, i) => !codingPassed(program, row.output, tests[i].expected)
+      );
+      setStatus(
+        failed < 0
+          ? m.question_coding_all_passed({ count: tests.length })
+          : m.question_coding_failed({
+              group:
+                failed < samples.length
+                  ? m.question_coding_samples()
+                  : m.question_coding_hidden(),
+              number:
+                1 +
+                (failed < samples.length ? failed : failed - samples.length),
+            })
+      );
+    } catch {
+      if (!signal.aborted) setStatus(m.coding_unavailable());
+    } finally {
+      if (active.current === controller) setRunning(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        disabled={!reference?.trim() || !samples.length || !hidden.length}
+        onClick={running ? () => active.current?.abort() : check}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {running ? m.coding_stop() : m.question_coding_check()}
+      </Button>
+      <span aria-live="polite" className="text-sm">
+        {status}
+      </span>
+    </div>
+  );
+}
+
+function CodingFields({
+  answer,
+  onChange,
+}: {
+  answer: CodingAnswer;
+  onChange: (answer: CodingAnswer) => void;
+}) {
+  const [field, setField] = useState<'starter' | 'reference'>('starter');
+  const labels = {
+    reference: m.question_coding_reference(),
+    starter: m.question_coding_starter(),
+  };
+  // A new language or style brings its starter while the old one is untouched.
+  const restyle = (next: CodingAnswer) =>
+    onChange(
+      answer.starter === starterOf(answer)
+        ? { ...next, starter: starterOf(next) }
+        : next
+    );
+  return (
+    <div className="@container grid min-w-0 gap-3">
+      <p className="text-fg-muted text-sm">
+        {answer.program
+          ? answer.language === 'java'
+            ? m.coding_program_java_hint()
+            : m.question_coding_program_hint()
+          : answer.language === 'java'
+            ? m.question_coding_java_hint()
+            : m.question_coding_hint()}
+      </p>
+      <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-line border-b bg-page p-2">
+          <ButtonGroup>
+            {(['starter', 'reference'] as const).map((name) => (
+              <Button
+                aria-pressed={field === name}
+                className="px-2.5 aria-pressed:bg-tint-accent-1 aria-pressed:text-tint-accent-1-fg"
+                key={name}
+                onClick={() => setField(name)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {labels[name]}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              onValueChange={(style) => {
+                const { program: _, ...rest } = answer;
+                restyle(
+                  style === 'program' ? { ...rest, program: true } : rest
+                );
+              }}
+              value={answer.program ? 'program' : 'function'}
+            >
+              <SelectTrigger
+                aria-label={m.question_coding_style()}
+                className="h-8 w-auto min-w-28 px-2.5 text-sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end" variant="menu">
+                <SelectItem
+                  hint={m.question_coding_style_function_hint()}
+                  size="menu"
+                  value="function"
+                >
+                  {m.question_coding_style_function()}
+                </SelectItem>
+                <SelectItem
+                  hint={m.question_coding_style_program_hint()}
+                  size="menu"
+                  value="program"
+                >
+                  {m.question_coding_style_program()}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              onValueChange={(language) => {
+                if (
+                  language !== 'javascript' &&
+                  language !== 'typescript' &&
+                  language !== 'python' &&
+                  language !== 'java'
+                )
+                  return;
+                restyle({ ...answer, language });
+              }}
+              value={answer.language}
+            >
+              <SelectTrigger
+                aria-label={m.question_coding_language()}
+                className="h-8 w-auto min-w-32 px-2.5 text-sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end" variant="menu">
+                {Object.entries(codingLanguageNames).map(([value, label]) => (
+                  <SelectItem key={value} size="menu" value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <Suspense
+          fallback={<div className="min-h-40 p-3">{m.common_loading()}</div>}
+        >
+          <SourceEditor
+            key={field}
+            label={labels[field]}
+            language={answer.language}
+            onChange={(value) => onChange({ ...answer, [field]: value })}
+            program={answer.program}
+            value={answer[field] ?? ''}
+          />
+        </Suspense>
+      </div>
+      {field === 'reference' && (
+        <>
+          <p className="text-fg-muted text-sm">
+            {m.question_coding_reference_hint()}
+          </p>
+          <CheckAnswer answer={answer} />
+        </>
+      )}
+      <CodingCases
+        hidden={answer.hidden}
+        onChange={(groups) => onChange({ ...answer, ...groups })}
+        samples={answer.samples}
+      />
+    </div>
+  );
+}
+
+/** A closed answer's key inside the open card, by type. Long answers and
+ * canvas parts mark against `MarkSchemeRows`. */
 export function AnswerEditor({
   answer,
   onChange,
@@ -1373,6 +1633,8 @@ export function AnswerEditor({
       return <ChoiceRows answer={answer} onChange={onChange} />;
     case 'boolean':
       return <BooleanRows answer={answer} onChange={onChange} />;
+    case 'coding':
+      return <CodingFields answer={answer} onChange={onChange} />;
     case 'short':
       return <ShortFields answer={answer} onChange={onChange} />;
     case 'matching':

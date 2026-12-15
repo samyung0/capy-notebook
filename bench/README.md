@@ -30,6 +30,7 @@ place (Epo 2026-10-10).
 | [`clone/`](clone/)         | A single file clone's two parts on a disposable pgvector database: the file row with its saved edits (as update rows and folded), and the index copy into the target's HNSW index | `bench/clone/scripts/run.sh` (Docker) |
 | [`parity/`](parity/)       | Office feature parity per format against Google Docs, Sheets and Slides: hand-assigned view, edit, save and collab statuses, each Y backed by a test on the pin; ranked remaining work | `python3 bench/parity/scripts/parity.py` (CI: `--check`) |
 | [`parsers/`](parsers/)     | Ingest-host parser accuracy and capacity: OCR modes, concurrency, worker memory, OOM behavior    | `python bench/parsers/scripts/…` (needs VM) |
+| [`coding/`](coding/reports/2026-12-14-java.md) | Browser Java compilation, repeated edits, console output, case isolation and library support | `node bench/coding/scripts/java.mjs teavm` or `node bench/coding/scripts/java.mjs ristretto` |
 | [`grading/`](grading/)     | Small local models against the production quiz-grading rubric, native and in-browser             | `python bench/grading/scripts/benchmark.py` |
 | [`extraction/`](extraction/) | Make a quiz: questions read from HKDSE past papers' pages with keys worked out where none is printed, paired with their mark schemes, against hand-built gold; labels, parts, marks, printed option order, worked-out key accuracy, pairing, cost, time per model | `python bench/extraction/scripts/run.py --paper … --model …` |
 | [`manim/`](manim/)         | ManimGX scenes as CMV films without Python: drawn (engine uploads, WebGPU player) or video (H.264 per second), the smaller kept; size, pixel fidelity, JavaScript decode, playback CPU and memory in Chrome against MP4 | `bench/manim/scripts/run_all.sh …`, `node bench/manim/scripts/player/playback_run.mjs …` |
@@ -195,6 +196,12 @@ use `collaboration/scripts/room-capacity/run.sh` against disposable Postgres
 and Redis and `node bench/collaboration/scripts/note-draw.mjs` with a release
 binary. They cover offline batches, peer convergence, folds, live typing,
 question pictures and refusal of a new room under memory pressure.
+
+The [board asset and picture measurements](collaboration/reports/2026-12-13-picture-assets.md)
+compare cold and warm gateway cache reads and release picture child draws at
+10, 16 and 20 images. Run `bench/collaboration/scripts/picture-assets/run.sh`
+and `node bench/collaboration/scripts/picture-assets/draw.mjs` with the
+picture fonts, ImageMagick 7 and the built server.
 
 The [UAT collaboration run](collaboration/reports/2026-12-12-agent-edits-and-swap.md)
 compares direct and live agent writes, including durable projections. Run

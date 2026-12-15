@@ -52,6 +52,12 @@ export function PaperSheet({
  * matching grid or the items to order; nothing for a written part. */
 function paperAnswer(part: QuestionPart | LearnerPart) {
   const answer = part.answer;
+  if (answer.type === 'coding')
+    return (
+      <p className="col-[2/-1] min-w-0 text-sm">
+        {m.assignment_coding_online()}
+      </p>
+    );
   if (answer.type === 'mcq')
     return (
       <div className="col-[2/-1] min-w-0">

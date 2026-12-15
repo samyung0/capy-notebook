@@ -7,12 +7,16 @@ import {
 } from '@/features/graph/keyed';
 import type { GraphElement } from '@/features/graph/model';
 import { EXPORT_PAPER } from '@/features/graph/paper';
+import {
+  type PlaneView,
+  planeBoard,
+  viewOfPlane,
+} from '@/features/graph/planeEditing';
 import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { canvasMeasure, SvgRecorder } from '@/features/graph/svg';
-import { bboxOf, type View } from '@/features/graph/view';
 import { cardFigure, type HiddenEdges } from '@/features/solid/figure';
 import type { SolidForm, SolidMark } from '@/features/solid/form';
-import { figureSvg } from '@/features/solid/paint';
+import { figureSvg, solidCardScale } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { fromBase64 } from './base64';
 import {
@@ -20,9 +24,9 @@ import {
   barPlot,
   CARD_PADS,
   type ChartBar,
+  drawPieAngles,
   filledSlices,
   INK,
-  NUMBER,
   onScreen,
   type PieSpoke,
   pieCircle,
@@ -43,6 +47,8 @@ import {
   type ShapeMark,
   takesMarks,
 } from './shapeMarks';
+import type { Statistics } from './statisticsData';
+import { drawStatistics } from './statisticsPaint';
 import { decodeStrokePoints, type StrokePoint } from './strokePoints';
 
 /** A saved board drawn from its data as an SVG string, without the editor: what's on
@@ -304,6 +310,17 @@ function drawItem(
       return ends ? drawBranch(ends, pen) : '';
     case 'plane':
       return drawPlane(box, fields, pen, n, detail);
+    case 'statistics': {
+      const { x, y, w, h } = box;
+      const recorder = new SvgRecorder(w, h, canvasMeasure, `s${n}`);
+      drawStatistics(
+        recorder,
+        { h, w, x: 0, y: 0 },
+        fields.data as Statistics,
+        EXPORT_PAPER
+      );
+      return recorder.nested(x, y, w, h);
+    }
     case 'chart':
       return drawChart(box, fields, pen);
     case 'formula':
@@ -467,9 +484,9 @@ function shapeMarksOf(
     outline
   ).filter(({ type }) => labels || type !== 'text');
   if (!elements.length) return null;
-  const reach = marksBox(elements);
   const [[sizeX, sizeY], [spanX, spanY]] = [outline.size, outline.span];
   const [kx, ky] = [sizeX / spanX, sizeY / spanY];
+  const reach = marksBox(elements, [kx, ky]);
   const figure = reach
     ? unite([
         box,
@@ -482,6 +499,21 @@ function shapeMarksOf(
       ])
     : box;
   return { elements, figure, outline };
+}
+
+/** SVG previews draw in scaled coordinates. Keep a manual displacement
+ * in the same frame as its anchor and the figure's extent. */
+function previewLabels(
+  elements: GraphElement[],
+  scale: number
+): GraphElement[] {
+  if (scale === 1 || !elements.some((e) => 'labelOffset' in e && e.labelOffset))
+    return elements;
+  return elements.map((e) => {
+    if (!('labelOffset' in e && e.labelOffset)) return e;
+    const [x, y] = e.labelOffset;
+    return { ...e, labelOffset: [x * scale, y * scale] };
+  });
 }
 
 /** A shape's marks over its figure, with room for their names. */
@@ -504,7 +536,7 @@ function drawShapeMarks(
     recorder,
     { h: h * k, w: w * k, x: 0, y: 0 },
     { left: -(mx * k) / ppuX, ppuX, ppuY, top: (my * k) / ppuY },
-    elements,
+    previewLabels(elements, k),
     EXPORT_PAPER,
     undefined,
     // Added shapes in the shape's own line (F1).
@@ -585,24 +617,15 @@ function drawPlane(
     ? all
     : all.filter(({ type }) => type !== 'text' && type !== 'formula');
   const recorder = new SvgRecorder(w * k, h * k, canvasMeasure, `p${n}`);
-  const view: View = {
-    left: Number(fields.x0),
-    ppuX: Number(fields.ppu) * k,
-    ppuY: Number(fields.ppu) * k,
-    top: Number(fields.y0),
-  };
+  const plane = fields as PlaneView;
+  const view = viewOfPlane(plane, k);
   drawGraph(
     recorder,
     { h: h * k, w: w * k, x: 0, y: 0 },
     view,
     {
-      board: {
-        axis: true,
-        bbox: bboxOf(view, w * k, h * k),
-        grid: true,
-        polar: fields.polar === true,
-      },
-      elements,
+      board: planeBoard(plane, view, w * k, h * k),
+      elements: previewLabels(elements, k),
     },
     EXPORT_PAPER,
     detail?.refresh
@@ -652,6 +675,15 @@ function drawChart(box: Box, fields: Fields, pen: Pen) {
     out += `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" stroke="${INK}" stroke-width="${num(ink)}"/>`;
     if (lines)
       out += `<path d="${lines}" stroke="${INK}" stroke-width="${num(ink)}"/>`;
+    if (spokes.some((spoke) => spoke.arcs)) {
+      const marks = new SvgRecorder(box.w, box.h, canvasMeasure);
+      marks.strokeStyle = INK;
+      marks.lineWidth = ink;
+      marks.lineJoin = 'round';
+      marks.lineCap = 'round';
+      drawPieAngles(marks, spokes, cx - box.x, cy - box.y, r);
+      out += marks.nested(box.x, box.y, box.w, box.h);
+    }
   }
   return out;
 }
@@ -659,15 +691,22 @@ function drawChart(box: Box, fields: Fields, pen: Pen) {
 /** A solid at its stored turn, as its card draws it (Epo 2026-12-05): the
  * board's rules took its form, turn, hidden edges and marks. */
 function drawSolid({ h, w, x, y }: Box, fields: Fields, pen: Pen) {
+  const scale = solidCardScale(w, h);
   const figure = cardFigure(
     fields.form as SolidForm,
     { pitch: Number(fields.pitch), yaw: Number(fields.yaw) },
     fields.hiddenEdges as HiddenEdges,
     listOf<SolidMark>(fields.marks),
-    w,
-    h
+    w / scale,
+    h / scale
   );
-  return figureSvg(figure, { ink: INK, quiet: NUMBER }, [x, y], pen.pixel);
+  return figureSvg(
+    figure,
+    { ink: INK, quiet: EXPORT_PAPER.text },
+    [x, y],
+    pen.pixel,
+    scale
+  );
 }
 
 /** The LaTeX as typed, sized to the formula's box. */

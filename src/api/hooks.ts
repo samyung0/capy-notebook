@@ -20,6 +20,10 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { toastAccessLost } from '@/features/collaboration/accessLostNotice';
 import { legacyOfficeTarget } from '@/features/files/fileUtils';
+import {
+  codingOutputs,
+  withCodingOutputs,
+} from '@/features/quizzes/coding/submit';
 import { forgetDrawingBoards } from '@/features/quizzes/drawing/drawingBoards';
 import {
   answersForCheck,
@@ -3629,12 +3633,18 @@ export function useCheckQuizQuestion(options?: MutationUiOptions) {
       embedded?: boolean;
       quizId: string;
     }) =>
-      answersForCheck(body.answers as Answers, !embedded).then((answers) =>
-        api.post<AttemptDetail>(`/quizzes/${quizId}/check`, {
-          ...body,
-          answers,
-        })
-      ),
+      withCodingOutputs(body.answers as Answers, () =>
+        api.get(
+          `/quizzes/${quizId}/coding-inputs?questionId=${encodeURIComponent(body.questionId)}`
+        )
+      )
+        .then((values) => answersForCheck(values, !embedded))
+        .then((answers) =>
+          api.post<AttemptDetail>(`/quizzes/${quizId}/check`, {
+            ...body,
+            answers,
+          })
+        ),
     onSuccess: (attempt) => {
       // An embedded quiz records nothing: its attempt comes back without an id.
       if (!attempt.id) return;
@@ -4333,6 +4343,30 @@ export function useSubmitAssignmentAttempt(workspaceId: string) {
     onSuccess: (attempt) => {
       qc.setQueryData(qk.assignmentAttempt(attempt.id), attempt);
       return refreshAssignment(qc, workspaceId, attempt.assignmentId);
+    },
+  });
+}
+
+/** After a submit locked the code: runs the attempt's waiting coding parts on
+ * their hidden inputs in this browser and sends the outputs, which the server
+ * marks once. A run that fails leaves its part waiting for staff: no toast. */
+export function useSendCodingResults() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { errorToast: false },
+    mutationFn: async (attempt: AssignmentAttempt) => {
+      const outputs = await codingOutputs(attempt.answers as Answers, () =>
+        api.get(`/assignment-attempts/${attempt.id}/coding-inputs`)
+      );
+      if (!Object.keys(outputs).length) return attempt;
+      return api.post<AssignmentAttempt>(
+        `/assignment-attempts/${attempt.id}/coding-results`,
+        { outputs }
+      );
+    },
+    onSuccess: (attempt) => {
+      qc.setQueryData(qk.assignmentAttempt(attempt.id), attempt);
+      return refreshAssignment(qc, attempt.workspaceId, attempt.assignmentId);
     },
   });
 }

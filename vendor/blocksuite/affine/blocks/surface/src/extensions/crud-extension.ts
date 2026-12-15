@@ -1,4 +1,9 @@
-import type { SurfaceElementModelMap } from '@blocksuite/affine-model';
+import {
+  ShapeElementModel,
+  shapeMarksReach,
+  type SurfaceElementModelMap,
+} from '@blocksuite/affine-model';
+import { Bound, type SerializedXYWH } from '@blocksuite/global/gfx';
 import { EditPropsStore } from '@blocksuite/affine-shared/services';
 import { type Container, createIdentifier } from '@blocksuite/global/di';
 import { type BlockStdScope, StdIdentifier } from '@blocksuite/std';
@@ -125,7 +130,22 @@ export class EdgelessCRUDExtension extends Extension {
         ...props,
       });
       key && this.std.get(EditPropsStore).recordLastProps(key, props);
-      this._surface.updateElement(id, props);
+      // Capy (local change 99): text auto-fit, formatting and resize-to-one-size
+      // bypass the selection frame. Store their linked points with the new box.
+      if (
+        typeof props.xywh === 'string' &&
+        element instanceof ShapeElementModel &&
+        element.marksCount &&
+        shapeMarksReach.resize
+      ) {
+        const resize = shapeMarksReach.resize;
+        const box = Bound.deserialize(props.xywh as SerializedXYWH);
+        this.std.store.transact(() => {
+          if (resize(element, box, true)) surface.updateElement(id, props);
+        });
+      } else {
+        surface.updateElement(id, props);
+      }
       return;
     }
 

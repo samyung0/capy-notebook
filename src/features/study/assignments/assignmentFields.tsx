@@ -50,8 +50,10 @@ import {
   FileSearchMenu,
   RemoveFileButton,
 } from '@/features/files/FileSearchMenu';
-import { questionMarks } from '@/features/questions/types';
-import { useQuizFileQuestions } from '@/features/quizzes/liveQuizReads';
+import {
+  type LearnerQuestion,
+  questionMarks,
+} from '@/features/questions/types';
 import { matchesSearch } from '@/features/workspace/PanelSearch';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -618,8 +620,11 @@ export function PointsField({
 
 /** A quiz copied into a graded quiz: its Points are its questions' marks as
  * members would get them, fixed (Epo 2026-11-20). Empty while it loads. */
-export function QuizPointsField({ quizId }: { quizId: string }) {
-  const questions = useQuizFileQuestions(quizId);
+export function QuizPointsField({
+  questions,
+}: {
+  questions?: LearnerQuestion[];
+}) {
   const total = questions?.reduce(
     (sum, question) => sum + questionMarks(question),
     0
@@ -757,7 +762,8 @@ export function MarkingSelect({
 export function SubmissionSelect({
   control,
   disabled,
-}: Controlled & { disabled?: boolean }) {
+  onlineOnly,
+}: Controlled & { disabled?: boolean; onlineOnly?: boolean }) {
   const {
     field: { onChange: setUploads, value: uploads },
   } = useController({ control, name: 'allowUploads' });
@@ -768,28 +774,35 @@ export function SubmissionSelect({
     field: { onChange: setAttempts },
   } = useController({ control, name: 'attempts' });
   return (
-    <Select
-      disabled={disabled}
-      onValueChange={(value) => {
-        setUploads(value !== 'online');
-        setOnly(value === 'upload');
-        if (value === 'upload') setAttempts(1);
-      }}
-      value={only ? 'upload' : uploads ? 'both' : 'online'}
-    >
-      <SelectTrigger aria-label={m.assignment_field_submission()}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="online">
-          {m.assignment_submission_online()}
-        </SelectItem>
-        <SelectItem value="upload">
-          {m.assignment_submission_upload()}
-        </SelectItem>
-        <SelectItem value="both">{m.assignment_submission_both()}</SelectItem>
-      </SelectContent>
-    </Select>
+    <>
+      <Select
+        disabled={disabled || (onlineOnly && !uploads && !only)}
+        onValueChange={(value) => {
+          setUploads(value !== 'online');
+          setOnly(value === 'upload');
+          if (value === 'upload') setAttempts(1);
+        }}
+        value={only ? 'upload' : uploads ? 'both' : 'online'}
+      >
+        <SelectTrigger aria-label={m.assignment_field_submission()}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="online">
+            {m.assignment_submission_online()}
+          </SelectItem>
+          <SelectItem disabled={onlineOnly} value="upload">
+            {m.assignment_submission_upload()}
+          </SelectItem>
+          <SelectItem disabled={onlineOnly} value="both">
+            {m.assignment_submission_both()}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      {onlineOnly && (
+        <p className="text-fg-muted text-sm">{m.assignment_coding_online()}</p>
+      )}
+    </>
   );
 }
 

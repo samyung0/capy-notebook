@@ -19,7 +19,7 @@ import (
 // said before this file gathered them; the count and size read as Epo worded
 // them for every agent path (2026-12-11), the rest in their old words.
 
-// PicturesMax is the most pictures and films such a board holds together,
+// PicturesMax is the most pictures such a board holds together,
 // each a file the server resolves when it draws (Epo 2026-12-10, P8); Go
 // counts the files a canvas block names, the browser and collab the board's
 // blocks (Epo 2026-12-11).
@@ -42,7 +42,7 @@ func PictureType(contentType string) bool { return pictureTypes[contentType] }
 // CanvasPicturesOver is a question's canvas block naming more than
 // PicturesMax pictures (questions.canvas).
 func CanvasPicturesOver() string {
-	return fmt.Sprintf("a question's canvas holds at most %d pictures and films together", PicturesMax)
+	return fmt.Sprintf("a question's canvas holds at most %d pictures", PicturesMax)
 }
 
 // PictureOneMore follows the first picture of a draw past PicturesMax

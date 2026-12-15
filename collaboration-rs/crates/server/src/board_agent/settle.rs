@@ -463,6 +463,14 @@ fn touch_points(circle: &Figure, from: Vec2, at: &At) -> Vec<Vec2> {
 
 /* -------------------------------------------------------------- rules */
 
+#[derive(Clone, Debug)]
+enum Construction {
+    Parallel,
+    Perpendicular,
+    Foot,
+    Bisector,
+}
+
 /// A point's rule as the validator takes it (`PointRule`).
 #[derive(Clone, Debug)]
 enum Rule {
@@ -472,6 +480,15 @@ enum Rule {
     },
     Cross {
         of: [String; 2],
+    },
+    Divide {
+        of: [String; 2],
+        ratio: Vec2,
+    },
+    Construct {
+        of: [String; 2],
+        from: String,
+        kind: Construction,
     },
     Touch {
         of: String,
@@ -508,6 +525,20 @@ impl Rule {
                 t: number("t")?,
             },
             "cross" => Rule::Cross { of: pair("of")? },
+            "divide" => Rule::Divide {
+                of: pair("of")?,
+                ratio: vec2(value.get("ratio")?)?,
+            },
+            kind @ ("parallel" | "perpendicular" | "foot" | "bisector") => Rule::Construct {
+                of: pair("of")?,
+                from: text("from")?,
+                kind: match kind {
+                    "parallel" => Construction::Parallel,
+                    "perpendicular" => Construction::Perpendicular,
+                    "foot" => Construction::Foot,
+                    _ => Construction::Bisector,
+                },
+            },
             "touch" => Rule::Touch {
                 of: text("of")?,
                 from: text("from")?,
@@ -533,9 +564,11 @@ impl Rule {
     fn refs(&self) -> Vec<&str> {
         match self {
             Rule::On { of, .. } => vec![of],
-            Rule::Cross { of } => vec![&of[0], &of[1]],
+            Rule::Cross { of } | Rule::Divide { of, .. } => vec![&of[0], &of[1]],
             Rule::Touch { of, from, .. } => vec![of, from],
-            Rule::Equal { of, from, .. } => vec![&of[0], &of[1], from],
+            Rule::Equal { of, from, .. } | Rule::Construct { of, from, .. } => {
+                vec![&of[0], &of[1], from]
+            }
             Rule::Angle { of, at, from, .. } => vec![of, at, from],
         }
     }
@@ -548,9 +581,49 @@ fn angle_size(angle: Option<&Figure>, at: &At) -> Option<f64> {
     Some(angle_degrees(point(0)?, point(1)?, point(2)?, angle.reflex))
 }
 
+// As in graph/rules.ts, avoid overflowing the sum of large ratio parts.
+fn share(m: f64, n: f64) -> f64 {
+    if m > n {
+        1.0 / (1.0 + n / m)
+    } else {
+        (m / n) / (1.0 + m / n)
+    }
+}
+
+// Shorten a shape's direction along its line before storage. Clamping
+// each coordinate separately would change the slope on wide or tall shapes.
+fn direction_point(p: Vec2, dx: f64, dy: f64, reach: Option<Vec2>) -> Option<Vec2> {
+    let room = |position: f64, step: f64, edge: f64| {
+        if step == 0.0 {
+            1.0
+        } else {
+            (step.signum() * edge - position) / step
+        }
+    };
+    let extent = |sign: f64| match reach {
+        Some([w, h]) => 1.0_f64
+            .min(room(p[0], dx * sign, w))
+            .min(room(p[1], dy * sign, h)),
+        None => 1.0,
+    };
+    let forward = extent(1.0);
+    let t = if forward > 0.0 {
+        forward
+    } else {
+        -extent(-1.0).max(0.0)
+    };
+    (t != 0.0).then_some([p[0] + dx * t, p[1] + dy * t])
+}
+
 /// Where a rule puts its point, which is `now` at: a crossing on the one
 /// nearest it; none while it can't (`placeByRule`).
-fn place_by_rule(rule: &Rule, by_id: &HashMap<String, Figure>, at: &At, now: Vec2) -> Option<Vec2> {
+fn place_by_rule(
+    rule: &Rule,
+    by_id: &HashMap<String, Figure>,
+    at: &At,
+    now: Vec2,
+    reach: Option<Vec2>,
+) -> Option<Vec2> {
     match rule {
         Rule::On { of, t } => point_on(by_id.get(of)?, *t, at),
         Rule::Cross { of } => {
@@ -567,6 +640,34 @@ fn place_by_rule(rule: &Rule, by_id: &HashMap<String, Figure>, at: &At, now: Vec
                 }
             }
             best.filter(|best| best.on).map(|best| best.at)
+        }
+        Rule::Divide { of, ratio } => {
+            let (&a, &b) = (at.get(&of[0])?, at.get(&of[1])?);
+            if same(a, b) || ratio[0] <= 0.0 || ratio[1] <= 0.0 {
+                return None;
+            }
+            let t = share(ratio[0], ratio[1]);
+            Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+        }
+        Rule::Construct { of, from, kind } => {
+            let (&a, &b, &p) = (at.get(&of[0])?, at.get(&of[1])?, at.get(from)?);
+            if same(a, b) {
+                return None;
+            }
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let (x, y) = (p[0] - a[0], p[1] - a[1]);
+            let t = match kind {
+                Construction::Parallel => return direction_point(p, dx, dy, reach),
+                Construction::Perpendicular => return direction_point(p, -dy, dx, reach),
+                Construction::Foot => (x * dx + y * dy) / (dx * dx + dy * dy),
+                Construction::Bisector => {
+                    if x * dy == y * dx {
+                        return None;
+                    }
+                    share(hypot(x, y), hypot(p[0] - b[0], p[1] - b[1]))
+                }
+            };
+            Some([a[0] + dx * t, a[1] + dy * t])
         }
         Rule::Touch { of, from, pick } => {
             let touches = touch_points(by_id.get(of)?, *at.get(from)?, at);
@@ -624,6 +725,9 @@ fn id_of(element: &Value) -> &str {
 /// point stays where it is, free. A rule the validator would refuse is left
 /// as it is, for the board's rules to refuse. None when nothing changed.
 pub fn settle(elements: &[Value]) -> Option<Vec<Value>> {
+    settle_with_reach(elements, None)
+}
+fn settle_with_reach(elements: &[Value], reach: Option<Vec2>) -> Option<Vec<Value>> {
     let is_point = |element: &&Value| element.get("type").and_then(Value::as_str) == Some("point");
     let ruled: Vec<(&str, Rule)> = elements
         .iter()
@@ -660,7 +764,7 @@ pub fn settle(elements: &[Value]) -> Option<Vec<Value>> {
             let Some(&now) = at.get(*id) else {
                 continue;
             };
-            let Some(coords) = place_by_rule(rule, &by_id, &at, now) else {
+            let Some(coords) = place_by_rule(rule, &by_id, &at, now, reach) else {
                 continue;
             };
             let next = round_vec(coords);
@@ -909,7 +1013,7 @@ fn shape_number(stored: &BTreeMap<String, Held>, key: &str) -> Option<f64> {
     match plain(stored, key) {
         Some(Any::Number(number)) => Some(*number),
         Some(_) => None,
-        None => crate::board_catalog::DEFAULTS
+        None => board_catalog::DEFAULTS
             .iter()
             .find(|(kind, _)| *kind == "shape")
             .and_then(|(_, keys)| keys.iter().find(|(name, _)| *name == key))
@@ -1015,6 +1119,53 @@ fn settle_shape(
     Ok(())
 }
 
+/// Storage clips outlying points to the shape's reach. Reject that change
+/// for a foot or any point it depends on, as in graph/tools.ts.
+fn check_foot_reach(after: &[Value], reach: Vec2) -> Result<(), String> {
+    let mut affected: HashSet<&str> = after
+        .iter()
+        .filter(|p| {
+            p.get("coords")
+                .and_then(vec2)
+                .is_some_and(|[x, y]| x.abs() > reach[0] || y.abs() > reach[1])
+        })
+        .map(id_of)
+        .collect();
+    if affected.is_empty() {
+        return Ok(());
+    }
+    loop {
+        let before = affected.len();
+        for element in after {
+            let id = id_of(element);
+            if !affected.contains(id) {
+                let figure = Figure::of(element);
+                let touches = figure
+                    .points
+                    .iter()
+                    .chain(&figure.center)
+                    .any(|p| affected.contains(p.as_str()))
+                    || element
+                        .get("rule")
+                        .and_then(Rule::of)
+                        .is_some_and(|rule| rule.refs().iter().any(|p| affected.contains(p)));
+                if !touches {
+                    continue;
+                }
+                affected.insert(id);
+            }
+            if element.pointer("/rule/kind").and_then(Value::as_str) == Some("foot") {
+                return Err(format!(
+                    "perpendicular foot {id} or a source lies outside the shape's drawing range"
+                ));
+            }
+        }
+        if affected.len() == before {
+            return Ok(());
+        }
+    }
+}
+
 /// The marks settling rewrites, each as it is stored next.
 fn settled_marks(
     marks: &[Value],
@@ -1044,7 +1195,11 @@ fn settled_marks(
             .filter(|element| kept.contains(id_of(element)) || !is_ready(id_of(element))),
     );
     rules_hold(&elements, sent)?;
-    let Some(after) = settle(&elements) else {
+    let reach = outline.span.map(|v| v * shape_marks::PLACE_REACH);
+    let after = settle_with_reach(&elements, Some(reach));
+    // A source can move along the perpendicular without moving its foot.
+    check_foot_reach(after.as_deref().unwrap_or(&elements), reach)?;
+    let Some(after) = after else {
         return Ok(Vec::new());
     };
     let stored: HashMap<&str, &Value> = marks.iter().map(|mark| (id_of(mark), mark)).collect();
@@ -1145,6 +1300,52 @@ mod tests {
         assert_eq!(coords(&next, "E"), json!([4, 3]));
         // 90° counterclockwise from BA (pointing left) points down.
         assert_eq!(coords(&next, "F"), json!([4, -2]));
+    }
+
+    #[test]
+    fn slanted_direction_stays_perpendicular_on_a_wide_shape() {
+        let elements = vec![
+            point("A", [-100.0, -5.0], None),
+            point("B", [100.0, 5.0], None),
+            point("P", [12.0, 0.0], None),
+            point(
+                "X",
+                [0.0, 0.0],
+                Some(json!({"kind":"perpendicular","from":"P","of":["A","B"]})),
+            ),
+        ];
+        let next = settle_with_reach(&elements, Some([400.0, 20.0])).unwrap();
+        assert_eq!(coords(&next, "X"), json!([11, 20]));
+    }
+
+    #[test]
+    fn constructions_follow_source_points() {
+        let mut elements = vec![
+            point("A", [0.0, 0.0], None),
+            point("B", [4.0, 0.0], None),
+            point("P", [0.0, 3.0], None),
+            point(
+                "R",
+                [0.0, 0.0],
+                Some(json!({"kind":"divide","of":["A","B"],"ratio":[1,3]})),
+            ),
+        ];
+        for kind in ["parallel", "perpendicular", "foot", "bisector"] {
+            elements.push(point(
+                kind,
+                [1.0, 1.0],
+                Some(json!({"kind":kind,"of":["A","B"],"from":"P"})),
+            ));
+        }
+        let next = settle(&elements).unwrap();
+        assert_eq!(coords(&next, "parallel"), json!([4, 3]));
+        assert_eq!(coords(&next, "perpendicular"), json!([0, 7]));
+        assert_eq!(coords(&next, "R"), json!([1, 0]));
+        assert_eq!(coords(&next, "bisector"), json!([1.5, 0]));
+        let moved = with_moved(&next, &json!([point("P", [5.0, 3.0], None)]));
+        let next = settle(&moved).unwrap();
+        assert_eq!(coords(&next, "foot"), json!([5, 0]));
+        assert_eq!(coords(&next, "parallel"), json!([9, 3]));
     }
 
     /// Where tangents from a point outside touch a circle, counterclockwise
@@ -1304,6 +1505,35 @@ mod tests {
             .collect();
         stored.insert("marks".into(), Held::Map(entries));
         stored
+    }
+
+    #[test]
+    fn refuse_a_projected_foot_past_the_shape_on_creation_or_move() {
+        let shape = json!({"shapeType":"rect","w":202,"h":12,"strokeWidth":2});
+        let example = |x: f64, y: f64| {
+            stored_shape(
+                &shape,
+                &[
+                    json!({"shape":"rect","type":"point","id":"A","at":[0,0]}),
+                    json!({"shape":"rect","type":"point","id":"B","at":[0.02,0.4]}),
+                    json!({"shape":"rect","type":"point","id":"P","at":[x,y]}),
+                    json!({"shape":"rect","type":"point","id":"H","at":[0.0875,1.75],"rule":{"kind":"foot","of":["A","B"],"from":"P"}}),
+                ],
+            )
+        };
+        let mut initial = example(0.175, 0.0);
+        settle_shape(&mut initial, None).unwrap();
+        // Either the foot moves outside, or it stays at (17.5,17.5)
+        // but storing its source would clip P from (65,-30) to (65,-20).
+        for before in [None, Some(&initial)] {
+            for mut moved in [example(0.45, 0.0), example(0.325, -3.0)] {
+                assert!(
+                    settle_shape(&mut moved, before)
+                        .unwrap_err()
+                        .contains("perpendicular foot")
+                );
+            }
+        }
     }
 
     /// Every case the editor's settling pinned (`settleParity.test.ts`)

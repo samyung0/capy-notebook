@@ -89,7 +89,7 @@ export function offLine(at: Vec, [a, b]: [Vec, Vec]) {
   return { off: Math.hypot(at[0] - a[0] - t * dx, at[1] - a[1] - t * dy), t };
 }
 /** Whether a pixel is inside a polygon on the screen. */
-function insidePolygon([x, y]: Vec, polygon: Vec[]) {
+export function insidePolygon([x, y]: Vec, polygon: Vec[]) {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i];
@@ -209,7 +209,26 @@ export function catchAt(
   }
   if (best || points) return best;
 
-  // Then an edge or a rim.
+  const line = catchEdge(p, at, names);
+  if (line) return line;
+
+  const front = frontFace(p, at);
+  if (!front) return null;
+  const { flat, spot, place } = front;
+  const name = faceName(p, figure, flat);
+  return {
+    at,
+    named: false,
+    of: 'point',
+    p: spot,
+    ref: { ...faceRef(p, flat), ...place },
+    tag: name ? { of: name, type: 'on' } : { type: 'face' },
+  };
+}
+
+/** Attach text at an exact edge fraction, even near an existing point. */
+export function catchEdge(p: Projection, at: Vec, names?: Map<number, string>) {
+  const { solid } = p;
   let line: Caught | null = null;
   let close = NEAR;
   for (const [, { edge, part }] of solid.markable) {
@@ -218,7 +237,7 @@ export function catchAt(
     if (off > close) continue;
     const ref: PointRef = { edge, part, t };
     const spot = pointOf(solid, ref);
-    const [x, y] = [names.get(a), names.get(b)];
+    const [x, y] = [names?.get(a), names?.get(b)];
     if (!spot) continue;
     close = off;
     line = {
@@ -253,13 +272,17 @@ export function catchAt(
       };
     }
   }
-  if (line) return line;
+  return line;
+}
 
-  // Then the face nearest the viewer under the pointer.
-  let face: Caught | null = null;
+/** The visible face beneath the pointer, ignoring catches on its edges. */
+export function frontFace(p: Projection, at: Vec) {
+  const { solid } = p;
+  let face: { flat: Flat; spot: Vec3; place: { u: number; v: number } } | null =
+    null;
   let depth = Number.NEGATIVE_INFINITY;
   for (const flat of solid.flats) {
-    if (!p.shown[flat.face]) continue;
+    if (!p.shown[flat.face] && p.form[0].kind !== 'surface') continue;
     const { normal, point: on } = planeOf(solid, flat);
     const spot = p.toPlane(at, on, normal);
     const place = spot && placeOn(solid, flat, spot);
@@ -267,15 +290,7 @@ export function catchAt(
     const z = turned(spot, p.turn)[2];
     if (z <= depth) continue;
     depth = z;
-    const name = faceName(p, figure, flat);
-    face = {
-      at,
-      named: false,
-      of: 'point',
-      p: spot,
-      ref: { ...faceRef(p, flat), ...place },
-      tag: name ? { of: name, type: 'on' } : { type: 'face' },
-    };
+    face = { flat, place, spot };
   }
   return face;
 }

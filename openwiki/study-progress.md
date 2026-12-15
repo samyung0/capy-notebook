@@ -1192,6 +1192,32 @@ Q663 A). `SrsState` is a hand-written type in `src/lib/srs.ts`.
 
 ## Assignments
 
+**Coding questions.** Publishing a graded quiz with a coding part requires
+online attempts. Uploads cannot be enabled on its published copy. Draft
+saves and the submit carry source only, and refuse outputs. A submit locks
+the code: each coding part with code waits (`pending`), and the attempt reads
+`codingWaiting`. The member's browser then runs the hidden cases
+(`AssignmentAttemptPage`, once per opening of their own attempt, so also on a
+later visit when the tab closed before the outputs were sent): `GET
+/api/assignment-attempts/{id}/coding-inputs` gives the hidden inputs of the
+parts still waiting, from the submitted attempt's own copy and never while
+it runs, and `POST /api/assignment-attempts/{id}/coding-results` takes
+`{outputs: {partId: [...]}}`, one output per hidden case. The server marks a
+part once on them (`SubmitCodingResults`): a count that differs is refused,
+and outputs for a part already marked, by an earlier call or by staff,
+change nothing. No notification is sent: the member is on the page. A part
+whose outputs never arrive (no runner, a closed tab) keeps waiting for a
+staff mark. An attempt the server submitted from what was saved (its time
+ran out or its assignment closed, and no submit arrived within the grace)
+is staff's alone: `finishAttemptTx` marks its waiting code `staffOnly`, so
+it is never `codingWaiting`, gets no hidden inputs and takes no outputs, and
+what staff's To do shows waiting needs them. A page open at the end submits
+within the grace and runs as any submit. Staff can read the source, run it locally
+against the original cases via [MCP](mcp.md#coding-questions-and-local-regrading)
+and enter a mark. A blank program earns zero. A failed run with a null
+output counts as a failed test. The server never runs submitted code.
+
+
 Work a class's owner and teaching assistants give its members (Epo 2026-11-03,
 `todo-study-tracking.md` §4, §5, §7; boards A0 to A5, W1 to W4, G3, G3m). The
 page is `src/features/study/assignments/AssignmentsPage.tsx`, the centre page

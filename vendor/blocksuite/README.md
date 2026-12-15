@@ -1454,6 +1454,10 @@ Outside this directory, for BlockSuite:
     (`affine/shared/src/styles/text.ts`, Epo 2026-12-12). The board uses 600
     for body emphasis and keeps the heading-relative weight in headings.
     The picture renderer follows the same rule in `kinds/note/inline.rs`.
+99. During a shape resize the host previews its linked constructions and can
+    reject a size before the shape changes. On release it writes changed points
+    alongside the dimensions. Automatic text sizing and resize to one size use
+    the same hook, including grouped shapes (`shapeMarksReach.resize`, local change 99, 2026-12-13).
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

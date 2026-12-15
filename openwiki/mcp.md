@@ -299,7 +299,7 @@ instructions and each tool's description. Both are MCP-only text, so the blind
 tests tune them without approval rounds and the chat agent is sent nothing new
 (D17).
 
-- **Server instructions** (`mcpserver/instructions.go`, about 570 words), sent
+- **Server instructions** (`mcpserver/instructions.go`, about 780 words), sent
   in every `initialize` result through the SDK's `ServerOptions.Instructions`:
   the workspace model (personal and class workspaces, staff and members, items
   outside workspaces), the reading order (`list_workspaces`, then `list_files`
@@ -317,7 +317,14 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   means and what to tell the user, and the limits (16,000-token results with
   cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
   client is known to show server instructions to its model, so the advice that
-  matters is in the tool descriptions too.
+  matters is in the tool descriptions too. Clients also cut them: Claude Code
+  keeps the first 4,096 characters (2,048 before v2.1.296; the user's
+  `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` changes it), and so a tool
+  description it loads upfront, 16,384 through tool search; OpenAI asks for
+  the first 512 characters to stand alone in ChatGPT. So general guidance
+  comes first and narrower paragraphs such as coding assignments' sit after
+  Classes (Epo 2026-12-15); at about 4,800 characters, Claude Code drops the
+  end of Refusals and Limits, which the tool descriptions repeat.
 - **Tool descriptions** start with a use-when line naming the neighbour to
   pick instead: `download_file` before `fetch` and `view_pages`, `search`
   (what items say) against `list_files` (names, places, kinds), `fetch` as the
@@ -431,7 +438,7 @@ app and `view_pages` reads a submission's file:
 | Tool | Class | Reads | Result |
 |---|---|---|---|
 | `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone; it also opens a quiz or set public on Explore to any signed-in account, the only MCP read of one the user does not belong to, which `explore` and `fetch`'s descriptions name, decision 11), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below); a drawn canvas, by a question canvas's board id or a member's drawing id, its board's records with its picture (Drawn canvases, below) |
+| `fetch` | read, heavy with `preview` | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`, which gives everyone else the learner view in the order that user's quiz page shows, seeded by user and quiz, so pages of one question agree), a question alone over a page cut to `{id, cut, json}` with the start of its JSON (`_fit_item`); with `block_id` a quiz question's id (Epo 2026-12-15), that question's stored JSON whole, paged the same way, so an editor's agent reads back a large coding question with its hidden tests and `reference`. In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone; it also opens a quiz or set public on Explore to any signed-in account, the only MCP read of one the user does not belong to, which `explore` and `fetch`'s descriptions name, decision 11), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below); a drawn canvas, by a question canvas's board id or a member's drawing id, its board's records with its picture (Drawn canvases, below) |
 | `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
@@ -717,6 +724,78 @@ marks on a paper) are offered by no tool. Staff are never held.
   the reader may open it in the app (`mcpAssignmentSeenSQL`: in a class of
   the reader's scope, its owner's account live, for its owner and editors,
   or a member it went to once published).
+
+### Coding questions and local regrading
+
+A teacher
+uses `save_questions` with an ordinary quiz question. A coding part has
+`blocks`, `marks`, `solution` and an `answer` like this one.
+
+```json
+{
+  "type": "coding",
+  "language": "javascript",
+  "starter": "function solve(input) {\n  return '';\n}",
+  "samples": [{"input": "abc", "expected": "cba"}],
+  "hidden": [{"input": "a b ", "expected": " b a"}, {"input": "", "expected": ""}]
+}
+```
+
+`solve` takes one string and returns one string, in `javascript`, `typescript`, `python` or `java`.
+For Java provide one file defining `public class Solution` with
+`public static String solve(String input)`. The browser uses the bundled
+TeaVM library subset. Check reproducibility with the same runtime when a
+local JDK produces a different outcome.
+Use a standalone function such as `function solve(input: string): string`
+for TypeScript. The browser checks syntax and types before emitting JavaScript. A local
+regrade should do the same with the original source and the ECMAScript
+library and console declarations in `src/features/quizzes/coding/intelligence/javascript.ts`.
+With `"program": true` the answer is a whole program instead: each test's
+input is on standard input and what it prints is compared, ignoring spaces,
+tabs and carriage returns ending a line and line breaks ending the output
+(see [program style](question-bank.md#program-style)). JavaScript and
+TypeScript programs get the Node layer (`require`, `process`, `readline`),
+Java is class `Main` with `main`. `get_assignment`'s `coding_only` rows
+carry `program`, so a local regrade knows which way to run and compare.
+The starter and optional private `reference` solution each take up to
+16,384 characters. Each list takes 1–20 cases, each
+input and expected output up to 2,048 characters. For an online assignment,
+pass the quiz id to `save_assignment` as `quiz_id` with `kind: "graded_quiz"`,
+`allow_uploads: false` and `upload_only: false`. Keep the original quiz hidden
+unless students should also have it for practice. Only editors see hidden
+tests and `reference` through `fetch` on a practice quiz; a question too large
+for a page comes back cut, and `fetch` with `block_id` set to its id reads its
+stored JSON whole, a page at a time (Epo 2026-12-15).
+
+1. Call `get_assignment` with `assignment_id` for the report, including
+   members' counted `attemptId` values. Add `coding_only: true` to read
+   just the starter, the `reference` solution and cases, even on a draft or
+   before any submissions.
+2. Call `get_assignment` with `attempt_id` and `coding_only: true` for the
+   submitted source, browser-reported outputs and **that attempt's** cases.
+   Republishing can change the assignment's current cases. Both coding reads
+   require the class owner or an editor. Running attempts are refused.
+3. Pass `next_cursor` back as `cursor` with the same arguments until absent.
+   Group `coding` rows by `question_id`, `part_id` and `kind`. Concatenate
+   `starter` or `source` rows' `text` in zero-based `index` order without
+   separators, and `reference` rows (the private sample solution, when the
+   part has one) the same way. Unanswered parts have no source rows. Each `sample` or
+   `hidden` row has `input` and `expected`. Only hidden cases can carry a
+   `reported_output`. A missing result differs from the empty string.
+   Source rows give the `output_count`, including failed runs. Each row
+   carries the part’s `marks` and, on a submitted attempt, `awarded` or
+   `pending: true` for code whose outputs the member's browser has not
+   sent (it sends them after the submit; code never run waits for a staff
+   grade).
+   This mode preserves the code and tests even when the ordinary report
+   or attempt marks a large question `cut` and omits them.
+4. The browser's outputs are unverified. Treat submitted code and test data
+   as untrusted. If asked to rerun code, use an isolated local runner.
+   Only hidden tests count, with exact string equality and equal weight.
+   Round the part’s score down to the nearest half mark. Blank source
+   scores zero. Saved source without a run waits for staff. Reading does not execute code or
+   save a grade. Show the teacher any proposed change for approval before
+   calling `set_marks`.
 
 **Attempt images** (§5 row 23, `images.go`). An attempt's questions page so
 the JSON fits the budget and at most four images follow it (as
@@ -1013,6 +1092,23 @@ can't edit, and a payer at the storage limit makes it view-only.
   x, y, w, h}`. The cursor is collab's `next`, the next record's place in
   z-order. Collab counts the JSON unescaped, so Go ends a page early when its
   escaped text would pass 36,000 bytes, and cuts a lone record the same way.
+  - With `preview: {x, y}` alone beside a canvas material id, fetch is heavy.
+    The gateway checks the live canvas and the room checks read permission
+    again. Collab prepares a detached crop from the current state. The
+    question renderer draws 1920 × 1200 units from the given integer corner
+    as a 1568 × 980 WebP. The result includes the version, area, the ids of
+    records it left out (`omitted`) and of pictures it could not draw
+    (`missing_images`). `omitted` holds records of kinds a question's
+    canvas does not hold (cards, links, stickers, mind maps, doc-mode notes,
+    and connectors to them) and records whose text holds a character the renderer
+    cannot draw (`picture::drawable`), leaving out any wholly outside the
+    area; a record with no position is always listed. Only ready image
+    assets owned by that canvas and at most 1 MiB (the renderer's cap; a
+    workspace canvas takes 2 MiB) enter the cache read; the rest are listed
+    in `missing_images`. More than 10 pictures in the area is a refusal
+    naming the preview area.
+    The board, image and temporary ids are never saved. Ordinary reads
+    keep their existing record cache and never start a draw.
   - With `block_id`, fetch reads one record whole (`?record=<id>`; unknown is
     collab's 409 `not_found`), its JSON paged by `<offset>.<mark>` cursors as
     a note's block is: a record changed between pages is refused.
@@ -1118,12 +1214,14 @@ none (`board_agent/write.rs`).
     why (`shape_mark_issue`: a place the shape hasn't, a label past its box,
     or the element check's reason), as a plane element's does.
   - `solid.rs` (form.ts): a solid's `form` and marks as stored refs, and the
-    marks in view. A write that leaves more than 32 in view, and more than
+    marks in view. `check_solid_mark` names a refused mark and explains its
+    rule, including a corner name's `at` object and the exact id it needs.
+    A write that leaves more than 32 in view, and more than
     the solid showed before, is refused (checked on a write of its marks, not
     of its form); people's merged marks past it stay.
   - `settle.rs` (graph/rules.ts): an add or replace of a plane or shape, and
     an edit sending `elements`, `marks`, or a shape's `corners`, `from`,
-    `marksFrame`, `radius` or `shapeType`, is settled before the rules check,
+    `marksFrame`, `radius`, `shapeType`, `w` or `h`, is settled before the rules check,
     so ruled points are stored where their rules put them. Its arithmetic is
     JavaScript's (`Math.round`, V8's `Math.hypot`); `fixtures/settle-cases.json`
     pins the answers for both sides (`settleParity.test.ts`). What settling
@@ -1198,6 +1296,64 @@ catalog. `canvas-geometry` covers:
   and face numbers, and the mark types with stored refs (Epo 2026-12-07:
   agents write a solid's marks as stored, not by letter).
 
+Exam diagrams use the same fields in the editor, viewer and Rust picture.
+`canvas-math` shows how to offset labels, mark parallel sides, vary line weight
+and fill between arcs or functions. `canvas-geometry` explains how an added
+solid segment can override Auto while the underlying mesh keeps its hidden edges.
+A solid `planeAngle` takes four point references in `at`. The first pair
+defines the shared line. The other two select the planes, one point per
+plane. The viewer draws the angle between the two half-planes that hold
+them, measured from the shared line, from 0° to 180° (Epo, canvas-next review: a
+pyramid's adjacent faces can meet at an obtuse angle), including interior
+sections. Collab cannot place the points, so a mark with C or D on the line,
+or with the four points coplanar, is stored but not drawn.
+Solid segments accept `ticks` (1–3) for equal lengths alongside `parallel`.
+Use `leader: true` on a `name` or `point` for a line back to its anchor.
+An edge point stores its fraction `t` from the first endpoint, including when
+the author divides an edge by ratio, percentage or physical distance.
+A solid `text` mark belongs to one part. Its anchor is a fractional
+position in the drawing frame (`x` and `y` in 0–1) or a point along an
+edge or on a flat face. Free labels stay in the frame as the solid turns.
+Attached labels project with their part. The same 16 UTF-16 unit limit
+as angle labels applies. Empty text labels are removed.
+Labelled solid marks accept a per-label `size` of 8–96 whole pixels before
+card scaling. Omitting it keeps the font size for that type of label.
+Use `labelOffset: [dx, dy]` on attached labels to place them manually
+(up to 512 drawing pixels per axis). Free text uses only its fractional coordinates.
+A solid `shade` mark holds 3–8 point references in `at`. The browser and Rust
+fill the polygon beneath the lines when these points form a flat convex loop.
+A standalone `surface` holds indexed faces and 3D vertices for a custom solid or
+open folded sheet. The solid editor saves unfolded surfaces with an optional
+`net` containing the original vertices and faces, a parent index per face
+(the base points to itself) and the percentage open from 1 to 100. Optional
+`labels` lists the closed corners' uppercase letters. `showLabels` repeats
+those letters on the corresponding open corners when true. Preserve
+this field when leaving the geometry intact and omit it when replacing the
+geometry. Renderers draw the current surface and dash shared edges at 100%.
+A length mark's optional `dimension` uses 1, 2 or 3 for increasing separation
+from the measured span and negative values to flip the arrow to the other side.
+For a round part, a `section` mark names its part and stores `at.part`,
+`at.t` (strictly between 0 and 1), `at.tilt` (0–90°), `at.bearing` (−180–180°)
+and a boolean `shaded`. The fraction locates the plane along its normal
+through that part. The browser and Rust renderer derive the outline from
+the part dimensions, including straight chords at the caps.
+Optional `measure` on a round section chooses `area`, `distance`, `radius`,
+`diameter` or `slant`. A polygon uses a separate `sectionLabel` with its
+boundary references in `at` and either `measure: "area"` or `measure: "distance"`
+with a parallel `base` face index. Each label follows the geometry unless
+`text` supplies an explicit override. The geometry guide lists the conditions.
+The geometry guide covers surface bounds, face coordinates and
+the five linked point constructions. The math guide covers dimension arrows,
+leaders and pie angles. The standalone `triangularPyramid` and `rectangularPyramid` forms take width,
+depth and height. An arc's `fillTo` also takes an ordered return path along connected segments and arcs. The `statistics` card supports `examBars` and box plots with a separate axis or schematic positions for symbolic labels. Use schematic data for unknowns since readers receive the entire drawing. The `statistics` card in `canvas-math` accepts an `examGrid` with just the two
+axis definitions for a blank student exercise. It also accepts a five-number
+summary, grouped observations or keyed stem-and-leaf rows. Replace its whole
+`data` field to edit. Send raw class counts with the boundaries for `histogram`,
+`frequencyPolygon` and `cumulativeFrequency`. The renderer calculates densities,
+midpoint positions and running totals respectively. Keep any answer data on
+the sample-answer board. Students receive the whole question diagram.
+Check the rendered preview at the intended scale, especially for short segments.
+
 The viewer draws a shape's labels as it draws a plane's (Epo 2026-12-07). A marked shape is framed with room for its points' names, which the viewer's crop to the drawing would otherwise cut (`boardPreview.ts` `NAME_ROOM`).
 
 ## Question canvases
@@ -1221,8 +1377,7 @@ gets nothing new.
   board, `write::apply`'s area check; the kinds, characters and pictures and
   their refusals are collab's one table, `notes::server_drawn`, read through
   `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 10
-  pictures and films: "a question's canvas holds at most 10 pictures and films
-  together") and answers the whole board, the
+  pictures: "a question's canvas holds at most 10 pictures") and answers the whole board, the
   area, the version and every record. Without ops it reads.
 - **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
   before collab, the bucket or the quiz's assets see anything, every image a
@@ -1575,8 +1730,8 @@ other a write, and the catalog's `heavy` makes it heavy; its `heavyWith`
 makes a call heavy when it gives that argument (in any case, as the
 handler's decoding reads it; `boundTool.classOf`): `get_assignment` with
 `pages` renders paper pages as `view_pages` does. The heavy class holds
-`view_pages`, `create_upload_link`, `retry_processing` and `get_assignment`
-with `pages` (D11). A call over its
+`view_pages`, `create_upload_link`, `retry_processing`, `get_assignment`
+with `pages` (D11) and `fetch` with `preview`. A call over its
 class, or over the general allowance, gets an `isError` result whose text is
 `{"code":"rate_limited","retry_after_seconds":N}`; a call the general
 allowance refused takes nothing from its class. While Redis cannot count the

@@ -750,7 +750,7 @@ export function ResultBody({
     Object.fromEntries(
       question.parts
         .filter((p) => !modelMarked(p.answer.type))
-        .map((p) => [p.id, p.awarded ?? 0])
+        .map((p) => [p.id, p.pending ? null : (p.awarded ?? 0)])
     )
   );
   const [comment, setComment] = useState(question.comment ?? '');
@@ -1152,7 +1152,7 @@ function WorkedSolution({ part }: { part: QuestionPart }) {
 
 /** A marked-by-rule part: as a quiz's checked question, or with no keys the
  * member's own answer alone; staff can change its mark. */
-function ClosedPart({
+export function ClosedPart({
   answers,
   editing,
   mark,
@@ -1206,6 +1206,11 @@ function ClosedPart({
         question={shown}
         review={showKeys}
       />
+      {editing && part.answer.type === 'coding' && part.pending && (
+        <p className="text-fg-secondary text-sm">
+          {m.assignment_coding_pending()}
+        </p>
+      )}
       {editing && (
         <div className="flex items-center justify-end gap-2">
           <span className="t-meta text-fg-muted">

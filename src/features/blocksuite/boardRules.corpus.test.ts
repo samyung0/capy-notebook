@@ -75,6 +75,7 @@ import { PICTURE_FLAVOUR, PictureStoreExtension } from './boardPicture';
 // The plane's, formula's and solid's modules register their element types.
 import './boardFormula';
 import './boardSolid';
+import './boardStatistics';
 import { moveArea } from './boardArea';
 import { AREA_PROP } from './boardGeometry';
 import {
@@ -912,7 +913,7 @@ const CASES: Case[] = [
     await s.editor((tab) => {
       const id = addChart(tab.surface, 'pie') as string;
       writeChart(tab, id, 'spokes', [
-        { angle: 0, fill: '#e03131', id: 'first' },
+        { angle: 0, arcs: 2, fill: '#e03131', id: 'first' },
         { angle: 120, fill: { dark: '#fff', light: '#000' }, id: 's2' },
       ]);
       writeChart(tab, id, 'labels', [
@@ -1261,6 +1262,17 @@ const CASES: Case[] = [
       writeChart(tab, id, 'bars', [
         bar('mon', 'm'.repeat(LABEL_LENGTH_MAX + 1)),
       ]);
+    });
+  }),
+  misfits('a pie angle with four arcs', async (s) => {
+    await s.editor((tab) => {
+      addChart(tab.surface, 'pie');
+    });
+    s.raw((doc) => {
+      elementIn(doc, 'chart').element.set(
+        'spokes',
+        keyedOf(1, (i) => ({ angle: 0, arcs: 4, id: `s${i}` }))
+      );
     });
   }),
   misfits("a pie label's size past the largest", async (s) => {
@@ -2018,6 +2030,10 @@ const ADD_INPUTS: Record<
   solid: {
     form: [{ d: 4, h: 3, id: 'abcd1234', kind: 'cuboid', w: 6 }],
     xywh: '[0,0,300,250]',
+  },
+  statistics: {
+    data: { kind: 'box', values: [2, 4, 6, 7, 10] },
+    xywh: '[0,0,600,360]',
   },
   text: { text: new Y.Text('x'), xywh: '[0,0,32,32]' },
 };

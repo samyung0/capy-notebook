@@ -393,10 +393,9 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     start = 0 if block_id else _cursor(args.get("cursor"))
     row = await _item(c, rid)
     if block_id and (
-        row["kind"] == "source_file"
-        or row.get("materialKind") in ("quiz", "flashcards")
+        row["kind"] == "source_file" or row.get("materialKind") == "flashcards"
     ):
-        raise Refused("block_id reads one block of a note.")
+        raise Refused("block_id reads one block of a note or one question of a quiz.")
     if block_id:
         out = await _fetch_block(c, row, str(block_id), args.get("cursor"))
     elif row["kind"] == "source_file":
@@ -596,23 +595,36 @@ async def _fetch_block(
     c: Call, row: dict[str, Any], block_id: str, cursor: Any
 ) -> dict[str, Any]:
     """One top-level block of a note as fetch shows it, its figure's or table
-    view's JSON whole, a page at a time (Epo 2026-12-05). The cursor is
-    ``<offset>.<mark>``: where in the block's text the page starts, and that
-    text's mark, so a block someone changed between pages is refused rather
-    than joined from two versions."""
+    view's JSON whole, a page at a time (Epo 2026-12-05), or one question of
+    a quiz as its stored JSON (Epo 2026-12-15), for a question past a page.
+    The cursor is ``<offset>.<mark>``: where in the text the page starts, and
+    that text's mark, so a block someone changed between pages is refused
+    rather than joined from two versions."""
     rid = row["id"]
-    title, found, at = "", None, 0
-    while found is None and at is not None:
-        body = await _inspect(c, rid, start=int(at), count=INSPECT_PAGE, assets=True)
-        title = body.get("title") or title
-        blocks = body.get("blocks") or []
-        found = next((b for b in blocks if str(b.get("id")) == block_id), None)
-        at = body.get("nextStart")
-    if found is None:
-        raise Refused(
-            f"The note has no top-level block {block_id}; fetch it for its block ids."
-        )
-    text = _block(found, whole=True)
+    quiz = row.get("materialKind") == "quiz"
+    if quiz:
+        title, items = await _stored_items(c, rid)
+        question = next((q for q in items if str(q.get("id")) == block_id), None)
+        if question is None:
+            raise Refused(
+                f"The quiz has no question {block_id}; fetch it for its question ids."
+            )
+        text = _compact(question)
+    else:
+        title, found, at = "", None, 0
+        while found is None and at is not None:
+            body = await _inspect(
+                c, rid, start=int(at), count=INSPECT_PAGE, assets=True
+            )
+            title = body.get("title") or title
+            blocks = body.get("blocks") or []
+            found = next((b for b in blocks if str(b.get("id")) == block_id), None)
+            at = body.get("nextStart")
+        if found is None:
+            raise Refused(
+                f"The note has no top-level block {block_id}; fetch it for its block ids."
+            )
+        text = _block(found, whole=True)
     start = 0
     if cursor is not None:
         at, _, mark = str(cursor).partition(".")
@@ -635,7 +647,11 @@ async def _fetch_block(
         "url": c.url("material", rid),
         "kind": row.get("materialKind") or "note",
         "text": page[:n],
-        "metadata": {"format": "blocks", "block_id": block_id, **_place(row)},
+        "metadata": {
+            "format": "questions" if quiz else "blocks",
+            "block_id": block_id,
+            **_place(row),
+        },
     }
     if start + n < len(text):
         out["next_cursor"] = f"{start + n}.{_mark(text)}"

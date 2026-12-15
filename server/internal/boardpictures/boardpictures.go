@@ -65,7 +65,7 @@ type Bucket interface {
 
 // Cache reads an object through the disk cache (assetcache.Cache).
 type Cache interface {
-	Read(ctx context.Context, path string, limit int64) ([]byte, error)
+	Read(ctx context.Context, path string, size, limit int64) ([]byte, error)
 }
 
 // Pictures reads boards' pictures and draws missing canvas pictures.
@@ -108,7 +108,11 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 	if err != nil {
 		return nil, err
 	}
-	paths := map[string]string{}
+	type source struct {
+		id, path string
+		size     int64
+	}
+	sources := make([]source, 0, len(ids))
 	for _, id := range ids {
 		asset, ok := rows[pictures[id]]
 		switch {
@@ -119,23 +123,23 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 		case asset.SizeBytes > boardcatalog.PictureBytesMax:
 			return nil, &Refusal{Picture: asset.ID, Reason: boardcatalog.PictureOver(asset.SizeBytes)}
 		}
-		paths[id] = asset.ObjectPath
+		sources = append(sources, source{id, asset.ObjectPath, asset.SizeBytes})
 	}
 	type read struct {
 		id   string
 		data []byte
 		err  error
 	}
-	reads := make(chan read, len(paths))
-	for id, path := range paths {
+	reads := make(chan read, len(sources))
+	for _, file := range sources {
 		go func() {
-			data, err := p.cache.Read(ctx, path, boardcatalog.PictureBytesMax)
-			reads <- read{id, data, err}
+			data, err := p.cache.Read(ctx, file.path, file.size, boardcatalog.PictureBytesMax)
+			reads <- read{file.id, data, err}
 		}()
 	}
 	files := map[string][]byte{}
 	var failed error
-	for range paths {
+	for range sources {
 		r := <-reads
 		switch {
 		case errors.Is(r.err, blob.ErrNotFound):

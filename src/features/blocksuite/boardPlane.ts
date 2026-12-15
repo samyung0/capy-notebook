@@ -31,27 +31,16 @@ import {
   writeElements,
 } from '@/features/graph/keyed';
 import type { Frame, Graph, GraphElement } from '@/features/graph/model';
-import { bboxOf, PLANE_ZOOM, type View } from '@/features/graph/view';
+import {
+  type PlaneView,
+  planeBoard,
+  planeY,
+  viewOfPlane,
+} from '@/features/graph/planeEditing';
+import { PLANE_ZOOM } from '@/features/graph/view';
 import { cardPaper, type Paper } from './boardData';
 import type { Vec } from './boardGeometry';
 import { drawCard } from './cardBitmap';
-
-/** The plane's top left corner in its own units, and board pixels per unit. A polar
- * plane draws rings and spokes round its origin instead of squares (Epo 2026-11-08). */
-export type PlaneView = {
-  polar?: boolean;
-  ppu: number;
-  x0: number;
-  y0: number;
-};
-
-/** The engine's camera for a plane's view: one scale on both axes. */
-export const viewOfPlane = ({ ppu, x0, y0 }: PlaneView): View => ({
-  left: x0,
-  ppuX: ppu,
-  ppuY: ppu,
-  top: y0,
-});
 
 const CARD_WIDTH_MIN = 120;
 const CARD_HEIGHT_MIN = 80;
@@ -60,7 +49,7 @@ const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(high, value));
 
 /** A plane seen through `view` in `frame`, drawn by the graph engine as every graph
- * is (Epo 2026-11-16, D5/D14): always its grid and axes. */
+ * is (Epo 2026-11-16, D5/D14). */
 export function drawPlane(
   ctx: CanvasRenderingContext2D,
   frame: Frame,
@@ -72,12 +61,7 @@ export function drawPlane(
 ) {
   const camera = viewOfPlane(view);
   const graph: Graph = {
-    board: {
-      axis: true,
-      bbox: bboxOf(camera, frame.w, frame.h),
-      grid: true,
-      polar: Boolean(view.polar),
-    },
+    board: planeBoard(view, camera, frame.w, frame.h),
     elements,
   };
   drawGraph(ctx, frame, camera, graph, paper, refresh);
@@ -110,6 +94,11 @@ function observeElements(
 
 export class PlaneElementModel extends GfxPrimitiveElementModel<{
   fit: boolean;
+  hideGrid?: boolean;
+  hideXAxis?: boolean;
+  hideYAxis?: boolean;
+  hideNumbers?: boolean;
+  ppuY?: number;
   elements: Entries;
   index: string;
   polar: boolean;
@@ -194,11 +183,34 @@ export class PlaneElementModel extends GfxPrimitiveElementModel<{
   @field()
   accessor elements: Entries = new Y.Map();
 
+  @field(false)
+  accessor hideGrid = false;
+
+  @field(false)
+  accessor hideXAxis = false;
+
+  @field(false)
+  accessor hideYAxis = false;
+
+  @field(false)
+  accessor hideNumbers = false;
+
   @field()
   accessor polar = false;
 
   @field()
   accessor ppu = 41;
+
+  // @field() would write undefined on creation. An absent key means
+  // square units, including after resetting a stretched plane.
+  get ppuY() {
+    return this.yMap.get('ppuY') as number | undefined;
+  }
+
+  set ppuY(value: number | undefined) {
+    if (value === undefined) this.yMap.delete('ppuY');
+    else this.yMap.set('ppuY', value);
+  }
 
   @field(0)
   accessor rotate = 0;
@@ -254,7 +266,21 @@ const planeRenderer: ElementRenderer<PlaneElementModel> = (
       ctx,
       w,
       h,
-      [elementList, paper, polar, ppu, x0, y0, w, h],
+      [
+        elementList,
+        paper,
+        polar,
+        ppu,
+        model.ppuY,
+        model.hideGrid,
+        model.hideXAxis,
+        model.hideYAxis,
+        model.hideNumbers,
+        x0,
+        y0,
+        w,
+        h,
+      ],
       plane
     );
 };
@@ -276,6 +302,15 @@ const turned = (rotate: number, [x, y]: Vec, dx: number, dy: number): Vec => {
 };
 const minus = ([ax, ay]: Vec, [bx, by]: Vec): Vec => [ax - bx, ay - by];
 
+const inRange = (scale: number) =>
+  scale >= PLANE_ZOOM.min && scale <= PLANE_ZOOM.max;
+
+export function setPlaneScale(model: PlaneElementModel, x: number, y: number) {
+  model.ppu = x;
+  const next = x === y || model.polar ? undefined : y;
+  if (model.ppuY !== next) model.ppuY = next;
+}
+
 /** Sizes a card to its marks at its scale, its top left staying put. Past the longest
  * side it zooms out instead. An empty card keeps its size. Not in the undo history,
  * like the view. */
@@ -283,14 +318,14 @@ export function fitCard(model: PlaneElementModel) {
   const was = Bound.deserialize(model.xywh);
   const fitted = fitMarks(
     model.elementList,
-    { x: model.ppu, y: model.ppu },
+    { x: model.ppu, y: planeY(model) },
     { max: FIT_SIDE_MAX, minH: CARD_HEIGHT_MIN, minW: CARD_WIDTH_MIN },
     {
       x: [model.x0, model.x0 + was.w / model.ppu],
-      y: [model.y0 - was.h / model.ppu, model.y0],
+      y: [model.y0 - was.h / planeY(model), model.y0],
     }
   );
-  if (!fitted) return;
+  if (!fitted || !inRange(fitted.ppu.x) || !inRange(fitted.ppu.y)) return;
   const { h, w } = fitted;
   // Its top left corner stays put on the page, the card turned or not.
   const corner = turned(
@@ -301,7 +336,7 @@ export function fitCard(model: PlaneElementModel) {
   );
   const [cx, cy] = turned(model.rotate, corner, w / 2, h / 2);
   model.surface.store.withoutTransact(() => {
-    model.ppu = fitted.ppu.x;
+    setPlaneScale(model, fitted.ppu.x, fitted.ppu.y);
     model.x0 = fitted.x0;
     model.y0 = fitted.y0;
     model.xywh = new Bound(cx - w / 2, cy - h / 2, w, h).serialize();
@@ -320,19 +355,20 @@ export function fitCard(model: PlaneElementModel) {
 export function fitView(model: PlaneElementModel) {
   const { h, w } = Bound.deserialize(model.xywh);
   const ppu = PLANE_HOME_PPU;
+  const ratio = planeY(model) / model.ppu;
   const { x0, y0 } = homeOf(w, h, ppu, model.polar);
   const box = fitWindow(
     model.elementList,
     { height: h, width: w },
-    [x0, y0, x0 + w / ppu, y0 - h / ppu],
+    [x0, y0 / ratio, x0 + w / ppu, (y0 - h / ppu) / ratio],
     { max: FIT_SIDE_MAX, minH: CARD_HEIGHT_MIN, minW: CARD_WIDTH_MIN }
   );
   if (!box) return;
   const [left, top, right] = box;
   const fitted = w / (right - left);
-  if (!(fitted >= PLANE_ZOOM.min && fitted <= PLANE_ZOOM.max)) return;
+  if (!inRange(fitted) || !inRange(fitted * ratio)) return;
   model.surface.store.withoutTransact(() => {
-    model.ppu = fitted;
+    setPlaneScale(model, fitted, fitted * ratio);
     model.x0 = left;
     model.y0 = top;
   });
@@ -416,7 +452,7 @@ const planeInteraction = GfxViewInteractionExtension<PlaneElementView>(
           );
           const [along, down] = turned(-model.rotate, [0, 0], dx, dy);
           model.x0 = x0 + along / model.ppu;
-          model.y0 = y0 - down / model.ppu;
+          model.y0 = y0 - down / planeY(model);
         },
         onResizeStart(context) {
           context.default(context);

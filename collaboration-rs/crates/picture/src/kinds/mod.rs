@@ -20,7 +20,8 @@ mod note;
 mod plane;
 mod rough;
 mod shape;
-mod solid;
+pub(crate) mod solid;
+pub(crate) mod statistics;
 mod stroke;
 mod text;
 
@@ -37,9 +38,9 @@ use crate::text::Font;
 use crate::{Fonts, ImageSource, Refusal, catalog};
 
 /// The longest side of Done's picture (`IMAGE_SIDE_MAX`).
-const IMAGE_SIDE_MAX: f64 = 1568.0;
+const IMAGE_SIDE_MAX: f64 = catalog::limits::MARKING_IMAGE_SIDE as f64;
 /// The question's parts' alpha in an answer's picture (`QUESTION_FADE`).
-const QUESTION_FADE: f32 = 0.25;
+const QUESTION_FADE: f32 = catalog::limits::QUESTION_FADE_PERCENT as f32 / 100.0;
 
 /// Done's frame: the answer area in board units, its scale, and the
 /// picture's size.
@@ -228,6 +229,7 @@ fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         (Some("itself"), "chart") => chart::draw(item, ctx),
         (Some("itself"), "formula") => formula::draw(item, ctx),
         (Some("itself"), "solid") => solid::draw(item, ctx),
+        (Some("itself"), "statistics") => statistics::draw(item, ctx),
         (_, other) => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
 }

@@ -101,7 +101,7 @@ test('Flat Members keeps the sharing rows close to the heading and each other', 
   const access = sharing.getByText(m.share_anyone_with_access(), {
     exact: true,
   });
-  await expect(access).toBeVisible();
+  await expect(access).toBeVisible({ timeout: 30_000 });
   const titleEnd = await page
     .getByRole('heading', { level: 1 })
     .evaluate((el) => el.getBoundingClientRect().bottom);

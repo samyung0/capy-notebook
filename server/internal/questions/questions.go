@@ -195,6 +195,11 @@ func pointRule(v any) error {
 		err, valid = keys(r, "kind of t", ""), id("of") && finite("t")
 	case "cross":
 		err, valid = keys(r, "kind of", ""), pair("of")
+	case "parallel", "perpendicular", "foot", "bisector":
+		err, valid = keys(r, "kind of from", ""), pair("of") && id("from")
+	case "divide":
+		ratio, ok := tuple(r["ratio"], 2)
+		err, valid = keys(r, "kind of ratio", ""), pair("of") && ok && ratio[0] > 0 && ratio[1] > 0
 	case "touch":
 		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick()
 	case "equal":
@@ -1100,24 +1105,22 @@ func graph(b map[string]any, policy Policy) error {
 			// A formula row's LaTeX as typed (Epo 2026-11-18): browsers read
 			// what it draws, so no grammar is checked here.
 			required += " latex"
-			optional += " dash"
+			optional += " dash weight fillRange fillTo hatch"
 		case "point":
 			// dotless: the name without the dot, as exam figures print vertices;
 			// rule: what keeps it where it was caught.
 			required += " coords"
-			optional += " name dotless rule"
+			optional += " name dotless rule labelOffset"
 		case "line":
 			required += " points"
-			optional += " dash"
+			optional += " dash weight"
 		case "segment":
-			// ticks: 1 to 3 hatch marks showing equal lengths; arrow: an
-			// arrowhead at the second point; label: typed text by its middle,
-			// or with measure its length.
+			// With arrow="both", the segment is a dimension line.
 			required += " points"
-			optional += " dash ticks arrow label measure"
+			optional += " dash weight ticks arrow label measure parallel labelOffset leader"
 		case "circle":
 			required += " center radius"
-			optional += " dash"
+			optional += " dash weight"
 		case "text":
 			required += " coords text"
 			optional += " size"
@@ -1126,13 +1129,13 @@ func graph(b map[string]any, policy Policy) error {
 		// upright ellipse and a LaTeX formula centred on its point (D6).
 		case "polyline":
 			required += " coords"
-			optional += " dash arrow"
+			optional += " dash weight arrow"
 		case "curve":
 			required += " coords"
-			optional += " dash handles"
+			optional += " dash weight handles"
 		case "ellipse":
 			required += " center radii"
-			optional += " dash"
+			optional += " dash weight"
 		case "formula":
 			required += " coords latex"
 			optional += " size"
@@ -1140,27 +1143,56 @@ func graph(b map[string]any, policy Policy) error {
 			// label: typed text, or with measure its size; arcs: 1 to 3 marking
 			// equal angles; reflex: the angle round the other way.
 			required += " points"
-			optional += " label measure arcs reflex"
+			optional += " label measure arcs reflex labelOffset"
 		case "arc":
 			// clockwise: the arc the other way round (Swap ends).
 			required += " center points"
-			optional += " dash clockwise"
+			optional += " dash weight clockwise fillTo hatch"
 		case "sector":
 			required += " center points"
-			optional += " dash shade clockwise"
+			optional += " dash weight shade hatch clockwise"
 		case "polygon":
 			required += " points"
-			optional += " dash shade"
+			optional += " dash weight shade hatch"
 		default:
 			return fail("unsupported graph element")
 		}
 		if err := keys(e, required, optional); err != nil {
 			return err
 		}
-		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") ||
+		if !optionalBool(e, "hidden") || (!optionalBool(e, "dash") && e["dash"] != "dotted") || !optionalBool(e, "hatch") || !optionalBool(e, "shade") ||
+			(!optionalBool(e, "arrow") && !(e["type"] == "segment" && e["arrow"] == "both")) || !optionalBool(e, "leader") ||
 			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") ||
 			!optionalBool(e, "clockwise") {
 			return fail("invalid graph flag")
+		}
+		for _, key := range []string{"parallel", "weight"} {
+			if value, ok := e[key]; ok {
+				if n, valid := num(value); !valid || n < 1 || n > 3 || n != math.Trunc(n) {
+					return fail("invalid graph " + key)
+				}
+			}
+		}
+		if value, ok := e["labelOffset"]; ok {
+			if pair, valid := tuple(value, 2); !valid || math.Abs(pair[0]) > fieldlimits.QuestionGraphLabelOffset || math.Abs(pair[1]) > fieldlimits.QuestionGraphLabelOffset {
+				return fail("invalid label offset")
+			}
+		}
+		if value, ok := e["fillRange"]; ok {
+			if pair, valid := tuple(value, 2); !valid || pair[0] >= pair[1] || pair[0] < -fieldlimits.QuestionChartValue || pair[1] > fieldlimits.QuestionChartValue {
+				return fail("invalid graph fill interval")
+			}
+		}
+		if value, ok := e["fillTo"]; ok && !str(value, fieldlimits.QuestionID, true) {
+			ids, list := value.([]any)
+			if e["type"] != "arc" || !list || len(ids) == 0 || len(ids) >= fieldlimits.QuestionGraphPolygon {
+				return fail("invalid graph fill reference")
+			}
+			for _, id := range ids {
+				if !str(id, fieldlimits.QuestionID, true) {
+					return fail("invalid graph fill reference")
+				}
+			}
 		}
 		if size, exists := e["size"]; exists {
 			if n, ok := num(size); !ok || n != math.Trunc(n) || n < fieldlimits.QuestionGraphTextSizeMin || n > fieldlimits.QuestionGraphTextSizeMax {
@@ -1425,6 +1457,8 @@ func answer(value any, policy Policy) error {
 	case "short":
 		required += " accepted"
 		optional = "unit"
+	case "coding":
+		return validateCoding(a)
 	case "matching":
 		required += " options pairs"
 	case "ordering":
@@ -1696,6 +1730,8 @@ func learnerView(q map[string]any, shuffle func(values []any, partID string) []a
 			if unit, ok := a["unit"]; ok {
 				learner["unit"] = unit
 			}
+		case "coding":
+			learner = codingPrompt(a)
 		case "matching":
 			options, _ := a["options"].([]any)
 			learner["options"] = shuffle(options, partID)

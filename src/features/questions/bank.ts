@@ -14,6 +14,8 @@ import type {
   GradedQuestion,
   Provenance,
 } from '@/api/types';
+import { withCodingOutputs } from '@/features/quizzes/coding/submit';
+import type { Answers } from '@/features/quizzes/grade';
 import { m } from '@/i18n';
 import { BANK_IMAGE_MAX_BYTES } from '@/lib/fitImage';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
@@ -255,10 +257,18 @@ export const bankProgressQuery = () =>
   });
 /** Grades the answers on the server, which records the result, and returns
  * the question with its key: checking is what reveals it, one at a time. */
-export const checkBankQuestion = (id: string, body: CheckBankQuestionReq) =>
+export const checkBankQuestion = async (
+  id: string,
+  body: CheckBankQuestionReq
+) =>
   api.post<GradedQuestion>(
     '/bank/questions/' + encodeURIComponent(id) + '/check',
-    body
+    {
+      ...body,
+      answers: await withCodingOutputs(body.answers as Answers, () =>
+        api.get(`/bank/questions/${encodeURIComponent(id)}/coding-inputs`)
+      ),
+    }
   );
 
 export const BANK_STATUSES = [

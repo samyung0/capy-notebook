@@ -487,6 +487,20 @@ async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):
     assert stub["id"] == "q1" and stub["cut"] is True
     assert mcp._compact(question).startswith(stub["json"])
     assert mcp._cost(out["text"]) <= 400
+    # Epo 2026-12-15: block_id with the question's id reads it whole.
+    text, cursor = "", None
+    while True:
+        args = {"id": "m_q", "block_id": "q1"} | ({"cursor": cursor} if cursor else {})
+        out = await mcp._fetch(args, _mcp_call())
+        assert mcp._cost(out["text"]) <= 400
+        assert out["metadata"]["format"] == "questions"
+        text += out["text"]
+        cursor = out.get("next_cursor")
+        if not cursor:
+            break
+    assert json.loads(text) == question
+    with pytest.raises(mcp.Refused, match="no question q9"):
+        await mcp._fetch({"id": "m_q", "block_id": "q9"}, _mcp_call())
 
 
 async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
@@ -539,8 +553,6 @@ async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
         if not cursor:
             break
     assert text == f"[tv] (table_view) \n    block: {mcp._compact(block)}"
-    with pytest.raises(mcp.Refused, match="one block of a note"):
-        await mcp._fetch({"id": "m_q", "block_id": "q1"}, _mcp_call())
     with pytest.raises(mcp.Refused, match="no top-level block b9"):
         await mcp._fetch({"id": "m_1", "block_id": "b9"}, _mcp_call())
     # A page after someone changed the block is refused, not joined.

@@ -7,6 +7,10 @@
 
 export type ListCanvasesParams = {
 /**
+ * Without a workspace filter, also include the shared canvases the caller can read across their workspaces
+ */
+includeShared?: boolean;
+/**
  * @minimum 1
  * @maximum 100
  */

@@ -41,6 +41,7 @@ import {
   type ChartData,
   type ChartKind,
   cardPaper,
+  drawPieAngles,
   filledSlices,
   LABELS_MAX,
   onScreen,
@@ -132,6 +133,7 @@ export function drawChart(
       ctx.lineTo(...onScreen(cx, cy, r, angle));
       ctx.stroke();
     }
+    drawPieAngles(ctx, chart.spokes, cx, cy, r);
     ctx.fillStyle = paper.text;
     ctx.textAlign = 'center';
     for (const { angle, reach, size = CHART_TEXT, text } of chart.labels) {

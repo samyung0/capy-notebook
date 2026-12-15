@@ -16,6 +16,7 @@ import type {
   DrawingBoardOptions,
   mountDrawingBoard,
 } from '@/features/blocksuite/drawingBoard';
+import type { StatisticsOpener } from '@/features/blocksuite/useStatisticsEditor';
 import {
   isAccessRefused,
   isRefusedRead,
@@ -172,6 +173,7 @@ export function useCanvasBoard(
     onBoard?: (board: CanvasBoard | null) => void;
     /** Where its plane cards open (`usePlaneEditor`). */
     openPlane?: PlaneOpener;
+    openStatistics?: StatisticsOpener;
     /** A workspace canvas's quizzes and sets for its cards. */
     workspace?: DrawingBoardOptions['workspace'];
     /** The page's URL for what fills the screen (Epo 2026-11-13): a plane's or
@@ -484,6 +486,7 @@ export function useCanvasBoard(
               else if (before && link.opened === before) link.close();
             },
             openPlane: latest.current.openPlane,
+            openStatistics: latest.current.openStatistics,
             readOnly: !tools,
             room: { doc },
             title: () => title.current,

@@ -14,8 +14,8 @@ use yrs::{Any, Map, Out, ReadTxn};
 use super::records::{self, Held, Layout, number_json};
 use super::{settle, shape_marks};
 
-pub const AREA_W: f64 = 1920.0;
-pub const AREA_H: f64 = 1200.0;
+pub const AREA_W: f64 = board_catalog::limits::ANSWER_AREA_WIDTH as f64;
+pub const AREA_H: f64 = board_catalog::limits::ANSWER_AREA_HEIGHT as f64;
 /// How far past the edge a point may sit and count as inside: a turned
 /// box's corners carry float error.
 const SLACK: f64 = 0.01;
@@ -92,7 +92,7 @@ fn turned([x, y, w, h]: [f64; 4], degrees: f64, [dx, dy]: [f64; 2]) -> [f64; 2] 
 }
 
 /// A box's corners as turned.
-fn corners(record: &Value) -> Vec<[f64; 2]> {
+pub(super) fn corners(record: &Value) -> Vec<[f64; 2]> {
     let Some(place @ [_, _, w, h]) = record_box(record) else {
         return Vec::new();
     };

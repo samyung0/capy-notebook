@@ -1,6 +1,7 @@
-/* Catppuccin palette for the file/material icon sprite (src/assets/catppuccin.svg).
-   One flavor per theme; only the colors the shipped icons reference. */
+/* Catppuccin palette for file icons and the coding editor.
+   https://catppuccin.com/palette/ */
 [data-theme="latte"] {
+  --ctp-base: #eff1f5;
   --ctp-blue: #1e66f5;
   --ctp-flamingo: #dd7878;
   --ctp-green: #40a02b;
@@ -18,6 +19,7 @@
 }
 
 [data-theme="mocha"] {
+  --ctp-base: #1e1e2e;
   --ctp-blue: #89b4fa;
   --ctp-flamingo: #f2cdcd;
   --ctp-green: #a6e3a1;
@@ -35,6 +37,7 @@
 }
 
 [data-theme="frappe"] {
+  --ctp-base: #303446;
   --ctp-blue: #8caaee;
   --ctp-flamingo: #eebebe;
   --ctp-green: #a6d189;

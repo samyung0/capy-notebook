@@ -32,6 +32,7 @@ import {
   DEFAULT_TURN,
   type Figure,
   type HiddenEdges,
+  type Turn,
 } from '@/features/solid/figure';
 import {
   newForm,
@@ -39,7 +40,11 @@ import {
   type SolidKind,
   type SolidMark,
 } from '@/features/solid/form';
-import { paintFigure, type SolidInk } from '@/features/solid/paint';
+import {
+  paintFigure,
+  type SolidInk,
+  solidCardScale,
+} from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { cardPaper, type Paper } from './boardData';
 
@@ -52,7 +57,10 @@ export const SOLID_KIND_NAMES: Record<SolidKind, () => string> = {
   hemisphere: m.drawing_board_solid_hemisphere,
   prism: m.drawing_board_solid_prism,
   pyramid: m.drawing_board_solid_pyramid,
+  rectangularPyramid: m.drawing_board_solid_rectangular_pyramid,
   sphere: m.drawing_board_solid_sphere,
+  surface: m.drawing_board_solid_surface,
+  triangularPyramid: m.drawing_board_solid_triangular_pyramid,
 };
 export const HIDDEN_EDGE_NAMES: Record<HiddenEdges, () => string> = {
   dashed: m.drawing_board_solid_dashed,
@@ -63,7 +71,7 @@ export const HIDDEN_EDGE_NAMES: Record<HiddenEdges, () => string> = {
 /** A solid card's lines in a paper's colours. */
 export const solidInk = (paper: Paper): SolidInk => ({
   ink: paper.ink,
-  quiet: paper.number,
+  quiet: paper.text,
 });
 
 /** What the editor adds (names, points, segments, angles, lengths), one entry
@@ -138,11 +146,11 @@ export class SolidElementModel extends GfxPrimitiveElementModel<{
   /** The card's drawing at its size, kept while nothing it is drawn from
    * changes: the board draws every frame of a pan. */
   #drawn: { figure: Figure; from: unknown[] } | null = null;
-  figureAt(w: number, h: number) {
+  figureAt(w: number, h: number, turn: Turn = this) {
     const from = [
       this.form,
-      this.yaw,
-      this.pitch,
+      turn.yaw,
+      turn.pitch,
       this.hiddenEdges,
       this.markList,
       w,
@@ -152,7 +160,7 @@ export class SolidElementModel extends GfxPrimitiveElementModel<{
       return this.#drawn.figure;
     const figure = cardFigure(
       this.form,
-      { pitch: this.pitch, yaw: this.yaw },
+      turn,
       this.hiddenEdges,
       this.markList,
       w,
@@ -233,12 +241,25 @@ const solidRenderer: ElementRenderer<SolidElementModel> = (
       .rotateSelf(model.rotate)
       .translateSelf(-w / 2, -h / 2)
   );
+  paintSolidCard(ctx, model, cardPaper(renderer.getColorScheme()), model);
+};
+
+/** The editor preview supplies its unsaved turn and the board supplies its stored one. */
+export function paintSolidCard(
+  ctx: CanvasRenderingContext2D,
+  model: SolidElementModel,
+  paper: Paper,
+  turn: Turn
+) {
+  const [, , w, h] = model.deserializedXYWH;
+  const scale = solidCardScale(w, h);
   paintFigure(
     ctx,
-    model.figureAt(w, h),
-    solidInk(cardPaper(renderer.getColorScheme()))
+    model.figureAt(w / scale, h / scale, turn),
+    solidInk(paper),
+    scale
   );
-};
+}
 
 /** The full-screen editor, set by its module so this one stays light. */
 let openEditor: (gfx: GfxController, model: SolidElementModel) => void = () =>

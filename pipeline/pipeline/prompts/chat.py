@@ -165,7 +165,9 @@ CAPTURE_RULE = (
         if FILES_EDITABLE
         else ""
     )
-    + "; never present the placeholder as content."
+    + "; never present the placeholder as content. `[OCR estimate]` marks an "
+    "approximate machine reading of a pictured formula: capture its page before "
+    "relying on its notation or numbers."
 )
 
 FOLLOW_REFERENCES_RULE = (

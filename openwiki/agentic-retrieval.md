@@ -655,7 +655,8 @@ formula-picture rule to picture triage; the chunker stays at v12:
 The placeholder is indexed as printed, with no tokenizer change, and the
 figure stage reads only `image` and `chart` blocks, so a formula picture
 leaves the figure list. Parsed books keep their chunks; only new parses gain
-placeholders. Nothing transcribes formula pictures at parse time: the chat
+placeholders. A PDF picture formula can gain an approximate reading at
+ingest (below, decision 2026-12-15); the chat
 prompt says `[formula]` marks a formula printed as a picture, to be
 read from a page capture when a question needs it and never presented as
 content, and the generate prompt
@@ -666,6 +667,34 @@ real figures pass the tests), and music notation and score excerpts are not
 caught by the six tests, so they can lose their figure records. Stencil-mask
 rewriting and ODL's `--content-safety-off tiny` are not in v7 to v12; the
 tiny-text filter stays on.
+
+**Searchable PDF picture formulas.** With `CAPY_FORMULA_OCR_SOCKET` set,
+the ingest worker runs [formula OCR](../pipeline/pipeline/ingest/formula.py)
+after the scan reads and before chunking. It considers the parser's picture
+equations and unlabelled native images up to 5% of page height. The decoder
+sandbox renders small PNGs from the repaired PDF when present, otherwise the
+original. The [shared service](deployment-runbook.md#77-formula-ocr)
+checks ink, colour and connected components, then reads likely expressions.
+Identical crops share a read within a file. Repeated pictures at the same
+header or footer position are suppressed.
+
+The estimate stays in the passage text the agents read and joins keyword and
+embedding search (decision 2026-12-15). It keeps the source box and `[formula]`
+marker, including markers already spliced into paragraphs. The chat prompt
+calls `[OCR estimate]` an approximate machine reading of a pictured formula, to
+be checked on the captured page (`capture_page`; MCP clients use `view_pages`)
+before relying on its notation or numbers, and the generate prompt never copies
+it into an item. Extraction confidence ignores the reading, which is never in
+the text layer. Already indexed files keep their chunks. Both the coordinator
+and the worker include the OCR version in the PDF donor key.
+
+OCR is best effort and the file always ends ready with the readings obtained.
+A crop the model rejects (422) or a batch the sandbox cannot render has no
+reading, and the next batch continues. Only a service outage (connect error,
+5xx, transport timeout) or the 120 s per-file budget marks the result
+incomplete: its key ends in `:incomplete`, so later uploads of the same PDF
+are parsed again rather than reusing it. Unread scan pages still take priority
+and leave the key null.
 
 Parsers v13 (2026-10-12; evidence in
 `bench/parsers/reports/2026-10-12-v12-vs-mineru-unseen-books.md`) and v14

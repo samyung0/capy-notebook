@@ -2177,7 +2177,7 @@ html.dark:not([data-board-light]) .capy-board {
   cursor: var(--capy-eraser-cursor);
 }
 
-.capy-plane-editor button {
+.capy-plane-editor button:not(:where(.capy-surface-dialog *, .capy-field *)) {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
@@ -2190,7 +2190,8 @@ html.dark:not([data-board-light]) .capy-board {
   border-radius: var(--radius-toolbar-button);
 }
 
-.capy-plane-editor button:hover {
+.capy-plane-editor
+  button:not(:where(.capy-surface-dialog *, .capy-field *)):hover {
   background: var(--affine-hover-color);
 }
 
@@ -2953,6 +2954,85 @@ html.dark:not([data-board-light]) .capy-board {
    and the tools then Reset, Front, Side and Top along the bottom. A drag on the
    paper turns it. On a phone too narrow for the panel beside the menu, the panel
    goes under it. */
+/* The first label move creates a mark. Keep the drawing in place when
+   the conversion warning replaces the hint. */
+.capy-solid-drag-hint {
+  display: grid;
+}
+.capy-solid-drag-hint > span {
+  grid-area: 1 / 1;
+}
+.capy-solid-drag-hint [aria-hidden="true"] {
+  visibility: hidden;
+}
+.capy-solid-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  touch-action: none;
+  border: 0;
+}
+.capy-solid-preview > div {
+  position: absolute;
+  inset: 8px 8px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+  font-size: 14px;
+  color: var(--affine-text-primary-color);
+  pointer-events: none;
+}
+.capy-solid-preview button {
+  pointer-events: auto;
+}
+.capy-solid-label-actions {
+  position: absolute;
+  top: 8px;
+  right: 132px;
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 140px);
+}
+.capy-solid-editor .capy-solid-label-actions button {
+  height: 40px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--affine-text-primary-color);
+  text-align: center;
+  background: var(--affine-background-overlay-panel-color);
+  border: 1px solid var(--affine-border-color);
+}
+.capy-solid-editor .capy-solid-label-actions button[aria-pressed="true"] {
+  color: var(--affine-primary-color);
+  border-color: currentColor;
+}
+/* From 420 px to 660 px the actions go down the right edge in a column. */
+@container viewport (width >= 420px) {
+  .capy-solid-label-actions {
+    top: 56px;
+    right: 8px;
+    flex-direction: column;
+    max-width: 120px;
+    text-align: center;
+  }
+}
+@container viewport (width >= 660px) {
+  .capy-solid-label-actions {
+    top: 8px;
+    right: 132px;
+    flex-direction: row;
+    max-width: calc(100% - 140px);
+    text-align: inherit;
+  }
+}
+
 .capy-solid-editor[data-tool="select"] canvas {
   cursor: grab;
 }
@@ -2961,16 +3041,33 @@ html.dark:not([data-board-light]) .capy-board {
   cursor: grabbing;
 }
 
+.capy-surface-dialog {
+  width: min(424px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 16px;
+  margin: auto;
+  color: var(--affine-text-primary-color);
+  background: var(--affine-background-overlay-panel-color);
+  border-radius: var(--radius-toolbar);
+  box-shadow: var(--shadow-pop);
+}
+
+.capy-surface-dialog::backdrop {
+  background: rgb(0 0 0 / 28%);
+}
+
 .capy-solid-panel {
   position: absolute;
-  top: 8px;
+  top: 56px;
   left: 8px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: 230px;
-  padding: 12px;
+  gap: 7px;
+  width: calc(100% - 16px);
+  max-height: min(52%, calc(100% - 124px));
+  padding: 10px;
+  overflow: auto;
   font-size: 13px;
   color: var(--affine-text-primary-color);
   background: var(--affine-background-overlay-panel-color);
@@ -2979,9 +3076,12 @@ html.dark:not([data-board-light]) .capy-board {
   box-shadow: var(--shadow-pop);
 }
 
-@container viewport (width < 380px) {
+@container viewport (width >= 420px) {
   .capy-solid-panel {
-    top: 56px;
+    top: 8px;
+    gap: 10px;
+    width: min(272px, calc(100% - 16px));
+    padding: 12px;
   }
 }
 
@@ -2992,9 +3092,12 @@ html.dark:not([data-board-light]) .capy-board {
   justify-content: space-between;
 }
 
-.capy-solid-panel select,
-.capy-solid-panel input {
+/* The text, range and check inputs left native; selects and number fields
+   are the shared components (solidFields.tsx). */
+.capy-solid-panel
+input:where([type="text"], [type="range"], [type="checkbox"]) {
   box-sizing: border-box;
+  width: 76px;
   min-width: 0;
   height: 30px;
   padding: 0 8px;
@@ -3005,24 +3108,96 @@ html.dark:not([data-board-light]) .capy-board {
   border-radius: 6px;
 }
 
-.capy-solid-panel input {
+/* A shared field (30 px, as the panel's buttons) with its error under it. */
+.capy-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.capy-solid-panel :is(label, .capy-build-actions) > .capy-select-field {
+  flex: 1 1 auto;
+}
+.capy-solid-panel .capy-number-field {
+  flex: none;
   width: 76px;
 }
 
-/* A stacked part (Epo 2026-12-06, C1, board 12's panel): "On top" in the quiet
-   colour, then + Solid under the fields, as wide as them. */
-.capy-solid-on-top > span {
+.capy-solid-panel .capy-solid-label-field input {
+  width: 58%;
+}
+.capy-angle-symbols {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+.capy-solid-panel .capy-angle-symbols button {
+  height: 32px;
+  padding: 0;
+  font:
+    italic 19px "Times New Roman",
+    serif;
+  color: inherit;
+  cursor: pointer;
+  background: var(--affine-background-primary-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+}
+.capy-solid-panel .capy-angle-symbols button:is(:hover, :focus-visible) {
+  background: var(--affine-hover-color);
+  border-color: var(--affine-primary-color);
+}
+
+.capy-solid-sizes,
+.capy-solid-ratio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.capy-solid-ratio .capy-number-field {
+  width: 100%;
+}
+.capy-solid-actions {
+  display: flex;
+  gap: 8px;
+}
+.capy-solid-sizes label {
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  align-items: start;
+  min-width: 0;
+}
+.capy-solid-sizes .capy-number-field {
+  width: 100%;
+}
+.capy-solid-turn {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.capy-solid-turn label {
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.capy-solid-turn .capy-number-field {
+  width: 66px;
+}
+
+.capy-solid-turn .capy-number-field > div {
+  padding: 0 4px;
+}
+
+.capy-solid-on-top > span:first-child {
   color: var(--affine-text-secondary-color);
 }
 
-.capy-solid-add {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.capy-solid-add-button {
+.capy-solid-panel .capy-solid-add-button {
   box-sizing: border-box;
-  width: 76px;
+  width: 100%;
   height: 28px;
   padding: 0 6px;
   font: inherit;
@@ -3035,7 +3210,7 @@ html.dark:not([data-board-light]) .capy-board {
 
 .capy-solid-add-button:disabled {
   cursor: default;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .capy-solid-add-button:focus-visible {
@@ -3043,19 +3218,25 @@ html.dark:not([data-board-light]) .capy-board {
   outline-offset: -1px;
 }
 
-.capy-solid-panel select:focus-visible,
-.capy-solid-panel input:focus-visible {
+.capy-solid-panel
+  input:where([type="text"], [type="range"], [type="checkbox"]):focus-visible {
   outline: 2px solid var(--affine-primary-color);
   outline-offset: -1px;
 }
 
 /* The tools, a divider, then the views as words; a narrow phone takes the views
-   onto a second row. */
+   onto a second row, without the divider. (Wrapping wider would let the
+   centred bar shrink to half the screen.) */
 .capy-solid-row {
   align-items: center;
 }
 
+.capy-solid-row:has(.capy-solid-views) {
+  flex-wrap: wrap;
+}
+
 .capy-solid-divider {
+  display: none;
   width: 1px;
   height: 22px;
   margin: 0 4px;
@@ -3064,24 +3245,24 @@ html.dark:not([data-board-light]) .capy-board {
 
 .capy-solid-views {
   display: flex;
+  flex-basis: 100%;
   gap: 2px;
   align-items: center;
+  justify-content: center;
 }
 
-/* Too narrow for one row: the editor's views go under its tools, without the
-   divider. (Wrapping wider would let the centred bar shrink to half the screen.) */
-@container viewport (width < 420px) {
+@container viewport (width >= 420px) {
   .capy-solid-row:has(.capy-solid-views) {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .capy-solid-views {
-    flex-basis: 100%;
-    justify-content: center;
+    flex-basis: auto;
+    justify-content: normal;
   }
 
   .capy-solid-divider {
-    display: none;
+    display: block;
   }
 }
 
@@ -3147,4 +3328,271 @@ html.dark:not([data-board-light]) .capy-board {
 .capy-solid-look svg {
   width: 18px;
   height: 18px;
+}
+
+.capy-solid-panel.capy-reshape {
+  gap: 7px;
+}
+@container viewport (width >= 420px) {
+  .capy-solid-panel.capy-reshape {
+    gap: 9px;
+  }
+}
+.capy-plane-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+.capy-plane-points label {
+  flex-direction: column;
+  gap: 3px;
+  align-items: stretch;
+}
+.capy-solid-panel[data-slice]:has(.capy-plane-points) {
+  height: 314px;
+}
+/* Keep the projection fixed as picks add percentage fields. */
+.capy-solid-panel[data-slice] {
+  height: 270px;
+}
+@container viewport (width >= 420px) {
+  .capy-solid-panel[data-slice] {
+    height: 284px;
+  }
+}
+.capy-build-actions.capy-slice-row {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.capy-slice-row > span:first-child {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 50%;
+}
+.capy-slice-row > span[data-picked="true"] {
+  color: white;
+  background: #7557df;
+}
+.capy-slice-wait {
+  flex: 1;
+  padding: 0 8px;
+  line-height: 28px;
+  color: var(--affine-text-secondary-color);
+  border: 1px dashed var(--affine-border-color);
+  border-radius: 6px;
+}
+.capy-slice-row .capy-number-field {
+  width: 72px;
+}
+
+.capy-solid-panel[data-slice] input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--affine-primary-color);
+}
+.capy-solid-panel[data-slice] > .capy-build-actions:last-child {
+  margin-top: auto;
+}
+.capy-solid-panel.capy-build[data-round-cut] {
+  gap: 7px;
+  height: 366px;
+}
+.capy-solid-panel[data-round-cut] .capy-reshape-head label {
+  gap: 6px;
+  width: auto;
+}
+.capy-round-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+.capy-solid-panel .capy-round-numbers label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  font-size: 12px;
+}
+.capy-round-numbers .capy-number-field {
+  width: 100%;
+}
+.capy-solid-panel[data-round-cut] label > .capy-select-field {
+  max-width: 68%;
+}
+.capy-solid-panel[data-round-cut] input[type="range"] {
+  height: 20px;
+}
+.capy-solid-editor .capy-solid-panel > * {
+  flex-shrink: 0;
+}
+.capy-reshape-head,
+.capy-reshape-value,
+.capy-reshape-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.capy-reshape-head strong {
+  font-size: 15px;
+}
+.capy-solid-panel[data-round-cut] .capy-reshape-head strong {
+  font-size: 13px;
+}
+.capy-reshape-head button,
+.capy-reshape-step button,
+.capy-build-actions button:not(:where(.capy-field *)),
+.capy-build > button {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--affine-text-primary-color);
+  border: 1px solid var(--affine-border-color);
+}
+.capy-reshape-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.capy-reshape-fields > div {
+  overflow: hidden;
+  border: 1px solid var(--affine-border-color);
+  border-radius: 8px;
+}
+.capy-reshape-value {
+  gap: 4px;
+  justify-content: center;
+  height: 29px;
+  font-size: 12px;
+}
+.capy-reshape-step button {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+.capy-reshape-step button + button {
+  border-left-width: 1px;
+}
+.capy-reshape .capy-reshape-step button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+.capy-build-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.capy-build-actions > button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.capy-build-actions > button,
+.capy-build > button {
+  border-radius: 6px;
+}
+.capy-reshape .capy-build-actions > button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.capy-deform-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.capy-deform-vertices {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+.capy-build-actions.capy-deform-vertices > button {
+  min-width: 0;
+  padding: 0;
+}
+.capy-deform-pick > span {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+.capy-build-offset {
+  display: grid;
+  grid-template-columns: 1.2fr repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+.capy-build-offset .capy-number-field {
+  width: 100%;
+}
+.capy-build-offset[aria-hidden] {
+  font-size: 12px;
+  color: var(--affine-text-secondary-color);
+}
+.capy-solid-actions .capy-solid-add-button {
+  flex: 1 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+.capy-solid-panel[data-net] {
+  height: 335px;
+}
+.capy-solid-panel[data-net] input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--affine-primary-color);
+}
+.capy-build-actions.capy-net-layouts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.capy-net-layouts > button {
+  height: 38px;
+  padding: 4px;
+}
+.capy-net-layouts svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.capy-net-layouts button[aria-pressed="true"] svg {
+  color: var(--affine-primary-color);
+}
+.capy-net-progress output {
+  min-width: 38px;
+  text-align: right;
+}
+.capy-solid-panel[data-net] label > .capy-select-field {
+  max-width: 60%;
+}
+.capy-solid-panel[data-net] .capy-build-actions:last-child {
+  margin-top: auto;
+}
+.capy-build .capy-fold-range {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--affine-primary-color);
+}
+.capy-solid-panel[data-net] .capy-fold-range {
+  min-width: 0;
+  height: 22px;
+}
+.capy-build-actions button[data-primary],
+.capy-build-actions button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--affine-primary-color) 10%, transparent);
+  border-color: var(--affine-primary-color);
+}
+.capy-reshape-hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--affine-text-secondary-color);
+}
+.capy-reshape-hint[data-blocked] {
+  font-weight: 600;
+  color: var(--affine-text-primary-color);
+}
+/* A status row keeps two lines while empty, so the view stays still as an
+   error comes and goes. */
+.capy-reshape-hint[role="status"] {
+  min-height: 32px;
 }

@@ -8,6 +8,8 @@ fetch with the canvas's id answers its records in `text`, a JSON list in z-order
 
 seen is a hash of the record as stored. edit, replace and remove name it: if someone changed the record since you read it, the whole call is refused with code stale and those records as they are now; send the ops again with the new seen. edit_canvas answers each record it wrote with its new seen, so the next call needs no fetch.
 
+For a visual check after editing, call fetch with only the canvas id and `"preview":{"x":-40,"y":-40}`. This heavy call returns a WebP of {{.Limit.ANSWER_AREA_WIDTH}} × {{.Limit.ANSWER_AREA_HEIGHT}} board units starting at that integer top left. Choose the corner from the records, leaving space for labels. Check metadata.area and version before judging the crop. The question renderer leaves out workspace-only cards and mind maps, and records holding a character it cannot draw (metadata.omitted lists those in the area), and draws unresolved pictures, and pictures over 1 MiB, as placeholders (missing_images). Check labels, angles, clipping and line styles against the question. Move the window for the rest of a large diagram. The image is temporary. A question board or submitted drawing already comes with a picture on the first ordinary fetch.
+
 ## Records
 
 - Every record but a connector, group or mind map has x, y, w and h: its box in board units (pixels at 100% zoom), x to the right and y down. The origin means nothing: draw from (0, 0), or beside the bounds fetch gave. rotate turns a record clockwise about its centre, in degrees. `"hidden": true` leaves a record undrawn (the editor hides a folded mind map's nodes this way).
@@ -39,7 +41,7 @@ A colour is a CSS colour string such as `"#84cfff"`, or `{"light": "#000000", "d
 Each page gives its types' keys:
 
 - canvas-shapes: shape (a rectangle, ellipse, triangle and more, with text), text, connector (a line or arrow, free or between records) and group.
-- canvas-math: plane (a coordinate plane with its graph), formula (LaTeX) and chart (bar or pie).
+- canvas-math: plane (a coordinate plane with its graph), formula (LaTeX) chart (bar or pie) and statistics (blank exam grid, box plot, histogram, frequency polygon, cumulative frequency curve or stem-and-leaf diagram).
 - canvas-cards: note (a card of paragraphs, lists and images), image, material (a quiz, flashcard set or film), link and picture (an emoji).
 - canvas-mindmaps: mindmap (shapes joined as a tree).
 - canvas-geometry: a shape's figure (points, segments, angles and labels marked on a circle or polygon with no axes, as question papers draw figures), polygons of their own corners, rules that keep points where they belong (on planes too), and solid (a 3D solid with its marks).

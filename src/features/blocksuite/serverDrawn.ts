@@ -53,7 +53,7 @@ export const PICTURE_KINDS = [...ROWS].flatMap(([kind, row]) =>
 );
 
 /** The kinds each one of a board's PICTURES_MAX (their rows' `assets.counts`,
- * as collab counts them): `affine:image`, a film's card later. */
+ * as collab counts them): `affine:image`. */
 export const COUNTED_KINDS = [...ROWS].flatMap(([kind, row]) =>
   row.assets.counts ? [kind] : []
 );
@@ -259,7 +259,7 @@ async function codedRefusal(latex: string) {
 
 /* Pictures (Epo 2026-12-10, P8): every question board's rule, a student's
  * answer's too, since the server resolves each picture when it draws one.
- * Pictures and films count together, by the board's blocks (COUNTED_KINDS),
+ * Pictures count by the board's blocks (COUNTED_KINDS),
  * as collab counts an agent's: two blocks showing one file count twice (Epo
  * 2026-12-11). A question's check counts the files a canvas names
  * (validation.ts), as Go's save does; its count and words are picturesMax.ts's. */
@@ -276,15 +276,13 @@ export const pictureAddRefusal = (
   board.sample
     ? m.drawing_sample_no_pictures()
     : held >= PICTURES_MAX
-      ? tooManyPictures(isServerDrawn(board))
+      ? tooManyPictures()
       : null;
 
-/** Why Done refuses `board` holding `count` picture blocks: one opened from
+/** Why Done refuses a board holding `count` picture blocks: one opened from
  * an older draft may hold more than a paste allows. */
-export const picturesRefusal = (
-  count: number,
-  board: { canvas: boolean; sample: boolean }
-) => (count > PICTURES_MAX ? tooManyPictures(isServerDrawn(board)) : null);
+export const picturesRefusal = (count: number) =>
+  count > PICTURES_MAX ? tooManyPictures() : null;
 
 /* Numbers (Epo 2026-12-12): each kept to what the editor makes, the board
  * catalog's `ranges`, and every other within its overflow guard
@@ -342,6 +340,7 @@ export function rangeName({ kinds, what }: CatalogRange) {
     case 'radius':
       return m.drawing_board_range_corner_radius();
     case 'ppu':
+    case 'ppuY':
       return m.drawing_board_range_graph_zoom();
     case 'rows':
       return m.drawing_board_range_graph_rows();
@@ -463,8 +462,7 @@ function guardOutside(
 
 /** Why Done refuses one of a board's items for a number it holds past what
  * the editor makes (`outside`) or past the guard (`guardOutside`), or null;
- * a note also for its blocks past
- * NOTE_BLOCKS_MAX and a numbered item's stored order past LIST_ORDER_MAX,
+ * a note also for a numbered item's stored order past LIST_ORDER_MAX,
  * which hold because the server draws the board. `blocks` are the block's
  * own map and those under it, as `boardItems` reads them. */
 function boundRefusal(
@@ -472,11 +470,6 @@ function boundRefusal(
   blocks: readonly unknown[] = []
 ): string | null {
   if (!(record instanceof Y.Map)) return null;
-  if (
-    record.get('sys:flavour') === 'affine:note' &&
-    blocks.length - 1 > LIMITS.NOTE_BLOCKS_MAX
-  )
-    return m.drawing_board_note_blocks({ max: LIMITS.NOTE_BLOCKS_MAX });
   let found = outside(record);
   for (const block of blocks) {
     const order = block instanceof Y.Map ? block.get('prop:order') : null;
@@ -566,16 +559,29 @@ export function boardItems(
   blocks: Y.Map<unknown>,
   formulas: (value: unknown) => readonly string[]
 ): BoardItem[] {
-  const tree = (id: string): unknown[] => {
-    const block = blocks.get(id);
-    if (!(block instanceof Y.Map)) return [];
-    const children = block.get('sys:children');
-    return [
-      block,
-      ...(children instanceof Y.Array
-        ? children.toArray().flatMap((child) => tree(String(child)))
-        : []),
-    ];
+  // A block's children are ids. Their depth is independent of JSON nesting.
+  // Stop at the same child as the picture reader, before allocating its subtree.
+  const tree = (root: string) => {
+    const values: unknown[] = [];
+    const visit = (id: string, depth: number): string | null => {
+      if (depth > LIMITS.NOTE_DEPTH_MAX)
+        return m.drawing_board_note_depth({ max: LIMITS.NOTE_DEPTH_MAX });
+      const block = blocks.get(id);
+      if (!(block instanceof Y.Map)) return null;
+      values.push(block);
+      if (values.length - 1 > LIMITS.NOTE_BLOCKS_MAX)
+        return m.drawing_board_note_blocks({ max: LIMITS.NOTE_BLOCKS_MAX });
+      const children = block.get('sys:children');
+      if (children instanceof Y.Array) {
+        for (const child of children) {
+          const issue = visit(String(child), depth + 1);
+          if (issue) return issue;
+        }
+      }
+      return null;
+    };
+    const bound = visit(root, 0);
+    return { bound, values };
   };
   return [
     ...own.elements.map(({ id, yMap }) => ({
@@ -586,9 +592,9 @@ export function boardItems(
       values: [drawnOf(yMap)],
     })),
     ...own.blocks.map(({ id }) => {
-      const values = tree(id);
+      const { bound, values } = tree(id);
       return {
-        bound: boundRefusal(values[0], values),
+        bound: bound ?? boundRefusal(values[0], values),
         formulas: values.flatMap(formulas),
         id,
         // The block on the canvas, then the blocks under it, drawn whole.
@@ -603,17 +609,21 @@ export type Finding = { id: string; message: string };
 
 /** Every finding on a board the server may draw, lazily, in the order Done
  * says the first: each item's characters, then each item's numbers past the
- * editor's, then each item's inline formulas under the formula card's rule. A "pick an existing canvas" mode would read
- * them all and remove their items (plan §12). */
+ * editor's, then each item's inline formulas under the formula card's rule. An imported canvas also
+ * checks card formulas here, since its formulas bypass the editor’s Save. */
 export async function* findings(
-  items: readonly BoardItem[]
+  items: readonly BoardItem[],
+  source?: 'workspace'
 ): AsyncGenerator<Finding> {
   for (const { id, latex = [], values } of items) {
     const char = refusedValue(values);
     if (char) yield { id, message: characterRefusal(char) };
     else
       for (const formula of latex) {
-        const message = await codedRefusal(formula);
+        const message =
+          source === 'workspace'
+            ? await inlineRefusal(formula)
+            : await codedRefusal(formula);
         if (message) {
           yield { id, message };
           break;

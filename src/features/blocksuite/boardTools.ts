@@ -154,10 +154,16 @@ import {
   type SolidElementModel,
 } from './boardSolid';
 import {
+  canEditStatistics,
+  editStatistics,
+  type StatisticsElementModel,
+} from './boardStatistics';
+import {
   POLYGON_CORNERS_MAX,
   POLYGON_CORNERS_MIN,
   regularPolygon,
 } from './polygonShape';
+import { type StatisticsKind, statisticsName } from './statisticsData';
 
 type Vec = [number, number];
 
@@ -621,6 +627,14 @@ const PANEL: { items: PanelItem[]; label: () => string }[] = [
           '<path d="M12 3 3 18h13l5-4zM12 3l4 15"/><path stroke-dasharray="3 2.5" d="M12 3 8 14h13M8 14l-5 4"/>',
         ],
         [
+          'triangularPyramid',
+          '<path d="M12 3 3 18l12 2 6-7zM12 3l3 17"/><path stroke-dasharray="3 2.5" d="M3 18l18-5"/>',
+        ],
+        [
+          'rectangularPyramid',
+          '<path d="M12 4 1.5 18h16l5-4zM12 4l5.5 14"/><path stroke-dasharray="3 2.5" d="M12 4 6.5 14h16M6.5 14l-5 4"/>',
+        ],
+        [
           'cylinder',
           '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5v-13"/><path stroke-dasharray="3 2.5" d="M5 18.5c0-1.4 3-2.5 7-2.5s7 1.1 7 2.5"/>',
         ],
@@ -636,6 +650,10 @@ const PANEL: { items: PanelItem[]; label: () => string }[] = [
         [
           'hemisphere',
           '<path d="M3.5 16a8.5 8.5 0 0 1 17 0c0 1.4-3.8 2.5-8.5 2.5S3.5 17.4 3.5 16"/><path stroke-dasharray="3 2.5" d="M3.5 16c0-1.4 3.8-2.5 8.5-2.5s8.5 1.1 8.5 2.5"/>',
+        ],
+        [
+          'surface',
+          '<path d="m2 18 5-14 14 5-4 12zM7 4l10 17"/><path stroke-dasharray="3 2" d="m2 18 19-9"/>',
         ],
         [
           'frustum',
@@ -1826,6 +1844,29 @@ export const boardToolbar = [
     },
     id: BlockFlavourIdentifier('affine:surface:chart'),
   }),
+  ToolbarModuleExtension({
+    config: {
+      actions: [
+        {
+          generate: () => ({
+            icon: html`${hugeIcon(Pen01Icon)}`,
+            label: m.drawing_board_edit_chart(),
+            run: (ctx: ToolbarContext) => {
+              editStatistics(
+                ctx.gfx,
+                ctx.getSurfaceModels()[0] as unknown as StatisticsElementModel
+              );
+            },
+            tooltip: m.drawing_board_edit_chart(),
+          }),
+          id: 'a.edit',
+          when: (ctx: ToolbarContext) =>
+            onlyOne(ctx) && canEditStatistics(ctx.gfx),
+        },
+      ],
+    },
+    id: BlockFlavourIdentifier('affine:surface:statistics'),
+  }),
   // A solid's Edit and its hidden edges (Epo 2026-12-05, the mock's toolbar).
   ToolbarModuleExtension({
     config: {
@@ -1954,6 +1995,7 @@ const NEW_CHART = {
 } as const;
 
 type PieceKind =
+  | StatisticsKind
   | 'bar'
   | 'cart'
   | 'deriv'
@@ -1984,13 +2026,20 @@ type Piece = {
  * it has no key: M (the slot's) opens an empty one. */
 const PIECE_TIPS: Record<PieceKind, { key?: string; tip: () => string }> = {
   bar: { key: 'B', tip: m.drawing_board_bar_chart },
+  box: { tip: () => statisticsName('box') },
   cart: { key: 'G', tip: m.drawing_board_coordinate_plane },
+  cumulativeFrequency: { tip: () => statisticsName('cumulativeFrequency') },
   deriv: { tip: m.drawing_board_derivative },
+  examBars: { tip: () => statisticsName('examBars') },
+  examGrid: { tip: () => statisticsName('examGrid') },
+  frequencyPolygon: { tip: () => statisticsName('frequencyPolygon') },
+  histogram: { tip: () => statisticsName('histogram') },
   int: { tip: m.drawing_board_integral },
   mindmap: { tip: m.drawing_board_mind_map },
   pie: { key: '⇧ B', tip: m.drawing_board_pie_chart },
   polar: { key: '⇧ G', tip: m.drawing_board_polar_plane },
   sqrt: { tip: m.drawing_board_square_root },
+  stemLeaf: { tip: () => statisticsName('stemLeaf') },
   sum: { tip: m.drawing_board_sum },
 };
 
@@ -2053,6 +2102,48 @@ const CHART_PIECES: Piece[] = [
     x: 22,
     y: 25,
   },
+];
+
+const statPiece = (kind: StatisticsKind, body: string): Piece => ({
+  body,
+  dy: -9,
+  h: 34,
+  kind,
+  r: 0,
+  viewBox: '0 0 40 34',
+  w: 40,
+  x: 0,
+  y: 0,
+});
+const STATISTICS_PIECES = [
+  statPiece(
+    'box',
+    '<rect x="9" y="8" width="21" height="16" rx="1" fill="#1e96eb"/><path d="M2 10v12M2 16h7m21 0h8m0-6v12M17 8v16M1 30h38" stroke="#173654" stroke-width="2"/>'
+  ),
+  statPiece(
+    'histogram',
+    '<path d="M2 31V17h7v14m12 0V13h17v18" fill="#1e96eb"/><path d="M9 31V3h12v28" fill="#173654"/><path d="M1 31h38" stroke="#173654" stroke-width="2"/>'
+  ),
+  statPiece(
+    'frequencyPolygon',
+    '<path d="M2 2v29h36" fill="none" stroke="#173654" stroke-width="2"/><path d="M7 23L16 7l10 5 9 14" fill="none" stroke="#1e96eb" stroke-width="3"/><path d="M7 23h0M16 7h0M26 12h0M35 26h0" stroke="#173654" stroke-width="5" stroke-linecap="round"/>'
+  ),
+  statPiece(
+    'cumulativeFrequency',
+    '<path d="M2 2v29h36" fill="none" stroke="#173654" stroke-width="2"/><path d="M3 29C25 29 12 4 37 4" stroke="#1e96eb" stroke-width="3" fill="none"/><path d="M14 24h0M20 15h0M27 6h0" stroke="#173654" stroke-width="5" stroke-linecap="round"/>'
+  ),
+  statPiece(
+    'examGrid',
+    '<path d="M4 4h32v26H4z" fill="#e6f4ff"/><path d="M4 4h32v26M4 10.5h32M4 17h32M4 23.5h32M12 4v26M20 4v26M28 4v26" stroke="#1e96eb" stroke-width="1.4" fill="none"/><path d="M4 1v29h35" fill="none" stroke="#173654" stroke-width="2.5"/>'
+  ),
+  statPiece(
+    'stemLeaf',
+    '<path d="M11 1v32" stroke="#173654" stroke-width="2"/><path d="M2 6h5M2 17h5M2 28h5" stroke="#173654" stroke-width="4"/><path d="M15 6h6m3 0h6M15 17h6m3 0h6m3 0h6M15 28h6" stroke="#1e96eb" stroke-width="4"/>'
+  ),
+  statPiece(
+    'examBars',
+    '<path d="M4 30V16h8v14m16 0V10h8v20" fill="#1e96eb"/><path d="M16 30V6h8v24" fill="#173654"/><path d="M1 30h38M5 12h6m6-10h6m6 4h6" stroke="#173654" stroke-width="2"/>'
+  ),
 ];
 
 const FORMULA_PIECES: Piece[] = [
@@ -2162,6 +2253,16 @@ export function placePiece(gfx: GfxController, kind: PieceKind, [cx, cy]: Vec) {
   } else if (kind === 'bar' || kind === 'pie') {
     const { h, w } = NEW_CHART[kind];
     finishPlacing(gfx, addChart(gfx, centred(w, h), kind));
+  } else if (
+    kind === 'examBars' ||
+    kind === 'examGrid' ||
+    kind === 'box' ||
+    kind === 'frequencyPolygon' ||
+    kind === 'cumulativeFrequency' ||
+    kind === 'histogram' ||
+    kind === 'stemLeaf'
+  ) {
+    editStatistics(gfx, { box: centred(600, 360), kind });
   } else if (kind === 'mindmap') {
     finishPlacing(gfx, addMindmap(gfx, [cx, cy]));
   } else {
@@ -2400,7 +2501,7 @@ const MISC_GROUPS: {
     label: m.drawing_board_diagrams,
     tiles: [...CHART_PIECES]
       .reverse()
-      .concat(MINDMAP_PIECE)
+      .concat(STATISTICS_PIECES, MINDMAP_PIECE)
       .map((piece) => ({ piece })),
   },
   /** The workspace canvas's Formulas, whose slot there holds GIFs and stickers
@@ -2573,6 +2674,14 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
         justify-content: center;
         width: 40px;
         height: 30px;
+      }
+      .tile[data-kind="examBars"], .tile[data-kind="examGrid"], .tile[data-kind="frequencyPolygon"], .tile[data-kind="cumulativeFrequency"], .tile[data-kind="stemLeaf"] {
+        min-width:0;
+        overflow-wrap:anywhere;
+        height:auto;
+        min-height:60px;
+        text-align:center;
+        line-height:1.1;
       }
       .tile[data-kind] .art {
         filter: ${unsafeCSS(PIECE_SHADOW)};
@@ -3965,7 +4074,7 @@ export const sheetTools = (board: BoardKind) => [
 
 const boardKinds = new WeakMap<
   BlockStdScope,
-  { board: BoardKind; drawn: boolean; images: boolean }
+  { board: BoardKind; drawn: boolean; images: boolean; statistics: boolean }
 >();
 /** Says which board a mounted editor is, whether it takes images, for what
  * its Misc panel offers, and whether the server may draw it (serverDrawn.ts),
@@ -3974,8 +4083,9 @@ export const markBoard = (
   std: BlockStdScope,
   board: BoardKind,
   images: boolean,
-  drawn: boolean
-) => boardKinds.set(std, { board, drawn, images });
+  drawn: boolean,
+  statistics: boolean
+) => boardKinds.set(std, { board, drawn, images, statistics });
 /** The board a std belongs to, as `markBoard` set it. */
 export const boardKindOf = (std: BlockStdScope) => boardKinds.get(std)?.board;
 /** Whether the server may draw the board a std belongs to: a question's
@@ -3989,9 +4099,15 @@ export const serverDrawnBoard = (std: BlockStdScope) =>
  * workspace canvas's. */
 const tileFits = (
   tile: MiscTile,
-  { board, images }: { board?: BoardKind; images?: boolean } = {}
+  {
+    board,
+    images,
+    statistics,
+  }: { board?: BoardKind; images?: boolean; statistics?: boolean } = {}
 ) => {
   if ('pick' in tile) return !!images;
+  if ('piece' in tile && STATISTICS_PIECES.includes(tile.piece))
+    return !!statistics;
   return (
     board === 'workspace' ||
     ('piece' in tile && CHART_PIECES.includes(tile.piece))

@@ -34,12 +34,14 @@ export type DrawingBoardOptions = {
   images?: import('./boardImages').BoardImages;
   onChange?: () => void;
   onEditor?: (cardId: string | null) => void;
+  openStatistics?: import('./useStatisticsEditor').StatisticsOpener;
   openPlane?: import('@/features/graph/planeEditing').PlaneOpener;
   /** A student's answer: its planes offer no measured sizes or lengths. */
   answering?: boolean;
   /** A board the server may draw: its formula cards refuse what its picture
    * can't draw. */
   serverDrawn?: boolean;
+  onCopyCanvas?: () => void;
   plane?: boolean;
   readOnly?: boolean;
   locked?: boolean;
@@ -80,10 +82,22 @@ export class BoardLoadError extends Error {
   readonly reason: string;
 }
 
+export type CanvasCopy = {
+  count: number;
+  omitted: Map<string, number>;
+  images: Map<string, string>;
+  trial: (dest: import('yjs').Doc, firstIndex: string) => Uint8Array;
+};
+
 export function mountDrawingBoard(
   container: HTMLElement,
   options: DrawingBoardOptions
 ): {
+  prepareCopy: (
+    snapshot: import('@/api/types').CanvasSnapshotBody,
+    sample: boolean
+  ) => Promise<CanvasCopy>;
+  addCopy: (copy: CanvasCopy, files: Map<string, Blob>) => void;
   closeEditor: () => void;
   /** A note's waiting size saved or dropped, every wait stopped, before a
    * host's last write or its document's end. */

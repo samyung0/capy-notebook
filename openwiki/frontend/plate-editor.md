@@ -3209,6 +3209,32 @@ design, option d), and the nudge's release file on 2026-10-17.
   52; source tabs from before it (protocol 51) reload, and `MIN_MATERIAL`
   stays 46. Its deploy request names "client protocol 51 -> 52, source 51 ->
   52".
+  Coding questions raised `CLIENT_PROTOCOL` and `MIN_MATERIAL` to 53.
+  A quiz's content document holds the language, starter and sample cases.
+  Only the keys document holds hidden cases and the optional sample answer.
+  An older editor would read a coding answer as a short answer and overwrite the program and tests.
+  `MIN_SOURCE` stays 52. The deploy request names "client protocol 52 -> 53,
+  material 46 -> 53".
+  Program-style coding questions (Epo 2026-12-14) raised `CLIENT_PROTOCOL`
+  and `MIN_MATERIAL` to 54: a coding answer's content map may hold
+  `program`, and an older tab would show and run that part as a `solve`
+  function. `MIN_SOURCE` stays 52. The deploy request names "client protocol
+  53 -> 54, material 53 -> 54".
+  The canvas authoring round (Epo 2026-12-15) raised `CLIENT_PROTOCOL` and
+  `MIN_MATERIAL` to 55: a pie spoke may hold `arcs`, a plane `ppuY` and its
+  `hide*` switches, a solid a `surface` part, a net and new mark types, and
+  a graph element new keys and point rules. An older tab would rebuild such
+  an element without the keys it does not know (a spoke's fill change
+  dropped a co-editor's `arcs`). `MIN_SOURCE` stays 52. The deploy request
+  names "client protocol 54 -> 55, material 54 -> 55".
+  Merged coding text (Epo 2026-12-15) raised `CLIENT_PROTOCOL` and
+  `MIN_MATERIAL` to 56: a coding part's starter and sample answer are texts
+  and its sample and hidden tests entries of an input and an expected text,
+  so co-authors' typing merges. An older tab would write them as whole values,
+  which the room now refuses. A room saved before keeps its whole values,
+  which read as empty, so UAT's coding quizzes are deleted by hand at that
+  deploy (Epo 2026-12-15, as canvases at 44). `MIN_SOURCE` stays 52. The
+  deploy request names "client protocol 55 -> 56, material 55 -> 56".
 
 #### When to bump
 
@@ -6428,12 +6454,191 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
 - **Solid cards** (Epo 2026-12-05, canvas XcdhqFbj25p9TYRrsEA3xg, B1, R1, P1 and K1;
   2026-12-06 round 3, S1, C1 and H1 on board 12; `boardSolid.ts`, stored values in
   `src/features/solid/form.ts`, geometry in `mesh.ts`, drawing in `figure.ts` and
-  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds nine stamps
-  (cube, cuboid, triangular prism, square pyramid, cylinder, cone, sphere, hemisphere,
-  frustum). A pick follows the pointer as the real figure; a click places a 300 × 250
+  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds twelve stamps
+  (cube, cuboid, triangular prism, square, triangular and rectangular pyramids,
+  cylinder, cone, sphere, hemisphere, frustum and Custom solid). A pick follows the pointer as the real figure; a click places a 300 × 250
   card (`SOLID_CARD`) and a drag one of the dragged size. A `solid` element stores its
   `form`, its turn (`yaw`, and `pitch` within ±89.9°; −34° and 24° to start),
   `hiddenEdges` (dashed, hidden or shown) and `marks`.
+  - **Custom solid** (`SurfaceEditor.tsx`, `solid/surface.ts`, Rust `solid/surface.rs`) stores
+    one `surface` part. **Edit vertices and faces** switches the solid pane to
+    direct editing. Tap a vertex or a visible face, or pick it from the list
+    (including a hidden one). Drag its dot or the face centre. A corner on
+    a flat polygon slides in its plane, or along the intersection of two planes.
+    A moving face carries all its vertices. The panel buttons adjust X, Y or Z
+    in half units. If three independent flat faces constrain a corner, the
+    panel explains why that corner cannot move alone. The bar offers Point,
+    Segment and Angle directly. Back returns to all marking tools.
+    **Free deform** (`solid/deform.ts`) lets a corner leave its face planes.
+    Drag a dot in the view plane, or lock the motion and half-unit steps to
+    world X, Y or Z. Rotate if the chosen axis points straight at the viewer.
+    Drag the centre dot to translate a selected edge or face. **Multi-select**
+    toggles vertices by dot or letter. Drag any selected dot to move the
+    group together. Snap uses stationary vertices and edges.
+    Bent faces split into flat convex panels. Returning the corners to a
+    flat convex face in the same Free deform session removes its new creases.
+    The editor checks the resulting panels for edge crossings and the usual
+    size limits. A change to face membership gives the part a new id and
+    hides its annotations. Undo restores both. **Constrain** resumes planar
+    editing with the current faces.
+    **Coordinates** overlays a numbered 3D grid. A flat sheet initially
+    faces the viewer with its two world axes, or local U and V from A for
+    a sloped section. The temporary face-on view does not change the card's
+    rotation. Drag elsewhere to rotate. A drag previews locally at the original scale, commits
+    one valid form on release and cancels on Escape or a concurrent form edit.
+    **Edit as text** accepts one coordinate triple per labelled line and one
+    face per line. The dialog explains X, Y and Z from the front. Apply
+    reports invalid rows or returns to the rotated drawing with the edits.
+    The draft stays local until Apply. Letters identify vertex slots even after a
+    corner is renamed. Apply checks that the same editable part is still there
+    and writes the complete shape in one undo step. Marks name vertices and
+    faces by index, so an Apply that changes the number of vertices or the
+    list of faces gives the part a new id: its marks are hidden, as a face
+    split hides them, and Undo restores them. Coordinates run from −20 to 20.
+    Use up to 24 points (the letters A–N, P–U and W–Z; enough to unfold a
+    hexagonal prism), 24 flat convex faces of 3–8 vertices, 48 edges and two
+    faces per edge. A sheet may be open. A vertex move, free or not, that
+    makes faces cross or lie on each other is refused.
+  - **Solid construction** (`solidConstruction.ts`, `solid/construction.ts`,
+    `solid/snapSurface.ts`). A standalone flat-sided preset can be converted to
+    a custom solid. **Attach to face** also works directly on these presets
+    and on custom solids. Tap a face before typing a height or choose its
+    letters, including for the underside. The highlighted face becomes the
+    base of an outward prism or pyramid. The outward half-space must be clear.
+    Apply removes the shared face of a closed solid and saves one custom
+    solid. Cancel keeps the original preset and annotations. In Edit shape,
+    tap an edge to see its length or a face to see its area and extrude it.
+    **Height** is perpendicular to the face. **Apex offset** moves the
+    pyramid tip from above the base centre. **Top offset** shifts the whole
+    top of a prism, keeping it parallel. These work on drawn bases too.
+    For face ABCD, the first offset runs A to B and the second runs
+    perpendicular to AB into the face. Both use signed model units.
+    On an existing face, **Base scale** is a percentage of side length.
+    Below 100%, **Base offset** moves the smaller base independently.
+    It must stay strictly inside the original face. Drag the filled dot to
+    move the apex or top, or the hollow ring to move a smaller base and
+    carry the top along. Both follow the face plane at constant height and
+    update the numbers. Escape during a drag restores the previous offsets.
+    A ring of convex panels fills the remaining area. The browser and Rust
+    mesh builders omit the spokes of closed coplanar bands of quadrilaterals
+    from the drawing. The boundaries, open creases and explicit segments stay
+    visible. Each smaller base adds one
+    vertex per corner before adding the top or apex. The stored format and
+    16-vertex cap are unchanged.
+    Snap guides align one coordinate with another corner or
+    an edge midpoint, or guide an incident edge parallel or perpendicular
+    to a reference edge. They use 3D constraints and a screen-distance threshold.
+    **Draw base** accepts 3–8 ordered grid points, with a half-unit pitch.
+    Choose Flat sheet, or enter a prism or pyramid height. An indented
+    outline is split into convex panels with visible seams. **Fold** splits
+    a flat sheet across two corners or edge points, or uses a shared edge
+    separating two groups of panels. Choose which panel moves. The signed
+    angle is measured from flat and rotates that side rigidly about the crease.
+    **Net** unfolds a single convex, closed solid with flat faces. Choose a
+    base by tapping a face or using the list, then choose from up to eight
+    layout thumbnails. The filled face in each thumbnail is the base.
+    Hover over a cut edge to see its partner. Tap to pin the pair while
+    folding. Filled ends meet filled ends and hollow ends meet hollow ends.
+    **Original letters** repeats the source letters at split corners (such
+    as the four copies of a square pyramid's V). A net hides automatic names
+    within 16 px of an already labelled corner or where the name cannot fit.
+    Renamed corners keep their manual labels. **Play** travels to the opposite
+    endpoint from flat or folded. Pause, drag the slider or choose a new
+    layout to stop. Playback and edge highlights stay local.
+    The slider rotates each panel rigidly about its shared edge. When
+    simultaneous rotation causes a collision at a sampled position, the
+    editor tries opening the end panels earlier. Every slider position is
+    checked before Apply. Flat nets
+    show dashed folds. Layouts must fit the surface limits, including the
+    16 corners after separating seams. Apply saves a custom surface. A
+    partly or fully open net remembers its source, layout and percentage.
+    Reopening the same layout preserves marks while the net stays open.
+    Changing the cuts or closing the solid can hide annotations, with a
+    warning before Apply. Closing the solid or editing its vertices directly
+    ends the saved layout. Cancel discards the draft and its rotation.
+    **Construct** drops a perpendicular from a selected point onto a polygon
+    face. **Angle** starts with direct picks. Its menu also guides a line
+    and face or two faces sharing an edge, when the solid has compatible
+    choices. The guide shows a distance or angle from model coordinates and
+    previews the drawing before Apply. Perpendicular feet must land on the
+    face. They save as segments with a face coordinate, so reconstruct them
+    after a deformation that changes the perpendicular. The two angle tools
+    save editable `lineFace` and `faceAngle` marks.
+    **Angle → Two planes** also handles internal planes. Choose the shared
+    line by tapping an edge or segment with named endpoints, or pick its
+    two endpoints individually. Choose one additional point per plane by tap
+    or list. Collinear triples and coincident planes cannot be applied.
+    Each arm runs from the shared line towards its own plane's point, so the
+    mark is the angle between the two half-planes that hold those points,
+    from 0° to 180° (Epo 2026-12-15): on a pyramid's adjacent faces it is the
+    obtuse dihedral angle **Dihedral angle** gives for the same faces.
+    The four points use the same three-part ownership limit as other marks.
+    Apply stores one `planeAngle` with the ordered point references. Its
+    label, size and drag offset work like a three-point angle's.
+    **Label → Dimension arrows** puts an editable length outside a straight
+    edge, segment or round outline with extension lines and arrowheads.
+    Near, Medium and Far set the spacing. **Flip side** changes the sign.
+    A selected segment also offers **Add dimension**. Tapping a measurement
+    selects its suggested text for editing. Enter or a tap elsewhere saves it.
+    **Cross-section** on a cylinder, cone, frustum, hemisphere or sphere
+    previews a horizontal, vertical or tilted plane. On a stack, select a
+    part. Height measures up from the bottom. For a tilted cut, distance
+    measures along the plane normal from the nearer supporting plane.
+    **Apply** saves one editable outline with optional shading. Select its
+    rim to change the cut. The stored fraction follows size edits. For a new
+    horizontal cut through a standalone cylinder, cone or frustum, **Base side**
+    or **Far side** keeps an editable preset when its sizes meet the minimum.
+    This replaces the part and hides its old marks until Undo.
+    **Measurement** is optional on **Highlight on solid**. The list shows
+    the values for this cut. Choose one to include it on the diagram.
+    Full circles offer radius and diameter. Horizontal cone and frustum
+    cuts offer slant height from the bottom rim to the cut. Perpendicular
+    distance uses the same origin as the cut control. Tilted round cuts
+    show this value without a segment that could extend past the solid.
+    Area works on all round sections, including sections clipped by caps.
+    Circles use πr². Other curved areas integrate the width across the plane.
+    The label uses centimetres or square centimetres to two decimal places.
+    Tap a saved label with Select to replace the calculation with custom
+    text, such as “x cm”. Clear that text to restore the calculation.
+    Selecting the rim of a curved section changes the cut and measurement.
+    On a single flat-sided preset or a closed convex custom solid,
+    **Cross-section** and **Cut** in Edit shape open the same tool.
+    **Parallel to face** takes a base face and a perpendicular distance, or
+    a percentage of the depth from that face to the farthest vertex.
+    **Base side** and **Far side** identify the halves. **Three points** lets you choose
+    three corners, points along edges or places inside visible faces. Hollow
+    dots show midpoints. Percentages run from the first named endpoint.
+    Preview the plane where it intersects the solid. **Highlight on solid**
+    keeps the original form and marks. The drawing area stays fixed while
+    points and edge percentages change. Apply adds the full perimeter as
+    bold solid segments. **Save shading** includes a fill in that Undo step.
+    Optionally save an area label or, for a parallel cut, the perpendicular
+    distance from the selected face. This label takes one additional mark
+    and follows the original section points independently of the segments.
+    Each segment attaches to corners or edge fractions and remains individually editable.
+    The whole loop must fit both mark limits. **Side 1** and **Side 2** keep
+    the displayed half with the cut closed by a new face. Its kept corners
+    keep the names they showed (a renamed corner its name, a pyramid's apex
+    its V), written as name marks on the new part in the same undo step, and
+    the corners the cut adds take the first letters the whole solid did not
+    show, so no letter moves to another corner; the side's preview shows the
+    same names (`cutNameMarks`). New corners are
+    stored rounded to ten decimal places. **Section** keeps
+    just the flat polygon. The same surface bounds limit each result. A preview stays local until applied. Flat sheet commits
+    the drawn base immediately. Changes to topology use a new part id so
+    old marks are hidden and Undo restores them. Moving an existing hinge
+    retains its part id. Concurrent form changes discard the pending draft.
+    Each face blocks sight from either side. The painter clips each edge and
+    automatic segment against the faces in the current projection and merges
+    occluded intervals. Explicit segment styles still cover the entire segment.
+    Presets retain the cheaper face-direction test. Corner and point labels try
+    nearby positions to avoid other names and drawn edges at any screen width.
+    Face points use the centred mesh coordinates. For automatic segments on
+    custom shapes, parallel marks use the longest visible span that fits them.
+  - The standalone triangular and rectangular pyramids have independent width,
+    depth and perpendicular height. AB spans the front. C is centred behind AB
+    on a triangular base. V is above the base centroid in both cases. The square
+    pyramid still takes a single base size and can also sit on a block.
   - **Parts** (C1): `form` is one value (so two people's edits never mix a kind with
     another's sizes) holding the bottom part's kind and sizes (1 to 20 units,
     `SOLID_SIZE_MIN`/`MAX`; a frustum's bottom radius `r` and top radius `t`), then up to
@@ -6459,9 +6664,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     Corners are named bottom up across the parts (ABCD below and EFGH above, a prism ABCDEF, a pyramid's apex V, a sphere
     O; a stacked cuboid IJKL); a cylinder, cone, frustum or hemisphere has no named
     corners.
+  - **Shade** on a single flat-sided preset or custom surface selects a face
+    by tap or list. Region uses 3–8 ordered corners or edge points. Each
+    `shade` mark stores point references in `at`. A flat convex region draws
+    in 22% ink behind the wireframe in the editor, SVG and Rust. If an edit
+    temporarily breaks planarity or convexity the fill stays stored. Select
+    and Erase prefer the linework and names over fills beneath them.
   - **Marks** (S1): a keyed list of corner names, placed points, segments, angles at
     three points, the angle between a line and a face (`lineFace`), the angle between
-    two faces (`faceAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
+    two faces (`faceAngle`), the angle between two half-planes from a shared line (`planeAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
     is stored where it sits on a part: a corner (an apex, a sphere's centre), a share
     `t` along an edge, or a place on a flat face (shares of a polygon's first and last
     sides; shares of a disc's radius along x and z, so a rim point is at radius 1),
@@ -6485,7 +6696,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     `form` stays one value, so of two people's part changes at once one wins, and the
     marks of whatever parts it holds show.
   - **How marks draw**: a placed point is a dot (3.5) with its name; a ready-made
-    centre a mark uses is a smaller dot. A segment lying in a face dashes while every
+    centre a mark uses is a smaller dot. An added segment's Auto style follows the solid's hidden
+    edges. Solid, Dashed and Dotted override that choice on the entire added
+    segment, including over a coincident mesh edge. The Segment tool sets the
+    next line's style, weight, parallel marks and equal-side ticks. Select edits one already drawn.
+    To mark a mesh edge, draw the segment between its endpoints. One to three
+    ticks sit at the centre of the longest eligible span. Parallel chevrons
+    move aside when combined with ticks. Each set needs enough projected
+    length to fit and reappears as the solid turns.
+    With Auto, a segment lying in a face dashes while every
     such face faces away, so does one straight up a round side whose side faces away
     there. One through the inside, or in the face two stacked parts share (a stacked
     part covers all of it), dashes with hidden edges dashed (Epo 2026-12-07, a pyramid's
@@ -6497,26 +6716,47 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     segment standing square on a face at an end, not lying in a face, gets a right
     angle there against another segment from that point lying in the face, or, through
     the inside and at its last end, against the face's line best seen (a height). A
+    three-point angle draws its arms using Auto visibility, leaving a
+    covering edge or explicit segment in its own style. The arms belong to
+    the angle and cost no additional stored marks. A
     `lineFace` angle drops the line's far end onto the face's plane, draws the foot
     line on the face (dashed when it faces away), the dropped line (dashed through the
     inside), the right angle at
     the foot and the arc at the line's end on the face; a `faceAngle` draws, from the
     shared edge's middle, a line square to the edge in each face until it leaves the
     face (an arm in the face two stacked parts share dashing), and the arc between them.
+    A `planeAngle` uses a shared perpendicular foot when both projections
+    coincide on the line segment. Otherwise the perpendiculars pass through
+    its midpoint and reach the sides of the two triangles. The second ray
+    reverses for an obtuse pair so the angle stays at most 90°. Existing mesh
+    edges and segments supply any coincident strokes. Recompute from the
+    four points after dimension changes.
     Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.
   - **Card**: a still drawing at its stored turn (R1): it moves, scales and turns flat
-    as a plane card does, resizing scales the drawing only, and its toolbar holds Edit
-    the solid and Hidden edges.
+    as a plane card does. The toolbar holds Edit the solid and Hidden edges.
+    The board, SVG and Rust painter use the same label scale, the shorter
+    side divided by 360 and clamped to 1–2.5. Layout, label offsets and
+    arrowheads use that scale. Pen widths, dash lengths and dot sizes stay
+    constant. Lengths and text use the theme's text colour.
   - **Editor** (`boardSolidEditor.ts`): a double click or Edit opens it unless the card
-    is locked: a 230 px panel top left (Solid and its sizes in steps of 0.5; for each
-    stacked part On top, its kind or None, and its Height; + Solid, which stacks the
-    face's first kind and is disabled on a top that takes nothing or at the cap; Hidden
-    edges), ☰ and Done top right, and Select, Point, Segment, Angle, Label, Erase, then
+    is locked. The top-left panel holds Solid, its sizes in steps of 0.5,
+    controls for stacked parts, and Hidden edges. **Stack on top** adds
+    the first compatible kind when space remains. **Yaw** and **Pitch**
+    in degrees share the drag controls' turn, saved on Done.
+    With the selection cleared, Card preview draws the current turn and marks
+    in the card's frame at board zoom. Drag to pan an oversized preview.
+    Close or Escape returns to editing. At 100% an ordinary edge is 2 px
+    in both views. The board scales ink with its zoom, while the editor keeps
+    the pen steady and temporarily highlights selected lines.
+    ☰ and Done sit top right, and Select, Point, Segment, Angle, Label, Erase, then
     Reset, Front, Side and Top along the foot (the views on a second row under 420 px,
-    the panel below the top row under 380 px). A drag on empty paper turns the solid
-    half a degree a pixel; the turn is written on leaving, outside the undo history,
+    the panel below the top row under 420 px). A drag on empty paper turns the solid
+    half a degree a pixel. Labels hide while rotating and return on release.
+    Wheel or pinch zooms around the pointer or fingers. Two fingers, Shift-drag
+    or a middle-button drag pan. The menu has zoom and Fit to screen. Zoom
+    and pan are local and Reset also clears them. The turn is written on leaving, outside the undo history,
     and only when it was turned there, so a peer's turn stays; each mark or panel
     change is one undo step. While placing (Point, Segment, Angle), the pointer catches
     as board 11's does (`catchAt`): a point first within 16 px (a named corner, a placed
@@ -6527,20 +6767,49 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     circle, perpendicular to ABCD, up the side) and the reading shows a segment's angle
     to level, or the angle being marked. Point stores the caught place with a name (a
     centre O, O′…; a midpoint M; an apex V; else the first free letter); a named point
-    takes none. Angle's first click takes a named point (corners, placed points, an
+    takes none. Point → Divide edge accepts a straight edge by tap or list,
+    in either direction. Enter a ratio, percentage or distance in cm. Apply
+    saves one point at the fraction along the 3D edge, so resizing the solid
+    preserves the proportion. Endpoints and existing points are excluded.
+    Label leader links a selected corner or point name to its projected anchor.
+    Angle's first click takes a named point (corners, placed points, an
     apex), else a segment or edge (then a face: one the line has one end on and the
     other off), else a face with straight sides (then a face sharing an edge with it);
     a face is picked among those whose outline holds the pointer by the nearest centre,
     so a face behind is picked near its middle, and lit while hovered. Each new angle's
-    label is typed at once (θ offered). Label takes a segment, an edge or a round
-    part's outline, offering `{length} cm`. An emptied name hides it (a point keeps its
+    label field opens with θ selected. Click an arc or its letter to edit
+    it again. The six Greek buttons replace the field. Clearing it keeps
+    the arc. Label takes a segment, an edge or a round part's outline,
+    offering `{length} cm`. Elsewhere it places free text. Placement also
+    offers free text over edges, attachment to an edge or circular rim, or
+    attachment to a flat face. Free text stays at fractional coordinates of
+    the card's frame while the solid turns. The editor lays that frame round
+    its own larger drawing (`Projection.textFrame`, from `cardProjection`), so
+    text placed beside the solid there sits beside it on the card, the
+    student's copy and the marking picture, whatever the editor's zoom. Attached text follows a point with a leader when
+    necessary. Select text to rename, move or attach it. Select a label
+    and drag a corner of its frame to resize it, as on planes and pie charts.
+    A drag previews locally and writes the mark's optional `size` once on release
+    (8–96 whole pixels before card scaling). An untouched vertex gets a name
+    mark on resize. This also works for point names, angle letters, lengths
+    and section measurements. In Select, dragging the text changes its
+    position in one undo step. Free text moves in the frame. Other labels
+    store `labelOffset` in drawing pixels relative to the projected point,
+    measurement centre or original angle or dimension caption. Reset label
+    position restores automatic placement. Choosing another attachment clears
+    the offset. The drag hint and conversion warning share one row to keep
+    the drawing still when its first vertex gets a mark. An empty text
+    label is removed. An emptied name hides it (a point keeps its
     dot), Erase works by click (a drag turns) and takes a point by its dot or name, and
     Clear all clears the marks in view and those of removed parts, not those kept for a
     part's other kinds. When the parts change (here, by Undo or by a
     peer) what was half picked, chosen or being typed is let go. Keys: V Select, P
     Point, S Segment, N Angle (as in the plane), T Label, E Erase; `openBoardEditor`'s
-    key handler lets keys through to a focused `<select>`, whose value follows Undo and
-    peers. A mark past the cap is refused with a toast, as a full plane says it.
+    key handler lets keys through to a focused list button (the shared `Select`, mounted
+    in the Lit panels by `solidFields.tsx` beside the shared number `Input`), all but
+    Undo, Redo and Escape, which still act on the board; the list's value follows Undo
+    and peers. A list fading out after a pick holds presses and keys until it has gone
+    (the specs wait for it, `listGone`). A mark past the cap is refused with a toast, as a full plane says it.
   - **Look around** (K1): a solid on a read-only board, or a locked one under Select,
     shows the button on hover or after a tap; its viewer holds only Drag to turn, Done
     and Reset, Front, Side and Top, and saves nothing (`holdBoardViewer` in
@@ -6796,8 +7065,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`polar: true`, its origin in the middle) draws rings at the grid's steps, numbered along
   0°, and spokes every 15° (darker every 30°, the axes every 90°) labelled where they
   leave the card; its marks are stored as on any plane, and its editor snaps them to where
-  a ring crosses a spoke. A plane always shows its grid and axes (2026-11-16; the blank
-  card of 2026-12-05, A2, went in round 3, Epo 2026-12-06). Blank paper is a shape's
+  a ring crosses a spoke. Cartesian canvas planes have More switches for grid, X and Y axes and
+  numbers, and Y scale controls (Epo 2026-12-13). Each hidden axis takes its
+  values with it. The middle scale button restores equal units. The stored
+  camera uses `ppu` horizontally and `ppuY` when the vertical scale differs.
+  The graph, preview and Rust renderer read the same `hideGrid`, `hideXAxis`,
+  `hideYAxis` and `hideNumbers` fields. Polar uses equal units and its own grid. Blank paper is a shape's
   Marks editor's alone (the editor's `blank`), where marks land and drag where the
   pointer puts them, to a tenth of the small step, with no coordinate chip or crosshair;
   a quiz or note figure with its grid and axes hidden still lands on the grid.
@@ -6964,14 +7237,50 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   its label (Size with its value, Text…, None), one, two or three arcs and Reflex; a
   point's its name (a valid untaken row name renames it, anything else becomes its label;
   a new point whose name a row already holds keeps it as its label) and Hide dot / Show dot; a segment's
-  its label (Length, Text…, None), its ticks and Dashed; an arc's Dashed and Swap ends,
-  a sector's Shade too; a polygon's Shade and Dashed; a circle's Dashed; each ends with
-  Delete. Swap ends toggles `clockwise` (Epo 2026-12-05): the arc or sector runs the
+  its label (Length, Text…, None), its ticks and Line style. Line style offers solid, dashed and
+  dotted strokes with three weights. On segments it also offers one to three
+  chevrons for parallel sides. Arcs and sectors have Swap ends, polygons and
+  sectors have Shade. Label position moves a point name, segment or angle label
+  relative to its automatic position by four drawing pixels per press, one with
+  Shift, within ±512 along each axis. Reset returns to automatic placement.
+  Each bar ends with Delete. Swap ends toggles `clockwise` (Epo 2026-12-05): the arc or sector runs the
   other way round the same circle, its radius still the first point's (`arcSweep`). Each
   choice is one undo step. A typed name or label is an `Input` committed on Enter or
   leaving (`useCommitted`); Escape puts it back without closing the editor. Which
   editors measure is the host's (`GraphEditor`'s required `measures`: a teacher's figure
   dialog passes true, the board's plane its `answering` flag's opposite).
+- **Exam constructions and marks** (2026-12-13). With measurements enabled,
+  select a point, line, segment or angle and choose Construct. The two
+  endpoints and a third point specify a parallel, perpendicular, projected
+  foot or internal angle bisector. Two positive parts divide a segment in a
+  ratio. Changing the source points updates the construction. On shape figures,
+  the editor and MCP reject a construction or move that would put a foot
+  outside the storable area and distort the perpendicular. Dragging the selection
+  frame, automatic text sizing and resizing to one size recalculate linked points on the proposed
+  outline (vendored local change 99). A size that would clip the result is
+  refused. Drag previews stay local. The drop recalculates from current marks,
+  writing changed entries with the box for one Undo. Full-board accounting
+  includes the linked point entries. In Line style
+  select both arrowheads for a dimension. Label leader joins the midpoint
+  to a displaced label. The pie editor marks a clockwise slice at its starting
+  spoke. Slice selection uses the exact pointer angle. New spokes snap to
+  whole degrees. Repeated clicks cycle through one, two or three arcs and clear.
+  A right angle toggles a square. No data pane is needed to mark a slice.
+- **Regions** (2026-12-13, `graph/regions.ts`, `GraphStyleFields.tsx` and Rust
+  `picture/src/kinds/plane`). Shading can be a tint or clipped diagonal hatching.
+  Polygons and sectors use their outlines. Two arcs enclosing a region name the
+  same endpoint ids, in either order. Both endpoints must lie on both circles
+  within half a drawing pixel at the larger scale. One arc names the other in
+  `fillTo`. A segment can also close the arc. For a mixed region choose each
+  next edge from the second named point back to the first. The arc stores
+  the remaining ids in order in `fillTo`, up to 12 edges in total. Every
+  join uses the same point id. Closing the loop commits the new boundary in
+  one edit. A function's `fillRange` limits the fill to an increasing X interval
+  and `fillTo` optionally names another function in place of the X axis. Both
+  rows are sampled at common X positions in view within their domains, splitting
+  at gaps in either. Hidden, missing or unsuitable boundaries suppress the fill.
+  The original formulas and curves stay editable. Use Line style or the object's
+  row menu to change these options.
 - **Bending a curve** (Epo 2026-11-13, K1 and K2, both boards): a curve may store
   `handles`, an [in, out] pair of plane points per point; with none it keeps the
   automatic bend, so saved curves draw as before. Select on a curve's point picks it and
@@ -7039,6 +7348,53 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   focusing a label row selects only its label (Shift/⌘/Ctrl adds it), focusing any other row
   clears the selection; selected marks light their rows. The answer board has no list button and no
   functions. The shell lets a `math-field` keep its keys.
+- **Statistics diagrams** (`boardStatistics.ts`, `StatisticsEditor.tsx`) appear in
+  Misc on editable workspace, teacher question and sample-answer boards.
+  Student answer boards keep the manual bar and pie tools. They show supplied
+  diagrams locked and exclude them from the student's answer count. The
+  typed data is part of the drawing and is visible to readers of the board.
+  **Exam presentations** let the author change a box plot from five printed
+  numbers to a numbered grid with an independent scale enclosing the values.
+  The values are still in the board. For unknowns choose Custom labels or
+  Shape only. These save schematic positions and only the requested text.
+  Exam bar charts likewise use heights in percent and separate printed
+  labels, leaving unknown quantities out of the data. If any category would
+  run into its neighbour, all names tilt 45° with space reserved below the
+  bars. Amounts stay horizontal. The author sees this in the live preview.
+  **Blank exam grid** creates a fresh `examGrid` with only X and Y axis
+  definitions. The teacher sets each range, tick spacing, subdivisions and
+  optional title. A partial last interval ends at the requested maximum.
+  Every tick stays on its scale even if nearby numbers would overlap. The
+  axes frame the bottom and left edges, including for negative minima.
+  There are at most 100 small intervals per axis and 10 per major interval.
+  The editor and server batch lines by weight, then draw the axes over them.
+  A box plot takes the five-number summary. Schematic labels spread apart
+  only when their estimated widths (4.25 px per character, as numbers) would
+  touch. A histogram takes up to 24 bins
+  with shared edges and integer counts. When every class has the same width
+  (compared in integer thousandths) bar height is the frequency and the scale
+  counts frequency; otherwise bar height is frequency divided by class width,
+  so area represents frequency, and the scale reads frequency density. Both
+  painters make the same choice. Frequency polygons and cumulative
+  frequency curves use the same raw counts and class boundaries, by design
+  even when widths differ. A polygon connects at least two class midpoints
+  at their counts and closes on the axis at zero at the midpoints of an
+  empty class before the first and after the last, each as wide as its
+  neighbour; the axis and its edge ticks extend by those classes. A curve starts at
+  zero, then passes through the running total at each upper boundary. Each
+  cubic uses the shallower neighbouring slope at a shared point, so a class
+  with no observations stays flat. Readings between boundaries are estimates.
+  The two line diagrams use a linear grid even when class widths differ.
+  Stem-and-leaf diagrams keep up to
+  16 rows in the author's order, including empty rows, and a key.
+  Save writes a single `data` field in one undo step so edges and frequencies
+  cannot merge separately. If the card changed or disappeared during editing,
+  the dialog keeps the draft for copying. A full board refuses a new diagram
+  with its board-full toast alone; the draft and Save stay. The dialog's only
+  hint is the grid box plot's note that the five values stay in the board
+  data (Epo: no hint text or placeholders), and the preview stays blank until
+  the draft is valid. Simultaneous offline writes to one
+  diagram resolve as a single value.
 - **Chart cards** (`boardChart.ts`, `boardChartEditor.ts`) are a `chart` canvas element of
   kind `bar` or `pie`, holding plain data, since a coordinate means nothing on either:
   `axisMax`, `axisStep`, `kind`, `rotate` and `xywh` as plain fields, and `bars`
@@ -7402,7 +7758,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     2026-12-10); the server's picture renderer dispatches on
     `picture`; collab counts a board's pictures by `counts`. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
     (`BOARD_CATALOG`) and, for collab's board writer, to
-    `collaboration-rs/crates/server/src/board_catalog.rs` (canvas over MCP,
+    `collaboration-rs/crates/board-catalog/src/lib.rs` (canvas over MCP,
     todo-canvas-mcp.md §6.1); `TestGeneratedFilesAreCurrent` fails when either is
     stale. `mountDrawingBoard`,
     `checkSavedBoard` and `drawBoardPreview` take the board, and the limits in
@@ -8302,6 +8658,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     pasted or dropped picture is refused and said ("A sample answer can't hold
     pictures."); its canvas's pictures load as above. An answer board's Misc has the
     same Image tile as the canvas's.
+- **Use existing canvas** (Epo 2026-12-13). In the More menu of a question
+  canvas or a teacher's drawn sample, `CopyCanvasDialog` lists personal and
+  workspace canvases, including those other members shared. The selected
+  canvas's snapshot is a source for one undoable paste. `canvasCopy.ts`
+  checks the workspace board, keeps the question catalog kinds, runs
+  `serverDrawn.ts`'s Done checks, and lists omissions before adding anything.
+  Quiz, set, film, link and sticker cards, mind maps with their nodes, empty
+  groups and connections to missing objects stay out. Hidden document-only
+  notes are listed and skipped with their contents before centring. Closing
+  the picker or switching drawings discards a pending copy. Pictures count in
+  drawing order up to the room left on the question board, with none added to
+  a sample. Only source-owned pictures are fetched, once the teacher agrees.
+  The combined board must still fit the picture cap just before paste. Done
+  stores them as new assets. The copy has new ids and no locks. It lands
+  at its original scale in the centre of the existing area. The question
+  background stays locked on a sample. A failed read or oversized combined
+  board makes no change, and Done still asks about work outside the area.
 - **Preview (`boardPreview.ts`):** `drawBoardPreview(saved, { width, height }, board)` draws a
   saved board as an SVG string from its data, for workspace canvas cards and the MCP
   viewer (Epo 2026-11-06: what's on it, not every detail); question canvases, drawn
@@ -8560,13 +8933,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `picturesRefusal` and `tooManyPictures`, `findings` over a board's own items, and
   `cardOf` for the list card) and, in collab, one `Refused` table in
   `notes::server_drawn` (a kind the question board lacks, a character, too many
-  pictures and films, a picture too big), which agents' writes and the question
+  pictures, a picture too big), which agents' writes and the question
   route (`board_agent::server_drawn`) and the question validators read; Go's picture
   checks are `boardcatalog`'s `drawn.go`. The board counts its picture blocks
   against the 10 (`pictureCount()`), as collab counts an agent's; Go and the
   question validators count the files a canvas names (Epo 2026-12-11). Past
-  them, a board the server draws says "…10 pictures and films…", a student's
-  answer, which never holds a film, "…10 pictures…". Done on a question's canvas checks the board once (`refused()` on the
+  them, every drawing says "…10 pictures…". The catalog also supplies
+  the answer frame, marking image side, fade and the 64 nested levels and
+  100 blocks a drawn note may contain. A note's child ids form a separate
+  tree from the JSON that contains them. Done on a question's canvas checks the board once (`refused()` on the
   board, the module's `refusal` over its own items): a character outside the table,
   in text the picture draws (not a group's title or a canvas picture's caption,
   `UNDRAWN`), or written in a formula as a code (`\char"05D0`, `\@char`; KaTeX's

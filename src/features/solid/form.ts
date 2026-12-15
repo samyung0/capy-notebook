@@ -1,4 +1,7 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
+import { LABEL_OFFSET_MAX } from '@/features/graph/model';
+import { netOrigins } from './mesh';
+import { type Surface, validSurface } from './surface';
 
 /* A solid card's stored value (Epo 2026-12-05, B1/R1/P1; 2026-12-06 round 3,
  * S1/C1/H1, and parts by id): its parts stacked face to face, each with an id
@@ -12,19 +15,35 @@ export const SOLID_KINDS = [
   'cuboid',
   'prism',
   'pyramid',
+  'triangularPyramid',
+  'rectangularPyramid',
   'cylinder',
   'cone',
   'sphere',
   'hemisphere',
   'frustum',
+  'surface',
 ] as const;
 export type SolidKind = (typeof SOLID_KINDS)[number];
+
+export const isRoundKind = (kind: SolidKind) =>
+  kind === 'cylinder' ||
+  kind === 'cone' ||
+  kind === 'frustum' ||
+  kind === 'sphere' ||
+  kind === 'hemisphere';
 
 /** A solid on its own, or the bottom part of a stack: its kind and sizes. A
  * frustum's `r` is its bottom radius, `t` its top. */
 type BaseSizes =
+  | Surface
   | { a: number; kind: 'cube' }
-  | { d: number; h: number; kind: 'cuboid'; w: number }
+  | {
+      d: number;
+      h: number;
+      kind: 'cuboid' | 'rectangularPyramid' | 'triangularPyramid';
+      w: number;
+    }
   | { h: number; kind: 'prism'; l: number; w: number }
   | { h: number; kind: 'pyramid'; w: number }
   | { h: number; kind: 'cylinder' | 'cone'; r: number }
@@ -60,7 +79,10 @@ const SIZE_KEYS = {
   hemisphere: ['r'],
   prism: ['w', 'h', 'l'],
   pyramid: ['w', 'h'],
+  rectangularPyramid: ['w', 'd', 'h'],
   sphere: ['r'],
+  surface: [],
+  triangularPyramid: ['w', 'd', 'h'],
 } as const satisfies Record<SolidKind, readonly SizeKey[]>;
 
 /** A stacked part's own sizes. */
@@ -92,7 +114,7 @@ export function topFaceOf(kind: SolidKind): TopFace | null {
   return kind === 'cylinder' || kind === 'frustum' ? 'round' : null;
 }
 
-/** What stacks on each top face (C1), + Solid's pick first. */
+/** What stacks on each top face (C1), the first is used by Stack on top. */
 export const TOPS = {
   round: ['cone', 'hemisphere'],
   square: ['pyramid', 'cuboid'],
@@ -113,7 +135,24 @@ export const NEW_PARTS: Record<SolidKind, BaseSizes> = {
   hemisphere: { kind: 'hemisphere', r: 3 },
   prism: { h: 4, kind: 'prism', l: 7, w: 5 },
   pyramid: { h: 6, kind: 'pyramid', w: 5 },
+  rectangularPyramid: { d: 4, h: 6, kind: 'rectangularPyramid', w: 6 },
   sphere: { kind: 'sphere', r: 3 },
+  surface: {
+    faces: [
+      [0, 1, 2],
+      [0, 1, 3],
+      [1, 2, 3],
+      [2, 0, 3],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-3, 0, 2],
+      [3, 0, 2],
+      [-1, 0, -3],
+      [-2, 5, 1],
+    ],
+  },
+  triangularPyramid: { d: 5, h: 6, kind: 'triangularPyramid', w: 6 },
 };
 
 /** What a new stacked part holds, but its id (the mock's cone is 4 high). */
@@ -179,6 +218,29 @@ export type PointRef =
   | { edge: [number, number]; part: number; t: number }
   | (FaceRef & { u: number; v: number });
 
+// Free labels use a fraction of the drawing frame. Attached labels keep
+// the same geometric reference as a point, without adding a point or name.
+export type TextAt =
+  | { part: number; x: number; y: number }
+  | Exclude<PointRef, CornerRef>;
+
+export type SectionMeasure =
+  | 'radius'
+  | 'diameter'
+  | 'slant'
+  | 'distance'
+  | 'area';
+
+/** A cutting plane on a round part. Its normal tilts from +Y towards the
+ * bearing (+X towards +Z), in degrees. t measures the fraction of the
+ * part's extent along the normal, so resizing keeps the relative cut. */
+export type SectionAt = {
+  bearing: number;
+  part: number;
+  t: number;
+  tilt: number;
+};
+
 /** Where a length label sits: on an edge, on a segment mark (by its id), or
  * beside a round side's outline, on the screen's left or right. */
 export type LengthAt =
@@ -186,17 +248,44 @@ export type LengthAt =
   | { segment: string }
   | { part: number; side: 'left' | 'right' };
 
+/** Magnitude selects the spacing. Negative offsets flip the arrows. */
+export type Dimension = 1 | 2 | 3 | -1 | -2 | -3;
+
 /** A part a mark stands on: its id and the kind it was made on. */
 export type MarkPart = { id: string; kind: SolidKind };
 
+export const SEGMENT_STYLES = ['auto', 'solid', 'dashed', 'dotted'] as const;
+export type SegmentPen = {
+  style?: (typeof SEGMENT_STYLES)[number];
+  weight?: 1 | 2 | 3;
+  parallel?: 1 | 2 | 3;
+  ticks?: 1 | 2 | 3;
+};
+
 /** What the editor adds: a corner's own name, a placed point and its name, a
- * segment joining two points, an angle at the middle of three points, the angle
+ * shade or section, a segment joining two points, an angle at a point, the angle
  * between a line and a face, the angle between two faces along their shared
  * edge, and a length label. */
-type MarkBody =
-  | { at: CornerRef; text: string; type: 'name' }
-  | { at: PointRef; text: string; type: 'point' }
-  | { from: PointRef; to: PointRef; type: 'segment' }
+type MarkBody = { size?: number; labelOffset?: [number, number] } & (
+  | { at: CornerRef; text: string; leader?: boolean; type: 'name' }
+  | { at: PointRef; text: string; leader?: boolean; type: 'point' }
+  | { at: TextAt; text: string; type: 'text' }
+  | { at: PointRef[]; type: 'shade' }
+  | {
+      at: SectionAt;
+      shaded: boolean;
+      type: 'section';
+      measure?: SectionMeasure;
+      text?: string;
+    }
+  | {
+      at: PointRef[];
+      type: 'sectionLabel';
+      measure: 'area' | 'distance';
+      base?: number;
+      text?: string;
+    }
+  | ({ from: PointRef; to: PointRef; type: 'segment' } & SegmentPen)
   | { at: [PointRef, PointRef, PointRef]; text: string; type: 'angle' }
   | {
       face: FaceRef;
@@ -204,8 +293,14 @@ type MarkBody =
       text: string;
       type: 'lineFace';
     }
+  | {
+      at: [PointRef, PointRef, PointRef, PointRef];
+      text: string;
+      type: 'planeAngle';
+    }
   | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
-  | { at: LengthAt; text: string; type: 'length' };
+  | { at: LengthAt; text: string; type: 'length'; dimension?: Dimension }
+);
 
 /** A mark as stored: `on` holds the parts it stands on, bottom up, by id with
  * the kind each was made on (a label on a segment, its segment's), and each
@@ -221,8 +316,8 @@ export type SolidMark = { id: string; on: MarkPart[] } & MarkBody;
 export type PlacedMark = { id: string } & MarkBody;
 export type MarkType = SolidMark['type'];
 
-/** The most parts a mark stands on: an angle's three points. */
-const MARK_PARTS_MAX = 3;
+/** Maximum distinct owners, even for a four-point plane angle. */
+export const MARK_PARTS_MAX = BOARD_CATALOG.limits.SOLID_MARK_PARTS_MAX;
 
 /** How many marks a card keeps, those hidden with other kinds or removed parts
  * among them: each part's in-view cap. */
@@ -232,16 +327,26 @@ export const nameId = ({ id, kind }: MarkPart, corner: number) =>
   `name-${id}-${kind}-${corner}`;
 
 /** A ref to a place on one part. */
-type PartRef = PointRef | FaceRef | Extract<LengthAt, { part: number }>;
+type PartRef =
+  | TextAt
+  | PointRef
+  | FaceRef
+  | SectionAt
+  | Extract<LengthAt, { part: number }>;
 
 /** The refs a mark stands on. */
 function refsOf(mark: PlacedMark): PartRef[] {
   switch (mark.type) {
     case 'name':
     case 'point':
+    case 'text':
+    case 'section':
       return [mark.at];
     case 'segment':
       return [mark.from, mark.to];
+    case 'sectionLabel':
+    case 'shade':
+    case 'planeAngle':
     case 'angle':
       return mark.at;
     case 'lineFace':
@@ -262,10 +367,22 @@ function withRefs<M extends PlacedMark>(
     switch (mark.type) {
       case 'name':
         return { ...mark, at: to(mark.at) };
+      case 'text':
+        return { ...mark, at: to(mark.at) };
       case 'point':
+        return { ...mark, at: to(mark.at) };
+      case 'section':
         return { ...mark, at: to(mark.at) };
       case 'segment':
         return { ...mark, from: to(mark.from), to: to(mark.to) };
+      case 'sectionLabel':
+      case 'shade':
+        return { ...mark, at: mark.at.map((r) => to(r)) };
+      case 'planeAngle':
+        return {
+          ...mark,
+          at: [to(mark.at[0]), to(mark.at[1]), to(mark.at[2]), to(mark.at[3])],
+        };
       case 'angle':
         return {
           ...mark,
@@ -376,9 +493,8 @@ export function clearedMarks(form: SolidForm, marks: readonly SolidMark[]) {
   );
 }
 
-/** The most corners and flat faces a part has (a cuboid's). */
-const CORNERS_MAX = 8;
-const FACES_MAX = 6;
+const { SOLID_VERTICES_MAX: CORNERS_MAX, SOLID_FACES_MAX: FACES_MAX } =
+  BOARD_CATALOG.limits;
 
 /** The name a placed point gets: a centre O, O′, O″; a midpoint M; an apex V;
  * any other point the first free letter. */
@@ -461,9 +577,60 @@ export function isSolidForm(
   )
     return false;
   const [base, ...tops] = value;
+  if (base.kind === 'surface')
+    return (
+      keysAre(base, [
+        'id',
+        'kind',
+        'vertices',
+        'faces',
+        ...('net' in base ? ['net'] : []),
+      ]) &&
+      validSurface(base.vertices, base.faces) &&
+      (!('net' in base) ||
+        (Array.isArray(base.faces) && validNet(base.net, base.faces)))
+    );
   return (
     holds(base, SIZE_KEYS[kinds[0]]) &&
     tops.every((top, i) => holds(top, TOP_SIZE_KEYS[kinds[i + 1] as TopKind]))
+  );
+}
+
+const NET_LETTER = /^[A-Z]$/;
+function validNet(net: unknown, faces: number[][]) {
+  const count = faces.length;
+  if (
+    !isObject(net) ||
+    !keysAre(net, [
+      'vertices',
+      'faces',
+      'parents',
+      'open',
+      ...('labels' in net ? ['labels'] : []),
+      ...('showLabels' in net ? ['showLabels'] : []),
+    ])
+  )
+    return false;
+  return (
+    Array.isArray(net.faces) &&
+    Array.isArray(net.vertices) &&
+    validSurface(net.vertices, net.faces) &&
+    netOrigins(faces, net.faces) !== null &&
+    (!('showLabels' in net) || typeof net.showLabels === 'boolean') &&
+    (!('labels' in net) ||
+      (Array.isArray(net.labels) &&
+        net.labels.length === net.vertices.length &&
+        net.labels.every(
+          (label) => typeof label === 'string' && NET_LETTER.test(label)
+        ))) &&
+    Array.isArray(net.parents) &&
+    net.parents.length === count &&
+    net.parents.every((p) => isIndex(p, count)) &&
+    net.parents.filter((p, i) => p === i).length === 1 &&
+    typeof net.open === 'number' &&
+    Number.isInteger(net.open) &&
+    net.open >= 1 &&
+    net.open <= BOARD_CATALOG.limits.SOLID_NET_OPEN_MAX
   );
 }
 
@@ -476,28 +643,34 @@ const isShare = (value: unknown, least: number) =>
   Number.isFinite(value) &&
   value >= least &&
   value <= 1;
-const isCornerPair = (value: unknown) =>
+const isCornerPair = (value: unknown, max: number) =>
   Array.isArray(value) &&
   value.length === 2 &&
-  value.every((corner) => isIndex(corner, CORNERS_MAX)) &&
+  value.every((corner) => isIndex(corner, max)) &&
   value[0] !== value[1];
-const isText = (value: unknown) =>
+const isText = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= SOLID_TEXT_MAX;
 
 /** The mark checks, given how many parts its `on` holds and the board's id
  * format. */
-function refChecks(parts: number, isId: (value: unknown) => boolean) {
+function refChecks(
+  parts: number,
+  isId: (value: unknown) => boolean,
+  custom: boolean
+) {
+  const corners = custom ? CORNERS_MAX : 8;
+  const faces = custom ? FACES_MAX : 6;
   const isPart = (value: unknown) => isIndex(value, parts);
   const isCorner = (value: unknown): value is CornerRef =>
     isObject(value) &&
     keysAre(value, ['corner', 'part']) &&
     isPart(value.part) &&
-    isIndex(value.corner, CORNERS_MAX);
+    isIndex(value.corner, corners);
   const isFace = (value: unknown) =>
     isObject(value) &&
     keysAre(value, ['face', 'part']) &&
     isPart(value.part) &&
-    isIndex(value.face, FACES_MAX);
+    isIndex(value.face, faces);
   const isPoint = (value: unknown) => {
     if (!isObject(value)) return false;
     if ('corner' in value) return isCorner(value);
@@ -505,13 +678,13 @@ function refChecks(parts: number, isId: (value: unknown) => boolean) {
       return (
         keysAre(value, ['edge', 'part', 't']) &&
         isPart(value.part) &&
-        isCornerPair(value.edge) &&
+        isCornerPair(value.edge, corners) &&
         isShare(value.t, 0)
       );
     return (
       keysAre(value, ['face', 'part', 'u', 'v']) &&
       isPart(value.part) &&
-      isIndex(value.face, FACES_MAX) &&
+      isIndex(value.face, faces) &&
       isShare(value.u, -1) &&
       isShare(value.v, -1)
     );
@@ -529,7 +702,7 @@ function refChecks(parts: number, isId: (value: unknown) => boolean) {
     return (
       keysAre(value, ['edge', 'part']) &&
       isPart(value.part) &&
-      isCornerPair(value.edge)
+      isCornerPair(value.edge, corners)
     );
   };
   const isTriple = (
@@ -571,9 +744,54 @@ export function isSolidMark(
     return false;
   const { isCorner, isFace, isLengthAt, isPoint, isTriple } = refChecks(
     on.length,
-    isId
+    isId,
+    on.length === 1 && on[0].kind === 'surface'
   );
-  const keys = (...rest: string[]) => keysAre(mark, ['id', 'on', ...rest]);
+  const hasLeader = Object.hasOwn(mark, 'leader');
+  if (
+    hasLeader &&
+    (typeof mark.leader !== 'boolean' ||
+      (mark.type !== 'point' && mark.type !== 'name'))
+  )
+    return false;
+  const hasOffset = Object.hasOwn(mark, 'labelOffset');
+  if (
+    hasOffset &&
+    (!Array.isArray(mark.labelOffset) ||
+      mark.labelOffset.length !== 2 ||
+      !mark.labelOffset.every(
+        (d) => typeof d === 'number' && Math.abs(d) <= LABEL_OFFSET_MAX
+      ))
+  )
+    return false;
+  const hasSize = Object.hasOwn(mark, 'size');
+  if (
+    (hasSize || hasOffset) &&
+    (mark.type === 'segment' ||
+      mark.type === 'shade' ||
+      (mark.type === 'section' && !mark.measure))
+  )
+    return false;
+  if (
+    hasSize &&
+    (typeof mark.size !== 'number' ||
+      !Number.isInteger(mark.size) ||
+      mark.size < BOARD_CATALOG.limits.TEXT_SIZE_MIN ||
+      mark.size > BOARD_CATALOG.limits.TEXT_SIZE_MAX)
+  )
+    return false;
+  const keys = (...rest: string[]) =>
+    keysAre(mark, [
+      'id',
+      'on',
+      ...rest,
+      ...(hasSize ? ['size'] : []),
+      ...(hasOffset ? ['labelOffset'] : []),
+      ...(hasLeader ? ['leader'] : []),
+    ]);
+  const labelKeys = () => (Object.hasOwn(mark, 'text') ? ['text'] : []);
+  const validLabel = () =>
+    !Object.hasOwn(mark, 'text') || (isText(mark.text) && mark.text.length > 0);
   switch (mark.type) {
     case 'name':
       return (
@@ -587,14 +805,115 @@ export function isSolidMark(
       return (
         keys('at', 'text', 'type') && isPoint(mark.at) && isText(mark.text)
       );
+    case 'text': {
+      const { at } = mark;
+      return (
+        keys('at', 'text', 'type') &&
+        on.length === 1 &&
+        isText(mark.text) &&
+        mark.text.length > 0 &&
+        isObject(at) &&
+        ('x' in at
+          ? !hasOffset &&
+            keysAre(at, ['part', 'x', 'y']) &&
+            at.part === 0 &&
+            isShare(at.x, 0) &&
+            isShare(at.y, 0)
+          : !('corner' in at) && isPoint(at))
+      );
+    }
+    case 'section': {
+      const { at } = mark;
+      return (
+        keys(
+          'at',
+          'shaded',
+          'type',
+          ...(Object.hasOwn(mark, 'measure') ? ['measure'] : []),
+          ...labelKeys()
+        ) &&
+        validLabel() &&
+        on.length === 1 &&
+        isRoundKind(on[0].kind) &&
+        typeof mark.shaded === 'boolean' &&
+        isObject(at) &&
+        keysAre(at, ['part', 't', 'tilt', 'bearing']) &&
+        at.part === 0 &&
+        typeof at.t === 'number' &&
+        at.t > 0 &&
+        at.t < 1 &&
+        typeof at.tilt === 'number' &&
+        at.tilt >= 0 &&
+        at.tilt <= 90 &&
+        typeof at.bearing === 'number' &&
+        Math.abs(at.bearing) <= 180 &&
+        ((!Object.hasOwn(mark, 'measure') && !Object.hasOwn(mark, 'text')) ||
+          mark.measure === 'area' ||
+          mark.measure === 'distance' ||
+          (mark.measure === 'slant' &&
+            at.tilt === 0 &&
+            (on[0].kind === 'cone' || on[0].kind === 'frustum')) ||
+          ((mark.measure === 'radius' || mark.measure === 'diameter') &&
+            (at.tilt === 0 ||
+              on[0].kind === 'sphere' ||
+              on[0].kind === 'hemisphere')))
+      );
+    }
+    case 'sectionLabel':
+      return (
+        on.length === 1 &&
+        !isRoundKind(on[0].kind) &&
+        keys(
+          'at',
+          'type',
+          'measure',
+          ...(mark.measure === 'distance' ? ['base'] : []),
+          ...labelKeys()
+        ) &&
+        validLabel() &&
+        (mark.measure === 'area' ||
+          (mark.measure === 'distance' &&
+            isFace({ face: mark.base, part: 0 }))) &&
+        Array.isArray(mark.at) &&
+        mark.at.length >= 3 &&
+        mark.at.length <= BOARD_CATALOG.limits.SOLID_FACE_CORNERS_MAX &&
+        mark.at.every(isPoint)
+      );
+    case 'shade':
+      return (
+        keys('at', 'type') &&
+        Array.isArray(mark.at) &&
+        mark.at.length >= 3 &&
+        mark.at.length <= BOARD_CATALOG.limits.SOLID_FACE_CORNERS_MAX &&
+        mark.at.every(isPoint)
+      );
     case 'segment':
       return (
-        keys('from', 'to', 'type') && isPoint(mark.from) && isPoint(mark.to)
+        keys(
+          'from',
+          'to',
+          'type',
+          ...['style', 'weight', 'parallel', 'ticks'].filter((key) =>
+            Object.hasOwn(mark, key)
+          )
+        ) &&
+        isPoint(mark.from) &&
+        isPoint(mark.to) &&
+        (!('style' in mark) ||
+          SEGMENT_STYLES.some((value) => value === mark.style)) &&
+        ['weight', 'parallel', 'ticks'].every(
+          (key) =>
+            !(key in mark) ||
+            mark[key] === 1 ||
+            mark[key] === 2 ||
+            mark[key] === 3
+        )
       );
+    case 'planeAngle':
     case 'angle':
       return (
         keys('at', 'text', 'type') &&
-        isTriple(mark.at, isPoint, 3) &&
+        isTriple(mark.at, isPoint, mark.type === 'planeAngle' ? 4 : 3) &&
         isText(mark.text)
       );
     case 'lineFace':
@@ -612,7 +931,17 @@ export function isSolidMark(
       );
     case 'length':
       return (
-        keys('at', 'text', 'type') && isLengthAt(mark.at) && isText(mark.text)
+        keys(
+          'at',
+          'text',
+          'type',
+          ...('dimension' in mark ? ['dimension'] : [])
+        ) &&
+        isLengthAt(mark.at) &&
+        isText(mark.text) &&
+        (!('dimension' in mark) ||
+          (typeof mark.dimension === 'number' &&
+            [1, 2, 3].includes(Math.abs(mark.dimension))))
       );
     default:
       return false;

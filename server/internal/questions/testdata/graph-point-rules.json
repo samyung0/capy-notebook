@@ -104,6 +104,36 @@
           },
           {
             "type": "point",
+            "id": "parallel",
+            "coords": [4, 3],
+            "rule": { "kind": "parallel", "of": ["a", "b"], "from": "c" }
+          },
+          {
+            "type": "point",
+            "id": "perpendicular",
+            "coords": [0, 7],
+            "rule": { "kind": "perpendicular", "of": ["a", "b"], "from": "c" }
+          },
+          {
+            "type": "point",
+            "id": "foot",
+            "coords": [0, 0],
+            "rule": { "kind": "foot", "of": ["a", "b"], "from": "c" }
+          },
+          {
+            "type": "point",
+            "id": "bisector",
+            "coords": [1.5, 0],
+            "rule": { "kind": "bisector", "of": ["a", "b"], "from": "c" }
+          },
+          {
+            "type": "point",
+            "id": "divide",
+            "coords": [1, 0],
+            "rule": { "kind": "divide", "of": ["a", "b"], "ratio": [1, 3] }
+          },
+          {
+            "type": "point",
             "id": "g",
             "coords": [1, 1],
             "rule": {

@@ -1,4 +1,4 @@
-//! The board catalog's key table (`board_catalog.rs`, generated from
+//! The board catalog's key table (`board-catalog`, generated from
 //! server/internal/boardcatalog) as collab's agent writer checks it: each
 //! value name's rule as `boardRules.ts` maps it, ported to the stored values
 //! an element or block holds ([Held]). Every element and block an agent edit
@@ -11,7 +11,7 @@ use yrs::Any;
 
 use super::records::{Held, NATIVE};
 use super::{shape_marks, solid};
-use crate::board_catalog::{self as catalog, Block, Element, EnumValue, Key};
+use board_catalog::{self as catalog, Block, Element, EnumValue, Key};
 
 /// Which board an agent writes, as the catalog names it: a workspace canvas,
 /// or a question's canvas (a quiz or bank question's drawing, which a student
@@ -287,8 +287,13 @@ pub fn item_fits(item: &str, key: &str, entry: &Any) -> bool {
             // A circle's or flat polygon's marks (Epo 2026-12-06, N1).
             "shapeMark" => shape_marks::is_shape_mark(element),
             // A solid's marks, naming parts and segments by id.
-            "solidMark" => solid::is_solid_mark(element),
-            "spoke" => number("angle") && optional_colour(field(element, "fill")),
+            "solidMark" => solid::check_solid_mark(element).is_ok(),
+            "spoke" => {
+                number("angle")
+                    && optional_colour(field(element, "fill"))
+                    && field(element, "arcs")
+                        .is_none_or(|value| matches!(finite(value), Some(1.0 | 2.0 | 3.0)))
+            }
             _ => false,
         }
 }
@@ -458,6 +463,7 @@ pub fn fits(value: &str, held: &Held, id: &str) -> bool {
         // A solid's parts stacked face to face, and its tilt (Epo
         // 2026-12-05, R1; 2026-12-06, C1).
         "solidForm" => plain(held, solid::is_solid_form),
+        "statisticsData" => plain(held, picture::valid_statistics),
         "pitch" => plain(held, |value| {
             finite(value).is_some_and(|n| n.abs() <= PITCH_MAX)
         }),

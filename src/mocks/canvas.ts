@@ -438,14 +438,18 @@ export const canvasHandlers = (
     // page at a time; or one workspace's: the mock user's there and the other
     // members' shared ones, latest saved first.
     http.get('/api/canvases', ({ request }) => {
-      const only = new URL(request.url).searchParams.get('workspaceId');
+      const query = new URL(request.url).searchParams;
+      const only = query.get('workspaceId');
+      const shared = query.get('includeShared') === 'true';
       return HttpResponse.json(
         mockPage(
           [...canvases.values()]
             .filter((canvas) =>
               only
                 ? canvas.workspaceId === only && !!roleOn(canvas)
-                : !(canvas.creatorName || canvas.trash)
+                : shared
+                  ? !!roleOn(canvas)
+                  : !(canvas.creatorName || canvas.trash)
             )
             .sort(
               (a, b) =>
@@ -508,6 +512,15 @@ export const canvasHandlers = (
       return canvas.trash && roleOn({ ...canvas, trash: undefined })
         ? deletedCanvas(canvas)
         : notFound();
+    }),
+    http.get('/api/canvases/:id/snapshot', ({ params }) => {
+      if (offline()) return HttpResponse.error();
+      const canvas = canvases.get(String(params.id));
+      if (!(canvas && roleOn(canvas))) return notFound();
+      return HttpResponse.json({
+        ownImageAssetIds: mockImageAssets(canvas.id),
+        state: storedBoard(canvas.id)[0] ?? '',
+      });
     }),
     // A browser's drawing of the board, by whoever may edit it.
     http.post('/api/canvases/:id/thumbnail', async ({ params, request }) => {

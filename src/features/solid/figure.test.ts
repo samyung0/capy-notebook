@@ -3,6 +3,7 @@ import { isId } from '@/features/blocksuite/boardRules';
 import { catchAt } from './catch';
 import {
   type Box,
+  cardFigure,
   chain,
   DEFAULT_TURN,
   degreesAt,
@@ -10,6 +11,7 @@ import {
   facesBend,
   figureOf,
   project,
+  segmentMarks,
   settledTurn,
   type Turn,
   type Vec,
@@ -24,6 +26,7 @@ import {
   NEW_TOPS,
   nameId,
   newForm,
+  partSizes,
   restack,
   type SolidBase,
   type SolidForm,
@@ -42,6 +45,7 @@ import {
   solidOf,
   sub,
 } from './mesh';
+import { figureSvg } from './paint';
 
 /* A solid's drawing (Epo 2026-12-05, B1/P1; 2026-12-06, S1/C1/H1): parallel
  * projection, hidden edges from face normals for the whole stack, edges chained
@@ -79,6 +83,48 @@ const marked = (figure: Figure, id: string) =>
 const corner = (part: number, index: number) => ({ corner: index, part });
 const BASE = { face: 0, part: 0 };
 
+it('hides inset panel joins but keeps the rim, explicit lines and open creases', () => {
+  const vertices = [
+    [-3, 0, 3],
+    [3, 0, 3],
+    [3, 0, -3],
+    [-3, 0, -3],
+    [-1, 0, 1],
+    [1, 0, 1],
+    [1, 0, -1],
+    [-1, 0, -1],
+    [0, 3, 0],
+  ];
+  const ring = [
+    [0, 1, 5, 4],
+    [1, 2, 6, 5],
+    [2, 3, 7, 6],
+    [3, 0, 4, 7],
+  ];
+  const form = stack({
+    faces: [...ring, [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8]],
+    kind: 'surface',
+    vertices,
+  });
+  expect(pieces(draw(form, DEFAULT_TURN, 'shown').edges)).toBe(12);
+  expect(solidOf(form).markable.size).toBe(12);
+  const segment: SolidMark = {
+    from: corner(0, 0),
+    id: 's',
+    on: made('surface'),
+    to: corner(0, 4),
+    type: 'segment',
+  };
+  expect(
+    marked(draw(form, DEFAULT_TURN, 'shown', [segment]), 's')?.lines
+  ).toHaveLength(1);
+  const strip = stack({
+    faces: ring.slice(0, 3),
+    kind: 'surface',
+    vertices: vertices.slice(0, 8),
+  });
+  expect(pieces(draw(strip, DEFAULT_TURN, 'shown').edges)).toBe(10);
+});
 it('joins edges end to end into runs', () => {
   expect(
     chain([
@@ -108,6 +154,66 @@ it('draws a cube face on as its front square, the rest behind', () => {
   const figure = draw(stack(NEW_PARTS.cube), VIEWS.front);
   expect([pieces(figure.edges), pieces(figure.hidden)]).toEqual([4, 8]);
 });
+
+it.each([
+  ['triangularPyramid', 3, 'ABCV', 1 / 3, 112],
+  ['rectangularPyramid', 4, 'ABCDV', 0.5, 150],
+] as const)(
+  'draws and turns a %s with the height attached to the base centroid',
+  (kind, apex, letters, share, sideX) => {
+    const form = stack({ d: 6, h: 4, kind, w: 8 });
+    expect(partSizes(form, 0)).toEqual(['w', 'd', 'h']);
+    const solid = solidOf(form);
+    expect(solid.faces).toHaveLength(apex + 1);
+    expect(solid.markable.size).toBe(2 * apex);
+    const front = draw(form, VIEWS.front);
+    expect(front.names.map((name) => name.text).join('')).toBe(letters);
+    expect([pieces(front.edges), pieces(front.hidden)]).toEqual([
+      3,
+      2 * apex - 3,
+    ]);
+    expect(pieces(draw(form, VIEWS.top).edges)).toBe(2 * apex);
+
+    const from = corner(0, apex);
+    const to = { ...BASE, u: share, v: share };
+    const height: SolidMark = {
+      from,
+      id: 'h',
+      on: made(kind),
+      to,
+      type: 'segment',
+    };
+    const side = figureOf(
+      project(form, VIEWS.side, { h: 250, w: 300, x: 0, y: 0 }, 'box', 36),
+      'dashed',
+      [height]
+    );
+    const line = side.marks[0].lines?.[0];
+    expect(line?.style).toBe('dashed');
+    expect(line?.line[0][0]).toBeCloseTo(sideX);
+    expect(line?.line[0][1]).toBeCloseTo(49);
+    expect(line?.line[1][0]).toBeCloseTo(sideX);
+    expect(line?.line[1][1]).toBeCloseTo(201);
+
+    for (const yaw of [-34, 10]) {
+      const view = draw(form, { pitch: 24, yaw }, 'dashed', [height]);
+      const square = view.marks[0].squares?.[0];
+      if (!square)
+        throw new Error('Missing right angle at the foot of the height');
+      expect(square[1][0]).toBeGreaterThan(square[0][0]);
+    }
+
+    const resized = solidOf(stack({ d: 12, h: 7, kind, w: 10 }));
+    const z = kind === 'triangularPyramid' ? 2 : 0;
+    expect(pointOf(resized, from)).toEqual([0, 3.5, z]);
+    expect(pointOf(resized, to)).toEqual([0, -3.5, z]);
+    expect(pointOf(resized, { edge: [0, apex], part: 0, t: 0.5 })).toEqual([
+      -2.5,
+      0,
+      (6 + z) / 2,
+    ]);
+  }
+);
 
 it("draws a cylinder's side only where it is the outline", () => {
   const p = projected(cylinder);
@@ -299,7 +405,7 @@ it('dashes a segment through the inside from any side, one on a face only behind
   const dashed = (pitch: number) =>
     Object.fromEntries(
       draw(cuboid, { pitch, yaw: -34 }, 'dashed', marks).marks.map(
-        ({ id, lines }) => [id, lines?.[0]?.dashed]
+        ({ id, lines }) => [id, lines?.[0]?.style === 'dashed']
       )
     );
   // From above the base faces away; from below it faces the viewer.
@@ -312,7 +418,228 @@ it('dashes a segment through the inside from any side, one on a face only behind
   ).toEqual(['ag:1', 'ac:0']);
   // Hidden edges shown: drawn whole.
   expect(
-    marked(draw(cuboid, DEFAULT_TURN, 'shown', marks), 'ag')?.lines?.[0]?.dashed
+    marked(draw(cuboid, DEFAULT_TURN, 'shown', marks), 'ag')?.lines?.[0]
+      ?.style === 'dashed'
+  ).toBe(false);
+});
+
+const edgeAB = {
+  from: corner(0, 0),
+  id: 'ab',
+  on: made('cuboid'),
+  to: corner(0, 1),
+  type: 'segment',
+} as const;
+
+it('stores four references for a plane angle and reuses a styled diagonal', () => {
+  const form = stack(NEW_PARTS.cube);
+  const angle: SolidMark = {
+    at: [corner(0, 5), corner(0, 7), corner(0, 0), corner(0, 4)],
+    id: 'bend',
+    labelOffset: [25, 10],
+    on: made('cube'),
+    size: 20,
+    text: 'β',
+    type: 'planeAngle',
+  };
+  expect(isSolidMark(angle, isId)).toBe(true);
+  expect(isSolidMark({ ...angle, at: angle.at.slice(1) }, isId)).toBe(false);
+  const line: SolidMark = {
+    ...edgeAB,
+    from: angle.at[0],
+    on: angle.on,
+    style: 'dotted',
+    to: angle.at[1],
+  };
+  for (const turn of [DEFAULT_TURN, { pitch: -25, yaw: 54 }]) {
+    const fig = draw(form, turn, 'shown', [line, angle]);
+    const bend = marked(fig, angle.id);
+    expect(bend?.lines).toHaveLength(2);
+    expect(bend?.label).toMatchObject({ size: 20, text: 'β' });
+    expect(bend?.arc).toBeDefined();
+    expect(marked(fig, line.id)?.lines?.[0].style).toBe('dotted');
+  }
+});
+
+it('keeps Auto and overrides interior, hidden and visible segments', () => {
+  const ac = { ...edgeAB, to: corner(0, 2) };
+  const ag = { ...edgeAB, to: corner(0, 6) };
+  const view = (mark: SolidMark) =>
+    marked(draw(cuboid, DEFAULT_TURN, 'dashed', [mark]), 'ab')?.lines?.[0];
+  expect(view({ ...ag, style: 'auto' })).toEqual(view(ag));
+  expect(view({ ...ag, style: 'solid' })).toMatchObject({
+    style: 'solid',
+    weight: 2,
+  });
+  expect(view({ ...edgeAB, style: 'dashed', weight: 1 })).toMatchObject({
+    style: 'dashed',
+    weight: 1,
+  });
+  const dotted = draw(cuboid, DEFAULT_TURN, 'hidden', [
+    { ...ac, parallel: 2, style: 'dotted', weight: 3 },
+  ]);
+  expect(dotted.marks[0].lines?.[0]).toMatchObject({
+    style: 'dotted',
+    weight: 3,
+  });
+  expect(dotted.marks[0].chevrons).toHaveLength(2);
+});
+
+it('replaces only the mesh underneath the segment including a coincident back edge', () => {
+  const ab = { ...edgeAB, style: 'dotted' } as const;
+  expect(pieces(draw(cuboid, DEFAULT_TURN, 'shown', [ab]).edges)).toBe(11);
+  const point = (t: number) => ({
+    edge: [0, 1] as [number, number],
+    part: 0,
+    t,
+  });
+  const half = draw(cuboid, VIEWS.front, 'dashed', [{ ...ab, to: point(0.5) }]);
+  const line = half.marks[0].lines?.[0].line;
+  if (!line) throw new Error('Missing segment');
+  const [[x, y], [middle]] = line;
+  for (const runs of [half.edges, half.hidden]) {
+    const bottom = runs.flatMap((run) => run.filter((point) => point[1] === y));
+    expect(Math.min(...bottom.map((point) => point[0]))).toBe(x);
+    expect(bottom.some((point) => point[0] === middle)).toBe(true);
+    for (const run of runs)
+      for (const [i, [a, b]] of run.entries()) {
+        if (i && b === y && run[i - 1][1] === y)
+          expect(Math.min(run[i - 1][0], a)).toBeGreaterThanOrEqual(middle);
+      }
+  }
+});
+
+it('keeps parallel chevrons facing the same way and skips short projections', () => {
+  const ab: [Vec, Vec] = [
+    [0, 0],
+    [30, 0],
+  ];
+  const marks = segmentMarks(ab, 3);
+  expect(marks).toHaveLength(3);
+  expect(marks[1]).toEqual([
+    [12, -5],
+    [18, 0],
+    [12, 5],
+  ]);
+  expect(segmentMarks([ab[1], ab[0]], 3)).toEqual(marks);
+  expect(
+    segmentMarks(
+      [
+        [0, 0],
+        [0, 29],
+      ],
+      3
+    )
+  ).toHaveLength(0);
+});
+
+it('centres equal-length ticks on the span and separates them from parallel marks', () => {
+  const paths = segmentMarks(
+    [
+      [0, 0],
+      [100, 0],
+    ],
+    1,
+    2
+  );
+  expect(paths).toEqual([
+    [
+      [62, -5],
+      [68, 0],
+      [62, 5],
+    ],
+    [
+      [47.5, -5],
+      [47.5, 5],
+    ],
+    [
+      [52.5, -5],
+      [52.5, 5],
+    ],
+  ]);
+  expect(
+    segmentMarks(
+      [
+        [100, 0],
+        [0, 0],
+      ],
+      1,
+      2
+    )
+  ).toEqual(paths);
+  expect(
+    segmentMarks(
+      [
+        [0, 0],
+        [10, 0],
+      ],
+      0,
+      1
+    )
+  ).toEqual([]);
+  const fig = draw(cuboid, DEFAULT_TURN, 'dashed', [{ ...edgeAB, ticks: 3 }]);
+  expect(marked(fig, 'ab')?.chevrons).toHaveLength(3);
+});
+
+it('draws an optional thin leader from an attached name and point', () => {
+  const marks: SolidMark[] = [
+    {
+      at: corner(0, 0),
+      id: nameId(cuboid[0], 0),
+      labelOffset: [30, 10],
+      leader: true,
+      on: made('cuboid'),
+      text: 'A',
+      type: 'name',
+    },
+    {
+      at: { edge: [0, 1], part: 0, t: 0.625 },
+      id: 'm',
+      labelOffset: [0, -42],
+      leader: true,
+      on: made('cuboid'),
+      text: 'M',
+      type: 'point',
+    },
+  ];
+  for (const mark of marks) {
+    expect(isSolidMark(mark, isId)).toBe(true);
+    const fig = draw(cuboid, DEFAULT_TURN, 'dashed', [mark]);
+    expect(figureSvg(fig, { ink: '#111', quiet: '#222' })).toContain(
+      'stroke-width="0.8"'
+    );
+  }
+});
+
+it('checks style, weight, ticks and parallel keys only on segments', () => {
+  for (const style of ['auto', 'solid', 'dashed', 'dotted'])
+    expect(
+      isSolidMark({ ...edgeAB, parallel: 3, style, ticks: 2, weight: 1 }, isId)
+    ).toBe(true);
+  for (const extra of [
+    { style: 'dash' },
+    { weight: 0 },
+    { weight: 1.5 },
+    { ticks: 4 },
+    { ticks: 0 },
+    { leader: true },
+    { parallel: 4 },
+    { parallel: '1' },
+    { parallel: null },
+  ])
+    expect(isSolidMark({ ...edgeAB, ...extra }, isId)).toBe(false);
+  expect(
+    isSolidMark(
+      {
+        at: corner(0, 0),
+        id: 'p',
+        on: made('cuboid'),
+        style: 'solid',
+        text: 'P',
+        type: 'point',
+      },
+      isId
+    )
   ).toBe(false);
 });
 
@@ -327,7 +654,7 @@ it('dashes a radius on the face a cone covers, not a line out through the air be
   };
   const look = (form: SolidForm, mark: SolidMark) =>
     marked(draw(form, DEFAULT_TURN, 'dashed', [mark]), mark.id)?.lines?.[0]
-      ?.dashed;
+      ?.style === 'dashed';
   expect(look(cylinderCone, radius)).toBe(true);
   // A frustum narrowing less steeply than the cone on it: from its bottom
   // rim the line to the apex leaves the solid, to its top's middle it stays in.
@@ -377,12 +704,42 @@ it('dashes a diameter of a cylinder’s base from above, a line up its side only
   const look = (yaw: number) =>
     Object.fromEntries(
       draw(cylinder, { pitch: 24, yaw }, 'dashed', marks).marks.map(
-        ({ id, lines }) => [id, lines?.[0]?.dashed]
+        ({ id, lines }) => [id, lines?.[0]?.style === 'dashed']
       )
     );
   // Turned so +x faces the viewer, then away.
   expect(look(-90)).toEqual({ ab: true, ac: true, bc: false });
   expect(look(90)).toEqual({ ab: true, ac: true, bc: true });
+});
+
+it('draws missing angle arms and leaves edges and styled segments alone', () => {
+  const on = made('cuboid');
+  const angle: SolidMark = {
+    at: [corner(0, 2), corner(0, 0), corner(0, 5)],
+    id: 'a',
+    on,
+    text: 'θ',
+    type: 'angle',
+  };
+  expect(
+    marked(draw(cuboid, DEFAULT_TURN, 'shown', [angle]), 'a')?.lines
+  ).toHaveLength(2);
+  const figure = draw(cuboid, DEFAULT_TURN, 'shown', [
+    {
+      ...angle,
+      at: [{ edge: [0, 1], part: 0, t: 0.5 }, corner(0, 0), corner(0, 5)],
+    },
+    {
+      from: corner(0, 0),
+      id: 's',
+      on,
+      style: 'dotted',
+      to: corner(0, 5),
+      type: 'segment',
+    },
+  ]);
+  expect(marked(figure, 'a')?.lines).toHaveLength(0);
+  expect(marked(figure, 's')?.lines?.[0].style).toBe('dotted');
 });
 
 it('puts a right angle where a segment stands square on a face against another in it', () => {
@@ -427,7 +784,10 @@ it("marks a line's angle with a face: its foot, the line to it on the face and t
     },
   ]);
   const mark = marked(figure, 'th');
-  expect(mark?.lines?.map(({ dashed }) => dashed)).toEqual([true, false]);
+  expect(mark?.lines?.map(({ style }) => style === 'dashed')).toEqual([
+    true,
+    false,
+  ]);
   expect(mark?.squares).toHaveLength(1);
   expect(mark?.arc).toHaveLength(17);
   expect(mark?.label?.text).toBe('θ');
@@ -505,7 +865,7 @@ it('dashes a segment across the back faces of stacked cuboids, one plane', () =>
       },
     ]
   );
-  expect(marked(figure, 'back')?.lines?.[0]?.dashed).toBe(true);
+  expect(marked(figure, 'back')?.lines?.[0]?.style === 'dashed').toBe(true);
 });
 
 it('puts a place a hair past its face back on it', () => {
@@ -606,6 +966,10 @@ it('takes a form with exactly its kind’s sizes, each from 1 to 20', () => {
     expect(isSolidForm(newForm(kind), isId)).toBe(true);
   for (const form of [
     stack({ kind: 'cuboid', r: 3 }),
+    stack({ h: 4, kind: 'triangularPyramid', w: 5 }),
+    stack({ d: 21, h: 4, kind: 'rectangularPyramid', w: 5 }),
+    stack(NEW_PARTS.triangularPyramid, NEW_TOPS.pyramid),
+    stack(NEW_PARTS.cuboid, { h: 4, kind: 'rectangularPyramid' }),
     stack({ a: 0.5, kind: 'cube' }),
     stack({ a: 21, kind: 'cube' }),
     stack({ a: 4, h: 4, kind: 'cube' }),
@@ -846,4 +1210,436 @@ it("catches the foot of a line dropped square onto a face from the line's first 
     of: 'ABCD',
     type: 'centre',
   });
+});
+
+it('splits an edge exactly behind a two-sided face and recomputes on rotation', () => {
+  const form = stack({
+    faces: [
+      [0, 1, 2],
+      [3, 4, 5, 6],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-3, 0, 0],
+      [3, 0, 0],
+      [0, -3, 0],
+      [-1, -1, 1],
+      [1, -1, 1],
+      [1, 1, 1],
+      [-1, 1, 1],
+    ],
+  });
+  expect(isSolidForm(form, isId)).toBe(true);
+  const front = draw(form, VIEWS.front);
+  expect(front.hidden).toHaveLength(1);
+  const [a, b] = front.hidden[0];
+  expect(b[0] - a[0]).toBeCloseTo(164, 3);
+  expect(pieces(front.edges)).toBe(8);
+  const covered = draw(form, VIEWS.front, 'hidden', [
+    {
+      from: corner(0, 0),
+      id: 'm',
+      on: made('surface'),
+      parallel: 2,
+      to: corner(0, 1),
+      type: 'segment',
+    },
+  ]);
+  const arrows = marked(covered, 'm')?.chevrons;
+  expect(arrows).toHaveLength(2);
+  expect(arrows?.flat().every(([x]) => x < a[0] || x > b[0])).toBe(true);
+  expect(draw(form, { pitch: 0, yaw: 180 }).hidden).toHaveLength(3);
+  expect(draw(form, VIEWS.front, 'hidden').hidden).toHaveLength(0);
+  expect(pieces(draw(form, VIEWS.front, 'shown').edges)).toBe(7);
+});
+
+it('keeps all eight names distinct when four pairs of corners coincide', () => {
+  const names = draw(cuboid, VIEWS.front).names;
+  expect(new Set(names.map((n) => n.at.join(','))).size).toBe(8);
+});
+
+it('accepts only flat convex faces in boundary order and checks references', () => {
+  const vertices = [
+    [-2, 0, 1],
+    [2, 0, 1],
+    [1, 0, -1],
+    [-1, 0, -1],
+  ];
+  const form = (faces: number[][]) =>
+    stack({ faces, kind: 'surface', vertices });
+  expect(isSolidForm(form([[0, 1, 2, 3]]), isId)).toBe(true);
+  expect(
+    pointOf(solidOf(form([[0, 1, 2, 3]])), { face: 0, part: 0, u: 0.5, v: 0.5 })
+  ).toEqual([0, 0, 0]);
+  expect(
+    pointOf(solidOf(form([[0, 1, 2, 3]])), { face: 0, part: 0, u: 0, v: 1 })
+  ).toBeNull();
+  for (const faces of [
+    [[0, 2, 1, 3]],
+    [[0, 1, 2, 4]],
+    [
+      [0, 1, 2, 3],
+      [3, 2, 1, 0],
+    ],
+  ])
+    expect(isSolidForm(form(faces), isId)).toBe(false);
+  vertices[3][1] = 1;
+  expect(isSolidForm(form([[0, 1, 2, 3]]), isId)).toBe(false);
+});
+
+it('keeps a folded sheet’s face marks attached and D clear of AD at two scales', () => {
+  const form = stack({
+    faces: [
+      [0, 1, 2, 3],
+      [1, 2, 5, 4],
+    ],
+    kind: 'surface',
+    vertices: [
+      [-4, 0, 2],
+      [0, 0, 2],
+      [0, 0, -2],
+      [-4, 0, -2],
+      [-2, 3, 2],
+      [-2, 3, -2],
+    ],
+  });
+  const s = solidOf(form);
+  const m = pointOf(s, { face: 0, part: 0, u: 0.5, v: 0.5 });
+  expect(m).toEqual([0, -1.5, 0]);
+  if (m) expect(placeOn(s, s.flats[0], m)).toEqual({ u: 0.5, v: 0.5 });
+  for (const w of [360, 930]) {
+    const p = project(
+      form,
+      DEFAULT_TURN,
+      { h: 560, w, x: 0, y: 0 },
+      'ball',
+      44
+    );
+    const d = figureOf(p, 'dashed', []).names.find((n) => n.text === 'D');
+    if (!d) throw new Error('D is missing');
+    const [[x, y], , , [u, v]] = p.points;
+    const [a, b] = d.at;
+    const t = Math.min(
+      1,
+      Math.max(
+        0,
+        ((a - x) * (u - x) + (b - y) * (v - y)) / ((u - x) ** 2 + (v - y) ** 2)
+      )
+    );
+    const distance = Math.hypot(a - x - t * (u - x), b - y - t * (v - y));
+    expect(distance).toBeGreaterThan(8);
+  }
+});
+
+it('draws a round section as one closed outline and optionally fills its interior', () => {
+  const mark: SolidMark = {
+    at: { bearing: 20, part: 0, t: 0.5, tilt: 30 },
+    id: 'cut',
+    on: made('cylinder'),
+    shaded: true,
+    type: 'section',
+  };
+  const filled = draw(cylinder, DEFAULT_TURN, 'hidden', [mark]).marks[0];
+  const rim = filled.shade;
+  if (!rim) throw new Error('Missing section fill');
+  expect(rim.length).toBeGreaterThan(3);
+  expect(filled.lines).toEqual([
+    { line: [...rim, rim[0]], style: 'solid', weight: 3 },
+  ]);
+  const outline = draw(cylinder, DEFAULT_TURN, 'shown', [
+    { ...mark, shaded: false },
+  ]).marks[0];
+  expect(outline.lines).toEqual(filled.lines);
+  expect(outline.shade).toBeUndefined();
+});
+
+it('keeps manual labels relative to the vertex and edge across rotations', () => {
+  const on = made('cuboid');
+  const marks: SolidMark[] = [
+    {
+      at: corner(0, 0),
+      id: 'name-p0-cuboid-0',
+      labelOffset: [12, -20],
+      on,
+      text: 'P',
+      type: 'name',
+    },
+    {
+      at: { edge: [0, 1], part: 0, t: 0.25 },
+      id: 'edge',
+      labelOffset: [-10, 30],
+      on,
+      text: 'Base',
+      type: 'text',
+    },
+  ];
+  for (const turn of [DEFAULT_TURN, VIEWS.front]) {
+    const p = project(cuboid, turn, { h: 250, w: 300, x: 0, y: 0 }, 'box', 36);
+    const figure = figureOf(p, 'dashed', marks);
+    const [[x, y], [u, v]] = p.points;
+    expect(figure.names[0].at).toEqual([x + 12, y - 20]);
+    expect(figure.marks[0].label?.at[0]).toBeCloseTo(x * 0.75 + u * 0.25 - 10);
+    expect(figure.marks[0].label?.at[1]).toBeCloseTo(y * 0.75 + v * 0.25 + 30);
+    expect(figure.marks[0].lines).toHaveLength(1);
+  }
+});
+
+it('leaves text on the card when turned and carries attached text with its face or edge', () => {
+  const text: SolidMark = {
+    at: { part: 0, x: 0.2, y: 0.8 },
+    id: 't',
+    on: made('cuboid'),
+    size: 23,
+    text: 'Free',
+    type: 'text',
+  };
+  const marks: SolidMark[] = [
+    text,
+    {
+      ...text,
+      at: { face: 1, part: 0, u: 0.4, v: 0.35 },
+      id: 'face',
+      text: 'Face',
+    },
+    {
+      ...text,
+      at: { edge: [1, 2], part: 0, t: 0.5 },
+      id: 'edge',
+      text: 'Edge',
+    },
+  ];
+  const card = (turn: Turn) =>
+    cardFigure(cuboid, turn, 'dashed', marks, 500, 400);
+  const a = card(DEFAULT_TURN),
+    b = card(VIEWS.top);
+  expect(a.marks.map((m) => m.label?.size)).toEqual([23, 23, 23]);
+  expect(figureSvg(a, { ink: '#111', quiet: '#222' })).toContain(
+    'font-size="23"'
+  );
+  expect(a.marks[0].label?.at).toEqual([100, 320]);
+  expect(a.marks[0].label).toEqual(b.marks[0].label);
+  for (const i of [1, 2]) {
+    expect(a.marks[i].label?.text).toBe(i === 1 ? 'Face' : 'Edge');
+    expect(a.marks[i].label?.at).not.toEqual(b.marks[i].label?.at);
+  }
+  expect(figureSvg(a, { ink: '#111', quiet: '#222' })).toContain('Face</text>');
+});
+
+it('recomputes section measurements after a resize and respects a typed label', () => {
+  const mark: SolidMark = {
+    at: { bearing: 0, part: 0, t: 0.5, tilt: 0 },
+    id: 'cut',
+    measure: 'diameter',
+    on: made('cylinder'),
+    shaded: false,
+    type: 'section',
+  };
+  const large = stack({ h: 5, kind: 'cylinder', r: 4 });
+  expect(
+    draw(cylinder, DEFAULT_TURN, 'shown', [mark]).marks[0].label?.text
+  ).toBe('d = 5 cm');
+  const fig = cardFigure(large, VIEWS.front, 'hidden', [mark], 240, 180);
+  expect(fig.marks[0].label?.text).toBe('d = 8 cm');
+  expect(figureSvg(fig, { ink: '#111', quiet: '#555' })).toContain('d = 8 cm');
+  const area = { ...mark, measure: 'area' as const };
+  expect(draw(large, DEFAULT_TURN, 'shown', [area]).marks[0].label?.text).toBe(
+    'A = 50.27 cm²'
+  );
+  expect(
+    draw(large, DEFAULT_TURN, 'shown', [{ ...area, text: 'S' }]).marks[0].label
+      ?.text
+  ).toBe('S');
+});
+
+it('measures a pyramid section against its selected base after rotation', () => {
+  const mark: SolidMark = {
+    at: [0, 1, 2, 3].map((i) => ({ edge: [i, 4], part: 0, t: 0.4 })),
+    id: 'p',
+    measure: 'area',
+    on: made('pyramid'),
+    type: 'sectionLabel',
+  };
+  expect(draw(pyramid, VIEWS.front, 'shown', [mark]).marks[0].label?.text).toBe(
+    'A = 9 cm²'
+  );
+  const distance = draw(pyramid, DEFAULT_TURN, 'hidden', [
+    { ...mark, base: 0, measure: 'distance' },
+  ]).marks[0];
+  expect(distance.label?.text).toBe('h = 2.4 cm');
+  expect(distance.lines?.[0].style).toBe('dashed');
+});
+
+it('fills the projected section behind the mesh and bounds its polygon', () => {
+  const p = project(cuboid, DEFAULT_TURN, FRAME, 'ball', 0);
+  const ids = [0, 2, 6, 4];
+  const mark: SolidMark = {
+    at: ids.map((corner) => ({ corner, part: 0 })),
+    id: 'shade',
+    on: made('cuboid'),
+    type: 'shade',
+  };
+  expect(isSolidMark(mark, isId)).toBe(true);
+  expect(isSolidMark({ ...mark, at: mark.at.slice(0, 2) }, isId)).toBe(false);
+  expect(
+    isSolidMark({ ...mark, at: [...mark.at, ...mark.at, mark.at[0]] }, isId)
+  ).toBe(false);
+  const fig = figureOf(p, 'dashed', [mark]);
+  expect(fig.marks[0].shade).toEqual(ids.map((i) => p.points[i]));
+  const svg = figureSvg(fig, { ink: '#111', quiet: '#555' });
+  expect(svg).toContain('fill-opacity="0.22"');
+  expect(svg.indexOf('fill-opacity')).toBeLessThan(svg.indexOf('stroke-width'));
+});
+
+it('sets dimensions off a solid with extension lines and a gap for the text', () => {
+  const form = stack(NEW_PARTS.cuboid);
+  const mark: SolidMark = {
+    at: { edge: [0, 1], part: 0 },
+    dimension: 2,
+    id: 'width',
+    on: made('cuboid'),
+    text: '6 cm',
+    type: 'length',
+  };
+  const edge = cardFigure(form, VIEWS.front, 'shown', [mark], 300, 250)
+    .marks[0];
+  expect(edge.label?.at).toEqual([150, 206]);
+  const raised = cardFigure(
+    form,
+    VIEWS.front,
+    'shown',
+    [{ ...mark, labelOffset: [16, -20] }],
+    300,
+    250
+  ).marks[0];
+  expect(raised.label?.at).toEqual([166, 186]);
+  expect(raised.lines).toHaveLength(3);
+  expect(edge.lines?.map((l) => l.line)).toEqual([
+    [
+      [60, 188],
+      [60, 210],
+    ],
+    [
+      [240, 188],
+      [240, 210],
+    ],
+    [
+      [60, 206],
+      [126, 206],
+    ],
+    [
+      [174, 206],
+      [240, 206],
+    ],
+  ]);
+  expect(edge.chevrons?.map((c) => c[1])).toEqual([
+    [60, 206],
+    [240, 206],
+  ]);
+  expect(
+    cardFigure(
+      form,
+      VIEWS.front,
+      'shown',
+      [{ ...mark, dimension: -2 }],
+      300,
+      250
+    ).marks[0].label?.at
+  ).toEqual([150, 134]);
+  for (const level of [-3, -2, -1, 1, 2, 3])
+    expect(isSolidMark({ ...mark, dimension: level }, isId)).toBe(true);
+  for (const level of [0, 4, 1.5, '2'])
+    expect(isSolidMark({ ...mark, dimension: level }, isId)).toBe(false);
+});
+
+it('dimensions round outlines and added segments, using their full span', () => {
+  const segment: SolidMark = {
+    from: { corner: 0, part: 0 },
+    id: 's',
+    on: made('cuboid'),
+    to: { corner: 6, part: 0 },
+    type: 'segment',
+  };
+  const label: SolidMark = {
+    at: { segment: 's' },
+    dimension: 1,
+    id: 'd',
+    on: segment.on,
+    text: 'd',
+    type: 'length',
+  };
+  const figure = cardFigure(
+    stack(NEW_PARTS.cuboid),
+    DEFAULT_TURN,
+    'dashed',
+    [segment, label],
+    360,
+    300
+  );
+  expect(figure.marks.find((m) => m.id === 'd')?.chevrons).toHaveLength(2);
+  const height = cardFigure(
+    stack(NEW_PARTS.cylinder),
+    VIEWS.front,
+    'dashed',
+    [{ ...label, at: { part: 0, side: 'left' }, on: made('cylinder') }],
+    360,
+    300
+  );
+  expect(height.marks[0].chevrons).toHaveLength(2);
+});
+
+it('draws the arms of a face angle whole in a notch of a custom solid that faces the viewer', () => {
+  // An L-shaped prism: its two notch faces meet along the inner edge.
+  const foot: [number, number][] = [
+    [0, 0],
+    [3, 0],
+    [3, -1],
+    [1, -1],
+    [1, -3],
+    [0, -3],
+  ];
+  const form: SolidForm = [
+    {
+      faces: [
+        [0, 1, 2, 3],
+        [0, 3, 4, 5],
+        [6, 7, 8, 9],
+        [6, 9, 10, 11],
+        [0, 1, 7, 6],
+        [1, 2, 8, 7],
+        [2, 3, 9, 8],
+        [3, 4, 10, 9],
+        [4, 5, 11, 10],
+        [5, 0, 6, 11],
+      ],
+      id: 's',
+      kind: 'surface',
+      vertices: [
+        ...foot.map(([x, z]): [number, number, number] => [x, 0, z]),
+        ...foot.map(([x, z]): [number, number, number] => [x, 2, z]),
+      ],
+    },
+  ];
+  const figure = cardFigure(
+    form,
+    { pitch: 25, yaw: -140 },
+    'dashed',
+    [
+      {
+        faces: [
+          { face: 6, part: 0 },
+          { face: 7, part: 0 },
+        ],
+        id: 'a',
+        on: [{ id: 's', kind: 'surface' }],
+        text: 'θ',
+        type: 'faceAngle',
+      },
+    ],
+    300,
+    250
+  );
+  expect(figure.marks[0].lines?.map(({ style }) => style)).toEqual([
+    'solid',
+    'solid',
+  ]);
 });

@@ -87,6 +87,7 @@ export function FilmEmbed({
             onForm={toolbar ? setForm : undefined}
             onRetry={() => void refetch()}
             sha={links.sourceSHA256}
+            still={file?.thumbnailUrl}
             url={links.url}
           />
         </Suspense>

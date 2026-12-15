@@ -1,3 +1,4 @@
+import * as limits from '@/api/limits.generated';
 /* The one graph model every surface holds and draws (the graph convergence
  * plan, Epo 2026-11-16, D1/D16): quiz and note graphs, the bank and the
  * canvas plane. Constructions name their points by id; free marks hold their
@@ -6,7 +7,30 @@
 
 export type Vec = [number, number];
 
-type Style = { dash?: boolean; hidden?: boolean };
+export type Count = 1 | 2 | 3;
+export type LineStyle = {
+  dash?: boolean | 'dotted';
+  /** Thin, normal or bold (half, one or one and a half times the line). */
+  weight?: Count;
+  hidden?: boolean;
+};
+
+export const LABEL_OFFSET_MAX = limits.QUESTION_GRAPH_LABEL_OFFSET_MAX;
+
+type Fill<T = string> = {
+  /** The other curve by id. A missing boundary leaves the fill out. */
+  fillTo?: T;
+  hatch?: boolean;
+};
+
+/** Built from the directed pair AB and either a point P or a ratio AX:XB. */
+export type ConstructionRule =
+  | {
+      kind: 'parallel' | 'perpendicular' | 'foot' | 'bisector';
+      of: [string, string];
+      from: string;
+    }
+  | { kind: 'divide'; of: [string, string]; ratio: Vec };
 
 /** What keeps a point where it was caught (Epo 2026-12-06, P3–P5); its
  * `coords` are written where the rule puts it, so a reader that knows no rule
@@ -22,6 +46,7 @@ type Style = { dash?: boolean; hidden?: boolean };
  * - `angle`: at vertex `at`, turned from point `from` by angle `of`'s size
  *   (clockwise or not), `far` from the vertex. */
 export type PointRule =
+  | ConstructionRule
   | { kind: 'on'; of: string; t: number }
   | { kind: 'cross'; of: [string, string] }
   | { kind: 'touch'; of: string; from: string; pick: number }
@@ -36,36 +61,48 @@ export type PointRule =
     };
 
 /** The constructions: a formula row, points, and what is built on points
- * named by id. A segment may take an arrowhead at its second point and a
+ * named by id. A segment may take arrowheads at one or both ends and a
  * label a text size in pixels, as the plane's vector and label do. A formula
  * row is its LaTeX as typed (Epo 2026-11-18): `y=2x`, `x^2+y^2=4`, a
  * restriction `\left\lbrace a\le x\le b\right\rbrace` inside it; what
  * it draws is read from it (`readExpression`). */
 type Construction =
-  | ({ type: 'expression'; id: string; latex: string } & Style)
+  | ({
+      type: 'expression';
+      id: string;
+      latex: string;
+      /** Fill a function of x over this interval, to another or the x axis. */
+      fillRange?: Vec;
+    } & LineStyle &
+      Fill)
   | {
       type: 'point';
       id: string;
       name?: string;
+      labelOffset?: Vec;
       coords: Vec;
       /** Its name without the dot, as exam figures print vertices. */
       dotless?: boolean;
       hidden?: boolean;
       rule?: PointRule;
     }
-  | ({ type: 'line'; id: string; points: [string, string] } & Style)
+  | ({ type: 'line'; id: string; points: [string, string] } & LineStyle)
   | ({
       type: 'segment';
       id: string;
       points: [string, string];
       /** 1 to 3 hatch marks; segments with the same count are equal in length. */
       ticks?: number;
-      arrow?: boolean;
+      parallel?: Count;
+      arrow?: boolean | 'both';
+      /** Join its midpoint to the displaced label. */
+      leader?: boolean;
       /** Typed text by its middle, or with `measure` its length. */
       label?: string;
+      labelOffset?: Vec;
       measure?: boolean;
-    } & Style)
-  | ({ type: 'circle'; id: string; center: string; radius: number } & Style)
+    } & LineStyle)
+  | ({ type: 'circle'; id: string; center: string; radius: number } & LineStyle)
   | {
       type: 'text';
       id: string;
@@ -83,6 +120,7 @@ type Construction =
       id: string;
       points: [string, string, string];
       label?: string;
+      labelOffset?: Vec;
       measure?: boolean;
       arcs?: number;
       reflex?: boolean;
@@ -97,7 +135,8 @@ type Construction =
       center: string;
       points: [string, string];
       clockwise?: boolean;
-    } & Style)
+    } & LineStyle &
+      Fill<string | string[]>)
   | ({
       type: 'sector';
       id: string;
@@ -105,26 +144,33 @@ type Construction =
       points: [string, string];
       clockwise?: boolean;
       shade?: boolean;
-    } & Style)
+      hatch?: boolean;
+    } & LineStyle)
   | ({
       type: 'polygon';
       id: string;
       points: string[];
       shade?: boolean;
-    } & Style);
+      hatch?: boolean;
+    } & LineStyle);
 
 /** The free marks: a stroke (a two-point one with `arrow` is a vector), a
  * curve with optional [in, out] Bézier handles per point, an upright ellipse
  * and a LaTeX formula centred on its point at `size` pixels. */
 export type FreeMark =
-  | ({ type: 'polyline'; id: string; coords: Vec[]; arrow?: boolean } & Style)
+  | ({
+      type: 'polyline';
+      id: string;
+      coords: Vec[];
+      arrow?: boolean;
+    } & LineStyle)
   | ({
       type: 'curve';
       id: string;
       coords: Vec[];
       handles?: [Vec, Vec][];
-    } & Style)
-  | ({ type: 'ellipse'; id: string; center: Vec; radii: Vec } & Style)
+    } & LineStyle)
+  | ({ type: 'ellipse'; id: string; center: Vec; radii: Vec } & LineStyle)
   | {
       type: 'formula';
       id: string;
@@ -154,6 +200,10 @@ export type Board = {
   axis: boolean;
   grid: boolean;
   polar?: boolean;
+  /** Individual axes and their labels on a Cartesian canvas plane. */
+  hideXAxis?: boolean;
+  hideYAxis?: boolean;
+  hideNumbers?: boolean;
 };
 
 export type Graph = { board: Board; elements: GraphElement[] };

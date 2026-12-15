@@ -9,7 +9,14 @@ import {
   markEquation,
 } from './curves';
 import { formulaAt, formulaBox, type ReplayContext, replay } from './formula';
-import { angleLabel, angleSweep, arcSweep, segmentLabel } from './measure';
+import { hatchRegion } from './hatch';
+import {
+  angleLabel,
+  angleSweep,
+  arcSweep,
+  offsetLabel,
+  segmentLabel,
+} from './measure';
 import {
   type Frame,
   type Graph,
@@ -18,6 +25,7 @@ import {
   type Vec,
 } from './model';
 import { PAPER, type Paper } from './paper';
+import { arcRegion, curveRegions } from './regions';
 import { axisNumber, minorStep, tickStep, ticks, type View } from './view';
 
 /** What the engine draws with: a canvas's 2D context, or the SVG recorder. */
@@ -32,6 +40,7 @@ export type DrawContext = ReplayContext &
     | 'lineTo'
     | 'measureText'
     | 'moveTo'
+    | 'rotate'
     | 'scale'
     | 'setLineDash'
     | 'stroke'
@@ -232,15 +241,16 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
   ctx.strokeStyle = paper.axis;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  if (axisX >= frame.x && axisX <= frame.x + frame.w) {
+  if (!board.hideYAxis && axisX >= frame.x && axisX <= frame.x + frame.w) {
     ctx.moveTo(axisX, frame.y);
     ctx.lineTo(axisX, frame.y + frame.h);
   }
-  if (axisY >= frame.y && axisY <= frame.y + frame.h) {
+  if (!board.hideXAxis && axisY >= frame.y && axisY <= frame.y + frame.h) {
     ctx.moveTo(frame.x, axisY);
     ctx.lineTo(frame.x + frame.w, axisY);
   }
   ctx.stroke();
+  if (board.hideNumbers) return;
   ctx.font = '12px Arial, sans-serif';
   ctx.fillStyle = paper.number;
   ctx.textBaseline = 'middle';
@@ -250,8 +260,10 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
     Math.max(axisY + 14, frame.y + 10),
     frameBottom - 8
   );
-  for (const x of ticks(left, right, stepX))
-    haloText(at, axisNumber(x, stepX), X(x), numbersY, 'center');
+  if (!board.hideXAxis)
+    for (const x of ticks(left, right, stepX))
+      haloText(at, axisNumber(x, stepX), X(x), numbersY, 'center');
+  if (board.hideYAxis) return;
   for (const y of ticks(bottom, top, stepY)) {
     const text = axisNumber(y, stepY);
     // Left of the y axis; past the right edge, on it; with no room left of
@@ -398,43 +410,96 @@ function lineInFrame(a: Vec, b: Vec, frame: Frame): [Vec, Vec] | null {
 /** A stroke through screen points; with `arrow` it stops halfway into the
  * arrowhead at its end, so its round end doesn't show past the point (Epo
  * 2026-11-13), and the head is filled there. */
-function strokeLine(ctx: DrawContext, points: Vec[], arrow: boolean) {
+function strokeLine(ctx: DrawContext, points: Vec[], arrow?: boolean | 'both') {
+  let start = points[0];
+  let head = ARROW_LENGTH;
   const rest = points.slice(1);
   const tip = rest.at(-1);
   const from = rest.at(-2) ?? points[0];
   if (arrow && tip) {
     const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]);
-    const back = Math.min(length, (ARROW_LENGTH * Math.cos(ARROW_SPREAD)) / 2);
-    if (length)
-      rest[rest.length - 1] = [
-        tip[0] - ((tip[0] - from[0]) / length) * back,
-        tip[1] - ((tip[1] - from[1]) / length) * back,
-      ];
+    if (arrow === 'both') head = Math.min(head, length * 0.4);
+    const back = Math.min(length, (head * Math.cos(ARROW_SPREAD)) / 2);
+    if (length) {
+      const dx = ((tip[0] - from[0]) / length) * back;
+      const dy = ((tip[1] - from[1]) / length) * back;
+      rest[rest.length - 1] = [tip[0] - dx, tip[1] - dy];
+      if (arrow === 'both') start = [from[0] + dx, from[1] + dy];
+    }
   }
   ctx.beginPath();
-  ctx.moveTo(points[0][0], points[0][1]);
+  ctx.moveTo(...start);
   for (const [x, y] of rest) ctx.lineTo(x, y);
   ctx.stroke();
-  if (!(arrow && tip)) return;
-  const turn = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
+  if (!(arrow && tip && head)) return;
   ctx.setLineDash([]);
+  arrowHead(ctx, from, tip, head);
+  if (arrow === 'both') arrowHead(ctx, tip, from, head);
+}
+
+function arrowHead(ctx: DrawContext, from: Vec, tip: Vec, head: number) {
+  const turn = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
   ctx.beginPath();
   ctx.moveTo(tip[0], tip[1]);
   for (const side of [-1, 1])
     ctx.lineTo(
-      tip[0] - ARROW_LENGTH * Math.cos(turn + side * ARROW_SPREAD),
-      tip[1] - ARROW_LENGTH * Math.sin(turn + side * ARROW_SPREAD)
+      tip[0] - head * Math.cos(turn + side * ARROW_SPREAD),
+      tip[1] - head * Math.sin(turn + side * ARROW_SPREAD)
     );
   ctx.closePath();
   ctx.fill();
 }
 
-/** Fills the current path lightly with the ink, then strokes it. */
-function shadeAndStroke(ctx: DrawContext, shade: boolean | undefined) {
-  if (shade) {
+function fillRegion({ ctx, frame }: Screen, hatched: boolean | undefined) {
+  if (!hatched) {
     ctx.globalAlpha = SHADE;
     ctx.fill();
     ctx.globalAlpha = 1;
+    return;
+  }
+  hatchRegion(ctx, frame);
+}
+
+function closedShape(
+  at: Screen,
+  element: Extract<GraphElement, { type: 'sector' | 'polygon' }>,
+  trace: () => void
+) {
+  trace();
+  if (element.hatch || element.shade) fillRegion(at, element.hatch);
+  if (element.hatch) trace();
+  at.ctx.stroke();
+}
+
+/** A reversed segment keeps its chevrons pointing the same way. Give equal
+ * length ticks the middle when both decorations share a segment. */
+function parallels(
+  ctx: DrawContext,
+  start: Vec,
+  end: Vec,
+  count: number,
+  ticked: boolean
+) {
+  const reverse =
+    start[0] > end[0] || (start[0] === end[0] && start[1] > end[1]);
+  const a = reverse ? end : start;
+  const b = reverse ? start : end;
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy);
+  if (length < (12 + 6 * count) * (ticked ? 2 : 1)) return;
+  const ux = dx / length,
+    uy = dy / length;
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < count; i++) {
+    const along = (ticked ? 0.65 : 0.5) * length + (i - (count - 1) / 2) * 6;
+    const x = a[0] + along * ux,
+      y = a[1] + along * uy;
+    ctx.moveTo(x - 3 * ux - 5 * uy, y - 3 * uy + 5 * ux);
+    ctx.lineTo(x + 3 * ux, y + 3 * uy);
+    ctx.lineTo(x - 3 * ux + 5 * uy, y - 3 * uy - 5 * ux);
   }
   ctx.stroke();
 }
@@ -476,6 +541,7 @@ function drawElements(
   const { ctx, paper } = at;
   const points = pointsById(elements);
   const labels: Label[] = [];
+  let byId: Map<string, GraphElement> | undefined;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.fillStyle = paper.ink;
@@ -487,6 +553,8 @@ function drawElements(
         element.type === 'circle' ||
         element.type === 'polyline' ||
         element.type === 'ellipse');
+    const fillTo = 'fillTo' in element ? element.fillTo : undefined;
+    if (fillTo) byId ??= new Map(elements.map((e) => [e.id, e]));
     drawElement(
       at,
       element,
@@ -494,7 +562,8 @@ function drawElements(
       labels,
       refresh,
       own ? shapes.ink : paper.ink,
-      own ? shapes.width : 2
+      own ? shapes.width : 2,
+      byId
     );
   }
   drawPoints(at, elements, labels);
@@ -582,7 +651,10 @@ export function strokeElement(
     [],
     () => undefined,
     ink,
-    width
+    width,
+    'fillTo' in element && element.fillTo
+      ? new Map(elements.map((e) => [e.id, e]))
+      : undefined
   );
   ctx.setLineDash([]);
 }
@@ -622,7 +694,8 @@ function drawElement(
   labels: Label[],
   refresh: () => void,
   ink: string,
-  width: number
+  width: number,
+  byId?: Map<string, GraphElement>
 ) {
   const { ctx, frame, paper, view, X, Y } = at;
   const S = ([x, y]: Vec): Vec => [X(x), Y(y)];
@@ -632,10 +705,35 @@ function drawElement(
   };
   ctx.strokeStyle = ink;
   ctx.fillStyle = ink;
-  ctx.lineWidth = width;
-  ctx.setLineDash('dash' in element && element.dash ? DASH : []);
+  ctx.lineWidth =
+    width * ('weight' in element && element.weight ? element.weight / 2 : 1);
+  const dash = 'dash' in element && element.dash;
+  ctx.setLineDash(dash === 'dotted' ? [1, 5] : dash ? DASH : []);
   switch (element.type) {
     case 'expression': {
+      if (element.fillRange) {
+        const contours = curveRegions(
+          element,
+          element.fillTo ? byId?.get(element.fillTo) : undefined,
+          frame,
+          view
+        );
+        if (contours.length) {
+          ctx.beginPath();
+          for (const contour of contours) {
+            for (const [i, [x, y]] of contour.entries()) {
+              const sy = Math.max(
+                frame.y - 1,
+                Math.min(frame.y + frame.h + 1, Y(y))
+              );
+              if (i === 0) ctx.moveTo(X(x), sy);
+              else ctx.lineTo(X(x), sy);
+            }
+            ctx.closePath();
+          }
+          fillRegion(at, element.hatch);
+        }
+      }
       ctx.beginPath();
       for (const run of expressionRuns(element, frame, view)) {
         let drawing = false;
@@ -662,7 +760,9 @@ function drawElement(
     case 'segment': {
       const [a, b] = element.points.map(pointAt);
       if (!(a && b)) break;
-      strokeLine(ctx, [a, b], Boolean(element.arrow));
+      strokeLine(ctx, [a, b], element.arrow);
+      if (element.parallel)
+        parallels(ctx, a, b, element.parallel, Boolean(element.ticks));
       if (element.ticks) hatch(ctx, a, b, element.ticks);
       const text = segmentLabel(element, points);
       if (!text) break;
@@ -672,13 +772,28 @@ function drawElement(
       const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       const centre = S(middleOf(points));
       const side = uy * (mx - centre[0]) - ux * (my - centre[1]) >= 0 ? 1 : -1;
-      labels.push({
-        align: 'center',
-        baseline: 'middle',
-        text,
-        x: mx + uy * SEGMENT_LABEL_GAP * side,
-        y: my - ux * SEGMENT_LABEL_GAP * side,
-      });
+      const { x, y } = offsetLabel(
+        element,
+        mx + uy * SEGMENT_LABEL_GAP * side,
+        my - ux * SEGMENT_LABEL_GAP * side
+      );
+      if (element.leader && element.labelOffset?.some(Boolean)) {
+        // End at the label's padded box, leaving the lettering clear.
+        ctx.font = labelFont();
+        const scale = Math.max(
+          Math.abs(x - mx) / (ctx.measureText(text).width / 2 + 3),
+          Math.abs(y - my) / (LABEL_SIZE / 2 + 3)
+        );
+        if (scale > 1) {
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(mx, my);
+          ctx.lineTo(x - (x - mx) / scale, y - (y - my) / scale);
+          ctx.stroke();
+        }
+      }
+      labels.push({ align: 'center', baseline: 'middle', text, x, y });
       break;
     }
     case 'polyline':
@@ -735,22 +850,56 @@ function drawElement(
       if (!(center && from && to)) break;
       const { end, r, start } = arcSweep(center, from, to, element.clockwise);
       const [cx, cy] = S(center);
-      ctx.beginPath();
-      if (element.type === 'sector') ctx.moveTo(cx, cy);
-      ctx.ellipse(cx, cy, r * view.ppuX, r * view.ppuY, 0, -start, -end, true);
-      if (element.type === 'sector') {
-        ctx.closePath();
-        shadeAndStroke(ctx, element.shade);
-      } else ctx.stroke();
+      const trace = () => {
+        ctx.beginPath();
+        if (element.type === 'sector') ctx.moveTo(cx, cy);
+        ctx.ellipse(
+          cx,
+          cy,
+          r * view.ppuX,
+          r * view.ppuY,
+          0,
+          -start,
+          -end,
+          true
+        );
+        if (element.type === 'sector') ctx.closePath();
+      };
+      if (element.type === 'sector') closedShape(at, element, trace);
+      else {
+        const boundary =
+          element.fillTo && byId && arcRegion(element, byId, points, view);
+        if (boundary) {
+          trace();
+          for (const edge of boundary) {
+            if ('to' in edge) ctx.lineTo(...S(edge.to));
+            else
+              ctx.ellipse(
+                ...S(edge.c),
+                edge.r * view.ppuX,
+                edge.r * view.ppuY,
+                0,
+                edge.reverse ? -edge.end : -edge.start,
+                edge.reverse ? -edge.start : -edge.end,
+                !edge.reverse
+              );
+          }
+          ctx.closePath();
+          fillRegion(at, element.hatch);
+        }
+        trace();
+        ctx.stroke();
+      }
       break;
     }
     case 'polygon': {
       const corners = element.points.map(pointAt);
       if (!corners.every(Boolean)) break;
-      ctx.beginPath();
-      for (const corner of corners as Vec[]) ctx.lineTo(...corner);
-      ctx.closePath();
-      shadeAndStroke(ctx, element.shade);
+      closedShape(at, element, () => {
+        ctx.beginPath();
+        for (const corner of corners as Vec[]) ctx.lineTo(...corner);
+        ctx.closePath();
+      });
       break;
     }
     case 'angle': {
@@ -817,8 +966,7 @@ function drawElement(
         align: 'center',
         baseline: 'middle',
         text,
-        x: v[0] + mx * distance,
-        y: v[1] + my * distance,
+        ...offsetLabel(element, v[0] + mx * distance, v[1] + my * distance),
       });
       break;
     }
@@ -887,16 +1035,14 @@ function drawPoints(at: Screen, elements: GraphElement[], labels: Label[]) {
         align: 'left',
         baseline: 'bottom',
         text: point.name,
-        x: x + 6,
-        y: y - 4,
+        ...offsetLabel(point, x + 6, y - 4),
       });
     else
       labels.push({
         align: dx >= 0 ? 'left' : 'right',
         baseline: dy >= 0 ? 'bottom' : 'top',
         text: point.name,
-        x: x + (dx / length) * 8,
-        y: y - (dy / length) * 8,
+        ...offsetLabel(point, x + (dx / length) * 8, y - (dy / length) * 8),
       });
   }
 }

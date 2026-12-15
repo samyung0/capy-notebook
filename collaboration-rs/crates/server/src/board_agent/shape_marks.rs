@@ -13,7 +13,7 @@ use yrs::Any;
 use super::records::number_json;
 use super::rules::{finite, in_enum};
 use super::settle::tidy;
-use crate::board_catalog::limits::{SHAPE_CORNERS_MAX, SHAPE_CORNERS_MIN};
+use board_catalog::limits::{SHAPE_CORNERS_MAX, SHAPE_CORNERS_MIN};
 
 pub type Vec2 = [f64; 2];
 
@@ -21,7 +21,7 @@ const DEGREE: f64 = std::f64::consts::PI / 180.0;
 
 /// How far past the shape's box the editor places a point or label, in
 /// boxes from its middle.
-const PLACE_REACH: f64 = 2.0;
+pub(super) const PLACE_REACH: f64 = 2.0;
 /// The sides a marks frame may have, as shares of the shape's box.
 const FRAME_SIDE_MIN: f64 = 1.0 / 4.0;
 const FRAME_SIDE_MAX: f64 = 4.0;
@@ -641,7 +641,7 @@ pub fn is_shape_mark(mark: &Any) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board_catalog::ENUMS;
+    use board_catalog::ENUMS;
 
     fn any(value: Value) -> Any {
         notes::figure_map::json_any(&value)
@@ -654,7 +654,7 @@ mod tests {
             .find(|(name, _)| *name == "boardPolygon")
             .unwrap();
         for polygon in *polygons {
-            let crate::board_catalog::EnumValue::Str(kind) = polygon else {
+            let board_catalog::EnumValue::Str(kind) = polygon else {
                 panic!("a board polygon is a name");
             };
             assert!(box_corners(kind).is_some(), "{kind}");

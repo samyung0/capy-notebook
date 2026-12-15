@@ -1,0 +1,204 @@
+{
+  "budget": 88,
+  "elements": [
+    {
+      "id": "sheet",
+      "type": "solid",
+      "index": "a1",
+      "xywh": "[80,50,780,480]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "s",
+          "kind": "surface",
+          "vertices": [
+            [-4, 0, 2],
+            [0, 0, 2],
+            [0, 0, -2],
+            [-4, 0, -2],
+            [-2, 3, 2],
+            [-2, 3, -2]
+          ],
+          "faces": [[0, 1, 2, 3], [1, 2, 5, 4]]
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "middle": {
+            "element": {
+              "id": "middle",
+              "type": "point",
+              "on": [
+                {
+                  "id": "s",
+                  "kind": "surface"
+                }
+              ],
+              "at": {
+                "part": 0,
+                "face": 0,
+                "u": 0.5,
+                "v": 0.5
+              },
+              "text": "M"
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "partial",
+      "type": "solid",
+      "index": "a2",
+      "xywh": "[970,50,820,480]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "s",
+          "kind": "surface",
+          "vertices": [
+            [-4, 0, 0],
+            [4, 0, 0],
+            [0, -2, 0],
+            [-1, -1, 1],
+            [1, -1, 1],
+            [1, 1, 1],
+            [-1, 1, 1]
+          ],
+          "faces": [[0, 1, 2], [3, 4, 5, 6]]
+        }
+      ],
+      "hiddenEdges": "hidden",
+      "pitch": 0,
+      "yaw": 0,
+      "marks": {
+        "$map": {
+          "seg": {
+            "element": {
+              "id": "seg",
+              "type": "segment",
+              "on": [
+                {
+                  "id": "s",
+                  "kind": "surface"
+                }
+              ],
+              "from": {
+                "part": 0,
+                "corner": 0
+              },
+              "to": {
+                "part": 0,
+                "corner": 1
+              },
+              "parallel": 2
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "pie",
+      "type": "chart",
+      "index": "a3",
+      "xywh": "[120,640,460,440]",
+      "rotate": 0,
+      "seed": 1,
+      "kind": "pie",
+      "axisMax": 10,
+      "axisStep": 2,
+      "bars": {
+        "$map": {}
+      },
+      "labels": {
+        "$map": {}
+      },
+      "spokes": {
+        "$map": {
+          "a": {
+            "element": {
+              "id": "a",
+              "angle": 0,
+              "arcs": 1
+            },
+            "order": "a00"
+          },
+          "b": {
+            "element": {
+              "id": "b",
+              "angle": 90,
+              "arcs": 2
+            },
+            "order": "a01"
+          },
+          "c": {
+            "element": {
+              "id": "c",
+              "angle": 222,
+              "arcs": 2
+            },
+            "order": "a02"
+          }
+        }
+      }
+    },
+    {
+      "id": "length",
+      "type": "plane",
+      "index": "a4",
+      "xywh": "[840,640,920,450]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "ppu": 70,
+      "x0": -6,
+      "y0": 3,
+      "hideGrid": true,
+      "hideXAxis": true,
+      "hideYAxis": true,
+      "hideNumbers": true,
+      "elements": {
+        "$map": {
+          "A": {
+            "element": {
+              "type": "point",
+              "id": "A",
+              "name": "A",
+              "coords": [-4, 0]
+            },
+            "order": "a00"
+          },
+          "B": {
+            "element": {
+              "type": "point",
+              "id": "B",
+              "name": "B",
+              "coords": [5, 0]
+            },
+            "order": "a01"
+          },
+          "AB": {
+            "element": {
+              "id": "AB",
+              "type": "segment",
+              "points": ["A", "B"],
+              "label": "12 cm",
+              "labelOffset": [80, -50],
+              "leader": true,
+              "arrow": "both"
+            },
+            "order": "a02"
+          }
+        }
+      }
+    }
+  ]
+}

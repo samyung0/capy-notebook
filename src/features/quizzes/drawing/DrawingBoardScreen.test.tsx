@@ -287,9 +287,8 @@ it("a teacher's canvas moves its area, takes pictures as an answer board does, a
   await options?.images?.shrink?.(picture);
   expect(fitImageOffThread).toHaveBeenCalledWith(picture, PICTURE_BYTES_MAX);
   pictureCount.mockReturnValue(PICTURES_MAX);
-  // A canvas, which the server draws, counts pictures and films together.
   expect(() => options?.images?.shrink?.(picture)).toThrow(
-    m.drawing_pictures_and_films_too_many({ max: PICTURES_MAX })
+    m.drawing_pictures_too_many({ max: PICTURES_MAX })
   );
   pictureCount.mockReturnValue(0);
   const done = [...host.ownerDocument.querySelectorAll('button')].filter(

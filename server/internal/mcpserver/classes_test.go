@@ -139,6 +139,9 @@ func TestHeavyWithPutsTheCallInTheHeavyClass(t *testing.T) {
 		}
 	}
 	tools := (&tools{}).catalog()
+	if got := tools["fetch"].heavyWith; got != "preview" {
+		t.Fatalf("fetch heavyWith %q, want preview", got)
+	}
 	if got := tools["get_assignment"].heavyWith; got != "pages" {
 		t.Fatalf("get_assignment heavyWith %q, want pages", got)
 	}

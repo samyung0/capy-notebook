@@ -40,6 +40,8 @@ import {
 } from '@/features/graph/tools';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { GraphConstruction } from './GraphConstruction';
+import { GraphStyleFields, LabelPosition, restyled } from './GraphStyleFields';
 import { useCommitted } from './useCommitted';
 
 export function ToolIcon({
@@ -334,19 +336,8 @@ export function GraphToolRow({
   );
 }
 
-type Barred = Extract<
-  GraphElement,
-  {
-    type:
-      | 'angle'
-      | 'arc'
-      | 'circle'
-      | 'point'
-      | 'polygon'
-      | 'sector'
-      | 'segment';
-  }
->;
+type Barred = Exclude<GraphElement, { type: 'formula' | 'text' }>;
+type Stroke = Exclude<Barred, { type: 'angle' | 'point' }>;
 
 /** The mock's small icons: arcs at a vertex and dashes. */
 const svg = (paths: string, size = 20) =>
@@ -524,39 +515,6 @@ function LabelChoice({
   );
 }
 
-/** A flag on the mark, on or off: the key is stored only while on. */
-function Flag({
-  children,
-  label,
-  mark,
-  name,
-  onUpdate,
-  words = false,
-}: {
-  children: React.ReactNode;
-  label: string;
-  mark: Barred;
-  name: 'dash' | 'reflex' | 'shade';
-  onUpdate: (mark: GraphElement) => void;
-  words?: boolean;
-}) {
-  const record = mark as Record<string, unknown>;
-  const on = Boolean(record[name]);
-  const { [name]: _, ...rest } = record;
-  const Button = words ? WordButton : ToolbarButton;
-  return (
-    <Button
-      active={on}
-      label={label}
-      onClick={() =>
-        onUpdate((on ? rest : { ...rest, [name]: true }) as GraphElement)
-      }
-    >
-      {children}
-    </Button>
-  );
-}
-
 /** A point's dot hidden or shown, its name kept either way: the button says
  * what a press does (Epo 2026-12-07). */
 function DotButton({
@@ -580,19 +538,25 @@ function DotButton({
 
 /** The bar over the one selected point or construction (D1), placed by the
  * editor over the mark (`barRef`): an angle's label, arcs and Reflex; a
- * point's name and Hide dot / Show dot; a segment's label, marks and Dashed; an arc's or
- * sector's Shade, Dashed and Swap ends; Delete on each it changes. */
+ * point's name and dot; a segment's label, marks and style; an arc's or
+ * sector's fill, stroke and Swap ends; Delete on each it changes. */
 export function GraphMarkBar({
   barRef,
+  elements,
   mark,
   measures,
+  canConstruct,
+  onConstruct,
   onDelete,
   onUpdate,
   points,
 }: {
   barRef: (bar: HTMLDivElement | null) => void;
+  elements: GraphElement[];
   mark: GraphElement;
   measures: boolean;
+  canConstruct: GraphTools['canConstruct'];
+  onConstruct: GraphTools['construct'];
   /** None where Delete would change nothing (a nameless point that stays). */
   onDelete?: () => void;
   onUpdate: (mark: GraphElement) => void;
@@ -606,16 +570,56 @@ export function GraphMarkBar({
       </ToolbarButton>
     </>
   );
-  const dashed = (each: Barred) => (
-    <Flag
-      label={m.graph_mark_dashed()}
-      mark={each}
-      name="dash"
-      onUpdate={onUpdate}
-    >
-      <Glyph paths={DASHES} />
-    </Flag>
+  const style = (each: Stroke) => (
+    <Popover>
+      <PopoverTrigger asChild>
+        <ToolbarButton label={m.graph_mark_line_style()}>
+          <Glyph paths={DASHES} />
+        </ToolbarButton>
+      </PopoverTrigger>
+      <ToolbarPopoverContent className="max-h-(--radix-popover-content-available-height) w-60 space-y-3 overflow-y-auto p-3">
+        <GraphStyleFields
+          change={(patch) => onUpdate(restyled(each, patch))}
+          elements={elements}
+          mark={each}
+        />
+      </ToolbarPopoverContent>
+    </Popover>
   );
+  const shade = (each: Extract<Barred, { type: 'polygon' | 'sector' }>) => (
+    <WordButton
+      active={Boolean(each.shade || each.hatch)}
+      label={m.graph_mark_shade()}
+      onClick={() =>
+        onUpdate(
+          restyled(each, {
+            hatch: undefined,
+            shade: each.shade || each.hatch ? undefined : true,
+          })
+        )
+      }
+    >
+      {m.graph_mark_shade()}
+    </WordButton>
+  );
+  const position =
+    (mark.type === 'point' && mark.name) ||
+    ((mark.type === 'angle' || mark.type === 'segment') &&
+      (mark.label || mark.measure)) ? (
+      <Popover>
+        <PopoverTrigger asChild>
+          <ToolbarButton label={m.graph_mark_position()}>
+            <Icon name="move" />
+          </ToolbarButton>
+        </PopoverTrigger>
+        <ToolbarPopoverContent className="w-56 p-3">
+          <LabelPosition
+            change={(patch) => onUpdate(restyled(mark, patch))}
+            offset={mark.labelOffset}
+          />
+        </ToolbarPopoverContent>
+      </Popover>
+    ) : null;
   let body: React.ReactNode = null;
   switch (mark.type) {
     case 'angle':
@@ -649,15 +653,17 @@ export function GraphMarkBar({
             );
           })}
           <Divider />
-          <Flag
+          <WordButton
+            active={Boolean(mark.reflex)}
             label={m.graph_mark_reflex()}
-            mark={mark}
-            name="reflex"
-            onUpdate={onUpdate}
-            words
+            onClick={() =>
+              onUpdate(
+                restyled(mark, { reflex: mark.reflex ? undefined : true })
+              )
+            }
           >
             {m.graph_mark_reflex()}
-          </Flag>
+          </WordButton>
         </>
       );
       break;
@@ -714,7 +720,7 @@ export function GraphMarkBar({
               })}
             </ToolbarPopoverContent>
           </Popover>
-          {dashed(mark)}
+          {style(mark)}
         </>
       );
       break;
@@ -722,18 +728,8 @@ export function GraphMarkBar({
     case 'sector':
       body = (
         <>
-          {mark.type === 'sector' && (
-            <Flag
-              label={m.graph_mark_shade()}
-              mark={mark}
-              name="shade"
-              onUpdate={onUpdate}
-              words
-            >
-              {m.graph_mark_shade()}
-            </Flag>
-          )}
-          {dashed(mark)}
+          {mark.type === 'sector' && shade(mark)}
+          {style(mark)}
           <WordButton
             label={m.graph_mark_swap_ends()}
             // The other way round on the same circle: a minor sector becomes
@@ -751,21 +747,18 @@ export function GraphMarkBar({
     case 'polygon':
       body = (
         <>
-          <Flag
-            label={m.graph_mark_shade()}
-            mark={mark}
-            name="shade"
-            onUpdate={onUpdate}
-            words
-          >
-            {m.graph_mark_shade()}
-          </Flag>
-          {dashed(mark)}
+          {shade(mark)}
+          {style(mark)}
         </>
       );
       break;
+    case 'line':
+    case 'expression':
+    case 'ellipse':
+    case 'polyline':
+    case 'curve':
     case 'circle':
-      body = dashed(mark);
+      body = style(mark);
       break;
     default:
       return null;
@@ -773,10 +766,32 @@ export function GraphMarkBar({
   return (
     <BlockToolbar
       // 32 px buttons with icons of 20.
-      className="absolute top-0 left-0 z-10 gap-0.5 p-[3px] [--toolbar-button:32px] [--toolbar-icon:20px] sm:p-[3px] sm:[--toolbar-button:32px]"
+      className="absolute top-0 left-0 z-10 max-w-[calc(100%-16px)] flex-wrap justify-center gap-0.5 p-[3px] [--toolbar-button:32px] [--toolbar-icon:20px] sm:p-[3px] sm:[--toolbar-button:32px]"
       ref={barRef}
     >
       {body}
+      {measures &&
+        (mark.type === 'point' ||
+          mark.type === 'segment' ||
+          mark.type === 'line' ||
+          mark.type === 'angle') && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <WordButton dropdown label={m.graph_construct()}>
+                {m.graph_construct()}
+              </WordButton>
+            </PopoverTrigger>
+            <ToolbarPopoverContent className="max-h-(--radix-popover-content-available-height) w-64 overflow-y-auto p-3">
+              <GraphConstruction
+                canConstruct={canConstruct}
+                elements={elements}
+                mark={mark}
+                onConstruct={onConstruct}
+              />
+            </ToolbarPopoverContent>
+          </Popover>
+        )}
+      {position}
       {remove}
     </BlockToolbar>
   );

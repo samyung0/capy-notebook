@@ -1,0 +1,262 @@
+{
+  "budget": 105,
+  "elements": [
+    {
+      "id": "crescent",
+      "type": "plane",
+      "index": "a1",
+      "xywh": "[60,60,820,500]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "A": {
+            "element": {
+              "type": "point",
+              "id": "A",
+              "name": "A",
+              "coords": [-1, 0],
+              "labelOffset": [-26, 12]
+            },
+            "order": "a00"
+          },
+          "B": {
+            "element": {
+              "type": "point",
+              "id": "B",
+              "name": "B",
+              "coords": [1, 0]
+            },
+            "order": "a01"
+          },
+          "O": {
+            "element": {
+              "type": "point",
+              "id": "O",
+              "coords": [0, 0],
+              "hidden": true
+            },
+            "order": "a02"
+          },
+          "P": {
+            "element": {
+              "type": "point",
+              "id": "P",
+              "coords": [0, -0.75],
+              "hidden": true
+            },
+            "order": "a03"
+          },
+          "AB": {
+            "element": {
+              "type": "segment",
+              "id": "AB",
+              "points": ["A", "B"],
+              "measure": true,
+              "parallel": 2,
+              "dash": "dotted",
+              "weight": 3,
+              "labelOffset": [0, 40]
+            },
+            "order": "a04"
+          },
+          "cap": {
+            "element": {
+              "type": "arc",
+              "id": "cap",
+              "points": ["A", "B"],
+              "center": "O",
+              "clockwise": true,
+              "hatch": true,
+              "fillTo": "inner"
+            },
+            "order": "a05"
+          },
+          "inner": {
+            "element": {
+              "type": "arc",
+              "id": "inner",
+              "points": ["A", "B"],
+              "center": "P",
+              "clockwise": true
+            },
+            "order": "a06"
+          }
+        }
+      },
+      "ppu": 240,
+      "x0": -1.7,
+      "y0": 1.5,
+      "hideGrid": true,
+      "hideXAxis": true,
+      "hideYAxis": true
+    },
+    {
+      "id": "cuboid",
+      "type": "solid",
+      "index": "a3",
+      "xywh": "[980,60,820,500]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "cuboid",
+          "w": 6,
+          "d": 4,
+          "h": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "d1": {
+            "element": {
+              "id": "d1",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 0,
+                "part": 0
+              },
+              "to": {
+                "corner": 6,
+                "part": 0
+              },
+              "style": "dotted",
+              "weight": 3
+            },
+            "order": "a00"
+          },
+          "AB": {
+            "element": {
+              "id": "AB",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "part": 0,
+                "corner": 0
+              },
+              "to": {
+                "part": 0,
+                "corner": 1
+              },
+              "style": "solid",
+              "weight": 2,
+              "parallel": 2
+            },
+            "order": "a01"
+          },
+          "EF": {
+            "element": {
+              "id": "EF",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "part": 0,
+                "corner": 4
+              },
+              "to": {
+                "part": 0,
+                "corner": 5
+              },
+              "style": "solid",
+              "weight": 2,
+              "parallel": 2
+            },
+            "order": "a02"
+          }
+        }
+      }
+    },
+    {
+      "id": "density",
+      "type": "plane",
+      "index": "a2",
+      "xywh": "[60,640,820,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "pdf": {
+            "element": {
+              "type": "expression",
+              "id": "pdf",
+              "latex": "y=0.5e^{-x^2/2}",
+              "fillRange": [-1, 1],
+              "hatch": true,
+              "weight": 3
+            },
+            "order": "a00"
+          }
+        }
+      },
+      "ppu": 100,
+      "x0": -4.1,
+      "y0": 0.6,
+      "ppuY": 640,
+      "hideGrid": true,
+      "hideYAxis": true
+    },
+    {
+      "id": "between",
+      "type": "plane",
+      "index": "a4",
+      "xywh": "[980,640,820,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "f": {
+            "element": {
+              "type": "expression",
+              "id": "f",
+              "latex": "y=x^2-1",
+              "fillRange": [-1, 1],
+              "fillTo": "g"
+            },
+            "order": "a00"
+          },
+          "g": {
+            "element": {
+              "type": "expression",
+              "id": "g",
+              "latex": "y=0",
+              "weight": 1
+            },
+            "order": "a01"
+          }
+        }
+      },
+      "ppu": 125,
+      "x0": -3.28,
+      "y0": 2.0,
+      "hideGrid": true,
+      "hideXAxis": true,
+      "hideYAxis": true
+    }
+  ]
+}

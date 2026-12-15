@@ -200,6 +200,7 @@ export const GetAssignmentAttemptResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -249,6 +250,78 @@ export const SaveAssignmentAnswersBody = zod.object({
 })
 
 export const SaveAssignmentAnswersResponse = zod.void()
+
+
+/**
+ * @summary Get the hidden inputs of a submitted attempt's coding parts still waiting for browser results
+ */
+export const AssignmentCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const AssignmentCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string(),
+  "program": zod.boolean().optional()
+}))
+})
+
+
+/**
+ * @summary Send the browser's outputs for a submitted attempt's waiting coding parts, marked once per part
+ */
+export const SubmitAssignmentCodingResultsParams = zod.object({
+  "id": zod.string()
+})
+
+export const SubmitAssignmentCodingResultsBody = zod.object({
+  "outputs": zod.record(zod.string(), zod.array(zod.string().nullable()).nullable())
+})
+
+export const SubmitAssignmentCodingResultsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "answers": zod.record(zod.string(), zod.unknown()),
+  "assignmentId": zod.string(),
+  "autoSubmitted": zod.boolean(),
+  "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
+  "correct": zod.number(),
+  "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
+  "filesDeleted": zod.boolean().optional(),
+  "gradesHidden": zod.boolean(),
+  "id": zod.string(),
+  "late": zod.boolean(),
+  "latePenaltyPct": zod.int(),
+  "mark": zod.number(),
+  "marking": zod.boolean().optional(),
+  "now": zod.iso.datetime({"offset":true}),
+  "paper": zod.enum(['upload', 'reading', 'read']).optional(),
+  "paperFiles": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.string(),
+  "marked": zod.boolean(),
+  "name": zod.string(),
+  "revision": zod.int(),
+  "sizeBytes": zod.int(),
+  "status": zod.string()
+})),
+  "questions": zod.array(zod.record(zod.string(), zod.unknown())),
+  "removedAssetIds": zod.array(zod.string()),
+  "showAnswers": zod.boolean(),
+  "startedAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['running', 'submitted']),
+  "submittedAt": zod.iso.datetime({"offset":true}).optional(),
+  "title": zod.string(),
+  "total": zod.number(),
+  "userAvatarUrl": zod.string().optional(),
+  "userId": zod.string(),
+  "userName": zod.string(),
+  "waitingAnswers": zod.int(),
+  "waitingMarks": zod.number(),
+  "workspaceId": zod.string()
+})
 
 
 /**
@@ -345,6 +418,7 @@ export const MarkAssignmentAnswerResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -444,6 +518,7 @@ export const RegradeAssignmentQuestionResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -498,6 +573,7 @@ export const SubmitAssignmentAttemptResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -1650,6 +1726,7 @@ export const StartAssignmentResponse = zod.object({
   "assignmentId": zod.string(),
   "autoSubmitted": zod.boolean(),
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
+  "codingWaiting": zod.boolean(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "filesDeleted": zod.boolean().optional(),
@@ -2082,6 +2159,23 @@ export const CheckBankQuestionResponse = zod.object({
   "correct": zod.number(),
   "question": zod.record(zod.string(), zod.unknown()),
   "total": zod.number()
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const BankCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const BankCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string(),
+  "program": zod.boolean().optional()
+}))
 })
 
 
@@ -2586,6 +2680,7 @@ export const listCanvasesQueryWorkspaceIdMax = 64;
 
 
 export const ListCanvasesQueryParams = zod.object({
+  "includeShared": zod.boolean().optional().describe('Without a workspace filter, also include the shared canvases the caller can read across their workspaces'),
   "limit": zod.int().min(1).max(listCanvasesQueryLimitMax).default(listCanvasesQueryLimitDefault),
   "cursor": zod.string().optional().describe('Opaque cursor from the previous page'),
   "workspaceId": zod.string().max(listCanvasesQueryWorkspaceIdMax).optional().describe('This workspace\'s canvases, latest saved first: the caller\'s and the other members\' shared ones')
@@ -2751,6 +2846,24 @@ export const GetTrashedCanvasBoardParams = zod.object({
 export const GetTrashedCanvasBoardResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "updates": zod.array(zod.string()).describe('The board\'s stored Yjs state as V1 updates, base64, applied in order: the base state, then each update stored after it; empty for a canvas never opened')
+})
+
+
+/**
+ * @summary A one-time read of a live canvas for copying into a question or sample answer
+ */
+export const getCanvasSnapshotPathIdMax = 64;
+
+
+
+export const GetCanvasSnapshotParams = zod.object({
+  "id": zod.string().max(getCanvasSnapshotPathIdMax).describe('Canvas material id')
+})
+
+export const GetCanvasSnapshotResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "ownImageAssetIds": zod.array(zod.string()).describe('The only image assets eligible for copying from this canvas'),
+  "state": zod.string().describe('The board at the time of the read, as a base64 Yjs V1 update')
 })
 
 
@@ -3755,7 +3868,7 @@ export const ListOwnedFilesResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -3860,7 +3973,7 @@ export const CreateStandaloneBlankFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -3967,7 +4080,7 @@ export const MoveFilesResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -4083,7 +4196,7 @@ export const GetFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -4193,7 +4306,7 @@ export const UpdateFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -4425,7 +4538,7 @@ export const CloneFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -6402,7 +6515,7 @@ export const ListItemsResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -8881,6 +8994,28 @@ export const GetAnonymousNoteFilmResponse = zod.object({
 
 
 /**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const EmbeddedCodingInputsParams = zod.object({
+  "token": zod.string(),
+  "quizId": zod.string()
+})
+
+export const EmbeddedCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const EmbeddedCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string(),
+  "program": zod.boolean().optional()
+}))
+})
+
+
+/**
  * @summary Check one question of a quiz embedded in a shared note; an answered open part stays Not marked
  */
 export const GradeAnonymousNoteQuizParams = zod.object({
@@ -8997,6 +9132,27 @@ export const GetAnonymousQuizBoardParams = zod.object({
 })
 
 export const GetAnonymousQuizBoardResponse = zod.unknown().describe('The board as board JSON (boardJson.ts)')
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const SharedCodingInputsParams = zod.object({
+  "token": zod.string()
+})
+
+export const SharedCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const SharedCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string(),
+  "program": zod.boolean().optional()
+}))
+})
 
 
 /**
@@ -9398,6 +9554,27 @@ export const CheckQuizQuestionResponse = zod.object({
   "total": zod.number(),
   "workspaceId": zod.string().nullable(),
   "workspaceName": zod.string()
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const QuizCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const QuizCodingInputsQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const QuizCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string(),
+  "program": zod.boolean().optional()
+}))
 })
 
 
@@ -10030,7 +10207,7 @@ export const ListRecentResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -10465,6 +10642,27 @@ export const GetStandaloneSourceImportResponse = zod.object({
   "name": zod.string(),
   "removedPictures": zod.int(),
   "status": zod.enum(['pending', 'running', 'succeeded', 'failed', 'cancelled'])
+})
+
+
+/**
+ * @summary Get hidden inputs for browser execution without expected outputs
+ */
+export const ReviewCodingInputsParams = zod.object({
+  "id": zod.string()
+})
+
+export const ReviewCodingInputsQueryParams = zod.object({
+  "itemId": zod.string()
+})
+
+export const ReviewCodingInputsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "parts": zod.record(zod.string(), zod.object({
+  "inputs": zod.array(zod.string()).nullable(),
+  "language": zod.string(),
+  "program": zod.boolean().optional()
+}))
 })
 
 
@@ -12294,7 +12492,7 @@ export const ListWorkspaceFilesResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -12402,7 +12600,7 @@ export const CreateBlankFileResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),
@@ -13192,7 +13390,7 @@ export const ListWorkspaceRecentResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   "thumbnailNeeded": zod.boolean().optional().describe('Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail'),
-  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the page-1 thumbnail; list rows only'),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the thumbnail on list rows and live film reads'),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
   "canRestore": zod.boolean().describe('The caller may restore it: a standalone item, or edit access to its workspace'),

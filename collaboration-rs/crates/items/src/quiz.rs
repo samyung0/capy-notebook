@@ -10,7 +10,8 @@
 //! the author's flag is set), `shuffle` and `locked` (ticks by option id;
 //! Shuffle options, Epo 2026-11-15), a canvas part's `shared` (answered in the
 //! canvas above, Epo 2026-11-23), a short answer's `unit` and matching
-//! `left` items.
+//! `left` items. Coding parts keep language, program, starter and samples here and
+//! the hidden cases and optional sample answer exclusively in the keys document.
 //! A group has no order of its own: it sits where its first part sits, and a
 //! merge's leftovers read repaired (`q::repair_groups`, Epo 2026-11-04).
 //!
@@ -67,8 +68,13 @@ pub const KEYS_ROOT: &str = "keys";
 pub const BLOCK_ID: &str = "quiz";
 
 const ANSWER_TYPES: &[&str] = &[
-    "mcq", "boolean", "short", "matching", "ordering", "open", "gaps", "canvas",
+    "mcq", "boolean", "short", "matching", "ordering", "open", "gaps", "canvas", "coding",
 ];
+/// A coding part's plain fields in the content document's answer map. Its
+/// starter (there) and sample answer (in its keys) are texts, and its sample
+/// and hidden tests entries of an input and an expected text, so co-authors'
+/// typing merges (Epo 2026-12-15).
+const CODING_PLAIN: &[&str] = &["language", "program"];
 /// The question block kinds a live quiz holds: the embed catalog's question
 /// blocks (chart, plot, graph) and the plain ones it does not list; a canvas
 /// in any but a solution.
@@ -299,6 +305,19 @@ fn read_blocks<T: ReadTxn>(txn: &T, map: Option<&MapRef>) -> Vec<Value> {
         .collect()
 }
 
+/// A coding part's tests as quiz JSON: `[{input, expected}]`.
+fn read_cases<T: ReadTxn>(txn: &T, list: &MapRef) -> Value {
+    ordered(txn, Some(list))
+        .iter()
+        .map(|case| {
+            json!({
+                "input": text_at(txn, &case.map, "input"),
+                "expected": text_at(txn, &case.map, "expected"),
+            })
+        })
+        .collect()
+}
+
 fn texts<T: ReadTxn>(txn: &T, map: Option<&MapRef>) -> Vec<String> {
     ordered(txn, map)
         .iter()
@@ -343,6 +362,31 @@ fn read_answer<C: ReadTxn, K: ReadTxn>(
         None => Vec::new(),
     };
     match kind.as_str() {
+        "coding" => {
+            let mut value = json!({ "type": kind });
+            if let Some(answer) = answer {
+                for &field in CODING_PLAIN {
+                    if let Some(raw) = any_at(content, answer, field) {
+                        value[field] = any_json(&raw);
+                    }
+                }
+                if let Some(Out::YText(starter)) = answer.get(content, "starter") {
+                    value["starter"] = json!(starter.get_string(content));
+                }
+                if let Some(samples) = map_at(content, answer, "samples") {
+                    value["samples"] = read_cases(content, &samples);
+                }
+            }
+            if let Some((txn, key)) = keys {
+                if let Some(Out::YText(reference)) = key.get(txn, "reference") {
+                    value["reference"] = json!(reference.get_string(txn));
+                }
+                if let Some(hidden) = map_at(txn, key, "hidden") {
+                    value["hidden"] = read_cases(txn, &hidden);
+                }
+            }
+            (value, None)
+        }
         "mcq" => {
             let options = ordered(
                 content,
@@ -1079,6 +1123,37 @@ fn sync_texts(
     )
 }
 
+/// A coding part's tests, as the browser's `writeCases` writes them.
+fn sync_cases(txn: &mut TransactionMut, parent: &MapRef, key: &str, cases: &[Value]) {
+    let items: Vec<(String, String)> = cases
+        .iter()
+        .map(|case| {
+            (
+                str_of(case, "input").to_owned(),
+                str_of(case, "expected").to_owned(),
+            )
+        })
+        .collect();
+    let list = child_map(txn, parent, key);
+    sync_entries(
+        txn,
+        &list,
+        "case",
+        &items,
+        |txn, entry| {
+            Some((
+                text_at(txn, entry, "input"),
+                text_at(txn, entry, "expected"),
+            ))
+        },
+        |_, _| true,
+        |txn, entry, case| {
+            sync_text(txn, entry, "input", &case.0);
+            sync_text(txn, entry, "expected", &case.1);
+        },
+    );
+}
+
 /// The fixed entry key of an open part's one sample answer, the same on every
 /// writer (the browser's `SAMPLE_KEY`).
 pub const SAMPLE_KEY: &str = "sample";
@@ -1353,6 +1428,27 @@ fn sync_answer(
         "boolean" => {
             let correct = answer.get("correct").and_then(Value::as_bool) == Some(true);
             sync_plain(keys, &key, "correct", Some(Any::Bool(correct)));
+        }
+        "coding" => {
+            for &field in CODING_PLAIN {
+                sync_plain(content, &answer_map, field, answer.get(field).map(json_any));
+            }
+            sync_text(content, &answer_map, "starter", str_of(&answer, "starter"));
+            sync_cases(
+                content,
+                &answer_map,
+                "samples",
+                array_of(&answer, "samples"),
+            );
+            match answer.get("reference").and_then(Value::as_str) {
+                Some(reference) => sync_text(keys, &key, "reference", reference),
+                None => {
+                    if key.contains_key(keys, "reference") {
+                        key.remove(keys, "reference");
+                    }
+                }
+            }
+            sync_cases(keys, &key, "hidden", array_of(&answer, "hidden"));
         }
         "short" => {
             let unit = answer.get("unit").and_then(Value::as_str).map(string_any);
@@ -2082,6 +2178,44 @@ fn contributor(content: &ItemContent) -> Result<(), String> {
     }
 }
 
+fn coding_value(field: &str, content: &ItemContent, tally: &mut Tally) -> Result<(), String> {
+    let Some(raw) = one_any(content) else {
+        return refuse("a coding field that is not plain");
+    };
+    q::coding_field(field, &any_json(raw))?;
+    tally.value(content);
+    Ok(())
+}
+
+/// Characters typed into a coding text, counted against its cap.
+fn coding_typed(content: &ItemContent, path: &[Arc<str>], tally: &mut Tally) -> Result<(), String> {
+    match content {
+        ItemContent::String(text) => {
+            tally.growth.bytes += notes::json::escaped_len(text.as_str()) as u64;
+            *tally.typed.entry(path.to_vec()).or_default() += utf16(text.as_str());
+            Ok(())
+        }
+        _ => refuse("anything but plain text in a coding text"),
+    }
+}
+
+/// A coding test `{order, input, expected}`: `rest` is the path below its id.
+fn case_shape(
+    rest: &[&str],
+    key: Option<&str>,
+    content: &ItemContent,
+    path: &[Arc<str>],
+    tally: &mut Tally,
+) -> Result<(), String> {
+    match (rest, key) {
+        ([], Some("order")) if order_key(content) => tally.value(content),
+        ([], Some("input" | "expected")) if is_text(content) => tally.structure(24),
+        (["input" | "expected"], None) => return coding_typed(content, path, tally),
+        _ => return refuse("a struct outside its shape"),
+    }
+    Ok(())
+}
+
 fn content_shape(
     path: &[&str],
     key: Option<&str>,
@@ -2169,6 +2303,22 @@ fn content_shape(
             tally.value(content);
             Ok(())
         }
+        ([R, _, "parts", _, "answer"], Some(field)) if CODING_PLAIN.contains(&field) => {
+            coding_value(field, content, tally)
+        }
+        ([R, _, "parts", _, "answer"], Some("starter")) if is_text(content) => {
+            tally.structure(24);
+            Ok(())
+        }
+        ([R, _, "parts", _, "answer", "starter"], None) => coding_typed(content, full, tally),
+        ([R, _, "parts", _, "answer"], Some("samples")) if is_map(content) => {
+            tally.structure(16);
+            Ok(())
+        }
+        ([R, _, "parts", _, "answer", "samples"], Some(id)) => new_entry(content, id, full, tally),
+        ([R, _, "parts", _, "answer", "samples", _, rest @ ..], key) => {
+            case_shape(rest, key, content, full, tally)
+        }
         ([R, _, "parts", _, "answer"], Some("multiple" | "shuffle" | "shared"))
             if a_bool(content) =>
         {
@@ -2220,6 +2370,17 @@ fn keys_shape(
     const LISTS: &[&str] = &["accepted", "markscheme", "options", "items"];
     match (path, key) {
         ([K], Some(id)) => new_entry(content, id, full, tally),
+        ([K, _], Some("reference")) if is_text(content) => {
+            tally.structure(24);
+            Ok(())
+        }
+        ([K, _, "reference"], None) => coding_typed(content, full, tally),
+        ([K, _], Some("hidden")) if is_map(content) => {
+            tally.structure(16);
+            Ok(())
+        }
+        ([K, _, "hidden"], Some(id)) => new_entry(content, id, full, tally),
+        ([K, _, "hidden", _, rest @ ..], key) => case_shape(rest, key, content, full, tally),
         ([K, _], Some("type")) if one_of(content, ANSWER_TYPES) => {
             // Open answers hold shorter accepted texts: the exact check reads
             // them against the type the update leaves.
@@ -2299,6 +2460,8 @@ fn text_cap(path: &[&str], open_part: bool) -> usize {
         [KEYS_ROOT, _, "accepted", _, "text"] if open_part => q::QUIZ_OPEN_ANSWER_MAX,
         // An image block's description (a block's only text so named).
         [.., "description"] => q::QUESTION_DESCRIPTION_MAX,
+        [.., "answer", "starter"] | [KEYS_ROOT, _, "reference"] => q::CODING_SOURCE_MAX,
+        [.., "samples" | "hidden", _, "input" | "expected"] => q::CODING_TEXT_MAX,
         _ => q::QUESTION_TEXT_MAX,
     })
 }
@@ -2347,6 +2510,7 @@ fn list_cap(path: &[&str]) -> Option<usize> {
         // A group has at least one part, so no more groups than parts.
         [R, _, "parts"] | [R, _, "groups"] => q::QUIZ_QUESTION_PARTS_MAX,
         [R, _, "parts", _, "answer", "options" | "left"] => q::QUESTION_ANSWERS_MAX,
+        [R, _, "parts", _, "answer", "samples"] | [K, _, "hidden"] => q::CODING_CASES_MAX,
         [K] => q::QUIZ_PARTS_MAX * 2,
         [K, _, "accepted" | "options" | "items" | "correct" | "pairs"] => q::QUESTION_ANSWERS_MAX,
         [K, _, "markscheme"] => q::QUIZ_MARKSCHEME_MAX,
@@ -2765,6 +2929,51 @@ fn check_list<T: ReadTxn>(
     Ok(())
 }
 
+/// A coding part's program text (`source`, named) and tests (`tests`), each
+/// text and the tests' count up to twice its cap (Epo 2026-12-15).
+fn check_coding<T: ReadTxn>(
+    txn: &T,
+    map: &MapRef,
+    (source, what): (&str, &str),
+    tests: &str,
+    at: &str,
+    visit: Visit,
+) -> Result<(), String> {
+    if let Some(Out::YText(text)) = map.get(txn, source) {
+        measure_text(
+            visit,
+            at,
+            source,
+            what,
+            &text.get_string(txn),
+            q::CODING_SOURCE_MAX,
+        )?;
+    }
+    let cases = ordered(txn, map_at(txn, map, tests).as_ref());
+    let at = format!("{at}/{tests}");
+    measure_count(
+        visit,
+        &at,
+        "count",
+        "a coding part's tests",
+        cases.len(),
+        q::CODING_CASES_MAX,
+    )?;
+    for case in &cases {
+        for field in ["input", "expected"] {
+            measure_text(
+                visit,
+                &at,
+                field,
+                "a coding test",
+                &text_at(txn, &case.map, field),
+                q::CODING_TEXT_MAX,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// The content document's caps, exactly (the exact check's candidate): each
 /// count and typed text up to twice its cap, as two editors' edits at once may
 /// leave it (Epo 2026-11-22).
@@ -2856,6 +3065,19 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
             if let Some(unit) = str_at(txn, &answer, "unit") {
                 check_text(&unit, q::QUESTION_UNIT_MAX, "a unit")?;
             }
+            for &field in CODING_PLAIN {
+                if let Some(raw) = any_at(txn, &answer, field) {
+                    q::coding_field(field, &any_json(&raw))?;
+                }
+            }
+            check_coding(
+                txn,
+                &answer,
+                ("starter", "the starter"),
+                "samples",
+                at,
+                visit,
+            )?;
             for list in ["options", "left"] {
                 check_list(
                     txn,
@@ -2905,6 +3127,14 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
     for (part, value) in root.iter(txn) {
         let Out::YMap(key) = value else { continue };
         let at = format!("part {part}");
+        check_coding(
+            txn,
+            &key,
+            ("reference", "the sample answer"),
+            "hidden",
+            &at,
+            visit,
+        )?;
         check_blocks(
             txn,
             map_at(txn, &key, "solution").as_ref(),

@@ -187,20 +187,28 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                         Some(Any::String(text)) => !text.is_empty(),
                         Some(_) => true,
                     };
-                    Ok((f.required("angle")?, f.colour("fill")?, filled))
+                    let arcs = match entry.get("arcs") {
+                        None => 0,
+                        Some(Any::Number(1.0)) => 1,
+                        Some(Any::Number(2.0)) => 2,
+                        Some(Any::Number(3.0)) => 3,
+                        _ => return Err(f.wrong("arcs")),
+                    };
+                    Ok((f.required("angle")?, f.colour("fill")?, filled, arcs))
                 })
                 .collect::<Result<Vec<_>, Refusal>>()?;
             let drawn: Vec<f64> = lines.iter().map(|line| line.0).collect();
             lines.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            for (i, (from, fill, filled)) in lines.iter().enumerate() {
-                let next = lines.get(i + 1).map_or(lines[0].0 + 360.0, |line| line.0);
+            // The canvas measures from 3 o'clock, the pie from 12.
+            let at = |degrees: f64| (degrees - 90.0) * PI / 180.0;
+            let size =
+                |i: usize| lines.get(i + 1).map_or(lines[0].0 + 360.0, |line| line.0) - lines[i].0;
+            for (i, (from, fill, filled, _)) in lines.iter().enumerate() {
                 // `filledSlices`: a line without a fill starts no slice.
                 if !filled {
                     continue;
                 }
-                let to = from + (next - from);
-                // The canvas measures from 3 o'clock, the pie from 12.
-                let at = |degrees: f64| (degrees - 90.0) * PI / 180.0;
+                let to = from + size(i);
                 c.pen.fill = *fill;
                 c.begin_path();
                 c.move_to(cx, cy);
@@ -219,6 +227,29 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                 let (ex, ey) = on_screen(cx, cy, r, angle);
                 c.line_to(ex, ey);
                 c.stroke();
+            }
+            // `drawPieAngles`: a square for a quarter turn, concentric arcs otherwise.
+            for (i, &(from, _, _, arcs)) in lines.iter().enumerate() {
+                let sweep = size(i);
+                if arcs == 0 || sweep <= 0.0 || sweep >= 360.0 {
+                    continue;
+                }
+                if (sweep - 90.0).abs() < 1e-8 {
+                    let (ax, ay) = on_screen(cx, cy, r * 0.14, from);
+                    let (bx, by) = on_screen(cx, cy, r * 0.14, from + sweep);
+                    c.begin_path();
+                    c.move_to(ax, ay);
+                    c.line_to(ax + bx - cx, ay + by - cy);
+                    c.line_to(bx, by);
+                    c.stroke();
+                    continue;
+                }
+                for j in 0..arcs {
+                    let radius = r * (0.2 + f64::from(j) * 0.045);
+                    c.begin_path();
+                    c.arc(cx, cy, radius, at(from), at(from + sweep), false)?;
+                    c.stroke();
+                }
             }
             c.pen.fill = Some(paper.text);
             for entry in &labels {
@@ -276,12 +307,18 @@ mod tests {
             "chart",
             r##"{"xywh":"[0,0,300,300]","kind":"pie","spokes":{"$map":{
                 "d":{"order":"a0","element":{"id":"d","angle":290,"fill":"#f00"}},
-                "a":{"order":"a1","element":{"id":"a","angle":0,"fill":"#0f0"}},
-                "b":{"order":"a2","element":{"id":"b","angle":90}},
+                "a":{"order":"a1","element":{"id":"a","angle":0,"arcs":2,"fill":"#0f0"}},
+                "b":{"order":"a2","element":{"id":"b","angle":90,"arcs":3}},
                 "c":{"order":"a3","element":{"id":"c","angle":200,"fill":"#00f"}}}}}"##,
         );
         // The paper, then three slices.
-        assert_eq!(fills(&drawn(&pie).unwrap()), 4);
+        let items = drawn(&pie).unwrap();
+        assert_eq!(fills(&items), 4);
+        // The frame, rim, four spokes, one right-angle square and three arcs.
+        assert_eq!(
+            count(&items, |item| matches!(item, display::Item::Stroke { .. })),
+            10
+        );
         assert_eq!(
             on_screen(100.0, 100.0, 50.0, 30.0),
             (125.0, 56.69872981077806)

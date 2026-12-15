@@ -59,17 +59,31 @@ export function zoomedAt(
   const least = range.min / Math.min(view.ppuX, view.ppuY);
   const f = Math.max(least, Math.min(most, factor));
   const [x, y] = toPlane(view, at);
-  const ppuX = view.ppuX * f;
-  const ppuY = view.ppuY * f;
+  // Multiplying back can round just past the saved scale limit.
+  const scale = (ppu: number) =>
+    Math.max(range.min, Math.min(range.max, ppu * f));
+  const ppuX = scale(view.ppuX);
+  const ppuY = scale(view.ppuY);
   return { left: x - at[0] / ppuX, ppuX, ppuY, top: y + at[1] / ppuY };
+}
+
+/** Stretch only the vertical axis, leaving the point at the middle fixed. */
+export function scalePlaneY(view: View, scale: number, height: number): View {
+  const ppuY = Math.min(PLANE_ZOOM.max, Math.max(PLANE_ZOOM.min, scale));
+  return {
+    ...view,
+    ppuY,
+    top: view.top + (height / 2) * (1 / ppuY - 1 / view.ppuY),
+  };
 }
 
 /** Dragged points land on the view's precision: 0.1 at about 40 px a unit. */
 export function snapped(view: View, [x, y]: Vec): Vec {
-  const step = 10 ** Math.floor(Math.log10(10 / view.ppuX));
-  const round = (value: number) =>
-    Number((Math.round(value / step) * step).toPrecision(12));
-  return [round(x), round(y)];
+  const round = (value: number, scale: number) => {
+    const step = 10 ** Math.floor(Math.log10(10 / scale));
+    return Number((Math.round(value / step) * step).toPrecision(12));
+  };
+  return [round(x, view.ppuX), round(y, view.ppuY)];
 }
 
 /** GeoGebra's tick step: 100px worth of units rounded down to 1, 2 or 5 × 10ⁿ. */

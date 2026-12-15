@@ -290,6 +290,12 @@ read call still names it `drawing` (`paperTypes` in `store/paper.go`) for the
 same reason. The stored answer value stays `{"drawing": id}`, as do the
 `drawings` table and routes, `drawingDrafts` and Files › Canvas.
 
+Teachers may paste an editable copy from a readable canvas into a question
+or drawn sample (Epo 2026-12-13). The picker lists omissions before applying
+a single undoable edit. Samples allow no new pictures. Both omit live film
+cards, including video films. Students have no picker. See **Use existing
+canvas** in [the editor guide](frontend/plate-editor.md).
+
 Canvas blocks (Epo 2026-11-23): the stem, a group's `blocks` (a part with
 sub-parts) and a part's `blocks` may each hold one canvas, empty
 `{type: 'canvas'}` or drawn `{type: 'canvas', board, image}`, its board (the
@@ -1099,6 +1105,197 @@ IDs are unique within the material. Note chart/plot/graph voids store their vali
 block under `block`; their Markdown fences round-trip that JSON. Old question
 nodes and old question JSON are rejected, without a compatibility converter.
 
+### Coding questions
+
+Use a regular quiz or bank part with a `coding` answer. The teacher sets
+`language` (`javascript`, `typescript`, `python` or `java`), the style
+(a function, or with `program: true` a [whole program](#program-style)), `starter` and two ordered lists of
+string pairs (`input`, `expected`). Each list takes 1–20 cases. Each string
+takes up to 2,048 characters, and starter and submitted source each take
+up to 16,384. See [the MCP example](mcp.md#coding-questions-and-local-regrading).
+
+Teachers edit starter code and the optional sample answer (`reference`,
+up to 16,384 characters) in separate CodeMirror tabs. In the live quiz these
+merge as other question text does (Epo 2026-12-15): the starter (content
+document) and sample answer (keys document) are texts, and each sample or
+hidden test is an entry `{order, input, expected}` of two texts (`writeCases`,
+Rust `sync_cases`), so two teachers typing in one part at once keep both
+edits. A co-author's typing reaches the code editor as their change alone
+(`outsideEdit`), so the caret stays put, and it lands even past the editor's
+cap (`sourceCap`), which only stops this author's typing from lengthening a
+text past it (`passesCap`, as a test cell's); the room holds each text and
+list up to twice its cap, as it does other text. Language and style
+stay single values, last save wins. Two teachers starting an empty sample
+answer at once lose one's first characters, as an open part's sample does;
+JSON Apply writes the selected list whole; a co-author typing in the cell
+being edited moves its caret to the end (Epo 2026-12-15). The sample answer
+lives in the private key alongside hidden tests. Check all tests runs the
+sample answer locally against both lists. The collapsible case editor
+shows five rows at a time. Edit input or expected output directly in
+the cell. Enter finishes editing and Shift+Enter inserts a newline. JSON edits
+apply to the selected list only, after validation. The view preference
+persists locally.
+
+The learner writes `solve(input)` returning a string. CodeMirror loads in
+the answer field. Run sample tests shows actual and expected strings quoted so
+spaces and line breaks are visible. Other sample returns appear as values,
+so `NaN`, `"NaN"` and `undefined` remain distinct. Invalid values have a
+display-only preview of up to 4,096 characters and submit as null.
+Runtime errors have their own label. The numbered sample buttons show
+each outcome. The first failure opens automatically, with the console
+beside the other values for the selected case. The button runs only the public `samples` locally.
+It sends no results. Assignment autosave can still save the source.
+While the editor's chunk loads, and in a shared page's server HTML and
+hydration pass, an answerable part shows a skeleton of the editor's height:
+invisible copies of the starter and the Code help row size it (Epo
+2026-12-15). Read-only parts show their code.
+The review route, `GET /api/study/{id}/coding-inputs`, answers a card's
+item id with 422, as the review check does (Epo 2026-12-15).
+Checking a practice answer fetches ordered hidden inputs from the
+corresponding `coding-inputs` route for the quiz, shared quiz, embedded
+quiz, review or bank question, runs them and sends source and outputs in the
+one check request. An assignment takes two requests (Epo 2026-12-14): see
+[assignments](study-progress.md#assignments). Both runs use a dedicated browser
+worker. TypeScript compiles to JavaScript once per run using the local
+TypeScript compiler. Syntax and type errors block execution even with Code
+help off. Sample runs and the teacher check display the first compiler
+diagnostic once. Submitting code that fails compilation records null for
+each hidden case. Both JavaScript and
+TypeScript run in QuickJS, Python in CPython 3.12 on WASI, with
+a fresh interpreter context per case. Vite compresses the Python runtime
+for static hosting. QuickJS provides ECMAScript built-ins and a debug console.
+Python provides the standard library modules bundled with its WASI build.
+Runners do not install packages. Sample runs capture `console.log`,
+`console.warn`, `console.error` and Python `print` up to 4,096 characters per
+case. Logs never enter submissions. A worker has 60 seconds to initialize
+and two seconds per case. QuickJS also limits its heap to 64 MiB (Epo
+2026-12-14; 8 MiB before, too little for an array of a million numbers), stack
+to 256 KiB and execution to 500 ms. The heap limit refuses one large
+allocation; many medium ones pass it, and the 500 ms deadline is what ends
+runaway code, whose memory goes when the run's worker closes. Python has no app-set memory ceiling.
+
+For Java use a single file containing `public class Solution` with
+`public static String solve(String input)`. Write debug output with
+`System.out.println` or `System.err.println`. Java has syntax highlighting
+and compiler errors on Run. The live Code help switch is omitted for Java.
+The first Java run loads the pinned `@live-codes/java-wasm` compiler assets.
+This build supports `java.util.Scanner`, unlike the initial playground
+[experiment](../bench/coding/reports/2026-12-14-java.md). Treat its standard
+library as a subset. No browser interop, external dependencies or threads
+are provided.
+
+`javaCompiler.worker.ts` compiles once per run. One idle compiler stays
+warm for 60 seconds. Each case receives a new `javaCase.worker.ts` with
+the compiled WebAssembly module and its own input. Only the compiler uses
+TeaVM's JS loader. The case worker instantiates the module with restricted
+imports, bounds linear memory to 16 MiB and has the same two-second deadline,
+which starts once the worker has loaded (it posts `ready`), as the other
+runner's does. The imports hold the `Math` functions `java.lang.Math` and
+`Random` compile to and `readStdin`, which gives `System.in` the case's
+input a UTF-8 byte at a time; `System.nanoTime` and `Thread.sleep` have
+no import and fail every case with a runtime error.
+The linear memory limit excludes browser-managed WebAssembly GC objects.
+An engine without JS string builtins leaves them as imports of the compiled
+module: the compiler worker reports no runner, which blocks the run.
+Verify the argument bridge and worker tests when upgrading the compiler.
+A compiler/runtime startup failure blocks submission. The pinned compiler
+emits invalid WASM for a loop that never exits and changes nothing, such as
+`while (true) {}` or one that only prints: the function ends without its
+return value and the browser refuses the module. `javaRepair.ts` finds each
+such function by halving over the code section and ends it with an
+`unreachable` that is never run, so each case runs: an input that reaches the
+loop exceeds the time limit and the others return (Epo 2026-12-14). A module
+that is still refused blocks submission as before.
+
+The shared editor uses the current Catppuccin palette and a steady drawn
+caret. Code help is opt-in. The active editor loads the TypeScript language
+service for JavaScript and TypeScript or Pyrefly WASM for Python on demand. Completion
+and diagnostics run in one local worker, released on disable, unmount,
+switching active editors or 60 seconds of inactivity.
+
+#### Program style
+
+A coding answer with `program: true` is a whole program (Epo 2026-12-14);
+without it, the answer is the `solve(input)` function above. The teacher
+picks Function or Program in a menu beside the language
+(`CodingFields` in `editorFields.tsx`); a new style or language brings its
+starter while the starter is untouched. The flag sits with the public
+fields: the learner's prompt, the quiz's content document and the
+`coding-inputs` answer (`CodingRun.program`) carry it.
+
+Each test's input arrives on standard input and what the program prints to
+standard output is its output. The comparison (`printed` in
+`questions/coding.go` and in `coding/submission.ts`) drops spaces, tabs and
+carriage returns ending a line and line breaks ending the output, on both
+sides; everything else counts. A function's return value is still compared
+exactly. A program that ends with an uncaught error or a non-zero exit code
+fails that test whatever it printed: the browser reports null. A sample run
+shows the printed text as Your output and the error stream
+(`console.error`, `sys.stderr`, `System.err`) as Console; the printed text
+past 2,048 characters, white space at its end aside, is an invalid output.
+
+- **JavaScript and TypeScript** run in the same QuickJS context and limits
+  as a function, under a Node layer written in the guest (`coding/node.ts`):
+  `require` of `fs` (standard input and output only: `readFileSync(0)`,
+  `/dev/stdin`, `writeSync`), `readline`, `readline/promises`, `events`,
+  `util`, `os`, `process` and `timers`, with or without `node:`;
+  `process.stdin`, `stdout`, `stderr`, `argv`, `exit`, `exitCode`; `console`
+  on standard output and error; timers on a clock of their own, so a wait
+  costs no time. Any other module throws "Cannot find module". A file
+  with an `import` or `export` statement runs as an ES module (Epo
+  2026-12-14): it may import the same modules, by default or by name, and
+  use top-level `await`, and an error after an `await` fails the test; any
+  other file stays a script, so sloppy code still runs. The host
+  turns the loop (promise jobs, then one timer) until nothing is left, the
+  program exits or the 500 ms deadline passes, which is a timeout: a timer
+  that never stops ends there, and so does a job that hangs after printing.
+  `process.stdin` gives the input as one chunk (`data`, or `readable` with
+  `read()`), then `end`; a readline interface reads the same input beside
+  it, and its `question` writes the prompt only to an `output` it was given.
+  `console.log` prints values as Node does on
+  one line; Node wraps long objects and arrays, this layer does not. QuickJS
+  reports no unhandled promise rejection, so the layer watches what it can:
+  a callback it runs (timer, listener, `nextTick`, `question`) whose promise
+  rejects, and a file whose last statement is a rejected call (`main();`),
+  fail the test. A rejected call followed by more statements ends unnoticed. TypeScript and Code help read the layer's types from
+  `intelligence/node.d.ts.txt` instead of the debug console's.
+- **Python** runs the source as `__main__` with bounded standard output and
+  error. The input is on file descriptor 0 itself (the worker answers
+  `fd_read` for it byte for byte), so `input()`, `sys.stdin` and `open(0)`
+  all read it. `sys.exit` with a non-zero
+  code or a message, and any uncaught exception, fail the test; the last
+  240 characters of the traceback show as the error.
+- **Java** is one file with class `Main` and `public static void main`. A
+  driver calls it and reports what ended it. `System.exit` does not compile
+  in the pinned TeaVM library.
+
+A function's test also has its input on standard input in Python and Java,
+so `new Scanner(System.in)` or `input()` inside `solve` reads it (Epo
+2026-12-14); JavaScript has no standard input outside a program.
+An assignment's saved draft goes with a part whose style changed, as with
+its language (`stillAnswers`, in the browser and in Go).
+
+Assignment draft and submit requests each have a 4 MiB JSON body limit
+across all answers. Starter code, test inputs, expected outputs and
+teacher reference answers are absent from this payload.
+
+The browser sends each part's outputs in hidden test order: with the source
+in a practice check, after the submit for an assignment. Failed runs
+use null, distinct from an empty string. Go compares exactly (a program's
+output [as printed](#program-style)) and awards
+the fraction of hidden tests passed, rounded down to a half mark. Samples
+carry no marks. A marked answer lists its hidden tests as the sample tests
+are listed while answering (`CaseList` in `CodingRunner.tsx`): numbered
+buttons marked passed or failed with "N of M passed", on practice results
+and on assignment results, where the page draws the marks itself. Staff's
+copy carries the cases, so a test opens to its input, expected output and
+the output the browser reported; a learner's copy has no private pairs, so
+its tests show which passed and open nothing. Hidden inputs are observable (an assignment's only once its
+attempt is submitted) and browser outputs are claims.
+The score cannot establish that the submitted program produced them.
+Teachers can retrieve the original cases and work for independent checking
+through MCP. See [assignments](study-progress.md#assignments).
+
 ## Editing and assets
 
 A quiz is edited where it is open, like a flashcard set: for someone who may
@@ -1319,7 +1516,9 @@ recipe and a static rendering. Recipe elements are function graphs,
 points, lines, segments, circles, labels, angles (three points with the vertex
 in the middle, drawn under 180° with a square mark at 90°), arcs and sectors
 (counterclockwise from the first point around a centre) and polygons (3–12
-points); sectors and polygons can be shaded. A segment's `ticks` (1–3) draws
+points); sectors and polygons can be shaded. An arc can close a shaded or
+hatched loop via connected segments and arcs. Its `fillTo` takes one id or
+a list of up to 11 ids in order from the second endpoint back to the first. A segment's `ticks` (1–3) draws
 hatch marks, so equal sides carry the same count. Every graph surface draws
 with one engine, `src/features/graph/` (no React, no BlockSuite, plan step 1,
 Epo 2026-11-16): `model.ts` holds the one element model every surface stores

@@ -166,7 +166,7 @@ import {
   TYPING,
 } from './boardFull';
 import { gateBoardWrites } from './boardGates';
-import { IMAGE_SIDE_MAX, type Vec } from './boardGeometry';
+import { IMAGE_SIDE_MAX, QUESTION_FADE, type Vec } from './boardGeometry';
 import type { BoardImages } from './boardImages';
 import { boardJsonBytes, boardToJson } from './boardJson';
 import { watchNoteLinks } from './boardNoteLinks';
@@ -206,6 +206,12 @@ import { marksOpenOn, openShapeMarks } from './boardShapeMarks';
 import { openSolid, SolidElementModel, solidExtensions } from './boardSolid';
 import { watchLookAround } from './boardSolidEditor';
 import {
+  bindStatistics,
+  editStatistics,
+  StatisticsElementModel,
+  statisticsExtensions,
+} from './boardStatistics';
+import {
   boardToolbar,
   markBoard,
   noLatexMarkdown,
@@ -235,6 +241,7 @@ import {
   PICTURE_KINDS,
   refusal,
 } from './serverDrawn';
+import type { StatisticsOpener } from './useStatisticsEditor';
 
 // BlockSuite's notices show in the app's own toast (local change 33), in the
 // app's language (chromeLabels.ts). They come as bare English strings, a refusal
@@ -403,10 +410,6 @@ const FIRST_PLANE = { h: 520, ppu: 41, w: 820 };
 const DOWNLOAD_SIDE_MAX = 4096;
 /** The marking image's bytes after the shared compressor. */
 const IMAGE_BYTES_MAX = 300 * 1024;
-/** The strength of a question's parts over white in the marking image: at 0.4
- * the grader still credited a worked example in the student's pen colour, at
- * 0.25 none and the teacher's text reads (Epo 2026-11-23, grading bench). */
-const QUESTION_FADE = 0.25;
 
 export type DrawingBoardOptions = {
   /** A question board's answer area (boardArea.ts): a dashed box with this label,
@@ -435,6 +438,7 @@ export type DrawingBoardOptions = {
   /** Shows a plane card in the page's graph editor; a board that can be edited
    * needs it. */
   openPlane?: PlaneOpener;
+  openStatistics?: StatisticsOpener;
   /** A student's answer (Epo 2026-12-05, L1): its planes offer no measured
    * angle sizes or lengths, which would answer the question. */
   answering?: boolean;
@@ -442,6 +446,8 @@ export type DrawingBoardOptions = {
    * question's canvas or a drawn sample answer. Its formula cards and its
    * planes' refuse a character its picture can't draw (Epo 2026-12-11). */
   serverDrawn?: boolean;
+  /** Only teachers editing a question or a sample can copy another canvas. */
+  onCopyCanvas?: () => void;
   /** A fresh board starts with a plane card: the dev pages. Every answer starts on the
    * same plain board (Epo 2026-11-06). */
   plane?: boolean;
@@ -695,6 +701,11 @@ export function mountDrawingBoard(
   const { onChange } = options;
   if (onChange) store.spaceDoc.on('update', onChange);
   // The blocks naming a picture file, by their catalog rows (serverDrawn.ts).
+  const pictureCount = () =>
+    COUNTED_KINDS.reduce(
+      (count, kind) => count + store.getModelsByFlavour(kind).length,
+      0
+    );
   const imageBlocks = () =>
     PICTURE_KINDS.flatMap((kind) =>
       store.getModelsByFlavour(kind)
@@ -718,6 +729,7 @@ export function mountDrawingBoard(
     ...planeExtensions,
     ...chartExtensions,
     ...solidExtensions,
+    ...statisticsExtensions,
     ...unknownViews,
     NoFrameOverlay,
   ];
@@ -777,7 +789,17 @@ export function mountDrawingBoard(
       block?.refreshData?.();
     }
   };
-  markBoard(std, options.board, !options.images?.none, !!options.serverDrawn);
+  const author =
+    tools &&
+    !options.answering &&
+    (options.board === 'workspace' || !!options.serverDrawn);
+  markBoard(
+    std,
+    options.board,
+    !options.images?.none,
+    !!options.serverDrawn,
+    author && !!options.openStatistics
+  );
   if (options.workspace) lendWorkspace(std, options.workspace);
   // The board is one element of its own in the container, which goes with it:
   // whatever else its page keeps there (a loader, its cards) is never touched.
@@ -798,6 +820,10 @@ export function mountDrawingBoard(
   const gfx = std.get(GfxControllerIdentifier);
   // A step stores the sizes its selected notes show (an align's), no others.
   selectNoteSizes(store, () => gfx.selection.selectedElements);
+  const dropStatistics =
+    author && options.openStatistics
+      ? bindStatistics(gfx, options.openStatistics)
+      : null;
   if (options.openPlane)
     setPlaneOpener(gfx, options.openPlane, !options.answering);
   const unguard = tools
@@ -860,6 +886,14 @@ export function mountDrawingBoard(
             },
           ]),
       { label: m.drawing_board_fit_to_screen(), run: () => gfx.fitToScreen() },
+      ...(!readOnly && options.onCopyCanvas
+        ? [
+            {
+              label: m.canvas_copy_open(),
+              run: options.onCopyCanvas,
+            },
+          ]
+        : []),
       // Kept on a read-only board, as Office keeps Download.
       {
         disabled: !gfx.gfxElements.length,
@@ -1364,6 +1398,20 @@ export function mountDrawingBoard(
   };
 
   return {
+    /** One undo step, including notes, imported images and connections. */
+    addCopy: (
+      copy: import('./canvasCopy').CanvasCopy,
+      files: Map<string, Blob>
+    ) => {
+      if (!options.onCopyCanvas || readOnly) return;
+      finishPlot();
+      const update = copy.trial(store.spaceDoc, gfx.layer.generateIndex());
+      blobs.holdCopies(files);
+      gfx.selection.clear();
+      store.captureSync();
+      store.transact(() => Y.applyUpdate(store.spaceDoc, update));
+      store.captureSync();
+    },
     /** Leaves the open plane or chart, writing it as Done does. */
     closeEditor: () => closeBoardEditor(gfx),
     /** Saves a note's size waiting on a pause in typing, or drops it when the
@@ -1415,6 +1463,8 @@ export function mountDrawingBoard(
       const element = gfx.getElementById(id);
       if (element instanceof PlaneElementModel) openPlane(gfx, element);
       else if (element instanceof ChartElementModel) openChart(gfx, element);
+      else if (element instanceof StatisticsElementModel)
+        return editStatistics(gfx, element);
       else if (element instanceof SolidElementModel) openSolid(gfx, element);
       else if (element instanceof ShapeElementModel && marksOpenOn(element))
         openShapeMarks(gfx, element);
@@ -1434,11 +1484,19 @@ export function mountDrawingBoard(
     /** How many of the board's PICTURES_MAX it holds: its blocks whose rows
      * count, two showing one file counted twice (serverDrawn.ts, Epo
      * 2026-12-11). */
-    pictureCount: () =>
-      COUNTED_KINDS.reduce(
-        (count, kind) => count + store.getModelsByFlavour(kind).length,
-        0
-      ),
+    pictureCount,
+    prepareCopy: async (
+      snapshot: import('@/api/types').CanvasSnapshotBody,
+      sample: boolean
+    ) => {
+      const { prepareCanvasCopy } = await import('./canvasCopy');
+      return prepareCanvasCopy(fromBase64(snapshot.state), {
+        assets: snapshot.ownImageAssetIds,
+        formulas: inlineFormulas,
+        pictures: pictureCount(),
+        sample,
+      });
+    },
     /** What a canvas's presence reads of the board (boardPresenceView.ts): its
      * viewport, selection and text caret, and where others' marks go. */
     presence: boardPresenceView(std, gfx, board, uploads),
@@ -1619,6 +1677,7 @@ export function mountDrawingBoard(
       themeWatch.disconnect();
       document.fonts.removeEventListener('loadingdone', redrawOnFont);
       closeBoardEditor(gfx);
+      dropStatistics?.();
       forgetFormulas();
       const renderer = surfaceOf(gfx)?.renderer;
       if (renderer) forgetBoard(renderer);
