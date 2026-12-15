@@ -63,7 +63,7 @@ function question(blocks, width) {
   });
 }
 
-function request(count, image, noteWidth = 0) {
+function request(count, image, noteWidth = 0, rotation = 0) {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, first);
   const blocks = doc.getMap("blocks");
@@ -73,6 +73,7 @@ function request(count, image, noteWidth = 0) {
     files.push(length(id.length), Buffer.from(id), length(image.length), image);
     if (noteWidth && i === 0) {
       question(blocks, noteWidth);
+      if (rotation) blocks.get("q").set("prop:rotate", rotation);
       continue;
     }
     block(blocks, id, "surface", "image", {
@@ -132,6 +133,18 @@ for (const [size, format] of [
       if (textured.length > 1 << 20 || textured.length * count > 10 << 20)
         throw Error("adjust noise for this ImageMagick build");
       if (count === 10) {
+        // Either side of the picture-note band threshold and two turns.
+        for (const [width, degrees] of [
+          [920, 0],
+          [960, 0],
+          [1300, 17],
+          [1300, 90],
+        ]) {
+          writeFileSync(
+            inputs + "/extra-" + width + "-" + degrees + ".bin",
+            request(count, textured, width, degrees),
+          );
+        }
         // Vary only one of note size, input bytes or placement count.
         for (const [n, width] of [
           [8, 1300],

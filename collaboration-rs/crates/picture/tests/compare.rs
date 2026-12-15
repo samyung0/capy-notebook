@@ -897,10 +897,12 @@ fn notes_in_bands_draw_as_whole_copies() {
     let fonts = Fonts::load().expect("fonts");
     let whole = picture::Copies {
         whole_max: u64::MAX,
+        with_image_max: u64::MAX,
         band_bytes: 0,
     };
     let bands = picture::Copies {
         whole_max: 0,
+        with_image_max: 0,
         band_bytes: 2 << 20,
     };
     for (name, scales) in [

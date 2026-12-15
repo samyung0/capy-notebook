@@ -3,7 +3,7 @@
 //! samples them ([bitmap]), layers on sheets of their own laid on at their
 //! alpha. A picture's file is decoded as it is painted and dropped once
 //! drawn, so one picture's pixels are held at a time. A note's copy past
-//! [Copies::whole_max] pixels is painted a band at a time, only the pixels
+//! its [Copies] limit is painted a band at a time, only the pixels
 //! its drawing reads ([capture_in_bands]), so a note at a small scale or far
 //! larger than the picture costs what it draws.
 
@@ -24,18 +24,37 @@ use crate::{Fonts, ImageSource, Refusal, bitmap, colr, dash};
 pub struct Copies {
     /// The most pixels a copy is painted whole on.
     pub whole_max: u64,
+    /// Lower ceiling when a picture must be decoded while the copy is live.
+    pub with_image_max: u64,
     /// The most bytes a band of a larger copy takes, with its clip.
     pub band_bytes: u64,
 }
 
 impl Copies {
-    /// A copy whole up to 8 Mpx (with its clip, 5 bytes a pixel: 40 MiB, a
-    /// note 2,000 by 1,000 CSS pixels at the device scale), else in bands
-    /// of 8 MiB.
+    /// A copy and its clip need 5 bytes per pixel. Limit them to 20 MiB
+    /// with pictures: one 2400² RGBA16 decode needs another 44 MiB alongside
+    /// the request, output and faded question layer in the 100 MiB child.
     pub const DRAW: Copies = Copies {
         whole_max: 8 << 20,
+        with_image_max: 4 << 20,
         band_bytes: 8 << 20,
     };
+
+    fn needs_bands(self, pixels: u64, items: &[Item]) -> bool {
+        pixels > self.whole_max || (pixels > self.with_image_max && has_image(items))
+    }
+}
+
+// The note's content sits inside a clip. A rotated picture also decodes
+// at the file's original size.
+fn has_image(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Image { .. } | Item::TurnedImage { .. } => true,
+        Item::Clip { items, .. } | Item::ClipPath { items, .. } | Item::Layer { items, .. } => {
+            has_image(items)
+        }
+        _ => false,
+    })
 }
 
 /// An item of a note's copy up to this many pixels tall is painted whole on
@@ -247,7 +266,7 @@ fn paint_item(
             items: inner,
         } => {
             let pixels = u64::from(*width) * u64::from(*height);
-            if pixels > inks.copies.whole_max && at.band.is_none() {
+            if at.band.is_none() && inks.copies.needs_bands(pixels, inner) {
                 return capture_in_bands(pixmap, [*width, *height], *rect, inner, inks, mask);
             }
             let mut copy = sheet(*width, *height)?;
@@ -1331,6 +1350,27 @@ mod tests {
         assert_eq!(at(2, 3), (0, 0, 0));
         assert_eq!(at(3, 3), (0, 0, 0));
         assert_eq!(at(5, 3), (255, 255, 255));
+    }
+
+    #[test]
+    fn a_clipped_picture_lowers_the_whole_copy_limit() {
+        let copies = Copies::DRAW;
+        let rect = Rect::from_xywh(0., 0., 400., 400.).unwrap();
+        let content = [Item::ClipPath {
+            path: PathBuilder::from_rect(rect),
+            items: vec![Item::TurnedImage {
+                picture: Picture {
+                    source: "photo".into(),
+                    missing: vec![],
+                },
+                rect,
+                transform: Transform::from_rotate(17.),
+            }],
+        }];
+        assert!(!copies.needs_bands(4 << 20, &content));
+        assert!(copies.needs_bands((4 << 20) + 1, &content));
+        assert!(!copies.needs_bands(8 << 20, &[]));
+        assert!(copies.needs_bands((8 << 20) + 1, &[]));
     }
 
     /// A picture's file is decoded as it is painted: one the source holds is

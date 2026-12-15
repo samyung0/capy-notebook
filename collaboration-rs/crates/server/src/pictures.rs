@@ -46,10 +46,10 @@ pub const DEADLINE: Duration = Duration::from_secs(5);
 /// Linux; the memory reserve counts both draws at it. The smallest caps
 /// boards drew under (2026-12-12, Linux arm64): the fixtures 13 to 41 MiB
 /// (the one with CJK and emoji the most), the review's realistic board 39,
-/// ten 2400² 16-bit PNGs 55, and the worst found within the editor's ranges,
-/// a drawn answer over its question's faded parts, among them a note just
-/// under 8 Mpx copied whole holding a 2400² picture, 73
-/// (`tests/picture_child.rs` draws each under this cap). A plane row is read
+/// ten solid-colour 2400² 16-bit PNGs 55 and an answer over a faded
+/// question with a nearly 8 Mpx note 73. Combining large files and such
+/// a note exceeded 100 MiB on x86_64. Picture notes now use bands above
+/// 4 Mpx (`tests/picture_child.rs` tests the combined case). A plane row is read
 /// on the child's main thread, whose stack the cap does not count.
 pub const MEMORY_LIMIT_BYTES: u64 = 100 << 20;
 
