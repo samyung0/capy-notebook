@@ -49,8 +49,11 @@ pub const DEADLINE: Duration = Duration::from_secs(5);
 /// ten solid-colour 2400² 16-bit PNGs 55 and an answer over a faded
 /// question with a nearly 8 Mpx note 73. Combining large files and such
 /// a note exceeded 100 MiB on x86_64. Picture notes now use bands above
-/// 4 Mpx (`tests/picture_child.rs` tests the combined case). A plane row is read
-/// on the child's main thread, whose stack the cap does not count.
+/// 4,194,304 pixels, and a 16-bit PNG is narrowed a row at a time (22 MiB
+/// for a 2400² file, not 44; 2026-12-16), so a note just under that copied
+/// whole fits beside its decode (`tests/picture_child.rs` draws both). A
+/// plane row is read on the child's main thread, whose stack the cap does
+/// not count.
 pub const MEMORY_LIMIT_BYTES: u64 = 100 << 20;
 
 /// The child's exit code when its limits or sandbox are not applied.

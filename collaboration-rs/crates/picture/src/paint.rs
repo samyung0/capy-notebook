@@ -32,8 +32,9 @@ pub struct Copies {
 
 impl Copies {
     /// A copy and its clip need 5 bytes per pixel. Limit them to 20 MiB
-    /// with pictures: one 2400² RGBA16 decode needs another 44 MiB alongside
-    /// the request, output and faded question layer in the 100 MiB child.
+    /// with pictures: one 2400² decode needs another 22 MiB (a 16-bit PNG
+    /// read a row at a time) alongside the request, output, faces and faded
+    /// question layer in the 100 MiB child.
     pub const DRAW: Copies = Copies {
         whole_max: 8 << 20,
         with_image_max: 4 << 20,

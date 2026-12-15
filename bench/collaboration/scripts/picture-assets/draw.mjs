@@ -133,10 +133,11 @@ for (const [size, format] of [
       if (textured.length > 1 << 20 || textured.length * count > 10 << 20)
         throw Error("adjust noise for this ImageMagick build");
       if (count === 10) {
-        // Either side of the picture-note band threshold and two turns.
+        // Either side of the picture-note band threshold (960: a 1,920 by
+        // 2,182 copy, whole; 980: 1,960 by 2,222, in bands) and two turns.
         for (const [width, degrees] of [
-          [920, 0],
           [960, 0],
+          [980, 0],
           [1300, 17],
           [1300, 90],
         ]) {

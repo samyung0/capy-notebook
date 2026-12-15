@@ -58,7 +58,9 @@ storage, gateway load and realistic concurrent room traffic.
 
 All 196 draws produced exactly the same WebP bytes as the reference. The four
 additional boards rendered at both sizes. The two widths near the threshold
-and the 90° turn matched exactly. On the 17° turn, 13 of 1,536,640 decoded
+and the 90° turn matched exactly (correction, [row decode](2026-12-16-png-row-decode.md):
+both of those widths, 920 and 960, were below the threshold and copied whole;
+the generator now writes 960 and 980). On the 17° turn, 13 of 1,536,640 decoded
 full-size pixels changed by at most 2/255 per channel. At compact size 2
 of 384,160 changed by at most 1/255. These are the measured differences
 for this case. The existing comparison tolerances are unchanged. Direct
@@ -95,7 +97,7 @@ before WebP encoding with the same fonts and board on each architecture.
 
 Use the commands in the [baseline report](2026-12-16-linux-canvas-previews.md)
 with a release build containing this change. The fixture generator also writes
-`extra-*.bin` for widths 920 and 960 around the new threshold and for the
+`extra-*.bin` for widths 960 and 980 around the new threshold and for the
 17° and 90° turns at width 1300. Include those files in the runner's arguments
 to exercise them. The runner always enforces 100 MiB and runs all rounds.
 For the direct child regression, run the following on Linux with the
