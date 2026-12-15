@@ -1439,6 +1439,7 @@ export function useUpdateWorkspace() {
         qc.invalidateQueries({ queryKey: qk.workspace(v.id) }),
         qc.invalidateQueries({ queryKey: qk.todo }),
         qc.invalidateQueries({ queryKey: ['tags'] }),
+        qc.invalidateQueries({ queryKey: qk.learningOverview }),
         // A public workspace's card on Explore shows its name and cover.
         qc.invalidateQueries({ queryKey: qk.exploreAll }),
       ]);

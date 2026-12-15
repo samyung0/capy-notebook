@@ -2,6 +2,7 @@ import { HttpResponse, http } from 'msw';
 import type {
   HistoryRow,
   ItemAttempts,
+  LearningSession,
   Material,
   PastReview,
   Practice,
@@ -66,6 +67,20 @@ rated.set('qz_2/q7', { at: Date.now() - 7 * 86_400_000, lapses: 0 });
 // but no Quick review.
 items('ws_calc').add('qz_3');
 rated.set('qz_3/q29', { at: Date.now() - 86_400_000, lapses: 2 });
+
+// The account suggestions use the same topics, questions and ratings as
+// workspace Practice, so every suggestion can start a session.
+for (const [workspaceId, materialId, days] of [
+  ['ws_demo_spanish2', 'qz_spanish', 4],
+  ['ws_chem', 'qz_chem', 3],
+] as const) {
+  items(workspaceId).add(materialId);
+  for (const id of ['tf_0', 'tf_1', 'tf_2'])
+    rated.set(`${materialId}/${id}`, {
+      at: Date.now() - days * 86_400_000,
+      lapses: 0,
+    });
+}
 
 /** Adds a card's rating to its flashcard attempt, as the server does: cards
  * in first-rated order with every rating, scored by first ratings of Good or
@@ -140,18 +155,14 @@ function recordCard(
 
 const daysAgo = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString();
-/** Workspaces with progress but no items in the mock, so Learning's Review
- * overview lists a realistic spread (Organic Chemistry and English Literature
- * open their real, empty workspaces). */
+/** Workspaces with history but no rated items in the mock. */
 const SHOWCASE = [
-  { iconId: 'waves-04', name: 'Organic Chemistry', workspaceId: 'ws_chem' },
   { iconId: 'waves-05', name: 'English Literature', workspaceId: 'ws_eng' },
   {
-    iconId: 'waves-06',
-    name: 'Physics: mechanics',
-    workspaceId: 'ws_demo_physics',
+    iconId: 'waves-02',
+    name: 'Physics 11',
+    workspaceId: 'ws_phys',
   },
-  { iconId: 'waves-07', name: 'Spanish A2', workspaceId: 'ws_demo_spanish2' },
 ];
 
 function cardsOf(materialId: string) {
@@ -258,7 +269,7 @@ function rate(materialId: string, itemId: string, missed: boolean) {
 
 /* Review sessions: recorded with their first answer, finished once every
  * served item is answered. There is no scoring here: suggestions come from
- * lapses (missed -> tricky, otherwise fading) plus showcase rows. */
+ * lapses and the most recent practice date. */
 
 type Answer =
   | { kind: 'card'; rating: number }
@@ -393,31 +404,30 @@ function newQuestions(
 
 /** A workspace's suggestions from its rated items, one per topic (only a
  * real topic is suggested, as the server): tricky when any was missed. */
-function suggestionsOf(
-  wsId: string,
-  questionsOnly = false
-): ReviewSuggestion[] {
+function suggestionsOf(wsId: string): ReviewSuggestion[] {
   const groups = new Map<string, ReviewItem[]>();
+  const topics = new Map(
+    db.topics.filter((t) => t.workspaceId === wsId).map((t) => [t.id, t.name])
+  );
   for (const it of pool(wsId)) {
+    if (it.kind !== 'question') continue;
     const topicId = topicOf(it.materialId);
-    if (topicId && (!questionsOnly || it.kind === 'question'))
+    if (topicId && topics.has(topicId))
       groups.set(topicId, [...(groups.get(topicId) ?? []), it]);
   }
   const ws = db.workspaces.find((w) => w.id === wsId);
   return [...groups]
-    .filter(([, list]) => questionsOnly || list.length >= 3)
     .map(([topicId, list]): ReviewSuggestion => {
       const ranks = list.map(
         (it) =>
           rated.get(`${it.materialId}/${it.itemId}`) ?? { at: 0, lapses: 0 }
       );
       const missed = ranks.filter((r) => r.lapses > 0).length;
+      const latest = Math.max(...ranks.map((r) => r.at));
       return {
         evidence: {
           forgotten: Math.ceil(list.length / 2),
-          lastPractisedAt: new Date(
-            Math.max(...ranks.map((r) => r.at))
-          ).toISOString(),
+          lastPractisedAt: new Date(latest).toISOString(),
           missed,
           repeated: ranks.filter((r) => r.lapses > 1).length,
           young: list.length,
@@ -425,9 +435,13 @@ function suggestionsOf(
         group: 'topic',
         iconId: ws?.iconId ?? '',
         items: list.length,
-        mode: missed ? 'tricky' : 'fading',
+        mode: missed
+          ? 'tricky'
+          : Date.now() - latest < 4 * 86_400_000
+            ? 'learned'
+            : 'fading',
         topicId,
-        topicName: db.topics.find((t) => t.id === topicId)?.name,
+        topicName: topics.get(topicId),
         workspaceId: wsId,
         workspaceName: ws?.name ?? wsId,
       };
@@ -435,62 +449,6 @@ function suggestionsOf(
     .sort((a, b) => b.items - a.items)
     .slice(0, 3);
 }
-
-/** Suggestions for workspaces the mock has no items for, so the list shows
- * every mode. */
-const SHOWCASE_SUGGESTIONS: ReviewSuggestion[] = [
-  {
-    evidence: {
-      forgotten: 12,
-      lastPractisedAt: daysAgo(21),
-      missed: 0,
-      repeated: 0,
-      young: 3,
-    },
-    group: 'topic',
-    iconId: 'waves-07',
-    items: 40,
-    mode: 'fading',
-    topicId: 'tp_demo_preterite',
-    topicName: 'Preterite and imperfect',
-    workspaceId: 'ws_demo_spanish2',
-    workspaceName: 'Spanish A2',
-  },
-  {
-    evidence: {
-      forgotten: 3,
-      lastPractisedAt: daysAgo(2),
-      missed: 1,
-      repeated: 0,
-      young: 8,
-    },
-    group: 'topic',
-    iconId: 'waves-05',
-    items: 9,
-    mode: 'learned',
-    topicId: 'ch_demo_ibp',
-    topicName: 'Integration by parts',
-    workspaceId: 'ws_calc',
-    workspaceName: 'Calculus II',
-  },
-  {
-    evidence: {
-      forgotten: 4,
-      lastPractisedAt: daysAgo(6),
-      missed: 5,
-      repeated: 2,
-      young: 1,
-    },
-    group: 'topic',
-    iconId: 'waves-04',
-    items: 11,
-    mode: 'tricky',
-    topicId: 'tp_demo_mechanisms',
-    topicName: 'Reaction mechanisms',
-    workspaceId: 'ws_chem',
-    workspaceName: 'Organic Chemistry',
-  },
-];
 
 /** Sessions left before their end, newest answer first. */
 function unfinished() {
@@ -532,6 +490,23 @@ function teaching(wsId: string) {
 }
 
 function learningOverview() {
+  const recent = new Map<string, LearningSession[]>();
+  for (const { at, kind, workspaceId } of studyHistory(
+    new URLSearchParams({ limit: '1000' })
+  ).items) {
+    if (!workspaceId || Date.now() - Date.parse(at) > 8 * 86_400_000) continue;
+    const list = recent.get(workspaceId) ?? [];
+    list.push({ at, kind });
+    recent.set(workspaceId, list);
+  }
+  const activity = (workspaceId: string) => {
+    const ws = db.workspaces.find((w) => w.id === workspaceId);
+    return {
+      coverColor: ws?.cover?.color,
+      isClass: ws?.kind === 'class',
+      recentSessions: recent.get(workspaceId),
+    };
+  };
   const real = [...progress.keys()].filter(
     (wsId) => items(wsId).size > 0 && !teaching(wsId)
   );
@@ -560,20 +535,19 @@ function learningOverview() {
         ]
       : [];
   });
-  const suggested = [
-    ...real.flatMap((id) => suggestionsOf(id)),
-    ...SHOWCASE_SUGGESTIONS.filter((s) => !teaching(s.workspaceId)),
-  ].map((suggestion) => ({
-    answered: 0,
-    iconId: suggestion.iconId,
-    iconImageUrl: db.workspaces.find((w) => w.id === suggestion.workspaceId)
-      ?.iconImageUrl,
-    kind: 'review' as const,
-    suggestion,
-    total: 0,
-    workspaceId: suggestion.workspaceId,
-    workspaceName: suggestion.workspaceName,
-  }));
+  const suggested = real
+    .flatMap((id) => suggestionsOf(id))
+    .map((suggestion) => ({
+      answered: 0,
+      iconId: suggestion.iconId,
+      iconImageUrl: db.workspaces.find((w) => w.id === suggestion.workspaceId)
+        ?.iconImageUrl,
+      kind: 'review' as const,
+      suggestion,
+      total: 0,
+      workspaceId: suggestion.workspaceId,
+      workspaceName: suggestion.workspaceName,
+    }));
   return {
     next: [...started.slice(0, 3), ...suggested].slice(0, 4),
     teaches: db.workspaces
@@ -606,7 +580,8 @@ function learningOverview() {
               (a, b) =>
                 LABEL_ORDER.indexOf(a.label) - LABEL_ORDER.indexOf(b.label)
             ),
-          lastPractisedAt: daysAgo(1),
+          ...activity(wsId),
+          lastPractisedAt: recent.get(wsId)?.[0].at ?? daysAgo(1),
           name: ws?.name ?? wsId,
           tried: pool(wsId).length,
           workspaceId: wsId,
@@ -624,7 +599,9 @@ function learningOverview() {
             { count: 3 - i, label: 'familiar' as const },
             { count: 1, label: 'proficient' as const },
           ],
-          lastPractisedAt: daysAgo(2 + i * 5),
+          ...activity(ws.workspaceId),
+          lastPractisedAt:
+            recent.get(ws.workspaceId)?.[0].at ?? daysAgo(2 + i * 5),
           name: ws.name,
           tried: 22 + i * 9,
           workspaceId: ws.workspaceId,
@@ -786,6 +763,23 @@ function questionsResponse(
 }
 
 const SHOWCASE_PAST: PastReview[] = [
+  ...[1, 3, 3, 6].map(
+    (days, i): PastReview => ({
+      answered: 6,
+      finishedAt: daysAgo(days),
+      group: 'topic',
+      iconId: 'waves-02',
+      id: `physics_week_${i}`,
+      lastAnswerAt: daysAgo(days),
+      mode: 'learned',
+      quiz: { correct: 5, total: 6 },
+      startedAt: new Date(Date.parse(daysAgo(days)) - 300_000).toISOString(),
+      topicName: ['Forces', 'Momentum', 'Energy', 'Waves'][i],
+      total: 6,
+      workspaceId: 'ws_phys',
+      workspaceName: 'Physics 11',
+    })
+  ),
   {
     answered: 18,
     cards: { correct: 6, total: 7 },
@@ -1031,7 +1025,7 @@ function studyHistory(params: URLSearchParams) {
   const openTries = [
     ['at_open_quiz', 'quiz', 'qz_3', 'Integration techniques', 3, 9, 2],
     ['at_open_cards', 'flashcards', 'dk_2', 'Integration rules', 4, 10, 72],
-    ['at_open_series', 'quiz', 'qz_3', 'Series tests', 2, 8, 96],
+    ['at_open_series', 'quiz', 'qz_series', 'Series tests', 2, 8, 96],
     ['at_open_limits', 'quiz', 'qz_3', 'Limits drill', 5, 12, 120],
   ].map(
     ([id, kind, materialId, name, answered, items, hours]): HistoryRow => ({
@@ -1186,7 +1180,7 @@ function covers(mt: Material, kind: 'quiz' | 'flashcards'): string[] {
  * caller's topic reviews; staff also get member counts (the mock's are
  * fixed: six members, a group average once five tried). */
 export function practiceBody(wsId: string, staff: boolean): Practice {
-  const suggestions = suggestionsOf(wsId, true);
+  const suggestions = suggestionsOf(wsId);
   const TRIED = [5, 2, 6, 0];
   const AVERAGE = [0.74, 0, 0.81, 0];
   // A graded quiz's own quiz is nobody's practice (migration 0174).
@@ -1294,27 +1288,27 @@ export const studyHandlers = [
     const mode = (url.searchParams.get('mode') ?? undefined) as
       | ReviewMode
       | undefined;
-    // Practice's topic sessions serve questions only; without a mode they
-    // mix in questions not seen yet, alternating with practised ones.
+    // Like WorkspaceReview, top up a suggestion to the requested size
+    // with unseen questions from its topic.
+    const count = Number(url.searchParams.get('count')) || 0;
     const questionsOnly = url.searchParams.get('items') === 'quiz';
     let practised = inGroup(String(params.id), group, topicId);
     if (questionsOnly)
       practised = practised.filter((it) => it.kind === 'question');
     const fresh =
-      questionsOnly && !mode
+      questionsOnly && (!mode || count > 0)
         ? newQuestions(String(params.id), group, topicId)
         : [];
     const order = url.searchParams.get('order');
     const mixed: ReviewItem[] =
       order === 'unattempted'
         ? [...fresh, ...practised]
-        : order === 'incorrect'
+        : order === 'incorrect' || mode
           ? [...practised, ...fresh]
           : [];
-    if (!order)
+    if (!order && !mode)
       for (let i = 0; i < Math.max(practised.length, fresh.length); i++)
         mixed.push(...[practised[i], fresh[i]].filter((it) => !!it));
-    const count = Number(url.searchParams.get('count')) || 0;
     const list = mixed
       .slice(0, count || (questionsOnly ? 10 : 20))
       .map((it) => ({ ...it, reason: reasonOf(it) }));

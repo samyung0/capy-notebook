@@ -95,7 +95,7 @@ it('shows a member Suggested, their own review and every quiz with their best', 
   page.role = 'viewer';
   page.data = practice();
   const html = render();
-  expect(html).toContain(m.practice_suggested());
+  expect(html).toContain(m.learning_suggested());
   expect(html).toContain(m.review_reason_tricky_missed({ missed: 3 }));
   expect(html).toContain(m.practice_review_name({ topic: 'Osmosis' }));
   expect(html).toContain(m.practice_only_you());
@@ -122,7 +122,7 @@ it("shows a class's owner how members use each quiz", () => {
   expect(html).not.toContain(m.workspace_members_count({ count: 6 }));
   expect(html).toContain(m.practice_tried_of({ members: 6, tried: 5 }));
   expect(html).toContain('62%');
-  expect(html).not.toContain(m.practice_suggested());
+  expect(html).not.toContain(m.learning_suggested());
   expect(html).not.toContain(m.practice_only_you());
 });
 
@@ -131,9 +131,11 @@ it('lets the owner of a personal workspace practise, add and edit', () => {
   page.role = 'owner';
   page.data = practice();
   const html = render();
-  expect(html).toContain(m.practice_suggested());
+  expect(html).toContain(m.learning_suggested());
   expect(html).toContain(m.practice_practise());
-  expect(html).toContain(m.practice_add());
+  expect(html).toContain(m.practice_start());
+  expect(html).toContain(m.dashboard_make_quiz());
+  expect(html).toContain(m.study_analysis());
   expect(html).not.toContain(m.practice_col_average());
 });
 

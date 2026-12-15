@@ -293,6 +293,8 @@ export * from './learningOverview.ts';
 export * from './learningRow.ts';
 export * from './learningRowKind.ts';
 export * from './learningRowMaterialKind.ts';
+export * from './learningSession.ts';
+export * from './learningSessionKind.ts';
 export * from './learningTeach.ts';
 export * from './learningWorkspace.ts';
 export * from './libraryFigure.ts';

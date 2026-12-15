@@ -273,6 +273,19 @@ func TestLearningOverview(t *testing.T) {
 	if len(got.Workspaces) != 1 || got.Workspaces[0].Tried != 0 || got.Workspaces[0].Items < 2 || len(got.Teaches) != 0 {
 		t.Fatalf("before an answer, overview = %+v", got)
 	}
+	// Two checked questions in one attempt put one book on the shelf.
+	checkQuiz(t, f.s, f.user, quiz.ID, []byte(studySnapshot), studyAnswers)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET cover='{"style":"flat","color":"#7866cf"}' WHERE id=$1`, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = f.s.LearningOverview(ctx, f.user, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := got.Workspaces[0]
+	if ws.CoverColor != "#7866cf" || len(ws.RecentSessions) != 1 || ws.RecentSessions[0].Kind != HistoryQuiz {
+		t.Fatalf("workspace after one quiz = %+v", ws)
+	}
 	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET kind='class' WHERE id=$1`, f.ws.ID); err != nil {
 		t.Fatal(err)
 	}

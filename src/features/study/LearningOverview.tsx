@@ -1,12 +1,12 @@
 import { useNavigate } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useContinue, useLearningOverview } from '@/api/hooks';
 import type { LearningRow, LearningWorkspace } from '@/api/types';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { Button } from '@/components/ui/Button';
 import { FileIcon } from '@/components/ui/FileIcon';
 import { SkeletonList } from '@/components/ui/feedback';
-import { Icon } from '@/components/ui/Icon';
+import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import { InkBook } from '@/features/workspace/WorkspaceEmpty';
 import { m } from '@/i18n';
@@ -15,22 +15,37 @@ import { materialIconName } from '@/lib/fileIcons';
 import { workspaceIconUrl } from '@/lib/icon-catalog';
 import { waitsForConnection } from '@/lib/online';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
-import { ContinueCards } from './ContinueCards';
+import { ContinueList } from './ContinueCards';
 import { questionsLabel } from './practice/practiceText';
-import { groupName, itemCount, REVIEW_MODE, reviewReason } from './reviewText';
+import { groupName, itemCount, reviewReason } from './reviewText';
+import { StudyDay, StudyShelf } from './StudyShelf';
 import { studyLink } from './studyRoutes';
+import { bookStyles, studyWeek } from './studyWeek';
 import { LabelChip } from './topicLabels';
 
-/** Learning → Overview (Epo 2026-11-04, canvas board A): what to do next across
- * workspaces, then how each stands. Every row comes from a rule on the server
- * (`LearningOverview`), and the workspace's own actions live on its Dashboard. */
+function useToday() {
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const midnight = new Date(today);
+    midnight.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(
+      () => setToday(new Date()),
+      midnight.getTime() - Date.now()
+    );
+    return () => window.clearTimeout(timer);
+  }, [today]);
+  return today;
+}
+
 export function LearningOverviewTab() {
   const {
     data,
     fetchStatus,
     isLoading: overviewLoading,
   } = useLearningOverview();
-  // Continue sits on top: the page draws once both are in, so nothing shifts.
+  const today = useToday();
+  const [filter, setFilter] = useState<string>();
+  const [dayKey, setDay] = useState<string>();
   const { data: continuing = [], isLoading: continueLoading } = useContinue();
   const isLoading = overviewLoading || continueLoading;
   const revealRef = useLoadingReveal(isLoading);
@@ -58,31 +73,138 @@ export function LearningOverviewTab() {
         </Button>
       </div>
     );
+  const week = studyWeek(data.workspaces, today);
+  const activeIds = new Set(
+    week.flatMap((day) => day.books.map((b) => b.workspaceId))
+  );
+  const active = data.workspaces.filter((w) => activeIds.has(w.workspaceId));
+  const selected = active.find((ws) => ws.workspaceId === filter);
+  const days = selected
+    ? week.map((day) => ({
+        ...day,
+        books: day.books.filter((b) => b.workspaceId === selected.workspaceId),
+      }))
+    : week;
+  const detail = days.find((day) => day.date.toDateString() === dayKey);
+  const styles = bookStyles(data.workspaces);
+  const rows = continuing.filter(
+    (r) => !selected || r.workspaceId === selected.workspaceId
+  );
+  const next = data.next.filter(
+    (row) =>
+      (!selected || row.workspaceId === selected.workspaceId) &&
+      !(
+        row.materialId &&
+        continuing.some((r) => r.materialId === row.materialId)
+      )
+  );
+  const showShelf = data.workspaces.length > 0;
   return (
     <div className="flex flex-col gap-6" ref={revealRef}>
-      <ContinueCards />
-      {data.next.length > 0 && (
-        <section>
-          <div className="mb-2 flex items-center justify-between gap-4">
-            <h2 className="t-subtitle">{m.learning_next()}</h2>
+      <div
+        className={cn(
+          'grid gap-6',
+          showShelf &&
+            (rows.length > 0 || detail || selected) &&
+            'md:grid-cols-[minmax(0,1.55fr)_minmax(285px,1fr)] md:gap-9 xl:gap-12'
+        )}
+      >
+        {showShelf && (
+          <StudyShelf
+            dayKey={detail ? dayKey : undefined}
+            days={days}
+            onDay={setDay}
+            onWorkspace={(id) => {
+              setFilter(id);
+              setDay(undefined);
+            }}
+            selected={selected?.workspaceId}
+            styles={styles}
+            workspaces={active}
+          />
+        )}
+        {detail ? (
+          <StudyDay
+            day={detail}
+            onClose={() => setDay(undefined)}
+            styles={styles}
+            workspaces={active}
+          />
+        ) : selected && !rows.length ? (
+          <section>
+            <h2 className="t-subtitle font-bold">{selected.name}</h2>
+            <p className="t-meta mt-2 text-fg-secondary">
+              {m.learning_items_done({
+                done: selected.tried,
+                items: selected.items,
+              })}
+            </p>
+            <div className="my-3 flex flex-wrap gap-1">
+              {selected.labels.map((l) => (
+                <LabelChip count={l.count} key={l.label} label={l.label} />
+              ))}
+            </div>
             <Button
               onClick={() =>
-                navigate({ search: { tab: 'study' }, to: '/settings' })
+                navigate({
+                  search: { tab: 'history', workspace: selected.workspaceId },
+                  to: '/learning',
+                })
               }
               size="sm"
               variant="outline"
             >
-              {m.review_preferences()}
+              {m.learning_view_history()}
             </Button>
+          </section>
+        ) : (
+          <ContinueList rows={rows} selected={selected?.workspaceId} />
+        )}
+      </div>
+      {(next.length > 0 || selected) && (
+        <section>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="t-subtitle font-bold">{m.learning_suggested()}</h2>
+            {selected ? (
+              <Button
+                onClick={() => setFilter(undefined)}
+                size="sm"
+                variant="outline"
+              >
+                {m.learning_all()}
+              </Button>
+            ) : (
+              <UnderlineLink
+                noArrow
+                onClick={() =>
+                  navigate({ search: { tab: 'study' }, to: '/settings' })
+                }
+              >
+                {m.review_preferences()}
+              </UnderlineLink>
+            )}
           </div>
-          {data.next.map((row) => (
+          {next.map((row) => (
             <NextRow key={rowKey(row)} row={row} />
           ))}
+          {!next.length && selected && (
+            <Button
+              onClick={() =>
+                navigate(studyLink(selected.workspaceId, 'practice'))
+              }
+              size="sm"
+              variant="outline"
+            >
+              {m.learning_practice_here()}
+            </Button>
+          )}
         </section>
       )}
       {data.workspaces.length > 0 && (
         <section>
-          <h2 className="t-subtitle mb-1">{m.learning_workspaces()}</h2>
+          <h2 className="t-subtitle mb-1 font-bold">
+            {m.learning_workspaces()}
+          </h2>
           <div
             aria-hidden
             className={cn(
@@ -104,7 +226,9 @@ export function LearningOverviewTab() {
       )}
       {data.teaches.length > 0 && (
         <section>
-          <h2 className="t-subtitle mb-1">{m.learning_your_classes()}</h2>
+          <h2 className="t-subtitle mb-1 font-bold">
+            {m.learning_your_classes()}
+          </h2>
           {data.teaches.map((ws) => (
             <RowButton
               className="grid-cols-[32px_minmax(0,1fr)_auto] items-center"
@@ -236,7 +360,10 @@ function NextRow({ row }: { row: LearningRow }) {
     m.learning_workspace_review({ workspace: workspaceName });
   const ownReview = !(row.title || group);
   return (
-    <RowButton className="grid-cols-[20px_minmax(0,1fr)]" onClick={open}>
+    <RowButton
+      className="grid-cols-[20px_minmax(0,1fr)] items-center"
+      onClick={open}
+    >
       <RowIcon row={row} />
       <span className="min-w-0">
         <span className="flex min-w-0 flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
@@ -247,7 +374,7 @@ function NextRow({ row }: { row: LearningRow }) {
             </span>
           )}
         </span>
-        <span className="block text-fg-secondary text-sm">
+        <span className="t-meta text-fg-secondary">
           {row.kind === 'start' &&
             `${m.learning_not_done()} · ${
               row.materialKind === 'flashcards'
@@ -259,21 +386,7 @@ function NextRow({ row }: { row: LearningRow }) {
           {s && reviewReason(s)}
         </span>
         {s && (
-          <span className="t-meta mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 font-bold',
-                REVIEW_MODE[s.mode].className
-              )}
-            >
-              <Icon
-                className="size-3.5 -translate-y-px"
-                name={REVIEW_MODE[s.mode].icon}
-              />
-              {REVIEW_MODE[s.mode].label()}
-            </span>
-            <span className="text-fg-muted">{itemCount(s.items)}</span>
-          </span>
+          <span className="t-meta text-fg-muted"> · {itemCount(s.items)}</span>
         )}
       </span>
     </RowButton>

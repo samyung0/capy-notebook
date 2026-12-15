@@ -35,8 +35,8 @@ export function TopicsSection({ workspaceId }: { workspaceId: string }) {
   if (!data.topics.length) return null;
   return (
     <section>
-      <h2 className="t-subtitle">{m.summary_topics()}</h2>
-      <ul className="mt-1">
+      <h2 className="t-subtitle font-bold">{m.summary_topics()}</h2>
+      <ul className="mt-3 border-divider border-t">
         {data.topics.map((topic) => (
           <TopicRow
             key={topic.topicId ?? topic.group}
@@ -73,19 +73,19 @@ function TopicRow({
   return (
     <li>
       <button
-        className="grid w-full grid-cols-[minmax(0,1fr)] items-center gap-x-3 border-divider border-b py-2 text-left outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset md:min-h-11 md:grid-cols-[minmax(0,1fr)_132px_110px_130px] md:py-1"
+        className="flex w-full cursor-pointer flex-col gap-1.5 border-divider border-b py-3 text-left outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
         onClick={onOpen}
         type="button"
       >
-        <span className="truncate font-semibold">
-          {topic.group === 'others' ? m.topic_other_files() : topic.name}
-        </span>
-        <span className="mt-1 flex flex-wrap items-center gap-2 md:contents">
-          <span>
-            <LabelChip label={topic.label} />
+        <span className="flex w-full items-center justify-between gap-3">
+          <span className="min-w-0 truncate font-semibold">
+            {topic.group === 'others' ? m.topic_other_files() : topic.name}
           </span>
-          <span className="t-meta text-fg-muted">{evidence}</span>
-          <TopicSquares className="hidden md:flex" topic={topic} />
+          <LabelChip label={topic.label} />
+        </span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <TopicSquares className="flex" topic={topic} />
+          <span className="t-meta text-fg-secondary">{evidence}</span>
         </span>
       </button>
     </li>

@@ -390,7 +390,7 @@ that listed them went): Assignments, Members and Study for a class's members,
 staff and others alike (members' Assignments since Epo 2026-11-25), and Members
 and Study in a personal workspace. Study has tabs (Epo 2026-11-13, `StudyTabs`). Whoever
 practises gets **Overview** (`study/summary`, or `study/practice`: the same
-page) and **History** (`study/history`, `HistoryPage.tsx`: the account
+page), **Analysis** (`study/analysis`) and **History** (`study/history`, `HistoryPage.tsx`: the account
 History's table, `StudyHistory` with `workspaceId`, so without the Workspace
 filter and column). A class's staff get Overview and Topics (every member's
 marks, Members' tabs until then), Practice (`study/practice`) and the class's
@@ -422,14 +422,14 @@ Data: `GET /api/workspaces/{id}/practice` (`qk.practice`, under the
 workspace's `study` key, so `invalidateStudy` refreshes it) and the topics.
 
 - **Whoever practises** (P2: a class's members, and everyone in a personal
-  workspace): their Overview. Study's title with the workspace's name and
-  its tabs, then **Suggested**: up to three suggestions, each its topic, the
-  mode's label and today's reason in words (`reviewReason`),
-  and Practise, which starts the suggestion's session (its mode, so due
-  practised questions only). Then **Topics** (`TopicsSection.tsx`, the
-  former Summary): one row per topic with its marks squares, the row opening
-  its questions, then **Frequently wrong** ([Topic questions](#topic-questions)).
-  Then **All practice** with the list pages' toolbar (`ListToolbar` with
+  workspace) sees up to three suggestions on Overview. The first has an
+  illustrated Practise card, the rest are rows. Each opens its topic session
+  with the indicated review mode and shows today's reason (`reviewReason`).
+  Below the suggestions is **All practice**. **Topics** (`TopicsSection.tsx`)
+  sits beside the practice list when the pane is at least 960px wide and
+  below the list otherwise.
+  Each topic shows its label and marks squares and opens its questions.
+  **All practice** comes with the list pages' toolbar (`ListToolbar` with
   `inPage`, the section's title in its `before` slot for members; Epo
   2026-11-16, Filter since Epo 2026-11-13: the topics the rows hold, any number picked, no Other files)
   and column sorts from its header (Name, Topics, Size, Your best; a class's
@@ -454,7 +454,11 @@ workspace's `study` key, so `invalidateStudy` refreshes it) and the topics.
   filter and the quizzes with Tried by ("5 of 6") and Group average ("74%",
   "–" under five tries). No Suggested and no own reviews: their own study
   waits for Summary. A row opens the quiz in the workspace.
-- Add practice (whoever may edit: a class's staff, a personal workspace's owner
+- **Start practice** offers a whole-workspace session and topics covered by
+  available quizzes. It starts the existing [topic session](#topic-sessions)
+  flow without a suggestion mode. Creation moves to All practice when this
+  menu is present. With no quiz questions, creation stays in the header.
+- Make a quiz (whoever may edit: a class's staff, a personal workspace's owner
   and editors, whose quiz rows also open the quiz; off in a frozen workspace)
   opens New quiz (Add quiz until Epo 2026-11-20), one dialog with four ways (Epo 2026-11-11, `AddPractice.tsx`,
   at `study/practice?make=files`, so Study stays behind it and Cancel
@@ -535,16 +539,17 @@ unattempted question keeps at least 1 grey; `topicSquares`). The whole row
 opens the topic's questions (Epo 2026-11-22: the row is the practise button;
 it had a Practise button starting a topic session, which Suggested and the
 learner's own topic reviews still start).
-Assignments' overall joins it once they exist. Make my own practice sits at
-the Overview's top right and preselects the weakest topic (`weakestTopicId`).
+Assignments' overall joins it once they exist. Make my own practice
+preselects the weakest topic (`weakestTopicId`).
 
 ### Topic questions
 
 Epo 2026-11-22 (mock Artifact KYKXRU5LGiSMGfAZrYvCUq, round 2):
 `TopicQuestions.tsx` over `GET …/study/questions`. A topic row on the
 Overview opens its page (`study/summary?topic=<id>`, `topic=others` for Other
-files) and Frequently wrong's See all opens every wrong question
-(`?wrong=true`); beside `member` they are a member's, from the profile.
+files). Learners open Frequently wrong on Analysis. Older links with
+`?wrong=true` still work. Alongside `member` the same keys open the member's
+questions from the staff profile.
 
 - **Which questions** (`studyQuestions` in `store/study_questions.go`): those
   the standings count, in reading order. Every question of a quiz the person
@@ -580,9 +585,13 @@ files) and Frequently wrong's See all opens every wrong question
   "Open in <quiz>", underlined with no arrow, in place of the runner's quiz
   name, opens the quiz at that question (`?material=…&item=…`) and closes the
   dialog (Epo 2026-11-22).
-- **Overview:** under Topics, Frequently wrong's three most missed with an
-  underlined See all (no arrow); each row practises in the same dialog. Not
-  drawn while there are none.
+- **Analysis** (`AnalysisPage.tsx`) reads the learner's missed questions
+  when this tab opens. Overview no longer requests them. It renders 20 at a
+  time from the full response. When the misses span several topics,
+  interactive bars show each topic's share of the missed questions. Each
+  question counts once under its first topic. The breakdown starts collapsed
+  on phones. The repeat filter keeps questions with at least two missed checks. A row opens the same practice dialog in filtered order.
+  The learner response carries no submitted answers or AI diagnoses.
 - **Staff** (a member's page): the same rows without content, and no Assign
   quiz (Epo 2026-11-22; the profile keeps its own). An answered row opens the
   same dialog on the member's latest answer, marked, as a member's graded quiz
@@ -647,12 +656,12 @@ under the workspace's `study` key).
   due with nothing submitted. Columns sort from their headers (Epo 2026-11-13,
   `sortMembers`, not kept in the URL): Member A to Z first, Assignments by
   overall, Practice this week, Needs practice by how many topics; a member
-  without the value sorts last. The list pages' toolbar (`ListToolbar`
-  `inPage`, as Practice's, Epo 2026-11-16: 16px under the tabs, the Filter
-  icon on the gutter, Topics' "Labels need…" note in its `after` slot) has a
-  Filter with Needs attention
-  (`needsAttention`: work missing or a topic needing practice), on Topics too,
-  whose topic headers sort the members by their standing there (weakest Not
+  without the value sorts last. Overview switches between All members
+  and Needs attention (`needsAttention` counts missing work or a topic
+  needing practice). Weekly participation counts everyone with
+  `practiceWeek > 0` across the full class, even when filtered.
+  The list toolbar on Topics still has the Needs attention filter and
+  the "Labels need…" note. Its topic headers sort the members by their standing there (weakest Not
   started to Mastered, then share right). A line opens the profile; there is
   no accordion.
 - **No storage flag** (Epo 2026-12-07; a red Storage full chip and the
@@ -988,20 +997,35 @@ session and result pages stay under
 (`server/internal/store/learning_overview.go`). Scope (`learningScope`): the
 workspaces the user owns, has joined, or practised in while they can still read
 them, minus a class they own or edit (Practice's own test).
-A row is the link: it hovers whole and square and has no action at its end.
+
+**Last 7 days** (2026-12-15, `StudyShelf.tsx` and `studyWeek.ts`) draws one book
+per quiz attempt, flashcard run or revision in the learner's Overview workspaces.
+The Overview returns only the kind and History timestamp for each recent session
+(`attempts.taken_at` or `review_sessions.last_answer_at`). It reads eight days
+so the browser can choose seven local calendar dates, including today, across clock
+changes. Resuming a session moves the book to its latest date. A stack shows up
+to five books and a count for the rest. Selecting a date shows the full counts
+by workspace and kind, with links to each workspace's History.
+
+Book colours come from the workspace cover (the stored average for an image)
+or its generated default, without loading any cover images. Similar colours get
+different shades and spine details. Selecting a workspace in the key filters the
+shelf, Continue and Suggested practice. The workspace list below stays complete.
 
 **Continue** (Epo 2026-11-13, canvas Artifact VbcRu6HCgwGiz15UHZ7bPN board B),
-first and only when it holds something: `ContinueCards.tsx` over
+appears alongside the shelf or below it on phones when there is work to resume.
+`ContinueCards.tsx` uses
 `GET /api/learning/continue` (`store.ContinueRows`; `continueQuery`, stored
 with the Overview's and prefetched beside it by the `/learning` and workspace
 routes; the Overview tab draws once both are in, so Continue never shifts the
 page). History's In progress rows
 (an unfinished revision; the newest try of a quiz or set the user can still open,
 answered partway), left within the week (`continueWindow`, 7 days) and not
-removed, outside classes the user owns or edits: the newest 3, one card each, in
-a grid (one column on phones, two from `sm`, three from `lg`). The server sends
+removed, outside classes the user owns or edits. The account Overview shows up
+to three compact rows with progress rings in the theme accent. The workspace Dashboard keeps its
+card grid (one column on phones, two from `sm`, three from `lg`). The server sends
 up to 6, so a removed card's place fills at once from the spares instead of
-after the refetch (Epo 2026-11-13). See all (top right, an underline link without an arrow) opens History filtered
+after the refetch (Epo 2026-11-13). See all (top right) opens History filtered
 to In progress: the account's (`?tab=history&status=open`) from Learning, the
 workspace Study's History tab (`study/history?status=open`) from a Dashboard, Continue's removed and older rows included. A card shows the
 kind's icon and name ("Limits revision", a quiz or set's title), its workspace,
@@ -1018,7 +1042,7 @@ topic session for a revision (none when its topic is gone), a new quiz attempt
 Dashboard shows its own Continue above To do (`?workspaceId=`), without the
 workspace name, for whoever practises there.
 
-**What to do next**, at most 4 rows, led by what each is (the quiz or set's file
+**Suggested practice**, at most 4 rows, led by what each is (the quiz or set's file
 icon, the workspace icon for a suggestion). Assignments stay off it, and what was
 left partway is Continue's.
 
@@ -1028,7 +1052,9 @@ left partway is Continue's.
 2. Suggestions fill what is left: the engine above over questions only, at most 2
    per workspace, past a topic Continue holds a revision of. A row opens the topic
    session's start dialog over that workspace's Practice, as the Dashboard's do, so
-   closing it stays there. Sets are not suggested anywhere for now (Epo 2026-11-04).
+   Cancel stays on Practice. Browser Back from the dialog returns to the previous
+   page. The URL controls the dialog, so it skips the shared dialog's automatic
+   close callback on navigation. Sets are not suggested anywhere for now (Epo 2026-11-04).
 
 **Workspaces**, newest practice first, each workspace holding a quiz or set: counts
 per topic label, weakest first, "38 of 120 items tried" (rated items with current

@@ -8,7 +8,9 @@ import {
 
 it("names Study's tabs, Topics being the staff's Overview", () => {
   expect(
-    ['summary', 'topics', 'practice', 'bank', 'history'].every(isStudyTab)
+    ['summary', 'topics', 'practice', 'bank', 'analysis', 'history'].every(
+      isStudyTab
+    )
   ).toBe(true);
   expect(studyTabPage('topics')).toBe('summary');
   expect(studyTabPage('practice')).toBe('practice');

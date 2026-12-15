@@ -32,6 +32,7 @@ export const SECTION_PAGE = {
 /** The rail row a page belongs to: Practice is a tab of Study (Epo
  * 2026-11-13). */
 export const PAGE_SECTION = {
+  analysis: 'study',
   assignments: 'todo',
   bank: 'study',
   history: 'study',

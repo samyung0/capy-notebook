@@ -126,8 +126,7 @@ export function prefetchDashboard(qc: QueryClient, workspaceId: string) {
 
 /** Study at `tab`. Overview and Topics are every member's marks for a class's
  * owner and teaching assistants, else Practice's page with the person's
- * topics and Frequently wrong, which no longer waits for the other two;
- * Practice; History, this workspace's rows; the Question bank. */
+ * topics. Only Analysis reads the full set of missed questions. */
 export function prefetchStudy(
   qc: QueryClient,
   workspaceId: string,
@@ -151,13 +150,19 @@ export function prefetchStudy(
       qc.prefetchQuery({ ...membersProgressQuery(workspaceId), ...optional });
       return;
     }
+    if (
+      tab === 'analysis' ||
+      (tab === 'summary' && search.wrong && !search.topic)
+    ) {
+      qc.prefetchQuery({
+        ...studyQuestionsQuery(workspaceId, { list: 'wrong' }),
+        ...optional,
+      });
+      return;
+    }
     qc.prefetchQuery({ ...practiceQuery(workspaceId), ...optional });
-    if (manages) return;
-    qc.prefetchQuery({ ...studyTopicsQuery(workspaceId), ...optional });
-    qc.prefetchQuery({
-      ...studyQuestionsQuery(workspaceId, { list: 'wrong' }),
-      ...optional,
-    });
+    if (!manages)
+      qc.prefetchQuery({ ...studyTopicsQuery(workspaceId), ...optional });
   });
 }
 

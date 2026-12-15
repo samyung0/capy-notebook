@@ -422,6 +422,7 @@ export type {
   Cover as CoverConfig,
   LearningOverview,
   LearningRow,
+  LearningSession,
   LearningWorkspace,
   MemberActivity,
   MemberAssignment,

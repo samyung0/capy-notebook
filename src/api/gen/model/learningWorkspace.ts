@@ -5,15 +5,24 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { LearningLabelCount } from './learningLabelCount.ts';
+import type { LearningSession } from './learningSession.ts';
 
 export interface LearningWorkspace {
+  /** Base colour of the chosen cover. Omitted for default artwork. */
+  coverColor?: string;
   iconId: string;
   /** A custom icon's image, an hour-stable link; absent for a catalog icon */
   readonly iconImageUrl?: string;
+  isClass?: boolean;
   items: number;
   labels: LearningLabelCount[];
   lastPractisedAt?: string;
   name: string;
+  /**
+     * Recent workspace practice, one per History row, newest first.
+     * @nullable
+     */
+  recentSessions?: LearningSession[] | null;
   tried: number;
   workspaceId: string;
 }

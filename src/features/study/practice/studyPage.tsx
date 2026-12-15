@@ -192,7 +192,7 @@ export function TopicsCell({
   );
 }
 
-/** Study's tabs (Epo 2026-11-13), each `study/<tab>`: Overview (`summary`) and
+/** Study's tabs (Epo 2026-11-13), each `study/<tab>`: Overview (`summary`), Analysis and
  * History for whoever practises; a class's staff get Overview and Topics,
  * every member's marks, Practice and the class's Question bank (Epo
  * 2026-11-14, mock A). Inside the page's padding, laid
@@ -210,7 +210,10 @@ export function StudyTabs({
   const navigate = useNavigate();
   return (
     <Tabs
-      className="page-bleed page-tabs-px mt-3 w-auto"
+      className={cn(
+        'page-bleed page-tabs-px mt-3 w-auto',
+        staff && 'gap-0 sm:gap-1'
+      )}
       onChange={(next) => navigate(studyLink(workspaceId, next as StudyTab))}
       tabs={[
         { label: m.learning_tab_overview(), value: 'summary' },
@@ -220,7 +223,10 @@ export function StudyTabs({
               { label: m.study_panel_practice(), value: 'practice' },
               { label: m.question_ui_question_bank(), value: 'bank' },
             ]
-          : [{ label: m.learning_tab_history(), value: 'history' }]),
+          : [
+              { label: m.study_analysis(), value: 'analysis' },
+              { label: m.learning_tab_history(), value: 'history' },
+            ]),
       ]}
       value={value}
     />

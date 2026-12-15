@@ -17,11 +17,13 @@ import {
 } from '@/components/app/SortHeader';
 import { Avatar } from '@/components/ui/Avatar';
 import { SkeletonList } from '@/components/ui/feedback';
+import { ProgressBar } from '@/components/ui/ProgressBar';
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/Tooltip';
+import { TwoWaySwitch } from '@/components/ui/TwoWaySwitch';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
@@ -126,12 +128,14 @@ function MembersList({
     onSortChange: (sort, ascending) => setOrder({ ascending, sort }),
     sort: order.sort,
   };
-  const sorted = (members: MemberProgress[]) =>
-    sortMembers(
-      attention ? members.filter(needsAttention) : members,
-      order.sort,
-      order.ascending
-    );
+  const members = data?.members ?? [];
+  const flagged = members.filter(needsAttention);
+  const shown = sortMembers(
+    attention ? flagged : members,
+    order.sort,
+    order.ascending
+  );
+  const active = members.filter((member) => member.practiceWeek > 0).length;
   const open = (member: MemberProgress) =>
     navigate(
       studyLink(workspaceId, tab === 'topics' ? 'topics' : 'summary', {
@@ -142,32 +146,57 @@ function MembersList({
   return (
     <PracticeFrame className="@container">
       {header}
-      {/* The list pages' toolbar (Epo 2026-11-16), as Practice's; columns
-          sort from their headers. 16px under the tabs, as on Files; -mb-1 is its
-          -mb-3 with a PageBody's 8px. */}
-      <ListToolbar
-        after={
-          topics && (
+      {topics ? (
+        <ListToolbar
+          after={
             <span className="t-meta text-fg-muted">
               {m.members_labels_need()}
             </span>
-          )
-        }
-        className="mt-2 -mb-1"
-        filters={[
-          {
-            key: 'attention',
-            label: m.members_col_member(),
-            onToggle: () => setAttention(!attention),
-            options: [
-              { label: m.members_filter_attention(), value: 'attention' },
-            ],
-            selected: attention ? ['attention'] : [],
-          },
-        ]}
-        inPage
-        onResetFilters={() => setAttention(false)}
-      />
+          }
+          className="mt-2 -mb-1"
+          filters={[
+            {
+              key: 'attention',
+              label: m.members_col_member(),
+              onToggle: () => setAttention(!attention),
+              options: [
+                { label: m.members_filter_attention(), value: 'attention' },
+              ],
+              selected: attention ? ['attention'] : [],
+            },
+          ]}
+          inPage
+          onResetFilters={() => setAttention(false)}
+        />
+      ) : (
+        members.length > 0 && (
+          <div className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-3">
+            <TwoWaySwitch
+              label={m.study_panel_members()}
+              onChange={(next) => setAttention(next === 'attention')}
+              options={[
+                {
+                  label: `${m.members_all()} (${members.length})`,
+                  value: 'all',
+                },
+                {
+                  label: `${m.members_filter_attention()} (${flagged.length})`,
+                  value: 'attention',
+                },
+              ]}
+              value={attention ? 'attention' : 'all'}
+            />
+            <div className="t-meta flex @2xl:w-auto w-full items-center gap-3 text-fg-secondary">
+              <ProgressBar
+                className="@2xl:w-24 min-w-10 @2xl:flex-none flex-1"
+                tone="accent"
+                value={(100 * active) / members.length}
+              />
+              {m.members_week_active({ active, total: members.length })}
+            </div>
+          </div>
+        )
+      )}
       {isPending ? (
         <SkeletonList className="mt-4" count={6} rowHeight={topics ? 64 : 52} />
       ) : isError ? (
@@ -180,11 +209,13 @@ function MembersList({
         />
       ) : data.members.length === 0 ? (
         <p className="t-meta mt-6 text-fg-muted">{m.members_empty()}</p>
+      ) : attention && !shown.length ? (
+        <p className="t-meta mt-6 text-fg-muted">{m.members_none_flagged()}</p>
       ) : (
         <div ref={revealRef}>
           {topics ? (
             <TopicsGrid
-              members={sorted(data.members)}
+              members={shown}
               onOpen={(mp) => void open(mp)}
               sorting={sorting}
               topics={data.topics}
@@ -194,17 +225,14 @@ function MembersList({
               {/* Where the table fits: the boards' Summary. */}
               <div className="@4xl:block hidden">
                 <SummaryList
-                  members={sorted(data.members)}
+                  members={shown}
                   onOpen={(mp) => void open(mp)}
                   sorting={sorting}
                 />
               </div>
               {/* Phones and narrow panes: a plain list; labels wait for the
                   profile (Epo 2026-11-08). */}
-              <PhoneList
-                members={sorted(data.members)}
-                onOpen={(mp) => void open(mp)}
-              />
+              <PhoneList members={shown} onOpen={(mp) => void open(mp)} />
             </>
           )}
         </div>

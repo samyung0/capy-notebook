@@ -5453,6 +5453,22 @@ components:
         - iconId
         - total
       type: object
+    LearningSession:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        kind:
+          enum:
+            - revision
+            - quiz
+            - flashcards
+          type: string
+      required:
+        - at
+        - kind
+      type: object
     LearningTeach:
       additionalProperties: false
       properties:
@@ -5478,12 +5494,17 @@ components:
     LearningWorkspace:
       additionalProperties: false
       properties:
+        coverColor:
+          description: Base colour of the chosen cover. Omitted for default artwork.
+          type: string
         iconId:
           type: string
         iconImageUrl:
           description: A custom icon's image, an hour-stable link; absent for a catalog icon
           readOnly: true
           type: string
+        isClass:
+          type: boolean
         items:
           format: int64
           type: integer
@@ -5496,6 +5517,12 @@ components:
           type: string
         name:
           type: string
+        recentSessions:
+          description: Recent workspace practice, one per History row, newest first.
+          items:
+            $ref: "#/components/schemas/LearningSession"
+          nullable: true
+          type: array
         tried:
           format: int64
           type: integer

@@ -10,7 +10,13 @@ import { type HistorySearch, parseHistorySearch } from './reviewSearch';
  * parser leaves out. */
 
 /** Study's tabs, each `study/<tab>`. */
-export type StudyTab = 'summary' | 'topics' | 'practice' | 'bank' | 'history';
+export type StudyTab =
+  | 'summary'
+  | 'topics'
+  | 'practice'
+  | 'bank'
+  | 'analysis'
+  | 'history';
 
 /** A report's tab in the URL: a graded quiz's Questions, Responses, Grading
  * (grading and approving its answers) and Settings; an Assignment's Content,
@@ -63,6 +69,7 @@ const STUDY_TABS = [
   'topics',
   'practice',
   'bank',
+  'analysis',
   'history',
 ] as const satisfies readonly StudyTab[];
 

@@ -1,6 +1,7 @@
 import { useWorkspace } from '@/api/hooks';
 import { m } from '@/i18n';
 import { MembersMarks } from '../members/MembersPage';
+import { AnalysisPage } from './AnalysisPage';
 import { PracticePage } from './PracticePage';
 import { StudyTabs } from './studyPage';
 import { studyView } from './studyView';
@@ -18,8 +19,10 @@ export function SummaryPage({
 }) {
   const { data: ws } = useWorkspace(workspaceId);
   if (!ws) return null;
-  if (!studyView(ws).manages)
-    return search.topic || search.wrong ? (
+  if (!studyView(ws).manages) {
+    if (search.wrong && !search.topic)
+      return <AnalysisPage workspaceId={workspaceId} />;
+    return search.topic ? (
       <TopicQuestionsPage
         key={search.topic ?? 'wrong'}
         topic={search.topic}
@@ -28,6 +31,7 @@ export function SummaryPage({
     ) : (
       <PracticePage search={{}} workspaceId={workspaceId} />
     );
+  }
   return (
     <MembersMarks
       header={

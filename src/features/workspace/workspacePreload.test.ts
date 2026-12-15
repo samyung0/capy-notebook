@@ -83,16 +83,20 @@ it("adds a class staff's To grade when the workspace list says so", async () => 
   );
 });
 
-// Q907: Study's Frequently wrong went out only after topics and practice.
-it("starts a member's Study reads in one wave, Frequently wrong included", async () => {
+it("starts a member's Study overview reads in one wave", async () => {
   const asked = requests();
   prefetchStudy(withWorkspace({}), 'ws', 'summary', {});
   await settle();
   expect(asked()).toEqual([
     '/workspaces/ws/practice',
     '/workspaces/ws/study/topics',
-    '/workspaces/ws/study/questions?list=wrong',
   ]);
+});
+it('loads missed questions on Analysis', async () => {
+  const asked = requests();
+  prefetchStudy(withWorkspace({}), 'ws', 'analysis', {});
+  await settle();
+  expect(asked()).toEqual(['/workspaces/ws/study/questions?list=wrong']);
 });
 
 it("starts a class staff's Study on every member's marks", async () => {

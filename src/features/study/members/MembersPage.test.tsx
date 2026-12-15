@@ -178,6 +178,22 @@ it('lays out a table where it fits and a plain list on phones', async () => {
   await act(async () => root.unmount());
 });
 
+it('keeps the weekly participation count for the whole class when filtering', async () => {
+  const root = await show();
+  const [all, attention] = host.querySelectorAll(
+    '[data-slot="segmented-item"]'
+  );
+  await press(attention);
+  expect(host.textContent).toContain(
+    m.members_week_active({ active: 1, total: 2 })
+  );
+  expect(host.querySelector('ul')?.children).toHaveLength(1);
+  expect(host.querySelector('ul')?.textContent).toContain('Ann');
+  await press(all);
+  expect(host.querySelector('ul')?.children).toHaveLength(2);
+  await act(async () => root.unmount());
+});
+
 // Epo 2026-11-13: the marks moved to Study; Members is the people alone.
 it("gives a class's staff the people alone on Members", async () => {
   const root = createRoot(host);

@@ -24,6 +24,7 @@ const topic: SummaryTopic = {
   unattempted: 1,
   wrong: 1,
 };
+vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => false }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 const kept = {
   answers: { p: 'osmosis' },
@@ -171,5 +172,32 @@ it("opens a member's answered question for staff with their latest answer", asyn
   expect(host.querySelector('[data-dialog]')?.textContent).toContain(
     m.topic_questions_open_quiz({ title: 'Osmosis check' })
   );
+  act(() => root.unmount());
+});
+
+it('renders a long missed list in batches and scopes repeat misses to selected topics', async () => {
+  const { AnalysisPage } = await import('./AnalysisPage');
+  state.questions = Array.from({ length: 25 }, (_, i) => ({
+    ...question(String(i), 'wrong', i === 0 ? 2 : 1),
+    topicId: i < 10 ? 't1' : 't2',
+    topicName: i < 10 ? 'Osmosis' : 'Diffusion',
+  }));
+  const root = createRoot(host);
+  await act(async () => root.render(<AnalysisPage workspaceId="ws" />));
+  expect(rowTexts()).toHaveLength(20);
+  const more = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent === m.list_load_more()
+  );
+  await act(async () => more?.click());
+  expect(rowTexts()).toHaveLength(25);
+  const topicButton = [
+    ...host.querySelectorAll<HTMLButtonElement>('aside button'),
+  ].find((b) => b.textContent?.includes('Osmosis'));
+  await act(async () => topicButton?.click());
+  expect(rowTexts()).toHaveLength(10);
+  await act(async () =>
+    host.querySelector<HTMLElement>('[role=checkbox]')?.click()
+  );
+  expect(rowTexts()).toEqual(['Question 0']);
   act(() => root.unmount());
 });

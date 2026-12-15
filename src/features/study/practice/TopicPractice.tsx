@@ -148,11 +148,13 @@ export function TopicPractice({
   workspaceId: string;
 }) {
   const { data: topics } = useTopics(workspaceId);
-  const { data: held, isPending: counting } = useStudyQuestionCount(
-    workspaceId,
-    start.group,
-    start.topicId
-  );
+  const {
+    data: held,
+    isPending: counting,
+    isError: countFailed,
+    error: countError,
+    refetch: recount,
+  } = useStudyQuestionCount(workspaceId, start.group, start.topicId);
   const total = held?.total ?? 0;
   const [picked, setPicked] = useState<number | null>(null);
   const [order, setOrder] = useState<Order>('recommended');
@@ -231,6 +233,7 @@ export function TopicPractice({
       {behind}
       <SimpleDialog
         action={startButton}
+        closeOnNavigate={false}
         onClose={onClose}
         open
         title={title}
@@ -241,7 +244,17 @@ export function TopicPractice({
             {`${questionsLabel(count)} · ${minutesLabel(count)}`}
           </p>
         )}
-        {!counting && total === 0 ? (
+        {counting ? (
+          <SkeletonList className="mt-4" count={5} rowHeight={38} />
+        ) : countFailed ? (
+          <ErrorState
+            className="h-auto py-8"
+            errorId={unexpectedErrorId(countError)}
+            onRetry={() => void recount()}
+            title={m.practice_session_failed()}
+            variant="panel"
+          />
+        ) : total === 0 ? (
           <p className="t-meta my-8 text-fg-muted">{m.practice_nothing()}</p>
         ) : (
           <>

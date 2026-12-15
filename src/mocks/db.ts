@@ -426,6 +426,31 @@ export const workspaces: Workspace[] = [
     tags: [],
     topicCount: 0,
   },
+  {
+    autoProcess: true,
+    canClone: true,
+    capabilities: {
+      canEdit: true,
+      canEditContent: true,
+      canManageMembers: true,
+      canView: true,
+    },
+    createdAt: days(10),
+    description: '',
+    fileCount: 0,
+    filesLimit: PLAN_LIMITS.pro.filesPerWorkspace,
+    iconId: 'waves-07',
+    id: 'ws_demo_spanish2',
+    isOwner: true,
+    kind: 'personal',
+    name: 'Spanish A2',
+    privacy: 'private',
+    role: 'owner',
+    sharePath: '/w/ws_demo_spanish2.mswSignature0000',
+    shareRole: 'viewer',
+    tags: [],
+    topicCount: 0,
+  },
 ];
 
 export const topics: Topic[] = [
@@ -468,6 +493,22 @@ export const topics: Topic[] = [
     name: 'Sequences & series',
     order: 1,
     workspaceId: 'ws_calc',
+  },
+  {
+    description: '',
+    fileIds: [],
+    id: 'tp_demo_mechanisms',
+    name: 'Reaction mechanisms',
+    order: 0,
+    workspaceId: 'ws_chem',
+  },
+  {
+    description: '',
+    fileIds: [],
+    id: 'tp_demo_preterite',
+    name: 'Preterite and imperfect',
+    order: 0,
+    workspaceId: 'ws_demo_spanish2',
   },
 ];
 
@@ -1334,6 +1375,25 @@ for (const workspace of workspaces) {
   ).length;
 }
 
+function trueFalseQuestions(items: [string, boolean][]): Question[] {
+  return items.map(([text, correct], index) => ({
+    id: `tf_${index}`,
+    labels: 'letters',
+    layout: 'paper',
+    level: 'recall',
+    parts: [
+      {
+        answer: { correct, type: 'boolean' },
+        blocks: [{ text, type: 'text' }],
+        id: `tf_${index}:part`,
+        marks: 1,
+        solution: [],
+      },
+    ],
+    stem: [],
+  }));
+}
+
 const seedQuizzes: EditableQuiz[] = [
   {
     canEdit: true,
@@ -1996,6 +2056,68 @@ const seedQuizzes: EditableQuiz[] = [
     topics: ['Techniques of integration'],
     workspaceId: 'ws_calc',
     workspaceName: 'Calculus II',
+  },
+  {
+    canEdit: true,
+    canEditContent: true,
+    createdAt: days(9),
+    id: 'qz_series',
+    isOwner: true,
+    name: 'Series tests',
+    privacy: 'private',
+    questions: trueFalseQuestions([
+      ['The harmonic series converges.', false],
+      ['Every absolutely convergent series converges.', true],
+      ['If a series converges, its terms approach zero.', true],
+      ['A geometric series with ratio 1/2 converges.', true],
+      ['The ratio test proves convergence when its limit is one.', false],
+      ['The series of reciprocal squares converges.', true],
+      ['Every bounded sequence converges.', false],
+      ['A convergent sequence has a unique limit.', true],
+    ]),
+    revision: 1,
+    topics: ['Sequences & series'],
+    workspaceId: 'ws_calc',
+    workspaceName: 'Calculus II',
+  },
+  {
+    canEdit: true,
+    canEditContent: true,
+    createdAt: days(8),
+    id: 'qz_spanish',
+    isOwner: true,
+    name: 'Talking about the past',
+    privacy: 'private',
+    questions: trueFalseQuestions([
+      ['“Llegué” in “Ayer llegué tarde” is in the preterite.', true],
+      ['“Leía” in “De niño leía mucho” is in the preterite.', false],
+      ['“Llovía” describes the background in “Llovía cuando salí”.', true],
+    ]),
+    revision: 1,
+    topics: ['Preterite and imperfect'],
+    workspaceId: 'ws_demo_spanish2',
+    workspaceName: 'Spanish A2',
+  },
+  {
+    canEdit: true,
+    canEditContent: true,
+    createdAt: days(7),
+    id: 'qz_chem',
+    isOwner: true,
+    name: 'Substitution reactions',
+    privacy: 'private',
+    questions: trueFalseQuestions([
+      ['A nucleophile donates an electron pair.', true],
+      ['An SN2 reaction proceeds through a carbocation intermediate.', false],
+      [
+        'An SN2 reaction inverts the configuration at the reacting carbon.',
+        true,
+      ],
+    ]),
+    revision: 1,
+    topics: ['Reaction mechanisms'],
+    workspaceId: 'ws_chem',
+    workspaceName: 'Organic Chemistry',
   },
 ];
 
@@ -3472,12 +3594,14 @@ export const editIncidents: ReportEditIncidentReq[] = [];
 export const flashcardCards: Record<string, { materialId: string }> = {};
 for (const c of seedCards) flashcardCards[c.id] = { materialId: c.materialId };
 
-// Biology's quizzes sit in its topics, so Practice can filter and practise
-// by topic.
+// Link the quizzes to the same topics that Practice uses.
 const QUIZ_TOPICS: Record<string, string> = {
   qz_1: 'ch_2',
   qz_2: 'ch_3',
   qz_3: 'ch_c1',
+  qz_chem: 'tp_demo_mechanisms',
+  qz_series: 'ch_c2',
+  qz_spanish: 'tp_demo_preterite',
 };
 seedQuizzes.forEach((q) => {
   materials.push(

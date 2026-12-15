@@ -6641,8 +6641,10 @@ export const GetLearningOverviewResponse = zod.object({
   "workspaceId": zod.string()
 })),
   "workspaces": zod.array(zod.object({
+  "coverColor": zod.string().optional().describe('Base colour of the chosen cover. Omitted for default artwork.'),
   "iconId": zod.string(),
   "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
+  "isClass": zod.boolean().optional(),
   "items": zod.int(),
   "labels": zod.array(zod.object({
   "count": zod.int(),
@@ -6650,6 +6652,10 @@ export const GetLearningOverviewResponse = zod.object({
 })),
   "lastPractisedAt": zod.iso.datetime({"offset":true}).optional(),
   "name": zod.string(),
+  "recentSessions": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "kind": zod.enum(['revision', 'quiz', 'flashcards'])
+})).nullish().describe('Recent workspace practice, one per History row, newest first.'),
   "tried": zod.int(),
   "workspaceId": zod.string()
 }))
