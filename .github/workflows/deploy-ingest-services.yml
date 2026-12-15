@@ -1,0 +1,75 @@
+name: Deploy ingest services
+run-name: Deploy ingest services ${{ inputs.service }} ${{ inputs.revision }}
+
+# The formula OCR and layout services on the ingest host are one pool each,
+# shared by production, UAT and local workers. Dispatch this when formula/,
+# layout/ or the service's compose file changes; Deploy ingest leaves both
+# alone (runbook §7.6, §7.7).
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service to rebuild and restart
+        required: true
+        type: choice
+        options: [formula, layout]
+      revision:
+        description: Full SHA on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Its own group, apart from the app and ingest releases (Epo 2026-12-15): one
+# roll of these services at a time, and a long build never holds up a release.
+concurrency:
+  group: ingest-services
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The ingest host's SSH key and address are in the uat environment; the
+    # services serve every environment.
+    environment: uat
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The release script comes from this run's commit; the service's files
+      # come from the named revision.
+      - name: Validate the revision
+        env:
+          DEPLOY_REVISION: ${{ inputs.revision }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Run Deploy ingest services from main." >&2; exit 1; }
+          [[ "$DEPLOY_REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "revision must be a lowercase full Git SHA." >&2; exit 1; }
+          git cat-file -e "${DEPLOY_REVISION}^{commit}"
+          git merge-base --is-ancestor "$DEPLOY_REVISION" origin/main || {
+            echo "Revision is not reachable from origin/main." >&2
+            exit 1
+          }
+      - name: Configure SSH access
+        env:
+          INGEST_HOST_KNOWN_HOSTS: ${{ secrets.INGEST_HOST_KNOWN_HOSTS }}
+          INGEST_HOST_SSH_PRIVATE_KEY: ${{ secrets.INGEST_HOST_SSH_PRIVATE_KEY }}
+        run: |
+          [[ -n "$INGEST_HOST_KNOWN_HOSTS" && -n "$INGEST_HOST_SSH_PRIVATE_KEY" ]]
+          install -m 700 -d "$HOME/.ssh"
+          umask 077
+          printf '%s\n' "$INGEST_HOST_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$INGEST_HOST_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+      - name: Release the service
+        env:
+          SERVICE: ${{ inputs.service }}
+          DEPLOY_REVISION: ${{ inputs.revision }}
+          INGEST_HOST: ${{ vars.INGEST_HOST }}
+          INGEST_HOST_USER: ${{ vars.INGEST_HOST_USER }}
+          INGEST_HOST_SSH_PORT: ${{ vars.INGEST_HOST_SSH_PORT }}
+        run: scripts/deploy/ingest-service-release.sh
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/id_ed25519"
