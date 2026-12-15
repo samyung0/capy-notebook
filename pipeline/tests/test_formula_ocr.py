@@ -142,6 +142,33 @@ async def test_outage_leaves_native_content_and_marks_partial_result(
 
 
 @pytest.mark.asyncio
+async def test_rejected_crops_and_unrendered_batches_still_complete(monkeypatch):
+    blocks = [image(page) for page in range(3)]
+    monkeypatch.setattr(decode, "FORMULA_BATCH", 1)
+
+    def crops(pdf, batch):
+        if batch[0]["page_idx"] == 0:
+            raise decode.DecodeFailed("past its memory")
+        return [b"rejected" if batch[0]["page_idx"] == 1 else b"read"]
+
+    async def read(client, png):
+        if png == b"rejected":
+            request = httpx.Request("POST", "http://formula/read")
+            raise httpx.HTTPStatusError(
+                "422", request=request, response=httpx.Response(422, request=request)
+            )
+        return "y=2"
+
+    monkeypatch.setattr(decode, "formula_crops", crops)
+    monkeypatch.setattr(formula, "_read", read)
+    ocr = formula.FormulaOCR("/unused")
+    await ocr.enrich(blocks, Path("test.pdf"))
+    assert not ocr.incomplete
+    assert [b["type"] for b in blocks] == ["image", "image", "equation"]
+    assert blocks[2]["text"] == "[formula] [OCR estimate] y=2"
+
+
+@pytest.mark.asyncio
 async def test_service_enforces_admission_and_request_limits(monkeypatch):
     spec = importlib.util.spec_from_file_location(
         "formula_service", Path(__file__).resolve().parents[2] / "formula" / "app.py"

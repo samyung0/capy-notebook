@@ -1,4 +1,9 @@
 FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+# OS packages take their repository's security fixes at build. The date keys the
+# layer cache: bump it when the daily image scan flags a fixed advisory
+# (openwiki/deployment-runbook.md, Image scan).
+ARG OS_PACKAGES=2026-12-15
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 COPY formula/requirements.txt .

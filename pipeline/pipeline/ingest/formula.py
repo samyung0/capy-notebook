@@ -90,9 +90,10 @@ class FormulaOCR:
                 try:
                     readings[digest] = await _read(client, png)
                 except httpx.HTTPStatusError as exc:
+                    # A crop the model rejects has no reading; only an outage
+                    # makes the result incomplete (Epo 2026-12-15).
                     if exc.response.status_code != 422:
                         raise
-                    self.incomplete = True
                     readings[digest] = ""
 
         async with asyncio.TaskGroup() as tasks:
@@ -119,7 +120,15 @@ class FormulaOCR:
             ):
                 for start in range(0, len(candidates), decode.FORMULA_BATCH):
                     batch = candidates[start : start + decode.FORMULA_BATCH]
-                    crops = await asyncio.to_thread(decode.formula_crops, pdf, batch)
+                    try:
+                        crops = await asyncio.to_thread(
+                            decode.formula_crops, pdf, batch
+                        )
+                    except decode.DecodeFailed:
+                        # A batch the sandbox cannot render has no readings;
+                        # the next batch still runs.
+                        log.warning("formula OCR skipped a batch it could not render")
+                        continue
                     pending = {}
                     for block, png in zip(batch, crops, strict=True):
                         if not png:
@@ -134,7 +143,7 @@ class FormulaOCR:
                         if digest not in readings:
                             pending[digest] = png
                     await self._read_batch(client, pending, readings)
-        except (ExceptionGroup, TimeoutError, decode.DecodeFailed, OSError) as exc:
+        except (ExceptionGroup, TimeoutError, OSError) as exc:
             # Leave results from completed requests available on timeout.
             self.incomplete = True
             failure = exc.exceptions[0] if isinstance(exc, ExceptionGroup) else exc

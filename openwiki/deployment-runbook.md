@@ -3196,6 +3196,13 @@ from that checkout with `FORMULA_REVISION` exported. Leaving the service
 offline while clients remain enabled produces incomplete enrichment on
 eligible PDFs. Existing indexes stay in place.
 
+Create `/opt/capy-formula/run` once and keep it. Workers that were running
+when it was deleted and re-created keep the old directory in their mounts and
+see no socket until they are recreated, so every PDF ends incomplete. The
+daily Audit runs pip-audit on `formula/requirements.txt` and scans the
+formula image with the others; bump its `OS_PACKAGES` date when the scan
+flags a fixed OS advisory, then rebuild the service as above.
+
 ## 8. Database
 
 1. Apply migrations with `/migrate` from the **same image / git SHA** as the
