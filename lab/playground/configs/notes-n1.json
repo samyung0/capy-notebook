@@ -6,11 +6,27 @@
     "mainFormat": "note"
   },
   "model": {
-    "provider_slug": "zai",
-    "model_slug": "glm-5.3-flash",
+    "provider_slug": "openrouter",
+    "model_slug": "meta/muse-ember-1.1:free",
     "version": 1,
-    "thinking": "high",
-    "transport": null
+    "thinking": "mid",
+    "adhoc": {
+      "thinking_levels": [
+        "low",
+        "mid",
+        "high"
+      ],
+      "context_window_tokens": 1048576,
+      "params": {
+        "temperature": 0.3
+      }
+    },
+    "transport": {
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "key_env": "OPENROUTER_API_KEY",
+      "wire_model": "meta/muse-ember-1.1:free",
+      "body": "openrouter"
+    }
   },
   "system_prompt": null,
   "capture": {

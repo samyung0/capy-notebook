@@ -1189,6 +1189,53 @@ async def test_a_solve_call_that_fails_keeps_the_copies_and_names_what_is_missin
     assert fourth["parts"][0]["answer"]["unit"] == "cm"
 
 
+async def test_a_solve_batch_past_the_thinking_limit_keeps_no_answers(monkeypatch):
+    """A solve call closed at the thinking limit leaves its questions unanswered and is
+    not asked again; the limit is the batch's questions times the allowance."""
+    monkeypatch.setattr(extraction, "SOLVE_BATCH", 2)
+    monkeypatch.setattr(extraction, "OUTPUT_PER_PAGE", 100_000)
+    one, two, three = (
+        _mcq("1", ["p", "q"], 1),
+        _mcq("2", ["r", "s"], 0),
+        _mcq("3", ["t", "u"], 1),
+    )
+    over = extraction.models.ThinkingLimit("the call's thinking passed the limit")
+    script = Script(
+        "\n".join(_row(str(n)) for n in (1, 2, 3)),
+        {
+            "Copy questions 1 to 3 now.": [
+                _tools(
+                    ("record_question", _copy(one)),
+                    ("record_question", _copy(two)),
+                    ("record_question", _copy(three)),
+                )
+            ],
+            "Give the answers to question 3 now.": [
+                _tools(("record_answers", _answers(three)))
+            ],
+        },
+        fail={"Give the answers to questions 1 to 2 now.": [over]},
+    )
+    events = await _run(monkeypatch, script, [_page(5)])
+    done = events[-1]
+    assert script.asks().count("Give the answers to questions 1 to 2 now.") == 1
+    assert done["report"]["answersMissing"] == ["1", "2"]
+    assert done["questions"][2]["parts"][0]["answer"]["correct"] == [1]
+    limits = {
+        call["ask"]: call["thinking_chars_max"]
+        for call in script.sent
+        if call["ask"].startswith("Give")
+    }
+    per_question = round(
+        extraction.SOLVE_THINKING_TOKENS_PER_QUESTION
+        * extraction.THINKING_CHARS_PER_TOKEN
+    )
+    assert limits == {
+        "Give the answers to questions 1 to 2 now.": 2 * per_question,
+        "Give the answers to question 3 now.": per_question,
+    }
+
+
 async def test_a_map_that_fails_twice_fails_the_run(monkeypatch):
     down = extraction.elitellm.ProviderError("upstream error")
     script = Script("", fail={"map": [down, down]})

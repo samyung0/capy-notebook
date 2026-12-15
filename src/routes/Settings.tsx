@@ -2,7 +2,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   useMe,
   useNotificationPrefs,
-  useSetModelPrefs,
+  useSetNoteAI,
   useSetNotificationPrefs,
 } from '@/api/hooks';
 import { PageHeader, PagePanel } from '@/components/app/layout';
@@ -25,7 +25,6 @@ import { AccountTab } from '@/features/settings/AccountTab';
 import { ChatSection } from '@/features/settings/ChatSection';
 import { EditorSection } from '@/features/settings/EditorSection';
 import { LanguageRow } from '@/features/settings/LanguageRow';
-import { ModelPicker } from '@/features/settings/ModelPicker';
 import { StudyPreferencesSection } from '@/features/settings/StudyPreferencesSection';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -135,18 +134,12 @@ function NotificationsTab() {
 
 function LlmTab() {
   const { data: me } = useMe();
-  const { mutate: setPrefs } = useSetModelPrefs();
+  const { mutate: setNoteAI } = useSetNoteAI();
   return (
     <>
       <TabHeader title={m.settings_tab_llm()} />
       <div className="flex flex-col flat:gap-3 gap-5">
         <SettingGroup>
-          <SettingRow
-            hint={m.settings_llm_chat_hint()}
-            title={m.settings_llm_chat()}
-          >
-            <ModelPicker slot="chat" />
-          </SettingRow>
           <SettingRow
             hint={m.settings_llm_note_ai_hint()}
             title={m.settings_llm_note_ai()}
@@ -155,7 +148,7 @@ function LlmTab() {
               aria-label={m.settings_llm_note_ai()}
               checked={me?.noteAiEnabled ?? false}
               disabled={!me}
-              onCheckedChange={(noteAiEnabled) => setPrefs({ noteAiEnabled })}
+              onCheckedChange={(enabled) => setNoteAI(enabled)}
             />
           </SettingRow>
         </SettingGroup>
@@ -218,7 +211,7 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
     {
       icon: 'ai',
       label: m.settings_tab_llm(),
-      terms: [m.settings_llm_chat(), m.settings_llm_note_ai()],
+      terms: [m.settings_llm_note_ai()],
       value: 'llm',
     },
     {

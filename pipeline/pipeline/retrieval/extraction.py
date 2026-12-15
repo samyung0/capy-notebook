@@ -88,6 +88,18 @@ MAX_TOKENS = 48_000
 # Copying reasons low and solving at the run's bound level, mid. Reasoning off on the
 # copy calls makes every solve call miss the cache (2026-11-04-copy-first.md).
 COPY_THINKING = "low"
+# A solve call's thinking allowance per question it asks for (Epo 2026-12-15): past
+# it the call is closed and its questions keep no answers. A stream carries no
+# token counts until its end, so the call counts the thinking text's characters, at
+# the 3.8 characters a token the 2026-12-15 solve probe measured. A confirmed run
+# charges ExtractionQuestionCredits (4) a saved question, $0.002 of provider cost;
+# at the 1214 catalog price copying takes about 0.8 of them and a solve call's
+# answer text and input about 1.0, which leaves about 1,600 thinking tokens a
+# question. Batches of eight in the probe thought 1,100 to 1,850 a question, so the
+# allowance is twice what pays, to stop a runaway rather than a hard batch: the
+# probe's one runaway thought 4,750 a question.
+SOLVE_THINKING_TOKENS_PER_QUESTION = 3_500
+THINKING_CHARS_PER_TOKEN = 3.8
 # Passes of repairs for questions a batch left out.
 COPY_REPAIR_PASSES = 2
 # The output tokens a run may spend per selected page before it stops
@@ -1284,25 +1296,35 @@ async def _rounds(
     model: ModelConfig,
     purpose: str,
     handle: Handle,
+    thinking_chars_max: int | None = None,
 ) -> None:
     """One thread's calls, up to THREAD_ROUNDS, added to ``messages``. A failed call
     is tried once more where it is, so a failed stream costs its own round; what the
-    thread already recorded stays when it fails for good."""
+    thread already recorded stays when it fails for good. A call whose thinking
+    passes ``thinking_chars_max`` ends the thread with models.ThinkingLimit."""
     for _ in range(THREAD_ROUNDS):
         if _credits_out():
             run.credits_out = True
         if run.stopping:
             return
-        response = await _attempted(
-            functools.partial(
-                models.complete_response,
-                messages,
-                model=model,
-                tools=prompts.TOOLS,
-                max_tokens=MAX_TOKENS,
-                call_purpose=purpose,
+        try:
+            response = await _attempted(
+                functools.partial(
+                    models.complete_response,
+                    messages,
+                    model=model,
+                    tools=prompts.TOOLS,
+                    max_tokens=MAX_TOKENS,
+                    call_purpose=purpose,
+                    thinking_chars_max=thinking_chars_max,
+                )
             )
-        )
+        except models.ThinkingLimit:
+            # The closed call sent no usage: its thinking counts at the limit.
+            run.output_tokens += round(
+                (thinking_chars_max or 0) / THINKING_CHARS_PER_TOKEN
+            )
+            raise
         run.output_tokens += response.usage.output_tokens
         if run.over_budget:
             return
@@ -1578,18 +1600,33 @@ async def run(
 
         return handle
 
+    # Questions of a batch closed at the thinking limit: they keep no answers.
+    cut: set[str] = set()
+
     async def solve_batch(index: int, labels: list[str]) -> None:
         async with batch_turns:
-            await _rounds(
-                current,
-                [
-                    *threads[index],
-                    {"role": "user", "content": prompts.solve_ask(labels)},
-                ],
-                model=model,
-                purpose="extraction_solve",
-                handle=solving(index),
-            )
+            try:
+                await _rounds(
+                    current,
+                    [
+                        *threads[index],
+                        {"role": "user", "content": prompts.solve_ask(labels)},
+                    ],
+                    model=model,
+                    purpose="extraction_solve",
+                    handle=solving(index),
+                    thinking_chars_max=round(
+                        len(labels)
+                        * SOLVE_THINKING_TOKENS_PER_QUESTION
+                        * THINKING_CHARS_PER_TOKEN
+                    ),
+                )
+            except models.ThinkingLimit:
+                log.warning(
+                    "extraction solve call for %s closed at the thinking limit",
+                    ", ".join(labels),
+                )
+                cut.update(labels)
 
     def solve_tasks() -> list[asyncio.Task[None]]:
         """Solve batches for what has no answers yet: runs of contiguous numbers, in
@@ -1597,7 +1634,11 @@ async def run(
         by_thread: dict[int, list[str]] = {}
         for held in current.held():
             key = label_key(held.label)
-            if key not in current.answered and key in copied_in:
+            if (
+                key not in current.answered
+                and key in copied_in
+                and held.label not in cut
+            ):
                 by_thread.setdefault(copied_in[key], []).append(held.label)
         return [
             asyncio.create_task(solve_batch(index, group))
@@ -1674,7 +1715,8 @@ async def run(
         if failures and not current.copies:
             raise failures[0]
         current.filled_copying, current.full = current.full, False
-        # A thread that ended early gets one more call for what it left out.
+        # A thread that ended early gets one more call for what it left out; a batch
+        # closed at the thinking limit gets none.
         for _ in range(2):
             if current.stopping:
                 break

@@ -483,7 +483,6 @@ export const qk = {
   membersProgress: (wsId: string) =>
     ['workspace', wsId, 'study', 'members'] as const,
   messages: (convId: string) => ['conversation', convId, 'messages'] as const,
-  models: (surface: string) => ['models', surface] as const,
   notificationPrefs: ['notification-prefs'] as const,
   notifications: ['notifications'] as const,
   notificationUnread: ['notifications', 'unread-count'] as const,

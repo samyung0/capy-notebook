@@ -73,6 +73,31 @@ pinned to 1017's new version fail (ghost text, Make a quiz, page reads), a resta
 of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
+The release that brings migration `0220` (Make a quiz on DeepSeek V4.1 Flash 1214,
+Epo 2026-12-15) deploys the app, the retrieval pipeline, the ingest host and Ops
+together, right after the migration: the previous release's catalog does not allow
+the 1214 slug, so its pipeline refuses Make a quiz and its registry may refuse the
+new row until it runs the new release. The migration copies the environment's 1017
+capacity row to 1214 (production 84, UAT 16); an environment with no 1017 row gets
+none, so set 1214's in Ops before Make a quiz runs there.
+
+The release that brings migrations `0221` and `0222` (chat's default on Muse
+Ember 1.1, `openrouter` / `meta/muse-ember-1.1:free`, at mid, and no per-user chat
+model or thinking; Epo 2026-12-15) deploys the app, the retrieval pipeline and Ops
+together, right after the migrations, and re-applies `deploy/ops-roles.sql`
+([§8](#8-database) step 3, `pnpm uat:ops-roles` on UAT): the previous release's catalog does not allow the slug or certify it
+for chat, and its gateway and Ops read and write the users chat columns `0222`
+drops, so chats and Ops registry saves fail until the new release runs. `0221`
+sets Ember's capacity row to 64 in flight (Epo 2026-12-15) where the environment
+has none. It runs on the platform `OPENROUTER_API_KEY`, routed to Meta alone.
+`0222` also leaves direct DeepSeek to web search alone (Epo 2026-12-15): where
+ghost text, captions or ingest still default elsewhere (a database built from
+migrations), it moves ghost text and captions to OpenRouter's DeepSeek V4.1
+Flash 1017 at instant and ingest to a DeepSeek V4 Flash 0731 row at UAT's
+prices (42 / 12 / 1056) and capacity (32). UAT already runs both, so there it
+changes nothing; set 1017's capacity in Ops (`deploy/model-capacities.sql`, 84 in
+production) before ghost text runs.
+
 The release that brings MCP's `asset:` note images (Epo 2026-12-02,
 `openwiki/mcp.md` Pipeline writes) changes the agent markdown converter in the
 collaboration service (then a bundle of `src/features/notes/markdownConvert.ts`
@@ -1214,16 +1239,20 @@ local setup sets `development` (`deploy/docker-compose.yml`, `deploy/.env.exampl
 120/minute editor class are not env-overridable. Configure model capacity in the
 Ops model catalog before allowing platform model calls. Each environment stores
 its own provider/model limits in `model_capacities`; new databases start
-without limits and missing capacity fails explicitly. GLM-5.3-Flash keeps its
-`zai/glm-5.3-flash` capacity row but runs through OpenRouter on DigitalOcean,
-then Z.AI (decision 2026-10-21): production and UAT get 150 in flight, local
-development 8. Rows already in a database keep their values (UAT had 48 from
-migration 0097), so raise them in Ops. Production's Qwen embedding is 200.
+without limits and missing capacity fails explicitly; migration `0222` removed
+GLM-5.3-Flash and MiniMax 3.1 Flash with their capacity rows (Epo 2026-12-15).
+Rows already in a database keep their values, so change them in Ops.
+Production's Qwen embedding is 200.
 A total is the model's whole capacity, shared by every use with no reserve
 (Epo 2026-11-04); calls past it wait their turn. DeepSeek V4.1 Flash 1017
 (`openrouter` / `deepseek/deepseek-v4.1-flash-1017`) shares one OpenRouter
 account's 100 in flight between environments: set it in Ops at deploy to 84 in
 production and 16 in UAT; local development is not counted (Epo 2026-11-04).
+DeepSeek V4.1 Flash 1214 (`openrouter` / `deepseek/deepseek-v4.1-flash-1214`, Make
+a quiz alone from migration `0220`) takes the same 84 and 16, copied by the
+migration. Muse Ember 1.1 (`openrouter` / `meta/muse-ember-1.1:free`, chat's
+default from migration `0221`) takes 64, set by the migration; UAT and
+production call the same free Meta endpoint.
 UAT and full local development must use limits appropriate to their own
 provider accounts.
 `deploy/model-capacities.sql` is an opt-in bootstrap after migrations. It inserts
@@ -1271,7 +1300,9 @@ configuration directly. Its original seed remains in frozen `0001`; fresh
 databases replay the removal before serving traffic.
 `pnpm model:certify --provider deepseek --model deepseek-flash` records/replays
 two live tool turns on DeepSeek's API (`DEEPSEEK_API_KEY`; last recorded on
-the UAT host 2026-10-29); `uv run --extra test python pipeline/scripts/smoke_deepseek_flash.py`
+the UAT host 2026-10-29); `pnpm model:certify --provider openrouter --model
+meta/muse-ember-1.1:free` does the same on OpenRouter's Meta endpoint
+(`OPENROUTER_API_KEY`; recorded 2026-12-15); `uv run --extra test python pipeline/scripts/smoke_deepseek_flash.py`
 makes two additional small paid calls for image input and max thinking.
 
 The initial schema in `0001_init.sql` creates the capacity table. Apply the Ops

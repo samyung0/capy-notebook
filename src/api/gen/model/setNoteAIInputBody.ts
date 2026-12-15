@@ -4,12 +4,10 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
-import type { Ref } from './ref.ts';
 
-export interface SetModelPrefsReq {
+export interface SetNoteAIInputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  chatModel?: Ref;
-  chatThinking?: string;
-  noteAiEnabled?: boolean;
+  /** Note AI: ghost text in notes. */
+  enabled: boolean;
 }

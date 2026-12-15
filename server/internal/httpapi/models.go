@@ -5,41 +5,34 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-type modelsInput struct {
-	Slot models.UserModelSlot `query:"slot"`
-}
-
-type modelsOutput struct {
-	Body apimodel.ModelsResponse
-}
-
+// modelSlotsOutput also carries models.Slot into the OpenAPI spec, which Ops
+// builds its slot type from (scripts/sync-slot-contracts.mjs).
 type modelSlotsOutput struct {
 	Body struct {
 		Slots []models.Slot `json:"slots" nullable:"false"`
 	}
 }
 
-type setModelsInput struct {
-	Body apimodel.SetModelPrefsReq
+type setNoteAIInput struct {
+	Body struct {
+		Enabled bool `json:"enabled" doc:"Note AI: ghost text in notes."`
+	}
 }
 
 func (a *api) registerModels(api huma.API) {
 	const tag = "Account"
 	reg(api, http.MethodGet, "/api/model-slots", "listModelSlots", tag, "Known model slots", http.StatusOK, a.listModelSlots)
-	reg(api, http.MethodGet, "/api/models", "listModels", tag, "Enabled models for a slot", http.StatusOK, a.listModels)
-	reg(api, http.MethodPatch, "/api/me/models", "setModelPrefs", tag, "Set the chat model and the note AI switch", http.StatusNoContent, a.setModelPrefs)
+	reg(api, http.MethodPatch, "/api/me/note-ai", "setNoteAI", tag, "Turn note AI on or off", http.StatusNoContent, a.setNoteAI)
 }
 
 func (a *api) listModelSlots(context.Context, *struct{}) (*modelSlotsOutput, error) {
@@ -48,92 +41,8 @@ func (a *api) listModelSlots(context.Context, *struct{}) (*modelSlotsOutput, err
 	return out, nil
 }
 
-func (a *api) listModels(ctx context.Context, in *modelsInput) (*modelsOutput, error) {
-	out := apimodel.ModelsResponse{Models: []apimodel.ModelOption{}}
-	if in.Slot == "" {
-		return &modelsOutput{Body: out}, nil
-	}
-	slot := string(in.Slot)
-	if a.modelReg == nil {
-		return &modelsOutput{Body: out}, nil
-	}
-	prefs, err := a.s.UserLLMPrefs(ctx, userID(ctx))
-	if err != nil {
-		return nil, hErr(err)
-	}
-	pref := prefs.Model(slot)
-	def, err := a.modelReg.DefaultPin(slot)
-	if err == nil {
-		out.DefaultModel = def.Ref
-	}
-	if !pref.Zero() {
-		out.SelectedModel = pref
-	} else {
-		out.SelectedModel = out.DefaultModel
-	}
-
-	var items []listedModel
-	for _, cfg := range a.modelReg.ListEnabled(slot) {
-		opt := apimodel.ModelOption{
-			ProviderName: cfg.ProviderName,
-			ModelName:    cfg.ModelName,
-			ModelSlug:    cfg.ModelSlug,
-			IsDefault:    cfg.Ref() == out.DefaultModel,
-			ProviderSlug: cfg.ProviderSlug,
-		}
-		if len(cfg.ThinkingLevels) > 0 {
-			opt.Thinking = &apimodel.ModelThinking{
-				Levels:  append([]string(nil), cfg.ThinkingLevels...),
-				Default: cfg.DefaultThinking,
-			}
-		}
-		items = append(items, listedModel{opt: opt, cfg: cfg})
-	}
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].opt.ModelName < items[j].opt.ModelName
-	})
-	for _, item := range items {
-		out.Models = append(out.Models, item.opt)
-	}
-	if selected, ok := findListed(items, out.SelectedModel); ok && selected.Thinking != nil {
-		resolved, err := listedCfg(items, out.SelectedModel).ResolveThinking(prefs.Thinking(slot))
-		if err != nil {
-			return nil, hErr(fmt.Errorf("%w: %v", store.ErrModelUnavailable, err))
-		}
-		out.SelectedThinking = resolved
-	}
-	return &modelsOutput{Body: out}, nil
-}
-
-type listedModel struct {
-	opt apimodel.ModelOption
-	cfg models.Config
-}
-
-func findListed(items []listedModel, ref models.Ref) (apimodel.ModelOption, bool) {
-	for _, item := range items {
-		if item.cfg.Ref() == ref {
-			return item.opt, true
-		}
-	}
-	return apimodel.ModelOption{}, false
-}
-
-func listedCfg(items []listedModel, ref models.Ref) models.Config {
-	for _, item := range items {
-		if item.cfg.Ref() == ref {
-			return item.cfg
-		}
-	}
-	return models.Config{}
-}
-
-func (a *api) setModelPrefs(ctx context.Context, in *setModelsInput) (*Empty, error) {
-	if err := a.s.SetModelPrefs(ctx, userID(ctx), store.ModelPrefsPatch{
-		ChatModel:     in.Body.ChatModel,
-		ChatThinking:  in.Body.ChatThinking,
-		NoteAIEnabled: in.Body.NoteAIEnabled,
-	}); err != nil {
+func (a *api) setNoteAI(ctx context.Context, in *setNoteAIInput) (*Empty, error) {
+	if err := a.s.SetNoteAI(ctx, userID(ctx), in.Body.Enabled); err != nil {
 		return nil, hErr(err)
 	}
 	return &Empty{}, nil
@@ -176,25 +85,19 @@ func (a *api) resolveLLM(ctx context.Context, userID, slot string) (resolvedLLM,
 		out.Thinking = models.ThinkingInstant
 		return out, nil
 	case models.SlotChat:
+		// Chat and Generate run on the slot's default pin at its default
+		// thinking: users have no model choice (Epo 2026-12-15).
 		if userID == "" {
 			return out, fmt.Errorf("%w: missing user for %s", store.ErrModelUnavailable, slot)
 		}
-		prefs, err := a.s.UserLLMPrefs(ctx, userID)
-		if err != nil {
-			return out, err
-		}
-		pref := prefs.Model(slot)
-		if pref.Zero() {
-			return out, fmt.Errorf("%w: empty %s preference", store.ErrModelUnavailable, slot)
-		}
-		cfg, err := a.modelReg.ResolveUser(ctx, pref, slot)
+		cfg, err := a.modelReg.Default(ctx, slot)
 		if err != nil {
 			return out, fmt.Errorf("%w: %v", store.ErrModelUnavailable, err)
 		}
 		out.Cfg = cfg
 		out.Rates = store.RatesFromConfig(cfg)
 		out.UserID = userID
-		out.Thinking, err = cfg.ResolveThinking(prefs.Thinking(slot))
+		out.Thinking, err = cfg.ResolveThinking("")
 		if err != nil {
 			return resolvedLLM{}, fmt.Errorf("%w: %v", store.ErrModelUnavailable, err)
 		}

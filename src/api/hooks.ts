@@ -147,8 +147,6 @@ import type {
   MemberAnswer,
   MemberProfile,
   MembersProgress,
-  ModelSlot,
-  ModelsResponse,
   MoveFilesReq,
   NotificationCount,
   NotificationPage,
@@ -167,7 +165,6 @@ import type {
   ReviewSession,
   ReviewStart,
   SearchResult,
-  SetModelPrefsReq,
   SourceFile,
   SourceUploadPolicy,
   SpendingLimitReq,
@@ -293,28 +290,18 @@ export const useLibraryFigure = (id: string, options?: QueryUiOptions) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-export const modelsQuery = (slot: ModelSlot) =>
-  queryOptions({
-    ...persisted,
-    queryFn: () =>
-      api.get<ModelsResponse>(`/models?slot=${encodeURIComponent(slot)}`),
-    queryKey: qk.models(slot),
-  });
-export const useModels = (slot: ModelSlot, options?: QueryUiOptions) =>
-  useQuery({ ...modelsQuery(slot), meta: queryMeta(options) });
+const noteAIKey = ['note-ai'] as const;
 
-const modelPrefsKey = ['models'] as const;
-
-/** Saves model choices, shown at once in the models and me caches. Saves go
- * out in order and only the last one to settle refetches, so a slower earlier
- * response never shows an older choice. */
-export function useSetModelPrefs() {
+/** Turns note AI on or off, shown at once in the me cache. Saves go out in
+ * order and only the last one to settle refetches, so a slower earlier
+ * response never shows an older state. */
+export function useSetNoteAI() {
   const qc = useQueryClient();
   const queue = useRef(Promise.resolve());
   return useMutation({
-    mutationFn: (body: SetModelPrefsReq) => {
+    mutationFn: (enabled: boolean) => {
       const request = queue.current.then(() =>
-        api.patch<void>('/me/models', body)
+        api.patch<void>('/me/note-ai', { enabled })
       );
       queue.current = request.then(
         () => undefined,
@@ -322,49 +309,19 @@ export function useSetModelPrefs() {
       );
       return request;
     },
-    mutationKey: modelPrefsKey,
-    onMutate: async ({ chatModel, chatThinking, noteAiEnabled }) => {
-      await Promise.all([
-        qc.cancelQueries({ queryKey: modelPrefsKey }),
-        qc.cancelQueries({ queryKey: qk.me }),
-      ]);
-      qc.setQueryData<ModelsResponse>(qk.models('chat'), (models) =>
-        models
-          ? {
-              ...models,
-              selectedModel: chatModel ?? models.selectedModel,
-              selectedThinking: chatThinking ?? models.selectedThinking,
-            }
-          : models
-      );
+    mutationKey: noteAIKey,
+    onMutate: async (enabled) => {
+      await qc.cancelQueries({ queryKey: qk.me });
       qc.setQueryData<User>(qk.me, (me) =>
-        me
-          ? {
-              ...me,
-              chatModel: chatModel ?? me.chatModel,
-              noteAiEnabled: noteAiEnabled ?? me.noteAiEnabled,
-            }
-          : me
+        me ? { ...me, noteAiEnabled: enabled } : me
       );
     },
     onSettled: () =>
-      refetchIfLast(qc, modelPrefsKey, () =>
-        Promise.all([
-          qc.invalidateQueries({ queryKey: qk.me }),
-          qc.invalidateQueries({ queryKey: modelPrefsKey }),
-        ])
+      refetchIfLast(qc, noteAIKey, () =>
+        qc.invalidateQueries({ queryKey: qk.me })
       ),
   });
 }
-
-/** True while a chat model change is saving: the Thinking levels it offers
- * belong to the new model, and its stored level arrives with the refetch. */
-export const useChatModelSaving = () =>
-  useMutationState({
-    filters: { mutationKey: modelPrefsKey, status: 'pending' },
-    select: (mutation) =>
-      (mutation.state.variables as SetModelPrefsReq).chatModel !== undefined,
-  }).some(Boolean);
 
 export const deletionPreflightQuery = () =>
   queryOptions({

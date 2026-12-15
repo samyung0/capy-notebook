@@ -47,9 +47,6 @@ var ErrNotFound = errors.New("not found")
 // gone. Callers must fail the request rather than substituting Flash.
 var ErrModelUnavailable = errors.New("model unavailable")
 
-// ErrModelRefRequired is a Settings write that tried to clear a preference.
-var ErrModelRefRequired = errors.New("model reference required")
-
 // ErrConflict reports a failed optimistic revision comparison.
 var ErrConflict = errors.New("revision conflict")
 

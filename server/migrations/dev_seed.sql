@@ -149,6 +149,5 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO notifications (id, user_id, kind, data, at, read_at) VALUES
   ('nt_1', 'u_1', 'system', '{"code":"source_batch","source":"upload","done":3,"failed":1}', now()-interval '1 hour', NULL),
-  ('nt_2', 'u_1', 'system', '{"code":"model_deprecated","fromName":"Previous model","toName":"GLM-5.3 Flash"}', now()-interval '5 hour', NULL),
   ('nt_3', 'u_1', 'system', '{"code":"pending_edits_too_large","fileId":"f_1","fileName":"Lecture notes"}', now()-interval '1 day', now()-interval '1 day')
 ON CONFLICT (id) DO NOTHING;

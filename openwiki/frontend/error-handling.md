@@ -671,7 +671,8 @@ Chat SSE failures stay on the assistant turn. A `response_flagged` error clears 
 stream that closes before a terminal `done` frame, both mark that turn as errored;
 they do not crash a page boundary or emit the default mutation toast. A
 `model_unavailable` (422) response before the stream opens is the same surface,
-with copy that sends the user to Settings → LLM. A refusal before the stream
+with copy that asks the user to try again later (users choose no model,
+migration `0222`). A refusal before the stream
 opens on a new chat's first send (such as 403 `llm_credits_exhausted`) is too: Go creates a new conversation only after the
 turn's checks pass (`chat_stream.go`), so the refusal leaves no empty
 conversation in the list, and the panel keeps the message and its error with no

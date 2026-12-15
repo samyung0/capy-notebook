@@ -44,12 +44,7 @@ const office = {
   xlsx: { kind: 'sheet', sourceURL: xlsxURL, stateURL: xlsxStateURL },
 } as const;
 type OfficeFormat = keyof typeof office;
-const accountObjects = [
-  db.user,
-  db.accountStatus,
-  db.notificationPrefs,
-  db.userThinking,
-];
+const accountObjects = [db.user, db.accountStatus, db.notificationPrefs];
 let accountSnapshot: typeof accountObjects | null = null;
 let notificationSnapshot: typeof db.notifications | null = null;
 const sourceSeeds = new Map<

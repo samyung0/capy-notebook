@@ -433,7 +433,7 @@ func TestAccountThreadStaysReadableAfterLosingAWorkspace(t *testing.T) {
 	if _, err := s.AddUserMessage(ctx, f.me, conv.ID, "What do my notes say?", false); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := reg.ResolveUser(ctx, flashModelRef, models.SlotChat)
+	cfg, err := reg.Default(ctx, models.SlotChat)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -220,9 +220,6 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrInvalidCustomization) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
-	if errors.Is(err, store.ErrModelRefRequired) {
-		return huma.Error400BadRequest("a model preference is required")
-	}
 	if errors.Is(err, store.ErrTooManyLLMLeases) {
 		return &huma.ErrorModel{
 			Status: http.StatusTooManyRequests,

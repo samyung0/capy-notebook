@@ -14,9 +14,7 @@ func TestModelSlotContractsAreGenerated(t *testing.T) {
 	for _, expected := range []string{
 		"/api/model-slots:",
 		"    Slot:\n      enum:",
-		"    UserModelSlot:\n      enum:",
 		`$ref: "#/components/schemas/Slot"`,
-		`$ref: "#/components/schemas/UserModelSlot"`,
 	} {
 		if !strings.Contains(text, expected) {
 			t.Errorf("OpenAPI model-slot contract missing %q", expected)

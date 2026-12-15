@@ -8,7 +8,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
-	"github.com/samyung0/capy-notebook/server/internal/models"
 )
 
 // JSON tags match src/api/types.ts exactly so responses are drop-in for the
@@ -33,7 +32,6 @@ type User struct {
 	// Customization is the look last synced from one of the user's devices;
 	// nil until they first press Sync.
 	Customization *Customization `json:"customization,omitempty"`
-	ChatModel     models.Ref     `json:"chatModel"`
 	// NoteAIEnabled turns on note ghost text, off by default (Settings → LLM).
 	NoteAIEnabled      bool               `json:"noteAiEnabled"`
 	PlanTier           PlanTier           `json:"planTier"`

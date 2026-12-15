@@ -93,12 +93,11 @@ These findings are observable with the new scenarios. They were not changed as
 part of adding development tools.
 
 - **Suppressed reads:** Dashboard workspace lists, search, notifications,
-  billing/usage, model selection, tag suggestions, member roster and chat history have consumers
+  billing/usage, tag suggestions, member roster and chat history have consumers
   that opt out of boundaries and omit a local error state. Depending on cache
   state they can show empty, disabled or apparently healthy content. See
   `src/components/app/Sidebar.tsx`,
   `src/features/billing/UsageTab.tsx`,
-  `src/features/settings/ModelPicker.tsx`,
   `src/features/workspace/WorkspaceMemberManager.tsx` and
   `src/features/workspace/ChatPanel.tsx`.
 - **Coded HTTP errors:** `src/api/client.ts`'s Huma error-code allow-list omits

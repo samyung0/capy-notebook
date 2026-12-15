@@ -8,16 +8,11 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/models"
 )
 
-var (
-	flashModelRef = models.Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}
-	glmModelRef   = models.Ref{ProviderSlug: "zai", ModelSlug: "glm-5.3-flash"}
-	embedModelRef = models.Ref{ProviderSlug: "deepinfra", ModelSlug: "Qwen/Qwen3-Embedding-4B"}
-)
+var embedModelRef = models.Ref{ProviderSlug: "deepinfra", ModelSlug: "Qwen/Qwen3-Embedding-4B"}
 
 func TestAssistantMessagePinsTheResolvedChatModel(t *testing.T) {
 	s := openAccessTestStore(t)
@@ -37,7 +32,7 @@ func TestAssistantMessagePinsTheResolvedChatModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := reg.ResolveUser(ctx, flashModelRef, models.SlotChat)
+	cfg, err := reg.Default(ctx, models.SlotChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +105,7 @@ func TestConversationPromptLoadsEveryMessageAfterCheckpoint(t *testing.T) {
 	if _, err := s.AddUserMessage(ctx, userID, conv.ID, "checkpoint question", false); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := reg.ResolveUser(ctx, flashModelRef, models.SlotChat)
+	cfg, err := reg.Default(ctx, models.SlotChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,22 +392,11 @@ func TestEmbeddingRatesFailsWhenPinCannotResolve(t *testing.T) {
 	}
 }
 
-func TestSetModelPrefsRejectsEmpty(t *testing.T) {
+func TestSetNoteAITurnsNoteAIOn(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
 	userID := newCreditsTestUser(t, s)
-	empty := models.Ref{}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{ChatModel: &empty}); !errors.Is(err, ErrModelRefRequired) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestSetModelPrefsTurnsNoteAIOn(t *testing.T) {
-	s := openAccessTestStore(t)
-	ctx := context.Background()
-	userID := newCreditsTestUser(t, s)
-	on := true
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{NoteAIEnabled: &on}); err != nil {
+	if err := s.SetNoteAI(ctx, userID, true); err != nil {
 		t.Fatal(err)
 	}
 	enabled, err := s.NoteAIEnabled(ctx, userID)
@@ -421,85 +405,11 @@ func TestSetModelPrefsTurnsNoteAIOn(t *testing.T) {
 	}
 }
 
-func TestSetModelPrefsRevalidatesAfterWaitingForUserLock(t *testing.T) {
+// TestUpsertUserStartsWithNoteAIOff: account creation needs no model registry
+// (no chat model to snapshot since 0222), and note AI starts off.
+func TestUpsertUserStartsWithNoteAIOff(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
-	userID := newCreditsTestUser(t, s)
-	ref := models.Ref{ProviderSlug: "deepseek", ModelSlug: "prefs-race-" + uid("m")}
-	if _, err := s.pool.Exec(ctx, `
-		INSERT INTO model_configs (
-			version, provider_name, model_name, provider_slug, model_slug,
-			context_window_tokens,
-			thinking_levels, default_thinking, params, slots,
-			micros_per_input_token, micros_per_output_token, micros_per_cached_input_token,
-			enabled, is_default_for
-		)
-		SELECT 1, $2, $2, $1, $2,
-		       context_window_tokens,
-		       thinking_levels, default_thinking, params, ARRAY['chat']::text[],
-		       micros_per_input_token, micros_per_output_token, micros_per_cached_input_token,
-		       true, ARRAY[]::text[]
-		  FROM model_configs
-		 WHERE provider_slug=$3 AND model_slug=$4 AND enabled`, ref.ProviderSlug, ref.ModelSlug, flashModelRef.ProviderSlug, flashModelRef.ModelSlug); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = s.pool.Exec(context.Background(), `DELETE FROM model_configs WHERE provider_slug=$1 AND model_slug=$2`, ref.ProviderSlug, ref.ModelSlug)
-	})
-
-	blocker, err := s.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blocker.Rollback(ctx)
-	if _, err := blocker.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
-		t.Fatal(err)
-	}
-
-	result := make(chan error, 1)
-	go func() {
-		result <- s.SetModelPrefs(ctx, userID, ModelPrefsPatch{ChatModel: &ref})
-	}()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		var waiting bool
-		if err := s.pool.QueryRow(ctx, `
-			SELECT EXISTS (
-				SELECT 1 FROM pg_stat_activity
-				 WHERE wait_event_type='Lock'
-				   AND query LIKE '%deleted_at, deletion_requested_at%FOR%UPDATE%'
-			)`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("preference update did not wait for the user lock")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	if _, err := s.pool.Exec(ctx, `UPDATE model_configs SET enabled=false WHERE provider_slug=$1 AND model_slug=$2`, ref.ProviderSlug, ref.ModelSlug); err != nil {
-		t.Fatal(err)
-	}
-	if err := blocker.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-result; !errors.Is(err, ErrNotFound) {
-		t.Fatalf("stale model preference: got %v", err)
-	}
-}
-
-func TestUpsertUserPopulatesRegistryDefaults(t *testing.T) {
-	s := openAccessTestStore(t)
-	ctx := context.Background()
-	reg, err := models.New(ctx, s.Pool())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.SetModelRegistry(reg)
 	id := "u_prefs_" + uid("t")
 	created, err := s.UpsertUserFromClerk(ctx, id, "Pref User", id+"@example.test", "")
 	if err != nil {
@@ -515,69 +425,8 @@ func TestUpsertUserPopulatesRegistryDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A new account has the chat default and note AI off.
-	if me.ChatModel.Zero() || me.NoteAIEnabled {
-		t.Fatalf("new account prefs: %#v", me)
-	}
-}
-
-func TestAccountModelPrefsRequiresRegistry(t *testing.T) {
-	s := openAccessTestStore(t)
-	_, err := s.accountChatModel()
-	if !errors.Is(err, ErrModelUnavailable) {
-		t.Fatalf("account prefs without registry: got %v", err)
-	}
-}
-
-func TestSetModelPrefsThinkingIsPerModel(t *testing.T) {
-	s := openAccessTestStore(t)
-	ctx := context.Background()
-	userID := newCreditsTestUser(t, s)
-	high := models.ThinkingHigh
-	medium := "medium"
-	instant := models.ThinkingInstant
-
-	// New accounts start on GLM; the per-model thinking under test is flash's.
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{ChatModel: &flashModelRef}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{ChatThinking: &instant}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("chat accepted instant: %v", err)
-	}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{
-		ChatThinking: &high,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{
-		ChatThinking: &medium,
-	}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("invented thinking on deepseek: %v", err)
-	}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{ChatModel: &glmModelRef}); err != nil {
-		t.Fatal(err)
-	}
-	prefs, err := s.UserLLMPrefs(ctx, userID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := prefs.Thinking(models.SlotChat); got != "" {
-		t.Fatalf("GLM inherited flash prefs: %s", got)
-	}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{
-		ChatThinking: &high,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetModelPrefs(ctx, userID, ModelPrefsPatch{ChatModel: &flashModelRef}); err != nil {
-		t.Fatal(err)
-	}
-	prefs, err = s.UserLLMPrefs(ctx, userID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := prefs.Thinking(models.SlotChat); got != models.ThinkingHigh {
-		t.Fatalf("flash prefs lost: %s", got)
+	if me.NoteAIEnabled {
+		t.Fatalf("new account note AI on: %#v", me)
 	}
 }
 

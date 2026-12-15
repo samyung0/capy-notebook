@@ -249,10 +249,7 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 			ON model_registry_state TO %s;
 		GRANT SELECT (id, embedding_provider_slug, embedding_model_slug, embedding_model_version, embedding_dim)
 			ON workspaces TO %s;
-		GRANT SELECT (
-			id, email, locale,
-			chat_model_provider_slug, chat_model_slug
-		) ON users TO %s;
+		GRANT SELECT (id, email, locale) ON users TO %s;
 		GRANT SELECT (
 			user_id, email_workspace_invite, email_billing
 		) ON notification_prefs TO %s;
@@ -270,10 +267,6 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 			ON model_configs TO %s;
 		GRANT UPDATE (version, updated_at)
 			ON model_registry_state TO %s;
-		GRANT UPDATE (
-			chat_model_provider_slug, chat_model_slug,
-			updated_at
-		) ON users TO %s;
 		GRANT INSERT (
 			id, user_id, kind, data, href, workspace_id, workspace_invite_id, at
 		) ON notifications TO %s;
@@ -295,7 +288,7 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 		adminIdent, adminIdent, adminIdent, adminIdent,
 		adminIdent, adminIdent, adminIdent, adminIdent,
 		adminIdent, adminIdent, adminIdent, adminIdent,
-		adminIdent, adminIdent,
+		adminIdent,
 	)); err != nil {
 		t.Fatal(err)
 	}
@@ -448,9 +441,9 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 	}
 
 	readStore := newReadStoreForTest(t, readPool)
-	// A certified chat row that is no slot's default: the seeded MiniMax pin,
-	// restored at cleanup.
-	modelRef := models.Ref{ProviderSlug: "openrouter", ModelSlug: "minimax/minimax-m3.1-flash"}
+	// A certified chat row that is no slot's default since 0222: DeepSeek
+	// Flash, restored at cleanup.
+	modelRef := models.Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}
 	userID := "ops_role_user_" + suffix
 	var seededVersion int
 	if err := owner.QueryRow(ctx, `
@@ -461,9 +454,8 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := owner.Exec(ctx, `
-		INSERT INTO users (id, name, email, chat_model_provider_slug, chat_model_slug)
-		VALUES ($1, 'Ops Role User', $2, $3, $4)`,
-		userID, userID+"@example.test", modelRef.ProviderSlug, modelRef.ModelSlug,
+		INSERT INTO users (id, name, email) VALUES ($1, 'Ops Role User', $2)`,
+		userID, userID+"@example.test",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +550,7 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 	if _, err := adminPool.Exec(ctx, `
 		SELECT record_registry_audit($1, $2, $3, $4, $5, $6, 'registry-trace')`,
 		userID, originalVersion, result.Version, result.InsertedRows,
-		result.DisabledRows, result.RemappedUsers,
+		result.DisabledRows, 0,
 	); err != nil {
 		t.Fatalf("least-privilege registry audit failed: %v", err)
 	}
@@ -576,19 +568,10 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 	request.Cells = filtered
 	result, err = registry.saveGrid(ctx, request)
 	if err != nil {
-		t.Fatalf("least-privilege remap Save failed: %v", err)
+		t.Fatalf("least-privilege retire Save failed: %v", err)
 	}
-	if result.RemappedUsers != 1 || result.DisabledRows != 1 {
-		t.Fatalf("least-privilege remap result: %+v", result)
-	}
-	var preference models.Ref
-	if err := owner.QueryRow(ctx, `
-		SELECT chat_model_provider_slug, chat_model_slug FROM users WHERE id=$1`, userID,
-	).Scan(&preference.ProviderSlug, &preference.ModelSlug); err != nil {
-		t.Fatal(err)
-	}
-	if preference != (models.Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}) {
-		t.Fatalf("least-privilege remap persisted %q", preference)
+	if result.DisabledRows != 1 {
+		t.Fatalf("least-privilege retire result: %+v", result)
 	}
 	if _, err := adminPool.Exec(ctx,
 		`DELETE FROM model_configs WHERE provider_slug='deepseek' AND model_slug='deepseek-v4-flash-vision-exp'`,

@@ -245,6 +245,10 @@ async def test_glm_complete_posts_to_openrouter_with_its_key(
             "deepseek/deepseek-v4.1-flash-1017",
             ["wafer/us", "InferenceNet", "Cloudflare"],
         ),
+        (
+            "deepseek/deepseek-v4.1-flash-1214",
+            ["InferenceNet", "inferact-vllm", "Cloudflare"],
+        ),
     ],
 )
 async def test_openrouter_pins_send_their_slug_held_on_vetted_providers(
@@ -321,12 +325,23 @@ def test_1017_reasons_at_the_extraction_solve_effort():
     }
 
 
-def test_minimax_runs_on_together_then_digitalocean_at_the_chat_pins_effort():
-    """Q224: MiniMax 3.1 Flash runs on Together, then DigitalOcean (Epo 2026-10-30), and its
-    thinking levels map onto OpenRouter's efforts."""
+@pytest.mark.parametrize(
+    ("model_slug", "providers"),
+    [
+        # Q224: Together, then DigitalOcean (Epo 2026-10-30).
+        ("minimax/minimax-m3.1-flash", ["together", "digitalocean"]),
+        # Chat's default from migration 0221: Meta alone (Epo 2026-12-15).
+        ("meta/muse-ember-1.1:free", ["meta"]),
+    ],
+)
+def test_effort_only_chat_pins_run_on_their_providers_at_the_chat_pins_effort(
+    model_slug: str, providers: list[str]
+):
+    """The OpenRouter chat pins that always reason map their thinking levels
+    onto OpenRouter's efforts and refuse any other level."""
     spec = _spec(
         provider_slug="openrouter",
-        model_slug="minimax/minimax-m3.1-flash",
+        model_slug=model_slug,
         thinking_levels=("low", "mid", "high"),
         slots=("chat",),
     )
@@ -341,15 +356,12 @@ def test_minimax_runs_on_together_then_digitalocean_at_the_chat_pins_effort():
         stream=True,
         tool_choice=None,
     )
-    assert body["model"] == "minimax/minimax-m3.1-flash"
-    assert body["provider"] == {
-        "order": ["together", "digitalocean"],
-        "allow_fallbacks": False,
-    }
+    assert body["model"] == model_slug
+    assert body["provider"] == {"order": providers, "allow_fallbacks": False}
     assert body["reasoning"] == {"effort": "medium"}
     assert body["temperature"] == 0.2
     for level in ("", "instant", "max"):
-        with pytest.raises(RegistryError, match="MiniMax supports only"):
+        with pytest.raises(RegistryError, match="supports only low, mid, or high"):
             openrouter_reasoning(spec, level)
 
 

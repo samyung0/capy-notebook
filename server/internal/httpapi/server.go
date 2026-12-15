@@ -509,13 +509,6 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "not found"})
 		return
 	}
-	if errors.Is(err, store.ErrModelRefRequired) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"code":    "model_ref_required",
-			"message": "a model preference is required",
-		})
-		return
-	}
 	if errors.Is(err, store.ErrModelUnavailable) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
 			"code":    "model_unavailable",

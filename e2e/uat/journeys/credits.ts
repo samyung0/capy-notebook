@@ -704,8 +704,7 @@ export function expectRefusedAtZero(answer: { status: number; body: unknown }) {
 /** Ghost text answers 403 note_ai_disabled until the account turns note AI on. */
 export async function enableNoteAi(actor: Actor) {
   expect(
-    (await actor.request('/api/me/models', 'PATCH', { noteAiEnabled: true }))
-      .status
+    (await actor.request('/api/me/note-ai', 'PATCH', { enabled: true })).status
   ).toBe(204);
 }
 

@@ -42,7 +42,9 @@ def two_turn_cassette_ok(path: Path) -> bool:
     if text.count("code: 200") < 2:
         return False
     compact = "".join(text.split())
-    if compact.count('"stream":true') < 2:
+    # A body YAML writes as a quoted string (Muse Ember's encrypted reasoning
+    # makes it one) escapes its quotes.
+    if compact.count('"stream":true') + compact.count('\\"stream\\":true') < 2:
         return False
     if text.lower().count("text/event-stream") < 2 or text.count("data:") < 2:
         return False
@@ -81,7 +83,9 @@ def require_chat_provider(provider_slug: str) -> str:
 
 
 def cassette_relpath(provider_slug: str, model_id: str) -> str:
-    slug = model_id.rsplit("/", 1)[-1].replace(".", "_").replace("-", "_")
+    slug = model_id.rsplit("/", 1)[-1]
+    # ":" (OpenRouter's ":free") cannot be in a Windows file name.
+    slug = slug.replace(".", "_").replace("-", "_").replace(":", "_")
     return (CASSETTE_DIR / f"{provider_slug}__{slug}.yaml").as_posix()
 
 
