@@ -5160,7 +5160,8 @@ test('free deformation splits a cuboid, undoes the change and moves selected ver
   await page.mouse.dblclick(...at(0.5, 0.4));
   await click('Convert to custom solid');
   const pane = page.locator('.capy-reshape');
-  const select = pane.getByRole('combobox');
+  // The pane also holds the view's Projection field.
+  const select = pane.getByRole('combobox', { exact: true, name: 'Select' });
   const outputs = pane.locator('output');
   await expectOptions(select, /^Face /, 6);
   await click('Free deform');
