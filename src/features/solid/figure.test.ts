@@ -11,10 +11,12 @@ import {
   facesBend,
   figureOf,
   project,
+  segmentLength,
   segmentMarks,
   settledTurn,
   type Turn,
   turned,
+  undefinedMarks,
   unturned,
   type Vec,
   VIEWS,
@@ -42,6 +44,7 @@ import {
   dot,
   type Flat,
   flatOf,
+  length3,
   mul,
   placeOn,
   pointOf,
@@ -1713,11 +1716,23 @@ it('chains true 3D intersections in any order and restores missing dependencies'
     line('BH', corner(1), corner(3)),
   ]);
   expect(marked(broken, 'N')).toBeUndefined();
+  // What Remove undefined constructions takes: everything hanging off the
+  // crossing, and a length on the segment through it.
+  expect(
+    undefinedMarks(cuboid, [
+      ...marks.slice(0, -1),
+      line('BH', corner(1), corner(3)),
+      { at: { segment: 'CM' }, id: 'l', on, text: 'CM', type: 'length' },
+    ])
+  ).toEqual(new Set(['N', 'M', 'F', 'CM', 'l']));
+  expect(undefinedMarks(cuboid, marks).size).toBe(0);
   const f = figureOf(p, 'dashed', marks);
   expect(marked(f, 'M')?.dot).toEqual(p.centre);
   const c = pointOf(p.solid, corner(2))!;
   expect(marked(f, 'N')?.dot).toEqual(p.onScreen(mul(c, 0.5)));
   expect(marked(f, 'F')?.dot).toEqual(p.onScreen(mul(c, -1)));
+  // A segment ending at the crossing has a length, for Add dimension.
+  expect(segmentLength(cuboid, marks, 'CM')).toBeCloseTo(length3(c));
   const cycle = figureOf(p, 'dashed', [
     line('loop', corner(0), { part: 0, segment: 'loop', t: 0.5 }),
   ]);

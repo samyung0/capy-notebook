@@ -54,11 +54,13 @@ import {
   PITCH_MAX,
   type Projection,
   project,
+  segmentLength,
   segmentMarks,
   settledTurn,
   sideOutlines,
   TURN_PER_PIXEL,
   type Turn,
+  undefinedMarks,
   type Vec,
   VIEWS,
 } from '@/features/solid/figure';
@@ -78,7 +80,6 @@ import {
   type PointRef,
   partSizes,
   placedMarks,
-  refsOf,
   restack,
   SEGMENT_STYLES,
   type SegmentPen,
@@ -591,6 +592,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let division: EdgeDivision | undefined;
   const planeSnapshot = () => JSON.stringify([model.form, model.markList]);
   let turn = settledTurn(model);
+  /** The view as it opened: leaving writes only what changed from it. */
+  const opened = settledTurn(model);
   /** Whether it was turned here: only then does leaving write the turn. */
   let turned = false;
   let picked: Picked | null = null;
@@ -742,21 +745,21 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       cancelAnimationFrame(frame);
       resizes.disconnect();
       removed?.unsubscribe();
-      // Where it was left, outside the undo history, as a plane's view; not
-      // turned here, a peer's turn stays.
-      if (
-        turned &&
-        gfx.getElementById(model.id) &&
-        (turn.yaw !== model.yaw ||
-          turn.pitch !== model.pitch ||
-          (turn.depthScale ?? 0) !== (model.depthScale ?? 0) ||
-          (turn.depthAngle ?? 45) !== (model.depthAngle ?? 45))
-      )
+      // Where it was left, outside the undo history, as a plane's view: only
+      // the settings changed here, so a peer's change to the others stays.
+      const view = (t: Turn) => ({
+        depthAngle: t.depthAngle ?? 45,
+        depthScale: t.depthScale ?? 0,
+        pitch: t.pitch,
+        yaw: t.yaw,
+      });
+      const [was, now] = [view(opened), view(turn)];
+      const changed = (Object.keys(now) as (keyof typeof now)[]).filter(
+        (key) => now[key] !== was[key]
+      );
+      if (turned && gfx.getElementById(model.id) && changed.length)
         gfx.doc.withoutTransact(() => {
-          model.yaw = turn.yaw;
-          model.pitch = turn.pitch;
-          model.depthScale = turn.depthScale ?? 0;
-          model.depthAngle = turn.depthAngle ?? 45;
+          for (const key of changed) model[key] = now[key];
         });
     },
     onShortcut: (key) => {
@@ -871,6 +874,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       op?.mode === 'net'
         ? netHold(op, frame)
         : (reshape?.draft?.drag?.hold ?? reshape?.drag?.hold)
+    );
+    // Points on added segments resolve here, so every reader of this
+    // projection finds them, whether or not a figure was drawn from it.
+    projected.solid = withSegments(
+      projected.solid,
+      placedMarks(form, model.markList)
     );
     // Labels can use the margin around the drawing, including while zoomed.
     projected.frame = available;
@@ -2435,18 +2444,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
     if (length?.type === 'length') return dimensionRows(length);
     const add = () => {
-      const line = shown().find((mark) => mark.id === id);
-      if (line?.type !== 'segment') return;
+      const length = segmentLength(model.form, model.markList, id);
+      if (length === null) return;
       const p = projection();
-      const a = pointOf(p.solid, line.from),
-        b = pointOf(p.solid, line.to);
-      if (a && b)
-        labelLength(
-          p,
-          figureNow(p),
-          { at: { segment: id }, length: length3(sub(a, b)) },
-          2
-        );
+      labelLength(p, figureNow(p), { at: { segment: id }, length }, 2);
     };
     return html`<button class="capy-solid-add-button" type="button" @click=${add}>${m.drawing_board_solid_dimension_add()}</button>`;
   };
@@ -2558,7 +2559,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             ? VIEWS.iso
             : value === 'oblique'
               ? VIEWS.oblique
-              : DEFAULT_TURN
+              : { pitch: turn.pitch, yaw: turn.yaw }
         ),
       options: [
         { label: m.drawing_board_solid_orthographic(), value: 'parallel' },
@@ -2577,13 +2578,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             return html`<label><span>${name}</span>${numberField({
               ariaLabel: name,
               max: angle ? 180 : 100,
-              min: angle ? -180 : 1,
+              min: angle ? -180 : 0,
               onCommit: (typed) => {
                 const value = Number(typed);
+                // A depth of 0 is the orthographic view, which the
+                // Projection field then shows.
                 if (typed.trim() && Number.isFinite(value))
                   setTurn({
                     ...turn,
-                    [axis]: angle ? value : Math.max(1, value) / 100,
+                    [axis]: angle ? value : Math.max(0, value) / 100,
                   });
                 drawControls();
               },
@@ -3257,9 +3260,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const marks = shown();
     const solid = withSegments(solidOf(model.form), marks);
     const hasSegments = !!solid.segments?.size;
-    const undefinedPoints = marks.some((mark) =>
-      refsOf(mark).some((ref) => 'segment' in ref && !pointOf(solid, ref))
-    );
+    const undefinedIds = undefinedMarks(model.form, model.markList);
     const segment = chosen
       ? model.markList.find((mark) => mark.id === chosen)
       : undefined;
@@ -3297,7 +3298,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             : planes
               ? planePanel(planes, caption)
               : html`<div class="capy-solid-panel">
-          ${undefinedPoints ? html`<div class="capy-reshape-hint" role="status" data-blocked>${m.drawing_board_solid_undefined()}</div>` : nothing}
+          ${
+            undefinedIds.size
+              ? html`<div class="capy-reshape-hint" role="status" data-blocked>${m.drawing_board_solid_undefined()}</div>
+          <button class="capy-solid-add-button" type="button" @click=${() => writeMarks(model.markList.filter(({ id }) => !undefinedIds.has(id)))}>${m.drawing_board_solid_remove_undefined()}</button>`
+              : nothing
+          }
           ${
             tool === 'point'
               ? html`

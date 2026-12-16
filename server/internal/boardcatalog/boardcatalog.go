@@ -581,7 +581,7 @@ func Get() Catalog {
 				"textResizing": 1,
 			},
 			// SolidElementModel's own field defaults (boardSolid.ts).
-			"solid": {"hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
+			"solid": {"depthAngle": 45, "depthScale": 0, "hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
 			"text": {
 				"color":      map[string]any{"dark": "#ffffff", "light": "#000000"},
 				"fontFamily": "blocksuite:surface:Inter", "fontSize": 16, "fontStyle": "normal",

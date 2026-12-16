@@ -3471,6 +3471,7 @@
   "drawing_board_solid_through": "直线与平面",
   "drawing_board_solid_no_cross": "在三维空间中没有唯一交点。",
   "drawing_board_solid_undefined": "部分作图暂时无法显示。原来的线或面再次相交时，作图会重新显示。",
+  "drawing_board_solid_remove_undefined": "移除无法显示的作图",
   "drawing_board_solid_first_line": "第一条线段",
   "drawing_board_solid_second_line": "第二条线段",
   "drawing_board_solid_target_plane": "面所在的平面",

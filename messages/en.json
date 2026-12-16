@@ -3607,6 +3607,7 @@
   "drawing_board_solid_through": "Line and plane",
   "drawing_board_solid_no_cross": "No unique intersection in 3D.",
   "drawing_board_solid_undefined": "Some constructions are undefined. They reappear when their sources meet again.",
+  "drawing_board_solid_remove_undefined": "Remove undefined constructions",
   "drawing_board_solid_first_line": "First segment",
   "drawing_board_solid_second_line": "Second segment",
   "drawing_board_solid_target_plane": "Face plane",

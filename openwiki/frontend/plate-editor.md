@@ -3241,7 +3241,8 @@ design, option d), and the nudge's release file on 2026-10-17.
   material 56 -> 57".
   Solid projections and dependent points (Epo 2026-12-16) raise the client
   protocol and material minimum from 57 to 58. Older material tabs could
-  discard the new fields. Source stays 52.
+  discard the new fields. Source stays 52. The deploy request names
+  "client protocol 57 -> 58, material 57 -> 58".
 
 #### When to bump
 
@@ -6758,8 +6759,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     is locked. The top-left panel holds Solid, its sizes in steps of 0.5,
     controls for stacked parts, and Hidden edges. **Stack on top** adds
     the first compatible kind when space remains. **Yaw** and **Pitch**
-    in degrees share the drag controls' turn, saved on Done. Projection
-    offers the ordinary orthographic view, an isometric preset (yaw −45°,
+    in degrees share the drag controls' turn, saved on Done. Done writes only
+    the settings changed in this editor, so a peer's change to the others
+    stays. Projection offers the ordinary orthographic view (keeping the
+    current yaw and pitch; a depth of 0% also returns to it), an isometric preset (yaw −45°,
     pitch arctan(1/√2)) and Oblique. Oblique starts front-on with 50% depth
     at 45°. At zero turn, the receding axis goes up right at 45° and up left
     at 135°. A turn rotates the solid before projection. The optional
@@ -6800,7 +6803,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     Other marks can reuse these places. The browser and Rust renderer resolve
     them from the current 3D geometry in dependency order. Missing sources,
     cycles, skew or parallel lines and nonunique intersections hide the result
-    and downstream marks. The panel warns until they resolve again. To bound
+    and downstream marks. The panel warns until they resolve again, with
+    Remove undefined constructions to delete them (`undefinedMarks`), since
+    hidden marks still count toward the card's marks. The editor's
+    projection carries the added segments (`withSegments`), so Add dimension
+    and picking work on a segment ending at a dependent point; its length is
+    `segmentLength`. To bound
     nearly parallel extensions, line–plane hits beyond 10,000 times the
     furthest vertex radius from the centre are undefined.
     Label leader links a selected corner or point name to its projected anchor.

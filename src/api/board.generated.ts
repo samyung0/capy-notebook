@@ -2211,6 +2211,8 @@ export const BOARD_CATALOG = {
       "textResizing": 1
     },
     "solid": {
+      "depthAngle": 45,
+      "depthScale": 0,
       "hiddenEdges": "dashed",
       "pitch": 24,
       "rotate": 0,

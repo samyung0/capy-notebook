@@ -7,6 +7,7 @@ import {
   type PlacedMark,
   type PointRef,
   placedMarks,
+  refsOf,
   type SectionMeasure,
   type SolidForm,
   type SolidMark,
@@ -991,8 +992,8 @@ export function figureOf(
   foldedLetters?: readonly string[] | string
 ): Figure {
   const marks = placedMarks(p.form, stored);
+  // A projection need not carry the segments: the figure resolves its own.
   const solid = withSegments(p.solid, marks);
-  p.solid = solid;
   const { edges: meshEdges, parts, smooth, vertices } = solid;
   const edges: Vec[][] = [];
   const hidden: Vec[][] = [];
@@ -1654,6 +1655,42 @@ function cardPad(
           )
         );
   return pad;
+}
+
+/** Added segment `id`'s length in the solid's units, its ends resolved
+ * through the other segments (a point on one, a crossing, a plane's hit);
+ * null while it is undefined. */
+export function segmentLength(
+  form: SolidForm,
+  stored: readonly SolidMark[],
+  id: string
+) {
+  const ends = withSegments(
+    solidOf(form),
+    placedMarks(form, stored)
+  ).segments?.get(id);
+  return ends ? length3(sub(ends[0], ends[1])) : null;
+}
+
+/** The ids of stored marks undefined now: an added segment or a point whose
+ * source segments no longer meet, and a length on such a segment. They stay
+ * stored, hidden, until their sources meet again or they are removed. */
+export function undefinedMarks(form: SolidForm, stored: readonly SolidMark[]) {
+  const marks = placedMarks(form, stored);
+  const solid = withSegments(solidOf(form), marks);
+  const lines = solid.segments ?? new Map<string, [Vec3, Vec3]>();
+  return new Set(
+    marks
+      .filter(
+        (mark) =>
+          (mark.type === 'segment' && !lines.has(mark.id)) ||
+          (mark.type === 'length' &&
+            'segment' in mark.at &&
+            !lines.has(mark.at.segment)) ||
+          refsOf(mark).some((ref) => 'segment' in ref && !pointOf(solid, ref))
+      )
+      .map(({ id }) => id)
+  );
 }
 
 /** A solid's projection filling a card of `w` by `h`. */

@@ -2196,6 +2196,8 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     (
         "solid",
         &[
+            ("depthAngle", "45"),
+            ("depthScale", "0"),
             ("hiddenEdges", "\"dashed\""),
             ("pitch", "24"),
             ("rotate", "0"),

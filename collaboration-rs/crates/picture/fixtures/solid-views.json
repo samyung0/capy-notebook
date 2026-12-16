@@ -1,0 +1,239 @@
+{
+  "budget": 116,
+  "elements": [
+    {
+      "id": "oblique-constructions",
+      "type": "solid",
+      "index": "a1",
+      "xywh": "[60,60,520,420]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "cuboid",
+          "w": 6,
+          "d": 4,
+          "h": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 0,
+      "yaw": 0,
+      "depthScale": 0.5,
+      "depthAngle": 45,
+      "marks": {
+        "$map": {
+          "AG": {
+            "element": {
+              "id": "AG",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 0,
+                "part": 0
+              },
+              "to": {
+                "corner": 6,
+                "part": 0
+              }
+            },
+            "order": "a00"
+          },
+          "BH": {
+            "element": {
+              "id": "BH",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 1,
+                "part": 0
+              },
+              "to": {
+                "corner": 7,
+                "part": 0
+              }
+            },
+            "order": "a01"
+          },
+          "CM": {
+            "element": {
+              "id": "CM",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 2,
+                "part": 0
+              },
+              "to": {
+                "other": "BH",
+                "part": 0,
+                "segment": "AG"
+              }
+            },
+            "order": "a02"
+          },
+          "M": {
+            "element": {
+              "id": "M",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "point",
+              "at": {
+                "other": "BH",
+                "part": 0,
+                "segment": "AG"
+              },
+              "text": "M"
+            },
+            "order": "a03"
+          },
+          "N": {
+            "element": {
+              "id": "N",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "point",
+              "at": {
+                "part": 0,
+                "segment": "CM",
+                "t": 0.5
+              },
+              "text": "N"
+            },
+            "order": "a04"
+          },
+          "F": {
+            "element": {
+              "id": "F",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "point",
+              "at": {
+                "part": 0,
+                "plane": 1,
+                "segment": "CM"
+              },
+              "text": "F"
+            },
+            "order": "a05"
+          },
+          "l": {
+            "element": {
+              "id": "l",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "segment": "CM"
+              },
+              "text": "CM"
+            },
+            "order": "a06"
+          }
+        }
+      }
+    },
+    {
+      "id": "oblique-ball",
+      "type": "solid",
+      "index": "a2",
+      "xywh": "[680,80,340,340]",
+      "rotate": 0,
+      "seed": 2,
+      "form": [
+        {
+          "id": "s0",
+          "kind": "sphere",
+          "r": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 15,
+      "yaw": 0,
+      "depthScale": 0.5,
+      "depthAngle": 135,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "oblique-dome",
+      "type": "solid",
+      "index": "a3",
+      "xywh": "[1100,80,380,320]",
+      "rotate": 0,
+      "seed": 3,
+      "form": [
+        {
+          "id": "h0",
+          "kind": "hemisphere",
+          "r": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "depthScale": 0.4,
+      "depthAngle": 45,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "isometric-cube",
+      "type": "solid",
+      "index": "a4",
+      "xywh": "[640,560,360,360]",
+      "rotate": 0,
+      "seed": 4,
+      "form": [
+        {
+          "id": "k0",
+          "kind": "cuboid",
+          "w": 4,
+          "d": 4,
+          "h": 4
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 35.264389682754654,
+      "yaw": -45,
+      "depthScale": 0,
+      "marks": {
+        "$map": {}
+      }
+    }
+  ]
+}
