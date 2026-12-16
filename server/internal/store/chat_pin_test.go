@@ -352,7 +352,8 @@ func TestCreateWorkspacePinsLiveEmbeddingDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if oldRates.Model != embedModelRef || oldRates.MicrosPerInputToken != 50 {
+	// The seeded row's rate: $0.02 per million at 2,000 micros (0223).
+	if oldRates.Model != embedModelRef || oldRates.MicrosPerInputToken != 40 {
 		t.Fatalf("old workspace rates followed the new default: %#v", oldRates)
 	}
 	newRates, err := s.EmbeddingRates(ctx, second.ID)
