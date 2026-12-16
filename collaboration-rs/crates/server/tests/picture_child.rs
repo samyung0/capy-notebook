@@ -162,12 +162,7 @@ fn request(board: &[u8], pictures: &Pictures) -> Vec<u8> {
 
 /// One draw through the child, set as the server sets it.
 fn draw(board: &[u8], memory_limit: u64) -> Output {
-    draw_with(board, &Vec::new(), memory_limit)
-}
-
-/// [draw] with the board's pictures.
-fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
-    draw_frame(board, pictures, memory_limit, false)
+    draw_frame(board, &Vec::new(), memory_limit, false)
 }
 
 fn draw_frame(board: &[u8], pictures: &Pictures, memory_limit: u64, small: bool) -> Output {
@@ -357,7 +352,7 @@ fn plane(polar: bool, x0: f64, ppu: f64, elements: Value) -> Value {
 /// the review's realistic board, ten 16-bit pictures, notes at the smallest
 /// scales and with 100 long paragraphs, a 5e6 Scribbled rectangle, numbers
 /// at the overflow guard's edge (1e12 at the 1e6 zoom), and the worst found:
-/// a drawn answer over a faded, nearly 8 Mpx question note holding
+/// a drawn answer over a faded question note holding
 /// one of ten 2400² RGBA16 pictures, and one just under the picture-note
 /// band threshold in Chinese.
 #[test]
@@ -411,7 +406,7 @@ fn the_heaviest_boards_draw_under_the_cap() {
     long.extend((0..100).map(|i| paragraph(&format!("p{i}"), "n", &"word ".repeat(800))));
 
     // The question's parts, locked: a plane, a shape and a note whose copy
-    // (2,600 by 2,908 pixels) needs bands when decoding its picture.
+    // needs bands when decoding its picture.
     let mut parts = vec![note("q", "[0,0,1300,100]", plain(), true)];
     parts.push(
         json!({ "id": "qi", "flavour": "affine:image", "parent": "q",
@@ -486,8 +481,8 @@ fn the_heaviest_boards_draw_under_the_cap() {
     // p0 is inside the locked note. The remaining nine are on the surface.
     let mut mixed = parts.clone();
     mixed.extend(images(10).into_iter().skip(1));
-    // The widest picture note still copied whole (940 wide: 1,880 by 2,226
-    // pixels, just under 4,194,304), in Traditional Chinese at 400 and 600,
+    // A picture note still copied whole (940 wide: 1,410 by 1,670
+    // pixels, just under 2,359,296), in Traditional Chinese at 400 and 600,
     // whose faces the child reads as it draws: the 16-bit decode next to
     // the whole copy, the faces and nine pictures on the surface.
     let mut chinese = vec![
@@ -560,19 +555,21 @@ fn the_heaviest_boards_draw_under_the_cap() {
         ),
     ];
     for (name, board, pictures) in cases {
-        let output = draw_with(&board, &pictures, CAP);
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{name}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            output.stdout[0],
-            b'P',
-            "{name}: {}",
-            String::from_utf8_lossy(&output.stdout)
-        );
+        for small in [false, true] {
+            let output = draw_frame(&board, &pictures, CAP, small);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{name}, small={small}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                output.stdout.first(),
+                Some(&b'P'),
+                "{name}, small={small}: {}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
     }
 }
 

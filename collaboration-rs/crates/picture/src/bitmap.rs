@@ -187,7 +187,7 @@ pub fn draw_part(
 
 /// The pixels an unturned draw covers: SkScan::FillRect rounds each edge of
 /// the device rect. Left, top, right and bottom, within `target`'s.
-fn unturned(rect: Rect, ctm: Transform, target: [i32; 4]) -> [i32; 4] {
+pub(crate) fn unturned(rect: Rect, ctm: Transform, target: [i32; 4]) -> [i32; 4] {
     let mut corners = [
         tiny_skia::Point::from_xy(rect.left(), rect.top()),
         tiny_skia::Point::from_xy(rect.right(), rect.bottom()),

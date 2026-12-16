@@ -31,13 +31,12 @@ pub struct Copies {
 }
 
 impl Copies {
-    /// A copy and its clip need 5 bytes per pixel. Limit them to 20 MiB
-    /// with pictures: one 2400² decode needs another 22 MiB (a 16-bit PNG
-    /// read a row at a time) alongside the request, output, faces and faded
-    /// question layer in the 100 MiB child.
+    /// Scale the former 8 and 4 Mpx ceilings by (1.5 / 2)² to keep
+    /// large notes in bands. A whole picture note and its clip now need
+    /// at most 11.25 MiB alongside the 22 MiB decode, fonts and layers.
     pub const DRAW: Copies = Copies {
-        whole_max: 8 << 20,
-        with_image_max: 4 << 20,
+        whole_max: 4_718_592,
+        with_image_max: 2_359_296,
         band_bytes: 8 << 20,
     };
 
@@ -1368,10 +1367,10 @@ mod tests {
                 transform: Transform::from_rotate(17.),
             }],
         }];
-        assert!(!copies.needs_bands(4 << 20, &content));
-        assert!(copies.needs_bands((4 << 20) + 1, &content));
-        assert!(!copies.needs_bands(8 << 20, &[]));
-        assert!(copies.needs_bands((8 << 20) + 1, &[]));
+        assert!(!copies.needs_bands(2_359_296, &content));
+        assert!(copies.needs_bands(2_359_297, &content));
+        assert!(!copies.needs_bands(4_718_592, &[]));
+        assert!(copies.needs_bands(4_718_593, &[]));
     }
 
     /// A picture's file is decoded as it is painted: one the source holds is

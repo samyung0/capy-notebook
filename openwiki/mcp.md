@@ -1109,7 +1109,10 @@ can't edit, and a payer at the storage limit makes it view-only.
   - With `preview: {x, y}` alone beside a canvas material id, fetch is heavy.
     The optional boolean `small` inside preview halves both raster dimensions
     to 784 × 490 without changing the crop or the charge. The same layout
-    and drawing sandbox are used. No remaining allowance is returned.
+    and drawing sandbox are used. Full-size server draws capture notes at
+    1.5 pixels per CSS pixel. Compact previews align each visible note to
+    the output grid and average a 2 × 2 square per pixel to retain thin
+    strokes. No remaining allowance is returned.
     The gateway checks the live canvas and the room checks read permission
     again. Collab prepares a detached crop from the current state. The
     question renderer draws 1920 × 1200 units from the given integer corner

@@ -50,17 +50,28 @@ pub struct Frame {
     pub scale: f64,
     pub width: u32,
     pub height: u32,
+    pub small: bool,
 }
 
 impl Frame {
     pub fn of([x, y]: [f64; 2]) -> Frame {
         let scale = (IMAGE_SIDE_MAX / AREA_W.max(AREA_H)).min(2.0);
         Frame {
+            small: false,
             bound: [x, y, AREA_W, AREA_H],
             scale,
             width: (AREA_W * scale).round() as u32,
             height: (AREA_H * scale).round() as u32,
         }
+    }
+
+    /// Keep the same board area at half the output density.
+    fn compact(mut self) -> Self {
+        self.small = true;
+        self.width /= 2;
+        self.height /= 2;
+        self.scale /= 2.0;
+        self
     }
 
     /// The matrix an element at board (x, y) draws with: the renderer's
@@ -120,9 +131,7 @@ pub fn build(
     let mut ctx = Ctx::new(read, fonts, images, notes)?;
     // Reduce the raster surface before paint, keeping layout in board units.
     if small {
-        ctx.frame.width /= 2;
-        ctx.frame.height /= 2;
-        ctx.frame.scale /= 2.0;
+        ctx.frame = ctx.frame.compact();
     }
     // The parts' sheet; an empty one changes no pixel, so it is left out.
     let parts = layers(read, &ctx, |item| item.locked)?;

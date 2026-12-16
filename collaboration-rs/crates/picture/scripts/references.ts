@@ -22,9 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
-/** The device scale the references are taken at: a 2× screen, as a note's
- * html2canvas copy and the renderer's notes (`kinds/note`) assume. At 1× a
- * note is copied at half the picture's resolution and stretched. */
+/** Keep the browser reference at 2× even when server capture density changes. */
 const DEVICE_SCALE = 2;
 /** Wide enough that the first view shows the answer area at 100%. */
 const VIEWPORT = { height: 1000, width: 1600 };
