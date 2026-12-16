@@ -68,7 +68,7 @@ function namesOf(p: Projection, figure: Figure) {
 
 /** A face's name from its corners' (ABCD), or null for a disc or a corner
  * without one. */
-function faceName(p: Projection, figure: Figure, flat: Flat) {
+export function faceName(p: Projection, figure: Figure, flat: Flat) {
   if (flat.radius !== null) return null;
   const names = namesOf(p, figure);
   const letters = flat.corners.map((id) => names.get(id));

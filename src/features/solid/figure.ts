@@ -7,6 +7,7 @@ import {
   type PlacedMark,
   type PointRef,
   placedMarks,
+  refsOf,
   type SectionMeasure,
   type SolidForm,
   type SolidMark,
@@ -36,6 +37,7 @@ import {
   unit,
   type Vec,
   type Vec3,
+  withSegments,
 } from './mesh';
 import { roundSection } from './roundSection';
 import { polygonMeasures, type Reading, roundMeasures } from './sectionMeasure';
@@ -55,11 +57,18 @@ export type Box = { h: number; w: number; x: number; y: number };
 
 /** The turn: about the upright axis, then towards or away from the viewer, in
  * degrees. Pitch stops short of straight down, where yaw would mean nothing. */
-export type Turn = { pitch: number; yaw: number };
+export type Turn = {
+  pitch: number;
+  yaw: number;
+  depthScale?: number;
+  depthAngle?: number;
+};
 export const PITCH_MAX = 89.9;
 export const DEFAULT_TURN: Turn = { pitch: 24, yaw: -34 };
 export const VIEWS = {
   front: { pitch: 0, yaw: 0 },
+  iso: { pitch: (Math.atan(1 / Math.SQRT2) * 180) / Math.PI, yaw: -45 },
+  oblique: { depthAngle: 45, depthScale: 0.5, pitch: 0, yaw: 0 },
   side: { pitch: 0, yaw: -90 },
   top: { pitch: PITCH_MAX, yaw: 0 },
 } satisfies Record<string, Turn>;
@@ -67,7 +76,18 @@ export const VIEWS = {
 export const TURN_PER_PIXEL = 0.5;
 
 /** A turn kept in range: yaw within a turn either way, pitch short of the poles. */
-export const settledTurn = ({ pitch, yaw }: Turn): Turn => ({
+export const settledTurn = ({
+  pitch,
+  yaw,
+  depthAngle,
+  depthScale,
+}: Turn): Turn => ({
+  ...(depthScale
+    ? {
+        depthAngle: Math.min(180, Math.max(-180, depthAngle ?? 45)),
+        depthScale: Math.min(1, Math.max(0, depthScale)),
+      }
+    : {}),
   pitch: Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch)),
   yaw: ((((yaw + 180) % 360) + 360) % 360) - 180,
 });
@@ -79,8 +99,18 @@ export type HiddenEdges = (typeof HIDDEN_EDGES)[number];
 
 const D = Math.PI / 180;
 
+// The front stays true. Receding depth travels along this screen vector.
+// Z is distance along the unit viewing ray, also used to test face normals.
+function recession({ depthScale = 0, depthAngle = 45 }: Turn): Vec {
+  return [
+    depthScale * Math.cos(depthAngle * D),
+    depthScale * Math.sin(depthAngle * D),
+  ];
+}
+
 /** A point of the solid as the viewer sees it: x right, y up, z towards them. */
-export function turned(p: Vec3, { pitch, yaw }: Turn): Vec3 {
+export function turned(p: Vec3, turn: Turn): Vec3 {
+  const { pitch, yaw } = turn;
   const cy = Math.cos(yaw * D);
   const sy = Math.sin(yaw * D);
   const x = p[0] * cy + p[2] * sy;
@@ -88,13 +118,30 @@ export function turned(p: Vec3, { pitch, yaw }: Turn): Vec3 {
   const y = p[1];
   const cp = Math.cos(pitch * D);
   const sp = Math.sin(pitch * D);
-  return [x, y * cp - z * sp, y * sp + z * cp];
+  const up = y * cp - z * sp,
+    front = y * sp + z * cp;
+  if (!turn.depthScale) return [x, up, front];
+  const [a, b] = recession(turn);
+  return [
+    x - a * front,
+    up - b * front,
+    (a * x + b * up + front) / Math.hypot(1, turn.depthScale),
+  ];
 }
 
 /** `turned` undone. */
-export function unturned(p: Vec3, { pitch, yaw }: Turn): Vec3 {
+export function unturned(q: Vec3, turn: Turn): Vec3 {
+  let p = q;
+  const { pitch, yaw } = turn;
   const cp = Math.cos(pitch * D);
   const sp = Math.sin(pitch * D);
+  if (turn.depthScale) {
+    const [a, b] = recession(turn);
+    const z =
+      (p[2] * Math.hypot(1, turn.depthScale) - a * p[0] - b * p[1]) /
+      (1 + turn.depthScale ** 2);
+    p = [p[0] + a * z, p[1] + b * z, z];
+  }
   const y = p[1] * cp + p[2] * sp;
   const z = -p[1] * sp + p[2] * cp;
   const cy = Math.cos(yaw * D);
@@ -109,8 +156,11 @@ const OUTLINE = 48;
 /** A ball's outline as the viewer sees it, or (`half`) the half of it over its
  * middle's level: a hemisphere's dome. */
 function outline(c: Vec3, r: number, turn: Turn, half: boolean) {
-  const across = unturned([1, 0, 0], turn);
-  const up = unturned([0, 1, 0], turn);
+  const right = unturned([1, 0, 0], turn);
+  const across = turn.depthScale ? unit(right) : right;
+  const up = turn.depthScale
+    ? cross(unturned([0, 0, 1], turn), across)
+    : unturned([0, 1, 0], turn);
   const middle = Math.atan2(up[1], across[1]);
   const steps = half ? OUTLINE : EQUATOR;
   const from = half ? middle - Math.PI / 2 : 0;
@@ -176,7 +226,10 @@ export function project(
     for (const { ball, dome } of parts) {
       if (ball) {
         const [x, y] = seen[ball.centre];
-        reach.push([x - ball.r, y - ball.r, 0], [x + ball.r, y + ball.r, 0]);
+        const [a, b] = recession(turn);
+        const rx = ball.r * Math.hypot(1, a),
+          ry = ball.r * Math.hypot(1, b);
+        reach.push([x - rx, y - ry, 0], [x + rx, y + ry, 0]);
       }
       if (dome)
         for (const p of outline(vertices[dome.centre], dome.r, turn, true))
@@ -199,7 +252,9 @@ export function project(
       for (const round of [ball, dome])
         if (round)
           radius = Math.max(radius, length3(vertices[round.centre]) + round.r);
-    scale = Math.min(roomW, roomH) / (2 * radius);
+    scale =
+      Math.min(roomW, roomH) /
+      (2 * radius * Math.hypot(1, turn.depthScale ?? 0));
   }
   scale = Math.max(scale, 0);
   const cx = hold?.at[0] ?? frame.x + frame.w / 2;
@@ -224,7 +279,13 @@ export function project(
       if (!scale) return null;
       const x = (at[0] - cx) / scale + middle[0];
       const y = -(at[1] - cy) / scale + middle[1];
-      const n = turned(normal, turn);
+      const n = turn.depthScale
+        ? [
+            dot(normal, unturned([1, 0, 0], turn)),
+            dot(normal, unturned([0, 1, 0], turn)),
+            dot(normal, unturned([0, 0, 1], turn)),
+          ]
+        : turned(normal, turn);
       if (Math.abs(n[2]) < 1e-6) return null;
       const c = turned(point, turn);
       const z = c[2] - (n[0] * (x - c[0]) + n[1] * (y - c[1])) / n[2];
@@ -753,7 +814,7 @@ function measurementSpan(
   if (kind === 'radius' || kind === 'diameter') {
     // The intersection with the screen plane is seen at its true scale.
     let axis = cross(normal, unturned([0, 0, 1], p.turn));
-    axis = length3(axis) < EPS ? unturned([1, 0, 0], p.turn) : unit(axis);
+    axis = length3(axis) < EPS ? unit(unturned([1, 0, 0], p.turn)) : unit(axis);
     if (turned(axis, p.turn)[0] < 0) axis = mul(axis, -1);
     const delta = mul(axis, kind === 'radius' ? value : value / 2);
     return [
@@ -930,9 +991,10 @@ export function figureOf(
   stored: readonly SolidMark[],
   foldedLetters?: readonly string[] | string
 ): Figure {
-  const { solid } = p;
-  const { edges: meshEdges, parts, smooth, vertices } = solid;
   const marks = placedMarks(p.form, stored);
+  // A projection need not carry the segments: the figure resolves its own.
+  const solid = withSegments(p.solid, marks);
+  const { edges: meshEdges, parts, smooth, vertices } = solid;
   const edges: Vec[][] = [];
   const hidden: Vec[][] = [];
   let circle: Figure['circle'] = null;
@@ -1005,7 +1067,9 @@ export function figureOf(
       );
     if (!ball) continue;
     const c = vertices[ball.centre];
-    circle = { at: p.onScreen(c), r: ball.r * p.scale };
+    if (p.turn.depthScale)
+      edges.push(outline(c, ball.r, p.turn, false).map(p.onScreen));
+    else circle = { at: p.onScreen(c), r: ball.r * p.scale };
     // The equator in runs on either side, each one line so its dashes run on.
     let run: Vec[] = [];
     let front: boolean | null = null;
@@ -1591,6 +1655,42 @@ function cardPad(
           )
         );
   return pad;
+}
+
+/** Added segment `id`'s length in the solid's units, its ends resolved
+ * through the other segments (a point on one, a crossing, a plane's hit);
+ * null while it is undefined. */
+export function segmentLength(
+  form: SolidForm,
+  stored: readonly SolidMark[],
+  id: string
+) {
+  const ends = withSegments(
+    solidOf(form),
+    placedMarks(form, stored)
+  ).segments?.get(id);
+  return ends ? length3(sub(ends[0], ends[1])) : null;
+}
+
+/** The ids of stored marks undefined now: an added segment or a point whose
+ * source segments no longer meet, and a length on such a segment. They stay
+ * stored, hidden, until their sources meet again or they are removed. */
+export function undefinedMarks(form: SolidForm, stored: readonly SolidMark[]) {
+  const marks = placedMarks(form, stored);
+  const solid = withSegments(solidOf(form), marks);
+  const lines = solid.segments ?? new Map<string, [Vec3, Vec3]>();
+  return new Set(
+    marks
+      .filter(
+        (mark) =>
+          (mark.type === 'segment' && !lines.has(mark.id)) ||
+          (mark.type === 'length' &&
+            'segment' in mark.at &&
+            !lines.has(mark.at.segment)) ||
+          refsOf(mark).some((ref) => 'segment' in ref && !pointOf(solid, ref))
+      )
+      .map(({ id }) => id)
+  );
 }
 
 /** A solid's projection filling a card of `w` by `h`. */

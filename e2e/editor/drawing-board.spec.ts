@@ -5160,7 +5160,8 @@ test('free deformation splits a cuboid, undoes the change and moves selected ver
   await page.mouse.dblclick(...at(0.5, 0.4));
   await click('Convert to custom solid');
   const pane = page.locator('.capy-reshape');
-  const select = pane.getByRole('combobox');
+  // The pane also holds the view's Projection field.
+  const select = pane.getByRole('combobox', { exact: true, name: 'Select' });
   const outputs = pane.locator('output');
   await expectOptions(select, /^Face /, 6);
   await click('Free deform');
@@ -5335,4 +5336,107 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   });
   await segment.click();
   await expect(segment).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('solid projection controls save oblique depth and return to isometric', async ({
+  page,
+}, info) => {
+  test.slow();
+  const { choose, click, panel } = await openPhonePyramid(page);
+  await choose('Solid', 'Cuboid');
+  const settings = panel.getByRole('button', { name: 'View settings' });
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  await settings.click();
+  await choose('Projection', 'Oblique');
+  const depth = panel.getByRole('spinbutton', { name: 'Depth (%)' });
+  await expect(depth).toHaveValue('50');
+  const angle = panel.getByRole('spinbutton', { name: 'Depth angle (°)' });
+  await angle.fill('135');
+  await angle.press('Enter');
+  await expect(angle).toHaveValue('135');
+  await settings.click();
+  await expect(angle).toBeHidden();
+  await page.screenshot({ path: info.outputPath('collapsed-360.png') });
+  await settings.click();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ height: 780, width });
+    await expect(depth).toBeInViewport();
+    await page.screenshot({
+      path: info.outputPath('oblique-' + width + '.png'),
+    });
+  }
+  await click('Done');
+  await expect(panel).toHaveCount(0);
+  const at = await onCard(page, 'solid');
+  await page.mouse.dblclick(...at(0.5, 0.5));
+  await expect(angle).toHaveValue('135');
+  await expect(depth).toHaveValue('50');
+  await choose('Projection', 'Isometric');
+  await expect(panel.getByRole('spinbutton', { name: 'Yaw (°)' })).toHaveValue(
+    '-45'
+  );
+});
+
+test('intersect and divide added segments on a phone, then restore a missing source', async ({
+  page,
+}, info) => {
+  test.slow();
+  const { choose, click, panel, marks } = await openPhonePyramid(page);
+  await choose('Solid', 'Cuboid');
+  const diagonal = async (id: string, start: number, end: number) =>
+    page.evaluate(
+      ({ id, start, end }) => {
+        type Solid = {
+          type: string;
+          form: { id: string; kind: string }[];
+          marks: Map<string, unknown>;
+        };
+        const root = document.querySelector(
+          'affine-edgeless-root'
+        ) as unknown as { gfx: { layer: { canvasElements: Solid[] } } };
+        const box = root.gfx.layer.canvasElements.find(
+          (el) => el.type === 'solid'
+        )!;
+        const base = box.form[0];
+        box.marks.set(id, {
+          element: {
+            from: { corner: start, part: 0 },
+            id,
+            on: [{ id: base.id, kind: base.kind }],
+            to: { corner: end, part: 0 },
+            type: 'segment',
+          },
+          order: id === 'AG' ? 'a0' : 'a1',
+        });
+      },
+      { end, id, start }
+    );
+  await diagonal('AG', 0, 6);
+  await diagonal('BH', 1, 7);
+  await click('Point');
+  await click('Intersect');
+  await choose('First segment', 'A → G');
+  await choose('Second segment', 'B → H');
+  await page.screenshot({ path: info.outputPath('intersect-360.png') });
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toContainEqual(
+      expect.objectContaining({ at: { other: 'BH', part: 0, segment: 'AG' } })
+    );
+  await diagonal('BH', 1, 3);
+  await expect(panel.getByRole('status')).toContainText('undefined');
+  await diagonal('BH', 1, 7);
+  await expect(panel.getByText(/undefined/)).toHaveCount(0);
+  await click('Point');
+  await click('Divide edge or segment');
+  await choose('Edge', 'A → G');
+  await choose('Divide by', 'Percentage');
+  await panel.getByRole('spinbutton', { name: 'Percentage' }).fill('25');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toContainEqual(
+      expect.objectContaining({ at: { part: 0, segment: 'AG', t: 0.25 } })
+    );
 });

@@ -1269,6 +1269,18 @@ pub const ELEMENTS: &[Element] = &[
                 value: "string",
             },
             Key {
+                name: "depthScale",
+                required: false,
+                unset: true,
+                value: "depthScale",
+            },
+            Key {
+                name: "depthAngle",
+                required: false,
+                unset: true,
+                value: "depthAngle",
+            },
+            Key {
                 name: "form",
                 required: true,
                 unset: false,
@@ -2184,6 +2196,8 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     (
         "solid",
         &[
+            ("depthAngle", "45"),
+            ("depthScale", "0"),
             ("hiddenEdges", "\"dashed\""),
             ("pitch", "24"),
             ("rotate", "0"),

@@ -203,6 +203,8 @@ Each part above stands on the one below's top face and takes its size from that 
 **The turn.**
 - `yaw` is the turn about the upright axis, in degrees (default {{.Default.solid.yaw}}).
 - `pitch` is how far you look down from the front, −89.9 to 89.9 (default {{.Default.solid.pitch}}).
+- For an exam cuboid with a true rectangular front, use `"yaw":0,"pitch":0,"depthScale":0.5,"depthAngle":45`. Depth recedes up right. Use 135° for up left. Set depthScale from 0 (ordinary orthographic view) to 1 (full depth). The angle runs from −180° to 180° counterclockwise from screen right, default 45°. Yaw and pitch rotate the model before this projection.
+- For equal foreshortening along all three axes use `"yaw":-45,"pitch":35.264389682754654,"depthScale":0` (isometric).
 - Front view is yaw 0, pitch 0; side view is yaw −90; top view is pitch 89.9.
 
 `hiddenEdges` is `"dashed"` (default), `"hidden"` or `"shown"`.
@@ -236,6 +238,9 @@ A place (point) is one of:
 
 - `{"part", "corner"}`: a corner;
 - `{"part", "edge": [a, b], "t"}`: t from 0 at corner a to 1 at b. For AP ∶ PB = 5 ∶ 3 on AB, put P at `{"part":0,"edge":[0,1],"t":0.625}`. For a distance from A divide it by the true 3D length of AB. The fraction stays fixed when the solid is resized;
+- `{"part":0,"segment":"AG","t":0.5}` gives the midpoint of added segment AG. Use a fraction from 0 to 1 from its `from` to its `to`.
+- `{"part":0,"segment":"AG","other":"BH"}` is the unique intersection of two finite added segments in 3D. A crossing in the picture alone is insufficient.
+- `{"part":0,"segment":"AG","plane":1}` extends the line through AG to the infinite plane of flat face 1 on this part. Use the face's part for `part`, otherwise use the source part. Segment names refer to mark ids on this solid. Supply the segments as separate marks. For example, use `{"id":"M","type":"point","on":[{"id":"p1","kind":"cuboid"}],"at":{"part":0,"segment":"AG","t":0.5},"text":"M"}` with the example above. Reuse the same place as an endpoint in a new segment to chain constructions. Undefined results (including missing sources, cycles and nonunique intersections) disappear until defined again.
 - `{"part", "face", "u", "v"}`: on a flat face.
   - On a polygon face, u is a share along its first side and v along its last, both from its first corner (the corner listed first in its letters above), each 0 to 1. On a three-sided face u + v is at most 1. The face's middle is (0.5, 0.5) on a four-sided face and (1/3, 1/3) on a three-sided one.
   - On a disc, u and v are shares of the radius to the right and to the front: its centre is (0, 0) and its rim at u² + v² = 1.

@@ -24,7 +24,7 @@ export function textAnchor(
 ): TextAt | null {
   if (mode === 'edge') {
     const ref = catchEdge(p, at)?.ref;
-    return ref && !('corner' in ref) ? ref : null;
+    return ref && 'edge' in ref ? ref : null;
   }
   if (mode === 'face') {
     const hit = frontFace(p, at);

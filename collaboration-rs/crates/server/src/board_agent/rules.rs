@@ -464,6 +464,10 @@ pub fn fits(value: &str, held: &Held, id: &str) -> bool {
         // 2026-12-05, R1; 2026-12-06, C1).
         "solidForm" => plain(held, solid::is_solid_form),
         "statisticsData" => plain(held, picture::valid_statistics),
+        "depthScale" => plain(held, |v| {
+            finite(v).is_some_and(|n| (0.0..=1.0).contains(&n))
+        }),
+        "depthAngle" => plain(held, |v| finite(v).is_some_and(|n| n.abs() <= 180.0)),
         "pitch" => plain(held, |value| {
             finite(value).is_some_and(|n| n.abs() <= PITCH_MAX)
         }),

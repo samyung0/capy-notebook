@@ -73,7 +73,7 @@ var Values = []string{
 	"connection", "shadow", "labelStyle", "labelOffset", "labelConstraints",
 	"groupChildren", "mindmapChildren", "booleanMap",
 	"background", "edgeless",
-	"polygonCorners", "marksFrame", "solidForm", "pitch", "statisticsData",
+	"polygonCorners", "marksFrame", "solidForm", "depthScale", "depthAngle", "pitch", "statisticsData",
 	"card:link", "card:material", "card:picture",
 }
 
@@ -475,6 +475,8 @@ func Get() Catalog {
 			// turn, its hidden edges and its keyed marks, naming parts and segments by
 			// id, twice the marks a card keeps in all.
 			{Type: "solid", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
+				opt("depthScale", "depthScale"),
+				opt("depthAngle", "depthAngle"),
 				req("form", "solidForm"),
 				req("hiddenEdges", "enum:hiddenEdges"),
 				req("marks", "keyed:SOLID_MARKS_KEPT_MAX:solidMark"),
@@ -579,7 +581,7 @@ func Get() Catalog {
 				"textResizing": 1,
 			},
 			// SolidElementModel's own field defaults (boardSolid.ts).
-			"solid": {"hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
+			"solid": {"depthAngle": 45, "depthScale": 0, "hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
 			"text": {
 				"color":      map[string]any{"dark": "#ffffff", "light": "#000000"},
 				"fontFamily": "blocksuite:surface:Inter", "fontSize": 16, "fontStyle": "normal",

@@ -309,6 +309,10 @@ func valueWords(c boardcatalog.Catalog, value string) string {
 		return "a blank exam grid, box plot, histogram, frequency polygon, cumulative frequency curve or stem-and-leaf diagram"
 	case "solidForm":
 		return "list of parts"
+	case "depthScale":
+		return "0 (orthographic) to 1 (full oblique depth)"
+	case "depthAngle":
+		return "receding direction in degrees from -180 to 180 (default 45)"
 	case "pitch":
 		return "number from -89.9 to 89.9"
 	}

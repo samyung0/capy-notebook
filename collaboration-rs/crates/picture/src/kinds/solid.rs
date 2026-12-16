@@ -63,6 +63,7 @@ use mesh::V2;
 
 /// `DEFAULT_TURN`, which a new card writes.
 const DEFAULT_TURN: Turn = Turn {
+    depth: [0.0, 0.0],
     pitch: 24.0,
     yaw: -34.0,
 };
@@ -92,7 +93,14 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         "shown" => Look::Shown,
         _ => return Err(Refusal::Board(format!("{what}: hiddenEdges"))),
     };
+    let angle = p.number("depthAngle", 45.0)?;
+    let scale = p.number("depthScale", 0.0)?;
+    if !(0.0..=1.0).contains(&scale) || !(-180.0..=180.0).contains(&angle) {
+        return Err(Refusal::Board(format!("{what}: oblique projection")));
+    }
+    let angle = angle.to_radians();
     let turn = Turn {
+        depth: [scale * angle.cos(), scale * angle.sin()],
         pitch: p.number("pitch", DEFAULT_TURN.pitch)?,
         yaw: p.number("yaw", DEFAULT_TURN.yaw)?,
     };
@@ -104,7 +112,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     // Lay out labels and their spacing in a smaller frame on large cards.
     // Inverse pen sizes keep line weights independent of the label scale.
     let scale = (w.min(h) / 360.0).clamp(1.0, 2.5);
-    let figure = card_figure(&solid, &form, turn, look, &marks, w / scale, h / scale);
+    let figure = card_figure(solid, &form, turn, look, &marks, w / scale, h / scale);
     // Turned round its middle, as a plane card is.
     let matrix = ctx
         .frame

@@ -209,12 +209,21 @@ export const topsFor = (form: SolidForm): readonly TopKind[] => {
 export type CornerRef = { corner: number; part: number };
 export type FaceRef = { face: number; part: number };
 
+/** A share of an added segment, its crossing with another, or its line
+ * through a face plane. Only the plane needs a particular part. */
+export type SegmentPoint = { part: number; segment: string } & (
+  | { t: number }
+  | { other: string }
+  | { plane: number }
+);
+
 /** A point where it sits on a part: a corner, a share `t` along an edge from its
  * first corner, or a place on a flat face. On a polygon the place is shares
  * along its first and last sides from its first corner; on a disc it is shares
  * of the radius along x and z, so its rim is a place at radius 1 (an angle
  * round it) and its centre (0, 0). */
 export type PointRef =
+  | SegmentPoint
   | CornerRef
   | { edge: [number, number]; part: number; t: number }
   | (FaceRef & { u: number; v: number });
@@ -223,7 +232,7 @@ export type PointRef =
 // the same geometric reference as a point, without adding a point or name.
 export type TextAt =
   | { part: number; x: number; y: number }
-  | Exclude<PointRef, CornerRef>;
+  | Exclude<PointRef, CornerRef | SegmentPoint>;
 
 export type SectionMeasure =
   | 'radius'
@@ -339,7 +348,7 @@ type PartRef =
   | Extract<LengthAt, { part: number }>;
 
 /** The refs a mark stands on. */
-function refsOf(mark: PlacedMark): PartRef[] {
+export function refsOf(mark: PlacedMark): PartRef[] {
   switch (mark.type) {
     case 'name':
     case 'point':
@@ -678,6 +687,21 @@ function refChecks(
     isIndex(value.face, faces);
   const isPoint = (value: unknown) => {
     if (!isObject(value)) return false;
+    if ('segment' in value) {
+      if (!isPart(value.part) || !isId(value.segment)) return false;
+      if ('other' in value)
+        return (
+          keysAre(value, ['part', 'segment', 'other']) &&
+          isId(value.other) &&
+          value.other !== value.segment
+        );
+      if ('plane' in value)
+        return (
+          keysAre(value, ['part', 'segment', 'plane']) &&
+          isIndex(value.plane, faces)
+        );
+      return keysAre(value, ['part', 'segment', 't']) && isShare(value.t, 0);
+    }
     if ('corner' in value) return isCorner(value);
     if ('edge' in value)
       return (
@@ -839,7 +863,7 @@ export function isSolidMark(
             at.part === 0 &&
             isShare(at.x, 0) &&
             isShare(at.y, 0)
-          : !('corner' in at) && isPoint(at))
+          : !('corner' in at) && !('segment' in at) && isPoint(at))
       );
     }
     case 'section': {

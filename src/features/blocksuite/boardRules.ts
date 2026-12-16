@@ -425,6 +425,8 @@ const NAMED: Record<Named, Rule> = {
   children: (value) => value.kind === 'array' && childIds(value.value),
   colour,
   connection: plain(isConnection),
+  depthAngle: plain((value) => finite(value) && Math.abs(value) <= 180),
+  depthScale: plain((value) => finite(value) && value >= 0 && value <= 1),
   edgeless: nested({
     collapse: opt(boolean),
     collapsedHeight: opt(number),

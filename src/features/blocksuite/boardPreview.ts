@@ -700,7 +700,12 @@ function drawSolid({ h, w, x, y }: Box, fields: Fields, pen: Pen) {
   const scale = solidCardScale(w, h);
   const figure = cardFigure(
     fields.form as SolidForm,
-    { pitch: Number(fields.pitch), yaw: Number(fields.yaw) },
+    {
+      depthAngle: Number(fields.depthAngle ?? 45),
+      depthScale: Number(fields.depthScale ?? 0),
+      pitch: Number(fields.pitch),
+      yaw: Number(fields.yaw),
+    },
     fields.hiddenEdges as HiddenEdges,
     listOf<SolidMark>(fields.marks),
     w / scale,
