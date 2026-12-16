@@ -3239,6 +3239,9 @@ design, option d), and the nudge's release file on 2026-10-17.
   writer can drop plane settings, stem headings, cut outlines and angle
   sizes. Source stays 52. The deploy request names "client protocol 56 -> 57,
   material 56 -> 57".
+  Solid projections and dependent points (Epo 2026-12-16) raise the client
+  protocol and material minimum from 57 to 58. Older material tabs could
+  discard the new fields. Source stays 52.
 
 #### When to bump
 
@@ -6755,7 +6758,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     is locked. The top-left panel holds Solid, its sizes in steps of 0.5,
     controls for stacked parts, and Hidden edges. **Stack on top** adds
     the first compatible kind when space remains. **Yaw** and **Pitch**
-    in degrees share the drag controls' turn, saved on Done.
+    in degrees share the drag controls' turn, saved on Done. Projection
+    offers the ordinary orthographic view, an isometric preset (yaw −45°,
+    pitch arctan(1/√2)) and Oblique. Oblique starts front-on with 50% depth
+    at 45°. At zero turn, the receding axis goes up right at 45° and up left
+    at 135°. A turn rotates the solid before projection. The optional
+    `depthScale` (0 to 1, 0 for orthographic) and `depthAngle` (−180° to
+    180° from screen right) travel with the saved view. Picking uses the
+    inverse projection. Below 420 px, View settings opens these controls.
+    At larger widths they stay visible. Zoom and card size are independent.
     With the selection cleared, Card preview draws the current turn and marks
     in the card's frame at board zoom. Drag to pan an oversized preview.
     Close or Escape returns to editing. At 100% an ordinary edge is 2 px
@@ -6782,6 +6793,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     in either direction. Enter a ratio, percentage or distance in cm. Apply
     saves one point at the fraction along the 3D edge, so resizing the solid
     preserves the proportion. Endpoints and existing points are excluded.
+    With added segments, Point also divides those segments and offers
+    Intersect. Choose two finite segments or a line through one segment and a
+    flat face's infinite plane. References store the segment mark id and
+    `t`, `other` (second segment id) or `plane` (face index on this part).
+    Other marks can reuse these places. The browser and Rust renderer resolve
+    them from the current 3D geometry in dependency order. Missing sources,
+    cycles, skew or parallel lines and nonunique intersections hide the result
+    and downstream marks. The panel warns until they resolve again. To bound
+    nearly parallel extensions, line–plane hits beyond 10,000 times the
+    furthest vertex radius from the centre are undefined.
     Label leader links a selected corner or point name to its projected anchor.
     Angle's first click takes a named point (corners, placed points, an
     apex), else a segment or edge (then a face: one the line has one end on and the

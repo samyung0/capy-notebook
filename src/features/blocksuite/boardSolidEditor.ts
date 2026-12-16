@@ -78,6 +78,7 @@ import {
   type PointRef,
   partSizes,
   placedMarks,
+  refsOf,
   restack,
   SEGMENT_STYLES,
   type SegmentPen,
@@ -111,6 +112,7 @@ import {
   pointOf,
   solidOf,
   sub,
+  withSegments,
 } from '@/features/solid/mesh';
 import {
   axes,
@@ -500,6 +502,7 @@ function turnByDrag(
     root.toggleAttribute('data-turning', true);
     hooks.turned(
       settledTurn({
+        ...press.turn,
         pitch: press.turn.pitch + dy * TURN_PER_PIXEL,
         yaw: press.turn.yaw + dx * TURN_PER_PIXEL,
       })
@@ -587,7 +590,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let planes: PlaneGuide | undefined;
   let division: EdgeDivision | undefined;
   const planeSnapshot = () => JSON.stringify([model.form, model.markList]);
-  let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
+  let turn = settledTurn(model);
   /** Whether it was turned here: only then does leaving write the turn. */
   let turned = false;
   let picked: Picked | null = null;
@@ -744,11 +747,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (
         turned &&
         gfx.getElementById(model.id) &&
-        (turn.yaw !== model.yaw || turn.pitch !== model.pitch)
+        (turn.yaw !== model.yaw ||
+          turn.pitch !== model.pitch ||
+          (turn.depthScale ?? 0) !== (model.depthScale ?? 0) ||
+          (turn.depthAngle ?? 45) !== (model.depthAngle ?? 45))
       )
         gfx.doc.withoutTransact(() => {
           model.yaw = turn.yaw;
           model.pitch = turn.pitch;
+          model.depthScale = turn.depthScale ?? 0;
+          model.depthAngle = turn.depthAngle ?? 45;
         });
     },
     onShortcut: (key) => {
@@ -1710,6 +1718,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     drawControls();
     redraw();
   };
+  const projectionName = (t: Turn) =>
+    t.depthScale
+      ? 'oblique'
+      : t.pitch === VIEWS.iso.pitch && t.yaw === VIEWS.iso.yaw
+        ? 'iso'
+        : 'parallel';
   const setTurn = (next: Turn) => {
     if (reshape?.drag || reshape?.draft?.op.mode === 'base') return;
     if (reshape?.draft?.op.mode === 'net') {
@@ -1718,13 +1732,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return;
     }
     if (reshape) reshape.faceOn = false;
+    const previous = projectionName(turn);
     turn = settledTurn(next);
     turned = true;
+    if (previous !== projectionName(turn)) drawControls();
     controls
       .querySelectorAll<HTMLInputElement>('.capy-solid-turn input')
       .forEach((field) => {
         if (!field.matches(':focus'))
-          field.value = rounded(turn[field.name as keyof Turn]);
+          field.value = rounded(turn[field.name as 'pitch' | 'yaw']);
       });
     redraw();
   };
@@ -2521,7 +2537,65 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ];
   };
 
-  const turnRows = () => html`<div class="capy-solid-turn">
+  let viewOpen = false;
+  const turnRows = () => html`
+    <button class="capy-solid-add-button capy-solid-view-toggle" type="button"
+      aria-expanded=${String(viewOpen)}
+      @click=${() => {
+        viewOpen = !viewOpen;
+        drawControls();
+        redraw();
+      }}>
+      <span>${m.drawing_board_solid_view_settings()}</span><span aria-hidden="true">${viewOpen ? '−' : '+'}</span>
+    </button>
+    <div class="capy-solid-view-options">
+    <label><span>${m.drawing_board_solid_projection()}</span>
+    ${selectField({
+      ariaLabel: m.drawing_board_solid_projection(),
+      onChange: (value) =>
+        setTurn(
+          value === 'iso'
+            ? VIEWS.iso
+            : value === 'oblique'
+              ? VIEWS.oblique
+              : DEFAULT_TURN
+        ),
+      options: [
+        { label: m.drawing_board_solid_orthographic(), value: 'parallel' },
+        { label: m.drawing_board_solid_iso(), value: 'iso' },
+        { label: m.drawing_board_solid_oblique(), value: 'oblique' },
+      ],
+      value: projectionName(turn),
+    })}</label>
+    ${
+      turn.depthScale
+        ? (['depthAngle', 'depthScale'] as const).map((axis) => {
+            const angle = axis === 'depthAngle';
+            const name = angle
+              ? m.drawing_board_solid_recede()
+              : m.drawing_board_solid_scale();
+            return html`<label><span>${name}</span>${numberField({
+              ariaLabel: name,
+              max: angle ? 180 : 100,
+              min: angle ? -180 : 1,
+              onCommit: (typed) => {
+                const value = Number(typed);
+                if (typed.trim() && Number.isFinite(value))
+                  setTurn({
+                    ...turn,
+                    [axis]: angle ? value : Math.max(1, value) / 100,
+                  });
+                drawControls();
+              },
+              step: 'any',
+              value: rounded(
+                angle ? (turn.depthAngle ?? 45) : (turn.depthScale ?? 0) * 100
+              ),
+            })}</label>`;
+          })
+        : nothing
+    }
+    <div class="capy-solid-turn">
     ${(['yaw', 'pitch'] as const).map((axis) => {
       const max = axis === 'pitch' ? PITCH_MAX : 180;
       const name =
@@ -2546,7 +2620,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         })}
       </label>`;
     })}
-  </div>`;
+  </div></div>`;
 
   const editFaces = async () => {
     const part = model.form[0];
@@ -3103,6 +3177,19 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     dialog.showModal();
     observer.observe(dialog);
   };
+  const startDivision = (intersect: boolean) => {
+    const p = projection();
+    division = new EdgeDivision(
+      p,
+      figureNow(p),
+      shown(),
+      planeSnapshot(),
+      intersect
+    );
+    pointer = null;
+    drawControls();
+    redraw();
+  };
   const dividePanel = (current: EdgeDivision) =>
     current.panel(
       () => {
@@ -3167,6 +3254,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       render(shapeControls(reshape, part), controls);
       return;
     }
+    const marks = shown();
+    const solid = withSegments(solidOf(model.form), marks);
+    const hasSegments = !!solid.segments?.size;
+    const undefinedPoints = marks.some((mark) =>
+      refsOf(mark).some((ref) => 'segment' in ref && !pointOf(solid, ref))
+    );
     const segment = chosen
       ? model.markList.find((mark) => mark.id === chosen)
       : undefined;
@@ -3204,20 +3297,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
             : planes
               ? planePanel(planes, caption)
               : html`<div class="capy-solid-panel">
+          ${undefinedPoints ? html`<div class="capy-reshape-hint" role="status" data-blocked>${m.drawing_board_solid_undefined()}</div>` : nothing}
           ${
-            tool === 'point' && solidOf(model.form).markable.size > 0
-              ? html`<button class="capy-solid-add-button" type="button" @click=${() => {
-                  const p = projection();
-                  division = new EdgeDivision(
-                    p,
-                    figureNow(p),
-                    shown(),
-                    planeSnapshot()
-                  );
-                  pointer = null;
-                  drawControls();
-                  redraw();
-                }}>${m.drawing_board_divide()}</button>`
+            tool === 'point'
+              ? html`
+            ${hasSegments || solid.markable.size ? html`<button class="capy-solid-add-button" type="button" @click=${() => startDivision(false)}>${hasSegments ? m.drawing_board_solid_divide_lines() : m.drawing_board_divide()}</button>` : nothing}
+            ${hasSegments ? html`<button class="capy-solid-add-button" type="button" @click=${() => startDivision(true)}>${m.drawing_board_solid_intersection()}</button>` : nothing}
+          `
               : nothing
           }
           ${caption ?? (current ? segmentRows(current) : tool === 'label' ? labelRows() : segment && segment.type === 'length' ? dimensionRows(segment) : formRows(model.form))}
@@ -3330,7 +3416,7 @@ function openLookAround(gfx: GfxController, model: SolidElementModel) {
   board.setAttribute('data-editor-open', '');
   board.append(root);
   const theme = gfx.std.get(ThemeProvider);
-  const stored = () => settledTurn({ pitch: model.pitch, yaw: model.yaw });
+  const stored = () => settledTurn(model);
   const view = new SolidView();
   let turn = stored();
   let frame = 0;

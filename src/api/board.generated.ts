@@ -1237,6 +1237,18 @@ export const BOARD_CATALOG = {
           "value": "string"
         },
         {
+          "name": "depthScale",
+          "required": false,
+          "unset": true,
+          "value": "depthScale"
+        },
+        {
+          "name": "depthAngle",
+          "required": false,
+          "unset": true,
+          "value": "depthAngle"
+        },
+        {
           "name": "form",
           "required": true,
           "unset": false,

@@ -852,6 +852,12 @@ fn geometry_is_checked_as_the_browser_checks_it() {
     let cone_on_cube = json!([{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cone", "h": 2 }]);
     assert!(why(solid("s", &cone_on_cube, Vec::new())).contains("form does not fit"));
     let mut tilted = solid("s", &cuboid, Vec::new());
+    tilted["depthScale"] = json!(1.5);
+    assert!(why(tilted.clone()).contains("depthScale does not fit"));
+    tilted["depthScale"] = json!(0.5);
+    tilted["depthAngle"] = json!(181);
+    assert!(why(tilted.clone()).contains("depthAngle does not fit"));
+    tilted["depthAngle"] = json!(135);
     tilted["pitch"] = json!(95);
     assert!(why(tilted).contains("pitch does not fit"));
     assert!(
@@ -2733,6 +2739,30 @@ fn preview_leaves_out_text_the_renderer_cannot_draw() {
     assert_eq!(crop["omitted"], json!(["he"]));
     let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
     assert_eq!(record(&copy, "ok")["text"], "Base");
+    let state = super::board_json::update_of(&crop["board"]).unwrap();
+    webp_of(&drawn_board(state, None, &Default::default()).unwrap());
+}
+
+#[test]
+fn preview_keeps_oblique_projection_and_dependent_solid_points() {
+    let doc = first_state();
+    let on = json!([{"kind":"cube","id":"base"}]);
+    let marks = json!([
+        {"id":"M","type":"point","on":on,"at":{"part":0,"segment":"AG","other":"BH"},"text":"M"},
+        {"id":"N","type":"point","on":on,"at":{"part":0,"segment":"AG","t":0.25},"text":"N"},
+        {"id":"P","type":"point","on":on,"at":{"part":0,"segment":"AG","plane":1},"text":"P"},
+        {"id":"AG","type":"segment","on":on,"from":{"part":0,"corner":0},"to":{"part":0,"corner":6}},
+        {"id":"BH","type":"segment","on":on,"from":{"part":0,"corner":1},"to":{"part":0,"corner":7}}
+    ]);
+    let solid = json!({"type":"solid","id":"box","form":[{"id":"base","kind":"cube","a":4}],"marks":marks,
+        "depthAngle":135,"depthScale":0.5,"yaw":0,"pitch":0,"x":140,"y":100,"w":620,"h":580});
+    ask(&doc, json!([add(solid)])).unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    let rec = record(&copy, "box");
+    assert_eq!(rec["depthAngle"].as_f64(), Some(135.0));
+    assert_eq!(rec["depthScale"], 0.5);
+    assert_eq!(rec["marks"], marks);
     let state = super::board_json::update_of(&crop["board"]).unwrap();
     webp_of(&drawn_board(state, None, &Default::default()).unwrap());
 }

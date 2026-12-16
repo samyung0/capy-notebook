@@ -14,6 +14,8 @@ import {
   segmentMarks,
   settledTurn,
   type Turn,
+  turned,
+  unturned,
   type Vec,
   VIEWS,
 } from './figure';
@@ -26,6 +28,7 @@ import {
   NEW_TOPS,
   nameId,
   newForm,
+  type PointRef,
   partSizes,
   restack,
   type SolidBase,
@@ -1648,4 +1651,75 @@ it('draws the arms of a face angle whole in a notch of a custom solid that faces
     'solid',
     'solid',
   ]);
+});
+
+it('keeps the front true, recedes half a unit, and reverses oblique face picks', () => {
+  const t = VIEWS.oblique;
+  const [x, y] = turned([0, 0, -1], t);
+  expect(x).toBeCloseTo(Math.SQRT1_2 / 2);
+  expect(y).toBeCloseTo(x);
+  expect(turned([3, 2, 0], t).slice(0, 2)).toEqual([3, 2]);
+  for (const turn of [
+    t,
+    { ...t, depthAngle: 135, pitch: 21, yaw: 43 },
+    VIEWS.iso,
+  ]) {
+    const p = projected(cuboid, turn);
+    const q = p.solid.vertices[0];
+    const hit = p.toPlane(p.onScreen(q), q, [0, 0, 1]);
+    q.forEach((v, i) => {
+      expect(hit?.[i]).toBeCloseTo(v, 9);
+      expect(unturned(turned(q, turn), turn)[i]).toBeCloseTo(v, 9);
+    });
+  }
+  for (const d of [0, 1, 2]) {
+    const [u, v] = turned([+(d === 0), +(d === 1), +(d === 2)], VIEWS.iso);
+    expect(Math.hypot(u, v)).toBeCloseTo(Math.sqrt(2 / 3), 9);
+  }
+  const sphere = draw(stack(NEW_PARTS.sphere), t);
+  expect(sphere.edges.some((line) => line.length === 73)).toBe(true);
+});
+
+it('chains true 3D intersections in any order and restores missing dependencies', () => {
+  const on = made('cuboid');
+  const corner = (corner: number) => ({ corner, part: 0 });
+  const cross = { other: 'BH', part: 0, segment: 'AG' };
+  const line = (id: string, from: PointRef, to: PointRef): SolidMark => ({
+    from,
+    id,
+    on,
+    to,
+    type: 'segment',
+  });
+  const point = (id: string, at: PointRef): SolidMark => ({
+    at,
+    id,
+    on,
+    text: id,
+    type: 'point',
+  });
+  const marks = [
+    point('N', { part: 0, segment: 'CM', t: 0.5 }),
+    point('M', cross),
+    point('F', { part: 0, plane: 1, segment: 'CM' }),
+    line('CM', corner(2), cross),
+    line('AG', corner(0), corner(6)),
+    line('BH', corner(1), corner(7)),
+  ];
+  for (const mark of marks) expect(isSolidMark(mark, isId)).toBe(true);
+  const p = projected(cuboid, VIEWS.oblique);
+  const broken = figureOf(p, 'dashed', [
+    ...marks.slice(0, -1),
+    line('BH', corner(1), corner(3)),
+  ]);
+  expect(marked(broken, 'N')).toBeUndefined();
+  const f = figureOf(p, 'dashed', marks);
+  expect(marked(f, 'M')?.dot).toEqual(p.centre);
+  const c = pointOf(p.solid, corner(2))!;
+  expect(marked(f, 'N')?.dot).toEqual(p.onScreen(mul(c, 0.5)));
+  expect(marked(f, 'F')?.dot).toEqual(p.onScreen(mul(c, -1)));
+  const cycle = figureOf(p, 'dashed', [
+    line('loop', corner(0), { part: 0, segment: 'loop', t: 0.5 }),
+  ]);
+  expect(cycle.marks).toEqual([]);
 });

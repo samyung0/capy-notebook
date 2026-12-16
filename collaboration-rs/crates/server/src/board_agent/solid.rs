@@ -189,6 +189,18 @@ impl Refs {
         let Some(value) = value.and_then(object) else {
             return false;
         };
+        if value.contains_key("segment") {
+            let Some(id) = text(value.get("segment")).filter(|id| is_id(id)) else {
+                return false;
+            };
+            return self.part(value)
+                && ((keys_are(value, &["part", "segment", "other"])
+                    && text(value.get("other")).is_some_and(|other| other != id && is_id(other)))
+                    || (keys_are(value, &["part", "segment", "plane"])
+                        && is_index(value.get("plane"), self.faces))
+                    || (keys_are(value, &["part", "segment", "t"])
+                        && is_share(value.get("t"), 0.0)));
+        }
         if value.contains_key("corner") {
             return self.corner_at(value);
         }

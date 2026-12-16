@@ -3208,6 +3208,31 @@ input:where([type="text"], [type="range"], [type="checkbox"]) {
   border-radius: 6px;
 }
 
+.capy-solid-panel .capy-solid-view-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 10px;
+}
+
+.capy-solid-view-options {
+  display: none;
+}
+
+.capy-solid-view-toggle[aria-expanded="true"] + .capy-solid-view-options {
+  display: contents;
+}
+
+@container viewport (width >= 420px) {
+  .capy-solid-panel .capy-solid-view-toggle {
+    display: none;
+  }
+  .capy-solid-view-options {
+    display: contents;
+  }
+}
+
 .capy-solid-add-button:disabled {
   cursor: default;
   opacity: 0.45;
