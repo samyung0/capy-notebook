@@ -24,6 +24,12 @@ Then place it: in a note with `![caption](asset:<id>)` (the notes topic), in a q
 
 Capy does not shrink or convert anything as the app does in the browser: resize or re-encode first, for example with sips or ImageMagick for images and ffmpeg for audio.
 
+## Chemical drawings
+
+Use the destination’s editable formula for a chemical equation. Give it ordinary LaTeX such as `2\mathrm{H}_2 + \mathrm{O}_2 \rightarrow 2\mathrm{H}_2\mathrm{O}`. Keep the supplied coefficients.
+
+For structures and reactions, render locally and inspect the picture before uploading. For example, with Python RDKit use `rdMolDraw2D.MolDraw2DCairo(960, 480)`, set `drawer.drawOptions().includeMetadata = False`, call `DrawMolecule` or `DrawReaction`, then `FinishDrawing()` and write `GetDrawingText()` as PNG. Use 1440 × 720 for fine detail. Follow the material image steps above. Use a neutral filename and caption for assessment images and check that neither the picture nor its metadata gives away the answer. Raw structure files and interactive model data are outside this upload path.
+
 ## Answers
 
 The PUT answers 201 with `{type: "file", id, name, status}` for a file or `{type: "asset", id, name}` for an image or audio clip, or an error as `{code, message}`:

@@ -2857,3 +2857,5 @@ verification. Email
 delivery and the CI editor performance gate remain to verify. The final responsive recheck covers the approved desktop and phone
 layouts, dedicated quiz edit routing and MathLive touch/physical entry; a focused
 browser regression test verifies formula input survives commit and reopening.
+
+Chemical structures use the ordinary question picture path. The file and 3D preview stay in the author’s browser. Only the flattened image is placed. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.

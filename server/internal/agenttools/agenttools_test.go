@@ -227,7 +227,7 @@ func TestRetentionBetweenMessages(t *testing.T) {
 		RetainCitedPassages: {"search_workspace", "read_document", "search_web", "search_files_content"},
 		RetainUsedExcerpts:  {"read_library"},
 		RetainNone: {
-			"capture_page", "capture_library_page", "read_skill",
+			"capture_page", "capture_library_page", "read_skill", "draw_chemistry",
 			"resolve_source_change", "inspect_document", "list_trashed_files", "inspect_office_document",
 		},
 	}

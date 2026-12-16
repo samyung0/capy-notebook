@@ -1100,6 +1100,12 @@ func Definitions() []Definition {
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpLibraryRead},
 		}),
+		chatTool(Definition{
+			Name: "draw_chemistry", Scopes: both, Retention: RetainNone,
+			Description: "Draw a molecule or reaction for a note or quiz. Provide one SMILES or reaction SMILES string, up to 100 atoms. Choose detailed for dense structures. Use the returned figure id in this turn only, with a neutral caption. Use ordinary LaTeX for chemical equations.",
+			InputSchema: obj(map[string]any{"smiles": str("Example CCO or CCO.O=O>>CC(=O)O.O"), "detailed": map[string]any{"type": "boolean"}}, "smiles", "detailed"),
+			Concurrency: "read", RequiredOperations: []Operation{OpMaterialCreate},
+		}),
 		// Library figures only for now; the learner's own images join as a
 		// second group once their pictures carry descriptions (Epo 2026-10-30).
 		chatTool(Definition{
@@ -1230,10 +1236,9 @@ func Definitions() []Definition {
 			Name:      "add_question_media",
 			Scopes:    both,
 			Retention: RetainFull,
-			Description: "Add a chart, a plot or a library figure to one quiz question, shown after " +
-				`its text. A figure is one read_library or search_images listed: {"type": "figure", "id": ` +
-				`"<figure id>", "caption": "what it shows"}; the question shows it with its printed ` +
-				`credit and the quiz credits its book. Example: {"quiz_id": "mat_1", "question_id": "q_3f9a1c2b7e", ` +
+			Description: "Add a chart, a plot or a figure to one quiz question, shown after " +
+				`its text. A figure is one read_library, search_images or draw_chemistry listed: {"type": "figure", "id": ` +
+				`"<figure id>", "caption": "what it shows"}; library figures include their printed credit. Example: {"quiz_id": "mat_1", "question_id": "q_3f9a1c2b7e", ` +
 				`"media": {"type": "plot", "title": "Action potential", "xTitle": "Time (ms)", "yTitle": ` +
 				`"Membrane potential (mV)", "series": [{"name": "Vm", "points": [[0, -70], [1, 30], ` +
 				`[2, -80], [4, -70]]}]}}`,

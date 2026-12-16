@@ -2392,3 +2392,11 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 - QuestionCard, QuestionView, validation, PartKey and note export tests cover authoring, public previews and limits. AssignmentSettingsTab, NewAssignmentDialog and ApproveTab tests cover online-only delivery and entering a staff grade on a mixed question.
 
 - Picture budget (2026-12-16). `server/internal/boardjson/boardjson_test.go` counts repeated placements. `server/internal/boardpictures/boardpictures_test.go` checks row and actual byte totals. `server/internal/store/canvas_pictures_test.go` checks separate canvas budgets and inherited files. `collaboration-rs/crates/server/src/board_agent/tests.rs` checks the aggregate after base64 decoding. `DrawingBoardScreen.test.tsx` covers the combined answer at Done.
+
+### Chemistry and image import
+
+- `src/features/chemistry/source.test.ts` covers source size, single structures, reaction components and coordinate checks. `src/features/blocksuite/canvasCopy.test.ts` checks model removal on a question copy.
+- `collaboration-rs/crates/server/src/board_agent/tests.rs` covers moves and replacements of model-backed pictures.
+- `pipeline/tests/test_chemistry.py` checks rendered PNGs, metadata, per-turn reuse and bounds. `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
+- `server/internal/httpapi/agent_figures_test.go` checks a chemistry PNG. `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages and general scaler selection.
+- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, a still without WebGL, editable equations, flashcard stills and reaction insertion in quizzes.

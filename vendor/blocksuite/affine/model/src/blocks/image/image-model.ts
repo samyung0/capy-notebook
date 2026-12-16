@@ -15,6 +15,7 @@ import { ImageBlockTransformer } from './image-transformer.js';
 
 export type ImageBlockProps = {
   caption?: string;
+  model3d?: string;
   sourceId?: string;
   width?: number;
   height?: number;
@@ -27,6 +28,7 @@ export type ImageBlockProps = {
 
 const defaultImageProps: ImageBlockProps = {
   caption: '',
+  model3d: undefined,
   sourceId: '',
   width: 0,
   height: 0,

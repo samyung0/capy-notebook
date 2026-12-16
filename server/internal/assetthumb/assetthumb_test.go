@@ -61,6 +61,59 @@ func TestMakeScalesCutsAndFlattens(t *testing.T) {
 	}
 }
 
+// A single coloured source pixel can be part of a fine bond or small glyph.
+// Move it through every position in a block and verify its full contribution.
+func TestMakeAveragesOpaquePNGBlocks(t *testing.T) {
+	for _, scale := range []int{2, 3} {
+		src := onWhite(Width*scale, 10*scale)
+		want := onWhite(Width, 10)
+		n := scale * scale
+		mean := func(channel int) uint8 { return uint8((255*(n-1) + channel + n/2) / n) }
+		for y := range 10 {
+			for x := range Width {
+				if (x+y)%5 == 0 {
+					continue
+				}
+				src.SetRGBA(x*scale+x%scale, y*scale+y%scale, color.RGBA{R: 12, G: 70, B: 210, A: 255})
+				want.SetRGBA(x, y, color.RGBA{R: mean(12), G: mean(70), B: mean(210), A: 255})
+			}
+		}
+		var jpegWant bytes.Buffer
+		if err := jpeg.Encode(&jpegWant, want, &jpeg.Options{Quality: quality}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Make(encodePNG(t, src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, jpegWant.Bytes()) {
+			t.Fatalf("%d× thumbnail differs from averaged pixels", scale)
+		}
+	}
+}
+
+func TestAveragePNGEligibility(t *testing.T) {
+	// Browser canvases can encode an alpha channel even on white.
+	img := image.NewNRGBA(image.Rect(0, 0, 2*Width, 20))
+	for i := 3; i < len(img.Pix); i += 4 {
+		img.Pix[i] = 255
+	}
+	if averagePNG(img) == nil {
+		t.Fatal("opaque NRGBA should use block averaging")
+	}
+	img.Pix[len(img.Pix)-1] = 254
+	for name, input := range map[string]image.Image{
+		"alpha":          img,
+		"partial row":    onWhite(2*Width, 21),
+		"partial column": onWhite(2*Width+1, 20),
+		"cropped":        onWhite(2*Width, 2*(MaxHeight+1)),
+	} {
+		if averagePNG(input) != nil {
+			t.Errorf("%s needs the general scaler", name)
+		}
+	}
+}
+
 // The cut keeps the top: a tall image black above and white below shows
 // only black.
 func TestMakeKeepsTheTop(t *testing.T) {

@@ -744,6 +744,9 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 current.clone()
             };
             let (mut stored, children) = self.compose_block(block, kind, set, &base, !replace)?;
+            // The viewer's coordinates belong to the original picture. Agents
+            // see and edit only the picture and cannot supply model data.
+            stored.remove("prop:model3d");
             // A replace is built as an add is: the blocks below are the
             // record's, none when it names none.
             let children = if replace {
@@ -774,6 +777,13 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                     }
                 }
                 None => rules::block_fits(self.board, id, &stored).map_err(Refusal::invalid)?,
+            }
+            if self.board == rules::Board::Workspace
+                && kind == "image"
+                && current.get("prop:sourceId") == stored.get("prop:sourceId")
+                && let Some(model) = current.get("prop:model3d")
+            {
+                stored.insert("prop:model3d".into(), model.clone());
             }
             sync(txn, &map, &current, &stored);
         } else {

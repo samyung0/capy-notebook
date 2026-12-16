@@ -248,6 +248,8 @@ export async function prepareCanvasCopy(
       for (const id of descendants) {
         const block = blocks.get(id) as RecordMap;
         const copy = block.clone();
+        // Only the approved view may travel to a question or answer.
+        copy.delete('prop:model3d');
         copy.set('sys:id', newId(id));
         copy.set(
           'sys:children',

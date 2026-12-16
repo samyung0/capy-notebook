@@ -809,6 +809,24 @@ export function mountDrawingBoard(
   // (the menu, the page's presence layer) is removed by whoever put it there.
   const board = document.createElement('div');
   board.className = 'affine-edgeless-viewport capy-board';
+  if (options.board === 'workspace') {
+    board.addEventListener('capy-model-view', async (event) => {
+      const { id, still } = (
+        event as CustomEvent<{ id: string; still: string }>
+      ).detail;
+      const image = store.getModelById(id) as ImageBlockModel | null;
+      const data = image?.props.model3d;
+      if (
+        typeof data !== 'string' ||
+        typeof still !== 'string' ||
+        !still.startsWith('blob:')
+      )
+        return;
+      const { openModel } = await import('@/features/chemistry/panel');
+      if (board.isConnected && image?.props.model3d === data)
+        await openModel(data, still);
+    });
+  }
   const drawnEnd = board.appendChild(document.createComment(''));
   container.prepend(board);
   render(std.render(), board, { renderBefore: drawnEnd });

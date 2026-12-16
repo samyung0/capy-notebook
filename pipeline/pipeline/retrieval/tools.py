@@ -49,6 +49,7 @@ from ..store import blobstore
 from . import (
     accounting,
     capture,
+    chemistry,
     contract,
     deck,
     library,
@@ -196,6 +197,9 @@ class ToolContext:
     # Library figures search_images showed this turn, by id, with the excerpt
     # that lists each: a write may place them as if that excerpt were read.
     shown_figures: dict[str, str] = field(default_factory=dict)
+    # Kept out of tool history and discarded when this turn ends.
+    chemistry_images: dict[str, tuple[bytes, int]] = field(default_factory=dict)
+    chemistry_calls: int = 0
     # What the turn message tells the model about the learner: the file or
     # material they have open, and their saved study preferences.
     open_resource: dict[str, Any] = field(default_factory=dict)
@@ -2328,6 +2332,30 @@ def with_repairs(result: ToolResult, found: questions.Check) -> ToolResult:
     return result
 
 
+async def _draw_chemistry(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    smiles, detailed = args.get("smiles"), args.get("detailed")
+    if not isinstance(smiles, str) or type(detailed) is not bool:
+        return _refused("Supply smiles and a boolean detailed flag.")
+    width = 1440 if detailed else 960
+    key = "chem_" + hashlib.sha256(f"{width}:{smiles}".encode()).hexdigest()[:24]
+    if key not in ctx.chemistry_images:
+        if ctx.chemistry_calls >= MAX_IMAGES:
+            return _refused(
+                "No more chemistry drawings this turn.", code="limit_reached"
+            )
+        ctx.chemistry_calls += 1
+        try:
+            png = await chemistry.render(smiles, width)
+        except ValueError as exc:
+            return _refused(str(exc))
+        ctx.chemistry_images[key] = (png, width)
+    return _result(
+        f"Drawn at {width} × {width // 2}. Use ![caption](figure:{key}) in a note "
+        f'or add_question_media with {{"type":"figure","id":"{key}","caption":"..."}} '
+        "this turn. Give a neutral caption that does not disclose the answer."
+    )
+
+
 # ------------------------------------------------------------ note figures
 
 # A library figure placed in note markdown, its title the size. The note
@@ -2355,11 +2383,12 @@ class NoteFigures:
 
     markdown: list[str]
     figures: dict[str, library.Figure] = field(default_factory=dict)
+    generated: dict[str, bytes] = field(default_factory=dict)
     excerpt_ids: list[str] = field(default_factory=list)
     links: int = 0
 
     async def render(self) -> dict[str, bytes] | ToolResult:
-        images: dict[str, bytes] = {}
+        images = dict(self.generated)
         for figure in self.figures.values():
             rendered = await render_figure(figure)
             if isinstance(rendered, ToolResult):
@@ -2470,12 +2499,21 @@ async def note_figures(
             + ", ".join(f'"{size}"' for size in sorted(sizes))
             + "."
         )
-    checked = await library_figures(ctx, refs)
+    generated = {
+        ref: ctx.chemistry_images[ref][0] for ref in refs if ref in ctx.chemistry_images
+    }
+    checked = (
+        await library_figures(ctx, [ref for ref in refs if ref not in generated])
+        if len(generated) != len(refs)
+        else ({}, [])
+    )
     if isinstance(checked, ToolResult):
         return checked
     found, excerpts = checked
 
     def caption(match: re.Match[str]) -> str:
+        if match.group(2) in generated:
+            return match.group(0)
         figure = found[match.group(2)]
         size = (match.group(3) or "").strip()
         title = f' "{size}"' if size else ""
@@ -2486,6 +2524,7 @@ async def note_figures(
     return NoteFigures(
         markdown=[FIGURE_IMAGE.sub(caption, text) for text in markdown],
         figures=found,
+        generated=generated,
         excerpt_ids=excerpts,
         links=links,
     )
@@ -4397,7 +4436,21 @@ async def write_media(
     figure, shown, caption = None, [], ""
     is_figure = isinstance(media, dict) and media.get("type") == "figure"
     figure_id = media.get("id") if is_figure else None
-    if isinstance(figure_id, str) and figure_id.strip():
+    images: dict[str, bytes] = {}
+    if isinstance(figure_id, str) and figure_id in ctx.chemistry_images:
+        caption = " ".join(str(media.get("caption") or "").split())
+        if not caption or len(caption) > min(
+            QUESTION_DESCRIPTION_MAX, QUESTION_METADATA_MAX
+        ):
+            found.call.append(
+                "media.caption: supply a short neutral description for the drawing"
+            )
+        else:
+            images[figure_id], width = ctx.chemistry_images[figure_id]
+            media = questions.figure_block(
+                figure_id, (width, width // 2), caption, caption
+            )
+    elif isinstance(figure_id, str) and figure_id.strip():
         checked = await library_figures(ctx, [figure_id])
         if isinstance(checked, ToolResult):
             return _also(checked, found)
@@ -4433,7 +4486,6 @@ async def write_media(
         summary, listing = questions.refusal(found)
         return _refused(summary, detail=listing)
     books, credited = prepared
-    images: dict[str, bytes] = {}
     if figure is not None:
         rendered = await render_figure(figure)
         if isinstance(rendered, ToolResult):
@@ -4619,6 +4671,7 @@ _register("search_workspace", _search_workspace)
 _register("search_library", _search_library)
 _register("read_library", _read_library)
 _register("search_images", _search_images)
+_register("draw_chemistry", _draw_chemistry)
 _register("search_web", _search_web)
 _register("read_skill", _read_skill)
 _register("capture_library_page", _capture_library_page)

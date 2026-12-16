@@ -32,6 +32,9 @@ patchedDependencies:
 importers:
   .:
     dependencies:
+      3dmol:
+        specifier: 3.0.0
+        version: 3.0.0
       "@ai-sdk/react":
         specifier: ^4.0.16
         version: 4.0.61(react@19.2.8)(zod@4.6.7)
@@ -221,6 +224,9 @@ importers:
       "@radix-ui/react-slot":
         specifier: 1.3.3
         version: 1.3.3(@types/react@19.2.18)(react@19.2.8)
+      "@rdkit/rdkit":
+        specifier: 2026.9.3
+        version: 2026.9.3
       "@runno/wasi":
         specifier: 0.10.3
         version: 0.10.3
@@ -299,6 +305,9 @@ importers:
       mermaid:
         specifier: ^11.16.0
         version: 11.16.1
+      mhchemparser:
+        specifier: 4.2.1
+        version: 4.2.1
       opentype.js:
         specifier: 1.3.4
         version: 1.3.4
@@ -4026,6 +4035,13 @@ importers:
         version: 13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497)
 
 packages:
+  3dmol@3.0.0:
+    resolution:
+      {
+        integrity: sha512-GP7Q9w3zLe+MQh9M5uHWGpz8sTp23g9G0f+bCMGCchzy5/4TgjRMY7du+XWYYSNzu9YCJ1jUFJZYIM6ja0/c0Q==,
+      }
+    engines: { node: ">=24.0.0", npm: ">=10" }
+
   "@ai-sdk/gateway@3.0.13":
     resolution:
       {
@@ -8036,6 +8052,12 @@ packages:
     resolution:
       {
         integrity: sha512-JtyZR+mqgBibTo8xea3B6ZRmzZiM/YeVBtUkas6zMuXjAlfIFIW2FgqeM9eLyvEaYX66vr6DJMK+4U6LV0KhNw==,
+      }
+
+  "@rdkit/rdkit@2026.9.3":
+    resolution:
+      {
+        integrity: sha512-95tRQOv/ouVdi132vuLJGiTFhBWkfCM3bTANHWd6l7cBroilbkNfrfpaKiSMuiELy2i98TF1gRnlBTaedbXXqw==,
       }
 
   "@react-dnd/asap@5.0.2":
@@ -13121,6 +13143,12 @@ packages:
         integrity: sha512-m3Ofv/X/tV8Y3tHXLohcuVuhWKo7BBq62cqY15etqmLxg2DZ34AGGgQDeR+SCta2+zICb1NX83af0GJmbQ1++g==,
       }
 
+  iobuffer@5.4.0:
+    resolution:
+      {
+        integrity: sha512-DRebOWuqDvxunfkNJAlc3IzWIPD5xVxwUNbHr7xKB8E6aLJxIPfNX3CoMJghcFjpv6RWQsrcJbghtEwSPoJqMA==,
+      }
+
   is-absolute-url@4.0.1:
     resolution:
       {
@@ -14125,6 +14153,12 @@ packages:
         integrity: sha512-TQsq6u22fAn3rek5VOubrhKPo1g5hwC3FXUN9hiyupTckcYiGuuKGkNQrKYwGJkXUxZdojwRG46gsSCFZMDp4g==,
       }
 
+  mhchemparser@4.2.1:
+    resolution:
+      {
+        integrity: sha512-kYmyrCirqJf3zZ9t/0wGgRZ4/ZJw//VwaRVGA75C4nhE60vtnIzhl9J9ndkX/h6hxSN7pjg/cE0VxbnNM+bnDQ==,
+      }
+
   microdiff@1.6.0:
     resolution:
       {
@@ -14510,6 +14544,12 @@ packages:
         integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==,
       }
 
+  netcdfjs@3.0.0:
+    resolution:
+      {
+        integrity: sha512-LOvT8KkC308qtpUkcBPiCMBtii7ZQCN6LxcVheWgyUeZ6DQWcpSRFV9dcVXLj/2eHZ/bre9tV5HTH4Sf93vrFw==,
+      }
+
   neverpanic@0.0.8:
     resolution:
       {
@@ -14761,6 +14801,12 @@ packages:
     resolution:
       {
         integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==,
+      }
+
+  pako@2.2.0:
+    resolution:
+      {
+        integrity: sha512-zJq6RP/5q+TO2OpFV3FHzlPnFjmkb7Nc99a5SNjJE+uu/PkpChs+NIZSSzbBoD+6kjiISXjfYdwj1ZRQ81dz/w==,
       }
 
   param-case@3.0.4:
@@ -16863,6 +16909,12 @@ packages:
     peerDependencies:
       browserslist: ">= 4.21.0"
 
+  upng-js@2.1.0:
+    resolution:
+      {
+        integrity: sha512-d3xzZzpMP64YkjP5pr8gNyvBt7dLk/uGI67EctzDuVp4lCZyVMo0aJO6l/VDlgbInJYDY6cnClLoBp29eKWI6g==,
+      }
+
   upper-case-first@2.0.2:
     resolution:
       {
@@ -17634,6 +17686,13 @@ packages:
       }
 
 snapshots:
+  3dmol@3.0.0:
+    dependencies:
+      iobuffer: 5.4.0
+      netcdfjs: 3.0.0
+      pako: 2.2.0
+      upng-js: 2.1.0
+
   "@ai-sdk/gateway@3.0.13(zod@4.6.7)":
     dependencies:
       "@ai-sdk/provider": 3.0.2
@@ -20345,6 +20404,8 @@ snapshots:
       "@types/react-dom": 19.2.4(@types/react@19.2.18)
 
   "@radix-ui/rect@1.1.3": {}
+
+  "@rdkit/rdkit@2026.9.3": {}
 
   "@react-dnd/asap@5.0.2": {}
 
@@ -23641,6 +23702,8 @@ snapshots:
       "@formatjs/icu-messageformat-parser": 2.11.4
       tslib: 2.8.1
 
+  iobuffer@5.4.0: {}
+
   is-absolute-url@4.0.1: {}
 
   is-alphabetical@2.0.1: {}
@@ -24317,6 +24380,8 @@ snapshots:
       ts-dedent: 2.3.0
       uuid: 14.0.1
 
+  mhchemparser@4.2.1: {}
+
   microdiff@1.6.0: {}
 
   micromark-core-commonmark@2.0.3:
@@ -24686,6 +24751,10 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
+  netcdfjs@3.0.0:
+    dependencies:
+      iobuffer: 5.4.0
+
   neverpanic@0.0.8: {}
 
   next-tick@0.2.2: {}
@@ -24858,6 +24927,8 @@ snapshots:
   pako@0.2.9: {}
 
   pako@1.0.11: {}
+
+  pako@2.2.0: {}
 
   param-case@3.0.4:
     dependencies:
@@ -26358,6 +26429,10 @@ snapshots:
       browserslist: 4.28.7
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  upng-js@2.1.0:
+    dependencies:
+      pako: 1.0.11
 
   upper-case-first@2.0.2:
     dependencies:

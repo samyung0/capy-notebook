@@ -9047,3 +9047,5 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   their footnote numbers and BlockSuite's missing-picture card ("Image", "Image not found")
   are pinned to `"Google Sans Flex Soft"` (`chrome.css`, `drawingBoard.css`), and the
   server's picture draws them in the matching static TTFs as well.
+
+The note image placeholder offers Chemical structure. [Chemistry imports](../embeds.md#chemical-equations-structures-and-models) keep an optional viewer on the image node. Replacing that image clears its model. On workspace boards the image block carries `prop:model3d`. The agent sees the picture and can move it while preserving its viewer. Changing the asset drops the coordinates. The formula menu also accepts chemical notation.

@@ -324,6 +324,29 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
                 @error=${this._handleError}
               />
             </div>
+            ${when(
+              this.model.props.model3d,
+              () =>
+                html`<button
+                  type="button"
+                  class="capy-model-view"
+                  data-model-id=${this.model.id}
+                  @pointerdown=${(event: Event) => event.stopPropagation()}
+                  @mousedown=${(event: Event) => event.stopPropagation()}
+                  @click=${(event: Event) => {
+               event.stopPropagation();
+               this.dispatchEvent(
+                 new CustomEvent('capy-model-view', {
+                   detail: { id: this.model.id, still: blobUrl },
+                   bubbles: true,
+                   composed: true,
+                 })
+               );
+             }}
+                >
+                  3D
+                </button>`
+            )}
             ${when(loading, () => html`<div class="loading">${icon}</div>`)}
             ${when(
               Boolean(error && description),

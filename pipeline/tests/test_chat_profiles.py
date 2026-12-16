@@ -288,6 +288,7 @@ def test_the_account_profile_offers_the_account_tools():
         "create_material",
         "add_questions",
         "add_question_media",
+        "draw_chemistry",
         "create_deck",
         "write_slide",
         "inspect_document",

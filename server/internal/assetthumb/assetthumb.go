@@ -52,7 +52,7 @@ func Make(data []byte) ([]byte, error) {
 	if config.Width < 1 || config.Height < 1 || config.Width > imagecheck.MaxSide || config.Height > imagecheck.MaxSide {
 		return nil, fmt.Errorf("image is %dx%d", config.Width, config.Height)
 	}
-	src, _, err := image.Decode(bytes.NewReader(data))
+	src, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,10 @@ func Make(data []byte) ([]byte, error) {
 		draw.CatmullRom.Scale(small, small.Bounds(), src, b, draw.Over, nil)
 		dst = orient(small, o)
 		dst = dst.SubImage(image.Rect(0, 0, w, min(MaxHeight, h))).(*image.RGBA)
-	} else {
+	} else if format == "png" {
+		dst = averagePNG(src)
+	}
+	if dst == nil {
 		w := min(Width, b.Dx())
 		h := min(MaxHeight, (b.Dy()*w+b.Dx()-1)/b.Dx())
 		// The source rows that scale to the kept h rows.
@@ -87,6 +90,61 @@ func Make(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// averagePNG shrinks an opaque 2× or 3× drawing with one square of source
+// pixels per output pixel. This keeps fine strokes without the intermediate
+// scaling buffer. Leave cropping and compositing to the general scaler.
+func averagePNG(src image.Image) *image.RGBA {
+	b := src.Bounds()
+	if b.Dx() != 2*Width && b.Dx() != 3*Width {
+		return nil
+	}
+	scale := b.Dx() / Width
+	if b.Dy()%scale != 0 || b.Dy()/scale > MaxHeight {
+		return nil
+	}
+	// RGBA and NRGBA have identical channels when all pixels are opaque.
+	var pix []byte
+	var stride int
+	switch m := src.(type) {
+	case *image.RGBA:
+		if !m.Opaque() {
+			return nil
+		}
+		pix, stride = m.Pix, m.Stride
+	case *image.NRGBA:
+		if !m.Opaque() {
+			return nil
+		}
+		pix, stride = m.Pix, m.Stride
+	default:
+		return nil
+	}
+
+	dst := image.NewRGBA(image.Rect(0, 0, Width, b.Dy()/scale))
+	n := scale * scale
+	for y := range dst.Rect.Dy() {
+		for x := range Width {
+			var red, green, blue int
+			for dy := range scale {
+				i := (y*scale+dy)*stride + x*scale*4
+				for range scale {
+					red += int(pix[i])
+					green += int(pix[i+1])
+					blue += int(pix[i+2])
+					i += 4
+				}
+			}
+			dst.SetRGBA(x, y, color.RGBA{
+				R: uint8((red + n/2) / n),
+				G: uint8((green + n/2) / n),
+				B: uint8((blue + n/2) / n),
+				A: 255,
+			})
+		}
+	}
+	return dst
 }
 
 func onWhite(w, h int) *image.RGBA {

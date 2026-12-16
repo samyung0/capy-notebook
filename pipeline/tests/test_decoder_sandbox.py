@@ -921,3 +921,13 @@ def test_page_chunks_bundle_evidence_matches_the_helper(tmp_path: Path) -> None:
     frozen = page_evidence((folder / "source.pdf").read_bytes(), blocks)
 
     assert decode.page_evidence(folder / "source.pdf", blocks) == frozen
+
+
+def test_portable_wait_without_waitid(monkeypatch):
+    monkeypatch.delattr(os, "waitid", raising=False)
+    result = capy_sandbox.run(
+        [sys.executable, "-c", "print('ready')"],
+        decode._policy(None, 2),
+        max_output=64,
+    )
+    assert result.returncode == 0 and result.stdout.strip() == b"ready"

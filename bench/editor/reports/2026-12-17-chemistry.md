@@ -60,3 +60,29 @@ Use the [trial scripts](../scripts/chemistry/) in a disposable scratch directory
 2. In the isolated Python 3.11.18 pipeline image, install wheels for rdkit 2026.3.3, numpy 2.3.5 and pillow 12.2.0 in temporary storage. Set `OPENBLAS_NUM_THREADS=1`. Run `python native.py molecule 960` and repeat at the other widths. Run `python native.py reaction 1440`. The container allowed 768 MiB including temporary package files.
 3. In Node 22.24.0 use mhchemparser 4.2.1 and @resvg/resvg-js 2.6.2 with `RAYON_NUM_THREADS=1`. Place KaTeX 0.19.1's katex.min.js and @rdkit/rdkit 2026.9.3's RDKit_minimal.js and RDKit_minimal.wasm beside trial.mjs in a CommonJS package directory. Run `node trial.mjs equation`, `node trial.mjs molecule 1440 paced` and `node trial.mjs reaction 1440 paced`. Repeat at the listed widths. Omit paced for the tight loop. See [batch](2026-12-17-ingest/linux-results.txt) and [paced](2026-12-17-ingest/linux-paced.txt) output. The two extra RSS figures on paced-run headings are first and final RSS in KiB.
 4. Run `./thumb molecule*.png reaction1440.png` for each renderer. For the optional visual comparison, use `SAVE_THUMBS=1 ./thumb molecule1440.png` on opaque, landscape PNGs with integer scale. Additional browser examples used the same molecules and reaction as the standalone [feasibility trial](../../../artifacts/2026-12-17-specialist-embeds.md).
+
+For the original thumbnail baseline use `f918b0d2a`. Later versions of `assetthumb.Make` include [the measured fast path](2026-12-17-editor-thumbnails.md). Chat uses disposable processes for isolation, so budget for a cold draw on each new input.
+
+## Integrated chat sandbox
+
+After integration I repeated the isolated Linux trial with the same image and wheels, one CPU, 768 MiB container and the actual Python module. I called `await pipeline.retrieval.chemistry.render(smiles, width)` five times per case with a fresh child each time, timing each call with `time.perf_counter()`. This bypasses the per-turn reuse in the tool. The measurements include process startup, confinement and imports. No storage, quota transaction or thumbnailing ran in these calls.
+
+| SMILES | Width | Wall time (ms) | PNG (bytes) | Peak child RSS so far (KiB) |
+| --- | ---: | --- | ---: | ---: |
+| `CC(=O)Oc1ccccc1C(=O)O` | 960 | 594, 565, 524, 557, 559 | 28469 | 86056 |
+| `CCO.O=O>>CC(=O)O.O` | 1440 | 580, 565, 551, 582, 563 | 25802 | 87632 |
+
+RSS is the cumulative maximum from `getrusage(RUSAGE_CHILDREN)`. A retrieval process serializes these child draws. The measurements describe a single caller, with contention unmeasured.
+
+## Browser modules
+
+An isolated minified Vite 6.4.6 build of `src/features/chemistry/render.ts` on the Mac, with ES workers and the application's source and Paraglide aliases, produced these sizes. Counts use Node gzip on each build output, before CDN compression. Production chunk splitting can change them.
+
+| On-demand module | Bytes | Gzip bytes |
+| --- | ---: | ---: |
+| mhchemparser | 35306 | 8809 |
+| 3Dmol | 629204 | 183810 |
+| 2D structure worker | 66273 | 23208 |
+| RDKit WASM | 7493201 | 2439042 |
+
+The 3D viewer takes the model from the document. Opening it does not start the 2D worker. A saved still alone requires neither engine.

@@ -251,6 +251,10 @@ which drew only icons before. Audio gets none.
   480 px wide (narrower images are not enlarged; 200 px before 2026-12-08),
   cut at 960 px tall from the top, flattened on white, JPEG quality 70. A 2400 x 2400
   photo took about 280 ms and came out at 9.5 KB (developer PC, 2026-10-29).
+- Opaque RGBA or NRGBA PNGs exactly 960 or 1440 px wide and with a height that
+  reduces evenly to at most 960 px use a 2 × 2 or 3 × 3 block average.
+  Transparency, odd remainders and cropping use the general scaler.
+  [Local costs and visual checks](../bench/editor/reports/2026-12-17-editor-thumbnails.md).
 - A small room, after the response: at most two batches at once (an upload is
   one image, an agent write all its figures, made one after another), each
   image's put within 3 s (`assetthumb.PutWindow`). A batch that finds both

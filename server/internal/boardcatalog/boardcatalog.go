@@ -557,6 +557,7 @@ func Get() Catalog {
 				Assets: Assets{File: "material"}, Picture: "refused", Card: "titled", Keys: card("card:material", "kind", "materialId", "title")},
 		},
 		Props: []Prop{
+			{Flavour: "affine:image", Name: "model3d", Boards: []string{Workspace}},
 			// A question's answer area (Canvas parts, Epo 2026-11-23): its top left in
 			// board units as [x, y], its size fixed at 1,920 × 1,200. A board without
 			// one has it at (0, 0).

@@ -234,6 +234,8 @@ export async function openFormulaCard(
   // Like a popup: a press anywhere else (another formula piece too) cancels it.
   // MathLive's keyboard, menu and suggestions open outside the card.
   const away = (event: PointerEvent) => {
+    // On phones DialogPrimary lives in the shared dialog header.
+    if (document.querySelector('[data-chemical]')) return;
     const inside = event
       .composedPath()
       .some(
@@ -284,6 +286,14 @@ export async function openFormulaCard(
     html`<div class="capy-formula-field"></div>
       <p class="capy-formula-error" hidden></p>
       <div class="capy-formula-actions">
+        <button class="ghost" type="button" @click=${async () => {
+          const { insertEquation } = await import('@/features/chemistry/panel');
+          const tex = await insertEquation();
+          if (!card.isConnected || gfx.doc.readonly) return;
+          field.focus();
+          if (tex)
+            field.insert(tex, { format: 'latex', selectionMode: 'after' });
+        }}>${m.chem_equation()}</button>
         <button class="ghost" type="button" @click=${close}>
           ${m.action_cancel()}
         </button>

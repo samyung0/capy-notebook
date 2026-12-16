@@ -1,4 +1,5 @@
 import { Outlet } from '@tanstack/react-router';
+import { ChemistryDialogHost } from '@/features/chemistry/host';
 import { AnalyticsRoot } from './AnalyticsRoot';
 import { AppShell } from './AppShell';
 import { AuthGate } from './AuthProvider';
@@ -8,6 +9,7 @@ export function RootRoute() {
     <>
       <AnalyticsRoot />
       <Outlet />
+      <ChemistryDialogHost />
       {/* <TanStackRouterDevtools /> */}
     </>
   );

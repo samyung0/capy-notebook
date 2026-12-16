@@ -811,6 +811,7 @@ fn props_record(record: &mut JsonMap<String, Value>, kind: &str, stored: &BTreeM
                 continue;
             }
             ("image", "sourceId") => "asset",
+            ("image", "model3d") => continue,
             (_, prop) => prop,
         };
         if let Some(value) = record_value(held) {

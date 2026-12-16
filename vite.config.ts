@@ -264,6 +264,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
       include: [
         '@jitl/quickjs-singlefile-browser-release-sync',
         '@lezer/highlight',
+        '@rdkit/rdkit',
         '@runno/wasi',
         'buffer',
         'fzstd',

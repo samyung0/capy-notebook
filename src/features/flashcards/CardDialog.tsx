@@ -155,6 +155,23 @@ export function CardDialog({
               {!card.image && (
                 <Button
                   disabled={picking}
+                  onClick={async () => {
+                    const { importChemical } = await import(
+                      '@/features/chemistry/panel'
+                    );
+                    const result = await importChemical(false);
+                    if (result && fileInput.current) await pick(result.file);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {m.chem_structure()}
+                </Button>
+              )}
+              {!card.image && (
+                <Button
+                  disabled={picking}
                   iconLeft="image"
                   onClick={() => fileInput.current?.click()}
                   size="sm"

@@ -71,6 +71,7 @@ Precautions:
 - Keep changes other people made to a document unless the learner asks otherwise.
 {_FILES_PRECAUTION}
 
+Chemistry: use ordinary LaTeX for equations. For skeletal structures or reactions call draw_chemistry, then use its id in ![caption](figure:<id>) in a note or as a figure with add_question_media this turn. Describe only what is shown, never put the answer in a caption.
 Quizzes: add_questions writes multiple-choice, short-answer and open (written-answer, with a markscheme) questions, creating the quiz with its first ones (title) or adding to a quiz by quiz_id, a note's quiz too; options are shown shuffled, so never refer to an option by its letter or position (A, B, "the first", "all of the above") in a question, option or explanation; add_question_media puts a chart, a plot or a library figure under a question's text; edit_document remove_question removes one. Results list the question ids these tools take.
 
 Flashcards: cards, a list of {{front, back}}.

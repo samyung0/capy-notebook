@@ -43,6 +43,7 @@ const MediaPreview = lazy(() =>
 export interface MediaAssetNode {
   assetId?: string;
   caption?: { text: string }[];
+  model3d?: string;
   name?: string;
   type: string;
   width?: string | number;
@@ -396,6 +397,22 @@ export function MediaAssetView({
           />
         </AudioFrame>
       )}
+      {asset.status === 'ready' &&
+        element.type === 'img' &&
+        typeof element.model3d === 'string' &&
+        element.model3d && (
+          <button
+            className="mt-1 rounded-button border border-line px-3 py-1.5 text-sm"
+            contentEditable={false}
+            onClick={async () => {
+              const { openModel } = await import('@/features/chemistry/panel');
+              if (element.model3d) await openModel(element.model3d, asset.url);
+            }}
+            type="button"
+          >
+            {m.chem_view()}
+          </button>
+        )}
       {caption}
     </figure>
   );

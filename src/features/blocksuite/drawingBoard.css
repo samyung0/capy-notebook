@@ -2034,6 +2034,7 @@ html.dark:not([data-board-light]) .capy-board {
 
 .capy-formula-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   justify-content: flex-end;
 }
@@ -3620,4 +3621,20 @@ input:where([type="text"], [type="range"], [type="checkbox"]) {
    error comes and goes. */
 .capy-reshape-hint[role="status"] {
   min-height: 32px;
+}
+
+.capy-board .capy-model-view {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  z-index: 2;
+  padding: 4px 9px;
+  font: 600 14px / 1.4 system-ui;
+  color: #1f3d67;
+  pointer-events: auto;
+  cursor: pointer;
+  background: white;
+  border: 1px solid #a6b3c7;
+  border-radius: 8px;
+  translate: -50% 0;
 }
