@@ -159,6 +159,9 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) || errors.Is(err, store.ErrCanvasPicture) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
+	if refused := (*store.DrawingPicturesError)(nil); errors.As(err, &refused) {
+		return huma.Error422UnprocessableEntity(err.Error())
+	}
 	// An upload whose session expired (the sweeper) or changed state (its
 	// payer changed) before its complete.
 	if errors.Is(err, store.ErrUploadExpired) || errors.Is(err, store.ErrEditorAssetUploadExpired) {

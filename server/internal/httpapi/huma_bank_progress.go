@@ -101,6 +101,9 @@ func (a *api) bankCheck(ctx context.Context, in *bankCheckInput) (*gradedQuestio
 	if err != nil {
 		return nil, gradeRequestError(err)
 	}
+	if err := a.checkPlanPictures(ctx, plan); err != nil {
+		return nil, err
+	}
 	graded, correct, total, err := a.gradeSignedIn(ctx, plan, "")
 	if err != nil {
 		return nil, err

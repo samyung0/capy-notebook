@@ -283,13 +283,14 @@ fn a_long_plane_row_draws_under_the_cap() {
 }
 
 /// A 2400² PNG (the board's largest side). Give each format enough
-/// noisy rows to keep ten compressed files over 8 MiB in the child.
-fn picture(deep: bool) -> Vec<u8> {
+/// noisy rows to keep ten compressed files over 8 MiB in the child; a deep
+/// picture takes `noisy` such rows.
+fn picture(deep: bool, noisy: u32) -> Vec<u8> {
     let mut file = std::io::Cursor::new(Vec::new());
     let mut seed = 1u32;
     if deep {
         image::ImageBuffer::from_fn(2400, 2400, |_, y| {
-            if y >= 30 {
+            if y >= noisy {
                 return image::Rgba([1000u16, 20000, 40000, 65535]);
             }
             image::Rgba(std::array::from_fn(|_| {
@@ -354,14 +355,21 @@ fn plane(polar: bool, x0: f64, ppu: f64, elements: Value) -> Value {
 /// at the overflow guard's edge (1e12 at the 1e6 zoom), and the worst found:
 /// a drawn answer over a faded question note holding
 /// one of ten 2400² RGBA16 pictures, and one just under the picture-note
-/// band threshold in Chinese.
+/// band threshold in Chinese; and sixteen 2400² RGBA16 pictures filling
+/// the shared 10 MiB budget (Epo 2026-12-16).
 #[test]
 fn the_heaviest_boards_draw_under_the_cap() {
-    let photo = picture(false);
-    let deep = picture(true);
+    let photo = picture(false, 0);
+    let deep = picture(true, 30);
     assert!(deep.len() <= 1 << 20 && deep.len() * 10 > 8 << 20);
-    let ten =
-        |file: &Vec<u8>| -> Pictures { (0..10).map(|i| (format!("p{i}"), file.clone())).collect() };
+    let shallow = picture(true, 16);
+    assert!(shallow.len() * 16 <= 10 << 20 && shallow.len() * 16 > 9 << 20);
+    let many = |count: usize, file: &Vec<u8>| -> Pictures {
+        (0..count)
+            .map(|i| (format!("p{i}"), file.clone()))
+            .collect()
+    };
+    let ten = |file: &Vec<u8>| many(10, file);
     let images = |count: usize| -> Vec<Value> {
         (0..count)
             .map(|i| {
@@ -518,6 +526,11 @@ fn the_heaviest_boards_draw_under_the_cap() {
         ),
         ("realistic", board_of(&shapes, &realistic), ten(&photo)),
         ("16-bit pictures", board_of(&[], &images(10)), ten(&deep)),
+        (
+            "sixteen pictures in 10 MiB",
+            board_of(&[], &images(16)),
+            many(16, &shallow),
+        ),
         ("scale 0.01", board_of(&[], &scaled_note(0.01)), vec![]),
         ("scale 0.001", board_of(&[], &scaled_note(0.001)), vec![]),
         ("scale 1e-12", board_of(&[], &scaled_note(1e-12)), vec![]),

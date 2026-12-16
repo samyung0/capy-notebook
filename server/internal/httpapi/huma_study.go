@@ -517,6 +517,9 @@ func (a *api) checkReviewItem(ctx context.Context, in *reviewCheckInput) (*grade
 	if err != nil {
 		return nil, gradeRequestError(err)
 	}
+	if err := a.checkPlanPictures(ctx, plan); err != nil {
+		return nil, err
+	}
 	graded, correct, total, err := a.gradeSignedIn(ctx, plan, workspaceID)
 	if err != nil {
 		return nil, err

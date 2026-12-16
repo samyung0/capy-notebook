@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
@@ -151,7 +152,7 @@ func TestADrawingPointsToItsQuestionsPictures(t *testing.T) {
 		t.Fatal(err)
 	}
 	files["0"]++
-	if err := f.s.CheckDrawingPictures(ctx, qs, "p1", files); !errors.Is(err, ErrCanvasPicture) {
+	if err := f.s.CheckDrawingPictures(ctx, qs, "p1", files); err == nil || err.Error() != boardcatalog.PicturesTooLarge() {
 		t.Fatalf("answer one byte over with its question: %v", err)
 	}
 	raw, err := json.Marshal(qs)

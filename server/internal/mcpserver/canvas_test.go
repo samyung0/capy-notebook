@@ -19,6 +19,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
+	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -448,6 +449,15 @@ func TestCreateCanvasRejectsInvalidRecordsBeforeCreation(t *testing.T) {
 	res := callTool(t, session, "create_canvas", map[string]any{"title": "Stats", "workspace_id": "none", "ops": []any{map[string]any{"op": "add", "record": map[string]any{"type": "statistics", "data": map[string]any{"key": ""}}}}})
 	if !res.IsError || len(app.created) > 0 || len(app.edits) > 0 {
 		t.Fatalf("expected preflight rejection before writes: %+v", res)
+	}
+}
+
+// Pictures past the shared byte budget refuse the preview with the count
+// refusal's hint: a smaller area holds fewer pictures.
+func TestCanvasPreviewOverThePictureBudgetSaysMoveTheArea(t *testing.T) {
+	err := previewError(&boardpictures.Refusal{Picture: "asset_9", Reason: boardcatalog.PictureOverTotal()})
+	if want := "picture asset_9 " + boardcatalog.PictureOverTotal() + "; move the area"; err == nil || err.Error() != want {
+		t.Fatalf("refusal = %v", err)
 	}
 }
 

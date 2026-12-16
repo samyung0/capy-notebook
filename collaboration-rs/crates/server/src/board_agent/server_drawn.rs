@@ -20,7 +20,7 @@ use board_catalog as catalog;
 
 /// collab's one table of what such a board refuses and its words, with the
 /// counts and sizes the question validators share (`notes::server_drawn`).
-pub use notes::server_drawn::{Refused, picture_bytes, pictures};
+pub use notes::server_drawn::{Refused, picture_bytes, pictures, pictures_bytes};
 
 /// Whether the server may draw `board`'s pictures, so its rules hold: a
 /// question's canvas.

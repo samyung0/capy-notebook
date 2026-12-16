@@ -272,14 +272,15 @@ type boardOutput struct {
 }
 
 // checkedBoard checks a board sent as board JSON: its outline, depth and the
-// cap on its compact bytes (boardjson.Check), tooBig said past the cap.
-func checkedBoard(raw json.RawMessage, tooBig string) (boardjson.Board, error) {
+// cap on its compact bytes (boardjson.Check), tooBig said past the cap and
+// tooMany past the picture count.
+func checkedBoard(raw json.RawMessage, tooBig, tooMany string) (boardjson.Board, error) {
 	board, err := boardjson.Check(raw)
 	switch {
 	case errors.Is(err, boardjson.ErrTooBig):
 		return board, huma.Error422UnprocessableEntity(tooBig)
 	case errors.Is(err, boardjson.ErrPictures):
-		return board, huma.Error422UnprocessableEntity(boardcatalog.CanvasPicturesOver())
+		return board, huma.Error422UnprocessableEntity(tooMany)
 	case errors.Is(err, boardjson.ErrNotBoard):
 		return board, huma.Error400BadRequest("this board can't be read")
 	}
@@ -295,7 +296,7 @@ type checkedUpload struct {
 // checkedDrawing checks a board and an image a browser sent, before anything
 // reaches the bucket.
 func checkedDrawing(in drawingUpload) (checkedUpload, string, error) {
-	board, err := checkedBoard(in.Board, "this drawing is too big to save")
+	board, err := checkedBoard(in.Board, "this drawing is too big to save", store.TooManyDrawingPictures)
 	if err != nil {
 		return checkedUpload{}, "", err
 	}
@@ -323,7 +324,7 @@ func checkedDrawing(in drawingUpload) (checkedUpload, string, error) {
 // under an id no other has.
 func checkedPictures(in []drawingPicture) ([]string, error) {
 	if len(in) > fieldlimits.BoardPictures {
-		return nil, huma.Error422UnprocessableEntity("this drawing holds too many pictures")
+		return nil, huma.Error422UnprocessableEntity(store.TooManyDrawingPictures)
 	}
 	if pictureBytes(in) > fieldlimits.BoardPicturesBytes {
 		return nil, huma.Error422UnprocessableEntity(boardcatalog.PicturesTooLarge())
@@ -527,7 +528,7 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 }
 
 func drawingSaveError(err error) error {
-	if errors.Is(err, store.ErrCanvasPicture) {
+	if refused := (*store.DrawingPicturesError)(nil); errors.As(err, &refused) {
 		return hErr(err)
 	}
 	if errors.Is(err, store.ErrNotDrawingPart) {

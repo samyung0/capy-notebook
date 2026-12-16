@@ -899,19 +899,21 @@ fn question_images(
         ));
     }
     server_drawn::pictures(sent.len()).map_err(refused)?;
-    let mut remaining = board_catalog::limits::BOARD_IMAGES_BYTES_MAX as usize;
-    sent.into_iter()
+    // In id order, so the same request names the same picture every time.
+    let mut sent: Vec<_> = sent.into_iter().collect();
+    sent.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+    let images = sent
+        .into_iter()
         .map(|(id, file)| {
             let bytes = BASE64
                 .decode(file)
                 .map_err(|_| DocumentError::Invalid(format!("picture {id} is not base64")))?;
             server_drawn::picture_bytes(&id, bytes.len()).map_err(refused)?;
-            remaining = remaining.checked_sub(bytes.len()).ok_or_else(|| {
-                DocumentError::Invalid("pictures on a drawing can total at most 10 MiB".into())
-            })?;
             Ok((id, bytes))
         })
-        .collect()
+        .collect::<Result<HashMap<_, _>, DocumentError>>()?;
+    server_drawn::pictures_bytes(images.values().map(Vec::len).sum()).map_err(refused)?;
+    Ok(images)
 }
 
 /// A board that does not load, with why.

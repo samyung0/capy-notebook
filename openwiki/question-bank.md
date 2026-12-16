@@ -602,7 +602,12 @@ answer, and `GET /api/drawings/{id}` answers them beside the drawing's own,
 read from the attempt's question (`DrawingQuestionPictures`: an assignment's
 frozen questions, a practice attempt's copy), for every reader of the
 drawing. A student's own pictures follow the same rule, the board's 16 placements
-and 10 MiB including the question's pictures. A picture the question later dropped, or whose file
+and 10 MiB including the question's pictures (every row counted, whatever its
+status, as the draw counts it). Every grading path holds an answer to them
+(`checkPlanPictures`: a quiz check, Study, bank practice and an anonymous
+check), and the refusal is the drawing's own wording ("this drawing holds too
+many pictures", "pictures on a drawing can total at most 10 MiB",
+`store.DrawingPicturesError`), never a question canvas's. A picture the question later dropped, or whose file
 is gone, shows as missing. Its dashed answer area labelled
 "Answer area" (`answerArea`), opened fitted to it, on phones too; the area's
 frame is on the page only, never in the saved board, and not shown read only.

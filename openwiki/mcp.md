@@ -1126,7 +1126,8 @@ can't edit, and a payer at the storage limit makes it view-only.
     assets owned by that canvas and at most 1 MiB (the renderer's cap; a
     workspace canvas takes 2 MiB) enter the cache read; the rest are listed
     in `missing_images`. More than 16 picture placements in the area is a refusal
-    naming the preview area. The drawable files share a 10 MiB budget by source id.
+    naming the preview area. The drawable files share a 10 MiB budget by source id;
+    past it the picture refusal ends "; move the area", as the count's does.
     Two gateway slots bound concurrent crops, downloads and draws, and each
     user has one preview in them at a time. A preview that waits 20 s for
     its turn and a slot is the approved busy refusal (still charged). A

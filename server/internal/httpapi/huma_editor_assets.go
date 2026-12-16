@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -89,7 +90,7 @@ func (a *api) createBankQuestionBoard(ctx context.Context, in *boardInput) (*boa
 }
 
 func (a *api) createBoard(ctx context.Context, scope store.AssetScope, raw json.RawMessage) (*boardCreatedOutput, error) {
-	board, err := checkedBoard(raw, "this board is too big to save")
+	board, err := checkedBoard(raw, "this board is too big to save", boardcatalog.CanvasPicturesOver())
 	if err != nil {
 		return nil, err
 	}

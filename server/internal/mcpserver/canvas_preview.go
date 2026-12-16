@@ -234,6 +234,9 @@ func previewError(err error) error {
 	var edit *store.EditRefusal
 	var over *boardpictures.Refusal
 	switch {
+	case errors.As(err, &over) && over.Reason == boardcatalog.PictureOverTotal():
+		// A smaller area holds fewer pictures, as for the count refusal.
+		return refusal(over.Error() + "; move the area")
 	case errors.As(err, &over):
 		return refusal(over.Error())
 	case errors.As(err, &edit):

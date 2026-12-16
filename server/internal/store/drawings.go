@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -65,6 +64,13 @@ func scanDrawing(row pgx.Row) (Drawing, error) {
 	return d, err
 }
 
+// DrawingPicturesError refuses an answer board whose pictures, the question's
+// included, do not fit. It reads as its reason alone, worded for the learner
+// rather than for a question's canvas.
+type DrawingPicturesError struct{ Reason string }
+
+func (e *DrawingPicturesError) Error() string { return e.Reason }
+
 // Include the question's referenced files in the board budget without
 // charging them to the learner. An answer's own file wins under the same
 // source id, just as it does on read. Missing rows still take a slot.
@@ -80,7 +86,7 @@ func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]an
 		}
 	}
 	if len(ids)+len(own) > boardcatalog.PicturesMax {
-		return fmt.Errorf("%w: %s", ErrCanvasPicture, boardcatalog.CanvasPicturesOver())
+		return &DrawingPicturesError{Reason: TooManyDrawingPictures}
 	}
 	rows, err := editorAssetsByID(ctx, q, ids)
 	if err != nil {
@@ -90,16 +96,20 @@ func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]an
 	for _, size := range own {
 		total += size
 	}
+	// Every row counts, whatever its status, as the draw counts it
+	// (boardpictures.Files).
 	for _, id := range ids {
-		if asset := rows[id]; asset.Status == "ready" {
-			total += asset.SizeBytes
-		}
+		total += rows[id].SizeBytes
 	}
 	if total > boardcatalog.PicturesBytesMax {
-		return fmt.Errorf("%w: %s", ErrCanvasPicture, boardcatalog.PicturesTooLarge())
+		return &DrawingPicturesError{Reason: boardcatalog.PicturesTooLarge()}
 	}
 	return nil
 }
+
+// TooManyDrawingPictures is the answer board's count refusal, as the drawing
+// routes word it.
+const TooManyDrawingPictures = "this drawing holds too many pictures"
 
 // CheckDrawingPictures checks a practice answer before grading or uploading it.
 func (s *Store) CheckDrawingPictures(ctx context.Context, qs []map[string]any, partID string, own map[string]int64) error {
