@@ -624,6 +624,33 @@ mod tests {
         assert_eq!(row(&target, 0, 3), [0, 255, 255, 0]);
     }
 
+    /// A copy twice its rect's whole-pixel size (a compact preview's note)
+    /// is averaged two by two: a one-pixel line on an odd row or column
+    /// shows as half grey, where a larger shrink can skip it.
+    #[test]
+    fn a_copy_at_twice_the_size_averages_each_square() {
+        let white = [255, 255, 255, 255];
+        let mut pixels = vec![white; 8 * 8];
+        for i in 0..8 {
+            pixels[3 * 8 + i] = [0, 0, 0, 255];
+            pixels[i * 8 + 5] = [0, 0, 0, 255];
+        }
+        let image = pixmap(8, &pixels);
+        let mut target = Pixmap::new(4, 4).unwrap();
+        let rect = Rect::from_xywh(0.0, 0.0, 4.0, 4.0).unwrap();
+        draw(
+            &mut target,
+            &image,
+            rect,
+            Transform::identity(),
+            false,
+            None,
+        );
+        assert_eq!(row(&target, 0, 0), [255, 255, 127, 255]);
+        assert_eq!(row(&target, 1, 0), [127, 127, 63, 127]);
+        assert_eq!(row(&target, 2, 0), [255, 255, 127, 255]);
+    }
+
     /// A half-covered pixel at a turned draw's edge lays the colour on at its
     /// coverage over what is there.
     #[test]

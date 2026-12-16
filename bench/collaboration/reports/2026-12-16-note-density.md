@@ -18,7 +18,9 @@ The browser's Done images stay at 2× device density. Of 28 full-size server fix
 
 A separate placement check moved a 580-unit note with English, Traditional Chinese, symbols and numbers through 24 positions. The mean compact WebP grew from 4,061 to 4,813 bytes, and the full-size mean from 12,896 to 14,245. In a sampling experiment we integrated the area of each original capture pixel inside each destination pixel. Of 38,939 pixels with at least one-third black coverage, 3,166 fell to 25/255 or less with the old filter placement. The aligned prototype lost none by this criterion. This measures ink coverage. Reading accuracy was not tested. The final build clips to the original rounded edges. Its ink totals, dark pixel counts and encoded lengths matched the prototype at every position. A separate WebP regression checks a fractional note over a blue rectangle for white fringes.
 
-Forced 8 MiB strips matched whole copies exactly on the comparison cases, including text enlarged to 4× and notes shrunk to 30%. Forced 2 MiB strips at 30% changed one pixel on each of two rotated notes on the Mac, by at most 5/255 on `notes` and 2/255 on `note-text`. Only these two narrow-strip cases allow one pixel up to 5/255. All other strip comparisons remain exact.
+Review fix: the compact capture now stretches the note's box onto the pixels it covers, as drawImage maps a copy onto its place. The prototype kept the note's fractional offset inside the copy, so an edge pixel the box only partly covered mixed in the copy's white: a lighter rim on coloured notes (the `notes` fixture's blue border pixel went from #CEDCE5 to #E0E9EE). The box now moves by under half an output pixel, and every output pixel still averages one 2 × 2 square. The compact sizes above were measured before this fix; the full-size picture is unchanged.
+
+Forced 8 MiB strips matched whole copies exactly on the comparison cases (at 1.5 each of these copies fits in one 8 MiB strip, so only the 2 MiB strips cut them), including text enlarged to 4× and notes shrunk to 30%. Forced 2 MiB strips at 30% changed one pixel on each of two rotated notes on the Mac, by at most 5/255 on `notes` and 2/255 on `note-text`. Only these two narrow-strip cases allow one pixel up to 5/255. All other strip comparisons remain exact.
 
 ## Linux results
 
@@ -39,7 +41,7 @@ Times below are single-child medians in milliseconds before → after. Memory is
 | Threshold, 960 wide | 1,532 → 1,537 | 1,563 → 1,451 | 72.5 → 64.0 |
 | Threshold, 961 wide | 1,694 → 1,487 | 1,392 → 1,158 | 64.4 → 62.7 |
 
-The temporary full-size sheet uses about 44% fewer pixels. Both whole-copy limits scale by 9/16 to keep previously banded large notes in strips. The picture-note threshold is now 2,359,296 pixels. For the English benchmark layout the 960-wide capture is 1,440 × 1,637 (whole) and the 961-wide capture is 1,442 × 1,638 (strips). Without adjusting the threshold, the 1300-wide case would return to a whole copy. On the Mac that cost about 12 MiB more peak heap in a separate trial.
+The temporary full-size sheet uses about 44% fewer pixels. Both whole-copy limits scale by 9/16 to keep previously banded large notes in strips. The picture-note threshold is now 2,359,296 pixels. For the English benchmark layout the 960-wide capture is 1,440 × 1,637 (whole) and the 961-wide capture is 1,442 × 1,638 (strips). The temporary runner used 961; the generator writes 980 (1,470 × 1,667, strips). Without adjusting the threshold, the 1300-wide case would return to a whole copy. On the Mac that cost about 12 MiB more peak heap in a separate trial.
 
 ## Method
 

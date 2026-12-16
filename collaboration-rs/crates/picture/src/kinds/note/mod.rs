@@ -407,13 +407,15 @@ struct Capture {
 
 /// Full-size draws keep the rounded CSS box, at 1.5 pixels per CSS pixel.
 /// In a small preview the bilinear sampler would skip thin strokes. Give
-/// each output pixel exactly a 2 by 2 square to average, including when the
-/// note starts between pixels. Keep the fractional offset in the content.
+/// each output pixel exactly a 2 by 2 square to average: the note's box is
+/// stretched onto the pixels drawImage covers (its edges rounded, in f64),
+/// so an edge between pixels is filled as drawImage fills it, with no white
+/// rim and nothing painted over its neighbours.
 fn capture(frame: &Frame, place: Matrix, w: f64, h: f64) -> Option<Capture> {
     let (l, t) = place.apply(0.0, 0.0);
     let (r, b) = place.apply(w, h);
-    let rect = Rect::from_xywh(l as f32, t as f32, (r - l) as f32, (b - t) as f32)?;
     if !frame.small {
+        let rect = Rect::from_xywh(l as f32, t as f32, (r - l) as f32, (b - t) as f32)?;
         const SCALE: f64 = 1.5;
         // Chrome measures in 64ths of a CSS pixel before rounding the box up.
         let side = |css: f64| (((css * 64.0).floor() / 64.0).ceil() * SCALE).ceil() as u32;
@@ -425,23 +427,32 @@ fn capture(frame: &Frame, place: Matrix, w: f64, h: f64) -> Option<Capture> {
             transform: Matrix::scale(SCALE),
         });
     }
-    // Match drawImage's covered pixels. Clip before allocation, so even
-    // an enormous off-screen note costs at most one full-size surface.
-    let [left, top, right, bottom] = crate::bitmap::unturned(
-        rect,
-        tiny_skia::Transform::identity(),
-        [0, 0, frame.width as i32, frame.height as i32],
-    );
+    // SkScan::FillRect's rounding (`bitmap::unturned`). Clip before
+    // allocation, so even an enormous off-screen note costs at most one
+    // full-size surface.
+    let round = |v: f64| (v + 0.5).floor();
+    let [rl, rt, rr, rb] = [round(l), round(t), round(r), round(b)];
+    let [left, top] = [rl.max(0.0), rt.max(0.0)];
+    let [right, bottom] = [
+        rr.min(f64::from(frame.width)),
+        rb.min(f64::from(frame.height)),
+    ];
     if left >= right || top >= bottom {
         return None;
     }
+    let (sx, sy) = ((rr - rl) / (r - l), (rb - rt) / (b - t));
+    let stretch = Matrix {
+        a: 2.0 * sx,
+        d: 2.0 * sy,
+        e: 2.0 * (rl - left - sx * l),
+        f: 2.0 * (rt - top - sy * t),
+        ..Matrix::IDENTITY
+    };
     Some(Capture {
         width: 2 * (right - left) as u32,
         height: 2 * (bottom - top) as u32,
         rect: Rect::from_ltrb(left as f32, top as f32, right as f32, bottom as f32)?,
-        transform: Matrix::scale(2.0)
-            .translate(-f64::from(left), -f64::from(top))
-            .multiply(place),
+        transform: stretch.multiply(place),
     })
 }
 
@@ -744,18 +755,23 @@ impl Curves {
 mod tests {
     use super::*;
 
+    fn near(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
+    }
+
     #[test]
-    fn compact_capture_keeps_fractional_placement_inside_the_covered_pixels() {
+    fn compact_capture_stretches_the_box_onto_its_rounded_pixels() {
         let frame = Frame::of([0., 0.]).compact();
-        // Round the edges just as the bitmap draw does. Expanding outwards
-        // would paint a white fringe over adjacent content.
+        // From 10.75 to 31.25 across: pixels 11 to 30, as the bitmap draw
+        // rounds them. Expanding outwards would paint over adjacent content.
         let place = Matrix::IDENTITY
             .translate(10.75, 3.25)
             .multiply(Matrix::scale(0.5));
         let c = capture(&frame, place, 41., 20.).unwrap();
         assert_eq!(c.rect, Rect::from_ltrb(11., 3., 31., 13.).unwrap());
         assert_eq!((c.width, c.height), (40, 20));
-        assert_eq!(c.transform.apply(1., 2.), (0.5, 2.5));
+        assert!(near(c.transform.apply(0., 0.), (0., 0.)));
+        assert!(near(c.transform.apply(41., 20.), (40., 20.)));
     }
 
     #[test]
@@ -765,8 +781,13 @@ mod tests {
         let c = capture(&frame, place, 1e6, 1e6).unwrap();
         assert_eq!((c.width, c.height), (1568, 980));
         assert_eq!(c.rect, Rect::from_xywh(0., 0., 784., 490.).unwrap());
+        // The box's rounded corner keeps its place off the frame.
         let (x, y) = place.apply(0., 0.);
-        assert_eq!(c.transform.apply(0., 0.), (2. * x, 2. * y));
+        let round = |v: f64| (v + 0.5).floor();
+        assert!(near(
+            c.transform.apply(0., 0.),
+            (2. * round(x), 2. * round(y))
+        ));
         assert!(capture(&frame, frame.origin(-100., 0.), 10., 10.).is_none());
     }
 

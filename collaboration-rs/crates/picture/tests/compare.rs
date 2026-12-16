@@ -534,34 +534,41 @@ fn an_unreadable_picture_draws_as_a_missing_one() {
     );
 }
 
-/// A compact note overlaps a blue rectangle. At 49/120 density its
-/// horizontal edges are 10.82 and 91.26. Preserve both neighbouring pixels.
+/// A compact note on a blue rectangle covers the pixels drawImage covers,
+/// its edges rounded, and fills them: at 49/120 density, edges at 10.82 and
+/// 91.26 cover pixels 11 to 90, and edges at 10.29 and 90.73 cover 10 to 90,
+/// whose first pixel is only part inside the box. Neither neighbour is
+/// painted over, and the edge pixels take the note's own fill, never a
+/// lighter rim of the copy's white.
 #[test]
 fn compact_note_covers_only_its_rounded_pixels() {
-    let fixture = serde_json::json!({
-        "elements": [{
-            "id": "blue", "type": "shape", "shapeType": "rect", "index": "a1",
-            "seed": 7, "xywh": "[0,0,300,200]", "shapeStyle": "General",
-            "rotate": 0, "strokeWidth": 2, "strokeStyle": "solid", "strokeColor": "#0000ff",
-            "fillColor": "#0000ff", "filled": true, "radius": 0, "roughness": 1.4
-        }],
-        "blocks": [
-            { "id": "n", "flavour": "affine:note", "parent": "page",
-              "props": {"xywh": "[26.5,26,197,100]", "index": "a2", "displayMode": "edgeless",
-                        "edgeless": {"$map":{"style":{"$map":{"borderRadius":0,
-                        "borderSize":0,"borderStyle":"none","shadowType":""}}}}} },
-            { "id": "p", "flavour": "affine:paragraph", "parent": "n",
-              "props": {"type":"text", "text":{"$text":"Thin strokes"}} }
-        ]
-    });
-    let pic =
-        picture::small_preview(&board(&fixture), &HashMap::new(), &Fonts::load().unwrap()).unwrap();
-    let rgb = image::load_from_memory(&pic.webp).unwrap().into_rgb8();
-    for x in [10, 91] {
-        assert_eq!(rgb.get_pixel(x, 20).0, [0, 0, 255]);
-    }
-    for x in [11, 90] {
-        assert_eq!(rgb.get_pixel(x, 20).0, [255; 3]);
+    let fonts = Fonts::load().unwrap();
+    for (x, first, last) in [("26.5", 11, 90), ("25.2", 10, 90)] {
+        let fixture = serde_json::json!({
+            "elements": [{
+                "id": "blue", "type": "shape", "shapeType": "rect", "index": "a1",
+                "seed": 7, "xywh": "[0,0,300,200]", "shapeStyle": "General",
+                "rotate": 0, "strokeWidth": 2, "strokeStyle": "solid", "strokeColor": "#0000ff",
+                "fillColor": "#0000ff", "filled": true, "radius": 0, "roughness": 1.4
+            }],
+            "blocks": [
+                { "id": "n", "flavour": "affine:note", "parent": "page",
+                  "props": {"xywh": format!("[{x},26,197,100]"), "index": "a2",
+                            "displayMode": "edgeless", "background": "--affine-note-background-yellow",
+                            "edgeless": {"$map":{"style":{"$map":{"borderRadius":0,
+                            "borderSize":0,"borderStyle":"none","shadowType":""}}}}} },
+                { "id": "p", "flavour": "affine:paragraph", "parent": "n",
+                  "props": {"type":"text", "text":{"$text":"Thin strokes"}} }
+            ]
+        });
+        let pic = picture::small_preview(&board(&fixture), &HashMap::new(), &fonts).unwrap();
+        let rgb = image::load_from_memory(&pic.webp).unwrap().into_rgb8();
+        let at = |x: u32| rgb.get_pixel(x, 20).0;
+        assert_eq!(at(first - 1), [0, 0, 255], "left of {x}");
+        assert_eq!(at(last + 1), [0, 0, 255], "right of {x}");
+        let fill = at(first + 1);
+        assert_ne!(fill, [255; 3]);
+        assert_eq!((at(first), at(last)), (fill, fill), "edges of {x}");
     }
 }
 
@@ -912,6 +919,7 @@ fn boards_at_the_guard_draw() {
         note(0.01, 4.0, "none", 3),
         note(0.001, 4.0, "none", 3),
         note(1e-12, 4.0, "none", 3),
+        note(1e6, 4.0, "none", 3),
         connector,
     ] {
         let doc = board(&fixture);

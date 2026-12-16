@@ -31,12 +31,15 @@ pub struct Copies {
 }
 
 impl Copies {
-    /// Scale the former 8 and 4 Mpx ceilings by (1.5 / 2)² to keep
-    /// large notes in bands. A whole picture note and its clip now need
-    /// at most 11.25 MiB alongside the 22 MiB decode, fonts and layers.
+    /// Full-size copies are 1.5 pixels per CSS pixel, so these keep the
+    /// same notes whole as 8 Mi and 4 Mi pixels did at 2 ((1.5 / 2)²). A
+    /// copy and its clip take 5 bytes a pixel: a whole picture note at most
+    /// 11.25 MiB beside its picture's 22 MiB decode (a 16-bit PNG read a row
+    /// at a time), the request, output, faces and faded question layer in
+    /// the 100 MiB child.
     pub const DRAW: Copies = Copies {
-        whole_max: 4_718_592,
-        with_image_max: 2_359_296,
+        whole_max: (8 << 20) * 9 / 16,
+        with_image_max: (4 << 20) * 9 / 16,
         band_bytes: 8 << 20,
     };
 
@@ -1315,7 +1318,7 @@ mod tests {
 
     /// A note's copy is white where nothing is drawn (html2canvas's canvas)
     /// and is shrunk onto the picture as `drawImage` shrinks it: a black
-    /// half on the copy at 2× stays a black half at 1×.
+    /// half on a copy twice its place's size stays a black half.
     #[test]
     fn a_capture_is_white_and_shrunk_into_its_place() {
         let half = PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, 4.0, 8.0).unwrap());
