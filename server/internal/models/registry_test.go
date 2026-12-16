@@ -17,7 +17,7 @@ const testLLMParams = `{"temperature":0.3}`
 var (
 	flashRef = Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}
 	// The chat slot default since 0221_chat_muse_ember.sql.
-	emberRef = Ref{ProviderSlug: "openrouter", ModelSlug: "meta/muse-ember-1.1:free"}
+	emberRef = Ref{ProviderSlug: "openrouter", ModelSlug: "meta/muse-ember-1.1"}
 	embedRef = Ref{ProviderSlug: "deepinfra", ModelSlug: "Qwen/Qwen3-Embedding-4B"}
 )
 

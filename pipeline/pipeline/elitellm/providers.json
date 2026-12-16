@@ -30,7 +30,7 @@
         "deepseek/deepseek-v4.1-flash-1017",
         "deepseek/deepseek-v4.1-flash-1214",
         "minimax/minimax-m3.1-flash",
-        "meta/muse-ember-1.1:free"
+        "meta/muse-ember-1.1"
       ],
       "thinking": ["instant", "low", "mid", "high"]
     },

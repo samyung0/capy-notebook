@@ -836,7 +836,7 @@ func TestCapacitySaveIsLiveAndIndependentOfCatalogVersion(t *testing.T) {
 		}
 	}
 	var total int
-	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='openrouter' AND model='meta/muse-ember-1.1:free'").Scan(&total); err != nil || total != 200 {
+	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='openrouter' AND model='meta/muse-ember-1.1'").Scan(&total); err != nil || total != 200 {
 		t.Fatalf("Ember capacity: %d, %v", total, err)
 	}
 	request = registryRequestFromSnapshot(after)
@@ -851,7 +851,7 @@ func TestCapacitySaveIsLiveAndIndependentOfCatalogVersion(t *testing.T) {
 	if err != nil || result.InsertedRows != 0 {
 		t.Fatalf("live update: %+v, %v", result, err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='openrouter' AND model='meta/muse-ember-1.1:free'").Scan(&total); err != nil || total != 4 {
+	if err := tx.QueryRow(ctx, "SELECT concurrency_total FROM model_capacities WHERE provider='openrouter' AND model='meta/muse-ember-1.1'").Scan(&total); err != nil || total != 4 {
 		t.Fatalf("updated capacity: %d, %v", total, err)
 	}
 	for _, invalid := range []*int{nil, intPointer(0), intPointer(-1)} {

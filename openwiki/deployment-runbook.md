@@ -82,7 +82,7 @@ capacity row to 1214 (production 84, UAT 16); an environment with no 1017 row ge
 none, so set 1214's in Ops before Make a quiz runs there.
 
 The release that brings migrations `0221` and `0222` (chat's default on Muse
-Ember 1.1, `openrouter` / `meta/muse-ember-1.1:free`, at mid, and no per-user chat
+Ember 1.1, `openrouter` / `meta/muse-ember-1.1`, at mid, and no per-user chat
 model or thinking; Epo 2026-12-15) deploys the app, the retrieval pipeline and Ops
 together, right after the migrations, and re-applies `deploy/ops-roles.sql`
 ([§8](#8-database) step 3, `pnpm uat:ops-roles` on UAT): the previous release's catalog does not allow the slug or certify it
@@ -1250,7 +1250,7 @@ account's 100 in flight between environments: set it in Ops at deploy to 84 in
 production and 16 in UAT; local development is not counted (Epo 2026-11-04).
 DeepSeek V4.1 Flash 1214 (`openrouter` / `deepseek/deepseek-v4.1-flash-1214`, Make
 a quiz alone from migration `0220`) takes the same 84 and 16, copied by the
-migration. Muse Ember 1.1 (`openrouter` / `meta/muse-ember-1.1:free`, chat's
+migration. Muse Ember 1.1 (`openrouter` / `meta/muse-ember-1.1`, chat's
 default from migration `0221`) takes 64, set by the migration; UAT and
 production call the same free Meta endpoint.
 UAT and full local development must use limits appropriate to their own
@@ -1301,7 +1301,7 @@ databases replay the removal before serving traffic.
 `pnpm model:certify --provider deepseek --model deepseek-flash` records/replays
 two live tool turns on DeepSeek's API (`DEEPSEEK_API_KEY`; last recorded on
 the UAT host 2026-10-29); `pnpm model:certify --provider openrouter --model
-meta/muse-ember-1.1:free` does the same on OpenRouter's Meta endpoint
+meta/muse-ember-1.1` does the same on OpenRouter's Meta endpoint
 (`OPENROUTER_API_KEY`; recorded 2026-12-15); `uv run --extra test python pipeline/scripts/smoke_deepseek_flash.py`
 makes two additional small paid calls for image input and max thinking.
 

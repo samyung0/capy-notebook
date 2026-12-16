@@ -13,7 +13,7 @@ Provider calls run on the UAT host, never on the developer PC (Epo
 2026-10-23); the harness STATE gives the docker command. There:
 
   python lab/playground/scripts/office_pictures.py run --env \\
-      --models openrouter:meta/muse-ember-1.1:free:1
+      --models openrouter:meta/muse-ember-1.1:1
 
 ``--env`` takes DATABASE_URL, the provider and B2 keys and OFFICE_SERVICE_BIN
 from the environment instead of the playground's tunnel. ``check`` runs every
@@ -414,7 +414,7 @@ def main() -> None:
         sub.add_argument("--port", type=int, default=18799)
         sub.add_argument("--target", default="uat")
         sub.add_argument("--env", action="store_true")
-        sub.add_argument("--models", default="openrouter:meta/muse-ember-1.1:free:1")
+        sub.add_argument("--models", default="openrouter:meta/muse-ember-1.1:1")
         sub.add_argument("--cases", default="")
     args = parser.parse_args()
     {"serve": serve, "turns": turns, "run": run, "check": check}[args.command](args)

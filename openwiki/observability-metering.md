@@ -662,10 +662,13 @@ named provider directly. These exact routing exceptions are allowed:
   removed its catalog and capacity rows; its route stays, unused) ran at temperature 0.2
   and goes to Together, then DigitalOcean (Epo 2026-10-30; Wafer, its fallback
   from 2026-10-25, stopped serving the model). Muse Ember 1.1
-  (`meta/muse-ember-1.1:free`, chat's default from migration
+  (`meta/muse-ember-1.1`, chat's default from migration
   `0221_chat_muse_ember.sql`, Epo 2026-12-15) goes to Meta alone: Google
   Vertex's endpoint for it dropped `add_questions`' options and answers in 3
-  replays of 3. OpenRouter serves 1.1 only as this free slug so far. Meta sends
+  replays of 3. It ran on OpenRouter's free `meta/muse-ember-1.1:free` until
+  OpenRouter withdrew it; migration `0223_chat_muse_ember_paid.sql` moved the
+  row and its capacity to the paid slug (Epo 2026-12-16), at the same rates,
+  which already followed Meta's list price. Meta sends
   Ember's thinking only as an encrypted `reasoning_details` item; the stream
   assembler keeps encrypted items on the assistant message, so they go back on
   the next tool round (about 50 input tokens a round), and readable items stay
@@ -758,7 +761,7 @@ GLM the chat default, and `0116` moves the chat default and new accounts'
 chat pin to `deepseek/deepseek-flash` at its default high reasoning (Epo
 2026-10-25), refusing to run without an enabled chat row at high; existing
 accounts keep their pin. `0221` moves both to
-`openrouter/meta/muse-ember-1.1:free` at its default mid reasoning (Epo
+`openrouter/meta/muse-ember-1.1` at its default mid reasoning (Epo
 2026-12-15); DeepSeek Flash stays a chat choice. Ember's certification was
 recorded on Meta's endpoint (2026-12-15); `reasoning_details` is a continuity
 key for it. Migration `0010` replaces Flash Vision with

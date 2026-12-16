@@ -109,7 +109,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # route (Meta alone).
     "model": {
         "provider_slug": "openrouter",
-        "model_slug": "meta/muse-ember-1.1:free",
+        "model_slug": "meta/muse-ember-1.1",
         "version": 1,
         "thinking": "mid",
         "adhoc": {
@@ -120,7 +120,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "transport": {
             "url": "https://openrouter.ai/api/v1/chat/completions",
             "key_env": "OPENROUTER_API_KEY",
-            "wire_model": "meta/muse-ember-1.1:free",
+            "wire_model": "meta/muse-ember-1.1",
             "body": "openrouter",
         },
     },

@@ -39,9 +39,10 @@
 -- calls at once and 28 solve calls at once (Cloudflare one 429 at 32); Inferact's
 -- first tokens were the quickest (median 2.0 s at 64 in flight).
 -- OpenRouter Muse Ember 1.1 (Meta alone) is chat's default from migration 0221
--- (Epo 2026-12-15) at 64 in flight, which the migration sets. The
--- free endpoint answered 32 to 256 grading calls at once without a refusal on
--- 2026-12-15, but from 64 some calls slowed to about 16 tokens a second.
+-- (Epo 2026-12-15) at 64 in flight, which the migration sets; 0223 moved it to
+-- the paid slug when the free one was withdrawn. The free endpoint answered 32
+-- to 256 grading calls at once without a refusal on 2026-12-15, but from 64
+-- some calls slowed to about 16 tokens a second.
 -- DeepSeek Flash runs on DeepSeek's own API (2500 concurrent requests per
 -- account, https://api-docs.deepseek.com/quick_start/rate_limit/) at Epo's 40 in
 -- flight (Epo 2026-10-29). It was chat's default until 0221 and defaults no slot
@@ -56,7 +57,7 @@ WITH capacities(provider, model, concurrency_total) AS (
     ('openrouter', 'deepseek/deepseek-v4-flash-0731', 32),
     ('openrouter', 'deepseek/deepseek-v4.1-flash-1017', 84),
     ('openrouter', 'deepseek/deepseek-v4.1-flash-1214', 84),
-    ('openrouter', 'meta/muse-ember-1.1:free', 64),
+    ('openrouter', 'meta/muse-ember-1.1', 64),
     ('deepinfra', 'Qwen/Qwen3-Embedding-4B', 200),
     ('alibaba', 'qwen3-rerank', 64)
 )

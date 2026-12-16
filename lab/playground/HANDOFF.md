@@ -13,7 +13,7 @@ and raw measurements of the 2026-10-30 session are outside the repository, in
 | `openrouter/minimax/minimax-m3.1-flash` v1 | OpenRouter: Together, then DigitalOcean | chat |
 | `zai/glm-5.3-flash` v3 | OpenRouter (`z-ai/glm-5.3-flash`) | chat |
 
-Since 2026-12-15 chat runs on Muse Ember 1.1 at mid (`openrouter/meta/muse-ember-1.1:free`, migration 0221), the playground's default and every config here; migration 0222 removed GLM and MiniMax from the catalog and users' model choice. The notes below are from the earlier models.
+Since 2026-12-15 chat runs on Muse Ember 1.1 at mid (`openrouter/meta/muse-ember-1.1`, migration 0221), the playground's default and every config here; migration 0222 removed GLM and MiniMax from the catalog and users' model choice. The notes below are from the earlier models.
 
 ## What a turn sends now
 

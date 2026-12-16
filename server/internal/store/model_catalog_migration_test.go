@@ -16,7 +16,8 @@ const preReserveSchema = `ALTER TABLE model_capacities
 	ADD COLUMN interactive_reserve integer NOT NULL DEFAULT 0`
 
 // TestMuseEmberChatDefaultMigrationMovesTheSlot: from 0221 chat runs on Muse
-// Ember 1.1 at mid (Epo 2026-12-15), and DeepSeek Flash stays a chat row.
+// Ember 1.1 at mid (Epo 2026-12-15), on the paid slug from 0223, and DeepSeek
+// Flash stays a chat row.
 func TestMuseEmberChatDefaultMigrationMovesTheSlot(t *testing.T) {
 	s := openMigrateTestStore(t)
 	ctx := context.Background()
@@ -26,11 +27,19 @@ func TestMuseEmberChatDefaultMigrationMovesTheSlot(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for name, query := range map[string]string{
-		"chat slot default": `SELECT count(*)=1 AND bool_and(provider_slug='openrouter' AND model_slug='meta/muse-ember-1.1:free'
+		"chat slot default": `SELECT count(*)=1 AND bool_and(provider_slug='openrouter' AND model_slug='meta/muse-ember-1.1'
 		  AND enabled AND default_thinking='mid' AND micros_per_input_token=140 AND micros_per_output_token=700 AND micros_per_cached_input_token=14)
 		  FROM model_configs WHERE 'chat'=ANY(is_default_for)`,
 		"flash still a chat choice": `SELECT count(*)>=1 FROM model_configs
 		  WHERE provider_slug='deepseek' AND model_slug='deepseek-flash' AND enabled AND 'chat'=ANY(slots)`,
+		// 0223 (Epo 2026-12-16): the free slug is gone, and the catalog carries
+		// UAT's Ops-edited values.
+		"free slug gone": `SELECT NOT EXISTS (SELECT 1 FROM model_configs WHERE model_slug='meta/muse-ember-1.1:free')`,
+		"UAT's values": `SELECT count(*)=3 FROM model_configs WHERE enabled AND (
+		  (model_slug='deepseek-flash' AND micros_per_input_token=600 AND micros_per_cached_input_token=12
+		    AND micros_per_output_token=2400 AND thinking_levels='{mid,high,max}')
+		  OR (model_slug='Qwen/Qwen3-Embedding-4B' AND micros_per_input_token=40 AND micros_per_output_token=40)
+		  OR (model_slug='deepseek/deepseek-v4.1-flash-1017' AND context_window_tokens=1048576 AND provider_name='OpenRouter'))`,
 	} {
 		var ok bool
 		if err := tx.QueryRow(ctx, query).Scan(&ok); err != nil || !ok {
@@ -104,7 +113,7 @@ func TestModelCapacityBootstrapPreservesOverrides(t *testing.T) {
 		{"openrouter", "deepseek/deepseek-v4-flash-0731", 32},
 		{"openrouter", "deepseek/deepseek-v4.1-flash-1017", 84},
 		{"openrouter", "deepseek/deepseek-v4.1-flash-1214", 84},
-		{"openrouter", "meta/muse-ember-1.1:free", 64},
+		{"openrouter", "meta/muse-ember-1.1", 64},
 	} {
 		var total int
 		err := tx.QueryRow(ctx, `SELECT concurrency_total

@@ -121,7 +121,7 @@ In Ops, DeepSeek V4.1 Flash 1017 (`openrouter` /
 `deepseek/deepseek-v4.1-flash-1017`) is at 16 in flight, UAT's share of the
 OpenRouter account (production 84; Epo 2026-11-04), as is DeepSeek V4.1 Flash
 1214 (`deepseek/deepseek-v4.1-flash-1214`, Make a quiz's pin from migration
-`0220`, which copies 1017's row). Muse Ember 1.1 (`meta/muse-ember-1.1:free`,
+`0220`, which copies 1017's row). Muse Ember 1.1 (`meta/muse-ember-1.1`,
 chat's default from migration `0221`) is at 64 in flight, and every chat runs
 on it at mid (users choose no model since `0222`; Settings → LLM shows only the
 note AI switch). The ingest host and

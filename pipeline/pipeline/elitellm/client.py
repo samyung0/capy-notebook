@@ -77,9 +77,9 @@ OPENROUTER_ROUTING: dict[str, dict[str, Any]] = {
     },
     # Chat's default (migration 0221, Epo 2026-12-15). Meta only: Google
     # Vertex's endpoint drops add_questions' options and answers (3 of 3
-    # replays, Meta 4 of 4; 2026-12-15 playground). 1.1 is only free on
-    # OpenRouter so far.
-    "meta/muse-ember-1.1:free": {
+    # replays, Meta 4 of 4; 2026-12-15 playground). The paid slug since 0223:
+    # OpenRouter withdrew the free one (Epo 2026-12-16).
+    "meta/muse-ember-1.1": {
         "order": ["meta"],
         "allow_fallbacks": False,
     },
@@ -303,7 +303,7 @@ def deepseek_thinking_body(thinking: str) -> dict[str, Any]:
 # mandatory"), so a request names one of these levels.
 EFFORT_ONLY = {
     "minimax/minimax-m3.1-flash": {"low": "low", "mid": "medium", "high": "high"},
-    "meta/muse-ember-1.1:free": {"low": "low", "mid": "medium", "high": "high"},
+    "meta/muse-ember-1.1": {"low": "low", "mid": "medium", "high": "high"},
 }
 
 

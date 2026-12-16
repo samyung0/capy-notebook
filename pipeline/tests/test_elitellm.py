@@ -331,7 +331,7 @@ def test_1017_reasons_at_the_extraction_solve_effort():
         # Q224: Together, then DigitalOcean (Epo 2026-10-30).
         ("minimax/minimax-m3.1-flash", ["together", "digitalocean"]),
         # Chat's default from migration 0221: Meta alone (Epo 2026-12-15).
-        ("meta/muse-ember-1.1:free", ["meta"]),
+        ("meta/muse-ember-1.1", ["meta"]),
     ],
 )
 def test_effort_only_chat_pins_run_on_their_providers_at_the_chat_pins_effort(
