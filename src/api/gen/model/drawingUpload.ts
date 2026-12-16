@@ -18,7 +18,7 @@ export interface DrawingUpload {
   image?: string;
   /**
      * The pictures pasted on the board
-     * @maxItems 10
+     * @maxItems 16
      * @nullable
      */
   pictures?: DrawingPicture[] | null;

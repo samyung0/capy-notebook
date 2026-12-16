@@ -7768,7 +7768,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     says what it brings onto a board, how a kept picture draws it and how a
     workspace list card draws it (todo-canvas-picture-renderer.md §12, Epo
     2026-12-11): `assets` (`file`: `none`, `picture` for a file named by
-    `sourceId`, `film`, `material` or `outside`; `counts`: one of a board's 10
+    `sourceId`, `film`, `material` or `outside`; `counts`: one of a board's 16
     pictures, today `affine:image` alone), `picture` (`itself`, `frame`,
     `nothing` for a group, the page and surface, `refused` exactly where the
     question board lacks the kind) and `card` (`sketch`, `frame`, `titled` for a
@@ -8632,13 +8632,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     an asset no block names, which the pruner's rule for it was not checked.
     On an **answer board** (`DrawingBoardScreen`) a picture is compressed as it lands
     (`shrink`: `fitImageOffThread` under `BOARD_IMAGE_MAX`, 1 MiB, from the board
-    catalog) and refused with a toast past `BOARD_IMAGES_MAX` (10, counting the ones of
-    the same drop still being compressed) or when no size fits; its block keeps
+    catalog) and refused with a toast past `BOARD_IMAGES_MAX` (16, counting the ones of
+    the same drop still being compressed), past 10 MiB in total or when no size fits; its block keeps
     BlockSuite's hash for good, and the file stays on the board. The device keeps each
     file once, beside the draft (`drawingPictures` in `localDb.ts`, by draft and id;
     `syncLocalDrawingPictures` adds the new ones and forgets the ones off the board),
     so a reload before Done loses none and a stroke rewrites no picture. Done checks the
-    count again, asks the board for every file (`imageFiles`, fetching a stored
+    count again and checks the byte total after asking the board for every file (`imageFiles`, fetching a stored
     drawing's not shown yet) and keeps them in the page's memory under the part's key
     (`holdDrawingPictures`); the value names them by that key (`pictures`), since files
     don't sit in an answer. An assignment's Done sends them in base64 with the board
@@ -8671,7 +8671,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     canvas), its pictures load from those assets (`useCanvasPictures`, through a shared
     page's asset route there). A student's board points to them (`pictures.pointed`,
     Epo 2026-12-10): Done leaves them out of what it holds and sends, so only the
-    student's own go with the answer, while the count of ten takes every picture on the
+    student's own go with the answer, while the count of sixteen takes every picture on the
     board; a stored drawing's reader gets them with its own from `GET
     /api/drawings/{id}`. A
     drawn sample answer's board takes none of its own (Epo 2026-11-10: the sample
@@ -8958,9 +8958,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   pictures, a picture too big), which agents' writes and the question
   route (`board_agent::server_drawn`) and the question validators read; Go's picture
   checks are `boardcatalog`'s `drawn.go`. The board counts its picture blocks
-  against the 10 (`pictureCount()`), as collab counts an agent's; Go and the
+  against the 16 (`pictureCount()`), as collab counts an agent's; Go and the
   question validators count the files a canvas names (Epo 2026-12-11). Past
-  them, every drawing says "…10 pictures…". The catalog also supplies
+  them, every drawing says "…16 pictures…". Repeated source ids use their bytes once toward the 10 MiB total,
+  including the pictures shared with an answer. The catalog also supplies
   the answer frame, marking image side, fade and the 64 nested levels and
   100 blocks a drawn note may contain. A note's child ids form a separate
   tree from the JSON that contains them. Done on a question's canvas checks the board once (`refused()` on the

@@ -2513,7 +2513,8 @@ pub mod limits {
     pub const AXIS_LINES_MAX: i64 = 100;
     pub const AXIS_MAX: i64 = 1000000000;
     pub const BARS_MAX: i64 = 24;
-    pub const BOARD_IMAGES_MAX: i64 = 10;
+    pub const BOARD_IMAGES_BYTES_MAX: i64 = 10485760;
+    pub const BOARD_IMAGES_MAX: i64 = 16;
     pub const BOARD_IMAGE_MAX: i64 = 1048576;
     pub const BOARD_JSON_DEPTH_MAX: i64 = 126;
     pub const CANVAS_BOARD_MAX: i64 = 4194304;

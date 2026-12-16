@@ -31,7 +31,7 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 			`"id": "name-p1-cuboid-3"`, `"at": {"part": 0, "corner": 3}`,
 			"`hiddenEdges` (\"dashed\" | \"hidden\" | \"shown\", default `\"dashed\"`)"},
 		// What a question's canvas holds comes from the catalog's boards.
-		"question-canvases": {"up to 50 a canvas and 6 canvases a call", "holds chart, connector, formula, group, image, note, plane, shape, solid, statistics and text records. It holds no link, material, mindmap or picture."},
+		"question-canvases": {"16 picture placements", "10 MiB total", "up to 50 a canvas and 6 canvases a call", "holds chart, connector, formula, group, image, note, plane, shape, solid, statistics and text records. It holds no link, material, mindmap or picture."},
 	} {
 		res := callTool(t, session, "get_guide", map[string]any{"topic": topic})
 		var out getGuideOut

@@ -1839,11 +1839,11 @@ fn a_question_canvas_refuses_what_it_holds_none_of() {
 
 /// A question's canvas takes pictures under the answer board's rule (Epo
 /// 2026-12-10, P8): an image on the canvas and one in a note are admitted,
-/// keeping their assets; a call leaving an eleventh is refused at the op that
+/// keeping their assets; a call leaving a seventeenth is refused at the op that
 /// added it, a note's picture counted with the canvas's. Fails if images are
 /// refused again, or the count misses notes.
 #[test]
-fn a_question_canvas_holds_up_to_ten_pictures() {
+fn a_question_canvas_holds_up_to_sixteen_pictures() {
     let image = |n: usize| json!({"type": "image", "id": format!("i{n}"), "x": n * 10, "y": 0, "w": 100, "h": 80, "asset": format!("asset_{n}")});
     let doc = first_state();
     ask(
@@ -1859,20 +1859,20 @@ fn a_question_canvas_holds_up_to_ten_pictures() {
         record(&doc, "n1")["blocks"][0],
         json!({"type": "image", "asset": "asset_note"})
     );
-    // Eight more make ten, with the note's.
-    ask(&doc, Value::Array((2..10).map(|n| add(image(n))).collect())).unwrap();
+    // Fourteen more make sixteen, with the note's.
+    ask(&doc, Value::Array((2..16).map(|n| add(image(n))).collect())).unwrap();
     let refused = ask(
         &doc,
         json!([
             add(json!({"type": "shape", "x": 0, "y": 600, "w": 40, "h": 40})),
-            add(image(10))
+            add(image(16))
         ]),
     )
     .err()
     .expect("refused");
     assert_eq!(
         refused.message,
-        "op 2: a question's canvas holds at most 10 pictures"
+        "op 2: a question's canvas holds at most 16 pictures"
     );
 }
 
@@ -2944,4 +2944,15 @@ fn angle_sizes_dotted_connectors_and_refusals_that_name_the_rule() {
     );
     let why = refused(&doc, json!([stems])).message;
     assert!(why.contains(".key must be a nonblank single line"), "{why}");
+}
+
+#[test]
+fn picture_files_share_one_decoded_budget() {
+    let encode = |len| base64::engine::general_purpose::STANDARD.encode(vec![0_u8; len]);
+    let mut sent: std::collections::HashMap<_, _> = (0..16)
+        .map(|i| (format!("picture_{i}"), encode(640 * 1024)))
+        .collect();
+    assert!(super::question_images(sent.clone(), true).is_ok());
+    sent.insert("picture_0".into(), encode(640 * 1024 + 1));
+    assert!(super::question_images(sent, true).is_err());
 }

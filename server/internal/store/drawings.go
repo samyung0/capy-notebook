@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
@@ -63,21 +65,57 @@ func scanDrawing(row pgx.Row) (Drawing, error) {
 	return d, err
 }
 
-// drawingPartIn says whether questions (a JSON array of questions) hold partID
-// as a canvas part its drawing is stored under: one on its own canvas, or the
-// first of the parts answering in one canvas above, whose drawing answers
-// them all (questions.DrawingParts). The others sharing it take none.
-func drawingPartIn(raw []byte, partID string) bool {
-	var qs []map[string]any
-	if json.Unmarshal(raw, &qs) != nil {
-		return false
+// Include the question's referenced files in the board budget without
+// charging them to the learner. An answer's own file wins under the same
+// source id, just as it does on read. Missing rows still take a slot.
+func checkDrawingPictures(ctx context.Context, q rowsQueryer, qs []map[string]any, partID string, own map[string]int64) error {
+	if len(own) == 0 {
+		return nil
 	}
-	for _, q := range qs {
-		if owner, ok := questions.DrawingParts(q)[partID]; ok {
-			return owner == partID
+	inherited := drawingCanvasPictures(qs, partID)
+	var ids []string
+	for source, asset := range inherited {
+		if _, ok := own[source]; !ok {
+			ids = append(ids, asset)
 		}
 	}
-	return false
+	if len(ids)+len(own) > boardcatalog.PicturesMax {
+		return fmt.Errorf("%w: %s", ErrCanvasPicture, boardcatalog.CanvasPicturesOver())
+	}
+	rows, err := editorAssetsByID(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	var total int64
+	for _, size := range own {
+		total += size
+	}
+	for _, id := range ids {
+		if asset := rows[id]; asset.Status == "ready" {
+			total += asset.SizeBytes
+		}
+	}
+	if total > boardcatalog.PicturesBytesMax {
+		return fmt.Errorf("%w: %s", ErrCanvasPicture, boardcatalog.PicturesTooLarge())
+	}
+	return nil
+}
+
+// CheckDrawingPictures checks a practice answer before grading or uploading it.
+func (s *Store) CheckDrawingPictures(ctx context.Context, qs []map[string]any, partID string, own map[string]int64) error {
+	return checkDrawingPictures(ctx, s.pool, qs, partID, own)
+}
+
+func checkDrawingPart(ctx context.Context, tx pgx.Tx, raw []byte, partID string, own map[string]int64) error {
+	var qs []map[string]any
+	if json.Unmarshal(raw, &qs) == nil {
+		for _, q := range qs {
+			if owner, ok := questions.DrawingParts(q)[partID]; ok && owner == partID {
+				return checkDrawingPictures(ctx, tx, qs, partID, own)
+			}
+		}
+	}
+	return ErrNotDrawingPart
 }
 
 // waitsOnAI says whether a graded part still waits on the AI's marking: Not
@@ -146,10 +184,10 @@ func (s *Store) inDrawingAttempt(ctx context.Context, userID, attemptID string, 
 // a drawing part, or an account that may not write. Past the storage limit it
 // saves all the same (Epo 2026-11-08, superseding Q693's refusal). Save checks
 // all of it again.
-func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, now time.Time) error {
+func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, own map[string]int64, now time.Time) error {
 	return s.inDrawingAttempt(ctx, userID, attemptID, now, false, func(tx pgx.Tx, d drawingAttempt) error {
-		if !drawingPartIn(d.frozen, partID) {
-			return ErrNotDrawingPart
+		if err := checkDrawingPart(ctx, tx, d.frozen, partID, own); err != nil {
+			return err
 		}
 		return s.admitAccountTx(ctx, tx, userID)
 	})
@@ -167,8 +205,12 @@ func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, p
 func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, board boardjson.Board, image *DrawingObject, pictures []DrawingPicture, now time.Time) (Drawing, error) {
 	var saved Drawing
 	err := s.inDrawingAttempt(ctx, userID, attemptID, now, true, func(tx pgx.Tx, d drawingAttempt) error {
-		if !drawingPartIn(d.frozen, partID) {
-			return ErrNotDrawingPart
+		own := make(map[string]int64, len(pictures))
+		for _, pic := range pictures {
+			own[pic.SourceID] = pic.Object.Bytes
+		}
+		if err := checkDrawingPart(ctx, tx, d.frozen, partID, own); err != nil {
+			return err
 		}
 		var err error
 		saved, err = s.putDrawingTx(ctx, tx, userID, attemptID, partID, board, image, pictures, true)

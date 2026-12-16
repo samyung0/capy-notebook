@@ -12,7 +12,10 @@ import type {
   CanvasCopy,
   mountDrawingBoard,
 } from '@/features/blocksuite/drawingBoard';
-import { PICTURE_BYTES_MAX } from '@/features/blocksuite/serverDrawn';
+import {
+  PICTURE_BYTES_MAX,
+  pictureBytesRefusal,
+} from '@/features/blocksuite/serverDrawn';
 import { loadAsset } from '@/features/materials/assetLoader';
 import { m } from '@/i18n';
 import { CopyError, errorCopy } from '@/lib/errors';
@@ -26,6 +29,7 @@ async function picturesOf(
   signal: AbortSignal
 ) {
   const files = new Map<string, Blob>();
+  let total = 0;
   for (const [asset, id] of copy.images) {
     signal.throwIfAborted();
     const image = await loadAsset(asset, { signal });
@@ -33,7 +37,13 @@ async function picturesOf(
     if (image.materialId !== source || image.purpose !== 'image' || !image.blob)
       throw new CopyError(m.canvas_copy_missing_image());
     const file = new File([image.blob], 'picture', { type: image.blob.type });
-    files.set(id, await fitImageOffThread(file, PICTURE_BYTES_MAX, { signal }));
+    const compressed = await fitImageOffThread(file, PICTURE_BYTES_MAX, {
+      signal,
+    });
+    total += compressed.size;
+    const over = pictureBytesRefusal([], total);
+    if (over) throw new CopyError(over);
+    files.set(id, compressed);
   }
   return files;
 }

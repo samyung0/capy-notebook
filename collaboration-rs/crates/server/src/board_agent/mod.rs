@@ -153,12 +153,9 @@ pub struct QuestionRequest {
 pub const PICTURE_REFUSED: &str = "picture_refused";
 
 /// The most bytes a question board request carries: the documents routes'
-/// cap for the board and ops, and every picture a board holds at its largest,
-/// in base64 (`BOARD_IMAGES_MAX` × `BOARD_IMAGE_MAX`).
+/// cap for the board and ops, and its aggregate picture budget in base64.
 pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
-    + (board_catalog::limits::BOARD_IMAGES_MAX * board_catalog::limits::BOARD_IMAGE_MAX) as usize
-        * 4
-        / 3
+    + board_catalog::limits::BOARD_IMAGES_BYTES_MAX as usize * 4 / 3
     + 64 * 1024;
 
 /// `/internal/boards/{read,edit,question}` after the secret check.
@@ -785,7 +782,7 @@ async fn admitted_work(
 /// 2026-12-12), with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
 /// With ops they are applied as a canvas edit's are, under the question
-/// board's rules (no mind map or card, at most 10 pictures
+/// board's rules (no mind map or card, at most 16 pictures
 /// ([server_drawn::pictures]), and everything written inside the answer
 /// area, [area]), and the answer carries
 /// the whole board after them (`board`, board JSON), the edit's answer
@@ -902,12 +899,16 @@ fn question_images(
         ));
     }
     server_drawn::pictures(sent.len()).map_err(refused)?;
+    let mut remaining = board_catalog::limits::BOARD_IMAGES_BYTES_MAX as usize;
     sent.into_iter()
         .map(|(id, file)| {
             let bytes = BASE64
                 .decode(file)
                 .map_err(|_| DocumentError::Invalid(format!("picture {id} is not base64")))?;
             server_drawn::picture_bytes(&id, bytes.len()).map_err(refused)?;
+            remaining = remaining.checked_sub(bytes.len()).ok_or_else(|| {
+                DocumentError::Invalid("pictures on a drawing can total at most 10 MiB".into())
+            })?;
             Ok((id, bytes))
         })
         .collect()

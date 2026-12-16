@@ -21,7 +21,7 @@ The area is also where students answer, so leave them room: keep the figure to o
 
 ## What it holds
 
-A question's canvas holds {{.QuestionHeld}} records. It holds no {{.QuestionRefused}}. An image (or a note's image block) names an image asset: the quiz's own, uploaded with create_upload_link and the quiz's id (for a bank question, any image you can open); PNG, JPEG, GIF or WebP, at most 1 MiB, at most 10 on a canvas.
+A question's canvas holds {{.QuestionHeld}} records. It holds no {{.QuestionRefused}}. An image (or a note's image block) names an image asset: the quiz's own, uploaded with create_upload_link and the quiz's id (for a bank question, any image you can open); PNG, JPEG, GIF or WebP, at most 1 MiB each. A canvas holds up to {{.Limit.BOARD_IMAGES_MAX}} picture placements including those in notes, with {{.PicturesTotal}} total across distinct picture ids. Repeating an id uses another placement.
 
 ## Reading it back
 

@@ -1125,8 +1125,8 @@ can't edit, and a payer at the storage limit makes it view-only.
     area; a record with no position is always listed. Only ready image
     assets owned by that canvas and at most 1 MiB (the renderer's cap; a
     workspace canvas takes 2 MiB) enter the cache read; the rest are listed
-    in `missing_images`. More than 10 pictures in the area is a refusal
-    naming the preview area.
+    in `missing_images`. More than 16 picture placements in the area is a refusal
+    naming the preview area. The drawable files share a 10 MiB budget by source id.
     Two gateway slots bound concurrent crops, downloads and draws, and each
     user has one preview in them at a time. A preview that waits 20 s for
     its turn and a slot is the approved busy refusal (still charged). A
@@ -1409,11 +1409,11 @@ gets nothing new.
   the ops to the board, sent and answered as board JSON (Epo 2026-12-12,
   `board_agent/board_json.rs`), under the question board's rules
   (`rules::Board::Question`: the question catalog's kinds, image records and
-  note images included since P8 with at most `BOARD_IMAGES_MAX` (10) on the
+  note images included since P8 with at most `BOARD_IMAGES_MAX` (16) on the
   board, `write::apply`'s area check; the kinds, characters and pictures and
   their refusals are collab's one table, `notes::server_drawn`, read through
-  `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 10
-  pictures: "a question's canvas holds at most 10 pictures") and answers the whole board, the
+  `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 16
+  pictures: "a question's canvas holds at most 16 pictures") and answers the whole board, the
   area, the version and every record. Without ops it reads.
 - **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
   before collab, the bucket or the quiz's assets see anything, every image a
@@ -1452,9 +1452,10 @@ gets nothing new.
   base64 by their id on the board): those on the kept board (read through
   collab first, only when the block sends `pictures`) that the block's
   `pictures` map, and the ops' own; a new board takes only the ops'. They are
-  read by `boardpictures.Pictures.Files` from their rows first (past 10
-  pictures or a picture past 1 MiB is refused naming it before any file is
-  read) and then through the gateway's disk cache (`assetcache`,
+  read by `boardpictures.Pictures.Files` from their rows first. More than 16 files,
+  a picture over 1 MiB or a total over 10 MiB is refused before any file is
+  read. The gateway rechecks the byte total after reading at most ten files
+  concurrently per draw through its disk cache (`assetcache`,
   `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache; the
   blob reaper drops a file when it deletes its object). A
   picture whose row or file is gone is left out and drawn as missing, as is

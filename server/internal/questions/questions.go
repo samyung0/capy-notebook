@@ -1946,13 +1946,15 @@ func PictureAssets(b map[string]any) []string {
 	return ids
 }
 
-// QuestionPictures is every picture asset the drawn canvases of q show.
-func QuestionPictures(q map[string]any) []string {
-	var ids []string
+// QuestionPictures groups picture assets by canvas so each has its own byte budget.
+func QuestionPictures(q map[string]any) [][]string {
+	var ids [][]string
 	for _, blocks := range blockLists(q) {
 		for _, raw := range blocks {
 			if _, _, ok := drawnCanvas(raw); ok {
-				ids = append(ids, PictureAssets(raw.(map[string]any))...)
+				if pictures := PictureAssets(raw.(map[string]any)); len(pictures) > 0 {
+					ids = append(ids, pictures)
+				}
 			}
 		}
 	}

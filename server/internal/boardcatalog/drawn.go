@@ -29,6 +29,13 @@ const PicturesMax = fieldlimits.BoardPictures
 // (the size refusal says it so; TestServerDrawnPictureRules holds it).
 const PictureBytesMax = fieldlimits.BoardPictureBytes
 
+// PicturesBytesMax limits the files sent together, once per source id.
+const PicturesBytesMax = fieldlimits.BoardPicturesBytes
+
+func PicturesTooLarge() string {
+	return fmt.Sprintf("pictures on a drawing can total at most %d MiB", PicturesBytesMax/mib)
+}
+
 const mib = 1 << 20
 
 // pictureTypes are the pictures a board takes, by content type.
@@ -43,6 +50,11 @@ func PictureType(contentType string) bool { return pictureTypes[contentType] }
 // PicturesMax pictures (questions.canvas).
 func CanvasPicturesOver() string {
 	return fmt.Sprintf("a question's canvas holds at most %d pictures", PicturesMax)
+}
+
+// PictureOverTotal follows the source that first exceeds the board budget.
+func PictureOverTotal() string {
+	return fmt.Sprintf("would put this drawing over its %d MiB picture limit", PicturesBytesMax/mib)
 }
 
 // PictureOneMore follows the first picture of a draw past PicturesMax

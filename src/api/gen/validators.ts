@@ -371,7 +371,7 @@ export const saveAssignmentDrawingBodyPicturesItemSourceIdMax = 128;
 
 
 export const saveAssignmentDrawingBodyPicturesItemSourceIdRegExp = new RegExp('^[A-Za-z0-9_=-]+$');
-export const saveAssignmentDrawingBodyPicturesMax = 10;
+export const saveAssignmentDrawingBodyPicturesMax = 16;
 
 
 

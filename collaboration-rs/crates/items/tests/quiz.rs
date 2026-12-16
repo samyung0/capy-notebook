@@ -982,21 +982,24 @@ fn drawn_with(pictures: &[(&str, &str)]) -> Any {
 }
 
 /// A drawn canvas holds the pictures on its board (Epo 2026-12-10, P8): one
-/// to ten, each by its id on the board, is admitted and reads back sorted by
-/// id; none, an eleventh or an id the board could not keep is refused, as
+/// to sixteen, each by its id on the board, is admitted and reads back sorted by
+/// id; none, a seventeenth or an id the board could not keep is refused, as
 /// the validators refuse them. Fails if the gate takes a `pictures` the
 /// validators refuse, or refuses one they take.
 #[test]
-fn a_drawn_canvas_holds_up_to_ten_pictures() {
+fn a_drawn_canvas_holds_up_to_sixteen_pictures() {
     let questions = fixtures();
     let (question, _) = part_of(&questions, "canvas");
     let blocks = ["questions", question.as_str(), "stem"];
     let (content, keys, client, _) = rooms(&questions);
-    let ten: Vec<(String, String)> = (0..10)
+    let sixteen: Vec<(String, String)> = (0..16)
         .map(|i| (format!("picture_{i}"), format!("asset_picture_{i}")))
         .collect();
-    let ten: Vec<(&str, &str)> = ten.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    add_canvas(&client, &blocks).insert(&mut client.transact_mut(), "drawn", drawn_with(&ten));
+    let sixteen: Vec<(&str, &str)> = sixteen
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    add_canvas(&client, &blocks).insert(&mut client.transact_mut(), "drawn", drawn_with(&sixteen));
     let mut check = validator(Kind::Quiz, &content);
     accepted(&mut check, &content, &client);
     let read = projected(&content, &keys)
@@ -1011,16 +1014,16 @@ fn a_drawn_canvas_holds_up_to_ten_pictures() {
         .unwrap()
         .clone();
     let ids: Vec<&String> = canvas["pictures"].as_object().unwrap().keys().collect();
-    assert_eq!(ids.len(), 10);
+    assert_eq!(ids.len(), 16);
     assert!(ids.is_sorted(), "{ids:?}");
-    let eleven: Vec<(String, String)> = (0..11)
+    let seventeen: Vec<(String, String)> = (0..17)
         .map(|i| (format!("picture_{i}"), format!("asset_picture_{i}")))
         .collect();
-    let eleven: Vec<(&str, &str)> = eleven
+    let seventeen: Vec<(&str, &str)> = seventeen
         .iter()
         .map(|(a, b)| (a.as_str(), b.as_str()))
         .collect();
-    for pictures in [vec![], eleven, vec![("not an id", "asset_picture")]] {
+    for pictures in [vec![], seventeen, vec![("not an id", "asset_picture")]] {
         refused(
             Kind::Quiz,
             |doc| {

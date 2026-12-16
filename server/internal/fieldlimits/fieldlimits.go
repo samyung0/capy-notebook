@@ -189,8 +189,9 @@ const (
 	// A picture pasted on a drawing answer's board or a question's canvas,
 	// after the browser's compression, and how many a board holds (Epo
 	// 2026-11-09; question canvases too since 2026-12-10, P8).
-	BoardPictureBytes = 1 << 20
-	BoardPictures     = 10
+	BoardPictureBytes  = 1 << 20
+	BoardPictures      = 16
+	BoardPicturesBytes = 10 << 20
 	// A paper's or hand-in's files, the same on every plan (Epo 2026-11-25): at
 	// most SubmissionFiles, each within SubmissionFileBytes, together within
 	// SubmissionBytes. Stored past compression, charged to no one.

@@ -24,6 +24,15 @@ There were 234 cold object reads. The longest file stage took 801 ms. Hits still
 
 The renderer's data limit and RSS measure different things. The harness read Linux `VmHWM` in each gateway and sampled it every 10 ms during each child. This can miss a final spike. An initial run also passed 90 requests but used forced GC between groups and inherited pre-exec RSS in `ru_maxrss`. Its timings and memory are excluded here.
 
+## Verification with the gateway change
+
+[Repeat run](2026-12-16-uat/picture-limits.csv) with the new Go code on UAT. The overlay now adds only the benchmark test. All 90 requests passed, all 36 renders matched the trial hashes and all 54 hits skipped the renderer and R2. The run verified deletion of all 52 temporary objects. The live service and Rust parent were unchanged.
+
+| Pictures, two concurrent users | Median cold | Median disk redraw | Median WebP hit | Slowest cold | Gateway peak | Child peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 2,222 ms | 1,685 ms | 14 ms | 3,076 ms | 221.16 MiB | 93.54 MiB |
+| 16 | 2,944 ms | 2,440 ms | 20 ms | 3,479 ms | 158.08 MiB | 93.27 MiB |
+
 ## Scope
 
 UAT Linux x86-64, two CPUs, collaboration image from `4a54fac2a`. Two users used distinct object paths. Each board had a locked 940-unit-wide note with one image, regular and bold Traditional and Simplified Chinese, emoji, two further paragraphs, a separate answer and the remaining pictures on the surface. Every picture used the same synthetic 2400 × 2400 RGBA16 PNG within its case, stored under independent keys. Ten files were 1,036,840 bytes each and sixteen were 628,459 bytes each. Both cases approach 10 MiB. The trial overlay capped reads at ten at once per draw and checked both declared and actual aggregate bytes.

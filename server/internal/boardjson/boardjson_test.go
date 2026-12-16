@@ -2,6 +2,7 @@ package boardjson
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +95,22 @@ func TestWhatIsNoBoardIsRefused(t *testing.T) {
 		if _, err := Check([]byte(text(value))); err != nil {
 			t.Errorf("%s: %v", value, err)
 		}
+	}
+}
+
+func TestPicturePlacementsIncludeRepeatedSources(t *testing.T) {
+	blocks := []string{}
+	for i := range 17 {
+		blocks = append(blocks, fmt.Sprintf(`"img%d":{"sys:flavour":"affine:image","prop:sourceId":"same"}`, i))
+	}
+	board := func(n int) error {
+		_, err := Check([]byte(`{"blocks":{` + strings.Join(blocks[:n], ",") + `}}`))
+		return err
+	}
+	if err := board(16); err != nil {
+		t.Fatal(err)
+	}
+	if err := board(17); !errors.Is(err, ErrPictures) {
+		t.Fatalf("seventeenth placement: %v", err)
 	}
 }

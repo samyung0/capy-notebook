@@ -736,8 +736,9 @@ func Get() Catalog {
 			// A picture on an answer board or a question's canvas after
 			// compression, and how many a board holds (Epo 2026-12-10, P8; the
 			// workspace canvas's are editor assets, under the plan's image cap).
-			"BOARD_IMAGE_MAX":  fieldlimits.BoardPictureBytes,
-			"BOARD_IMAGES_MAX": fieldlimits.BoardPictures,
+			"BOARD_IMAGE_MAX":        fieldlimits.BoardPictureBytes,
+			"BOARD_IMAGES_MAX":       fieldlimits.BoardPictures,
+			"BOARD_IMAGES_BYTES_MAX": fieldlimits.BoardPicturesBytes,
 			// The long side every picture on a board is fitted within (the
 			// browser's fitImage, the gateway's imagecheck), which the picture
 			// renderer's decode keeps to.

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
@@ -43,6 +45,15 @@ func TestQuestionCanvasPicturesAreCheckedKeptAndCopied(t *testing.T) {
 	}
 	board, image := readyAsset(t, f.s, quiz.ID, f.user, "board"), readyAsset(t, f.s, quiz.ID, f.user, "image")
 	own := picture(t, f.s, quiz.ID, f.user, "image/gif", 1<<20)
+	// Each canvas gets its own budget, even if it reuses an earlier asset.
+	full := slices.Repeat([]string{own}, 10)
+	owns := func(a EditorAsset) bool { return a.MaterialID == quiz.ID }
+	if err := checkCanvasPicturesTx(ctx, f.s.pool, [][]string{full, full}, owns); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCanvasPicturesTx(ctx, f.s.pool, [][]string{append(full, own)}, owns); !errors.Is(err, ErrCanvasPicture) {
+		t.Fatalf("oversize canvas: %v", err)
+	}
 	canvas := func(picture string) map[string]any {
 		return map[string]any{"type": "canvas", "board": board, "image": image,
 			"pictures": map[string]any{"hash_1": picture}}
@@ -130,7 +141,20 @@ func TestADrawingPointsToItsQuestionsPictures(t *testing.T) {
 	question := bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": "c_board", "image": "c_image",
 		"pictures": map[string]any{"hash_shown": shown, "hash_gone": "asset_gone"}})
 	question["parts"].([]any)[0].(map[string]any)["answer"] = map[string]any{"type": "canvas", "shared": true}
-	raw, err := json.Marshal([]any{question})
+	qs := []map[string]any{question}
+	files := map[string]int64{}
+	for i := range 10 {
+		files[strconv.Itoa(i)] = 1 << 20
+	}
+	files["0"] -= 100
+	if err := f.s.CheckDrawingPictures(ctx, qs, "p1", files); err != nil {
+		t.Fatal(err)
+	}
+	files["0"]++
+	if err := f.s.CheckDrawingPictures(ctx, qs, "p1", files); !errors.Is(err, ErrCanvasPicture) {
+		t.Fatalf("answer one byte over with its question: %v", err)
+	}
+	raw, err := json.Marshal(qs)
 	if err != nil {
 		t.Fatal(err)
 	}

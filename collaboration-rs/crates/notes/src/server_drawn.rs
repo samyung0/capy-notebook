@@ -128,7 +128,7 @@ mod tests {
         );
         assert_eq!(
             Refused::Pictures.message(),
-            "a question's canvas holds at most 10 pictures"
+            "a question's canvas holds at most 16 pictures"
         );
         assert_eq!(
             Refused::PictureBytes {
@@ -191,11 +191,11 @@ mod tests {
         );
     }
 
-    /// Ten pictures of 1 MiB pass; one more, or a byte more, does not.
+    /// Count and per-file size are independent bounds.
     #[test]
-    fn ten_pictures_of_a_mib() {
-        assert_eq!(pictures(10), Ok(()));
-        assert_eq!(pictures(11), Err(Refused::Pictures));
+    fn picture_count_and_file_size() {
+        assert_eq!(pictures(16), Ok(()));
+        assert_eq!(pictures(17), Err(Refused::Pictures));
         assert_eq!(picture_bytes("p", 1 << 20), Ok(()));
         assert_eq!(
             picture_bytes("p", (1 << 20) + 1),

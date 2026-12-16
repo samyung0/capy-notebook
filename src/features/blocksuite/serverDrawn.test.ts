@@ -25,6 +25,7 @@ const {
   isServerDrawn,
   PICTURE_KINDS,
   pictureAddRefusal,
+  pictureBytesRefusal,
   picturesRefusal,
   refusal,
   rangeName,
@@ -120,22 +121,30 @@ it("a formula's rule: its length in UTF-16 units, its characters when asked, the
   );
 });
 
-it('a board holds at most 10 picture blocks, and a drawn sample none of its own', () => {
+it('a board holds at most 16 picture blocks, and a drawn sample none of its own', () => {
   const canvas = { canvas: true, sample: false };
   const answer = { canvas: false, sample: false };
   const sample = { canvas: false, sample: true };
-  expect(PICTURES_MAX).toBe(10);
+  expect(PICTURES_MAX).toBe(16);
   expect(PICTURE_KINDS).toEqual(['affine:image']);
   // The count reads the rows' `counts`, as collab's does.
   expect(COUNTED_KINDS).toEqual(['affine:image']);
-  expect(pictureAddRefusal(9, canvas)).toBeNull();
-  expect(pictureAddRefusal(10, canvas)).toBe(tooManyPictures());
-  expect(pictureAddRefusal(10, answer)).toBe(
-    'A drawing can hold at most 10 pictures. Remove one to add another.'
+  expect(pictureAddRefusal(15, canvas)).toBeNull();
+  expect(pictureAddRefusal(16, canvas)).toBe(tooManyPictures());
+  expect(pictureAddRefusal(16, answer)).toBe(
+    'A drawing can hold at most 16 pictures. Remove one to add another.'
   );
   expect(pictureAddRefusal(0, sample)).toBe(m.drawing_sample_no_pictures());
-  expect(picturesRefusal(10)).toBeNull();
-  expect(picturesRefusal(11)).toBe(tooManyPictures());
+  expect(picturesRefusal(16)).toBeNull();
+  expect(picturesRefusal(17)).toBe(tooManyPictures());
+});
+
+it('checks a pending drop or copy against the files already on the board', () => {
+  const held = [{ file: new Blob([new Uint8Array(1 << 20)]) }, {}];
+  expect(pictureBytesRefusal(held, 9 << 20)).toBeNull();
+  expect(pictureBytesRefusal(held, (9 << 20) + 1)).toBe(
+    m.drawing_pictures_too_large({ max: 10 })
+  );
 });
 
 it('the list card draws each kind as its catalog row says', () => {

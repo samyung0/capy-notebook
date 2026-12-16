@@ -20,6 +20,7 @@ import {
   isServerDrawn,
   PICTURE_BYTES_MAX,
   pictureAddRefusal,
+  pictureBytesRefusal,
   picturesRefusal,
 } from '@/features/blocksuite/serverDrawn';
 import { useStatisticsEditor } from '@/features/blocksuite/useStatisticsEditor';
@@ -209,6 +210,7 @@ export default function DrawingBoardScreen({
     /** Pictures being compressed, not on the board yet: several dropped at
      * once are counted before any lands. */
     let landing = 0;
+    let landingBytes = 0;
     setFailed(null);
     setReady(false);
     const write = async () => {
@@ -243,6 +245,7 @@ export default function DrawingBoardScreen({
     const keep = () => {
       // Whatever was being added has landed, or been refused.
       landing = 0;
+      landingBytes = 0;
       if (!draft || hiddenNow.current) return;
       pending = true;
       clearTimeout(timer);
@@ -298,7 +301,20 @@ export default function DrawingBoardScreen({
                 );
                 if (refusal) throw new CopyError(refusal);
                 landing += 1;
-                return fitImageOffThread(file, PICTURE_BYTES_MAX);
+                return fitImageOffThread(file, PICTURE_BYTES_MAX)
+                  .then((compressed) => {
+                    const over = pictureBytesRefusal(
+                      board.current?.images() ?? [],
+                      landingBytes + compressed.size
+                    );
+                    if (over) throw new CopyError(over);
+                    landingBytes += compressed.size;
+                    return compressed;
+                  })
+                  .catch((error: unknown) => {
+                    landing = Math.max(0, landing - 1);
+                    throw error;
+                  });
               },
             },
             onChange: readOnly ? undefined : keep,
@@ -427,9 +443,13 @@ export default function DrawingBoardScreen({
         // The board's own pictures: the question's it points to stay the
         // question's, never sent or charged with the answer (Epo 2026-12-10).
         const pointed = new Set(opened.current?.pointed);
-        const files = (await current.imageFiles()).filter(
-          ({ id }) => !pointed.has(id)
-        );
+        const allFiles = await current.imageFiles();
+        const over = pictureBytesRefusal(allFiles);
+        if (over) {
+          userToast({ title: over, variant: 'error' });
+          return;
+        }
+        const files = allFiles.filter(({ id }) => !pointed.has(id));
         // One whose file could not be read stays on the board, shown as
         // missing (Epo 2026-12-10); a canvas keeps naming its asset.
         const read = new Set(files.map(({ id }) => id));
@@ -532,6 +552,11 @@ export default function DrawingBoardScreen({
           <CopyCanvasDialog
             onAdd={(addition, files) => {
               if (board.current !== copying || hiddenNow.current) return;
+              const over = pictureBytesRefusal(
+                copying.images(),
+                [...files.values()].reduce((sum, file) => sum + file.size, 0)
+              );
+              if (over) throw new CopyError(over);
               copying.addCopy(addition, files);
               copying.fit(fitPadding(readOnly));
               setCopying(null);

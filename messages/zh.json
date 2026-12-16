@@ -3981,6 +3981,7 @@
   "drawing_answer_hide_question": "隐藏题目",
   "drawing_answer_show_question": "显示题目",
   "drawing_picture_refused": "无法添加图片。",
+  "drawing_pictures_too_large": "一幅作答中的图片合计最多为 {max} MiB。请移除图片或使用较小的文件。",
   "drawing_pictures_too_many": "一幅作答最多可放 {max} 张图片。请先移除一张再添加。",
   "drawing_answer_too_big": "作图太大，无法保存。请删去部分内容后再按完成。",
   "canvas_none": "你还没有自己的画布。",

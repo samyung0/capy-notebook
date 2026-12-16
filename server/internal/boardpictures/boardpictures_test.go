@@ -434,9 +434,9 @@ func TestFilesRefusePastTheLimits(t *testing.T) {
 	for i := range fieldlimits.BoardPictures + 1 {
 		many[string(rune('a'+i))] = fmt.Sprintf("p_%02d", i)
 	}
-	// The eleventh by its id on the board, in the server-drawn board's words.
+	// The seventeenth by its id on the board, in the server-drawn board's words.
 	_, err = p.Files(context.Background(), many)
-	if !errors.As(err, &refused) || *refused != (Refusal{Picture: "p_10", Reason: boardcatalog.PictureOneMore()}) {
+	if !errors.As(err, &refused) || *refused != (Refusal{Picture: "p_16", Reason: boardcatalog.PictureOneMore()}) {
 		t.Fatalf("over the count: %v", err)
 	}
 	_, err = p.Files(context.Background(), map[string]string{"a": "board1"})
@@ -446,5 +446,36 @@ func TestFilesRefusePastTheLimits(t *testing.T) {
 	files, err := p.Files(context.Background(), map[string]string{"a": "photo", "b": "asset_gone"})
 	if err != nil || !reflect.DeepEqual(files, map[string][]byte{"a": []byte("photo bytes")}) {
 		t.Fatalf("files %q, %v", files, err)
+	}
+}
+
+func TestPictureBudgetChecksRowsAndFiles(t *testing.T) {
+	st, b, _ := setup(t)
+	pics := map[string]string{}
+	const size = 640 << 10
+	for i := range 16 {
+		id := fmt.Sprintf("pic_%02d", i)
+		pics[id] = id
+		st.assets[id] = store.EditorAsset{ID: id, Purpose: "image", ObjectPath: id, SizeBytes: size}
+		put(t, b, id, make([]byte, size))
+	}
+	p := New(st, b, cache{b})
+	if files, err := p.Files(t.Context(), pics); err != nil || len(files) != 16 {
+		t.Fatalf("at both limits: %d, %v", len(files), err)
+	}
+	extra := st.assets["pic_15"]
+	extra.SizeBytes++
+	st.assets[extra.ID] = extra
+	// Refused before touching the cache.
+	var over *Refusal
+	if _, err := New(st, b, nil).Files(t.Context(), pics); !errors.As(err, &over) || over.Picture != extra.ID {
+		t.Fatalf("row: %v", err)
+	}
+	extra.SizeBytes--
+	extra.ObjectPath = "unexpected"
+	put(t, b, extra.ObjectPath, make([]byte, size+1))
+	st.assets[extra.ID] = extra
+	if _, err := p.Files(t.Context(), pics); !errors.As(err, &over) || over.Picture != extra.ID {
+		t.Fatalf("actual: %v", err)
 	}
 }
