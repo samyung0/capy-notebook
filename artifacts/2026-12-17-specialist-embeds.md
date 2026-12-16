@@ -2,7 +2,11 @@
 
 Feasibility study, 17 December 2026. Tested against the image checker from `0ed7a31ab`. The native chemistry editor is shelved separately. The following design is a proposal.
 
-## First feature worth shipping
+## Updated scope
+
+Start with editable reaction equations using existing formula records and import chemical structures as approved images. See the [Linux cost comparison](../bench/editor/reports/2026-12-17-chemistry.md) before deciding where to render. Biology remains an option for interactive viewing.
+
+## First image feature worth shipping
 
 Let a teacher drop one small molecule file or paste a SMILES string into an image picker, inspect a preview and insert a PNG. Use the same importer in notes, quiz images and canvases. A teacher can place annotations, blank out parts or add arrows using a canvas. Students can keep drawing freehand. Importing a picture this way loses the ability to change bonds inside Capy.
 
@@ -27,9 +31,8 @@ These are small examples from a standalone local Chromium page. Libraries came f
 | Aspirin from SMILES, butan-2-ol from 2D MOL | [RDKit.js](https://github.com/rdkit/rdkit-js) 2026.9.3 and [OpenChemLib](https://github.com/cheminfo/openchemlib-js) 9.26.0 | Both rendered. RDKit also accepted a single SDF record after stripping its property section. Use a MOL with 2D coordinates when placement matters |
 | Ethanol oxidation | RDKit.js | Reaction SMILES with `useSmiles` showed OH and H₂O. The example RXN produced bare O labels in those positions. Hold RXN back pending more testing |
 | Methane from 3D MOL and [crambin 1CRN](https://www.rcsb.org/structure/1CRN) from PDB | [3Dmol.js](https://3dmol.csb.pitt.edu/doc/) 3.0.0 | Interactive models. Verified that rotating the protein changed its exported image. The experiment used existing 3D coordinates |
-| Four bars of ABC notation | [abcjs](https://docs.abcjs.net/visual/overview) 6.7.3 | Rendered sheet music and exported a still |
 
-All 12 PNGs, including the two renderer variants, a rotated protein and the phone view, passed Go `imagecheck.CheckEditorImage`, PNG decoding and the 1 MiB check. They ranged from 15.4 to 175.4 KiB. Only IHDR, IDAT and IEND chunks were present. The test rejected invalid SMILES and a multi-record SDF. This checks file compatibility. It does not establish chemical correctness, UAT acceptance, print quality, production performance or safety for arbitrary inputs.
+The 11 chemistry and biology PNGs, including the two renderer variants, a rotated protein and the phone view, passed Go `imagecheck.CheckEditorImage`, PNG decoding and the 1 MiB check. They ranged from 38.7 to 175.4 KiB. Only IHDR, IDAT and IEND chunks were present. The test rejected invalid SMILES and a multi-record SDF. This checks file compatibility. It does not establish chemical correctness, UAT acceptance, print quality, production performance or safety for arbitrary inputs.
 
 RDKit.js is my first choice for an import trial because it covered molecules and reaction SMILES together. Its local WASM file was about 7.1 MiB before compression. OpenChemLib's JS file was about 1 MiB and is a good alternative for molecules alone. Choose one for the product. Keep it out of ordinary readers' downloads.
 
@@ -46,4 +49,4 @@ Rotation offers a clear benefit for molecules and proteins. In a second phase, c
 
 A new live type needs work across the [note catalog](../openwiki/embeds.md), board catalog, preview generation, access checks, quota, copy and deletion rules. [Films](../openwiki/films.md) are the closest current precedent. A generic embedded file would change the current note policy. Avoid committing to that design until a specific interaction warrants it.
 
-Other possible extensions include [SeqViz](https://github.com/Lattice-Automation/seqviz) for annotated biological sequences and [Verovio](https://www.verovio.org/) for MusicXML. These were surveyed only.
+[SeqViz](https://github.com/Lattice-Automation/seqviz) is another possibility for annotated biological sequences. It was surveyed only.

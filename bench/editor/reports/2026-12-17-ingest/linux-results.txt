@@ -1,0 +1,70 @@
+v22.24.0
+equation  {
+  count: 400,
+  cold_ms: 34.630199000000005,
+  median_ms: 0.4351120000000037,
+  p95_ms: 1.0251850000000218,
+  cpu_ms: 1.0689225,
+  maxRSS_KiB: 64296,
+  firstBytes: 239
+}
+molecule 720 {
+  count: 80,
+  cold_ms: 214.580102,
+  median_ms: 5.620902999999998,
+  p95_ms: 32.756815000000074,
+  cpu_ms: 8.4195125,
+  maxRSS_KiB: 253536,
+  firstBytes: 15447
+}
+molecule 1080 {
+  count: 80,
+  cold_ms: 197.139145,
+  median_ms: 10.882564999999886,
+  p95_ms: 35.09270200000003,
+  cpu_ms: 13.8193375,
+  maxRSS_KiB: 400268,
+  firstBytes: 25910
+}
+molecule 1440 {
+  count: 80,
+  cold_ms: 170.884905,
+  median_ms: 16.14004900000009,
+  p95_ms: 36.03796300000022,
+  cpu_ms: 18.821337500000002,
+  maxRSS_KiB: 514392,
+  firstBytes: 36744
+}
+reaction 1440 {
+  count: 80,
+  cold_ms: 300.332009,
+  median_ms: 13.736705000000029,
+  p95_ms: 29.097041999999988,
+  cpu_ms: 16.9877875,
+  maxRSS_KiB: 514268,
+  firstBytes: 20575
+}
+molecule1080.png 25910 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0044 ms alloc=65.18 KiB/op
+thumbnail n=40 median=20.576 p95=22.141 cpu=20.6433 ms alloc=11060.84 KiB/op
+molecule1440.png 36744 bytes
+check n=5000 median=0.002 p95=0.022 cpu=0.0049 ms alloc=65.18 KiB/op
+thumbnail n=40 median=27.668 p95=31.044 cpu=27.8466 ms alloc=15559.91 KiB/op
+molecule720.png 15447 bytes
+check n=5000 median=0.002 p95=0.019 cpu=0.0041 ms alloc=65.18 KiB/op
+thumbnail n=40 median=11.012 p95=12.336 cpu=11.0497 ms alloc=7052.10 KiB/op
+reaction1440.png 20575 bytes
+check n=5000 median=0.002 p95=0.019 cpu=0.0043 ms alloc=65.18 KiB/op
+thumbnail n=40 median=27.555 p95=30.228 cpu=27.5968 ms alloc=15558.59 KiB/op
+aspirin.png 69385 bytes
+check n=5000 median=0.002 p95=0.022 cpu=0.0051 ms alloc=65.18 KiB/op
+thumbnail n=40 median=26.420 p95=29.567 cpu=26.8357 ms alloc=15565.59 KiB/op
+mol.png 54341 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0048 ms alloc=65.18 KiB/op
+thumbnail n=40 median=25.849 p95=27.386 cpu=25.8051 ms alloc=15568.67 KiB/op
+reaction.png 40126 bytes
+check n=5000 median=0.002 p95=0.019 cpu=0.0046 ms alloc=65.18 KiB/op
+thumbnail n=40 median=24.951 p95=27.189 cpu=24.9901 ms alloc=15565.54 KiB/op
+protein.png 148057 bytes
+check n=5000 median=0.002 p95=0.021 cpu=0.0050 ms alloc=65.18 KiB/op
+thumbnail n=40 median=29.294 p95=31.060 cpu=29.4910 ms alloc=14782.74 KiB/op

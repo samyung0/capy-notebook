@@ -1,0 +1,33 @@
+2026.03.3 molecule 960 bytes 28594 cold_ms 271.32 median_ms 12.16 p95_ms 13.55 cpu_ms 11.97 first_peak_KiB 78044 maxRSS_KiB 78044
+2026.03.3 molecule 1440 bytes 46598 cold_ms 303.43 median_ms 24.73 p95_ms 27.62 cpu_ms 24.78 first_peak_KiB 80096 maxRSS_KiB 80096
+2026.03.3 reaction 1440 bytes 24318 cold_ms 297.76 median_ms 22.97 p95_ms 23.87 cpu_ms 22.92 first_peak_KiB 80412 maxRSS_KiB 80412
+molecule1440.png 46598 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0046 ms alloc=65.18 KiB/op
+thumbnail n=40 median=22.659 p95=24.806 cpu=23.1253 ms alloc=15570.86 KiB/op
+box n=40 median=8.674 p95=9.355 cpu=8.7432 ms alloc=4603.53 KiB/op
+approx n=40 median=9.159 p95=9.843 cpu=9.2543 ms alloc=4603.55 KiB/op
+molecule960.png 28594 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0046 ms alloc=65.18 KiB/op
+thumbnail n=40 median=13.502 p95=15.991 cpu=13.8945 ms alloc=9670.47 KiB/op
+box n=40 median=5.482 p95=6.023 cpu=5.5397 ms alloc=2335.14 KiB/op
+approx n=40 median=6.574 p95=6.864 cpu=6.6005 ms alloc=2335.16 KiB/op
+reaction1440.png 24318 bytes
+check n=5000 median=0.002 p95=0.022 cpu=0.0046 ms alloc=65.18 KiB/op
+thumbnail n=40 median=23.149 p95=27.496 cpu=23.7148 ms alloc=15569.58 KiB/op
+box n=40 median=8.440 p95=9.550 cpu=8.6401 ms alloc=4602.25 KiB/op
+approx n=40 median=8.870 p95=10.648 cpu=9.1567 ms alloc=4602.27 KiB/op
+aspirin.png 69385 bytes
+check n=5000 median=0.002 p95=0.022 cpu=0.0056 ms alloc=65.18 KiB/op
+thumbnail n=40 median=25.499 p95=31.073 cpu=26.1369 ms alloc=15565.59 KiB/op
+box n=40 median=8.104 p95=9.273 cpu=8.1619 ms alloc=4598.27 KiB/op
+approx n=40 median=8.826 p95=10.085 cpu=9.0005 ms alloc=4598.28 KiB/op
+mol.png 54341 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0046 ms alloc=65.18 KiB/op
+thumbnail n=40 median=24.953 p95=27.710 cpu=25.0010 ms alloc=15568.67 KiB/op
+box n=40 median=8.103 p95=9.277 cpu=8.2167 ms alloc=4601.33 KiB/op
+approx n=40 median=8.483 p95=9.693 cpu=8.6852 ms alloc=4601.34 KiB/op
+reaction.png 40126 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0046 ms alloc=65.18 KiB/op
+thumbnail n=40 median=25.372 p95=27.634 cpu=25.7671 ms alloc=15565.54 KiB/op
+box n=40 median=7.980 p95=9.019 cpu=8.2065 ms alloc=4598.20 KiB/op
+approx n=40 median=8.745 p95=10.137 cpu=8.8853 ms alloc=4598.21 KiB/op

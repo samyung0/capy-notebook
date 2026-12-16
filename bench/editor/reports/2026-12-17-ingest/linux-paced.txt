@@ -1,0 +1,78 @@
+v22.24.0
+equation batch 52456 66240  {
+  count: 400,
+  cold_ms: 28.039496,
+  median_ms: 0.37840199999999413,
+  p95_ms: 0.9195600000000042,
+  cpu_ms: 0.9962075,
+  maxRSS_KiB: 66592,
+  firstBytes: 239
+}
+molecule paced 134568 188688 720 {
+  count: 80,
+  cold_ms: 200.809713,
+  median_ms: 5.452520999999933,
+  p95_ms: 6.913728999999989,
+  cpu_ms: 8.7731125,
+  maxRSS_KiB: 217268,
+  firstBytes: 15447
+}
+molecule paced 136224 307260 1080 {
+  count: 80,
+  cold_ms: 157.60231900000002,
+  median_ms: 10.153471999999965,
+  p95_ms: 12.461455999999998,
+  cpu_ms: 13.423525000000001,
+  maxRSS_KiB: 307260,
+  firstBytes: 25910
+}
+molecule paced 142868 407008 1440 {
+  count: 80,
+  cold_ms: 183.423562,
+  median_ms: 14.812810000000013,
+  p95_ms: 18.09800499999983,
+  cpu_ms: 18.5388625,
+  maxRSS_KiB: 407008,
+  firstBytes: 36744
+}
+reaction paced 142256 372688 1440 {
+  count: 80,
+  cold_ms: 212.048766,
+  median_ms: 13.923997999999983,
+  p95_ms: 15.098597000000154,
+  cpu_ms: 17.074112500000002,
+  maxRSS_KiB: 372688,
+  firstBytes: 20575
+}
+molecule1080.png 25910 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0045 ms alloc=65.18 KiB/op
+thumbnail n=40 median=20.508 p95=23.091 cpu=20.9191 ms alloc=11060.84 KiB/op
+approx n=40 median=7.606 p95=7.902 cpu=7.6532 ms alloc=2813.53 KiB/op
+molecule1440.png 36744 bytes
+check n=5000 median=0.002 p95=0.021 cpu=0.0045 ms alloc=65.18 KiB/op
+thumbnail n=40 median=27.112 p95=30.379 cpu=27.4640 ms alloc=15559.91 KiB/op
+approx n=40 median=10.260 p95=11.350 cpu=10.4012 ms alloc=4592.59 KiB/op
+molecule720.png 15447 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0044 ms alloc=65.18 KiB/op
+thumbnail n=40 median=11.168 p95=13.918 cpu=11.5966 ms alloc=7052.10 KiB/op
+approx n=40 median=5.819 p95=6.168 cpu=5.8288 ms alloc=1546.15 KiB/op
+reaction1440.png 20575 bytes
+check n=5000 median=0.002 p95=0.021 cpu=0.0045 ms alloc=65.18 KiB/op
+thumbnail n=40 median=26.745 p95=32.279 cpu=27.1875 ms alloc=15558.59 KiB/op
+approx n=40 median=10.637 p95=11.665 cpu=10.7012 ms alloc=4591.28 KiB/op
+aspirin.png 69385 bytes
+check n=5000 median=0.003 p95=0.022 cpu=0.0055 ms alloc=65.18 KiB/op
+thumbnail n=40 median=25.170 p95=30.673 cpu=25.7185 ms alloc=15565.60 KiB/op
+approx n=40 median=9.048 p95=10.644 cpu=9.2410 ms alloc=4598.28 KiB/op
+mol.png 54341 bytes
+check n=5000 median=0.002 p95=0.021 cpu=0.0050 ms alloc=65.18 KiB/op
+thumbnail n=40 median=25.261 p95=29.810 cpu=26.0395 ms alloc=15568.67 KiB/op
+approx n=40 median=9.092 p95=10.156 cpu=9.1749 ms alloc=4601.34 KiB/op
+reaction.png 40126 bytes
+check n=5000 median=0.002 p95=0.018 cpu=0.0045 ms alloc=65.18 KiB/op
+thumbnail n=40 median=24.968 p95=27.760 cpu=25.2696 ms alloc=15565.54 KiB/op
+approx n=40 median=8.826 p95=10.134 cpu=9.0807 ms alloc=4598.21 KiB/op
+protein.png 148057 bytes
+check n=5000 median=0.002 p95=0.022 cpu=0.0052 ms alloc=65.18 KiB/op
+thumbnail n=40 median=29.015 p95=32.580 cpu=29.7180 ms alloc=14782.74 KiB/op
+approx n=40 median=10.293 p95=11.460 cpu=10.5333 ms alloc=4343.42 KiB/op

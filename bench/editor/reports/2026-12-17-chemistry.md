@@ -1,0 +1,62 @@
+# Chemistry equations, structures and editor image costs
+
+17 December 2026, Capy base `0ed7a31ab`. This is a feasibility measurement. The trials ran in disposable containers and a standalone browser page. No deployment, server configuration change or application dependency.
+
+## Recommendation
+
+- Keep chemical equations as editable formulas. Convert short chemistry notation into supported LaTeX on the author’s device. Show the typeset result and keep the coefficients the author entered. No upload, automatic balancing or thumbnail is needed for the formula itself.
+- For structures, render on the author's device or external agent when possible. Upload an approved PNG to the destination as an editor image. For a chat job that must finish unattended, a warm Python RDKit process is worth considering. Start with 960 × 480 px for small drawings in a trial, compare 1440 × 720 for dense structures and print, and let the teacher confirm legibility. These sizes are proposals.
+- Keep the saved image for grading, offline display and locked questions. A live model needs a separate permission and storage design. Existing canvas drawing still applies to any question board containing these items.
+
+## Which server does work?
+
+An editor asset and a searchable source file take different paths. [MCP uploads](../../../server/internal/mcpserver/guides/uploads.md) use the destination material ID to attach an image. [Go upload completion](../../../server/internal/httpapi/editor_assets.go) reads the image back, checks its signature and dimensions, and finalizes the asset. [The thumbnail helper](../../../server/internal/httpapi/editor_asset_thumbnails.go) starts background work for content images in up to two concurrent batches and skips a batch when full. The 480 px JPEG serves the Embeds list. No parser, OCR, embedding job or new chemistry process is required for these uploads. Uploading a searchable file instead would have different costs.
+
+The ingest host was the **test machine** for both Go and renderer trials. In the app the Go work runs on an API host. Network, storage I/O, database, queueing, full board drawing, grading and searchable file ingest are outside these timings.
+
+## What was measured
+
+Linux x86-64, AMD EPYC 9645 guest, containers limited to one CPU. Each row uses a fresh process. Eight warmups followed the first render. Each structure case made 80 measured renders rotating among aspirin, caffeine, butan-2-ol and benzoic acid, or repeating one ethanol oxidation for the reaction case. For each size the Go trial used the first exported structure (aspirin). CPU columns are process CPU per operation. Cold time covers library imports and the first draw, excluding process and container startup. Process peak RSS includes runtime and libraries. It is neither per-image RAM nor an estimate of steady-state usage.
+
+### Native Python RDKit with Cairo
+
+| Input | First draw incl. imports | Warm wall p50 / p95 | Render CPU | Peak RSS | Current thumbnail CPU | Render + thumbnail CPU estimate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Molecule 720 × 360 | 294 ms | 7.6 / 8.4 ms | 7.4 ms | 75 MiB | 10.0 ms | 17.4 ms |
+| Molecule 960 × 480 | 271 ms | 12.2 / 13.6 ms | 12.0 ms | 76 MiB | 13.9 ms | 25.9 ms |
+| Molecule 1080 × 540 | 279 ms | 14.6 / 17.3 ms | 14.8 ms | 76 MiB | 18.3 ms | 33.1 ms |
+| Molecule 1440 × 720 | 346 ms | 24.5 / 28.2 ms | 24.9 ms | 78 MiB | 24.6 ms | 49.5 ms |
+| Reaction 1440 × 720 | 302 ms | 23.1 / 24.4 ms | 23.1 ms | 78 MiB | 24.8 ms | 47.9 ms |
+
+The last column adds two separate measurements, with rounded inputs. The 960 case ran in the [second trial](2026-12-17-ingest/box.txt), the other rows in the [first](2026-12-17-ingest/native.txt). RDKit metadata embedding was disabled. The first PNG was checked for text chunks. This trial measures cost without verifying every chemical depiction.
+
+### Node, RDKit.js and resvg
+
+| Molecules | Paced warm CPU | Peak RSS with 15 ms gap | Peak RSS in a tight loop |
+| --- | ---: | ---: | ---: |
+| 720 | 8.8 ms | 212 MiB | 248 MiB |
+| 1080 | 13.4 ms | 300 MiB | 391 MiB |
+| 1440 | 18.5 ms | 397 MiB | 502 MiB |
+
+At 1440 the paced run started around 140 MiB RSS after the first frame. Yielding reduced peak memory in this run. The batch ran close to its 512 MiB container limit. This does not establish a leak or a bounded steady state. The native Python setup used less memory in this trial. The renderers use different versions and rasterizers. The Node measurements do not represent browser RAM.
+
+### Equations
+
+Converting 400 equations with mhchemparser followed by KaTeX HTML generation in Node used about 1.0 ms CPU per equation and 0.38 ms median wall time, with a 0.92 ms p95 in the second run. The browser can do this work locally. No HTML-to-PNG conversion was involved.
+
+The standalone Chromium demo tested combustion, precipitation, equilibrium and a catalyst, including a 360 px layout. I replaced the emitted unsupported `\longrightleftharpoons` with `\rightleftharpoons`. I fed the four expanded LaTeX strings into a temporary board using the Rust [picture comparison harness](../../../collaboration-rs/crates/picture/tests/compare.rs) and inspected the resulting picture. All four drew. This does not establish support for arbitrary mhchem input, raw `\ce` on boards or full edit round trips in every destination. Test those separately before integration.
+
+### Go image work and cheaper thumbnails
+
+5,000 checks and 40 thumbnail operations per fixture, with one Go execution thread. Header checks took roughly 0.005 ms CPU. The existing [thumbnail code](../../../server/internal/assetthumb/assetthumb.go) decodes the PNG, scales with Catmull–Rom, composites onto white and encodes JPEG. For three browser-rendered 1440 px images this used 25–26 ms CPU and about 15.2 MiB allocated per operation. Allocations measure total heap traffic, not live memory.
+
+I tested two alternatives for the list thumbnail, leaving the approved full-size image intact. Approximate bilinear scaling made the test outlines visibly jagged. For opaque PNGs with exact size ratios, averaging each square of pixels retained smoother lines in the three inspected images. It took 8.1–8.2 ms and about 4.5 MiB of allocations at 1440 px. For native aspirin at 960 px it took 5.5 ms and 2.3 MiB versus 13.9 ms and 9.4 MiB with the existing code. This experiment does not cover transparency, orientation, cropping or arbitrary dimensions. Before any change, compare a broader set of small text, drawings and photos and measure actual upload traffic.
+
+## Reproduce
+
+Use the [trial scripts](../scripts/chemistry/) in a disposable scratch directory, with separate output folders for each renderer. The first PNG of each case is written into the working directory. Do not include user files.
+
+1. Copy `asset.go` into a scratch Go module named `github.com/samyung0/capy-notebook/server/trial`. Use Go 1.26.12, require `github.com/samyung0/capy-notebook/server@v0.0.0` and replace that module with the absolute checkout server directory. Build with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=mod -o thumb asset.go`.
+2. In the isolated Python 3.11.18 pipeline image, install wheels for rdkit 2026.3.3, numpy 2.3.5 and pillow 12.2.0 in temporary storage. Set `OPENBLAS_NUM_THREADS=1`. Run `python native.py molecule 960` and repeat at the other widths. Run `python native.py reaction 1440`. The container allowed 768 MiB including temporary package files.
+3. In Node 22.24.0 use mhchemparser 4.2.1 and @resvg/resvg-js 2.6.2 with `RAYON_NUM_THREADS=1`. Place KaTeX 0.19.1's katex.min.js and @rdkit/rdkit 2026.9.3's RDKit_minimal.js and RDKit_minimal.wasm beside trial.mjs in a CommonJS package directory. Run `node trial.mjs equation`, `node trial.mjs molecule 1440 paced` and `node trial.mjs reaction 1440 paced`. Repeat at the listed widths. Omit paced for the tight loop. See [batch](2026-12-17-ingest/linux-results.txt) and [paced](2026-12-17-ingest/linux-paced.txt) output. The two extra RSS figures on paced-run headings are first and final RSS in KiB.
+4. Run `./thumb molecule*.png reaction1440.png` for each renderer. For the optional visual comparison, use `SAVE_THUMBS=1 ./thumb molecule1440.png` on opaque, landscape PNGs with integer scale. Additional browser examples used the same molecules and reaction as the standalone [feasibility trial](../../../artifacts/2026-12-17-specialist-embeds.md).
