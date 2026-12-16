@@ -201,7 +201,9 @@ The [board asset and picture measurements](collaboration/reports/2026-12-13-pict
 compare cold and warm gateway cache reads and release picture child draws at
 10, 16 and 20 images. Run `bench/collaboration/scripts/picture-assets/run.sh`
 and `node bench/collaboration/scripts/picture-assets/draw.mjs` with the
-picture fonts, ImageMagick 7 and the built server.
+picture fonts, ImageMagick 7 and the built server. The
+[UAT picture trial](collaboration/reports/2026-12-16-picture-trial.md)
+adds real R2 downloads, gateway memory and repeated preview hits.
 
 The [UAT collaboration run](collaboration/reports/2026-12-12-agent-edits-and-swap.md)
 compares direct and live agent writes, including durable projections. Run
