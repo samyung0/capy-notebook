@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -93,8 +95,24 @@ func previewBusy(ctx context.Context) error {
 type previewKey struct {
 	id, version string
 	previewRequest
-	board [32]byte
+	board, images [sha256.Size]byte
 }
+
+// Hash fixed-size pairs so neither map order nor ambiguous file boundaries
+// affect reuse. Keep only the digest, never the source pictures.
+func previewImages(files map[string][]byte) [sha256.Size]byte {
+	if len(files) == 0 {
+		return [sha256.Size]byte{}
+	}
+	h := sha256.New()
+	for _, id := range slices.Sorted(maps.Keys(files)) {
+		key, data := sha256.Sum256([]byte(id)), sha256.Sum256(files[id])
+		h.Write(key[:])
+		h.Write(data[:])
+	}
+	return [sha256.Size]byte(h.Sum(nil))
+}
+
 type savedPreview struct {
 	key  previewKey
 	data []byte
@@ -188,9 +206,12 @@ func (t *tools) previewCanvas(ctx context.Context, c *call, id string, req previ
 	}
 	var picture []byte
 	var key previewKey
-	reuse := len(crop.Images) == 0 && crop.Version != ""
+	reuse := len(missing) == 0 && crop.Version != ""
 	if reuse {
-		key = previewKey{id, crop.Version, req, sha256.Sum256(crop.Board)}
+		key = previewKey{
+			id: id, version: crop.Version, previewRequest: req,
+			board: sha256.Sum256(crop.Board), images: previewImages(files),
+		}
 		picture = t.previews.get(key)
 	}
 	if picture == nil {

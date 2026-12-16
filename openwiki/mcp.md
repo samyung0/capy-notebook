@@ -1129,11 +1129,14 @@ can't edit, and a payer at the storage limit makes it view-only.
     naming the preview area.
     Two gateway slots bound concurrent crops, downloads and draws, and each
     user has one preview in them at a time. A preview that waits 20 s for
-    its turn and a slot is the approved busy refusal (still charged). An
-    image-free crop can reuse a WebP from the last 32 draws (4 MiB total
+    its turn and a slot is the approved busy refusal (still charged). A
+    complete crop can reuse a WebP from the last 32 draws (4 MiB total
     per gateway) after both access checks and a fresh live crop. The key
     includes canvas id, version, integer corner, scale and a hash of the
-    crop. Boards with picture references always check their current assets.
+    crop. For pictures the gateway rechecks ownership and readiness, reads
+    the current files through the disk cache and includes a digest of each
+    image id and its bytes in the key. A crop with missing pictures always
+    redraws and stays out of this cache.
     No preview or temporary id is persisted. Ordinary reads
     keep their existing record cache and never start a draw.
   - With `block_id`, fetch reads one record whole (`?record=<id>`; unknown is

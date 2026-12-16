@@ -22,6 +22,7 @@ import (
 // fakePictures reads a board's pictures (boardpictures.Pictures): each asked
 // for is answered as its asset's name, and refuse refuses them all.
 type fakePictures struct {
+	files  map[string][]byte
 	asked  []map[string]string
 	refuse error
 }
@@ -33,7 +34,11 @@ func (p *fakePictures) Files(_ context.Context, pictures map[string]string) (map
 	}
 	files := map[string][]byte{}
 	for id, asset := range pictures {
-		files[id] = []byte("file of " + asset)
+		if p.files == nil {
+			files[id] = []byte("file of " + asset)
+		} else if file, ok := p.files[asset]; ok {
+			files[id] = file
+		}
 	}
 	return files, nil
 }

@@ -475,6 +475,37 @@ func TestFetchCanvasPreviewRechecksLiveRoomAndReusesOnlyMatchingDraws(t *testing
 	fetch(4)
 }
 
+func TestFetchCanvasPreviewRechecksPicturesBeforeReuse(t *testing.T) {
+	ready := store.EditorAsset{MaterialID: "cv_1", Status: "ready", Purpose: "image"}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas",
+		preview: store.CanvasPreview{Board: json.RawMessage(`{"blocks":{}}`), Version: "live", Images: []string{"a", "b"}},
+		assets:  map[string]store.EditorAsset{"a": ready, "b": ready},
+		board:   store.QuestionBoard{Picture: []byte("drawn")}}
+	pictures := &fakePictures{files: map[string][]byte{"a": []byte("A"), "b": []byte("B")}}
+	session := drawSession(t, st, (&canvasApp{}).handler(), nil, fakeBlob{}, pictures)
+	fetch := func(draws int, missing string) {
+		t.Helper()
+		res := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "preview": map[string]any{"x": 0, "y": 0}})
+		var out fetchOut
+		if res.IsError || len(res.Content) != 2 || json.Unmarshal([]byte(resultText(res)), &out) != nil || compact(out.Metadata["missing_images"]) != missing || len(st.boards) != draws {
+			t.Fatalf("draws %d, expected %d: %s", len(st.boards), draws, resultText(res))
+		}
+	}
+	fetch(1, "[]")
+	fetch(1, "[]")
+	pictures.files["a"], pictures.files["b"] = pictures.files["b"], pictures.files["a"]
+	fetch(2, "[]")
+	delete(pictures.files, "b")
+	fetch(3, `["b"]`)
+	pictures.files["b"] = []byte("A")
+	fetch(3, "[]")
+	delete(st.assets, "a")
+	fetch(4, `["a"]`)
+	if len(pictures.asked) != 6 || len(st.imagesSent[3]) != 1 {
+		t.Fatalf("read requests %v, draws %v", pictures.asked, st.imagesSent)
+	}
+}
+
 func TestFetchCanvasChecksGeometryWithoutDrawing(t *testing.T) {
 	app := &canvasApp{records: []any{
 		json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"A","type":"point","coords":[1,0]},{"id":"P","type":"point","coords":[1.04,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"AP","points":["A","P"]}]}`),
