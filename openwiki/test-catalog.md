@@ -85,6 +85,8 @@ sits in the dialog header and archived rows show icon buttons.
 | Playwright editor (MSW)          | `pnpm e2e:msw:editor`                                            |
 | Playwright editor perf           | `pnpm bench:editor`                                              |
 | Playwright authorized UAT        | `pnpm e2e:uat`                                                   |
+| Office opens on UAT              | [`bench/app-load/scripts/office-open.cjs`](../bench/app-load/README.md#office-open) measures signed-in file delivery, cold and warm opens, file switches and paired prefetch experiments. |
+| Office startup experiments       | [`office-paths.cjs` and `office-gateway.py`](../bench/app-load/README.md#office-startup-experiments) compare gateway and browser times, a minimal viewer, resource scheduling and Word layout reuse on UAT. |
 | Office storage capacity probes | Live UAT measurement via `pnpm exec playwright test --config bench/parsers/scripts/office_storage_ingest.config.ts`. `bench/parsers/scripts/compare_office_storage.py` verifies paired input hashes, complete phase triples, unchanged ingest images, clean teardown and cache removal before assembling exact byte tables. (The engine probe `office_storage.ts` and the charging run were retired with the Node collaboration server, Epo 2026-10-08.) |
 | Review automation contracts      | `pnpm review:validate-boundaries` / `pnpm review:validate-scanners` |
 | Deployment and dev tunnel        | `pnpm test:deployment` |
