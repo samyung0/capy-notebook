@@ -9,9 +9,13 @@
 # code (the action's default for authors without write access); CI runs on
 # the PR it opens.
 #
-# Setup: secret ANTHROPIC_API_KEY, variable SENTRY_AUTOFIX_MODEL (the model
-# id), and the Claude GitHub App on this repository (its token, fetched over
-# OIDC, opens the PR so that CI runs on it).
+# Claude authenticates by Workload Identity Federation: the job's GitHub OIDC
+# token is exchanged for a short-lived Anthropic token, so no API key secret
+# reaches the action. Setup (runbook §5 step 10): repository variables
+# ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID,
+# ANTHROPIC_SERVICE_ACCOUNT_ID and SENTRY_AUTOFIX_MODEL (the model id), and
+# the Claude GitHub App on this repository (its token, fetched over OIDC,
+# opens the PR so that CI runs on it).
 name: Sentry autofix
 
 on:
@@ -41,16 +45,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Check the model is set
+      - name: Check the variables are set
         env:
-          MODEL: ${{ vars.SENTRY_AUTOFIX_MODEL }}
+          SENTRY_AUTOFIX_MODEL: ${{ vars.SENTRY_AUTOFIX_MODEL }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
         run: |
-          test -n "$MODEL" || {
-            echo "::error::Set the repository variable SENTRY_AUTOFIX_MODEL to the model id Claude runs on."
-            exit 1
-          }
+          missing=0
+          for name in SENTRY_AUTOFIX_MODEL ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_ORGANIZATION_ID ANTHROPIC_SERVICE_ACCOUNT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Set the repository variable $name (runbook §5 step 10)."
+              missing=1
+            fi
+          done
+          exit "$missing"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 50
       # Claude's commits go to this branch, one per run; the PR targets main.
       - name: Create the fix branch
@@ -61,7 +73,9 @@ jobs:
         env:
           CLAUDE_BRANCH: sentry-autofix/issue-${{ github.event.issue.number }}-${{ github.run_id }}
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           allowed_bots: sentry-io
           base_branch: main
           # Only the number goes in; Claude reads the issue with gh. Its body

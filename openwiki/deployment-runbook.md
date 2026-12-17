@@ -2351,10 +2351,18 @@ re-embedding stays on the parse path and is handled later by ingest.
     - Install Sentry's **GitHub** integration (Settings → Integrations) on
       `samyung0/capy-notebook`, and create the repository label
       `sentry-autofix`.
-    - In the repository, add the secret `ANTHROPIC_API_KEY`, the variable
-      `SENTRY_AUTOFIX_MODEL` (the model id), and install the Claude GitHub
-      App, whose token opens the PR so CI runs on it. Protect `main` with a
-      ruleset that blocks direct pushes.
+    - Claude signs in by Workload Identity Federation, so no API key secret
+      reaches the action. In the Claude Console (Settings → Workload
+      identity), register the issuer `https://token.actions.githubusercontent.com`,
+      create a service account in the workspace that pays for the runs, and a
+      federation rule for it whose subject is
+      `repo:samyung0/capy-notebook:ref:refs/heads/main` and audience
+      `https://api.anthropic.com`.
+    - In the repository, add the variables `ANTHROPIC_FEDERATION_RULE_ID`
+      (`fdrl_…`), `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`
+      (`svac_…`) and `SENTRY_AUTOFIX_MODEL` (the model id), and install the
+      Claude GitHub App, whose token opens the PR so CI runs on it. Protect
+      `main` with a ruleset that blocks direct pushes.
     - Create one Alert per environment (`uat` now, `production` at launch),
       projects `capy-backend` and `capy-web`. When: *A new issue is created*
       or *The issue changes state from resolved to unresolved*. If (all):
