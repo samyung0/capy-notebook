@@ -56,3 +56,64 @@ it('releases canvas downloads after first content, navigation or interrupted sta
     vi.useRealTimers();
   }
 });
+
+/** A fresh startup module for `href` in a page that moves frames atomically;
+ * returns the frames it put in the page. */
+async function startupAt(href: string) {
+  vi.resetModules();
+  const frames: { src: string; remove: () => void }[] = [];
+  const location = new URL(href);
+  vi.stubGlobal('location', location);
+  vi.stubGlobal(
+    'window',
+    Object.assign(Object.create(globalThis), {
+      addEventListener: vi.fn(),
+      location,
+      removeEventListener: vi.fn(),
+    })
+  );
+  vi.stubGlobal('document', {
+    body: {
+      append: (frame: (typeof frames)[number]) => frames.push(frame),
+      moveBefore: vi.fn(),
+    },
+    createElement: () => {
+      const frame = {
+        remove: () => frames.splice(frames.indexOf(frame), 1),
+        setAttribute: vi.fn(),
+        src: '',
+      };
+      return frame;
+    },
+  });
+  const module = await import('./officeStartup');
+  module.startOfficeEntry();
+  return { frames, ...module };
+}
+
+const modeOf = (frame?: { src: string }) =>
+  frame && new URL(frame.src).searchParams.get('mode');
+
+it('starts View at once, and Edit only once the person may edit', async () => {
+  const view = await startupAt('https://app.test/files/f?mode=view');
+  view.prepareOfficeFrame('f', 'docx');
+  expect(modeOf(view.frames[0])).toBe('view');
+  // Anyone who may not edit is shown View (Trash, frozen, files view-only).
+  for (const [canEdit, mode] of [
+    [undefined, undefined],
+    [false, 'view'],
+    [true, 'edit'],
+  ] as const) {
+    const edit = await startupAt('https://app.test/files/f?mode=edit');
+    edit.prepareOfficeFrame('f', 'docx', canEdit);
+    expect(modeOf(edit.frames[0])).toBe(mode);
+  }
+});
+
+it('starts no frame once a viewer has mounted without one', async () => {
+  const startup = await startupAt('https://app.test/workspaces/w?file=f');
+  const slot = { isConnected: true } as unknown as HTMLElement;
+  expect(startup.adoptOfficeFrame('f', 'about:blank', slot)).toBeUndefined();
+  startup.prepareOfficeFrame('f', 'docx');
+  expect(startup.frames).toHaveLength(0);
+});

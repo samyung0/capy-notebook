@@ -1342,6 +1342,11 @@ export function useOfficeRuntime({
   useEffect(() => {
     if (settled) swapRef.current?.onSettled();
   }, [settled]);
+  // Any settled open, a failed read or an unavailable viewer included, lets
+  // the shell's speculative Canvas downloads go (Epo 2026-12-17).
+  useEffect(() => {
+    if (settled) finishOfficeEntry(file.id);
+  }, [settled, file.id]);
   useEffect(() => {
     const requests = positionRequests.current;
     const ask = (position?: OfficePosition) =>

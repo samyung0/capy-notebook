@@ -229,6 +229,33 @@ the `outdated` save strip, and its drafts stay for the reloaded page
   workbook worker's WASM in the HTTP cache (keeping none of it); a PPTX frame also starts the faces
   any deck needs (every face for the editor). The `load` message still
   decides what opens; a head start that does not match it is dropped.
+- **Early start.** A direct `/files/{id}` or `/workspaces/{id}?file={id}`
+  open may carry `office=docx|xlsx|pptx`, which Capy's own links add when the
+  file name says the format (`officeLinkHint`). An inline script the build
+  adds to `index.html` (`vite-office-prefetch.ts`) imports the small entry
+  (`src/office-entry.ts`) on those routes while the app boots;
+  `officeStartup.ts` then puts a hidden frame for the hinted format in the
+  page, so the runtime's code and engine load beside sign-in. A link without
+  the hint starts the frame once the file row names an Office format
+  (`prepareOfficeFrame` from the route loader). The hint and the URL's
+  `mode` only pick public viewer code: the row decides the viewer (a wrong
+  hint's frame is replaced, a non-Office row removes it), and the host sends
+  bytes only after its normal checks. A View frame starts at once; an Edit
+  one waits until the route knows the person may edit, and starts as View
+  for anyone who may not (the Trash, a frozen account, files view-only), as
+  the host shows them View (Epo 2026-12-17). The viewer's `OfficeFrame`
+  adopts a matching frame with `moveBefore`, which keeps its browsing
+  context (no second navigation), and the frame's `initialized` message,
+  which may arrive before React mounts, is kept for it (origin and sender
+  window checked) and replayed through the host's normal checks. The first
+  viewer mount takes the startup even with no frame to adopt, so none is
+  started after it; a browser without `moveBefore` mounts the frame
+  normally. An unadopted frame goes when the file is left or switched, on a
+  non-Office row or an error, at first content, and after 30 s. The shell's
+  speculative Canvas downloads (`prefetchCanvas`) wait for that open
+  (`afterOfficeEntry`): the frame's first paint, `ready` or error, a settled
+  host (a failed read, an unavailable or outdated viewer), leaving the file
+  or the 30 s release them; navigating to Canvas does not wait.
 - **Edit.** The room provider is created right after the session and token,
   while the base downloads: the room's sync, a refusal or a recovery shows
   the document once its base is in, and the draft recorder writes a whole

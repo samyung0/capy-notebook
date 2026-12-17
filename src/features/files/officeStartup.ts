@@ -27,6 +27,8 @@ interface Startup {
   frame?: HTMLIFrameElement;
   mode: OfficeMode;
   timeout: number;
+  /** A viewer mounted: a frame started after it would be a second runtime. */
+  viewed?: boolean;
 }
 
 let started = false;
@@ -79,18 +81,30 @@ export function keepOfficeEntry(fileId: string | undefined) {
   if (startup && startup.fileId !== fileId) finishOfficeEntry(startup.fileId);
 }
 
-export function prepareOfficeFrame(fileId: string, format: OfficeFormat) {
+/**
+ * Starts the viewer's frame before the viewer mounts. A View frame is the same
+ * for everyone; an Edit one waits for `canEdit`, since the host shows View to
+ * anyone who may not edit (`useFileMode`) and would drop an Edit frame along
+ * with the editor code it downloaded (Epo 2026-12-17).
+ */
+export function prepareOfficeFrame(
+  fileId: string,
+  format: OfficeFormat,
+  canEdit?: boolean
+) {
   const entry = startup;
   if (
     !entry ||
     entry.fileId !== fileId ||
-    entry.claimed ||
+    entry.viewed ||
     !document.body?.moveBefore
   )
     return;
+  if (entry.mode === 'edit' && canEdit === undefined) return;
   const config = getOfficeRuntimeConfig();
   if (config.error) return;
-  const src = runtimeFrameUrl(config.url, format, entry.mode);
+  const mode = canEdit === false ? 'view' : entry.mode;
+  const src = runtimeFrameUrl(config.url, format, mode);
   if (entry.frame?.src === src) return;
   entry.dispose?.();
   entry.frame?.remove();
@@ -124,7 +138,11 @@ export function adoptOfficeFrame(
   slot: HTMLElement
 ) {
   const entry = startup;
-  if (entry?.fileId !== fileId || !entry.frame) return;
+  if (entry?.fileId !== fileId) return;
+  // The first viewer takes the startup, with or without a frame to adopt: one
+  // prepared later would download a runtime nothing shows (Epo 2026-12-17).
+  entry.viewed = true;
+  if (!entry.frame) return;
   const frame = entry.frame;
   entry.frame = undefined;
   entry.claimed = frame;

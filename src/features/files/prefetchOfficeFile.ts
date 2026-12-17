@@ -71,6 +71,8 @@ export function prefetchOfficeFile(
             .capabilities.canEditContent
         : me.account?.state !== AccountState.over_quota_frozen);
     if (signal.aborted) return;
+    // An Edit frame waits for this answer; a View one has started already.
+    prepareOfficeFrame(fileId, format, canEdit);
     prefetchSourceOpen(fileId, canEdit);
   })().catch(() => {
     finishOfficeEntry(fileId);
