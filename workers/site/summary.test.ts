@@ -60,6 +60,10 @@ describe('public workspace SSR', () => {
       IMAGE_POLICY
     );
     expect(html).toContain('<h1>Biology</h1>');
+    expect(html).toContain(
+      '<title>Biology – Study Workspace | Capy Notebook</title>'
+    );
+    expect(html).toContain('"keywords":["Term 1"]');
     expect(html).toContain('src="/icons/waves-03.svg"');
     expect(html).toContain('<p class="summary-byline">Mia</p>');
     // One header for every visitor, rendered here: no session is read, so

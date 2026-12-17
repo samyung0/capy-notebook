@@ -1335,10 +1335,12 @@ export const handlers = [
     const { id, name, privacy, questions } = db.quizFromMaterial(mt);
     return HttpResponse.json({
       author: db.mockAuthor,
+      description: mt.description,
       id,
       name,
       privacy,
       questions: questions.map(learnerView),
+      tags: mt.tags?.map((tag) => tag.value),
       updatedAt: mt.updatedAt,
     });
   }),
@@ -1370,9 +1372,11 @@ export const handlers = [
         .filter(({ back, front }) => front.trim() || back.trim())
         .map(({ back, front, id, image }) => ({ back, front, id, image })),
       color: set.color,
+      description: mt.description,
       id: set.id,
       name: set.name,
       privacy: set.privacy,
+      tags: mt.tags?.map((tag) => tag.value),
       updatedAt: mt.updatedAt,
     });
   }),
@@ -1412,6 +1416,7 @@ export const handlers = [
     return HttpResponse.json({
       author: db.mockAuthor,
       content: mt.content,
+      description: mt.description,
       embeds: noteEmbeds(mt).map((child) =>
         child.kind === 'quiz'
           ? {
@@ -1437,6 +1442,7 @@ export const handlers = [
       name: mt.title,
       noteFont: mt.noteFont,
       privacy: mt.privacy,
+      tags: mt.tags?.map((tag) => tag.value),
       updatedAt: mt.updatedAt,
     });
   }),
@@ -3113,10 +3119,13 @@ export const handlers = [
       mt.noteFont = body.noteFont;
     }
     if (body.title != null) mt.title = body.title;
+    if (body.description !== undefined)
+      mt.description = body.description.trim();
     // Tags from the editor's own list; a rename or new tags is their edit.
     if (body.tags !== undefined) mt.tags = resolveTags('material', body.tags);
     if (
       body.title != null ||
+      body.description !== undefined ||
       body.tags !== undefined ||
       body.noteFont !== undefined
     )

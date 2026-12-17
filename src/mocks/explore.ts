@@ -25,11 +25,13 @@ const workspaceItems = (): ExploreItem[] =>
   publicWorkspaces.map((ws) => ({
     author: publicWorkspaceExtras[ws.id].author,
     createdAt: ws.createdAt,
+    description: ws.description,
     fileCount: ws.fileCount,
     iconId: ws.iconId,
     id: ws.id,
     kind: 'workspace',
     name: ws.name,
+    tags: ws.tags.map((tag) => tag.value),
     updatedAt: publicWorkspaceExtras[ws.id].updatedAt,
     ...(ws.cover ? { cover: ws.cover } : {}),
   }));
@@ -53,10 +55,12 @@ const materialItems = (me: ExploreAuthor): ExploreItem[] =>
       {
         author,
         createdAt: mt.createdAt,
+        description: mt.description,
         id: mt.id,
         kind: mt.kind,
         name: mt.title,
         preview,
+        tags: mt.tags?.map((tag) => tag.value),
         updatedAt: mt.updatedAt,
         ...materialCover(mt.id),
         ...(mt.workspaceId ? { workspaceId: mt.workspaceId } : {}),
@@ -135,8 +139,12 @@ export const exploreHandlers = (
       ...banks(me()),
       ...materialItems(me()),
     ].filter((item) => !author || item.author.id === author);
+    const matchesTag = (item: ExploreItem) =>
+      item.tags?.some((tag) => tag.toLowerCase().includes(q)) ?? false;
     const hits = q
-      ? every.filter((item) => typos(searchName(item), q) !== undefined)
+      ? every.filter(
+          (item) => matchesTag(item) || typos(searchName(item), q) !== undefined
+        )
       : every;
     const counted = (of: ExploreItemKind) =>
       hits.filter((item) => item.kind === of).length;
@@ -155,8 +163,8 @@ export const exploreHandlers = (
         // Best match: the query as typed, then fewer typos, then newest.
         if (sort === 'match') {
           const asTyped =
-            Number(searchName(b).includes(q)) -
-            Number(searchName(a).includes(q));
+            Number(matchesTag(b) || searchName(b).includes(q)) -
+            Number(matchesTag(a) || searchName(a).includes(q));
           const closer =
             (typos(searchName(a), q) ?? 0) - (typos(searchName(b), q) ?? 0);
           if (asTyped || closer) return asTyped || closer;

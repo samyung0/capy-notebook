@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { uploadCoverImage } from '@/api/covers';
 import {
   UpdateMaterialBody,
+  updateMaterialBodyDescriptionMax,
   updateMaterialBodyTagsItemValueMax,
   updateMaterialBodyTagsMax,
   updateMaterialBodyTitleMax,
@@ -18,6 +19,7 @@ import { Spinner } from '@/components/ui/feedback';
 import { flattenTagErrors } from '@/components/ui/flattenTagErrors';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { TagSelect } from '@/components/ui/TagSelect';
+import { Textarea } from '@/components/ui/TextArea';
 import { CoverField } from '@/features/workspace/CoverField';
 import { m } from '@/i18n';
 import {
@@ -30,6 +32,7 @@ import { textLength } from '@/lib/textLength';
 
 const DetailsBody = z.object({
   cover: UpdateMaterialBody.shape.cover.unwrap().nullable(),
+  description: UpdateMaterialBody.shape.description.unwrap().trim(),
   tags: UpdateMaterialBody.shape.tags.unwrap(),
   title: z.string().trim().min(1).max(updateMaterialBodyTitleMax),
 });
@@ -70,7 +73,7 @@ export function ItemDetailsDialog({
 }: {
   material: Pick<
     Material,
-    'id' | 'title' | 'kind' | 'workspaceId' | 'cover' | 'tags'
+    'id' | 'title' | 'kind' | 'workspaceId' | 'cover' | 'tags' | 'description'
   >;
   onClose: () => void;
 }) {
@@ -85,6 +88,7 @@ export function ItemDetailsDialog({
   } = useForm<DetailsValues>({
     defaultValues: {
       cover: material.cover ?? null,
+      description: material.description ?? '',
       tags: material.tags ?? [],
       title: material.title,
     },
@@ -96,6 +100,7 @@ export function ItemDetailsDialog({
     await update({
       id: material.id,
       patch: {
+        ...(dirtyFields.description ? { description: values.description } : {}),
         ...(dirtyFields.title ? { title: values.title } : {}),
         ...(dirtyFields.cover ? coverPatch(values.cover) : {}),
         ...(dirtyFields.tags ? { tags: values.tags } : {}),
@@ -161,6 +166,32 @@ export function ItemDetailsDialog({
             </label>
           )}
         />
+        {banner && (
+          <Controller
+            control={control}
+            name="description"
+            render={({ field, fieldState }) => (
+              <label className="flex flex-col gap-1.5">
+                <InputTitle
+                  count={{
+                    max: updateMaterialBodyDescriptionMax,
+                    value: textLength(field.value),
+                  }}
+                >
+                  {m.summary_description_label()}
+                </InputTitle>
+                <Textarea
+                  {...field}
+                  aria-invalid={fieldState.invalid}
+                  placeholder={m.item_description_placeholder()}
+                />
+                {fieldState.invalid && (
+                  <InputError errors={[fieldState.error]} />
+                )}
+              </label>
+            )}
+          />
+        )}
         {banner && (
           <Controller
             control={control}

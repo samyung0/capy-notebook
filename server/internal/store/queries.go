@@ -1946,6 +1946,7 @@ func (s *Store) GetMaterial(ctx context.Context, id string) (Material, error) {
 // written. Used for user-authored notes (title/content/scope edits) and filing
 // a material under a topic.
 type MaterialPatch struct {
+	Description      *string
 	ExpectedRevision *int64
 	Title            *string
 	NoteFont         *NoteFont
@@ -1980,6 +1981,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	}
 	if p.Title != nil {
 		add("title", *p.Title)
+	}
+	if p.Description != nil {
+		add("description", strings.TrimSpace(*p.Description))
 	}
 	if p.NoteFont != nil {
 		add("note_font", *p.NoteFont)
@@ -2113,9 +2117,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	if len(sets) == 0 && p.Tags == nil {
 		return s.GetMaterial(ctx, id)
 	}
-	// Revision counts content versions only. Title, tag and font changes
+	// Revision counts content versions only. Title, description, tag and font changes
 	// update the "Last edited by" line without advancing the document.
-	if p.Content != nil || p.Title != nil || p.Tags != nil || p.NoteFont != nil {
+	if p.Content != nil || p.Title != nil || p.Description != nil || p.Tags != nil || p.NoteFont != nil {
 		add("updated_at", time.Now().UTC())
 		if p.UpdatedBy != "" {
 			add("updated_by", p.UpdatedBy)
@@ -2268,19 +2272,20 @@ const materialTagsSQL = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.i
 				FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.material_id=m.id), '[]'::jsonb)`
 
 // MaterialMeta is what a material's page shows under its title (Epo
-// 2026-12-08): its tags, by name, and the name of whoever last edited it
+// 2026-12-08): its description, tags by name and the name of whoever last edited it
 // (nil once that account is gone).
-func (s *Store) MaterialMeta(ctx context.Context, id string) ([]Tag, *string, error) {
+func (s *Store) MaterialMeta(ctx context.Context, id string) ([]Tag, *string, string, error) {
+	var description string
 	var tags []Tag
 	var editor *string
 	err := s.pool.QueryRow(ctx, `SELECT
 			`+materialTagsSQL+`,
-			(SELECT u.name FROM users u WHERE u.id=m.updated_by)
-		FROM materials m WHERE m.id=$1`, id).Scan(&tags, &editor)
+			(SELECT u.name FROM users u WHERE u.id=m.updated_by), m.description
+		FROM materials m WHERE m.id=$1`, id).Scan(&tags, &editor, &description)
 	if isNoRows(err) {
-		return nil, nil, ErrNotFound
+		return nil, nil, "", ErrNotFound
 	}
-	return tags, editor, err
+	return tags, editor, description, err
 }
 
 // MaterialWorkspaceID returns the owning workspace id of a material (for

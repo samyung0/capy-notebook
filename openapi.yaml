@@ -297,6 +297,8 @@ components:
           type: array
         color:
           $ref: "#/components/schemas/UserColor"
+        description:
+          type: string
         hasCoverImage:
           type: boolean
         id:
@@ -307,6 +309,10 @@ components:
           $ref: "#/components/schemas/Privacy"
         provenance:
           $ref: "#/components/schemas/Provenance"
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           format: date-time
           type: string
@@ -331,6 +337,8 @@ components:
         author:
           $ref: "#/components/schemas/MaterialAuthor"
         content: {}
+        description:
+          type: string
         embeds:
           items:
             $ref: "#/components/schemas/AnonymousEmbed"
@@ -347,6 +355,10 @@ components:
           $ref: "#/components/schemas/Privacy"
         provenance:
           $ref: "#/components/schemas/Provenance"
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           format: date-time
           type: string
@@ -370,6 +382,8 @@ components:
           type: string
         author:
           $ref: "#/components/schemas/MaterialAuthor"
+        description:
+          type: string
         hasCoverImage:
           type: boolean
         id:
@@ -381,6 +395,10 @@ components:
         provenance:
           $ref: "#/components/schemas/Provenance"
         questions: {}
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           format: date-time
           type: string
@@ -1730,6 +1748,8 @@ components:
           $ref: "#/components/schemas/Cover"
         createdAt:
           format: date-time
+          type: string
+        description:
           type: string
         droppedAssets:
           description: "Images the copies left out, by the bank question copied: not ready, or no longer there"
@@ -4003,7 +4023,6 @@ components:
           format: date-time
           type: string
         description:
-          description: Banks
           type: string
         fileCount:
           description: "Workspaces: the files a visitor sees"
@@ -4034,6 +4053,10 @@ components:
           description: Banks and quizzes (a quiz's from its stored preview)
           format: int64
           type: integer
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           description: "When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"
           format: date-time
@@ -6134,6 +6157,8 @@ components:
         createdAt:
           format: date-time
           type: string
+        description:
+          type: string
         embedCredits:
           additionalProperties:
             $ref: "#/components/schemas/Provenance"
@@ -6384,6 +6409,8 @@ components:
           description: A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none
         createdAt:
           format: date-time
+          type: string
+        description:
           type: string
         hidden:
           type: boolean
@@ -10560,6 +10587,10 @@ components:
         cover:
           $ref: "#/components/schemas/Cover"
           description: Replaces the card's cover art
+        description:
+          description: Shown on Explore and shared pages. Empty clears it.
+          maxLength: 500
+          type: string
         noteFont:
           $ref: "#/components/schemas/NoteFont"
         scopeFileNames:

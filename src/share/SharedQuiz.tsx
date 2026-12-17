@@ -88,7 +88,12 @@ export function SharedQuiz({
       <QuizSections.Provider value={sections}>
         <AttemptBody
           byline={
-            <PublicByline author={quiz.author} updatedAt={quiz.updatedAt} />
+            <PublicByline
+              author={quiz.author}
+              description={quiz.description}
+              tags={quiz.tags}
+              updatedAt={quiz.updatedAt}
+            />
           }
           control={control}
           footer={

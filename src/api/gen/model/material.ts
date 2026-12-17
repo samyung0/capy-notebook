@@ -30,6 +30,7 @@ export interface Material {
   contentBytes: number;
   cover?: Cover;
   createdAt: string;
+  description?: string;
   embedCredits?: MaterialEmbedCredits;
   hidden?: boolean;
   id: string;

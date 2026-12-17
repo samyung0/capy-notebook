@@ -7,9 +7,11 @@
  * from API responses.
  */
 
+export const PRODUCTION_APP = 'https://app.capynotebook.com';
+
 /** Only the production app publishes public shares to search engines. */
 export function indexableShare(origin: string, privacy: string): boolean {
-  return origin === 'https://app.capynotebook.com' && privacy === 'public';
+  return origin === PRODUCTION_APP && privacy === 'public';
 }
 
 /** Local stacks and MSW share this value with deploy/docker-compose.yml. */

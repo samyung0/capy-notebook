@@ -219,7 +219,13 @@ If the domain is **already** on Cloudflare, skip nameserver migration.
    and static files use no CPU time (Cloudflare's Workers Cache pricing).
    A query string makes its own entry, so each new one renders once. Failure
    pages stay `no-store`. UAT routes `/robots.txt` through the Worker to disallow all crawling.
-   Production serves `public/robots.txt`, which excludes only `/api/`. Only public shares on
+   Production serves `public/robots.txt`, which excludes only `/api/` and advertises
+   `https://app.capynotebook.com/sitemap.xml`. The Worker serves the sitemap from
+   `/api/public/sitemap.xml` with the same five-minute cache as share pages.
+   The index links to numbered pages of up to 10,000 signed URLs for public
+   workspaces and standalone notes, quizzes and sets. Both hosts check the
+   configured production app origin. Switching to link-only removes the listing
+   after cache expiry but keeps existing links usable. Only public shares on
    `https://app.capynotebook.com` opt into indexing. UAT and link-only shares carry
    `noindex, nofollow` in the HTML and response headers. The
    `/p/*` routes serve signed-out shared quizzes', flashcards' and notes'

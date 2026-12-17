@@ -296,6 +296,7 @@ type MaterialListItem struct {
 	// files also lists other members' blocks.
 	IsOwner bool `json:"isOwner,omitempty"`
 
+	Description  string             `json:"description,omitempty"`
 	SettingsTags *[]MaterialListTag `json:"settingsTags,omitempty" nullable:"false" doc:"Tags for Files settings, including an empty list for untagged quizzes and sets. Only present for owners with an editing role."`
 }
 
@@ -369,7 +370,7 @@ func (s *Store) ListOwnedMaterials(ctx context.Context, ownerID string, f Materi
 			m.preview, m.cover, `+lostMaterialSQL+`, m.hidden, m.owner_user_id=$1,
 			CASE WHEN m.owner_user_id=$1 AND m.kind IN ('quiz','flashcards')
 				AND (m.workspace_id IS NULL OR `+editableWorkspaceSQL("m.workspace_id", "$1")+`)
-				THEN `+materialTagsSQL+` END
+				THEN `+materialTagsSQL+` END, CASE WHEN `+lostMaterialSQL+` THEN '' ELSE m.description END
 		FROM materials m
 		LEFT JOIN topics c ON c.id=m.topic_id`+where+
 		orderClause(sort, "m.id", f.Ascending)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
@@ -384,7 +385,7 @@ func (s *Store) ListOwnedMaterials(ctx context.Context, ownerID string, f Materi
 			&item.TopicID, &item.TopicName,
 			&item.Privacy, &item.CreatedAt, &item.UpdatedAt, &item.SizeBytes,
 			&item.QuestionCount, &item.CardCount, &item.Preview, &item.Cover, &item.LostAccess, &item.Hidden,
-			&item.IsOwner, &item.SettingsTags); err != nil {
+			&item.IsOwner, &item.SettingsTags, &item.Description); err != nil {
 			return MaterialPage{}, err
 		}
 		item.SharePath = materialSharePath(s.shareLinkSecret, string(item.Kind), item.ID, item.WorkspaceID, "")

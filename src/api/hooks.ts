@@ -3097,6 +3097,9 @@ export function useUpdateMaterial(wsId: string) {
           ? {
               ...current,
               ...(patch.title === undefined ? {} : { title: patch.title }),
+              ...(patch.description === undefined
+                ? {}
+                : { description: patch.description.trim() }),
               ...(patch.noteFont === undefined
                 ? {}
                 : { noteFont: patch.noteFont }),
@@ -3120,9 +3123,10 @@ export function useUpdateMaterial(wsId: string) {
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
-      // Refresh the page's tags, artwork and "Last edited by" line.
+      // Refresh the page's metadata and "Last edited by" line.
       if (
         artwork ||
+        patch.description !== undefined ||
         patch.tags !== undefined ||
         patch.title !== undefined ||
         patch.noteFont !== undefined
@@ -3132,11 +3136,18 @@ export function useUpdateMaterial(wsId: string) {
       if (patch.tags !== undefined) {
         qc.invalidateQueries({ queryKey: qk.tags('material') });
       }
+      if (
+        artwork ||
+        patch.title !== undefined ||
+        patch.description !== undefined ||
+        patch.tags !== undefined
+      ) {
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+      }
       if (artwork || patch.title !== undefined) {
         qc.invalidateQueries({ queryKey: qk.quiz(id) });
         qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
         if (wsId) qc.invalidateQueries({ queryKey: qk.filesRecent(wsId) });
-        qc.invalidateQueries({ queryKey: qk.exploreAll });
       }
     },
   });

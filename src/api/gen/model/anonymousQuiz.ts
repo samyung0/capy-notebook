@@ -12,11 +12,13 @@ export interface AnonymousQuiz {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   author: MaterialAuthor;
+  description?: string;
   hasCoverImage?: boolean;
   id: string;
   name: string;
   privacy: Privacy;
   provenance?: Provenance;
   questions: unknown;
+  tags?: string[];
   updatedAt: string;
 }

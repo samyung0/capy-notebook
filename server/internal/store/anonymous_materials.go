@@ -26,6 +26,8 @@ const anonymousMaterialFrom = `
 // AnonymousQuiz holds the full questions, keys included: the share handler
 // sends learner views and grades against the keys on the server.
 type AnonymousQuiz struct {
+	Description   string          `json:"description,omitempty"`
+	Tags          []string        `json:"tags,omitempty" nullable:"false"`
 	HasCoverImage bool            `json:"hasCoverImage,omitempty"`
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -38,6 +40,8 @@ type AnonymousQuiz struct {
 
 // AnonymousFlashcards carries card text only, never the owner's study state.
 type AnonymousFlashcards struct {
+	Description   string             `json:"description,omitempty"`
+	Tags          []string           `json:"tags,omitempty" nullable:"false"`
 	HasCoverImage bool               `json:"hasCoverImage,omitempty"`
 	ID            string             `json:"id"`
 	Name          string             `json:"name"`
@@ -73,6 +77,9 @@ func (s *Store) MaterialAuthorOf(ctx context.Context, materialID string) (Materi
 	return author, err
 }
 
+const materialTagNames = `ARRAY(SELECT DISTINCT t.name FROM entity_tags et JOIN tags t ON t.id=et.tag_id
+ WHERE et.material_id=m.id ORDER BY t.name)`
+
 const liveCover = `a.purpose='cover' AND a.status='ready' AND a.trashed_at IS NULL`
 const materialCover = `a.material_id=m.id AND m.cover->>'style'='image' AND a.id=m.cover->>'asset' AND ` + liveCover
 
@@ -99,6 +106,8 @@ func (s *Store) PublicCover(ctx context.Context, id, kind string) (path, content
 }
 
 type anonymousRow struct {
+	Description   string
+	Tags          []string
 	HasCoverImage bool
 	Material
 	Author MaterialAuthor
@@ -107,9 +116,9 @@ type anonymousRow struct {
 func (s *Store) anonymousMaterial(ctx context.Context, id, kind string) (anonymousRow, error) {
 	var row anonymousRow
 	var provenance []byte
-	err := s.pool.QueryRow(ctx, `SELECT m.id, m.title, m.privacy, m.color, m.note_font, m.content, m.provenance, m.updated_at,
+	err := s.pool.QueryRow(ctx, `SELECT m.id, m.title, m.privacy, m.color, m.note_font, m.content, m.provenance, m.updated_at, m.description, `+materialTagNames+`,
         EXISTS (SELECT 1 FROM editor_assets a WHERE `+materialCover+`), `+authorCols+anonymousMaterialFrom, id, kind).
-		Scan(&row.ID, &row.Title, &row.Privacy, &row.Color, &row.NoteFont, &row.Content, &provenance, &row.UpdatedAt, &row.HasCoverImage, &row.Author.Name, &row.Author.AvatarURL)
+		Scan(&row.ID, &row.Title, &row.Privacy, &row.Color, &row.NoteFont, &row.Content, &provenance, &row.UpdatedAt, &row.Description, &row.Tags, &row.HasCoverImage, &row.Author.Name, &row.Author.AvatarURL)
 	if isNoRows(err) {
 		return row, ErrNotFound
 	}
@@ -147,7 +156,7 @@ func (s *Store) AnonymousQuiz(ctx context.Context, id string) (AnonymousQuiz, er
 	if err != nil {
 		return AnonymousQuiz{}, err
 	}
-	return AnonymousQuiz{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Name: mt.Title, Privacy: mt.Privacy, Questions: qs, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
+	return AnonymousQuiz{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Description: mt.Description, Tags: mt.Tags, Name: mt.Title, Privacy: mt.Privacy, Questions: qs, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
 }
 
 func (s *Store) AnonymousFlashcards(ctx context.Context, id string) (AnonymousFlashcards, error) {
@@ -159,13 +168,15 @@ func (s *Store) AnonymousFlashcards(ctx context.Context, id string) (AnonymousFl
 	if err != nil {
 		return AnonymousFlashcards{}, err
 	}
-	return AnonymousFlashcards{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Name: mt.Title, Privacy: mt.Privacy, Color: mt.Color, Cards: cards, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
+	return AnonymousFlashcards{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Description: mt.Description, Tags: mt.Tags, Name: mt.Title, Privacy: mt.Privacy, Color: mt.Color, Cards: cards, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
 }
 
 // AnonymousNote is a standalone note's read projection (Plate JSON), which the
 // page renders with the static renderer, and the quizzes and flashcard sets
 // embedded in it.
 type AnonymousNote struct {
+	Description   string           `json:"description,omitempty"`
+	Tags          []string         `json:"tags,omitempty" nullable:"false"`
 	HasCoverImage bool             `json:"hasCoverImage,omitempty"`
 	ID            string           `json:"id"`
 	Name          string           `json:"name"`
@@ -205,7 +216,7 @@ func (s *Store) AnonymousNote(ctx context.Context, id string) (AnonymousNote, er
 			sources = append(sources, embed.Provenance)
 		}
 	}
-	return AnonymousNote{ID: mt.ID, HasCoverImage: mt.HasCoverImage, NoteFont: mt.NoteFont, Name: mt.Title, Privacy: mt.Privacy, Content: json.RawMessage(mt.Content), UpdatedAt: mt.UpdatedAt, Author: mt.Author,
+	return AnonymousNote{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Description: mt.Description, Tags: mt.Tags, NoteFont: mt.NoteFont, Name: mt.Title, Privacy: mt.Privacy, Content: json.RawMessage(mt.Content), UpdatedAt: mt.UpdatedAt, Author: mt.Author,
 		Provenance: WithEmbedSources(mt.Provenance, sources), Embeds: embeds}, nil
 }
 

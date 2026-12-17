@@ -24,7 +24,7 @@ func TestMaterialTagsAndLastEditor(t *testing.T) {
 	if _, err := s.UpdateMaterial(ctx, note.ID, MaterialPatch{Tags: &tags, UpdatedBy: owner}); err != nil {
 		t.Fatal(err)
 	}
-	got, name, err := s.MaterialMeta(ctx, note.ID)
+	got, name, _, err := s.MaterialMeta(ctx, note.ID)
 	if err != nil || len(got) != 2 || got[0].Value != "cell biology" || got[1].Value != "revision" || name == nil || *name != "Blob Test" {
 		t.Fatalf("after the owner tags it: %+v, %v, %v", got, name, err)
 	}
@@ -36,7 +36,7 @@ func TestMaterialTagsAndLastEditor(t *testing.T) {
 	if err := s.SetMaterialEditor(ctx, note.ID, editor); err != nil {
 		t.Fatal(err)
 	}
-	if _, name, err := s.MaterialMeta(ctx, note.ID); err != nil || name == nil || *name != "Kate Malone" {
+	if _, name, _, err := s.MaterialMeta(ctx, note.ID); err != nil || name == nil || *name != "Kate Malone" {
 		t.Fatalf("after a projection by the editor: %v, %v", name, err)
 	}
 }

@@ -6,6 +6,7 @@ import type { MaterialValue } from '@/features/materials/document';
 import { inertTex } from '@/features/materials/inertTex';
 import { markupIsInert } from '@/features/materials/mathTripwire';
 import { quizMeta } from '@/features/quizzes/QuizPage';
+import { questionSummary } from '@/features/quizzes/QuizSplit';
 import { m } from '@/i18n';
 // @ts-expect-error generated at build time by the Paraglide Vite plugin
 import { overwriteGetLocale } from '@/i18n/paraglide/runtime';
@@ -97,6 +98,30 @@ function slices(value: MaterialValue, { first, rest }: typeof SLICE_BYTES) {
   return runs;
 }
 
+/** Quote only a prompt a visitor can already read, never an answer. */
+function studySnippet(page: StudyState) {
+  if (page.kind === 'quizzes') {
+    const { name, questions } = page.quiz;
+    const first = questions[0] && questionSummary(questions[0]);
+    const sample =
+      first === m.quiz_row_figure() || first === m.quiz_editor_untitled()
+        ? ''
+        : first;
+    return snippet(
+      m.share_seo_quiz({ meta: quizMeta(questions), name }) +
+        ' ' +
+        (sample ?? '')
+    );
+  }
+  const { name, cards } = page.set;
+  const first = cards.find((card) => card.front.trim())?.front;
+  const description =
+    cards.length === 1
+      ? m.share_seo_flashcards_one({ name })
+      : m.share_seo_flashcards({ count: cards.length, name });
+  return snippet(description + ' ' + (first ?? ''));
+}
+
 /** A page in the order the Worker sends it: `first` (the head and the
  * note's first blocks), each of `rest` (later blocks, rendered when called)
  * and `last`. Joined, they are the whole page. Only a long note has a
@@ -135,6 +160,7 @@ export function renderSharePagePieces({
       author: note.author.name,
       canonical,
       description:
+        snippet(note.description ?? '') ||
         // Paragraphs read as a description; headings only when there are none.
         snippet(
           document.value
@@ -143,14 +169,16 @@ export function renderSharePagePieces({
             .join(' ')
         ) ||
         snippet(document.value.map(plainText).join(' ')) ||
-        m.share_seo_note({ author: note.author.name }),
+        m.share_seo_note({ author: note.author.name, name: note.name }),
       imagePath: note.hasCoverImage
         ? `/p/notes/${token}/images/cover`
         : undefined,
       jsonLd: { '@type': 'Article', headline: note.name },
+      kind: 'note',
       modified: note.updatedAt,
       name: note.name,
       privacy: note.privacy,
+      tags: note.tags,
     });
     const props = {
       mathMarkup,
@@ -206,12 +234,7 @@ export function renderSharePagePieces({
     head = seoHead({
       author,
       canonical,
-      description:
-        page.kind === 'quizzes'
-          ? m.share_seo_quiz({ author, meta: quizMeta(page.quiz.questions) })
-          : page.set.cards.length === 1
-            ? m.share_seo_flashcards_one({ author })
-            : m.share_seo_flashcards({ author, count: page.set.cards.length }),
+      description: snippet(item.description ?? '') || studySnippet(page),
       imagePath: item.hasCoverImage
         ? `/p/${page.kind}/${page.token}/images/cover`
         : undefined,
@@ -219,9 +242,11 @@ export function renderSharePagePieces({
         page.kind === 'quizzes'
           ? { '@type': 'Quiz' }
           : { '@type': 'LearningResource', learningResourceType: 'Flashcards' },
+      kind: page.kind === 'quizzes' ? 'quiz' : 'flashcards',
       modified: item.updatedAt,
       name: item.name,
       privacy: item.privacy,
+      tags: item.tags,
     });
     body = renderToString(
       <StudyPage>
