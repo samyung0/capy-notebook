@@ -198,9 +198,9 @@ test('Settings and the Theme drawer share style and frame picks across pages', a
   await page.setViewportSize({ height: 900, width: 1380 });
   await page.goto('/settings?tab=customizations');
   const root = page.locator('html');
-  const main = page.getByRole('main');
+  const settings = page.getByRole('dialog');
   const button = (name: string) =>
-    main.getByRole('button', { exact: true, name });
+    settings.getByRole('button', { exact: true, name });
   await button('Flat').click();
   await expect(root).toHaveAttribute('data-style', 'flat');
   await button(m.page_frame_pattern_mesh()).click();
@@ -211,9 +211,9 @@ test('Settings and the Theme drawer share style and frame picks across pages', a
   );
   await button(m.page_frame_frost_center()).click();
   await button(m.page_frame_frost_right()).click();
-  await expect(main.locator('[data-frosted]')).toHaveCSS(
-    'background-color',
-    'rgba(255, 255, 255, 0.6)'
+  await expect(button(m.page_frame_frost_center())).toHaveAttribute(
+    'aria-pressed',
+    'true'
   );
 
   // The bank has a sidebar, a questions panel and a topics panel.
@@ -227,6 +227,10 @@ test('Settings and the Theme drawer share style and frame picks across pages', a
   ).toHaveAttribute('aria-pressed', 'true');
   const panels = page.locator('.page-frame [data-frosted]:visible');
   await expect(panels).toHaveCount(3);
+  await expect(panels.nth(1)).toHaveCSS(
+    'background-color',
+    'rgba(255, 255, 255, 0.6)'
+  );
   await drawer
     .getByRole('button', { name: m.page_frame_frost_right() })
     .click();
@@ -454,4 +458,39 @@ test('film picker keeps the search and selection between thumbnails and list', a
   await expect(
     editor.locator('[data-film-id="f_bio_film_menger"]')
   ).toBeVisible();
+});
+
+test('account settings stay over the page and preserve its history', async ({
+  page,
+}) => {
+  await page.goto('/notifications');
+  const open = page.getByRole('link', {
+    exact: true,
+    name: m.notifications_settings(),
+  });
+  await expect(open).toHaveAttribute('href', '/settings?tab=notifications');
+  await open.click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('switch', { name: m.settings_email_billing() })
+  ).toBeVisible();
+  await expect(
+    page.locator('main a[href="/settings?tab=notifications"]')
+  ).toBeAttached();
+  await dialog.getByRole('tab', { name: m.settings_tab_editor() }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=editor$/);
+  const suggestions = dialog.getByRole('switch', {
+    name: m.settings_llm_note_ai(),
+  });
+  await suggestions.click();
+  await expect(suggestions).toBeChecked();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(open).toBeVisible();
+  await page.goForward();
+  await expect(suggestions).toBeChecked();
+  await dialog.getByRole('button', { name: m.action_close() }).click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await page.goto('/settings?tab=llm');
+  await expect(suggestions).toBeVisible();
 });

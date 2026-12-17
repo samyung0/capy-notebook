@@ -10,6 +10,7 @@ import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import { InkBook } from '@/features/workspace/WorkspaceEmpty';
 import { m } from '@/i18n';
+import { settingsLink } from '@/lib/accountSettings';
 import { cn } from '@/lib/cn';
 import { materialIconName } from '@/lib/fileIcons';
 import { workspaceIconUrl } from '@/lib/icon-catalog';
@@ -176,9 +177,7 @@ export function LearningOverviewTab() {
             ) : (
               <UnderlineLink
                 noArrow
-                onClick={() =>
-                  navigate({ search: { tab: 'study' }, to: '/settings' })
-                }
+                onClick={() => navigate(settingsLink('study'))}
               >
                 {m.review_preferences()}
               </UnderlineLink>

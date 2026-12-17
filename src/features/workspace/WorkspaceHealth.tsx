@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/Tooltip';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
+import { settingsLink } from '@/lib/accountSettings';
 import { cn } from '@/lib/cn';
 import { handleWorkspaceRefusals } from '@/lib/errors';
 import { useOnlineStatus } from '@/lib/online';
@@ -219,7 +220,7 @@ function StorageDialog({
       footer={
         <>
           <Button asChild rounded="large" size="md" variant="ghost-hover">
-            <Link to="/settings">{m.account_banner_settings()}</Link>
+            <Link {...settingsLink()}>{m.account_banner_settings()}</Link>
           </Button>
           {!phone && subscription}
         </>

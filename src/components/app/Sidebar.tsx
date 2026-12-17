@@ -8,6 +8,7 @@ import { PendingDot } from '@/components/ui/PendingDot';
 import { GettingStartedRow } from '@/features/guide/GettingStartedRow';
 import { todoCount } from '@/features/study/assignments/todoRows';
 import { m } from '@/i18n';
+import { settingsLink } from '@/lib/accountSettings';
 import { cn } from '@/lib/cn';
 import { features } from '@/lib/features';
 import { swallowPressClick } from '@/lib/swallowPressClick';
@@ -165,7 +166,7 @@ function Row({
       data-unread-count={unreadCount}
       onClick={onNavigate}
       preload="intent"
-      to={item.to}
+      {...(item.to === '/settings' ? settingsLink() : { to: item.to })}
     >
       <span className="relative shrink-0">
         <Icon name={item.icon} size={19} />

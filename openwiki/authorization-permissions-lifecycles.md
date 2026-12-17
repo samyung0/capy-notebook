@@ -631,12 +631,14 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   the list, wider screens the first tab) and `settingsQuery=<text>`. Moving
   between them replaces the URL entry, so the browser's Back leaves settings.
   Opened from a workspace card the dialog keeps both to itself.
-- **Account Settings** (`/settings`, Epo 2026-11-04) keeps its top tabs from
-  `sm`. Phones use the same list (`SettingsNav`) as a page: one card of rows with
-  icons and an inset divider under the search, each tab a page with an arrow
-  back. No `tab` in the URL means the list on a phone and Account on wider
-  screens; `q=<text>` holds the search. A tab pushes a history entry on phones,
-  so the browser's Back returns to the list.
+- **Account Settings** (`/settings`, Epo 2026-12-17) shares the workspace
+  settings dialog. In-app links mask the current route so the page stays
+  mounted behind it. A direct link opens the dialog in the app shell and
+  closing it leads to Workspaces. The searchable list sits on the left
+  from `sm`. Phones show the list first and push a tab onto history so Back
+  returns to the list. The URL keeps `q` and `tab`. Chat & editor
+  (`tab=editor`, also reached by older `tab=llm` links) holds chat steps,
+  send key, co-editor cursors and the opt-in Note AI suggestions switch.
 - **A setting row** (`SettingRow`, Epo 2026-11-04) on a phone keeps its label and
   control on one line with the hint on its own line under both, in both settings
   surfaces; wider screens keep the hint under the label. A phone's tab page titles
@@ -653,7 +655,7 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   sends no removal notification. The owner's Danger tab shows Transfer and
   Delete; an owner hands the workspace over with a transfer instead.
 - **Owner only** can invite a member, change a member's role, remove a member,
-  delete the workspace, and switch Auto process edits (Epo 2026-10-21): a
+  delete the workspace, and switch Auto reindex (Epo 2026-10-21): a
   workspace update carrying `autoProcess` from anyone else is refused whole
   with the non-disclosing `404` (`ErrForbidden`), and the Indexing tab shows
   editors the switch disabled. Editors keep every other field of that update.
@@ -1925,9 +1927,8 @@ Sources: [drawing routes](../server/internal/httpapi/drawings.go) and
   one of their own by id (`GET /api/conversations/{id}`, 404 to anyone else), and
   unarchives or deletes all of them per workspace
   (`POST …/conversations/unarchive`, `DELETE …/conversations/archived`); none
-  of these count as activity, so `updated_at` keeps the list order. Chat and generate
-  model choice is an account preference (**Settings → LLM**), snapshotted onto
-  new conversations; the browser cannot pick a model per request. Note ghost
+  of these count as activity, so `updated_at` keeps the list order. Chat and Generate
+  use the chat slot's default model and thinking level for each request. Note ghost
   text runs on the editor slot's default pin while the user's note AI switch
   is on (`users.note_ai_enabled`; off answers 403 `note_ai_disabled` before
   any spend) and needs workspace editor access.
@@ -2347,7 +2348,7 @@ step.
 Start tour runs the guided tour app-wide (`Tour`, mounted by `AppShell` while
 one runs): ten steps across the workspace (Files panel, Chats panel with its
 view menu open, the editor, editing a question, Study), a review, its
-result, Settings → Customizations and the mic, on the dashboard. Each step opens its
+result, Settings → Chat & editor and the mic, on the dashboard. Each step opens its
 page, waits for it, lights a panel, a dialog or the whole page and outlines the
 buttons it names; the question step's Undo and Redo also get a held
 "Undo · Redo" label. The card sits beside the lit part or, without room, in

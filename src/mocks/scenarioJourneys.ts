@@ -963,9 +963,13 @@ export async function runJourney(
       );
       return;
     case 'note-ai-save':
-      await go('/settings?tab=llm');
+      await go('/settings?tab=editor');
       fail();
-      (await ui.element('[role="switch"]:not(:disabled)')).click();
+      (
+        await ui.element(
+          `[role="switch"][aria-label="${m.settings_llm_note_ai()}"]:not(:disabled)`
+        )
+      ).click();
       return;
     case 'notification-prefs':
       await go('/settings?tab=notifications');

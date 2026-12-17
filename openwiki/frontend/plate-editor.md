@@ -455,7 +455,7 @@ instead of a search of the note per mark (review P1, 2026-10-28: on the 2 MB
 load-test note at CPU x4 a co-editor's caret move cost the marks about 46 ms
 and a pointer move about 70 ms before, nothing and about 38 ms after).
 
-One switch, "Show others' cursors" in Settings › Customizations › Editor
+One switch, "Show others' cursors" in Settings › Chat & editor
 (`EditorSection`, below Chat; `showOthers` in `noteEditorPrefs.ts`, a device
 setting, on by default; Epo 2026-10-28, Q542), decides only what this device
 draws, in every document type: off, notes draw no co-editor carets,
@@ -5643,7 +5643,7 @@ shown from `sm` up. The request, the context window, the trigger rule and the
 credits pause live in `ghostText.ts`, which has no Plate code so the coming
 BlockSuite note can reuse them.
 
-- **On.** Each user turns it on in Settings → LLM ("Note AI suggestions",
+- **On.** Each user turns it on in Settings → Chat & editor ("Note AI suggestions",
   `users.note_ai_enabled`, off by default; there is no build flag). The plugin
   is registered wherever the editor may call the server
   (`allowExternalAssets`); `GhostTextSync` hands it the switch and the note

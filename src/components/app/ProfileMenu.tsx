@@ -9,6 +9,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Menu, type MenuItem } from '@/components/ui/Menu';
 import { PendingDot } from '@/components/ui/PendingDot';
 import { m } from '@/i18n';
+import { settingsLink } from '@/lib/accountSettings';
 import { cn } from '@/lib/cn';
 import { ProfilePillButton } from './ProfilePillButton';
 import { useThemeDrawer } from './themeDrawerSearch';
@@ -74,8 +75,7 @@ function ProfileRowInner({
         )}
         onClick={onNavigate}
         preload="intent"
-        search={{ tab: 'account' }}
-        to="/settings"
+        {...settingsLink('account')}
       >
         <ProfileIdentity
           avatarUrl={me?.avatarUrl}
@@ -122,7 +122,7 @@ function ProfileMenuInner({
     {
       icon: 'settings',
       label: m.profile_menu_settings(),
-      onClick: () => navigate({ to: '/settings' }),
+      onClick: () => navigate(settingsLink()),
     },
     {
       icon: 'chart',

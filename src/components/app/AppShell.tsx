@@ -1,5 +1,5 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { api } from '@/api/client';
 import { useEventStream, useMe } from '@/api/hooks';
 import { prefetchCanvas } from '@/features/canvas/canvasPrefetch';
@@ -18,7 +18,12 @@ import { Sidebar } from './Sidebar';
 import { ThemeDrawer } from './ThemeDrawer';
 import { useThemeDrawer } from './themeDrawerSearch';
 
+const Settings = lazy(() => import('@/routes/Settings'));
+
 export function AppShell() {
+  const settingsOpen = useRouterState({
+    select: (s) => !!s.location.state.accountSettings,
+  });
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Its pages (Assignments, Members, Study) are child routes: the stream keeps
   // its workspace across them.
@@ -84,6 +89,11 @@ export function AppShell() {
           </div>
         </InShellMain.Provider>
       </main>
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <Settings />
+        </Suspense>
+      )}
       <ThemeDrawer onOpenChange={themeDrawer.setOpen} open={themeDrawer.open} />
       <AccountVoiceOverlay />
       {tour && <Tour key={tour.workspaceId} workspaceId={tour.workspaceId} />}

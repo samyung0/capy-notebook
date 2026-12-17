@@ -8,14 +8,13 @@ function blockingCodeFromError(err: unknown): string | null {
   return err.code;
 }
 
-/** Full-screen block for locked accounts. */
-export function AccountBlockedScreen() {
+export function useAccountBlockingCode() {
   // A locked account never gets a /me body: the auth middleware answers every
   // route with the lock code, so the error carries it instead.
   const { data: me, error: meError } = useMe({ errorBoundary: false });
   const statusData = me?.account;
 
-  const blockingCode =
+  return (
     blockingCodeFromError(meError) ??
     (statusData?.state === AccountState.suspended
       ? 'account_suspended'
@@ -23,8 +22,13 @@ export function AccountBlockedScreen() {
         ? 'account_deleted'
         : statusData?.state === AccountState.deletion_pending
           ? 'account_deletion_pending'
-          : null);
+          : null)
+  );
+}
 
+/** Full-screen block for locked accounts. */
+export function AccountBlockedScreen() {
+  const blockingCode = useAccountBlockingCode();
   if (blockingCode) {
     const title =
       blockingCode === 'account_deleted'
