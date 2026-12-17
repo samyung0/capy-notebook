@@ -18,7 +18,7 @@ import { errorCopy } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
 import { textLength } from '@/lib/textLength';
 import { CardPreview } from './CardStack';
-import { CardImage } from './CardView';
+import { CardImage, CardModel } from './CardView';
 import {
   cardFace,
   MAX_BACK,
@@ -155,6 +155,23 @@ export function CardDialog({
               {!card.image && (
                 <Button
                   disabled={picking}
+                  onClick={async () => {
+                    const { importChemical } = await import(
+                      '@/features/chemistry/panel'
+                    );
+                    const result = await importChemical();
+                    if (result && fileInput.current) await pick(result.file);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {m.chem_structure()}
+                </Button>
+              )}
+              {!card.image && (
+                <Button
+                  disabled={picking}
                   iconLeft="image"
                   onClick={() => fileInput.current?.click()}
                   size="sm"
@@ -181,6 +198,7 @@ export function CardDialog({
                   assetId={card.image.assetId}
                   className="max-h-36 w-full p-2 sm:max-h-44"
                 />
+                <CardModel assetId={card.image.assetId} />
                 <div className="flex flex-wrap items-center justify-end gap-1 border-divider border-t bg-page p-1">
                   <Button
                     disabled={picking}

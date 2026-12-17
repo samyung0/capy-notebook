@@ -9049,3 +9049,5 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   their footnote numbers and BlockSuite's missing-picture card ("Image", "Image not found")
   are pinned to `"Google Sans Flex Soft"` (`chrome.css`, `drawingBoard.css`), and the
   server's picture draws them in the matching static TTFs as well.
+
+The image placeholder offers [chemical structures](../embeds.md#chemical-equations-structures-and-models). Notes, enlarged previews, quiz figures and flashcards centre Open 3D beneath the picture. On interactive boards, including questions and submitted drawings, the control sits at the upper left. The picture reference determines whether a model is available. Replacing the picture changes that reference. The note and board store no coordinates. On an unavailable viewer the still remains with an inline alert. The formula menu also accepts chemical notation.

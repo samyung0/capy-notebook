@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
@@ -18,6 +19,7 @@ import { onChildrenReady } from '@/features/notes/childrenReady';
 import { useEditorScrollArea } from '@/features/notes/editorScrollArea';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { assetModel, bankModel, modelAsset } from '@/lib/modelPicture';
 import {
   assetUrl,
   holdAsset,
@@ -322,6 +324,17 @@ export function MediaAssetView({
     setRetried(true);
     reload();
   };
+  const modelButton =
+    asset.status === 'ready' &&
+    !waiting &&
+    element.type === 'img' &&
+    modelAsset(assetId) ? (
+      <OpenModelButton
+        assetId={assetId}
+        beforeOpen={() => setPreviewing(false)}
+        still={asset.url}
+      />
+    ) : null;
   return (
     <figure className="group relative m-0" contentEditable={false} ref={box}>
       {(asset.status === 'loading' || waiting) && (
@@ -368,6 +381,7 @@ export function MediaAssetView({
         previewed && (
           <Suspense fallback={null}>
             <MediaPreview
+              action={modelButton}
               caption={element.caption?.map((node) => node.text).join('')}
               onOpenChange={setPreviewing}
               open={previewing}
@@ -396,7 +410,49 @@ export function MediaAssetView({
           />
         </AudioFrame>
       )}
+      {modelButton}
       {caption}
     </figure>
+  );
+}
+
+export function OpenModelButton({
+  assetId,
+  still,
+  beforeOpen,
+  compact,
+}: {
+  assetId?: string;
+  still?: string;
+  beforeOpen?: () => void;
+  compact?: boolean;
+}) {
+  const shared = useContext(AssetUrlContext);
+  if (!still) return null;
+  const load = assetId
+    ? modelAsset(assetId)
+      ? assetModel(assetId, shared?.(assetId))
+      : undefined
+    : bankModel(still);
+  if (!load) return null;
+  return (
+    <Button
+      className={cn(
+        'flex max-w-full print:hidden',
+        compact ? 'mx-auto mb-2 shrink-0' : 'mx-auto mt-2 w-48'
+      )}
+      iconLeft="view3d"
+      onClick={async (e) => {
+        e.stopPropagation();
+        beforeOpen?.();
+        const { openModel } = await import('@/features/chemistry/panel');
+        await openModel(load, still);
+      }}
+      size={compact ? 'sm' : undefined}
+      type="button"
+      variant="outline"
+    >
+      {m.chem_view()}
+    </Button>
   );
 }

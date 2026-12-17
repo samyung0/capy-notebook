@@ -1354,7 +1354,7 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		return nil, err
 	}
 	for _, asset := range copies {
-		newID := uid("asset")
+		newID := copiedAssetID(asset.ID)
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, bank_question_id, user_id, created_by, name, purpose, object_path,
 			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
@@ -1719,7 +1719,7 @@ func copyQuestions(qs []map[string]any, owners []string, present map[string]stri
 				out.dropped = append(out.dropped, DroppedAsset{QuestionID: owners[i], AssetID: assetID})
 			case out.assets[assetID] == "":
 				out.owners[assetID] = owners[i]
-				out.assets[assetID] = uid("asset")
+				out.assets[assetID] = copiedAssetID(assetID)
 			}
 		}
 		if !questions.RewriteAssetIDs(q, out.assets) {

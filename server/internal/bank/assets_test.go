@@ -11,10 +11,14 @@ import (
 
 type assetCapture struct {
 	key, mime, cache string
+	modelKey         string
 	bytes            []byte
 }
 
 func (a *assetCapture) PutObject(_ context.Context, key string, r io.Reader, mime, cache string) error {
+	if mime == "application/json" {
+		a.modelKey = key
+	}
 	a.key, a.mime, a.cache = key, mime, cache
 	a.bytes, _ = io.ReadAll(r)
 	return nil
@@ -57,5 +61,16 @@ func TestRasterFiguresKeepThePixelLimit(t *testing.T) {
 		if _, _, err := ValidateAsset(data); err == nil {
 			t.Fatal("accepted a figure past 2,400 px")
 		}
+	}
+}
+
+func TestModelPicturePublicAsset(t *testing.T) {
+	still := png(10, 10)
+	model := `{"data":"ATOM      1  N   GLY A   1       1.000   2.000   3.000  1.00 20.00           N","pose":[0,0,0,0,0,0,0,1]}`
+	data := append(binary.BigEndian.AppendUint32(append(still, model...), uint32(len(model))), "CAPY3D01"...)
+	capture := &assetCapture{}
+	link, err := UploadAsset(context.Background(), capture, "https://figures.example/bank", data)
+	if err != nil || !strings.HasSuffix(link, ".model.png") || capture.modelKey != capture.key+".json" || string(capture.bytes) != string(still) {
+		t.Fatalf("public figure %+v %v", capture, err)
 	}
 }

@@ -20,6 +20,7 @@ import { loadAsset } from '@/features/materials/assetLoader';
 import { m } from '@/i18n';
 import { CopyError, errorCopy } from '@/lib/errors';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
+import { linkedPicture } from '@/lib/modelPicture';
 
 /** All picture ids are source-owned. Only read their files after confirmation,
  * once per file, under the same cap as a paste. Done uploads the new ids. */
@@ -36,7 +37,11 @@ async function picturesOf(
     signal.throwIfAborted();
     if (image.materialId !== source || image.purpose !== 'image' || !image.blob)
       throw new CopyError(m.canvas_copy_missing_image());
-    const file = new File([image.blob], 'picture', { type: image.blob.type });
+    const picture = await linkedPicture(image.blob, asset, image.sizeBytes);
+    const file =
+      picture instanceof File
+        ? picture
+        : new File([picture], 'picture', { type: picture.type });
     const compressed = await fitImageOffThread(file, PICTURE_BYTES_MAX, {
       signal,
     });

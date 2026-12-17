@@ -125,7 +125,9 @@ it('remaps links to fresh, unlocked ids on a copy that collides with existing id
 });
 
 it('counts blocks, copies only source-owned images under fresh ids and omits new images on samples', async () => {
-  const source = withCanvasBlock('affine:image', { sourceId: 'photo' });
+  const source = withCanvasBlock('affine:image', {
+    sourceId: 'photo',
+  });
   const copy = await prepareCanvasCopy(source, options);
   const doc = dest();
   Y.applyUpdate(doc, copy.trial(doc, 'a1'));

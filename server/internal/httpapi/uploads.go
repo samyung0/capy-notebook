@@ -242,11 +242,18 @@ func storeUpload(ctx context.Context, objects blob.Store, uploadID, pending, fin
 	if err != nil {
 		return blob.ObjectInfo{}, err
 	}
+	return checkUploadHead(ctx, objects, uploadID, final, size, contentType)
+}
+func checkUploadHead(ctx context.Context, objects blob.Store, uploadID, final string, size int64, contentType string) (blob.ObjectInfo, error) {
 	var info blob.ObjectInfo
+	var err error
 	err = bucketStep(ctx, uploadID, "head", func(ctx context.Context) error {
 		info, err = objects.Head(ctx, final)
 		return err
 	})
+	if errors.Is(err, blob.ErrNotFound) {
+		return blob.ObjectInfo{}, uploadIncomplete()
+	}
 	if err != nil {
 		return blob.ObjectInfo{}, err
 	}

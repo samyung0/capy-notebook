@@ -728,7 +728,7 @@ func snapshotStandaloneCloneAssets(
 		); err != nil {
 			return nil, nil, 0, err
 		}
-		asset.newID = uid("asset")
+		asset.newID = copiedAssetID(asset.oldID)
 		asset.materialID = referencedBy[asset.oldID]
 		assetMap[asset.oldID] = asset.newID
 		bytes += asset.sizeBytes + asset.thumbnailBytes
@@ -1077,7 +1077,7 @@ func (s *Store) snapshotWorkspaceForClone(
 			rows.Close()
 			return workspaceCloneSnapshot{}, err
 		}
-		asset.newID = uid("asset")
+		asset.newID = copiedAssetID(asset.oldID)
 		snapshot.bytes += asset.sizeBytes + asset.thumbnailBytes
 		snapshot.assets = append(snapshot.assets, asset)
 	}

@@ -4,11 +4,13 @@ import { Icon } from '@/components/ui/Icon';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import {
   AssetUrlContext,
+  OpenModelButton,
   RemovedMedia,
   useResolvedAsset,
 } from '@/features/materials/MediaAssetView';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { modelAsset } from '@/lib/modelPicture';
 
 /** The front as the grid, previews and study show it: the text, centred,
  * its image under it. A grid tile's image takes over half the tile. */
@@ -221,8 +223,16 @@ export function CardTile({
         ) : (
           body
         )}
+        {face === 'front' && <CardModel assetId={card.image?.assetId} />}
         {aside && (
-          <div className="absolute right-3.5 bottom-3 flex min-h-6 items-center gap-1 whitespace-nowrap">
+          <div
+            className={cn(
+              'absolute right-3.5 flex min-h-6 items-center gap-1 whitespace-nowrap',
+              face === 'front' && modelAsset(card.image?.assetId)
+                ? 'bottom-13'
+                : 'bottom-3'
+            )}
+          >
             {aside}
           </div>
         )}
@@ -312,4 +322,17 @@ export function CompactCardGrid({ children }: { children: ReactNode }) {
       {children}
     </ol>
   );
+}
+
+/** A sibling of the flip or edit button so the two actions stay independent. */
+export function CardModel({ assetId }: { assetId?: string }) {
+  return assetId && modelAsset(assetId) ? (
+    <ResolvedCardModel assetId={assetId} />
+  ) : null;
+}
+function ResolvedCardModel({ assetId }: { assetId: string }) {
+  const [asset] = useResolvedAsset(assetId);
+  return asset.status === 'ready' ? (
+    <OpenModelButton assetId={assetId} compact still={asset.url} />
+  ) : null;
 }

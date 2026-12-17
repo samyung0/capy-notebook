@@ -32,13 +32,29 @@ func UploadAsset(ctx context.Context, writer AssetWriter, base string, data []by
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return "", ErrUnavailable
 	}
-	mime, ext, err := ValidateAsset(data)
+	if len(data) > AssetMaxBytes {
+		return "", errors.New("asset exceeds 4 MiB")
+	}
+	still, model, ref, err := imagecheck.SplitPicture(data)
+	if err != nil || ref != (imagecheck.ModelRef{}) {
+		return "", imagecheck.ErrModel
+	}
+	mime, ext, err := ValidateAsset(still)
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256(data)
 	key := hex.EncodeToString(sum[:]) + ext
-	if err := writer.PutObject(ctx, key, bytes.NewReader(data), mime, ImmutableCache); err != nil {
+	if model != nil {
+		key = hex.EncodeToString(sum[:]) + ".model" + ext
+		if imagecheck.ModelKey(key) == "" {
+			return "", imagecheck.ErrModel
+		}
+		if err := writer.PutObject(ctx, key+".json", bytes.NewReader(model), "application/json", ImmutableCache); err != nil {
+			return "", fmt.Errorf("%w: model upload failed", ErrUnavailable)
+		}
+	}
+	if err := writer.PutObject(ctx, key, bytes.NewReader(still), mime, ImmutableCache); err != nil {
 		return "", fmt.Errorf("%w: asset upload failed", ErrUnavailable)
 	}
 	return strings.TrimRight(base, "/") + "/" + key, nil

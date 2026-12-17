@@ -3230,3 +3230,7 @@ Candidate source deletion has a one-day grace for a late presigned upload.
 Ordinary reference checks still protect current sources, active candidates and
 clones. Successful base replacement retains no original source or deleted
 package parts solely for Undo; current source and cache references remain.
+
+## Model-backed pictures
+
+A private image ID beginning with `asset_model_` advertises a viewer. The API signs its model on an authorized resolve with `?model=1`. A shared page's `/models/` request checks the same token and referenced picture as `/assets/`. A drawing read includes a model link for each eligible picture after drawing access checks. Copies that share a blob preserve its marker and reference count. The reaper deletes the companion under the final picture claim and retains the claim if either deletion fails. The listing sweep recognises a companion even on a separate listing page.

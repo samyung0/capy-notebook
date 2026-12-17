@@ -509,6 +509,12 @@ export const bioNotes: SeedNote[] = [
         'Animal cell: nucleus, mitochondria and ribosomes'
       ),
 
+      heading(2, '3D molecule'),
+      {
+        ...image('asset_model_glycine', 'glycine.webp', 'Glycine (C₂H₅NO₂)'),
+        contentType: 'image/webp',
+      },
+
       heading(2, 'YouTube embed'),
       youtube('URUJD5NEXC8'),
 

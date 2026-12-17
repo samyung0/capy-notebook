@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -40,6 +42,7 @@ type anonymousNoteOutput struct {
 
 // AnonymousAsset is a short-lived URL the Worker fetches once and caches.
 type AnonymousAsset struct {
+	ModelURL    string    `json:"modelUrl,omitempty"`
 	URL         string    `json:"url"`
 	ContentType string    `json:"contentType"`
 	ExpiresAt   time.Time `json:"expiresAt"`
@@ -204,7 +207,15 @@ func (a *api) signedAnonymousAsset(ctx context.Context, objectPath, contentType 
 	if err != nil {
 		return nil, hErr(err)
 	}
-	return &anonymousAssetOutput{CacheControl: "no-store", Body: AnonymousAsset{
+	var modelURL string
+	if key := imagecheck.ModelKey(objectPath); key != "" {
+		link, err := a.blob.PresignGetWithExpiry(ctx, key)
+		if err != nil {
+			return nil, hErr(err)
+		}
+		modelURL = link.URL
+	}
+	return &anonymousAssetOutput{CacheControl: "no-store", Body: AnonymousAsset{ModelURL: modelURL,
 		URL: signed.URL, ContentType: contentType, ExpiresAt: signed.ExpiresAt,
 	}}, nil
 }

@@ -83,7 +83,10 @@ async function canvasPictureUploads(
     held.map(async ({ file, id }) => {
       const asset = kept?.[id];
       if (asset) return [id, asset] as const;
-      const named = new File([file], 'picture', { type: file.type });
+      const named =
+        file instanceof File
+          ? file
+          : new File([file], 'picture', { type: file.type });
       return [id, (await put.image(named)).assetId] as const;
     })
   );

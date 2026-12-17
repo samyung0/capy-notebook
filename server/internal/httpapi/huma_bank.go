@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/samyung0/capy-notebook/server/internal/bank"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
@@ -317,6 +318,9 @@ func (a *api) bankAsset(ctx context.Context, in *bankAssetInput) (*bankAssetOutp
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
 	link, err := bank.UploadAsset(ctx, a.cfg.BankAssets, a.cfg.BankAssetsURL, data)
+	if errors.Is(err, imagecheck.ErrModel) {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
 	if err != nil {
 		return nil, bankHTTPError(err)
 	}

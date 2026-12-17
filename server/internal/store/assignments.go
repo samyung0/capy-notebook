@@ -1467,7 +1467,7 @@ func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID,
 			idMap[id] = *held
 			continue
 		}
-		idMap[id] = uid("asset")
+		idMap[id] = copiedAssetID(id)
 		copies[id] = idMap[id]
 		paths = append(paths, path)
 		bytes += size

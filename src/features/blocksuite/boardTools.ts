@@ -2485,7 +2485,7 @@ type MiscView = 'klipy' | 'link' | 'quiz' | 'flashcards' | 'film';
 type MiscTile =
   | { piece: Piece }
   /** Picks image files from the device, for a phone's lack of paste and drop. */
-  | { art: TemplateResult; label: () => string; pick: 'image' }
+  | { art: TemplateResult; label: () => string; pick: 'image' | 'structure' }
   | {
       art: TemplateResult;
       label: () => string;
@@ -2517,6 +2517,11 @@ const MISC_GROUPS: {
         art: svg`<svg width="36" height="32" viewBox="0 0 36 32" aria-hidden="true"><rect x="2" y="3" width="32" height="26" rx="4" fill="#dcebfb"/><circle cx="12" cy="12" r="3.5" fill="#f2c94c"/><path d="M4 26.5 13.5 17l5.5 5.5 5-5L32 25.5V25a4 4 0 0 1-4 4H8a4 4 0 0 1-4-2.5Z" fill="#1e96eb"/></svg>`,
         label: m.drawing_board_image,
         pick: 'image',
+      },
+      {
+        art: svg`<svg width="36" height="32" viewBox="0 0 36 32" aria-hidden="true"><path d="M5 14 17 6 30 15M17 6v19" stroke="currentColor" fill="none" stroke-width="2"/><g fill="#4b82dd"><circle cx="5" cy="14" r="4"/><circle cx="30" cy="15" r="4"/><circle cx="17" cy="25" r="4"/></g><circle cx="17" cy="6" r="5" fill="#e16d53"/></svg>`,
+        label: m.chem_structure,
+        pick: 'structure',
       },
       {
         // YouTube's play mark; a web address still lands as a link card (Epo
@@ -3101,6 +3106,30 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
     clearTimeout(this.searchTimer);
   }
 
+  private async pickStructure() {
+    // Opening the dialog closes this menu, so hold the board itself.
+    const gfx = this.gfx;
+    const std = gfx.std;
+    const board = std.host;
+    const kind = boardKindOf(std);
+    const editable = () =>
+      board.isConnected &&
+      std.host === board &&
+      !gfx.doc.readonly &&
+      boardKindOf(std) === kind &&
+      boardKinds.get(std)?.images &&
+      !refusesAdds(gfx.doc);
+    if (!editable()) return;
+    const { importChemical } = await import('@/features/chemistry/panel');
+    const result = await importChemical();
+    if (!result || !editable()) return;
+    gfx.tool.setTool(DefaultTool);
+    await addImages(std, [result.file], {
+      maxWidth: MAX_IMAGE_WIDTH,
+    }).catch(() => undefined);
+    if (this.isConnected) this.placed();
+  }
+
   /** Image files picked from the device land as pasted ones do, through the
    * board's blob source: stored at once on the workspace canvas. */
   private pickImages() {
@@ -3324,7 +3353,7 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
         class="tile"
         data-pick=${tile.pick}
         type="button"
-        @click=${() => this.pickImages()}
+        @click=${() => (tile.pick === 'structure' ? this.pickStructure() : this.pickImages())}
       >
         <span class="art">${tile.art}</span>
         ${tile.label()}

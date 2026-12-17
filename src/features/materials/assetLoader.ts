@@ -93,6 +93,7 @@ type ReadableAsset = Extract<CheckedEditorAsset, { readable: true }>;
 const infoOf = ({
   expiresAt: _at,
   readable: _readable,
+  modelUrl: _model,
   url: _url,
   ...info
 }: ReadableAsset): AssetInfo => info;

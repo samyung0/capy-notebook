@@ -404,6 +404,30 @@ function BlocksColumn({
       section,
     });
   };
+  const placePicture = async (picked: File, to: number, at: number | null) => {
+    if (!uploadAsset) return;
+    setUploading({ at: at ?? to, replace: at !== null });
+    setError('');
+    try {
+      const image = await uploadImage(picked, uploadAsset);
+      if (at === null)
+        grow([
+          ...blocks.slice(0, to),
+          { description: '', type: 'image', ...image },
+          ...blocks.slice(to),
+        ]);
+      else
+        onChange(
+          blocks.map((item, j) =>
+            j === at && item.type === 'image' ? { ...item, ...image } : item
+          )
+        );
+    } catch (failure) {
+      setError(errorCopy(failure, m.question_ui_upload_failed()));
+    } finally {
+      setUploading(null);
+    }
+  };
   // Insert's choices, the new block going in at `at`.
   const insertMenu = (at: number) => (
     // Wide enough for why Canvas is off on one or two lines (E3).
@@ -427,6 +451,20 @@ function BlocksColumn({
           onClick={() => insert(type, at)}
         />
       ))}
+      {uploadAsset && (
+        <MenuItem
+          icon={<Icon name="image" />}
+          label={m.chem_structure()}
+          onClick={async () => {
+            const { importChemical } = await import(
+              '@/features/chemistry/panel'
+            );
+            const result = await importChemical();
+            if (result && file.current)
+              await placePicture(result.file, at, null);
+          }}
+        />
+      )}
       {canvas && (
         <MenuItem
           // Why it is off wraps under its label.
@@ -844,29 +882,7 @@ function BlocksColumn({
               const to = insertTo.current;
               replaceAt.current = null;
               if (!(picked && uploadAsset)) return;
-              setUploading({ at: at ?? to, replace: at !== null });
-              setError('');
-              try {
-                const image = await uploadImage(picked, uploadAsset);
-                if (at === null)
-                  grow([
-                    ...blocks.slice(0, to),
-                    { description: '', type: 'image', ...image },
-                    ...blocks.slice(to),
-                  ]);
-                else
-                  onChange(
-                    blocks.map((item, j) =>
-                      j === at && item.type === 'image'
-                        ? { ...item, ...image }
-                        : item
-                    )
-                  );
-              } catch (failure) {
-                setError(errorCopy(failure, m.question_ui_upload_failed()));
-              } finally {
-                setUploading(null);
-              }
+              await placePicture(picked, to, at);
             }}
             ref={file}
             type="file"

@@ -3362,6 +3362,8 @@ export const GetDrawingResponse = zod.object({
   "imageUrl": zod.string().optional().describe('The drawing\'s picture, the marking image its Done made, which every thumbnail of it shows; a link that is the same all hour and lasts two, absent for a drawing kept without one'),
   "partId": zod.string(),
   "pictures": zod.array(zod.object({
+  "modelUrl": zod.string().optional(),
+  "sizeBytes": zod.int().optional(),
   "sourceId": zod.string(),
   "url": zod.string()
 })).describe('The pictures on the board, each by the id its image block names, as links that last as the picture\'s does: its own, and its question\'s canvas\'s it points to')
@@ -8776,6 +8778,7 @@ export const GetAnonymousFlashcardAssetResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "contentType": zod.string(),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
   "url": zod.string()
 })
 
@@ -8919,6 +8922,7 @@ export const GetAnonymousNoteAssetResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "contentType": zod.string(),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
   "url": zod.string()
 })
 
@@ -9107,6 +9111,7 @@ export const GetAnonymousQuizAssetResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "contentType": zod.string(),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
   "url": zod.string()
 })
 
@@ -9274,6 +9279,7 @@ export const GetPublicWorkspaceThumbnailResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "contentType": zod.string(),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
   "url": zod.string()
 })
 

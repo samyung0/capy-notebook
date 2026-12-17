@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/assetcache"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -49,6 +51,29 @@ func runBlobReaper(ctx context.Context, st *store.Store, bs blob.Store, ttl arti
 	}
 }
 
+// A picture claim also owns its companion. Delete in separate batches
+// to stay within the bucket limit. Either failure keeps that claim queued.
+func deleteClaimedObjects(ctx context.Context, bs blob.Store, paths []string) ([]string, error) {
+	var companions []string
+	for _, key := range paths {
+		if model := imagecheck.ModelKey(key); model != "" {
+			companions = append(companions, model)
+		}
+	}
+	if len(companions) == 0 {
+		return bs.DeleteObjects(ctx, paths)
+	}
+	rejected, err := bs.DeleteObjects(ctx, companions)
+	if err != nil {
+		return nil, err
+	}
+	failed, err := bs.DeleteObjects(ctx, paths)
+	for _, key := range rejected {
+		failed = append(failed, strings.TrimSuffix(key, ".json"))
+	}
+	return failed, err
+}
+
 // reapBlobs deletes every due batch, stopping at the first short or failed one.
 func reapBlobs(ctx context.Context, st *store.Store, bs blob.Store, ttl artifactTTL, cache *assetcache.Cache) {
 	if n, err := st.SweepArtifactCache(ctx, ttl.CaptionDays); err != nil {
@@ -76,7 +101,7 @@ func reapBlobs(ctx context.Context, st *store.Store, bs blob.Store, ttl artifact
 			claimsByPath[claim.ObjectPath] = claim
 		}
 		deleteCtx, cancelDelete := context.WithTimeout(ctx, blobDeleteTimeout)
-		failed, err := bs.DeleteObjects(deleteCtx, paths)
+		failed, err := deleteClaimedObjects(deleteCtx, bs, paths)
 		cancelDelete()
 		if err != nil {
 			// A request-level error cannot tell us whether the remote delete
@@ -98,9 +123,9 @@ func reapBlobs(ctx context.Context, st *store.Store, bs blob.Store, ttl artifact
 			for _, key := range failed {
 				rejected[key] = true
 			}
-			deleted = make([]store.BlobDeletionClaim, 0, len(paths)-len(failed))
+			deleted = make([]store.BlobDeletionClaim, 0, len(paths)-len(rejected))
 			failedClaims = make([]store.BlobDeletionClaim, 0, len(failed))
-			for _, key := range failed {
+			for key := range rejected {
 				failedClaims = append(failedClaims, claimsByPath[key])
 			}
 			for _, claim := range claims {
