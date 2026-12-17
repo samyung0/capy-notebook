@@ -491,6 +491,6 @@ test('account settings stay over the page and preserve its history', async ({
   await expect(suggestions).toBeChecked();
   await dialog.getByRole('button', { name: m.action_close() }).click();
   await expect(page).toHaveURL(/\/notifications$/);
-  await page.goto('/settings?tab=llm');
+  await page.goto('/settings?tab=editor');
   await expect(suggestions).toBeVisible();
 });

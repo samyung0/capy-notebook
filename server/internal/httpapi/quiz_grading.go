@@ -784,8 +784,8 @@ type gradeAnonymousNoteQuizInput struct {
 // them directly, not through the site Worker, so the /api/public/ limit keys on
 // the visitor's address. A forged token is refused before the body is read.
 func (a *api) registerAnonymousGrading(api huma.API) {
-	registerQuestionReads(api, "/api/public/quizzes/{token}", "shared", "Sharing", a.sharedQuestion)
-	registerQuestionReads(api, "/api/public/notes/{token}/quizzes/{quizId}", "embedded", "Sharing", a.embeddedQuestion)
+	registerQuestionReads(api, "/api/public/quizzes/{token}", "shared", "Sharing", a.sharedQuestion, a.sharedQuestion)
+	registerQuestionReads(api, "/api/public/notes/{token}/quizzes/{quizId}", "embedded", "Sharing", a.embeddedQuestion, a.embeddedQuestion)
 	verified := huma.Middlewares{func(ctx huma.Context, next func(huma.Context)) {
 		if _, ok := a.s.VerifyShareToken(ctx.Param("token")); !ok {
 			_ = huma.WriteErr(api, ctx, http.StatusNotFound, "not found")

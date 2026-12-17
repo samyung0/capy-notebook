@@ -250,8 +250,10 @@ keeps partial credit, which `review_log`'s ratings drop.
 - **`key_seen`** says an earlier check returned this question's key to the
   user: a `review_log` rating of it, or another quiz attempt holding it,
   blank checks included. It is read before the check is rated and leaves the
-  check's own attempt out. It serves the plan's same-day repeat rule. Seeing
-  the key in the editor does not count.
+  check's own attempt out. A check sent with `keySeen` (the learner used Show
+  answer first) is key seen too, and is not rated in the review schedule
+  (Epo 2026-12-17). It serves the plan's same-day repeat rule. Seeing the key
+  in the editor does not count.
 - **Indexes:** (workspace, user, created_at) for member views and a
   workspace's replay; (material, question) for per-question statistics.
 - **Lifecycle:** a deleted quiz leaves its events with no material (Epo,

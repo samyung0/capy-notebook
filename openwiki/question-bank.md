@@ -2428,7 +2428,11 @@ checks access just like the quiz or note and excludes staff code and hidden
 test cases. A graded assignment's own quiz is ineligible. The learner can
 hide the answer and continue editing the same draft. Revealing creates no
 attempt, grading call, answer event or mastery update. Check still grades
-the learner's own submission.
+the learner's own submission, but a Check after Show answer on the same page
+sends `keySeen`: its answer events log `key_seen` and it leaves the review
+schedule unrated (Epo 2026-12-17). Only the answer route refuses a graded
+quiz's own quiz; its `coding-inputs` stay readable, so staff Practice on a
+graded quiz still checks coding parts.
 Grading happens only on the server, and retakes and Try again are unlimited.
 Answer-free questions are `questions.LearnerView` (`server/internal/questions/questions.go`):
 part ids, blocks and marks, mcq options in stored order (with `multiple: true`

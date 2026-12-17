@@ -17,12 +17,15 @@ type Prompt = LearnerQuestion | Question;
 export function PracticeActions({
   question,
   loadAnswer,
+  onReveal,
   disabled,
   previous,
   children,
 }: {
   question: Prompt;
   loadAnswer?: (id: string) => Promise<Question>;
+  /** A question whose answer was shown: its later check counts as aided. */
+  onReveal?: (id: string) => void;
   disabled: boolean;
   previous?: ReactNode;
   children: ReactNode;
@@ -48,6 +51,7 @@ export function PracticeActions({
     try {
       const answer = await loadAnswer(question.id);
       setReveal({ answer, id: question.id });
+      onReveal?.(question.id);
     } catch (err) {
       setReveal({
         error: isNoAnswersError(err)

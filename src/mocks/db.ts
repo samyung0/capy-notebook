@@ -440,7 +440,7 @@ export const workspaces: Workspace[] = [
     name: 'Spanish A2',
     privacy: 'private',
     role: 'owner',
-    sharePath: '/w/ws_demo_spanish2.mswSignature0000',
+    sharePath: '/w/ws_demo_spanish2.8498dOUHc8s4wG71',
     shareRole: 'viewer',
     tags: [],
     topicCount: 0,

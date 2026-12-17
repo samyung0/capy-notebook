@@ -9589,6 +9589,7 @@ export const checkQuizQuestionBodyQuestionIdMax = 128;
 export const CheckQuizQuestionBody = zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).describe('The learner\'s answers to the question\'s parts, by part id'),
   "attemptId": zod.string().max(checkQuizQuestionBodyAttemptIdMax).optional().describe('The attempt the browser continues; empty or unknown starts a new one, whose id the response carries'),
+  "keySeen": zod.boolean().optional().describe('The learner showed this question\'s answer on this page before checking it'),
   "questionId": zod.string().min(1).max(checkQuizQuestionBodyQuestionIdMax),
   "startedAt": zod.iso.datetime({"offset":true}).optional().describe('When the learner began the attempt, for the minutes taken')
 })

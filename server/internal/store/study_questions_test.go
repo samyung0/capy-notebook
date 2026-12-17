@@ -73,7 +73,7 @@ func TestMemberAnswerIsTheLatest(t *testing.T) {
 	old := map[string]any{"p1": []any{float64(0)}}
 	graded, _, _ := questions.Graded(qs[0], old, nil)
 	if err := f.s.inTx(ctx, func(tx pgx.Tx) error {
-		return logAnswerPartsTx(ctx, tx, f.viewer, mt, graded, old, answerSourceQuiz, first, time.Now(), map[string]bool{"p1": true})
+		return logAnswerPartsTx(ctx, tx, f.viewer, mt, graded, old, answerSourceQuiz, first, time.Now(), map[string]bool{"p1": true}, false)
 	}); err != nil {
 		t.Fatal(err)
 	}

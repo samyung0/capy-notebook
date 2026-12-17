@@ -2429,6 +2429,9 @@ components:
           description: The attempt the browser continues; empty or unknown starts a new one, whose id the response carries
           maxLength: 64
           type: string
+        keySeen:
+          description: The learner showed this question's answer on this page before checking it
+          type: boolean
         questionId:
           maxLength: 128
           minLength: 1

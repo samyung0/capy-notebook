@@ -276,6 +276,7 @@ type CheckQuizQuestionReq struct {
 	Answers    Answers    `json:"answers" nullable:"false" doc:"The learner's answers to the question's parts, by part id"`
 	AttemptID  string     `json:"attemptId,omitempty" maxLength:"64" doc:"The attempt the browser continues; empty or unknown starts a new one, whose id the response carries"`
 	StartedAt  *time.Time `json:"startedAt,omitempty" doc:"When the learner began the attempt, for the minutes taken"`
+	KeySeen    bool       `json:"keySeen,omitempty" doc:"The learner showed this question's answer on this page before checking it"`
 }
 
 // FlashcardAttemptRef is the flashcard attempt a card's rating belongs to.

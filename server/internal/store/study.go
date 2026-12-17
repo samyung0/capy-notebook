@@ -683,7 +683,7 @@ func lockRating(ctx context.Context, tx pgx.Tx, userID, materialID string) error
 // longer in the quiz, or one the learner left wholly blank is not rated: a
 // skip says nothing about recall. Embedded and standalone quizzes record
 // nothing. The caller holds lockRating.
-func rateQuestionTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, q, given map[string]any, now time.Time) error {
+func rateQuestionTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, q, given map[string]any, now time.Time, keySeen bool) error {
 	if mt.Kind != "quiz" || mt.StudyWorkspaceID() == "" || mt.ParentMaterialID != "" {
 		return nil
 	}
@@ -694,7 +694,7 @@ func rateQuestionTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, 
 	id, _ := q["id"].(string)
 	score, scored := review.QuestionScore(q)
 	for _, it := range items {
-		if it.ItemID != id || !scored || questions.Blank(q, given) {
+		if it.ItemID != id || !scored || keySeen || questions.Blank(q, given) {
 			continue
 		}
 		prev, err := reviewStates(ctx, tx, userID, mt.ID)
