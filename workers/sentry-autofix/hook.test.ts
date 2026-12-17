@@ -36,6 +36,8 @@ const event: SentryEvent = {
   web_url: 'https://stable-studio.sentry.io/issues/1117540176/events/abc/',
 };
 
+// The Worker hands its GitHub calls to waitUntil only after it has read the
+// body, so await the response before the pending work.
 function hook(body: string, signature: string, resource = 'event_alert') {
   const pending: Promise<unknown>[] = [];
   const response = worker.fetch(
@@ -96,7 +98,8 @@ describe('Sentry autofix hook', () => {
     const { marker } = issueFor(event);
     const calls = github([{ body: `text\n${marker}`, number: 3 }]);
     const body = JSON.stringify({ data: { event } });
-    const { pending } = hook(body, await sign(body, secret));
+    const { pending, response } = hook(body, await sign(body, secret));
+    expect((await response).status).toBe(202);
     await Promise.all(pending);
     expect(calls.map((c) => c.method)).toEqual(['GET']);
   });
