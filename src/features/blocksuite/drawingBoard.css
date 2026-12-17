@@ -3626,15 +3626,16 @@ input:where([type="text"], [type="range"], [type="checkbox"]) {
 .capy-board .capy-model-view {
   position: absolute;
   top: 6px;
-  left: 50%;
+  /* A newly centred picture can be wider than the phone's viewport. */
+  left: max(6px, 50% - 50cqw + 6px);
   z-index: 2;
   padding: 4px 9px;
   font: 600 14px / 1.4 system-ui;
   color: #1f3d67;
+  white-space: nowrap;
   pointer-events: auto;
   cursor: pointer;
   background: white;
   border: 1px solid #a6b3c7;
   border-radius: 8px;
-  translate: -50% 0;
 }

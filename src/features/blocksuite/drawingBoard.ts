@@ -810,6 +810,7 @@ export function mountDrawingBoard(
   const board = document.createElement('div');
   board.className = 'affine-edgeless-viewport capy-board';
   if (options.board === 'workspace') {
+    board.dataset.openModelLabel = m.chem_view();
     board.addEventListener('capy-model-view', async (event) => {
       const { id, still } = (
         event as CustomEvent<{ id: string; still: string }>

@@ -21,6 +21,7 @@ const ZOOM_BUTTON_CLASS =
  * closes it.
  */
 export function MediaPreview({
+  action,
   caption,
   children,
   maxScale = MAX_SCALE,
@@ -28,6 +29,7 @@ export function MediaPreview({
   open,
   title,
 }: {
+  action?: ReactNode;
   caption?: string;
   children: ReactNode;
   maxScale?: number;
@@ -124,6 +126,7 @@ export function MediaPreview({
               </>
             )}
           </TransformWrapper>
+          {action}
           <footer className="min-h-12 shrink-0 px-5 py-3 text-center text-sm text-white/80">
             {caption}
           </footer>

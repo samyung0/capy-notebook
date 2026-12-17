@@ -2399,4 +2399,4 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 - `collaboration-rs/crates/server/src/board_agent/tests.rs` covers moves and replacements of model-backed pictures.
 - `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
 - `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages, lossless WebP averaging and general scaler selection.
-- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, WebP upload, a still without WebGL, editable equations, flashcard stills and 1440 × 720 reaction insertion in quizzes.
+- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, the enlarged picture viewer, WebP upload, a still and inline alert without WebGL, editable equations, flashcard stills and 1440 × 720 reaction insertion in quizzes.

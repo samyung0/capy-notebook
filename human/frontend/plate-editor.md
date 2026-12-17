@@ -688,6 +688,8 @@
 - Epo approved (2026-12-17) retaining the original board through chemistry import and cancelling if closed, read-only or full. Fit small molecules at a slight angle and save the chosen camera. src/features/blocksuite/boardTools.ts src/features/chemistry/render.ts
 - Epo chose (2026-12-17) a file picker first for structures, optional Paste SMILES only for 2D, text entry for equations. src/features/chemistry/panel.tsx
 - Epo requested (2026-12-17) a near-square 3D area on phones for gestures and Capy shared dialogs for chemistry. src/features/chemistry/panel.tsx src/components/ui/Dialog.tsx
-- Epo approved (2026-12-17) the shared file-first phone dialog and centring the canvas 3D button on the top edge so it is reachable on a 360 px phone. src/features/blocksuite/drawingBoard.css
+- Epo approved (2026-12-17) the shared file-first phone dialog and keeping the canvas model button reachable on a 360 px phone. src/features/blocksuite/drawingBoard.css
 - Epo requested (2026-12-17) a playable 3D example in the MSW all-blocks note to inspect the saved still and on-demand viewer. src/mocks/noteContent/bio.ts src/mocks/editorAssets.ts
 - Epo requested (2026-12-17) a wider Open 3D button centred beneath the note image to make it easier to find. src/features/materials/MediaAssetView.tsx
+- Epo requested (2026-12-17) labelling the canvas model button Open 3D to match notes and moving it to the upper left to avoid the centre of the picture. src/features/blocksuite/drawingBoard.ts vendor/blocksuite/affine/blocks/image/src/image-edgeless-block.ts
+- Epo requested (2026-12-17) Open 3D wherever the model accompanies the picture, including its enlarged preview. src/features/materials/MediaAssetView.tsx src/features/materials/MediaPreview.tsx src/share/islands.tsx

@@ -277,6 +277,9 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
   override renderGfxBlock() {
     const blobUrl = this.blobUrl;
     const { rotate, size: rawSize, caption = 'Image' } = this.model.props;
+    const modelLabel = this.model.props.model3d
+      ? this.std.host.closest<HTMLElement>('[data-open-model-label]')?.dataset.openModelLabel
+      : null;
     const size = rawSize ?? 0;
     this._resetLodSource(blobUrl);
 
@@ -325,7 +328,7 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
               />
             </div>
             ${when(
-              this.model.props.model3d,
+              modelLabel,
               () =>
                 html`<button
                   type="button"
@@ -344,7 +347,7 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
                );
              }}
                 >
-                  3D
+                  ${modelLabel}
                 </button>`
             )}
             ${when(loading, () => html`<div class="loading">${icon}</div>`)}

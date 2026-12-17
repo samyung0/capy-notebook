@@ -4,6 +4,7 @@ import { anonymousNoteAssetUrl } from '@/api/anonymous';
 import { USE_MSW } from '@/api/auth';
 import { AppToaster } from '@/components/app/AppToaster';
 import { TooltipProvider } from '@/components/ui/Tooltip';
+import { ChemistryDialogHost } from '@/features/chemistry/host';
 import {
   type EmbedProps,
   EmbedUnavailable,
@@ -99,7 +100,12 @@ export async function hydrateIslands(
       { identifierPrefix: `island-${index}-` }
     );
   }
-  // Grading failures in embedded quizzes toast.
+  // Dialogs and grading toasts are shared across all islands on the page.
   const extras = document.body.appendChild(document.createElement('div'));
-  createRoot(extras).render(<AppToaster />);
+  createRoot(extras).render(
+    <>
+      <AppToaster />
+      <ChemistryDialogHost />
+    </>
+  );
 }

@@ -324,6 +324,27 @@ export function MediaAssetView({
     setRetried(true);
     reload();
   };
+  const model = element.model3d;
+  const modelButton =
+    asset.status === 'ready' &&
+    !waiting &&
+    element.type === 'img' &&
+    typeof model === 'string' &&
+    model ? (
+      <Button
+        className="mx-auto mt-2 flex w-48 max-w-full print:hidden"
+        iconLeft="view3d"
+        onClick={async () => {
+          setPreviewing(false);
+          const { openModel } = await import('@/features/chemistry/panel');
+          await openModel(model, asset.url);
+        }}
+        type="button"
+        variant="outline"
+      >
+        {m.chem_view()}
+      </Button>
+    ) : null;
   return (
     <figure className="group relative m-0" contentEditable={false} ref={box}>
       {(asset.status === 'loading' || waiting) && (
@@ -370,6 +391,7 @@ export function MediaAssetView({
         previewed && (
           <Suspense fallback={null}>
             <MediaPreview
+              action={modelButton}
               caption={element.caption?.map((node) => node.text).join('')}
               onOpenChange={setPreviewing}
               open={previewing}
@@ -398,23 +420,7 @@ export function MediaAssetView({
           />
         </AudioFrame>
       )}
-      {asset.status === 'ready' &&
-        element.type === 'img' &&
-        typeof element.model3d === 'string' &&
-        element.model3d && (
-          <Button
-            className="mx-auto mt-2 flex w-48 max-w-full"
-            iconLeft="view3d"
-            onClick={async () => {
-              const { openModel } = await import('@/features/chemistry/panel');
-              if (element.model3d) await openModel(element.model3d, asset.url);
-            }}
-            type="button"
-            variant="outline"
-          >
-            {m.chem_view()}
-          </Button>
-        )}
+      {modelButton}
       {caption}
     </figure>
   );

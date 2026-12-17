@@ -50,7 +50,7 @@ test('a workspace model survives toolbar closure and keeps its still without Web
   );
   await previewModel(page);
   expect((await upload).headers()['content-type']).toBe('image/webp');
-  const open = page.locator('.capy-model-view');
+  const open = page.getByRole('button', { exact: true, name: m.chem_view() });
   await expect(open).toBeInViewport({ ratio: 1 });
   await open.click();
   await expect(panel(page).locator('canvas')).toBeVisible();
@@ -84,6 +84,35 @@ test('a note can reopen an imported model', async ({ page }) => {
   await previewModel(page);
   await editor.getByRole('button', { name: m.chem_view() }).click();
   await expect(panel(page).locator('canvas')).toBeVisible();
+});
+test('an enlarged note picture opens the model and retains its still without WebGL', async ({
+  page,
+}) => {
+  const editor = await openEditorNote(
+    page,
+    'mat_note_bio_feature_matrix',
+    'Editor feature matrix'
+  );
+  await editor
+    .getByText('3D molecule', { exact: true })
+    .last()
+    .scrollIntoViewIfNeeded();
+  const image = editor.getByRole('img', { name: 'glycine.webp' });
+  await image.dblclick();
+  await page.evaluate(() => {
+    Object.defineProperty(OffscreenCanvas.prototype, 'getContext', {
+      value: () => null,
+    });
+  });
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: m.chem_view() })
+    .click();
+  await expect(panel(page).getByRole('alert')).toHaveText(m.chem_unavailable());
+  await expect(panel(page).getByRole('img')).toHaveJSProperty(
+    'naturalWidth',
+    1440
+  );
 });
 test('a quiz accepts a reaction as an ordinary picture', async ({ page }) => {
   const card = await openQuestionCard(page, '/materials/qz_2');
