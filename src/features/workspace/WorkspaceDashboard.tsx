@@ -8,6 +8,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { PageButton } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { officeLinkHint } from '@/features/files/fileUtils';
 import {
   recentIcon,
   recentSearch,
@@ -249,7 +250,7 @@ function ActivityRow({
               params: { workspaceId },
               search: row.materialId
                 ? { material: row.materialId }
-                : { file: row.fileId },
+                : { file: row.fileId, ...officeLinkHint({ name: row.title }) },
               to: '/workspaces/$workspaceId' as const,
             })}
       >

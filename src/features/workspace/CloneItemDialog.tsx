@@ -21,6 +21,7 @@ import { SimpleDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { Spinner } from '@/components/ui/feedback';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
+import { officeLinkHint } from '@/features/files/fileUtils';
 import { m } from '@/i18n';
 import { trackQuotaBlocked } from '@/lib/analytics';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';
@@ -169,11 +170,12 @@ export function CloneItemDialog({
         await (file.workspaceId
           ? navigate({
               params: { workspaceId: file.workspaceId },
-              search: { file: file.id },
+              search: { file: file.id, ...officeLinkHint(file) },
               to: '/workspaces/$workspaceId',
             })
           : navigate({
               params: { fileId: file.id },
+              search: officeLinkHint(file),
               to: '/files/$fileId',
             }));
       } else {

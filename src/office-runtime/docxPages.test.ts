@@ -69,6 +69,22 @@ it('packs in slices that end with the idle time left', async () => {
   expect(pages.some((page) => page.packed)).toBe(true);
 });
 
+it('leaving Word before the first idle slice cancels the layout record', async () => {
+  const idle: IdleRequestCallback[] = [];
+  vi.stubGlobal('requestIdleCallback', (run: IdleRequestCallback) =>
+    idle.push(run)
+  );
+  const pages = (await fixturePages()).map((page) => new DocxPage(page));
+  const send = vi.fn();
+  const leave = packDocxPages(pages, send);
+  await vi.waitFor(() => expect(idle).toHaveLength(1));
+  leave();
+  idle.shift()!({ didTimeout: false, timeRemaining: () => 50 });
+  expect(idle).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+  expect(pages.every((page) => !page.packed)).toBe(true);
+});
+
 it('keeps every page unpacked and drawn when fflate fails to load, with no unhandled rejection (Q872 A)', async () => {
   const unhandled = vi.fn();
   process.on('unhandledRejection', unhandled);

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { RefObject } from 'react';
 import type { MCPWorkspaceCall } from '@/api/types';
+import { officeLinkHint } from '@/features/files/fileUtils';
 import { assignmentsLink } from '@/features/study/studyRoutes';
 import { callAction, goneItem } from './labels';
 
@@ -27,6 +28,7 @@ function CallItem({
       <Link
         className="font-semibold text-fg hover:underline"
         params={{ fileId: itemId }}
+        search={officeLinkHint({ name: itemName })}
         to="/files/$fileId"
       >
         {itemName}

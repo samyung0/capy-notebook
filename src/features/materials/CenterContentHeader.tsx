@@ -39,6 +39,7 @@ import {
   IMAGE_ZOOM_STEP,
   isImageFile,
   officeFormatOf,
+  officeLinkHint,
 } from '@/features/files/fileUtils';
 import {
   type NoteEditorSaveState,
@@ -602,7 +603,7 @@ export function Header({
           void navigate({
             params: { workspaceId: moved.workspaceId },
             replace: true,
-            search: { file: moved.id },
+            search: { file: moved.id, ...(file && officeLinkHint(file)) },
             to: '/workspaces/$workspaceId',
           })
         }

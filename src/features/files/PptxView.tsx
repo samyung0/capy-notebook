@@ -11,6 +11,7 @@ import {
   SourceBanners,
 } from './FileStates';
 import { useReportEditorStatus } from './fileModeContext';
+import { OfficeFrame } from './OfficeFrame';
 import { OfficeHeader } from './OfficeMenuBar';
 import type { OfficeCitation } from './officeProtocol';
 import { type OfficeSwap, useOfficeRuntime } from './useOfficeRuntime';
@@ -131,13 +132,10 @@ export default function PptxView({
         )}
         ref={runtime.stageRef}
       >
-        <iframe
-          allow={runtime.iframeAllow}
-          className="h-full w-full border-0"
+        <OfficeFrame
+          fileId={file.id}
           key={runtime.iframeKey}
-          ref={runtime.iframeRef}
-          sandbox={runtime.iframeSandbox}
-          src={runtime.iframeUrl}
+          runtime={runtime}
           title={m.files_office_presentation_frame_title({ name: file.name })}
         />
         {!runtime.analysis && runtime.mode === 'view' && <OfficeStageLoading />}

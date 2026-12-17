@@ -165,8 +165,9 @@ export function appPolicy(env: Env): string {
 }
 
 /** `policy` with each inline script of `html` added to its `script-src` by
- * SHA-256: the built index.html keeps two, the theme and boot-failure scripts
- * that run before the bundle. */
+ * SHA-256: in the built index.html, the theme and boot-failure scripts that
+ * run before the bundle, and the Office entry's starter and file list
+ * (vite-office-prefetch.ts). */
 function allowInlineScripts(policy: string, html: string): string {
   const hashes = [...html.matchAll(INLINE_SCRIPT)].map(
     ([, code]) =>

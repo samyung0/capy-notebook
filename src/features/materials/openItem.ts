@@ -1,5 +1,9 @@
 import type { Region } from '@/api/types';
-import type { OfficeCitation } from '@/features/files/officeProtocol';
+import type {
+  OfficeCitation,
+  OfficeFormat,
+} from '@/features/files/officeProtocol';
+import { officeHint } from '@/features/files/officeRuntimeConfig';
 import {
   isSettingsView,
   type SettingsView,
@@ -19,6 +23,7 @@ export type OpenItem =
   | {
       kind: 'file';
       id: string;
+      office?: OfficeFormat;
       page?: number;
       regions?: Region[];
       citation?: OfficeCitation;
@@ -65,6 +70,7 @@ function isWorkspaceView(value: unknown): value is WorkspaceView {
 /** URL search params for the open item — mutually exclusive `file` | `material`. */
 export type WorkspaceOpenSearch = {
   file?: string;
+  office?: OfficeFormat;
   material?: string;
   /** A question or card in the open material, e.g. from a review summary. */
   item?: string;
@@ -143,11 +149,17 @@ export function parseMaterialPageSearch(search: Record<string, unknown>): {
 
 export function parseDocumentModeSearch(search: Record<string, unknown>): {
   mode?: MaterialMode;
+  office?: OfficeFormat;
   fullscreen?: true;
 } {
+  const office = officeHint(search.office);
   const mode = parseDocumentMode(search.mode);
   const fullscreen = search.fullscreen === true || search.fullscreen === 'true';
-  return { ...(mode ? { mode } : {}), ...(fullscreen ? { fullscreen } : {}) };
+  return {
+    ...(office ? { office } : {}),
+    ...(mode ? { mode } : {}),
+    ...(fullscreen ? { fullscreen } : {}),
+  };
 }
 
 export function parseWorkspaceOpenSearch(
@@ -160,6 +172,7 @@ export function parseWorkspaceOpenSearch(
     answers: undefined,
     file: undefined,
     make: undefined,
+    office: undefined,
     paper: undefined,
     quizFile: undefined,
     run: undefined,
@@ -239,5 +252,9 @@ export function searchFromOpenItem(item: OpenItem | null): WorkspaceOpenSearch {
       : { material: item.id };
   // Bounding boxes stay in memory. Putting them in search params would create
   // long links and make highlights survive ordinary file navigation.
-  return item.page ? { file: item.id, page: item.page } : { file: item.id };
+  return {
+    file: item.id,
+    ...(item.office ? { office: item.office } : {}),
+    ...(item.page ? { page: item.page } : {}),
+  };
 }

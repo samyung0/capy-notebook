@@ -67,16 +67,21 @@ export function runtimeFrameUrl(
   return frame.href;
 }
 
+export function officeHint(value: unknown): OfficeFormat | undefined {
+  return value === 'docx' || value === 'xlsx' || value === 'pptx'
+    ? value
+    : undefined;
+}
+
 /** The format and mode a frame was opened for, or null. Only a head start:
  * the `load` message decides what opens. */
 export function runtimeHintFromUrl(
   search = window.location.search
 ): { format: OfficeFormat; mode: OfficeMode } | null {
   const params = new URLSearchParams(search);
-  const format = params.get('format');
+  const format = officeHint(params.get('format'));
   const mode = params.get('mode');
-  return (format === 'docx' || format === 'xlsx' || format === 'pptx') &&
-    (mode === 'view' || mode === 'edit')
+  return format && (mode === 'view' || mode === 'edit')
     ? { format, mode }
     : null;
 }

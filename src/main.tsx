@@ -22,6 +22,7 @@ import { AppToaster } from './components/app/AppToaster';
 import { AppAuthProvider } from './components/app/AuthProvider';
 import { FirstLoadLoader } from './components/app/BootLoader';
 import { provideRecoveryWriter } from './features/collaboration/recoveryDownload';
+import { initialFile, startOfficeEntry } from './features/files/officeStartup';
 import { getLocale } from './i18n';
 import {
   initErrorReporting,
@@ -41,6 +42,7 @@ import { SourceTransferPanel } from './features/workspace/SourceTransferPanel';
 
 // Before the first render, so a crash during mount is still reported.
 initErrorReporting();
+startOfficeEntry();
 // Sentry's Replay once the first page is in and the browser is idle, so its
 // code never competes with the page's.
 const stopReplayWait = router.subscribe('onResolved', () => {
@@ -51,9 +53,13 @@ const stopReplayWait = router.subscribe('onResolved', () => {
 // A signed-in page's code starts with the entry, beside Clerk's script and
 // session check, also when nothing stored lets it draw before Clerk answers
 // (2026-10-18). A chunk that fails here fails again where the router loads it.
-if (signedInBoot)
+if (signedInBoot) {
+  // Load the route's reader alongside Clerk. Only its loader can start a read.
+  if (initialFile(new URL(location.href)))
+    import('./features/files/prefetchOfficeFile').catch(() => undefined);
   for (const route of router.getMatchedRoutes(location.pathname)[0])
     router.loadRouteChunk(route)?.catch(() => undefined);
+}
 
 // Touch presses show as the finger lands (pressFeedback.ts).
 startPressFeedback();

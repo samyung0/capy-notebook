@@ -444,7 +444,7 @@ async function openOffice(page: Page, id: string) {
     .getByRole('tab', { exact: true, name: m.workspace_tab_files() })
     .click();
   await page
-    .locator(`[data-workspace-file-tree] a[href$="file=${id}"]`)
+    .locator(`[data-workspace-file-tree] a:is([href$="file=${id}"], [href*="file=${id}&"])`)
     .click();
   await expect(
     page.frameLocator('iframe[src*="office-runtime"]').locator('canvas').first()
