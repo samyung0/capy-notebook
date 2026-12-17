@@ -2858,7 +2858,7 @@ delivery and the CI editor performance gate remain to verify. The final responsi
 layouts, dedicated quiz edit routing and MathLive touch/physical entry; a focused
 browser regression test verifies formula input survives commit and reopening.
 
-Chemical structures use the ordinary question picture path. The file and 3D preview stay in the author’s browser. Only the flattened image is placed. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.
+Chemical structures use the ordinary question picture path. Browser imports save one still and, for a 3D view, a linked model and camera. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.
 
 ## Molecular figures
 
