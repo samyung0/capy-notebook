@@ -168,6 +168,8 @@ jobs:
       - run: pnpm test:office
       - run: pnpm typecheck:uat-inbox
       - run: pnpm test:uat-inbox
+      - run: pnpm typecheck:sentry-autofix
+      - run: pnpm test:sentry-autofix
       # The pinned fork's golden seeds; a changed seed needs a maintenance window (record 23).
       - run: bun run test:golden
         working-directory: vendor/betteroffice

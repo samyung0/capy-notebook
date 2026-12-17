@@ -2347,10 +2347,27 @@ re-embedding stays on the parse path and is handled later by ingest.
    then show `[Filtered]` where the path was.
 10. Sentry autofix (`.github/workflows/sentry-autofix.yml`): a new or
     regressed issue opens a GitHub issue that Claude answers with a draft fix
-    PR or a comment with its findings.
-    - Install Sentry's **GitHub** integration (Settings → Integrations) on
-      `samyung0/capy-notebook`, and create the repository label
-      `sentry-autofix`.
+    PR or a comment with its findings. Sentry's own *Create a GitHub issue*
+    alert action needs its Business plan, so the alert posts to a Worker
+    instead (`workers/sentry-autofix`, `wrangler.sentry-autofix.jsonc`,
+    `https://sentry-autofix.capynotebook.com`), which checks Sentry's
+    signature, opens the issue and then adds the label `sentry-autofix`
+    (repository label, already created). One open GitHub issue per Sentry
+    issue: a repeat alert while it is open adds nothing.
+    - **Deploy UAT** deploys the Worker; before that first deploy,
+      `npx wrangler deploy --config wrangler.sentry-autofix.jsonc` does it by
+      hand.
+    - Make a fine-grained GitHub token for the Worker: repository
+      `samyung0/capy-notebook` only, permission Issues read and write, with an
+      expiry. Its issues are opened under your account, which the workflow
+      accepts as the owner. Set it with
+      `wrangler secret put GITHUB_TOKEN --config wrangler.sentry-autofix.jsonc`.
+    - In Sentry (Settings → Custom Integrations → Create New Integration →
+      Internal Integration): name it `Capy autofix`, webhook URL
+      `https://sentry-autofix.capynotebook.com/`, turn on **Alert Rule
+      Action**, no permissions or webhook subscriptions. Copy its Client
+      Secret into
+      `wrangler secret put SENTRY_CLIENT_SECRET --config wrangler.sentry-autofix.jsonc`.
     - Claude signs in by Workload Identity Federation, so no API key secret
       reaches the action. In the Claude Console (Settings → Workload
       identity), register the issuer `https://token.actions.githubusercontent.com`,
@@ -2366,12 +2383,11 @@ re-embedding stays on the parse path and is handled later by ingest.
     - Create one Alert per environment (`uat` now, `production` at launch),
       projects `capy-backend` and `capy-web`. When: *A new issue is created*
       or *The issue changes state from resolved to unresolved*. If (all):
-      issue type is Error, level ≥ error. Then: *Create a GitHub issue* in
-      `samyung0/capy-notebook` with label `sentry-autofix`. Action interval:
-      one day, so a flapping issue opens at most one GitHub issue a day.
+      issue type is Error, level ≥ error. Then: *Send a notification via
+      Capy autofix*. Action interval: one day.
     - The repository is public, so each GitHub issue shows the error's
-      message, stack trace and tags to anyone. Step 9's scrubbing applies to
-      what Sentry stores, not to the issue text.
+      message, in-app stack frames, environment and release to anyone. Step
+      9's scrubbing applies to what Sentry stores, not to the issue text.
 
 ---
 

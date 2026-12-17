@@ -246,6 +246,8 @@
     "typecheck:office": "tsrs --noEmit -p workers/office/tsconfig.json",
     "test:uat-inbox": "vitest run --dir workers/uat-inbox",
     "typecheck:uat-inbox": "tsrs --noEmit -p workers/uat-inbox/tsconfig.json",
+    "test:sentry-autofix": "vitest run --dir workers/sentry-autofix",
+    "typecheck:sentry-autofix": "tsrs --noEmit -p workers/sentry-autofix/tsconfig.json",
     "uat:seed": "python3 scripts/uat/seed.py",
     "uat:grant-operator": "scripts/uat/grant-operator.sh",
     "uat:ops-roles": "scripts/uat/apply-ops-roles.sh",

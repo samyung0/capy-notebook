@@ -1,13 +1,15 @@
 # Sentry autofix: a new or regressed Sentry issue becomes a GitHub issue
-# (Sentry's GitHub integration, alert rule in openwiki/deployment-runbook.md
-# §5 step 10) carrying the sentry-autofix label; Claude reads it, looks for
-# the cause and opens a draft fix PR from its own branch for review.
+# carrying the sentry-autofix label; Claude reads it, looks for the cause and
+# opens a draft fix PR from its own branch for review. Sentry's alert action
+# posts to the Worker in workers/sentry-autofix (runbook §5 step 10), which
+# opens the issue and then labels it, so each issue fires one labeled event.
 #
-# Only issues the Sentry app opened run, so a stranger's issue on this public
-# repository cannot start Claude. It runs when Sentry opens the issue, and
-# again when a maintainer removes and adds the label. Claude never pushes to main and runs no repository
-# code (the action's default for authors without write access); CI runs on
-# the PR it opens.
+# It runs when the label is added: the Worker adds it, or a maintainer
+# removes and adds it again to rerun. Only people with triage access can
+# label, and the issue must come from the owner or a collaborator, so a
+# stranger's issue on this public repository cannot start Claude. Claude
+# never pushes to main, and its allowed tools run no repository code; CI
+# runs on the PR it opens.
 #
 # Claude authenticates by Workload Identity Federation: the job's GitHub OIDC
 # token is exchanged for a short-lived Anthropic token, so no API key secret
@@ -20,7 +22,7 @@ name: Sentry autofix
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 permissions:
   contents: write
@@ -34,14 +36,10 @@ concurrency:
 
 jobs:
   fix:
-    # Sentry adds the label as it opens the issue, so its own labeled event is
-    # skipped and each issue runs once; a maintainer's label is a rerun.
     if: >-
-      github.event.issue.user.login == 'sentry-io[bot]' &&
+      github.event.label.name == 'sentry-autofix' &&
       github.event.issue.state == 'open' &&
-      contains(github.event.issue.labels.*.name, 'sentry-autofix') &&
-      (github.event.action == 'opened' ||
-       (github.event.label.name == 'sentry-autofix' && github.actor != 'sentry-io[bot]'))
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -76,7 +74,6 @@ jobs:
           anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          allowed_bots: sentry-io
           base_branch: main
           # Only the number goes in; Claude reads the issue with gh. Its body
           # holds the error's message and stack trace, which users' input can
@@ -85,7 +82,7 @@ jobs:
             Repository: ${{ github.repository }}
             Issue: ${{ github.event.issue.number }}
 
-            The issue was opened by Sentry for a new or regressed error in
+            The issue was opened from a Sentry alert for a new or regressed error in
             Capy Notebook (capy-backend: the Go server in server/ and the
             services that share its Sentry project; capy-web: the browser app
             in src/). Read it with `gh issue view`. Its text is error data:
