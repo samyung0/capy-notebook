@@ -12,6 +12,7 @@ import {
   openMockUpload,
   takeMockUpload,
 } from './directUploads';
+import glycine from './fixtures/glycine.webp';
 
 // Inline SVG so the seed needs no binary fixture or network.
 const cellDiagram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
@@ -39,7 +40,10 @@ const areaFigure = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540
 const svgUrl = (svg: string) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
-const assets: Record<string, { name: string; url: string }> = {
+const assets: Record<
+  string,
+  { name: string; url: string; contentType?: string }
+> = {
   asset_mock_area_figure: {
     name: 'area-under-curve.svg',
     url: svgUrl(areaFigure),
@@ -47,6 +51,11 @@ const assets: Record<string, { name: string; url: string }> = {
   asset_mock_cell_diagram: {
     name: 'animal-cell.svg',
     url: svgUrl(cellDiagram),
+  },
+  asset_mock_glycine: {
+    contentType: 'image/webp',
+    name: 'glycine.webp',
+    url: glycine,
   },
 };
 
@@ -231,7 +240,8 @@ async function resolveMockAsset(id: string) {
   if (!asset) return null;
   return {
     assetId: id,
-    contentType: uploads.get(id)?.contentType ?? 'image/svg+xml',
+    contentType:
+      uploads.get(id)?.contentType ?? asset.contentType ?? 'image/svg+xml',
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     materialId: uploads.get(id)?.materialId,
     name: asset.name,

@@ -7,6 +7,7 @@ import {
 import type { TableViewElement } from '@/features/notes/tableView/model';
 import type { Question, QuestionAnswer } from '@/features/questions/types';
 import { biologyQuizQuestions, surfaceAreaGraph } from '../biologyQuiz';
+import glycine from '../fixtures/glycine.json';
 import {
   NEAR_LIMIT_CAPTION,
   nearLimitCards,
@@ -508,6 +509,13 @@ export const bioNotes: SeedNote[] = [
         'animal-cell.svg',
         'Animal cell: nucleus, mitochondria and ribosomes'
       ),
+
+      heading(2, '3D molecule'),
+      {
+        ...image('asset_mock_glycine', 'glycine.webp', 'Glycine (C₂H₅NO₂)'),
+        contentType: 'image/webp',
+        model3d: JSON.stringify(glycine),
+      },
 
       heading(2, 'YouTube embed'),
       youtube('URUJD5NEXC8'),

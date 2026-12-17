@@ -3567,7 +3567,11 @@ materials.push(
       ...structuredClone(
         seedNotes
           .find((note) => note.id === 'mat_note_bio_feature_matrix')!
-          .value.filter((node) => ['img', 'chart', 'graph'].includes(node.type))
+          .value.filter(
+            (node) =>
+              !('model3d' in node) &&
+              ['img', 'chart', 'graph'].includes(node.type)
+          )
       ),
       figure('plot_shared_growth', {
         series: [
