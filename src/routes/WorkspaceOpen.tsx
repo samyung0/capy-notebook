@@ -60,7 +60,7 @@ import {
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
 import { followMoves } from '@/features/files/fileMoved';
-import { officeFormatOf } from '@/features/files/fileUtils';
+import { officeFormatOf, officeLinkHint } from '@/features/files/fileUtils';
 import { prefetchOfficeRuntime } from '@/features/files/officeRuntimePrefetch';
 import {
   registerTourPanels,
@@ -312,21 +312,27 @@ function useFollowOpenFile(workspaceId: string, fileId: string | null) {
             file: undefined,
             fullscreen: undefined,
             mode: undefined,
+            office: undefined,
             page: undefined,
           }),
           to: '.',
         });
       else if (to === '')
-        navigate({ params: { fileId }, replace: true, to: '/files/$fileId' });
+        navigate({
+          params: { fileId },
+          replace: true,
+          search: file && officeLinkHint(file),
+          to: '/files/$fileId',
+        });
       else
         navigate({
           params: { workspaceId: to },
           replace: true,
-          search: { file: fileId },
+          search: { file: fileId, ...(file && officeLinkHint(file)) },
           to: '/workspaces/$workspaceId',
         });
     },
-    [fileId, navigate]
+    [file, fileId, navigate]
   );
   useEffect(
     () =>
@@ -560,11 +566,18 @@ function WorkspaceOpen() {
 
   // From lg a chat stays open over what it opens (citations, files it made).
   const keepChat = lg && chatOver ? { view: 'chat' as const } : {};
+  function fileSearch(item: OpenItem | null) {
+    const file =
+      item?.kind === 'file'
+        ? files?.find((row) => row.id === item.id)
+        : undefined;
+    return { ...searchFromOpenItem(item), ...(file && officeLinkHint(file)) };
+  }
   function setOpenItem(item: OpenItem | null) {
     setCitationTarget(null);
     // Closed (trashed from the tree, say): Files no longer opens on it.
     if (!item) removePref(openItemKey);
-    navigate({ ...home, replace: true, search: searchFromOpenItem(item) });
+    navigate({ ...home, replace: true, search: fileSearch(item) });
   }
 
   /** The chat over the viewer: `view=chat` in the URL. Opening adds a history
@@ -684,8 +697,7 @@ function WorkspaceOpen() {
       (last.kind === 'file'
         ? !files || files.some((file) => file.id === last.id)
         : !materials || materials.some((material) => material.id === last.id));
-    if (next === 'files' && last && listed)
-      return { search: searchFromOpenItem(last) };
+    if (next === 'files' && last && listed) return { search: fileSearch(last) };
     return {
       search: {
         view:
@@ -774,7 +786,7 @@ function WorkspaceOpen() {
       regions,
     });
     const search = {
-      ...searchFromOpenItem({
+      ...fileSearch({
         id: citation.fileId,
         kind: 'file',
         page: regionPage ?? citation.pageStart ?? undefined,

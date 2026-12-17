@@ -3,6 +3,7 @@ import { fileQuery, meQuery, workspaceQuery } from '@/api/hooks';
 import { AccountState } from '@/api/types';
 import { officeFormatOf } from './fileUtils';
 import { prefetchOfficeRuntime } from './officeRuntimePrefetch';
+import { finishOfficeEntry, prepareOfficeFrame } from './officeStartup';
 import { officeViewChunks } from './officeViewChunks';
 import { prefetchSourceOpen, prefetchSourceView } from './sourceOpen';
 
@@ -49,7 +50,9 @@ export function prefetchOfficeFile(
   void (async () => {
     const file = await row;
     const format = file.hasBytes ? officeFormatOf(file) : null;
-    if (!format) return;
+    if (signal.aborted) return;
+    if (!format) return finishOfficeEntry(fileId);
+    prepareOfficeFrame(fileId, format);
     void officeViewChunks[format]();
     prefetchOfficeRuntime(format === 'pptx');
     // The view mounts once the capability that decides Edit is known. A
@@ -70,6 +73,7 @@ export function prefetchOfficeFile(
     if (signal.aborted) return;
     prefetchSourceOpen(fileId, canEdit);
   })().catch(() => {
+    finishOfficeEntry(fileId);
     // The view reads them itself and reports what fails.
   });
 }

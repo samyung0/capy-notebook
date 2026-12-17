@@ -7,6 +7,7 @@ import {
   SourceBanners,
 } from './FileStates';
 import { useReportEditorStatus } from './fileModeContext';
+import { OfficeFrame } from './OfficeFrame';
 import { OfficeHeader } from './OfficeMenuBar';
 import type { OfficeCitation } from './officeProtocol';
 import { type OfficeSwap, useOfficeRuntime } from './useOfficeRuntime';
@@ -111,13 +112,10 @@ export default function SheetView({
         runtime={runtime}
       />
       <div className="relative min-h-0 flex-1">
-        <iframe
-          allow={runtime.iframeAllow}
-          className="h-full w-full border-0"
+        <OfficeFrame
+          fileId={file.id}
           key={runtime.iframeKey}
-          ref={runtime.iframeRef}
-          sandbox={runtime.iframeSandbox}
-          src={runtime.iframeUrl}
+          runtime={runtime}
           title={m.files_office_workbook_frame_title({ name: file.name })}
         />
         {!runtime.analysis && runtime.mode === 'view' && <OfficeStageLoading />}

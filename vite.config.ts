@@ -186,6 +186,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
       rollupOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
+          officeEntry: path.resolve(import.meta.dirname, 'src/office-entry.ts'),
           officeRuntime: path.resolve(
             import.meta.dirname,
             'office-runtime.html'

@@ -14,6 +14,7 @@ import { AppErrorBoundary } from '@/components/app/AppErrorBoundary';
 import { Panel } from '@/components/app/layout';
 import { Icon } from '@/components/ui/Icon';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
+import { officeLinkHint } from '@/features/files/fileUtils';
 import { searchFromOpenItem } from '@/features/materials/openItem';
 import { useVoiceAsk } from '@/features/voice/voiceAsk';
 import { ChatPanel, type ChatRequest } from '@/features/workspace/ChatPanel';
@@ -121,7 +122,7 @@ export default function AccountChat() {
     search: Record<string, unknown>
   ) {
     // Fresh, not the cache: the item may have moved since it was read.
-    let item: { workspaceId?: string | null } | null;
+    let item: { workspaceId?: string | null; name?: string } | null;
     try {
       item = await (kind === 'file'
         ? queryClient.fetchQuery({ ...fileQuery(id), staleTime: 0 })
@@ -134,10 +135,14 @@ export default function AccountChat() {
       item = null;
     }
     const workspaceId = item?.workspaceId;
+    const hint =
+      kind === 'file' && item?.name
+        ? officeLinkHint({ name: item.name })
+        : undefined;
     if (workspaceId)
       void navigate({
         params: { workspaceId },
-        search,
+        search: { ...search, ...hint },
         to: '/workspaces/$workspaceId',
       });
     else if (kind === 'material')
@@ -145,7 +150,12 @@ export default function AccountChat() {
         params: { materialId: id },
         to: '/materials/$materialId',
       });
-    else void navigate({ params: { fileId: id }, to: '/files/$fileId' });
+    else
+      void navigate({
+        params: { fileId: id },
+        ...(hint && { search: hint }),
+        to: '/files/$fileId',
+      });
   }
   function openCitation(citation: Citation) {
     const { materialId } = citation;

@@ -131,7 +131,7 @@ it('offers the payer Move to… and opens the moved file in its new workspace', 
   expect(header.navigate).toHaveBeenCalledWith({
     params: { workspaceId: 'ws_2' },
     replace: true,
-    search: { file: 'f1' },
+    search: { file: 'f1', office: 'pptx' },
     to: '/workspaces/$workspaceId',
   });
   // Another editor keeps the topic-only Move.

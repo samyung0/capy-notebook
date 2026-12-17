@@ -48,6 +48,7 @@ import {
   openPresenterWindow,
   runtimeFrameUrl,
 } from './officeRuntimeConfig';
+import { finishOfficeEntry, takeOfficeGreeting } from './officeStartup';
 import { printPages } from './printPages';
 import { holdSource, takeSourceOpen } from './sourceOpen';
 import { applyOwnUpdate } from './sourceState';
@@ -977,6 +978,12 @@ export function useOfficeRuntime({
       }
       // DOCX View's first pages are up: the skeleton goes and the page count
       // shows before the rest are in (`ready`), growing as they come.
+      if (
+        message.type === 'painted' ||
+        message.type === 'ready' ||
+        message.type === 'error'
+      )
+        finishOfficeEntry(file.id);
       if (message.type === 'painted') {
         if (!paintedMarked.current) officeMark('painted');
         paintedMarked.current = true;
@@ -1084,8 +1091,11 @@ export function useOfficeRuntime({
         });
     };
     window.addEventListener('message', receive);
+    const frame = iframeRef.current;
+    const greeting = frame && takeOfficeGreeting(frame);
+    if (greeting) receive(greeting);
     return () => window.removeEventListener('message', receive);
-  }, [config.origin, post, checkpoint, openPresenter, reportInset]);
+  }, [config.origin, post, checkpoint, openPresenter, reportInset, file.id]);
 
   const downloadDraft = useCallback(async () => {
     saveBlob(new Blob([await request('export')]), file.name);

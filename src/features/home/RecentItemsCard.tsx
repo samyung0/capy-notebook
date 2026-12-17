@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { linkOptions } from '@tanstack/react-router';
 import { recentQuery, useWorkspaces } from '@/api/hooks';
 import type { Thumbnail } from '@/components/app/ThumbnailPanel';
+import { officeLinkHint } from '@/features/files/fileUtils';
 import {
   materialDetails,
   relativeTime,
@@ -46,6 +47,7 @@ export function recentLink(item: RecentItem) {
   if (!item.workspaceId && item.kind === 'file') {
     return linkOptions({
       params: { fileId: item.id },
+      search: officeLinkHint(item.file),
       to: '/files/$fileId',
     });
   }
@@ -64,7 +66,9 @@ export function recentLink(item: RecentItem) {
 
 /** What a recent row opens in its workspace. */
 export function recentSearch(item: RecentItem) {
-  return item.kind === 'file' ? { file: item.id } : { material: item.id };
+  return item.kind === 'file'
+    ? { file: item.id, ...officeLinkHint(item.file) }
+    : { material: item.id };
 }
 
 /** The caller's newest opened (or created) files and materials, in open
