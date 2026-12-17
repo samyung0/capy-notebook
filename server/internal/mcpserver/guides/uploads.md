@@ -28,7 +28,7 @@ Capy does not shrink or convert anything as the app does in the browser: resize 
 
 Use the destination’s editable formula for a chemical equation. Give it ordinary LaTeX such as `2\mathrm{H}_2 + \mathrm{O}_2 \rightarrow 2\mathrm{H}_2\mathrm{O}`. Keep the supplied coefficients.
 
-For structures and reactions, render locally and inspect the picture before uploading. For example, with Python RDKit use `rdMolDraw2D.MolDraw2DCairo(960, 480)`, set `drawer.drawOptions().includeMetadata = False`, call `DrawMolecule` or `DrawReaction`, then `FinishDrawing()` and write `GetDrawingText()` as PNG. Use 1440 × 720 for fine detail. Follow the material image steps above. Use a neutral filename and caption for assessment images and check that neither the picture nor its metadata gives away the answer. Raw structure files and interactive model data are outside this upload path.
+For structures and reactions, render locally and inspect the picture before uploading. For example, with Python RDKit use `rdMolDraw2D.MolDraw2DCairo(1440, 720)`, set `drawer.drawOptions().includeMetadata = False`, call `DrawMolecule` or `DrawReaction`, then `FinishDrawing()` and encode the resulting PNG as lossless WebP with Pillow, for example `Image.open(io.BytesIO(drawer.GetDrawingText())).save("structure.webp", lossless=True)`. Follow the material image steps above. Use a neutral filename and caption for assessment images and check that neither the picture nor its metadata gives away the answer. Raw structure files and interactive model data are outside this upload path.
 
 ## Answers
 

@@ -2,10 +2,10 @@ package httpapi_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/jpeg"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,15 +39,16 @@ func assetObjects(t *testing.T, mem *blob.Memory, assetID string) int {
 	return len(listing.Keys)
 }
 
-func TestAgentChemistryFigurePNG(t *testing.T) {
+func TestAgentChemistryFigureWebP(t *testing.T) {
 	h, st, mem := openInternalHTTPWithBlob(t)
 	msg := seedAssistantMessage(t, st, "u_editor", "ws_e2e_private")
-	var data bytes.Buffer
-	if err := png.Encode(&data, image.NewGray(image.Rect(0, 0, 960, 480))); err != nil {
+	// A 1440 × 720 white lossless WebP.
+	data, err := base64.StdEncoding.DecodeString("UklGRk4AAABXRUJQVlA4TEIAAAAvn8WzAAfQ//73v/8BAUnS//9kRP8z/vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5f5c=")
+	if err != nil {
 		t.Fatal(err)
 	}
 	body := noteBody(msg, "call_chem", "Chemistry "+msg, "![Compound A](figure:chem_abcd)")
-	body["figures"] = []map[string]any{{"id": "chem_abcd", "image": data.Bytes()}}
+	body["figures"] = []map[string]any{{"id": "chem_abcd", "image": data}}
 	if rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret, body); rec.Code != http.StatusOK {
 		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -58,7 +59,7 @@ func TestAgentChemistryFigurePNG(t *testing.T) {
 	if err := st.Pool().QueryRow(t.Context(), "SELECT content_type,name FROM editor_assets WHERE id=$1 AND material_id=$2", asset, id).Scan(&contentType, &name); err != nil {
 		t.Fatal(err)
 	}
-	if contentType != "image/png" || !strings.HasSuffix(name, ".png") || assetObjects(t, mem, asset) != 1 {
+	if contentType != "image/webp" || !strings.HasSuffix(name, ".webp") || assetObjects(t, mem, asset) != 1 {
 		t.Fatal(contentType, name)
 	}
 }

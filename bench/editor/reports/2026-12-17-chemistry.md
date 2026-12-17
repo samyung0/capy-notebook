@@ -5,7 +5,7 @@
 ## Recommendation
 
 - Keep chemical equations as editable formulas. Convert short chemistry notation into supported LaTeX on the author’s device. Show the typeset result and keep the coefficients the author entered. No upload, automatic balancing or thumbnail is needed for the formula itself.
-- For structures, render on the author's device or external agent when possible. Upload an approved PNG to the destination as an editor image. For a chat job that must finish unattended, a warm Python RDKit process is worth considering. Start with 960 × 480 px for small drawings in a trial, compare 1440 × 720 for dense structures and print, and let the teacher confirm legibility. These sizes are proposals.
+- For structures, render on the author's device or external agent when possible. Save a single 1440 × 720 image per view using the normal editor compressor. Chat uses lossless WebP. See [the follow-up measurement](#single-still-and-webp) for the cost of this choice.
 - Keep the saved image for grading, offline display and locked questions. A live model needs a separate permission and storage design. Existing canvas drawing still applies to any question board containing these items.
 
 ## Which server does work?
@@ -86,3 +86,32 @@ An isolated minified Vite 6.4.6 build of `src/features/chemistry/render.ts` on t
 | RDKit WASM | 7493201 | 2439042 |
 
 The 3D viewer takes the model from the document. Opening it does not start the 2D worker. A saved still alone requires neither engine.
+
+## Single still and WebP
+
+17 December follow-up. One full-size image is stored per placement. An eligible list thumbnail is a separate 480 px wide JPEG. The browser passes a temporary PNG to its usual image worker. The worker tries WebP at quality 85, keeps a smaller original and follows the normal image fallback when a codec is unavailable. Chromium tests checked a 360 px model import's WebP PUT and a quiz reaction's saved dimensions.
+
+### Chat on Linux
+
+The [chat renderer](../../../pipeline/pipeline/retrieval/chemistry.py) ran in a disposable, read-only, single-CPU ingest container with 768 MiB memory, RDKit 2026.3.3, NumPy 2.3.5 and Pillow 12.2.0. Call `asyncio.run(chemistry.render(smiles))` five times per row, bypassing turn reuse. Measure elapsed time around each call and child CPU and peak RSS with `resource.getrusage(resource.RUSAGE_CHILDREN)`. This includes launching the sandbox and importing the libraries. It excludes model inference, the parent process, upload and thumbnail. Compare against three runs per row at the previous 1440 px setting.
+
+| Input | PNG bytes | WebP bytes | Median PNG CPU | Median WebP CPU | Median WebP elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Aspirin `CC(=O)Oc1ccccc1C(=O)O` | 47,791 | 11,888 | 516 ms | 664 ms | 669 ms |
+| Reaction `CCO.O=O>>CC(=O)O.O` | 25,802 | 6,104 | 508 ms | 716 ms | 723 ms |
+
+Peak child RSS across these examples rose from 85.7 to 116.2 MiB. Each retrieval process runs at most one such child at a time. Pillow registers its WebP plugin explicitly and the renderer releases Cairo before encoding. Both outputs matched the prior PNGs in every decoded RGB pixel on the Mac. The test covers two drawings, well below the 100-atom ceiling. The PNG timings earlier in this report measured a different setup, including warm draws.
+
+### Browser images and thumbnails on the Mac
+
+Encode the 1440 × 720 browser examples with libwebp 1.5.0 `cwebp -q 85` or `cwebp -lossless`. The 3D samples were fitted onto white from 1420 × 684 captures. These sizes illustrate the choice of codec. Browser encoders can produce different bytes.
+
+| Example | PNG bytes | Quality 85 WebP bytes | Lossless WebP bytes |
+| --- | ---: | ---: | ---: |
+| Aspirin | 69,385 | 16,484 | 12,082 |
+| Reaction | 40,126 | 8,874 | 4,490 |
+| Butan-2-ol | 54,341 | 11,262 | 8,360 |
+| Methane model | 68,088 | 7,650 | 36,868 |
+| Protein model | 110,702 | 18,986 | 80,244 |
+
+Repeat the Go thumbnail trial above for 40 operations per image on an Apple M1. For lossless WebP aspirin and reaction drawings the opaque 3 × 3 average reduced thumbnail CPU from 17.5–18.8 ms to 7.7–8.0 ms and heap allocations from about 15.2 to 4.5 MiB per call. Quality 85 WebPs decode to YCbCr and keep the general scaler, about 23–25 ms CPU and 12.7 MiB allocated for these samples. Browser imports require no server chemistry process or document ingest.

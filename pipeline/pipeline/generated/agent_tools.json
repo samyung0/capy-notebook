@@ -1,5 +1,5 @@
 {
-  "version": 50,
+  "version": 51,
   "operations": [
     "source.read",
     "material.read",
@@ -743,13 +743,10 @@
     {
       "name": "draw_chemistry",
       "version": 1,
-      "description": "Draw a molecule or reaction for a note or quiz. Provide one SMILES or reaction SMILES string, up to 100 atoms. Choose detailed for dense structures. Use the returned figure id in this turn only, with a neutral caption. Use ordinary LaTeX for chemical equations.",
+      "description": "Draw a molecule or reaction for a note or quiz. Provide one SMILES or reaction SMILES string, up to 100 atoms. Use the returned figure id in this turn only, with a neutral caption. Use ordinary LaTeX for chemical equations.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
-          "detailed": {
-            "type": "boolean"
-          },
           "smiles": {
             "description": "Example CCO or CCO.O=O\u003e\u003eCC(=O)O.O",
             "minLength": 1,
@@ -757,8 +754,7 @@
           }
         },
         "required": [
-          "smiles",
-          "detailed"
+          "smiles"
         ],
         "type": "object"
       },

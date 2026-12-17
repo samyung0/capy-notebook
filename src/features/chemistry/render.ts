@@ -66,22 +66,23 @@ export async function structure(source: string, signal: AbortSignal) {
     URL.revokeObjectURL(url);
   }
 }
-export async function picture(
-  input: HTMLImageElement | HTMLCanvasElement,
-  detailed: boolean
-) {
+
+const STILL_WIDTH = 1440;
+
+export async function picture(input: HTMLImageElement | HTMLCanvasElement) {
   const canvas = document.createElement('canvas');
-  canvas.width = detailed ? 1440 : 960;
+  canvas.width = STILL_WIDTH;
   canvas.height = canvas.width / 2;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('No 2D context');
   ctx.fillStyle = 'white';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(input, 0, 0, canvas.width, canvas.height);
+  // Keep the input lossless until the destination's image worker compresses it.
   const png = await new Promise<Blob | null>((ok) =>
     canvas.toBlob(ok, 'image/png')
   );
-  if (!png || png.size > 1_048_576) throw new Error('PNG exceeds size limit');
+  if (!png) throw new Error('Cannot capture drawing');
   return new File([png], 'structure.png', { type: 'image/png' });
 }
 
@@ -142,14 +143,14 @@ export async function showModel(
       },
       { once: true }
     );
-    // Export at the requested resolution even on a narrow phone.
-    const capture = (width: number) => {
+    // Export at the saved resolution even on a narrow phone.
+    const capture = () => {
       const ratio = canvas.width / host.offsetWidth;
       if (
-        (canvas.width < width || canvas.width !== 2 * canvas.height) &&
+        (canvas.width < STILL_WIDTH || canvas.width !== 2 * canvas.height) &&
         ratio > 0
       ) {
-        const w = Math.ceil(width / ratio / 2) * 2;
+        const w = Math.ceil(STILL_WIDTH / ratio / 2) * 2;
         gl.setWidth(w)
           .setHeight(w / 2)
           .render();

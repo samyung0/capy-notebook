@@ -45,7 +45,11 @@ test('a workspace model survives toolbar closure and keeps its still without Web
   await page.locator('capy-misc-button').click();
   await page.locator('[data-pick="structure"]').click();
   await page.setViewportSize({ height: 760, width: 360 });
+  const upload = page.waitForRequest(
+    (r) => r.method() === 'PUT' && r.url().includes('/mock-bucket/')
+  );
   await previewModel(page);
+  expect((await upload).headers()['content-type']).toBe('image/webp');
   const open = page.locator('.capy-model-view');
   await expect(open).toBeInViewport({ ratio: 1 });
   await open.click();
@@ -100,7 +104,10 @@ test('a quiz accepts a reaction as an ordinary picture', async ({ page }) => {
   await dialog.getByRole('button', { name: m.chem_preview() }).click();
   await expect(dialog.locator('img')).toBeVisible();
   await dialog.getByRole('button', { name: m.chem_place() }).click();
-  await expect(card.locator('img').last()).toBeVisible();
+  const still = card.locator('img').last();
+  await expect(still).toBeVisible();
+  await expect(still).toHaveJSProperty('naturalWidth', 1440);
+  await expect(still).toHaveJSProperty('naturalHeight', 720);
 });
 
 test('a chemical equation stays editable in the note formula field', async ({

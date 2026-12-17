@@ -44,7 +44,6 @@ function Panel({
   const math = request.kind === 'equation';
   const [three, setThree] = useState(view);
   const [busy, setBusy] = useState(false);
-  const [detail, setDetail] = useState(false);
   const [paste, setPaste] = useState(false);
   const [fileSource, setFileSource] = useState('');
   const [error, setError] = useState('');
@@ -135,8 +134,7 @@ function Panel({
         ? JSON.stringify({ data: result.data, pose: result.pose() })
         : undefined;
       const file = await picture(
-        'img' in result ? result.img : result.capture(detail ? 1440 : 960),
-        detail
+        'img' in result ? result.img : result.capture()
       );
       if (!current.current?.signal.aborted) close({ file, model3d });
     } catch {
@@ -279,33 +277,21 @@ function Panel({
         </p>
       )}
       {!view && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {!math && (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                checked={detail}
-                onChange={(e) => setDetail(e.target.checked)}
-                type="checkbox"
-              />
-              {m.chem_detail()}
-            </label>
-          )}
-          <DialogFooter className="ml-auto gap-2">
-            <Button
-              disabled={busy || (!math && !paste && !fileSource)}
-              onClick={preview}
-              type="button"
-              variant="outline"
-            >
-              {m.chem_preview()}
+        <DialogFooter className="ml-auto gap-2">
+          <Button
+            disabled={busy || (!math && !paste && !fileSource)}
+            onClick={preview}
+            type="button"
+            variant="outline"
+          >
+            {m.chem_preview()}
+          </Button>
+          <DialogPrimary cancelSize="md">
+            <Button disabled={busy || !result} onClick={save} type="button">
+              {m.chem_place()}
             </Button>
-            <DialogPrimary cancelSize="md">
-              <Button disabled={busy || !result} onClick={save} type="button">
-                {m.chem_place()}
-              </Button>
-            </DialogPrimary>
-          </DialogFooter>
-        </div>
+          </DialogPrimary>
+        </DialogFooter>
       )}
     </div>
   );

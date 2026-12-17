@@ -198,7 +198,7 @@ class ToolContext:
     # that lists each: a write may place them as if that excerpt were read.
     shown_figures: dict[str, str] = field(default_factory=dict)
     # Kept out of tool history and discarded when this turn ends.
-    chemistry_images: dict[str, tuple[bytes, int]] = field(default_factory=dict)
+    chemistry_images: dict[str, bytes] = field(default_factory=dict)
     chemistry_calls: int = 0
     # What the turn message tells the model about the learner: the file or
     # material they have open, and their saved study preferences.
@@ -2333,11 +2333,10 @@ def with_repairs(result: ToolResult, found: questions.Check) -> ToolResult:
 
 
 async def _draw_chemistry(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-    smiles, detailed = args.get("smiles"), args.get("detailed")
-    if not isinstance(smiles, str) or type(detailed) is not bool:
-        return _refused("Supply smiles and a boolean detailed flag.")
-    width = 1440 if detailed else 960
-    key = "chem_" + hashlib.sha256(f"{width}:{smiles}".encode()).hexdigest()[:24]
+    smiles = args.get("smiles")
+    if not isinstance(smiles, str):
+        return _refused("Supply a SMILES string.")
+    key = "chem_" + hashlib.sha256(smiles.encode()).hexdigest()[:24]
     if key not in ctx.chemistry_images:
         if ctx.chemistry_calls >= MAX_IMAGES:
             return _refused(
@@ -2345,12 +2344,12 @@ async def _draw_chemistry(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             )
         ctx.chemistry_calls += 1
         try:
-            png = await chemistry.render(smiles, width)
+            ctx.chemistry_images[key] = await chemistry.render(smiles)
         except ValueError as exc:
             return _refused(str(exc))
-        ctx.chemistry_images[key] = (png, width)
+    width, height = chemistry.SIZE
     return _result(
-        f"Drawn at {width} × {width // 2}. Use ![caption](figure:{key}) in a note "
+        f"Drawn at {width} × {height}. Use ![caption](figure:{key}) in a note "
         f'or add_question_media with {{"type":"figure","id":"{key}","caption":"..."}} '
         "this turn. Give a neutral caption that does not disclose the answer."
     )
@@ -2500,7 +2499,7 @@ async def note_figures(
             + "."
         )
     generated = {
-        ref: ctx.chemistry_images[ref][0] for ref in refs if ref in ctx.chemistry_images
+        ref: ctx.chemistry_images[ref] for ref in refs if ref in ctx.chemistry_images
     }
     checked = (
         await library_figures(ctx, [ref for ref in refs if ref not in generated])
@@ -4446,10 +4445,8 @@ async def write_media(
                 "media.caption: supply a short neutral description for the drawing"
             )
         else:
-            images[figure_id], width = ctx.chemistry_images[figure_id]
-            media = questions.figure_block(
-                figure_id, (width, width // 2), caption, caption
-            )
+            images[figure_id] = ctx.chemistry_images[figure_id]
+            media = questions.figure_block(figure_id, chemistry.SIZE, caption, caption)
     elif isinstance(figure_id, str) and figure_id.strip():
         checked = await library_figures(ctx, [figure_id])
         if isinstance(checked, ToolResult):

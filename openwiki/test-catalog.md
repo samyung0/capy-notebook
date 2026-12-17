@@ -91,7 +91,7 @@ sits in the dialog header and archived rows show icon buttons.
 | Drawing board type check (in `pnpm typecheck`, pre-commit and CI `check`) | `pnpm typecheck:board` (`scripts/typecheck-board.mjs`, `tsconfig.board.json`): type-checks `src/features/blocksuite`, which the root `tsconfig.json` leaves out (the app sees it through `drawingBoard.boundary.d.ts`). The board pulls in vendored BlockSuite as `.ts` sources; their errors (upstream's undeclared deps and unimported tag-map augmentations, 120 in 45 files) are pinned per file in the script: a vendored file past its pin (an unlisted one has 0), so an error in Capy's local changes shows, any other error or a tsc failure fails |
 | Local grading comparison         | `python -m unittest discover -s bench/grading/scripts -p test_benchmark.py` |
 | Paired Laya/Jev grading scores    | `python -m unittest discover -s bench/grading/scripts -p test_laya_cpu.py` |
-| Chemistry equation, structure PNG and editor thumbnail costs (manual Linux trial) | [Setup and commands](../bench/editor/reports/2026-12-17-chemistry.md) |
+| Chemistry equation, PNG and WebP structure and editor thumbnail costs (manual Linux trial) | [Setup and commands](../bench/editor/reports/2026-12-17-chemistry.md) |
 | Office size split (XML/media/other) | `python -m unittest discover -s bench/editor/scripts -p test_office_sizes.py` |
 | Office parity checklists (CI `office_pin`) | `python3 bench/parity/scripts/parity.py --check`; the generator's own tests `python3 -m unittest discover -s bench/parity/scripts -p test_parity.py` cover Rust and TS test-name scanning (attributes, multi-line titles, `test.each` tables, computed titles skipped), evidence resolution, a Y without a test for its aspect, malformed rows, priority-weighted parity, the benchmark summary, exit 1 with nothing written, and `--check` failing on a stale or missing report |
 | Jev question-context comparison | `python bench/grading/scripts/jev_context.py --check` |
@@ -2397,6 +2397,6 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 
 - `src/features/chemistry/source.test.ts` covers source size, single structures, reaction components and coordinate checks. `src/features/blocksuite/canvasCopy.test.ts` checks model removal on a question copy.
 - `collaboration-rs/crates/server/src/board_agent/tests.rs` covers moves and replacements of model-backed pictures.
-- `pipeline/tests/test_chemistry.py` checks rendered PNGs, metadata, per-turn reuse and bounds. `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
-- `server/internal/httpapi/agent_figures_test.go` checks a chemistry PNG. `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages and general scaler selection.
-- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, a still without WebGL, editable equations, flashcard stills and reaction insertion in quizzes.
+- `pipeline/tests/test_chemistry.py` checks 1440 × 720 lossless WebP figures, metadata, per-turn reuse and bounds. `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
+- `server/internal/httpapi/agent_figures_test.go` checks a chemistry WebP. `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages, lossless WebP averaging and general scaler selection.
+- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, WebP upload, a still without WebGL, editable equations, flashcard stills and 1440 × 720 reaction insertion in quizzes.

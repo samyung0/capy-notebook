@@ -174,7 +174,9 @@ import (
 // carries an mcp block (its MCP name, description, input schema and
 // annotations where the chat's do not fit), and MCP-only tools sit beside the
 // chat's (mcp.go). Nothing the chat agent is sent changes (D17).
-const ContractVersion = 50
+// v51: draw_chemistry accepts only smiles and supplies a lossless WebP
+// to the gateway for both notes and questions (Epo 2026-12-17).
+const ContractVersion = 51
 
 // Scope is the kind of chat a tool is offered in: a workspace's, or the
 // account's across the user's own files (Epo 2026-10-27). A conversation keeps
@@ -1102,8 +1104,8 @@ func Definitions() []Definition {
 		}),
 		chatTool(Definition{
 			Name: "draw_chemistry", Scopes: both, Retention: RetainNone,
-			Description: "Draw a molecule or reaction for a note or quiz. Provide one SMILES or reaction SMILES string, up to 100 atoms. Choose detailed for dense structures. Use the returned figure id in this turn only, with a neutral caption. Use ordinary LaTeX for chemical equations.",
-			InputSchema: obj(map[string]any{"smiles": str("Example CCO or CCO.O=O>>CC(=O)O.O"), "detailed": map[string]any{"type": "boolean"}}, "smiles", "detailed"),
+			Description: "Draw a molecule or reaction for a note or quiz. Provide one SMILES or reaction SMILES string, up to 100 atoms. Use the returned figure id in this turn only, with a neutral caption. Use ordinary LaTeX for chemical equations.",
+			InputSchema: obj(map[string]any{"smiles": str("Example CCO or CCO.O=O>>CC(=O)O.O")}, "smiles"),
 			Concurrency: "read", RequiredOperations: []Operation{OpMaterialCreate},
 		}),
 		// Library figures only for now; the learner's own images join as a

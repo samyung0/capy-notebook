@@ -18,7 +18,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// agentFigure is a generated chemical PNG or a library figure an agent placed in a note
+// agentFigure is a generated chemical WebP or a library figure an agent placed in a note
 // (`![caption](figure:<id>)`) or after a quiz question's text: the crop of the
 // figure's box as a JPEG, which the library loader stored at publish and the
 // retrieval service reads from the knowledge-base bucket.
@@ -44,7 +44,7 @@ func newAgentFigures(assistantMessageID, toolCallID string, figures []agentFigur
 		f.images[figure.ID] = figure.Image
 		ext, contentType := ".jpg", "image/jpeg"
 		if strings.HasPrefix(figure.ID, "chem_") {
-			ext, contentType = ".png", "image/png"
+			ext, contentType = ".webp", "image/webp"
 		}
 		f.assets[figure.ID] = materialdoc.FigureAsset{
 			ID:          store.ChatAssetID(assistantMessageID, toolCallID+"/figure/"+figure.ID),
@@ -239,8 +239,8 @@ func (a *api) putAgentFigures(ctx context.Context, f *agentFigures, imageMaxByte
 	for _, ref := range f.used {
 		image, meta := f.images[ref], f.assets[ref]
 		ext := ".jpg"
-		if meta.ContentType == "image/png" {
-			ext = ".png"
+		if meta.ContentType == "image/webp" {
+			ext = ".webp"
 		}
 		if !editorAssetSignatureAllowed("image", ext, image) {
 			a.deleteAgentAssets(ctx, assets)

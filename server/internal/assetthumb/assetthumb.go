@@ -74,8 +74,8 @@ func Make(data []byte) ([]byte, error) {
 		draw.CatmullRom.Scale(small, small.Bounds(), src, b, draw.Over, nil)
 		dst = orient(small, o)
 		dst = dst.SubImage(image.Rect(0, 0, w, min(MaxHeight, h))).(*image.RGBA)
-	} else if format == "png" {
-		dst = averagePNG(src)
+	} else if format == "png" || format == "webp" {
+		dst = averageOpaque(src)
 	}
 	if dst == nil {
 		w := min(Width, b.Dx())
@@ -92,10 +92,10 @@ func Make(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// averagePNG shrinks an opaque 2× or 3× drawing with one square of source
+// averageOpaque shrinks an opaque 2× or 3× drawing with one square of source
 // pixels per output pixel. This keeps fine strokes without the intermediate
 // scaling buffer. Leave cropping and compositing to the general scaler.
-func averagePNG(src image.Image) *image.RGBA {
+func averageOpaque(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	if b.Dx() != 2*Width && b.Dx() != 3*Width {
 		return nil

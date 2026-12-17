@@ -7,15 +7,15 @@ import sys
 
 import capy_sandbox
 
-WIDTHS = (960, 1440)
+SIZE = (1440, 720)
 MAX_ATOMS = 100
 MAX_SOURCE = 128 << 10
-MAX_PNG = 1 << 20
+MAX_WEBP = 1 << 20
 # Only one native child per retrieval process. The child owns all RDKit state.
 _slot = asyncio.Semaphore(1)
 
 
-def _render(smiles: str, width: int) -> bytes:
+def _render(smiles: str) -> bytes:
     policy = capy_sandbox.Policy(
         limits={"DATA": 256 << 20, "CPU": 5, "FSIZE": 0, "CORE": 0},
         read=(
@@ -35,21 +35,25 @@ def _render(smiles: str, width: int) -> bytes:
     )
     try:
         proc = capy_sandbox.run(
-            [sys.executable, "-m", __name__, str(width)],
+            [sys.executable, "-m", __name__],
             policy,
             input=smiles.encode(),
-            max_output=MAX_PNG,
+            max_output=MAX_WEBP,
         )
     except (subprocess.TimeoutExpired, capy_sandbox.OutputLimit) as err:
         raise ValueError("The drawing exceeded its time or image limit.") from err
-    if proc.returncode or not proc.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+    if (
+        proc.returncode
+        or proc.stdout[:4] != b"RIFF"
+        or proc.stdout[8:16] != b"WEBPVP8L"
+    ):
         raise ValueError(
             "Cannot draw this structure. Use valid SMILES with at most 100 atoms in total."
         )
     return proc.stdout
 
 
-async def render(smiles: str, width: int) -> bytes:
+async def render(smiles: str) -> bytes:
     if (
         not smiles
         or len(smiles) > MAX_SOURCE
@@ -58,16 +62,21 @@ async def render(smiles: str, width: int) -> bytes:
         or " " in smiles
         or "|" in smiles
         or smiles.count(">") not in (0, 2)
-        or width not in WIDTHS
     ):
         raise ValueError(
             "Supply one SMILES or reaction SMILES string without titles or metadata, up to 128 KiB."
         )
     async with _slot:
-        return await asyncio.to_thread(_render, smiles, width)
+        return await asyncio.to_thread(_render, smiles)
 
 
-def _draw(smiles: str, width: int) -> bytes:
+def _draw(smiles: str) -> bytes:
+    import io
+
+    from PIL import (
+        Image,
+        WebPImagePlugin,  # noqa: F401  Register WebP without loading every Pillow codec.
+    )
     from rdkit import Chem
     from rdkit.Chem import rdChemReactions, rdDepictor
     from rdkit.Chem.Draw import rdMolDraw2D
@@ -89,7 +98,8 @@ def _draw(smiles: str, width: int) -> bytes:
         total += mol.GetNumAtoms()
         if total > MAX_ATOMS:
             raise ValueError("Too many atoms")
-    drawer = rdMolDraw2D.MolDraw2DCairo(width, width // 2)
+    width, height = SIZE
+    drawer = rdMolDraw2D.MolDraw2DCairo(width, height)
     opts = drawer.drawOptions()
     opts.includeMetadata = False
     opts.bondLineWidth = 3 * width / 800
@@ -102,8 +112,13 @@ def _draw(smiles: str, width: int) -> bytes:
         reaction = rdChemReactions.ReactionFromSmarts(smiles, useSmiles=True)
         drawer.DrawReaction(reaction)
     drawer.FinishDrawing()
-    return drawer.GetDrawingText()
+    png = io.BytesIO(drawer.GetDrawingText())
+    del opts, drawer
+    output = io.BytesIO()
+    with Image.open(png) as drawing:
+        drawing.save(output, format="WEBP", lossless=True, quality=85)
+    return output.getvalue()
 
 
 if __name__ == "__main__":
-    sys.stdout.buffer.write(_draw(sys.stdin.read(MAX_SOURCE + 1), int(sys.argv[1])))
+    sys.stdout.buffer.write(_draw(sys.stdin.read(MAX_SOURCE + 1)))
