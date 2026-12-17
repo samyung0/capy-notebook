@@ -288,6 +288,20 @@
   @apply h-9 gap-3 px-3 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7;
 }
 
+/* A static edge for the sidebar. A rotating layer drops frames as the
+   phone drawer slides in, even when the drawer is kept mounted. */
+@utility rainbow-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(#8c7bd9, #e88fb8, #f2b880, #6fc7c0, #7aa7f0, #8c7bd9);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
 @utility nav-row-gap {
   @apply gap-1 sm:gap-0.5 flat:sm:gap-1;
 }

@@ -12,6 +12,7 @@ import type { WorkspaceOpenSearch } from '@/features/materials/openItem';
 import { studyLink } from '@/features/study/studyRoutes';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { features } from '@/lib/features';
 import {
   GETTING_STARTED_STEPS,
   type GettingStarted,
@@ -152,7 +153,7 @@ function ListPopover({
         side={onNavigate ? 'top' : 'right'}
         sideOffset={12}
       >
-        {/* Header, rows and Start tour share one row height, so the gaps
+        {/* Header and steps share one row height, so the gaps
             between them read even. */}
         <div className="flex h-9 items-center gap-2 pl-2">
           <p className="font-semibold">{m.getting_started_title()}</p>
@@ -208,7 +209,7 @@ function ListPopover({
         >
           {m.getting_started_hide()}
         </button>
-        {target && (
+        {features.guidedTour && target && (
           <div className="mt-1 border-line border-t pt-1">
             {/* A full row, its icon in line with the step circles. */}
             <Button

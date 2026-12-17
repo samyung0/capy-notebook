@@ -2345,10 +2345,10 @@ when it happens in this browser: an upload finishes, a chat message is sent, a
 topic session's first answer is checked. The starter workspace counts as made, so there is no create
 step.
 
-Start tour runs the guided tour app-wide (`Tour`, mounted by `AppShell` while
+Start tour is hidden while the guide is out of date (2026-12-17). When enabled, it runs the guided tour app-wide (`Tour`, mounted by `AppShell` while
 one runs): ten steps across the workspace (Files panel, Chats panel with its
 view menu open, the editor, editing a question, Study), a review, its
-result, Settings → Chat & editor and the mic, on the dashboard. Each step opens its
+result, Settings → Chat & editor and a closing step on the dashboard. Each step opens its
 page, waits for it, lights a panel, a dialog or the whole page and outlines the
 buttons it names; the question step's Undo and Redo also get a held
 "Undo · Redo" label. The card sits beside the lit part or, without room, in
@@ -2373,7 +2373,7 @@ the id reads as unavailable). The workspace page lends its panels through
 `registerTourPanels`, and the panel preferences the tour changes (each
 panel open or closed, and its view) are put back when it stops, so a panel
 kept closed stays closed. The parts are found by `data-save-state`,
-`data-undo-buttons`, `data-question-edit` and `data-voice-mic`. It is built on
+`data-undo-buttons` and `data-question-edit`. It is built on
 the app's Radix Popover with a virtual anchor, no tour library.
 
 The starter workspace comes with sample content (Epo 2026-10-29, replacing

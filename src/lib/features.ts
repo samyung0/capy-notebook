@@ -17,6 +17,8 @@ const flag = (key: string, fallback: boolean): boolean => {
 export const features = {
   /** Community explore page. */
   explore: flag('VITE_FEATURE_EXPLORE', false),
+  /** Hidden while the tour is out of date. The checklist still works. */
+  guidedTour: false,
   /** Learning page: rules and scores, no AI (Epo 2026-11-04). */
   learning: flag('VITE_FEATURE_LEARNING', true),
   /** Question bank's nav entry; /qb still opens by URL (Epo 2026-11-05). */

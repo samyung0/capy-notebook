@@ -636,12 +636,11 @@ export async function runJourney(
         owner: db.user.id,
       });
       window.dispatchEvent(new StorageEvent('storage'));
-      // The list and the tour act in the latest opened workspace; Biology 101
-      // has the chats, review queue and past review every tour step shows.
+      // The checklist acts in the latest opened workspace.
       db.visits.set('ws_bio', new Date().toISOString());
       await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
       await go('/');
-      return 'Get started shows above Settings in the sidebar (the nav drawer on phones). Its rows and Start tour act in Biology 101, which has chats, a review queue and a past review to show.';
+      return 'Get started shows above Settings in the sidebar (the nav drawer on phones). Its steps open in Biology 101.';
     case 'source-session':
     case 'source-token':
       fail();

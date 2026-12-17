@@ -83,12 +83,6 @@ function general(): NavItem[] {
   ];
 }
 
-/** Explore sits under Notifications, above the Study section (Epo
- * 2026-12-06). */
-function explore(): NavItem {
-  return { icon: 'globe', label: m.nav_explore(), to: '/explore' };
-}
-
 function tools(): NavItem[] {
   return [
     // Chat across all the user's files (Epo 2026-10-27).
@@ -230,7 +224,6 @@ export function Sidebar({
         }
       : {};
   const nav = items();
-  const exploreItem = features.explore ? explore() : undefined;
   const frosted = useFrosted('left');
 
   const body = (
@@ -268,13 +261,6 @@ export function Sidebar({
             onNavigate={onNavigate}
             unreadCount={unread?.count ?? 0}
           />
-          {exploreItem && (
-            <Row
-              active={isActive(pathname, exploreItem)}
-              item={exploreItem}
-              onNavigate={onNavigate}
-            />
-          )}
         </div>
       )}
 
@@ -302,10 +288,27 @@ export function Sidebar({
         </div>
       ))}
 
-      {/* The voice card (VoiceCard) is hidden for now (Epo 2026-12-04): its
-          turning ring re-composited every frame and made the phone menu's
-          slide miss 7-12 of its frames. */}
       <div className="mt-auto" />
+      {account && features.explore && (
+        <Link
+          aria-current={pathname === '/explore' ? 'page' : undefined}
+          className={cn(
+            BASE_BUTTON_STYLE,
+            'mt-4 h-11 w-full shrink-0 justify-start flat:gap-2 gap-3 rounded-button-lg flat:px-2 px-3',
+            pathname === '/explore'
+              ? 'bg-action text-action-fg'
+              : 'bg-surface frosted:bg-(--frost-fill) text-fg frosted:hover:bg-(--frost-fill-hover) hover:bg-surface-hover-bg'
+          )}
+          onClick={onNavigate}
+          preload="intent"
+          to="/explore"
+        >
+          <span aria-hidden className="rainbow-edge" />
+          <Icon name="globe" size={19} />
+          <span className="translate-y-px font-bold">{m.nav_explore()}</span>
+          <Icon className="ml-auto" name="navigationForward" size={17} />
+        </Link>
+      )}
       <div className="nav-row-gap mt-3 flex flex-col border-line border-t pt-2">
         {account && (
           <GettingStartedRow

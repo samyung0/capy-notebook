@@ -99,7 +99,7 @@ export const mockScenarioOptions = [
   { id: 'new-account', label: 'New account: every list empty' },
   {
     id: 'onboarding-get-started',
-    label: 'Onboarding: Get started list and tour',
+    label: 'Onboarding: Get started list',
   },
   ...chatFixtureOptions,
   { id: 'checkout-free', label: 'Checkout: free account + failure' },

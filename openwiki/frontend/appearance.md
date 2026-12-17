@@ -11,7 +11,8 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   Its header and body scroll together at every width.
 - There is no top bar. From `lg`, the app sidebar (`Sidebar account`, 208px
   on a 6px padding, Epo 2026-12-06) carries Search and Notifications under
-  the app name, and Explore under them while `features.explore` is on. Its foot is your profile row,
+  the app name. When `features.explore` is on, Explore has a static rainbow
+  edge above the footer in both the sidebar and phone drawer. Its foot is your profile row,
   which opens the profile menu upwards: Settings, Billing & usage, Theme and
   Log out (`ProfileMenu trigger="row"`).
 - After onboarding, the browser that ran it shows a "Get started n/3" row

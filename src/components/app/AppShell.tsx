@@ -4,7 +4,6 @@ import { api } from '@/api/client';
 import { useEventStream, useMe } from '@/api/hooks';
 import { prefetchCanvas } from '@/features/canvas/canvasPrefetch';
 import { afterOfficeEntry } from '@/features/files/officeStartup';
-import { Tour } from '@/features/guide/Tour';
 import { useRunningTour } from '@/features/guide/tourStore';
 import { useFinishToasts } from '@/features/questions/finishToasts';
 import { scheduleAutoScroll } from '@/features/schedule/scrollState';
@@ -18,6 +17,9 @@ import { Sidebar } from './Sidebar';
 import { ThemeDrawer } from './ThemeDrawer';
 import { useThemeDrawer } from './themeDrawerSearch';
 
+const Tour = lazy(() =>
+  import('@/features/guide/Tour').then(({ Tour }) => ({ default: Tour }))
+);
 const Settings = lazy(() => import('@/routes/Settings'));
 
 export function AppShell() {
@@ -96,7 +98,11 @@ export function AppShell() {
       )}
       <ThemeDrawer onOpenChange={themeDrawer.setOpen} open={themeDrawer.open} />
       <AccountVoiceOverlay />
-      {tour && <Tour key={tour.workspaceId} workspaceId={tour.workspaceId} />}
+      {tour && (
+        <Suspense fallback={null}>
+          <Tour key={tour.workspaceId} workspaceId={tour.workspaceId} />
+        </Suspense>
+      )}
     </div>
   );
 }
