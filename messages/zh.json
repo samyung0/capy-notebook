@@ -4280,8 +4280,5 @@
   "chem_unavailable": "此裝置無法顯示 3D 模型。",
   "chem_place": "插入",
   "chem_ready": "插入前請預覽結果。",
-  "chem_timeout": "無法繪製，請嘗試較簡單的結構。",
-  "chem_trace": "繪製化學結構",
-  "chem_trace_done": "已繪製化學結構",
-  "chem_trace_fail": "無法繪製化學結構"
+  "chem_timeout": "無法繪製，請嘗試較簡單的結構。"
 }

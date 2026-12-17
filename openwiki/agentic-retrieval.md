@@ -7441,7 +7441,3 @@ test suite.
 - **Reranking degrades to fused order.** The cross-encoder is a hosted call
   on the existing DeepInfra account; any failure, the 5-second bound or an
   unassigned rerank slot returns the fused ranking instead of an error.
-
-## Chemical drawings in chat
-
-`draw_chemistry` accepts SMILES or reaction SMILES. [The renderer](../pipeline/pipeline/retrieval/chemistry.py) runs RDKit and Cairo in a separate sandboxed Python process per uncached request. Each retrieval process takes one drawing at a time. The renderer checks 128 KiB and 100 atoms total, and bounds child CPU, output and wall time. Pillow encodes the drawing as a single 1440 × 720 lossless WebP without source metadata. The gateway accepts the matching WebP signature for chemistry figures. See [measured costs](../bench/editor/reports/2026-12-17-chemistry.md#single-still-and-webp). Identical requests reuse a turn-local `chem_` figure. The turn's image limit bounds unique attempts. Notes can place it with figure Markdown, and `add_question_media` can place it with a neutral caption. The asset is charged when placed, with no library provenance or search ingest. External MCP clients render their own image locally and use the [upload guide](../server/internal/mcpserver/guides/uploads.md).

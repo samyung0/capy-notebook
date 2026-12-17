@@ -690,3 +690,4 @@
 - Epo requested (2026-12-17) a near-square 3D area on phones for gestures and Capy shared dialogs for chemistry. src/features/chemistry/panel.tsx src/components/ui/Dialog.tsx
 - Epo approved (2026-12-17) the shared file-first phone dialog and centring the canvas 3D button on the top edge so it is reachable on a 360 px phone. src/features/blocksuite/drawingBoard.css
 - Epo requested (2026-12-17) a playable 3D example in the MSW all-blocks note to inspect the saved still and on-demand viewer. src/mocks/noteContent/bio.ts src/mocks/editorAssets.ts
+- Epo requested (2026-12-17) a wider Open 3D button centred beneath the note image to make it easier to find. src/features/materials/MediaAssetView.tsx

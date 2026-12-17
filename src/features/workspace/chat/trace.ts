@@ -69,7 +69,6 @@ const ICONS: Record<string, ActivityIconKind> = {
   create_material: 'edit',
   create_topic: 'edit',
   create_workspace: 'edit',
-  draw_chemistry: 'edit',
   edit_document: 'edit',
   edit_office_document: 'edit',
   inspect_document: 'read',
@@ -162,12 +161,6 @@ const COPY: Record<string, Copy> = {
   create_material: create,
   create_topic: create,
   create_workspace: create,
-  draw_chemistry: {
-    done: () => m.chem_trace_done(),
-    fail: () => m.chem_trace_fail(),
-    group: () => m.chem_trace_done(),
-    run: () => m.chem_trace(),
-  },
   edit_document: edit,
   // The Office tools read and write as the document tools do (Epo 2026-10-20).
   edit_office_document: edit,

@@ -4489,8 +4489,5 @@
   "chem_unavailable": "3D view unavailable on this device.",
   "chem_place": "Insert",
   "chem_ready": "Preview the result before inserting.",
-  "chem_timeout": "Cannot render this example. Try a simpler structure.",
-  "chem_trace": "Drawing a chemical structure",
-  "chem_trace_done": "Drew a chemical structure",
-  "chem_trace_fail": "Could not draw the structure"
+  "chem_timeout": "Cannot render this example. Try a simpler structure."
 }

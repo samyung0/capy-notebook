@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/jpeg"
@@ -37,31 +36,6 @@ func assetObjects(t *testing.T, mem *blob.Memory, assetID string) int {
 		t.Fatal(err)
 	}
 	return len(listing.Keys)
-}
-
-func TestAgentChemistryFigureWebP(t *testing.T) {
-	h, st, mem := openInternalHTTPWithBlob(t)
-	msg := seedAssistantMessage(t, st, "u_editor", "ws_e2e_private")
-	// A 1440 × 720 white lossless WebP.
-	data, err := base64.StdEncoding.DecodeString("UklGRk4AAABXRUJQVlA4TEIAAAAvn8WzAAfQ//73v/8BAUnS//9kRP8z/vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5f5c=")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := noteBody(msg, "call_chem", "Chemistry "+msg, "![Compound A](figure:chem_abcd)")
-	body["figures"] = []map[string]any{{"id": "chem_abcd", "image": data}}
-	if rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret, body); rec.Code != http.StatusOK {
-		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	id := store.ChatMaterialID(msg, "call_chem")
-	cleanupMaterial(t, st, id)
-	asset := store.ChatAssetID(msg, "call_chem/figure/chem_abcd")
-	var contentType, name string
-	if err := st.Pool().QueryRow(t.Context(), "SELECT content_type,name FROM editor_assets WHERE id=$1 AND material_id=$2", asset, id).Scan(&contentType, &name); err != nil {
-		t.Fatal(err)
-	}
-	if contentType != "image/webp" || !strings.HasSuffix(name, ".webp") || assetObjects(t, mem, asset) != 1 {
-		t.Fatal(contentType, name)
-	}
 }
 
 // A library figure an agent places in a note becomes the note's own editor

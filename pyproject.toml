@@ -30,7 +30,6 @@ dependencies = [
   "jsonschema>=4.26.0",
   # Note quiz fences are YAML (retrieval/questions.py).
   "pyyaml>=6.0",
-  "rdkit==2026.3.3",
 ]
 
 [project.optional-dependencies]

@@ -1,5 +1,5 @@
 {
-  "version": 51,
+  "version": 50,
   "operations": [
     "source.read",
     "material.read",
@@ -741,39 +741,6 @@
       "retention": "used_excerpts"
     },
     {
-      "name": "draw_chemistry",
-      "version": 1,
-      "description": "Draw a molecule or reaction for a note or quiz. Provide one SMILES or reaction SMILES string, up to 100 atoms. Use the returned figure id in this turn only, with a neutral caption. Use ordinary LaTeX for chemical equations.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "smiles": {
-            "description": "Example CCO or CCO.O=O\u003e\u003eCC(=O)O.O",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "smiles"
-        ],
-        "type": "object"
-      },
-      "mutates": false,
-      "usesEmbedding": false,
-      "concurrency": "read",
-      "allowedSlots": [
-        "chat"
-      ],
-      "scopes": [
-        "workspace",
-        "account"
-      ],
-      "requiredOperations": [
-        "material.create"
-      ],
-      "retention": "none"
-    },
-    {
       "name": "search_images",
       "version": 1,
       "description": "Find images (diagrams, photos, charts) by what they show. Each hit gives the image id, its label and description, where it is printed and its credit. Place one by its id in a chat answer, a note or a quiz question.",
@@ -1206,7 +1173,7 @@
     {
       "name": "add_question_media",
       "version": 1,
-      "description": "Add a chart, a plot or a figure to one quiz question, shown after its text. A figure is one read_library, search_images or draw_chemistry listed: {\"type\": \"figure\", \"id\": \"\u003cfigure id\u003e\", \"caption\": \"what it shows\"}; library figures include their printed credit. Example: {\"quiz_id\": \"mat_1\", \"question_id\": \"q_3f9a1c2b7e\", \"media\": {\"type\": \"plot\", \"title\": \"Action potential\", \"xTitle\": \"Time (ms)\", \"yTitle\": \"Membrane potential (mV)\", \"series\": [{\"name\": \"Vm\", \"points\": [[0, -70], [1, 30], [2, -80], [4, -70]]}]}}",
+      "description": "Add a chart, a plot or a library figure to one quiz question, shown after its text. A figure is one read_library or search_images listed: {\"type\": \"figure\", \"id\": \"\u003cfigure id\u003e\", \"caption\": \"what it shows\"}; the question shows it with its printed credit and the quiz credits its book. Example: {\"quiz_id\": \"mat_1\", \"question_id\": \"q_3f9a1c2b7e\", \"media\": {\"type\": \"plot\", \"title\": \"Action potential\", \"xTitle\": \"Time (ms)\", \"yTitle\": \"Membrane potential (mV)\", \"series\": [{\"name\": \"Vm\", \"points\": [[0, -70], [1, 30], [2, -80], [4, -70]]}]}}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

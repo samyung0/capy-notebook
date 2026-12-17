@@ -2397,6 +2397,6 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 
 - `src/features/chemistry/source.test.ts` covers source size, single structures, reaction components and coordinate checks. `src/features/blocksuite/canvasCopy.test.ts` checks model removal on a question copy.
 - `collaboration-rs/crates/server/src/board_agent/tests.rs` covers moves and replacements of model-backed pictures.
-- `pipeline/tests/test_chemistry.py` checks 1440 × 720 lossless WebP figures, metadata, per-turn reuse and bounds. `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
-- `server/internal/httpapi/agent_figures_test.go` checks a chemistry WebP. `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages, lossless WebP averaging and general scaler selection.
+- `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
+- `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages, lossless WebP averaging and general scaler selection.
 - `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, WebP upload, a still without WebGL, editable equations, flashcard stills and 1440 × 720 reaction insertion in quizzes.

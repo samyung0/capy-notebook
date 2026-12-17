@@ -71,7 +71,6 @@ SKILLS: dict[str, Skill] = {
 # markdown (a note created, or edit_document's commands that carry it),
 # deck_building for a deck, office_building for every Office read and write.
 REQUIRES: dict[str, tuple[str, ...]] = {
-    "draw_chemistry": (EDITING,),
     "create_material": (EDITING, NOTE_BUILDING),
     "add_questions": (EDITING,),
     "add_question_media": (EDITING,),

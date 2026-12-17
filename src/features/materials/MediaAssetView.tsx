@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
@@ -401,17 +402,18 @@ export function MediaAssetView({
         element.type === 'img' &&
         typeof element.model3d === 'string' &&
         element.model3d && (
-          <button
-            className="mt-1 rounded-button border border-line px-3 py-1.5 text-sm"
-            contentEditable={false}
+          <Button
+            className="mx-auto mt-2 flex w-48 max-w-full"
+            iconLeft="view3d"
             onClick={async () => {
               const { openModel } = await import('@/features/chemistry/panel');
               if (element.model3d) await openModel(element.model3d, asset.url);
             }}
             type="button"
+            variant="outline"
           >
             {m.chem_view()}
-          </button>
+          </Button>
         )}
       {caption}
     </figure>

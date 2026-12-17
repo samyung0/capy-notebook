@@ -18,7 +18,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// agentFigure is a generated chemical WebP or a library figure an agent placed in a note
+// agentFigure is a library figure an agent placed in a note
 // (`![caption](figure:<id>)`) or after a quiz question's text: the crop of the
 // figure's box as a JPEG, which the library loader stored at publish and the
 // retrieval service reads from the knowledge-base bucket.
@@ -42,14 +42,10 @@ func newAgentFigures(assistantMessageID, toolCallID string, figures []agentFigur
 	f := &agentFigures{images: map[string][]byte{}, assets: map[string]materialdoc.FigureAsset{}}
 	for _, figure := range figures {
 		f.images[figure.ID] = figure.Image
-		ext, contentType := ".jpg", "image/jpeg"
-		if strings.HasPrefix(figure.ID, "chem_") {
-			ext, contentType = ".webp", "image/webp"
-		}
 		f.assets[figure.ID] = materialdoc.FigureAsset{
 			ID:          store.ChatAssetID(assistantMessageID, toolCallID+"/figure/"+figure.ID),
-			Name:        fieldlimits.ClampFileName(figure.ID + ext),
-			ContentType: contentType,
+			Name:        fieldlimits.ClampFileName(figure.ID + ".jpg"),
+			ContentType: "image/jpeg",
 			SizeBytes:   int64(len(figure.Image)),
 		}
 	}
@@ -238,13 +234,9 @@ func (a *api) putAgentFigures(ctx context.Context, f *agentFigures, imageMaxByte
 	assets := make([]store.AgentAsset, 0, len(f.used))
 	for _, ref := range f.used {
 		image, meta := f.images[ref], f.assets[ref]
-		ext := ".jpg"
-		if meta.ContentType == "image/webp" {
-			ext = ".webp"
-		}
-		if !editorAssetSignatureAllowed("image", ext, image) {
+		if !editorAssetSignatureAllowed("image", ".jpg", image) {
 			a.deleteAgentAssets(ctx, assets)
-			return nil, refusal(agenttools.ErrInvalidInput, "figure %s is not a valid %s image", ref, meta.ContentType)
+			return nil, refusal(agenttools.ErrInvalidInput, "figure %s is not a JPEG image", ref)
 		}
 		// The editors' pixel limit (Q348): captures stay under it.
 		if err := imagecheck.CheckEditorImage(bytes.NewReader(image)); err != nil {
@@ -256,7 +248,7 @@ func (a *api) putAgentFigures(ctx context.Context, f *agentFigures, imageMaxByte
 			return nil, refusal(agenttools.ErrQuotaRejected, "figure %s is %d bytes, over the plan's image cap of %d", ref, meta.SizeBytes, imageMaxBytes)
 		}
 		asset := store.AgentAsset{
-			ID: meta.ID, Name: meta.Name, Purpose: "image", ObjectPath: store.EditorAssetObjectKey(meta.ID, ext),
+			ID: meta.ID, Name: meta.Name, Purpose: "image", ObjectPath: store.EditorAssetObjectKey(meta.ID, ".jpg"),
 			ContentType: meta.ContentType, SizeBytes: meta.SizeBytes,
 		}
 		if _, err := a.blob.PutObjectOnce(ctx, asset.ObjectPath, bytes.NewReader(image), asset.ContentType, ""); err != nil {
