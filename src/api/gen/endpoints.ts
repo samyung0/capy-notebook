@@ -11873,6 +11873,58 @@ export const getPublicWorkspaceThumbnail = async (token: string,
 
 
 
+export type getPublicCoverResponse200 = {
+  data: AnonymousAsset
+  status: 200
+}
+
+export type getPublicCoverResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getPublicCoverResponseSuccess = (getPublicCoverResponse200) & {
+  headers: Headers;
+};
+export type getPublicCoverResponseError = (getPublicCoverResponseDefault) & {
+  headers: Headers;
+};
+
+export type getPublicCoverResponse = (getPublicCoverResponseSuccess | getPublicCoverResponseError)
+
+export const getGetPublicCoverUrl = (kind: 'workspaces' | 'notes' | 'quizzes' | 'flashcards',
+    token: string,) => {
+
+
+
+
+  return `/api/public/${kind}/${token}/images/cover`
+}
+
+/**
+ * @summary Get a shared page’s current banner image URL
+ */
+export const getPublicCover = async (kind: 'workspaces' | 'notes' | 'quizzes' | 'flashcards',
+    token: string, options?: RequestInit): Promise<getPublicCoverResponse> => {
+
+  const res = await fetch(getGetPublicCoverUrl(kind,token),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getPublicCoverResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getPublicCoverResponse
+}
+
+
+
 export type createQuizResponse201 = {
   data: Quiz
   status: 201

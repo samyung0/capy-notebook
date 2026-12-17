@@ -144,10 +144,13 @@ export function renderSharePagePieces({
         ) ||
         snippet(document.value.map(plainText).join(' ')) ||
         m.share_seo_note({ author: note.author.name }),
-      indexable: note.privacy === 'public',
+      imagePath: note.hasCoverImage
+        ? `/p/notes/${token}/images/cover`
+        : undefined,
       jsonLd: { '@type': 'Article', headline: note.name },
       modified: note.updatedAt,
       name: note.name,
+      privacy: note.privacy,
     });
     const props = {
       mathMarkup,
@@ -209,13 +212,16 @@ export function renderSharePagePieces({
           : page.set.cards.length === 1
             ? m.share_seo_flashcards_one({ author })
             : m.share_seo_flashcards({ author, count: page.set.cards.length }),
-      indexable: item.privacy === 'public',
+      imagePath: item.hasCoverImage
+        ? `/p/${page.kind}/${page.token}/images/cover`
+        : undefined,
       jsonLd:
         page.kind === 'quizzes'
           ? { '@type': 'Quiz' }
           : { '@type': 'LearningResource', learningResourceType: 'Flashcards' },
       modified: item.updatedAt,
       name: item.name,
+      privacy: item.privacy,
     });
     body = renderToString(
       <StudyPage>

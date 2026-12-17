@@ -159,9 +159,15 @@ func TestCoverUploadsAndReads(t *testing.T) {
 		summary.Cover == nil || summary.Cover.ImageURL == "" || summary.Cover.Asset != "" {
 		t.Fatalf("public summary: %d %s", rec.Code, rec.Body.String())
 	}
+	coverPath := "/api/public/workspaces/" + store.ShareToken(nil, ws.ID) + "/images/cover"
+	var banner struct{ URL, ContentType string }
+	if rec := doReq(t, h, http.MethodGet, coverPath, "", nil); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &banner) != nil || banner.URL == "" || banner.ContentType != "image/png" {
+		t.Fatalf("shared banner: %d %s", rec.Code, rec.Body.String())
+	}
 	if _, err := st.Pool().Exec(ctx, `UPDATE workspaces SET privacy='private' WHERE id=$1`, ws.ID); err != nil {
 		t.Fatal(err)
 	}
+	expectStatus(t, doReq(t, h, http.MethodGet, coverPath, "", nil), http.StatusNotFound, "private banner")
 	// The editor who uploaded the workspace's cover, once removed, still sees
 	// that charge on their Files page and deletes it; the owner's settings
 	// save then resends the cover and still saves, the cover left without a

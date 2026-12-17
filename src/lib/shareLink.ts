@@ -7,6 +7,11 @@
  * from API responses.
  */
 
+/** Only the production app publishes public shares to search engines. */
+export function indexableShare(origin: string, privacy: string): boolean {
+  return origin === 'https://app.capynotebook.com' && privacy === 'public';
+}
+
 /** Local stacks and MSW share this value with deploy/docker-compose.yml. */
 export const DEV_SHARE_LINK_SECRET = 'dev-share-link-secret-0123456789abcdef';
 

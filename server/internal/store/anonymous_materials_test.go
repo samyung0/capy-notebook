@@ -40,8 +40,18 @@ func TestAnonymousMaterialsVisibilityAndAssets(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE materials SET privacy='link' WHERE id=$1`, quiz.ID); err != nil {
 		t.Fatal(err)
 	}
+	banner, err := uploadCover(t, s, ownerID, coverOwner{materialID: quiz.ID}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateQuizMetadata(ctx, quiz.ID, QuizMetadataPatch{Cover: imageCover(banner.ID), UpdatedBy: ownerID}); err != nil {
+		t.Fatal(err)
+	}
+	if path, mime, err := s.PublicCover(ctx, quiz.ID, "quizzes"); err != nil || path != banner.ObjectPath || mime != "image/webp" {
+		t.Fatalf("shared quiz banner = %q %q, %v", path, mime, err)
+	}
 	got, err := s.AnonymousQuiz(ctx, quiz.ID)
-	if err != nil || got.Name != "Shared quiz" {
+	if err != nil || got.Name != "Shared quiz" || !got.HasCoverImage {
 		t.Fatalf("link quiz = %+v, %v", got, err)
 	}
 	if _, err := s.AnonymousFlashcards(ctx, quiz.ID); !errors.Is(err, ErrNotFound) {
@@ -108,6 +118,9 @@ func TestAnonymousMaterialsVisibilityAndAssets(t *testing.T) {
 	}
 	if _, err := s.AnonymousQuiz(ctx, quiz.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("suspended owner's quiz err = %v, want not found", err)
+	}
+	if _, _, err := s.PublicCover(ctx, quiz.ID, "quizzes"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("suspended owner's banner err = %v", err)
 	}
 }
 

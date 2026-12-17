@@ -1,4 +1,8 @@
-import { verifiedShareID, verifiedShareToken } from '../../src/lib/shareLink';
+import {
+  indexableShare,
+  verifiedShareID,
+  verifiedShareToken,
+} from '../../src/lib/shareLink';
 import type { ShareKind } from '../../src/share/state';
 import { handlePublicRequest, SHARED_CACHE } from './public';
 import {
@@ -224,6 +228,14 @@ export async function handleSiteRequest(
 ): Promise<Response> {
   const start = Date.now();
   const url = new URL(request.url);
+  // Only UAT routes robots.txt through the Worker. Production serves public/robots.txt.
+  if (url.pathname === '/robots.txt')
+    return new Response(
+      request.method === 'HEAD' ? null : 'User-agent: *\nDisallow: /\n',
+      {
+        headers: headers({ 'Content-Type': 'text/plain; charset=utf-8' }),
+      }
+    );
   const failure = async (status: number, kind?: ShareKind) => {
     let template: string | undefined;
     if (request.method !== 'HEAD') {
@@ -392,7 +404,7 @@ export async function handleSiteRequest(
         PAGE_POLICY_HEADER,
         await allowTemplateScripts(policy, template)
       );
-      if (data.privacy === 'link')
+      if (!indexableShare(appOrigin, data.privacy))
         responseHeaders.set('X-Robots-Tag', 'noindex, nofollow');
       const pieces = renderSharePagePieces({
         canonical: `${appOrigin}${url.pathname}`,
@@ -456,7 +468,7 @@ export async function handleSiteRequest(
     // pages stay no-store so publishing takes effect at once.
     responseHeaders.set('Cache-Control', SHARED_CACHE);
     responseHeaders.set(IMAGE_POLICY_HEADER, IMAGE_POLICY);
-    if (summary.privacy === 'link')
+    if (!indexableShare(appOrigin, summary.privacy))
       responseHeaders.set('X-Robots-Tag', 'noindex, nofollow');
     const asset = await env.ASSETS.fetch(
       new Request(`${appOrigin}/summary.html`)

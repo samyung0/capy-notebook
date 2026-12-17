@@ -218,7 +218,10 @@ If the domain is **already** on Cloudflare, skip nameserver migration.
    billed at the Workers request rate, its static files included, while hits
    and static files use no CPU time (Cloudflare's Workers Cache pricing).
    A query string makes its own entry, so each new one renders once. Failure
-   pages stay `no-store`, and link summaries are `noindex, nofollow`. The
+   pages stay `no-store`. UAT routes `/robots.txt` through the Worker to disallow all crawling.
+   Production serves `public/robots.txt`, which excludes only `/api/`. Only public shares on
+   `https://app.capynotebook.com` opt into indexing. UAT and link-only shares carry
+   `noindex, nofollow` in the HTML and response headers. The
    `/p/*` routes serve signed-out shared quizzes', flashcards' and notes'
    images under the same signature check. The Worker inlines only the CSS
    rules a page's HTML uses (`workers/site/usedCss.ts`) and preloads the full

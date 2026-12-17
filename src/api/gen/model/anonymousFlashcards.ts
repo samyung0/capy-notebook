@@ -16,6 +16,7 @@ export interface AnonymousFlashcards {
   author: MaterialAuthor;
   cards: Card[];
   color: UserColor;
+  hasCoverImage?: boolean;
   id: string;
   name: string;
   privacy: Privacy;

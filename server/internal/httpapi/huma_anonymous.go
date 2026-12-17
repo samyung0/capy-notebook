@@ -52,7 +52,25 @@ type anonymousAssetOutput struct {
 	Body         AnonymousAsset
 }
 
+type publicCoverInput struct {
+	Kind  string `path:"kind" enum:"workspaces,notes,quizzes,flashcards"`
+	Token string `path:"token" maxLength:"128"`
+}
+
+func (a *api) getPublicCover(ctx context.Context, in *publicCoverInput) (*anonymousAssetOutput, error) {
+	id, ok := a.s.VerifyShareToken(in.Token)
+	if !ok {
+		return nil, huma.Error404NotFound("not found")
+	}
+	path, contentType, err := a.s.PublicCover(ctx, id, in.Kind)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return a.signedAnonymousAsset(ctx, path, contentType)
+}
+
 func (a *api) registerAnonymousMaterials(api huma.API) {
+	reg(api, http.MethodGet, "/api/public/{kind}/{token}/images/cover", "getPublicCover", "Sharing", "Get a shared page’s current banner image URL", http.StatusOK, a.getPublicCover)
 	reg(api, http.MethodGet, "/api/public/quizzes/{token}", "getAnonymousQuiz", "Sharing", "Get a shared quiz for signed-out visitors", http.StatusOK, a.getAnonymousQuiz)
 	reg(api, http.MethodGet, "/api/public/quizzes/{token}/assets/{assetId}", "getAnonymousQuizAsset", "Sharing", "Get a shared quiz image URL", http.StatusOK, a.getAnonymousQuizAsset)
 	reg(api, http.MethodGet, "/api/public/flashcards/{token}", "getAnonymousFlashcards", "Sharing", "Get a shared flashcard set for signed-out visitors", http.StatusOK, a.getAnonymousFlashcards)

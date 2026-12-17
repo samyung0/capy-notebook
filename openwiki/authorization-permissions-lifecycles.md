@@ -191,9 +191,10 @@ applies the stored theme before first paint. The summary script wires the switch
 the sprite and loads analytics after the page (public pages carry no Sentry). Every public page's head comes
 from `src/lib/seoHead.ts`: title, description (the workspace description, or for an item a generated line such as
 "A quiz by {author}: N questions · M marks", or the first 160 characters of a note's paragraphs), canonical, robots (`index` only for
-public items), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
-card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes); no
-`og:image` until file thumbnails exist. The workspace uses its stored icon and
+public items on the production app), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
+card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes). A live uploaded banner supplies `og:image`, `twitter:image` (large card) and JSON-LD `image`.
+The stable `/p/{kind}/{token}/images/cover` URL serves the current banner under the page's
+share checks and five-minute cache. Generated covers, icons and deleted uploads leave the card text-only. The workspace uses its stored icon and
 shows the owner's avatar (`authorAvatarUrl`, 1px high) beside their name in its byline. Topic and file rows use the file panel's
 Catppuccin sprite and filename icon mapping. The client supplies the hashed
 sprite URL. Files outside topics appear in Other files. Workspace Share and Settings → Sharing put
