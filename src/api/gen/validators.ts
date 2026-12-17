@@ -9321,6 +9321,7 @@ export const GetPublicCoverResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "contentType": zod.string(),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
   "url": zod.string()
 })
 
