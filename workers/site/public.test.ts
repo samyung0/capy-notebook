@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { MATERIAL_SCHEMA_VERSION } from '../../src/lib/const';
 import { DEV_SHARE_LINK_SECRET, shareToken } from '../../src/lib/shareLink';
 import { handleSiteRequest } from './handler';
+import { SHARED_CACHE } from './public';
+import { SHARE_READ_HEADER } from './shareRead';
 
 const SHARE_TEMPLATE =
   '<html lang="en"><head><link rel="stylesheet" crossorigin href="/assets/app-1.css"><!--capy-share-head--></head><body><!--capy-share-body--></body></html>';
@@ -92,6 +94,51 @@ describe('anonymous material routes', () => {
         }
       }
     }
+  });
+
+  // Each read signs its visitor, so Go counts crawlers apart; a missing page
+  // is cached like a page (Epo 2026-12-17).
+  it('signs sitemap reads per visitor and caches a missing page', async () => {
+    const origin = 'https://app.capynotebook.com';
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 404 })
+    );
+    const response = await handleSiteRequest(
+      new Request(origin + '/sitemap.xml?page=9', {
+        headers: { 'CF-Connecting-IP': '198.51.100.7' },
+      }),
+      { ...env, APP_ORIGIN: origin },
+      fetcher
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get('Cache-Control')).toBe(SHARED_CACHE);
+    const sent = new Headers(fetcher.mock.lastCall?.[1]?.headers);
+    expect(sent.get(SHARE_READ_HEADER)).toContain('.198.51.100.7.');
+  });
+
+  // Production banners may be indexed; UAT's stay noindex (Epo 2026-12-17).
+  it.each([
+    ['app', null],
+    ['uat', 'noindex, nofollow'],
+  ])('serves the %s banner with robots %s', async (host, robots) => {
+    const origin = `https://${host}.capynotebook.com`;
+    const fetcher = vi.fn<typeof fetch>(async (input) =>
+      String(input instanceof Request ? input.url : input).startsWith(
+        env.API_ORIGIN
+      )
+        ? Response.json({
+            contentType: 'image/png',
+            url: 'https://bucket.example.test/cover.png',
+          })
+        : new Response(new Uint8Array([137, 80, 78, 71]))
+    );
+    const response = await handleSiteRequest(
+      new Request(`${origin}/p/quizzes/${TOKEN}/images/cover`),
+      { ...env, APP_ORIGIN: origin },
+      fetcher
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Robots-Tag')).toBe(robots);
   });
 
   it('disallows all UAT crawling', async () => {

@@ -115,11 +115,14 @@ async function bounded(
   return bytes;
 }
 
+/** `production`: the production app on its own origin, whose share banners
+ * search engines may index (Epo 2026-12-17). */
 export async function handlePublicRequest(
   request: Request,
   apiOrigin: string,
   secret: string,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  production: boolean
 ): Promise<Response> {
   const url = new URL(request.url);
   const match =
@@ -223,5 +226,6 @@ export async function handlePublicRequest(
       'Content-Type': asset.contentType,
     }
   );
+  if (production && route === 'images') response.headers.delete('X-Robots-Tag');
   return head(response);
 }

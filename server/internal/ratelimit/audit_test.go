@@ -234,6 +234,37 @@ func TestSignedIPv6VisitorsFoldTo56(t *testing.T) {
 	}
 }
 
+// The site Worker's sitemap reads count by the visitor they sign (Epo
+// 2026-12-17): one crawler spending its anonymous budget leaves another's.
+func TestSignedSitemapReadsCountPerVisitor(t *testing.T) {
+	secret := []byte("share-link-secret-for-tests-0123456789")
+	const path, worker = "/api/public/sitemap.xml", "192.0.2.90"
+	const crawler, other = "198.51.100.40", "198.51.100.41"
+	rdb := testRedis(t, "ip:base:ip:"+crawler, "ip:base:ip:"+other, "ip:base:ip:"+worker)
+	limiter := New(rdb, Config{
+		Anonymous:       Rule{Limit: 1, Window: time.Hour},
+		Authenticated:   Rule{Limit: 1000, Window: time.Hour},
+		ShareReadSecret: secret,
+	})
+	handler := passthrough(limiter, "")
+	now := time.Now()
+	read := func(visitor string) int {
+		return serve(handler, http.MethodGet, path, func(r *http.Request) {
+			r.Header.Set("CF-Connecting-IP", worker)
+			r.Header.Set(ShareReadHeader, shareRead(secret, visitor, path, now))
+		}).Code
+	}
+	if code := read(crawler); code != http.StatusNoContent {
+		t.Fatalf("first read: %d", code)
+	}
+	if code := read(crawler); code != http.StatusTooManyRequests {
+		t.Fatalf("the crawler again: %d, want 429", code)
+	}
+	if code := read(other); code != http.StatusNoContent {
+		t.Fatalf("another crawler: %d", code)
+	}
+}
+
 // The site Worker signs this same vector (workers/site/shareRead.test.ts).
 func TestShareReadHeaderMatchesTheWorker(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/public/quizzes/mat_0123456789.abc", nil)

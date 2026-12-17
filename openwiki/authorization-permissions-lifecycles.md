@@ -196,7 +196,7 @@ Tag names supply JSON-LD `keywords`. The head also includes a canonical URL, rob
 public items on the production app), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
 card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes). A live uploaded banner supplies `og:image`, `twitter:image` (large card) and JSON-LD `image`.
 The stable `/p/{kind}/{token}/images/cover` URL serves the current banner under the page's
-share checks and five-minute cache. Generated covers, icons and deleted uploads leave the card text-only. The workspace uses its stored icon and
+share checks and five-minute cache; on the production app it carries no `X-Robots-Tag`, so search engines may index it, while other hosts keep `noindex, nofollow`. Public links stay the same when narrowed to link-only (the Public hint says search engines may list them); Private takes a page down. Generated covers, icons and deleted uploads leave the card text-only. The workspace uses its stored icon and
 shows the owner's avatar (`authorAvatarUrl`, 1px high) beside their name in its byline. Topic and file rows use the file panel's
 Catppuccin sprite and filename icon mapping. The client supplies the hashed
 sprite URL. Files outside topics appear in Other files. Workspace Share and Settings → Sharing put

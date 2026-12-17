@@ -676,7 +676,7 @@
   "share_link": "Shared link",
   "share_link_hint": "Anyone with the link can see it.",
   "share_public": "Public",
-  "share_public_hint": "Open to public, your workspace can be discovered by others.",
+  "share_public_hint": "Open to public. Anyone can discover it, and search engines may list it.",
   "share_can_view": "Can view",
   "share_can_view_hint": "Just see, can't touch.",
   "share_can_edit": "Can edit",

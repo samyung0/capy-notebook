@@ -251,20 +251,33 @@ export async function handleSiteRequest(
         status: 405,
       });
     try {
+      // Signed per visitor, so the gateway counts each crawler on its own
+      // (Epo 2026-12-17), not every read in the Worker's one bucket.
+      const path = '/api/public/sitemap.xml';
       const response = await fetcher(
-        `${trustedOrigin(env.API_ORIGIN)}/api/public/sitemap.xml${url.search}`,
+        `${trustedOrigin(env.API_ORIGIN)}${path}${url.search}`,
         {
+          headers: {
+            [SHARE_READ_HEADER]: await shareReadHeader(
+              env.SHARE_LINK_SECRET,
+              visitorAddress(request),
+              path
+            ),
+          },
           redirect: 'manual',
           signal: AbortSignal.timeout(10_000),
         }
       );
       if (!response.ok || request.method === 'HEAD')
         await response.body?.cancel();
+      // A missing page is cached like a page, so repeats never reach Go.
+      if (response.status === 404) {
+        const missing = headers();
+        missing.set('Cache-Control', SHARED_CACHE);
+        return new Response(null, { headers: missing, status: 404 });
+      }
       if (!response.ok)
-        return new Response(null, {
-          headers: headers(),
-          status: response.status === 404 ? 404 : 503,
-        });
+        return new Response(null, { headers: headers(), status: 503 });
       return new Response(request.method === 'HEAD' ? null : response.body, {
         headers: {
           'Cache-Control': SHARED_CACHE,
@@ -348,7 +361,9 @@ export async function handleSiteRequest(
         request,
         trustedOrigin(env.API_ORIGIN),
         env.SHARE_LINK_SECRET,
-        fetcher
+        fetcher,
+        url.origin === PRODUCTION_APP &&
+          trustedOrigin(env.APP_ORIGIN) === PRODUCTION_APP
       );
     const isShare = url.pathname.startsWith('/share/');
     if (!(isSummary || isShare)) return await env.ASSETS.fetch(request);

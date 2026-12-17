@@ -221,7 +221,9 @@ If the domain is **already** on Cloudflare, skip nameserver migration.
    pages stay `no-store`. UAT routes `/robots.txt` through the Worker to disallow all crawling.
    Production serves `public/robots.txt`, which excludes only `/api/` and advertises
    `https://app.capynotebook.com/sitemap.xml`. The Worker serves the sitemap from
-   `/api/public/sitemap.xml` with the same five-minute cache as share pages.
+   `/api/public/sitemap.xml` with the same five-minute cache as share pages,
+   a missing page's 404 included. Each read signs the visitor's address, so the
+   gateway's anonymous limit counts each crawler on its own.
    The index links to numbered pages of up to 10,000 signed URLs for public
    workspaces and standalone notes, quizzes and sets. Both hosts check the
    configured production app origin. Switching to link-only removes the listing
