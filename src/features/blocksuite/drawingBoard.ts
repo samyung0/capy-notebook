@@ -1,4 +1,4 @@
-import { modelFile, pictureModel } from '@/lib/modelPicture';
+import { hasModel, modelFile, pictureModel } from '@/lib/modelPicture';
 import '@toeverything/theme/style.css';
 import './chrome.css';
 import { toastText } from './chromeLabels';
@@ -824,7 +824,7 @@ export function mountDrawingBoard(
     const file = source && blobs.held(source);
     if (
       !file ||
-      !modelFile(file) ||
+      !(await hasModel(file)) ||
       typeof still !== 'string' ||
       !still.startsWith('blob:')
     )

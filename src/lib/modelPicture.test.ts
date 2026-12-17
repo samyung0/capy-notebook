@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import {
   bankModel,
+  hasModel,
   linkedPicture,
-  modelFile,
   modelPicture,
   pictureModel,
   sharedPicture,
@@ -17,10 +17,10 @@ it('preserves the image and its charge on a copy without embedding coordinates',
     still,
     JSON.stringify({ data: 'x'.repeat(999) })
   );
-  const copy = linkedPicture(still, id, original.size);
+  const copy = await linkedPicture(still, id, original.size);
   expect(copy.size).toBe(original.size);
-  expect(modelFile(copy)).toBe(true);
-  expect(modelFile(new File([still], original.name))).toBe(false);
+  expect(await hasModel(new Blob([copy], { type: copy.type }))).toBe(true);
+  expect(await hasModel(new File([still], original.name))).toBe(false);
   const split = await splitPicture(copy);
   expect(JSON.parse(split.model)).toEqual({ assetId: id });
   expect(await split.still.text()).toBe('image');

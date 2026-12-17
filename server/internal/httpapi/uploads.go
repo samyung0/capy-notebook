@@ -251,6 +251,9 @@ func checkUploadHead(ctx context.Context, objects blob.Store, uploadID, final st
 		info, err = objects.Head(ctx, final)
 		return err
 	})
+	if errors.Is(err, blob.ErrNotFound) {
+		return blob.ObjectInfo{}, uploadIncomplete()
+	}
 	if err != nil {
 		return blob.ObjectInfo{}, err
 	}

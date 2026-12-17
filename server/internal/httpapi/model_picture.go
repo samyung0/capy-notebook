@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -36,7 +38,12 @@ func (a *api) splitModelPicture(ctx context.Context, user string, data []byte) (
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, pic := range pictures {
+		// Then the question canvas's, as getDrawing lists them behind its own.
+		question, err := a.s.DrawingQuestionPictures(ctx, d)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, pic := range append(pictures, question...) {
 			if pic.SourceID == ref.SourceID {
 				key = imagecheck.ModelKey(pic.Object.Key)
 				break
@@ -47,6 +54,9 @@ func (a *api) splitModelPicture(ctx context.Context, user string, data []byte) (
 		return nil, nil, hErr(store.ErrNotFound)
 	}
 	body, err := a.blob.Open(ctx, key)
+	if errors.Is(err, blob.ErrNotFound) {
+		return nil, nil, hErr(store.ErrNotFound)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

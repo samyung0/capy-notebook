@@ -37,7 +37,7 @@ async function picturesOf(
     signal.throwIfAborted();
     if (image.materialId !== source || image.purpose !== 'image' || !image.blob)
       throw new CopyError(m.canvas_copy_missing_image());
-    const picture = linkedPicture(image.blob, asset, image.sizeBytes);
+    const picture = await linkedPicture(image.blob, asset, image.sizeBytes);
     const file =
       picture instanceof File
         ? picture

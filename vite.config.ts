@@ -22,10 +22,11 @@ const BETTEROFFICE_DOCX_SUBPATH = /^@betteroffice\/docx\/(.+)$/;
  * in effects (a graph's drawing, graphPaint; a formula's outlines on export,
  * glyphOutlines and its font reader), on click or behind a context the
  * share page fills itself (AppEmbed), or open them on a press (the drawing
- * board). Its server build gets an empty module instead, keeping the site
- * Worker small. Matched on the import as written, relative or not. */
+ * board, a picture's Open 3D: chemistry/panel). Its server build gets an
+ * empty module instead, keeping the site Worker small. Matched on the import
+ * as written, relative or not. */
 const BROWSER_ONLY =
-  /^(katex|mathlive|mermaid|opentype\.js)$|\/(AppEmbed|DrawingBoardScreen|editorAssets|glyphOutlines|graphPaint|HtmlEmbedSourceDialog|MediaPreview|mermaidPresets)$/;
+  /^(katex|mathlive|mermaid|opentype\.js)$|\/(AppEmbed|chemistry\/panel|DrawingBoardScreen|editorAssets|glyphOutlines|graphPaint|HtmlEmbedSourceDialog|MediaPreview|mermaidPresets)$/;
 /** The markdown parser's entity decoder without a DOM. Under the `browser`
  * condition it decodes through a DOM element, which the markdown preview
  * worker (files/MarkdownPreview.worker.ts) does not have; Node's resolution

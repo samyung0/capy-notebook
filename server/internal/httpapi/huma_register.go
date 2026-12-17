@@ -65,6 +65,11 @@ func hErr(err error) error {
 	if err == nil {
 		return nil
 	}
+	// Already answered (a huma error, or hErr's own): its status stands. A
+	// drawing's refused model picture stays a 4xx (Epo 2026-12-17).
+	if _, ok := err.(huma.StatusError); ok {
+		return err
+	}
 	return &handlerError{error: mapHTTPError(err), cause: err}
 }
 
