@@ -1,4 +1,5 @@
 import type { MaterialAuthor } from '@/api/types';
+import { TagBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
@@ -51,32 +52,52 @@ export function PublicNav() {
  * last changed. */
 export function PublicByline({
   author,
+  description,
+  tags,
   updatedAt,
 }: {
   author: MaterialAuthor;
+  description?: string;
+  tags?: string[];
   updatedAt: string;
 }) {
   return (
-    <p className="t-meta flex items-center gap-2 text-fg-muted">
-      {author.avatarUrl && (
-        <img
-          alt=""
-          className="size-6 shrink-0 -translate-y-px rounded-full object-cover"
-          height={24}
-          src={author.avatarUrl}
-          width={24}
-        />
+    <>
+      <p className="t-meta flex items-center gap-2 text-fg-muted">
+        {author.avatarUrl && (
+          <img
+            alt=""
+            className="size-6 shrink-0 -translate-y-px rounded-full object-cover"
+            height={24}
+            src={author.avatarUrl}
+            width={24}
+          />
+        )}
+        <span>
+          {author.name} ·{' '}
+          {m.note_updated({
+            // UTC, so the server's render and the browser's agree on the day.
+            date: new Intl.DateTimeFormat(getLocale(), {
+              dateStyle: 'medium',
+              timeZone: 'UTC',
+            }).format(new Date(updatedAt)),
+          })}
+        </span>
+      </p>
+      {!!tags?.length && (
+        <ul aria-label={m.common_tags()} className="flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <li className="flex min-w-0" key={tag}>
+              <TagBadge value={tag} />
+            </li>
+          ))}
+        </ul>
       )}
-      <span>
-        {author.name} ·{' '}
-        {m.note_updated({
-          // UTC, so the server's render and the browser's agree on the day.
-          date: new Intl.DateTimeFormat(getLocale(), {
-            dateStyle: 'medium',
-            timeZone: 'UTC',
-          }).format(new Date(updatedAt)),
-        })}
-      </span>
-    </p>
+      {description && (
+        <p className="wrap-anywhere whitespace-pre-line text-fg-secondary">
+          {description}
+        </p>
+      )}
+    </>
   );
 }

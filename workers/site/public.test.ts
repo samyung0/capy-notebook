@@ -68,6 +68,32 @@ describe('anonymous material routes', () => {
     }
   });
 
+  it('serves the sitemap index and pages only on the production app', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('<urlset/>'));
+    for (const host of ['uat', 'app']) {
+      const origin = `https://${host}.capynotebook.com`;
+      for (const query of ['', '?page=1']) {
+        const response = await handleSiteRequest(
+          new Request(origin + '/sitemap.xml' + query),
+          { ...env, APP_ORIGIN: origin },
+          fetcher
+        );
+        if (host === 'uat') {
+          expect(response.status).toBe(404);
+          expect(fetcher).not.toHaveBeenCalled();
+        } else {
+          expect(response.headers.get('Content-Type')).toContain(
+            'application/xml'
+          );
+          expect(await response.text()).toBe('<urlset/>');
+          expect(fetcher.mock.lastCall?.[0]).toBe(
+            env.API_ORIGIN + '/api/public/sitemap.xml' + query
+          );
+        }
+      }
+    }
+  });
+
   it('disallows all UAT crawling', async () => {
     const origin = 'https://uat.capynotebook.com';
     const response = await handleSiteRequest(
@@ -107,6 +133,29 @@ describe('anonymous material routes', () => {
     },
     20_000
   );
+
+  it('describes flashcards with the first prompt and the card count', async () => {
+    const page = await handleSiteRequest(
+      request(`/share/flashcards/${TOKEN}`),
+      env,
+      async () =>
+        Response.json({
+          ...quiz,
+          cards: [
+            { back: 'Adenosine triphosphate', front: 'What is ATP?', id: 'c1' },
+          ],
+          color: 'blue',
+          name: 'Cell biology',
+        })
+    );
+    const html = await page.text();
+    expect(html).toContain(
+      '<title>Cell biology – Flashcards | Capy Notebook</title>'
+    );
+    expect(html).toContain(
+      'name="description" content="Review Cell biology with one flashcard. What is ATP?"'
+    );
+  });
 
   it('renders a shared page from one API read', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json(quiz));

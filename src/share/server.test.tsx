@@ -117,7 +117,9 @@ describe('renderSharePage', () => {
   });
 
   it('renders a note to HTML with math as static markup and its stylesheet', () => {
-    expect(html).toContain('<title>Cells | Capy Notebook</title>');
+    expect(html).toContain(
+      '<title>Cells – Study Notes | Capy Notebook</title>'
+    );
     // The first heading repeats the title, so only the page title remains.
     expect(html.match(/>Cells</g)).toHaveLength(1);
     expect(html).toContain('class="ML__latex"');
@@ -196,6 +198,31 @@ describe('renderSharePage', () => {
 
   it('holds a graph at its size for the browser to draw into', () => {
     expect(html).toMatch(GRAPH_BOX);
+  });
+
+  it('uses the author description and visible tag names for previews', () => {
+    const page = renderSharePage({
+      canonical: 'https://app.capynotebook.com/share/notes/mat_note.sig',
+      page: {
+        kind: 'notes',
+        note: {
+          ...note,
+          description: 'How cells store & release energy.',
+          tags: ['Biology', 'ATP'],
+        },
+        token: 'mat_note.sig',
+      },
+      template: TEMPLATE,
+    });
+    expect(page).toContain(
+      'property="og:description" content="How cells store &amp; release energy."'
+    );
+    expect(page).toContain('>How cells store &amp; release energy.</p>');
+    expect(page.replaceAll('<!-- -->', '')).toContain('# Biology');
+    expect(JSON.parse(page.match(JSON_LD)?.[1] ?? 'null').keywords).toEqual([
+      'Biology',
+      'ATP',
+    ]);
   });
 
   it('describes the note for search and link previews, without an image', () => {

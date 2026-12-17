@@ -3587,7 +3587,7 @@ export const ExploreResponse = zod.object({
   "y": zod.number().min(exploreResponseItemsItemCoverYMin).max(exploreResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art, any kind; absent means none, the kind\'s default look'),
   "createdAt": zod.iso.datetime({"offset":true}),
-  "description": zod.string().optional().describe('Banks'),
+  "description": zod.string().optional(),
   "fileCount": zod.int().optional().describe('Workspaces: the files a visitor sees'),
   "iconId": zod.string().optional().describe('Workspaces'),
   "id": zod.string(),
@@ -3597,6 +3597,7 @@ export const ExploreResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('Quizzes and flashcard sets: the stored card preview Files draws'),
   "question": zod.record(zod.string(), zod.unknown()).optional().describe('Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank'),
   "questionCount": zod.int().optional().describe('Banks and quizzes (a quiz\'s from its stored preview)'),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or what it holds last changed: a workspace\'s newest file added or material changed, a bank\'s newest question change'),
   "workspaceId": zod.string().optional().describe('Quizzes and flashcard sets in a public workspace')
 })),
@@ -6111,6 +6112,7 @@ export const CreateBankQuizResponse = zod.object({
   "y": zod.number().min(createBankQuizResponseCoverYMin).max(createBankQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
@@ -6541,6 +6543,7 @@ export const ListItemsResponse = zod.object({
   "y": zod.number().min(listItemsResponseItemsItemMaterialCoverYMin).max(listItemsResponseItemsItemMaterialCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -6859,6 +6862,7 @@ export const ListOwnedMaterialsResponse = zod.object({
   "y": zod.number().min(listOwnedMaterialsResponseItemsItemCoverYMin).max(listOwnedMaterialsResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -6993,6 +6997,7 @@ export const CreateStandaloneMaterialResponse = zod.object({
   "y": zod.number().min(createStandaloneMaterialResponseCoverYMin).max(createStandaloneMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7215,6 +7220,7 @@ export const GetMaterialResponse = zod.object({
   "y": zod.number().min(getMaterialResponseCoverYMin).max(getMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7429,6 +7435,7 @@ export const CloneMaterialResponse = zod.object({
   "y": zod.number().min(cloneMaterialResponseCoverYMin).max(cloneMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7775,6 +7782,7 @@ export const CreateEmbeddedMaterialResponse = zod.object({
   "y": zod.number().min(createEmbeddedMaterialResponseCoverYMin).max(createEmbeddedMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7942,6 +7950,8 @@ export const updateMaterialBodyCoverXMax = 1;
 export const updateMaterialBodyCoverYMin = 0;
 export const updateMaterialBodyCoverYMax = 1;
 
+export const updateMaterialBodyDescriptionMax = 500;
+
 export const updateMaterialBodyTagsItemValueMax = 35;
 
 export const updateMaterialBodyTagsMax = 5;
@@ -7964,6 +7974,7 @@ export const UpdateMaterialBody = zod.object({
   "x": zod.number().min(updateMaterialBodyCoverXMin).max(updateMaterialBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateMaterialBodyCoverYMin).max(updateMaterialBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
+  "description": zod.string().max(updateMaterialBodyDescriptionMax).optional().describe('Shown on Explore and shared pages. Empty clears it.'),
   "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "scopeFileNames": zod.array(zod.string()).optional(),
   "scopeTopics": zod.array(zod.string()).optional(),
@@ -8065,6 +8076,7 @@ export const UpdateMaterialSharingResponse = zod.object({
   "y": zod.number().min(updateMaterialSharingResponseCoverYMin).max(updateMaterialSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -8711,6 +8723,7 @@ export const GetAnonymousFlashcardsResponse = zod.object({
 }).optional()
 })),
   "color": zod.enum(['green', 'purple', 'blue', 'amber', 'coral', 'graphite', 'transparent']),
+  "description": zod.string().optional(),
   "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
@@ -8761,6 +8774,7 @@ export const GetAnonymousFlashcardsResponse = zod.object({
   "url": zod.string()
 })).nullish()
 }).optional(),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
 
@@ -8795,6 +8809,7 @@ export const GetAnonymousNoteResponse = zod.object({
   "name": zod.string()
 }),
   "content": zod.unknown(),
+  "description": zod.string().optional(),
   "embeds": zod.array(zod.object({
   "cards": zod.array(zod.object({
   "back": zod.string(),
@@ -8905,6 +8920,7 @@ export const GetAnonymousNoteResponse = zod.object({
   "url": zod.string()
 })).nullish()
 }).optional(),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
 
@@ -9029,6 +9045,7 @@ export const GetAnonymousQuizResponse = zod.object({
   "avatarUrl": zod.string().optional(),
   "name": zod.string()
 }),
+  "description": zod.string().optional(),
   "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
@@ -9080,6 +9097,7 @@ export const GetAnonymousQuizResponse = zod.object({
 })).nullish()
 }).optional(),
   "questions": zod.unknown(),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
 
@@ -10323,6 +10341,7 @@ export const ListRecentResponse = zod.object({
   "y": zod.number().min(listRecentResponseItemsItemMaterialCoverYMin).max(listRecentResponseItemsItemMaterialCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -13076,6 +13095,7 @@ export const CreateMaterialResponse = zod.object({
   "y": zod.number().min(createMaterialResponseCoverYMin).max(createMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -13506,6 +13526,7 @@ export const ListWorkspaceRecentResponse = zod.object({
   "y": zod.number().min(listWorkspaceRecentResponseMaterialsItemCoverYMin).max(listWorkspaceRecentResponseMaterialsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),

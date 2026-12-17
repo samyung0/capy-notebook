@@ -132,11 +132,11 @@ func (a *api) materialResponse(
 	if err := a.signCovers(ctx, body.Cover); err != nil {
 		return nil, hErr(err)
 	}
-	tags, editor, err := a.s.MaterialMeta(ctx, material.ID)
+	tags, editor, description, err := a.s.MaterialMeta(ctx, material.ID)
 	if err != nil {
 		return nil, hErr(err)
 	}
-	body.Tags, body.LastEditedBy = apimodel.WrapTags(tags), editor
+	body.Tags, body.LastEditedBy, body.Description = apimodel.WrapTags(tags), editor, description
 	// A note's footer also credits its live embeds: the app unions them with
 	// the document's current embeds (Epo 2026-10-11), so it gets them by id.
 	if material.Kind == "note" {
@@ -402,6 +402,7 @@ func (a *api) updateMaterial(
 		return nil, err
 	}
 	patch := store.MaterialPatch{
+		Description:    apimodel.Str(in.Body.Description),
 		NoteFont:       in.Body.NoteFont,
 		Title:          apimodel.Str(in.Body.Title),
 		ScopeTopics:    in.Body.ScopeTopics,

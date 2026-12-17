@@ -294,6 +294,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 
 	// Raw (OpenAPI-excluded) routes.
 	r.Get("/healthz", healthHandler(cfg.ReleaseSHA))
+	r.Get("/api/public/sitemap.xml", a.sitemap)
 	r.Post("/webhooks/clerk", a.clerkWebhook)
 	r.Post("/webhooks/stripe", a.stripeWebhook)
 	r.Get("/api/stream", a.stream)

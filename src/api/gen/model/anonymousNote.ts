@@ -15,6 +15,7 @@ export interface AnonymousNote {
   readonly $schema?: string;
   author: MaterialAuthor;
   content: unknown;
+  description?: string;
   embeds: AnonymousEmbed[];
   hasCoverImage?: boolean;
   id: string;
@@ -22,5 +23,6 @@ export interface AnonymousNote {
   noteFont?: NoteFont;
   privacy: Privacy;
   provenance?: Provenance;
+  tags?: string[];
   updatedAt: string;
 }

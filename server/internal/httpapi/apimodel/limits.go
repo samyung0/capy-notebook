@@ -20,6 +20,7 @@ type (
 	TopicDescription     string
 	FileName             string
 	MaterialTitle        string
+	MaterialDescription  string
 	ConversationTitle    string
 	EventTitle           string
 	EventLocation        string
@@ -57,6 +58,9 @@ func (TopicDescription) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.S
 }
 func (FileName) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return withMax(s, fieldlimits.FileName)
+}
+func (MaterialDescription) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return withMax(s, fieldlimits.MaterialDescription)
 }
 func (MaterialTitle) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return withMax(s, fieldlimits.MaterialTitle)

@@ -189,8 +189,10 @@ dashboard and new visitors can register from the sign-in page. The Worker render
 the theme icon and publicChrome.ts switches between Light (Latte) and Dark (Mocha) after the head script
 applies the stored theme before first paint. The summary script wires the switch, points the file icons at
 the sprite and loads analytics after the page (public pages carry no Sentry). Every public page's head comes
-from `src/lib/seoHead.ts`: title, description (the workspace description, or for an item a generated line such as
-"A quiz by {author}: N questions · M marks", or the first 160 characters of a note's paragraphs), canonical, robots (`index` only for
+from `src/lib/seoHead.ts`. The title names the kind unless the name already does.
+The snippet uses up to 160 characters of the written description. With none, the renderer
+uses note text, a quiz or set count and sample prompt, or workspace counts and topic names.
+Tag names supply JSON-LD `keywords`. The head also includes a canonical URL, robots (`index` only for
 public items on the production app), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
 card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes). A live uploaded banner supplies `og:image`, `twitter:image` (large card) and JSON-LD `image`.
 The stable `/p/{kind}/{token}/images/cover` URL serves the current banner under the page's
@@ -1392,8 +1394,11 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
 - A material's own tags (`PATCH /api/materials/{id}/metadata` `tags`, at most
   5) are set by whoever may change its metadata, from that editor's own
   `material` tag catalog, and shown under the title, on Explore and public
-  pages only: study and search ignore them. A clone or copy does not carry
-  them.
+  pages. Explore matches quiz and set tags as well as workspace tags.
+  Study and the separate Search feature ignore material tags. A clone or copy
+  does not carry them. Edit details also accepts an optional description of
+  up to 500 characters for notes, quizzes and sets. Shared pages and Explore
+  cards show the written description. Changing it keeps the content revision.
 - A material whose stored content the current rules refuse (a later rule
   tightening, e.g. a void element holding text), or that is over the
   material size caps, is not copied (Epo 2026-10-20): a single material clone

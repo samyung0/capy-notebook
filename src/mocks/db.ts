@@ -3792,7 +3792,12 @@ function addPublicMaterial(
     Material,
     'content' | 'createdAt' | 'id' | 'kind' | 'title' | 'updatedAt'
   > &
-    Partial<Pick<Material, 'color' | 'workspaceId' | 'workspaceName'>>
+    Partial<
+      Pick<
+        Material,
+        'color' | 'workspaceId' | 'workspaceName' | 'description' | 'tags'
+      >
+    >
 ) {
   publicMaterialAuthors[draft.id] = author;
   materials.push(
@@ -3837,8 +3842,14 @@ const workspaceNameOf = (id: string) =>
 addPublicMaterial(exploreAuthors.chan, {
   content: publicQuiz('pub_qz_1', quadraticQuestions),
   createdAt: hours(9),
+  description:
+    'Practice sketching parabolas and finding roots by completing the square.',
   id: 'pub_qz_1',
   kind: 'quiz',
+  tags: [
+    { id: 'tag_quadratics', value: 'algebra' },
+    { id: 'tag_parabolas', value: 'graphs' },
+  ],
   title: 'Quadratic functions mock test',
   updatedAt: hours(9),
 });
@@ -4366,6 +4377,7 @@ export function materialListItem(mt: Material): MaterialListItem {
     mt.kind === 'flashcards' ? flashcardSetFromMaterial(mt) : undefined;
   return {
     createdAt: mt.createdAt,
+    description: mt.description,
     id: mt.id,
     // The mock user owns every mock material.
     isOwner: true,

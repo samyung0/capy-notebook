@@ -242,3 +242,29 @@ func TestExploreSearch(t *testing.T) {
 		t.Fatalf("a keyset cursor on a match page: err %v", err)
 	}
 }
+
+func TestExploreMaterialMetadata(t *testing.T) {
+	s := openAccessTestStore(t)
+	f := newExploreFixture(t, s, "u_explore_tags")
+	tags := []TagRef{{Value: "Respiration"}}
+	description := "Energy in cells"
+	if _, err := s.UpdateMaterial(t.Context(), f.quiz, MaterialPatch{Description: &description, Tags: &tags, UpdatedBy: f.author}); err != nil {
+		t.Fatal(err)
+	}
+	hits := explored(t, s, ExploreFilter{Author: f.author, Kind: "all", Query: "respiration", Sort: "match"})
+	if len(hits) != 1 || hits[0].ID != f.quiz || !slices.Equal(hits[0].Tags, []string{"Respiration"}) || hits[0].Description != description {
+		t.Fatalf("tag match = %+v", hits)
+	}
+	paths, err := s.SitemapPaths(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{SharePath(s.shareLinkSecret, f.ws), materialSharePath(s.shareLinkSecret, "quiz", f.quiz, "", ""), materialSharePath(s.shareLinkSecret, "flashcards", f.set, "", "")} {
+		if !slices.Contains(paths, path) {
+			t.Errorf("missing %s", path)
+		}
+	}
+	if slices.Contains(paths, materialSharePath(s.shareLinkSecret, "quiz", f.inWorkspace, "", "")) {
+		t.Error("workspace quiz listed as standalone")
+	}
+}

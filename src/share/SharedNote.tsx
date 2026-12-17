@@ -154,7 +154,12 @@ export function SharedNote({
       header={
         <QuizPageHeader
           byline={
-            <PublicByline author={note.author} updatedAt={note.updatedAt} />
+            <PublicByline
+              author={note.author}
+              description={note.description}
+              tags={note.tags}
+              updatedAt={note.updatedAt}
+            />
           }
           className="px-4 pt-4 sm:px-6 sm:pt-2"
           title={

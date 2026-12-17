@@ -5,7 +5,7 @@ import type { WorkspaceSummary } from '@/api/types';
 import { PublicNav } from '@/components/app/PublicHeader';
 import { m } from '@/i18n';
 import { escapeHTML } from '@/lib/html';
-import { seoHead } from '@/lib/seoHead';
+import { seoHead, snippet } from '@/lib/seoHead';
 import type { ShareKind } from '@/share/state';
 import { failureCopy, SummaryFailure } from './SummaryFailure';
 import { WorkspacePreview } from './WorkspacePreview';
@@ -95,15 +95,24 @@ export function renderSummary(
     author: summary.author || undefined,
     canonical,
     description:
-      summary.description ||
-      m.share_seo_workspace({ author: summary.author, meta: counts }),
+      snippet(summary.description) ||
+      snippet(
+        m.share_seo_workspace({ meta: counts, name: summary.name }) +
+          ' ' +
+          summary.topics
+            .slice(0, 3)
+            .map((topic) => topic.name)
+            .join(', ')
+      ),
     imagePath:
       summary.cover?.style === 'image' && summary.cover.imageUrl
         ? `/p/workspaces/${token}/images/cover`
         : undefined,
     jsonLd: { '@type': 'CreativeWork' },
+    kind: 'workspace',
     name: summary.name,
     privacy: summary.privacy,
+    tags: summary.tags,
   });
   const body = renderToStaticMarkup(
     createElement(WorkspacePreview, { fileCount, id, openURL, summary, token })

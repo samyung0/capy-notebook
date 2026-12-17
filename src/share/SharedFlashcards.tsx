@@ -72,7 +72,14 @@ export function SharedFlashcards({
       value={(assetId) => anonymousFlashcardAssetUrl(token, assetId)}
     >
       <StudyBody
-        byline={<PublicByline author={set.author} updatedAt={set.updatedAt} />}
+        byline={
+          <PublicByline
+            author={set.author}
+            description={set.description}
+            tags={set.tags}
+            updatedAt={set.updatedAt}
+          />
+        }
         cards={set.cards}
         footer={
           <p className="t-meta text-center text-fg-muted">

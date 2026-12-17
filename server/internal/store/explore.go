@@ -65,20 +65,21 @@ type ExploreAuthor struct {
 // ExploreItem is one item of any kind; the fields after Author are filled for
 // the kinds their comments name.
 type ExploreItem struct {
-	ID        string        `json:"id"`
-	Kind      ExploreKind   `json:"kind"`
-	Name      string        `json:"name" doc:"A workspace's or bank's name, a quiz's or flashcard set's title; empty for a default bank (isDefault), which the app names after its author"`
-	CreatedAt time.Time     `json:"createdAt"`
-	UpdatedAt time.Time     `json:"updatedAt" doc:"When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"`
-	Author    ExploreAuthor `json:"author"`
-	Cover     *cover.Cover  `json:"cover,omitempty" doc:"The card's cover art, any kind; absent means none, the kind's default look"`
+	ID          string        `json:"id"`
+	Kind        ExploreKind   `json:"kind"`
+	Name        string        `json:"name" doc:"A workspace's or bank's name, a quiz's or flashcard set's title; empty for a default bank (isDefault), which the app names after its author"`
+	CreatedAt   time.Time     `json:"createdAt"`
+	UpdatedAt   time.Time     `json:"updatedAt" doc:"When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"`
+	Author      ExploreAuthor `json:"author"`
+	Cover       *cover.Cover  `json:"cover,omitempty" doc:"The card's cover art, any kind; absent means none, the kind's default look"`
+	Description string        `json:"description,omitempty"`
+	Tags        []string      `json:"tags,omitempty" nullable:"false"`
 	// Workspace.
 	IconID    string `json:"iconId,omitempty" doc:"Workspaces"`
 	FileCount *int   `json:"fileCount,omitempty" doc:"Workspaces: the files a visitor sees"`
 	// Bank.
-	IsDefault   bool           `json:"isDefault,omitempty" doc:"Banks: its author's default bank, with no name of its own"`
-	Description string         `json:"description,omitempty" doc:"Banks"`
-	Question    map[string]any `json:"question,omitempty" doc:"Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank"`
+	IsDefault bool           `json:"isDefault,omitempty" doc:"Banks: its author's default bank, with no name of its own"`
+	Question  map[string]any `json:"question,omitempty" doc:"Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank"`
 	// Bank and quiz.
 	QuestionCount *int `json:"questionCount,omitempty" doc:"Banks and quizzes (a quiz's from its stored preview)"`
 	// Quiz and flashcards.
@@ -149,7 +150,8 @@ func exploreArms(author, like string, byUpdate bool) map[ExploreKind]string {
 	// workspaces_privacy_idx) rather than every material of the kind.
 	material := func(kind ExploreKind) string {
 		cols := `SELECT m.kind, m.id, lower(m.title) AS name_key, m.created_at, m.updated_at, owner.id AS author_id,
-				` + phrase(`lower(m.title) LIKE `+like+` AS phrase, m.title AS match_name`)
+				` + phrase(`(lower(m.title) LIKE `+like+` OR EXISTS (SELECT 1 FROM entity_tags et JOIN tags t ON t.id=et.tag_id
+                   WHERE et.material_id=m.id AND lower(t.name) LIKE `+like+`)) AS phrase, m.title AS match_name`)
 		kept := ` AND m.kind='` + string(kind) + `' AND m.trashed_at IS NULL AND m.parent_material_id IS NULL
 				AND m.assignment_id IS NULL AND NOT m.hidden AND ` + exploreOwnerLive + authorOf("owner.id")
 		return cols + `
@@ -199,7 +201,7 @@ const exploreCountsSQL = `(SELECT json_build_object('all', count(*),
 // Explore reads one page. Without a query it lists the kind's rows by the
 // sort, a page at a time by keyset. A query keeps the items whose name holds
 // it or whose every word is within the edits its length allows
-// (search_typos, as searchMatch; a workspace also by a tag holding it), and
+// (search_typos, as searchMatch; also by tag for workspaces and materials), and
 // of those a hit with typos only while fewer than searchFewHits hits of its
 // kind are closer (as Search's fewestTypos). match ranks them as a bank
 // search does: holding the query as typed first, then fewer typos, then
@@ -287,7 +289,9 @@ func (s *Store) Explore(ctx context.Context, f ExploreFilter) (ExplorePage, erro
 				'cover', COALESCE(w.cover, b.cover, m.cover), 'iconId', COALESCE(w.icon_id,''),
 				'fileCount', CASE WHEN w.id IS NOT NULL THEN (SELECT count(*) FROM files f WHERE f.workspace_id=w.id
 					AND f.trashed_at IS NULL AND NOT f.hidden AND f.submission_position IS NULL) END,
-				'isDefault', COALESCE(b.is_default, false), 'description', COALESCE(b.description, ''),
+				'isDefault', COALESCE(b.is_default, false), 'description', COALESCE(m.description, w.description, b.description, ''),
+                'tags', CASE WHEN m.id IS NOT NULL THEN ` + materialTagNames + `
+                    WHEN w.id IS NOT NULL THEN ARRAY(SELECT t.name FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.workspace_id=w.id ORDER BY t.name) END,
 				'question', (SELECT q.question FROM item_bank_questions q WHERE q.bank_id=b.id ORDER BY q.created_at DESC, q.id DESC LIMIT 1),
 				'questionCount', CASE WHEN b.id IS NOT NULL THEN (SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id)
 					WHEN m.kind='quiz' THEN (m.preview->>'questionCount')::int END,

@@ -388,6 +388,7 @@ export const updateMaterialBodyCoverXMin = 0;
 export const updateMaterialBodyCoverXMax = 1;
 export const updateMaterialBodyCoverYMin = 0;
 export const updateMaterialBodyCoverYMax = 1;
+export const updateMaterialBodyDescriptionMax = 500;
 export const updateMaterialBodyTagsItemValueMax = 35;
 export const updateMaterialBodyTagsMax = 5;
 export const updateMaterialBodyTitleMax = 120;

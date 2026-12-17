@@ -26,10 +26,11 @@ const (
 	WorkspaceTags = 5
 	TopicName     = 60
 	// TopicDescription is a topic's optional one line on what it covers.
-	TopicDescription = 200
-	FileName         = 120
-	MaterialTitle    = FileName
-	AssignmentTitle  = 120
+	TopicDescription    = 200
+	FileName            = 120
+	MaterialTitle       = FileName
+	MaterialDescription = WorkspaceDescription
+	AssignmentTitle     = 120
 	// AssignmentPoints is the most a graded Assignment is out of (Epo
 	// 2026-11-14), a number rather than characters; a grade is 0 to its points.
 	AssignmentPoints = 1_000
@@ -322,6 +323,7 @@ var Columns = map[string]int{
 	"files.name":                       FileName,
 	"materials.workspace_name":         WorkspaceName,
 	"materials.title":                  MaterialTitle,
+	"materials.description":            MaterialDescription,
 	"assignments.title":                AssignmentTitle,
 	"attempts.quiz_name":               MaterialTitle,
 	"question_extractions.title":       MaterialTitle,

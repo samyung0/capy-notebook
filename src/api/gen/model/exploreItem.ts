@@ -17,7 +17,6 @@ export interface ExploreItem {
   /** The card's cover art, any kind; absent means none, the kind's default look */
   cover?: Cover;
   createdAt: string;
-  /** Banks */
   description?: string;
   /** Workspaces: the files a visitor sees */
   fileCount?: number;
@@ -35,6 +34,7 @@ export interface ExploreItem {
   question?: ExploreItemQuestion;
   /** Banks and quizzes (a quiz's from its stored preview) */
   questionCount?: number;
+  tags?: string[];
   /** When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change */
   updatedAt: string;
   /** Quizzes and flashcard sets in a public workspace */

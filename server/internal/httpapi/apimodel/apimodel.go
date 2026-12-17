@@ -153,6 +153,7 @@ type SourceUploadPolicy struct {
 }
 
 type Material struct {
+	Description    string                   `json:"description,omitempty"`
 	ID             string                   `json:"id"`
 	WorkspaceID    string                   `json:"workspaceId"`
 	WorkspaceName  string                   `json:"workspaceName"`

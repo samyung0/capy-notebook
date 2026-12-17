@@ -1,5 +1,6 @@
 import {
   indexableShare,
+  PRODUCTION_APP,
   verifiedShareID,
   verifiedShareToken,
 } from '../../src/lib/shareLink';
@@ -22,6 +23,7 @@ type SiteBindings = Pick<
 > & {
   ASSETS: Pick<Cloudflare.Env['ASSETS'], 'fetch'>;
 };
+const SITEMAP_PAGE = /^\?page=[1-9]\d{0,4}$/;
 const SHARE_PAGE = /^\/share\/(quizzes|flashcards|notes)\/([^/]+)$/;
 
 export function trustedOrigin(value: string): string {
@@ -236,6 +238,44 @@ export async function handleSiteRequest(
         headers: headers({ 'Content-Type': 'text/plain; charset=utf-8' }),
       }
     );
+  if (url.pathname === '/sitemap.xml') {
+    if (
+      url.origin !== PRODUCTION_APP ||
+      trustedOrigin(env.APP_ORIGIN) !== PRODUCTION_APP ||
+      (url.search && !SITEMAP_PAGE.test(url.search))
+    )
+      return new Response(null, { headers: headers(), status: 404 });
+    if (request.method !== 'GET' && request.method !== 'HEAD')
+      return new Response(null, {
+        headers: headers({ Allow: 'GET, HEAD' }),
+        status: 405,
+      });
+    try {
+      const response = await fetcher(
+        `${trustedOrigin(env.API_ORIGIN)}/api/public/sitemap.xml${url.search}`,
+        {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+      if (!response.ok || request.method === 'HEAD')
+        await response.body?.cancel();
+      if (!response.ok)
+        return new Response(null, {
+          headers: headers(),
+          status: response.status === 404 ? 404 : 503,
+        });
+      return new Response(request.method === 'HEAD' ? null : response.body, {
+        headers: {
+          'Cache-Control': SHARED_CACHE,
+          'Content-Type': 'application/xml; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch {
+      return new Response(null, { headers: headers(), status: 503 });
+    }
+  }
   const failure = async (status: number, kind?: ShareKind) => {
     let template: string | undefined;
     if (request.method !== 'HEAD') {
