@@ -1,4 +1,7 @@
-import { gradeAnonymousNoteQuiz } from '@/api/anonymous';
+import {
+  gradeAnonymousNoteQuiz,
+  loadAnonymousQuizAnswer,
+} from '@/api/anonymous';
 import { AttemptBody } from '@/features/quizzes/AttemptBody';
 import { useMemoryRun } from '@/features/quizzes/quizRun';
 import type { PublicEmbedProps } from './publicEmbeds';
@@ -13,6 +16,7 @@ export function PublicQuizEmbed({ embed, token }: PublicEmbedProps) {
     <AttemptBody
       control={control}
       embedded
+      loadAnswer={(id) => loadAnonymousQuizAnswer(token, id, embed.id)}
       name=""
       neverMarks
       provenance={embed.provenance}

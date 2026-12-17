@@ -30,6 +30,7 @@ import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
 import { copyDrawingDrafts, DrawingDraftScope } from './drawing/drawingValue';
 import { type Answer, runScore } from './grade';
+import { PracticeActions } from './PracticeActions';
 import { QuestionRunner } from './QuestionRunner';
 import { QuizQuestionList, QuizScore, quizMeta } from './QuizPage';
 import {
@@ -132,6 +133,7 @@ export function AttemptBody({
   emptyAction,
   footer,
   frame,
+  loadAnswer,
   name,
   neverMarks = false,
   onBack,
@@ -157,13 +159,15 @@ export function AttemptBody({
   /** The surrounding panel; the result view remounts it to open at the top.
    * Embedded quizzes have none. */
   frame?: Frame;
+  /** Only practice quizzes can request a single answer without checking. */
+  loadAnswer?: (questionId: string) => Promise<Question>;
   name: string;
   /** A shared page: open answers stay Not marked there, so checking one again
    * would change nothing. */
   neverMarks?: boolean;
   onBack?: () => void;
   provenance?: Provenance;
-  /** Answer-free: each key arrives with its checked question. */
+  /** Answer-free until the learner reveals or checks a question. */
   questions: (Question | LearnerQuestion)[];
   /** The app's page. Public pages leave it off: their ⋮ stays on every state
    * and the title sits higher, with no label row above it. */
@@ -468,76 +472,77 @@ export function AttemptBody({
                 credit={provenance?.questions?.[question.id]}
               />
               {left && <NoAnswersLine />}
-              <div className="flex items-center justify-between gap-2">
-                {index > 0 ? (
+              <PracticeActions
+                disabled={checking !== null}
+                loadAnswer={!left && !checked ? loadAnswer : undefined}
+                previous={
+                  index > 0 && (
+                    <Button
+                      className="h-9 px-3.5"
+                      onClick={() => open(shown[index - 1].id)}
+                      rounded="normal"
+                      size="sm"
+                      variant="outline"
+                    >
+                      {m.action_previous()}
+                    </Button>
+                  )
+                }
+                question={question}
+              >
+                {!left && (!checked || recheck) && (
                   <Button
                     className="h-9 px-3.5"
-                    onClick={() => open(shown[index - 1].id)}
+                    disabled={checking !== null}
+                    onClick={() => {
+                      // It stays open, showing its result.
+                      setPicked(question.id);
+                      void checkQuestion(question);
+                    }}
                     rounded="normal"
                     size="sm"
-                    variant="outline"
+                    variant={recheck ? 'outline' : undefined}
                   >
-                    {m.action_previous()}
+                    {checking === question.id
+                      ? m.quiz_grading()
+                      : checked
+                        ? m.question_ui_check_again()
+                        : m.question_ui_check()}
                   </Button>
-                ) : (
-                  <span />
                 )}
-                <div className="flex gap-2">
-                  {!left && (!checked || recheck) && (
-                    <Button
-                      className="h-9 px-3.5"
-                      disabled={checking !== null}
-                      onClick={() => {
-                        // It stays open, showing its result.
-                        setPicked(question.id);
-                        void checkQuestion(question);
-                      }}
-                      rounded="normal"
-                      size="sm"
-                      variant={recheck ? 'outline' : undefined}
-                    >
-                      {checking === question.id
-                        ? m.quiz_grading()
-                        : checked
-                          ? m.question_ui_check_again()
-                          : m.question_ui_check()}
-                    </Button>
-                  )}
-                  {(checked || left) && next && (
-                    <Button
-                      className="h-9 px-3.5"
-                      onClick={() => open(next.id)}
-                      rounded="normal"
-                      size="sm"
-                    >
-                      {m.action_next()}
-                    </Button>
-                  )}
-                  {(checked || left) && !next && !finished && firstOpen && (
-                    <Button
-                      className="h-9 px-3.5"
-                      onClick={() => open(firstOpen.id)}
-                      rounded="normal"
-                      size="sm"
-                    >
-                      {m.quiz_study_go_to({
-                        number:
-                          shown.findIndex((q) => q.id === firstOpen.id) + 1,
-                      })}
-                    </Button>
-                  )}
-                  {(checked || left) && !next && finished && (
-                    <Button
-                      className="h-9 px-3.5"
-                      onClick={() => setPicked(null)}
-                      rounded="normal"
-                      size="sm"
-                    >
-                      {m.quiz_study_see_result()}
-                    </Button>
-                  )}
-                </div>
-              </div>
+                {(checked || left) && next && (
+                  <Button
+                    className="h-9 px-3.5"
+                    onClick={() => open(next.id)}
+                    rounded="normal"
+                    size="sm"
+                  >
+                    {m.action_next()}
+                  </Button>
+                )}
+                {(checked || left) && !next && !finished && firstOpen && (
+                  <Button
+                    className="h-9 px-3.5"
+                    onClick={() => open(firstOpen.id)}
+                    rounded="normal"
+                    size="sm"
+                  >
+                    {m.quiz_study_go_to({
+                      number: shown.findIndex((q) => q.id === firstOpen.id) + 1,
+                    })}
+                  </Button>
+                )}
+                {(checked || left) && !next && finished && (
+                  <Button
+                    className="h-9 px-3.5"
+                    onClick={() => setPicked(null)}
+                    rounded="normal"
+                    size="sm"
+                  >
+                    {m.quiz_study_see_result()}
+                  </Button>
+                )}
+              </PracticeActions>
             </div>
           )}
         </QuizSplit>
@@ -632,7 +637,13 @@ export function AttemptBody({
               // Not marked (no credits, a failure) can be checked again.
               (!neverMarks &&
                 checkedById.get(question.id)?.parts.some((p) => p.pending)) ? (
-              <div className="flex justify-end gap-2">
+              <PracticeActions
+                disabled={checking !== null}
+                loadAnswer={
+                  checkedById.has(question.id) ? undefined : loadAnswer
+                }
+                question={question}
+              >
                 {resetButton(question)}
                 {/* Sized like the review session's Check. */}
                 <Button
@@ -648,7 +659,7 @@ export function AttemptBody({
                       ? m.question_ui_check_again()
                       : m.question_ui_check()}
                 </Button>
-              </div>
+              </PracticeActions>
             ) : (
               resetButton(question) && (
                 <div className="flex justify-end">{resetButton(question)}</div>

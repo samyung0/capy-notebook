@@ -251,9 +251,10 @@ board is board JSON read from its row through
 the asset route's rule; Epo 2026-12-12), cached the same way; a flashcard set's is 404. A check posts
 straight to `/api/public/.../grade`, because a Worker subrequest reaches the API without the visitor's IP, which
 the rate limit keys on. Go verifies the token again on `/api/public/...` because the API hostname is public, and
-reads visibility and the owner's lifecycle in the same statement as the content. Quiz reads are answer-free
-(`questions.LearnerView`), like every read for viewing; grading returns the keys for the attempt just graded and
-stores nothing on the server. Flashcard reads carry written cards only (a new set's blank starter card is left
+reads visibility and the owner's lifecycle in the same statement as the content. Initial quiz reads are answer-free
+(`questions.LearnerView`). Show answer requests the key for one practice question
+through the quiz or embedding note's current share token. Grading returns the
+keys for the attempt just graded and stores nothing on the server. Flashcard reads carry written cards only (a new set's blank starter card is left
 out), never the owner's study state. An image is served only when it belongs to the item and appears in its
 current content, checked against the full content so a worked solution's images resolve after grading.
 Unsharing takes up to five minutes to clear the edge. A forged link, unknown kind, or private, unshared or

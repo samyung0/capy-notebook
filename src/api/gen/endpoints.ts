@@ -102,6 +102,8 @@ import type {
   DrawingsDeletedOutputBody,
   DuplicateItemBankReq,
   EmbeddedCodingInputsParams,
+  EmbeddedQuestionAnswer200,
+  EmbeddedQuestionAnswerParams,
   ErrorModel,
   Event,
   ExplorePage,
@@ -200,6 +202,8 @@ import type {
   PurgeTrashedParams,
   Quiz,
   QuizCodingInputsParams,
+  QuizQuestionAnswer200,
+  QuizQuestionAnswerParams,
   RateReviewItemReq,
   ReadSourceRefreshParams,
   ReadableMaterialsInputBody,
@@ -222,6 +226,8 @@ import type {
   ShareItemBankReq,
   ShareRedemption,
   SharedCodingInputsParams,
+  SharedQuestionAnswer200,
+  SharedQuestionAnswerParams,
   SourceCandidateReadOutputBody,
   SourceCandidateResponse,
   SourceCheckpoint,
@@ -11189,6 +11195,67 @@ export const getAnonymousNoteFilm = async (token: string,
 
 
 
+export type embeddedQuestionAnswerResponse200 = {
+  data: EmbeddedQuestionAnswer200
+  status: 200
+}
+
+export type embeddedQuestionAnswerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type embeddedQuestionAnswerResponseSuccess = (embeddedQuestionAnswerResponse200) & {
+  headers: Headers;
+};
+export type embeddedQuestionAnswerResponseError = (embeddedQuestionAnswerResponseDefault) & {
+  headers: Headers;
+};
+
+export type embeddedQuestionAnswerResponse = (embeddedQuestionAnswerResponseSuccess | embeddedQuestionAnswerResponseError)
+
+export const getEmbeddedQuestionAnswerUrl = (token: string,
+    quizId: string,
+    params: EmbeddedQuestionAnswerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/public/notes/${token}/quizzes/${quizId}/answer?${stringifiedParams}` : `/api/public/notes/${token}/quizzes/${quizId}/answer`
+}
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const embeddedQuestionAnswer = async (token: string,
+    quizId: string,
+    params: EmbeddedQuestionAnswerParams, options?: RequestInit): Promise<embeddedQuestionAnswerResponse> => {
+
+  const res = await fetch(getEmbeddedQuestionAnswerUrl(token,quizId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: embeddedQuestionAnswerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as embeddedQuestionAnswerResponse
+}
+
+
+
 export type embeddedCodingInputsResponse200 = {
   data: CodingInputsBody
   status: 200
@@ -11363,6 +11430,65 @@ export const getAnonymousQuiz = async (token: string, options?: RequestInit): Pr
 
   const data: getAnonymousQuizResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getAnonymousQuizResponse
+}
+
+
+
+export type sharedQuestionAnswerResponse200 = {
+  data: SharedQuestionAnswer200
+  status: 200
+}
+
+export type sharedQuestionAnswerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sharedQuestionAnswerResponseSuccess = (sharedQuestionAnswerResponse200) & {
+  headers: Headers;
+};
+export type sharedQuestionAnswerResponseError = (sharedQuestionAnswerResponseDefault) & {
+  headers: Headers;
+};
+
+export type sharedQuestionAnswerResponse = (sharedQuestionAnswerResponseSuccess | sharedQuestionAnswerResponseError)
+
+export const getSharedQuestionAnswerUrl = (token: string,
+    params: SharedQuestionAnswerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/public/quizzes/${token}/answer?${stringifiedParams}` : `/api/public/quizzes/${token}/answer`
+}
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const sharedQuestionAnswer = async (token: string,
+    params: SharedQuestionAnswerParams, options?: RequestInit): Promise<sharedQuestionAnswerResponse> => {
+
+  const res = await fetch(getSharedQuestionAnswerUrl(token,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sharedQuestionAnswerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sharedQuestionAnswerResponse
 }
 
 
@@ -11916,6 +12042,65 @@ export const getQuiz = async (id: string, options?: RequestInit): Promise<getQui
 
   const data: getQuizResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getQuizResponse
+}
+
+
+
+export type quizQuestionAnswerResponse200 = {
+  data: QuizQuestionAnswer200
+  status: 200
+}
+
+export type quizQuestionAnswerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type quizQuestionAnswerResponseSuccess = (quizQuestionAnswerResponse200) & {
+  headers: Headers;
+};
+export type quizQuestionAnswerResponseError = (quizQuestionAnswerResponseDefault) & {
+  headers: Headers;
+};
+
+export type quizQuestionAnswerResponse = (quizQuestionAnswerResponseSuccess | quizQuestionAnswerResponseError)
+
+export const getQuizQuestionAnswerUrl = (id: string,
+    params: QuizQuestionAnswerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/quizzes/${id}/answer?${stringifiedParams}` : `/api/quizzes/${id}/answer`
+}
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const quizQuestionAnswer = async (id: string,
+    params: QuizQuestionAnswerParams, options?: RequestInit): Promise<quizQuestionAnswerResponse> => {
+
+  const res = await fetch(getQuizQuestionAnswerUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: quizQuestionAnswerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as quizQuestionAnswerResponse
 }
 
 

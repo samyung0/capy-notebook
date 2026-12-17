@@ -7658,6 +7658,9 @@ components:
         createdAt:
           format: date-time
           type: string
+        graded:
+          description: Owned by a graded assignment
+          type: boolean
         id:
           type: string
         isOwner:
@@ -16858,6 +16861,47 @@ paths:
       summary: Get a film linked and owned by a shared note’s owner
       tags:
         - Sharing
+  /api/public/notes/{token}/quizzes/{quizId}/answer:
+    get:
+      operationId: embeddedQuestionAnswer
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: quizId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Show one practice answer without checking it
+      tags:
+        - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/coding-inputs:
     get:
       operationId: embeddedCodingInputs
@@ -16957,6 +17001,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a shared quiz for signed-out visitors
+      tags:
+        - Sharing
+  /api/public/quizzes/{token}/answer:
+    get:
+      operationId: sharedQuestionAnswer
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Show one practice answer without checking it
       tags:
         - Sharing
   /api/public/quizzes/{token}/assets/{assetId}:
@@ -17256,6 +17336,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a quiz to view or take, without answers
+      tags:
+        - Quizzes
+  /api/quizzes/{id}/answer:
+    get:
+      operationId: quizQuestionAnswer
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Show one practice answer without checking it
       tags:
         - Quizzes
   /api/quizzes/{id}/bank-questions:

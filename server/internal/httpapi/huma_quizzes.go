@@ -52,6 +52,7 @@ type attemptDetailOutput struct {
 func (a *api) registerQuizzes(api huma.API) {
 	a.registerCoding(api)
 	const tag = "Quizzes"
+	registerQuestionReads(api, "/api/quizzes/{id}", "quiz", tag, a.practiceQuestion)
 	regWithMaxBody(api, http.MethodPost, "/api/quizzes", "createQuiz", tag, "Create a quiz", http.StatusCreated, materialRequestMaxBytes, a.createQuiz)
 	reg(api, http.MethodGet, "/api/quizzes/{id}", "getQuiz", tag, "Get a quiz to view or take, without answers", http.StatusOK, a.getQuiz)
 	reg(api, http.MethodGet, "/api/quizzes/{id}/edit", "getQuizForEdit", tag, "Get a quiz with its answers to edit it", http.StatusOK, a.getQuizForEdit)

@@ -1,6 +1,11 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
-import { useCheckQuizQuestion, useMaterial, useQuiz } from '@/api/hooks';
+import {
+  loadQuizAnswer,
+  useCheckQuizQuestion,
+  useMaterial,
+  useQuiz,
+} from '@/api/hooks';
 import type { Material } from '@/api/types';
 import { FileBanner } from '@/components/banners/FileBanner';
 import { isOutdatedBanner, SaveBanner } from '@/components/banners/SaveBanner';
@@ -369,6 +374,7 @@ function LiveQuizStudy({
       <AttemptBody
         control={control}
         embedded
+        loadAnswer={(id) => loadQuizAnswer(quiz.id, id)}
         name=""
         provenance={quiz.provenance}
         questions={questions}

@@ -72,6 +72,7 @@ import {
   gradeQuestions,
   isSentDrawing,
   learnerView,
+  reviewPart,
 } from './answerKeys';
 import {
   addHandInFile,
@@ -793,6 +794,24 @@ const mockCreditSettings: CreditSettings = {
 
 type GradeOneBody = { questionId: string; answers: Answers };
 
+function quizAnswer(material: Material | undefined, request: Request) {
+  if (material?.kind !== 'quiz' || material.assignmentId)
+    return new HttpResponse(null, { status: 404 });
+  const id = new URL(request.url).searchParams.get('questionId');
+  const question = db
+    .quizFromMaterial(material)
+    .questions.find((q) => q.id === id);
+  if (!question || questionIssues(question).length > 0)
+    return HttpResponse.json(
+      { errors: [{ message: 'question_no_answers' }] },
+      { status: 404 }
+    );
+  return HttpResponse.json({
+    ...question,
+    parts: question.parts.map(reviewPart),
+  });
+}
+
 function quizInputs(material: Material | undefined, questionId: string | null) {
   const question =
     material?.kind === 'quiz'
@@ -1323,6 +1342,9 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/quizzes/:token/answer', ({ params, request }) =>
+    quizAnswer(anonymousMaterial(String(params.token), 'quiz'), request)
+  ),
   http.get('/api/public/quizzes/:token/coding-inputs', ({ params, request }) =>
     quizInputs(
       anonymousMaterial(String(params.token), 'quiz'),
@@ -1418,6 +1440,16 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get(
+    '/api/public/notes/:token/quizzes/:quizId/answer',
+    ({ params, request }) => {
+      const note = anonymousMaterial(String(params.token), 'note');
+      return quizAnswer(
+        note && noteEmbeds(note).find((child) => child.id === params.quizId),
+        request
+      );
+    }
+  ),
   http.get(
     '/api/public/notes/:token/quizzes/:quizId/coding-inputs',
     ({ params, request }) => {
@@ -3592,6 +3624,12 @@ export const handlers = [
       questions: quiz.questions.map(learnerView),
     });
   }),
+  http.get('/api/quizzes/:id/answer', ({ params, request }) =>
+    quizAnswer(
+      db.materials.find((mt) => mt.id === params.id),
+      request
+    )
+  ),
   http.get('/api/quizzes/:id/coding-inputs', ({ params, request }) =>
     quizInputs(
       db.materials.find((mt) => mt.id === params.id && !mt.assignmentId),

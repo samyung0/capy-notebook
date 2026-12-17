@@ -3575,6 +3575,12 @@ export function useDeleteQuiz() {
     },
   });
 }
+export function loadQuizAnswer(quizId: string, questionId: string) {
+  return api.get<Question>(
+    `/quizzes/${quizId}/answer?questionId=${encodeURIComponent(questionId)}`
+  );
+}
+
 /** Checks one question of a quiz attempt: the server grades it, adds it to
  * the attempt (a new one when `attemptId` is missing or unknown) and returns
  * the attempt so far, with the key for each checked question. */

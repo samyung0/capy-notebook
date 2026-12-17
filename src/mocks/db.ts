@@ -4280,6 +4280,7 @@ export function quizFromMaterial(mt: Material): EditableQuiz {
     sharePath: mockSharePath(mt),
     ...(ownPractice.has(mt.id) ? { onlyYou: true } : {}),
     ...materialCover(mt.id),
+    graded: !!mt.assignmentId,
     workspaceId: mt.workspaceId,
     workspaceName: mt.workspaceName,
   };

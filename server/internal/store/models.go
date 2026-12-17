@@ -300,6 +300,7 @@ func rawOrNull(raw []byte) []byte {
 }
 
 type Quiz struct {
+	Graded         bool            `json:"graded,omitempty" doc:"Owned by a graded assignment"`
 	Revision       int64           `json:"revision"`
 	ID             string          `json:"id"`
 	UserID         string          `json:"-"`

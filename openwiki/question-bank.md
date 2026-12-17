@@ -2415,10 +2415,20 @@ entry points retain left alignment.
 
 ## Answer keys and server grading
 
-One rule for quizzes and the bank in every situation (Epo, 2026-10-06):
-reading to view or study never sends answer keys, accepted answers, marking
-schemes or worked solutions; editing sends them to whoever may edit; checking
-an answer or submitting an attempt returns the key for what was just checked.
+Initial quiz and bank reads for viewing or study omit answer keys, accepted
+answers, marking schemes and worked solutions. Editing sends them to whoever
+may edit. Checking or submitting returns the key for what was just checked.
+
+On ungraded quizzes **Show answer** sits left of Check. The app, shared
+quizzes and note embeds fetch a single question with its key on demand
+(`GET /api/quizzes/{id}/answer?questionId=…` or the corresponding
+`/api/public/quizzes/{token}/answer` and
+`/api/public/notes/{token}/quizzes/{quizId}/answer` routes). The read
+checks access just like the quiz or note and excludes staff code and hidden
+test cases. A graded assignment's own quiz is ineligible. The learner can
+hide the answer and continue editing the same draft. Revealing creates no
+attempt, grading call, answer event or mastery update. Check still grades
+the learner's own submission.
 Grading happens only on the server, and retakes and Try again are unlimited.
 Answer-free questions are `questions.LearnerView` (`server/internal/questions/questions.go`):
 part ids, blocks and marks, mcq options in stored order (with `multiple: true`

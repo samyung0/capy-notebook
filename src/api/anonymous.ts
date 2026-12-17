@@ -6,6 +6,7 @@ import type {
   AnonymousFilm,
   GradeAnonymousQuizReq,
   GradedQuestion,
+  Question,
 } from './types';
 
 /**
@@ -62,6 +63,19 @@ const ASSET_ROUTE = /\/assets\/([^/]+)$/;
  * route `assetUrl` names it by: its board JSON (workers/site/public.ts). */
 export const anonymousBoardUrl = (assetUrl: string) =>
   assetUrl.replace(ASSET_ROUTE, '/boards/$1');
+
+export function loadAnonymousQuizAnswer(
+  token: string,
+  questionId: string,
+  embedId?: string
+) {
+  const path = embedId
+    ? `notes/${token}/quizzes/${embedId}`
+    : `quizzes/${token}`;
+  return publicJson<Question>(
+    `/api/public/${path}/answer?questionId=${encodeURIComponent(questionId)}`
+  );
+}
 
 /** Checks one question of a shared quiz; the result carries its key, so the
  * page shows it and keeps it in this browser. An answered open part comes back

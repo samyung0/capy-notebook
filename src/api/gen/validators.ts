@@ -8953,6 +8953,21 @@ export const GetAnonymousNoteFilmResponse = zod.object({
 
 
 /**
+ * @summary Show one practice answer without checking it
+ */
+export const EmbeddedQuestionAnswerParams = zod.object({
+  "token": zod.string(),
+  "quizId": zod.string()
+})
+
+export const EmbeddedQuestionAnswerQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const EmbeddedQuestionAnswerResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
  * @summary Get hidden inputs for browser execution without expected outputs
  */
 export const EmbeddedCodingInputsParams = zod.object({
@@ -9064,6 +9079,20 @@ export const GetAnonymousQuizResponse = zod.object({
   "questions": zod.unknown(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
+
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const SharedQuestionAnswerParams = zod.object({
+  "token": zod.string()
+})
+
+export const SharedQuestionAnswerQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const SharedQuestionAnswerResponse = zod.record(zod.string(), zod.unknown())
 
 
 /**
@@ -9302,6 +9331,7 @@ export const CreateQuizResponse = zod.object({
   "y": zod.number().min(createQuizResponseCoverYMin).max(createQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9427,6 +9457,7 @@ export const GetQuizResponse = zod.object({
   "y": zod.number().min(getQuizResponseCoverYMin).max(getQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9487,6 +9518,20 @@ export const GetQuizResponse = zod.object({
   "workspaceId": zod.string(),
   "workspaceName": zod.string()
 })
+
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const QuizQuestionAnswerParams = zod.object({
+  "id": zod.string()
+})
+
+export const QuizQuestionAnswerQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const QuizQuestionAnswerResponse = zod.record(zod.string(), zod.unknown())
 
 
 /**
@@ -9643,6 +9688,7 @@ export const GetQuizForEditResponse = zod.object({
   "y": zod.number().min(getQuizForEditResponseCoverYMin).max(getQuizForEditResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9944,6 +9990,7 @@ export const UpdateQuizMetadataResponse = zod.object({
   "y": zod.number().min(updateQuizMetadataResponseCoverYMin).max(updateQuizMetadataResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -10055,6 +10102,7 @@ export const UpdateQuizSharingResponse = zod.object({
   "y": zod.number().min(updateQuizSharingResponseCoverYMin).max(updateQuizSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),

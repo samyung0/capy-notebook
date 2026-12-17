@@ -2354,6 +2354,7 @@ func (s *Store) quizFromMaterial(mt Material) (Quiz, error) {
 		topics = []string{}
 	}
 	return Quiz{
+		Graded:   mt.AssignmentID != "",
 		Revision: mt.Revision,
 		ID:       mt.ID, Name: mt.Title, WorkspaceID: mt.WorkspaceID, WorkspaceName: mt.WorkspaceName,
 		Topics: topics, ScopeFileNames: mt.ScopeFileNames, Questions: questions, CreatedAt: mt.CreatedAt,

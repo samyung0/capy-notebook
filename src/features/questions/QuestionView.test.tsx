@@ -26,6 +26,18 @@ it('shows a coding prompt and samples, keeping hidden tests out of its preview a
   expect(html).not.toContain('private-');
 });
 
+it('labels a revealed choice in the order shown to the learner', () => {
+  const question = exampleQuestion('q', {
+    correct: [1],
+    options: ['Nucleus', 'Mitochondria', 'Ribosome'],
+    type: 'mcq',
+  });
+  const html = renderToStaticMarkup(
+    <AnswerView order={[1, 2, 0]} part={question.parts[0]} />
+  );
+  expect(html.replace(TAG, '')).toBe('A.Mitochondria');
+});
+
 it('typesets bare LaTeX answers and joins a plain degree unit to each value', () => {
   const answer = (accepted: string[], unit?: string) =>
     renderToStaticMarkup(

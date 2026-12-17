@@ -357,6 +357,7 @@ func FromWorkspaces(ws []store.Workspace) []Workspace {
 // Quiz is the response contract. Questions stay opaque (the frontend owns the
 // polymorphic Question union) so we surface them as a free-form array.
 type Quiz struct {
+	Graded        bool             `json:"graded,omitempty" doc:"Owned by a graded assignment"`
 	Revision      int64            `json:"revision"`
 	ID            string           `json:"id"`
 	Name          string           `json:"name"`
@@ -388,6 +389,7 @@ type Quiz struct {
 
 func FromQuiz(q store.Quiz) Quiz {
 	out := Quiz{
+		Graded:   q.Graded,
 		Revision: q.Revision,
 		ID:       q.ID, Name: q.Name, WorkspaceID: q.WorkspaceID, WorkspaceName: q.WorkspaceName,
 		Topics: q.Topics, Questions: decodeQuestions(q.Questions), CreatedAt: q.CreatedAt,

@@ -150,6 +150,9 @@ func TestCopyQuizToGradedQuizRoute(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT id FROM materials WHERE assignment_id=$1`, first).Scan(&owned); err != nil {
 		t.Fatal(err)
 	}
+	if rec := doReq(t, h, http.MethodGet, "/api/quizzes/"+owned+"/answer?questionId=q1", "u_owner", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("graded quiz practice answer: %d %s", rec.Code, rec.Body.String())
+	}
 	// A graded quiz's own quiz is no practice quiz to start from.
 	if rec := copyOf(owned, "u_owner", "Term 2"); rec.Code != http.StatusNotFound {
 		t.Fatalf("a graded quiz's quiz copied: status = %d body=%s", rec.Code, rec.Body.String())
