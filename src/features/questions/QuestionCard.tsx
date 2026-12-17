@@ -459,7 +459,7 @@ function BlocksColumn({
             const { importChemical } = await import(
               '@/features/chemistry/panel'
             );
-            const result = await importChemical(false);
+            const result = await importChemical();
             if (result && file.current)
               await placePicture(result.file, at, null);
           }}

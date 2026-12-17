@@ -6,6 +6,8 @@
  */
 
 export interface DrawingPictureLink {
+  modelUrl?: string;
+  sizeBytes?: number;
   sourceId: string;
   url: string;
 }

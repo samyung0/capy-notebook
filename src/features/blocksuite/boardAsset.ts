@@ -6,6 +6,7 @@ import {
   type LoadedAsset,
   loadAsset,
 } from '@/features/materials/assetLoader';
+import { linkedPicture, modelAsset, sharedPicture } from '@/lib/modelPicture';
 import { toBase64 } from './base64';
 import type { BoardImages } from './boardImages';
 import type { BoardJson } from './boardJson';
@@ -68,14 +69,15 @@ export async function pictureFromAsset(
   url?: string
 ): Promise<Blob> {
   if (!url) {
-    const { blob } = await loadAsset(assetId);
+    const { blob, sizeBytes } = await loadAsset(assetId);
     if (!blob) throw new Error('picture asset without a file');
-    return blob;
+    return linkedPicture(blob, assetId, sizeBytes);
   }
   const response = await fetch(url);
   if (!response.ok)
     throw new Error(`picture asset fetch failed: ${response.status}`);
-  return response.blob();
+  const blob = await response.blob();
+  return modelAsset(assetId) ? sharedPicture(blob, assetId, url) : blob;
 }
 
 /** A board whose images are its material's `image` editor assets, uploaded at
@@ -107,7 +109,7 @@ export function assetImages(
       }
       if (asset.purpose !== 'image' || !asset.blob) return null;
       return {
-        file: asset.blob,
+        file: linkedPicture(asset.blob, id, asset.sizeBytes),
         foreign: asset.materialId !== materialId,
       };
     },

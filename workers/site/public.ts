@@ -19,12 +19,13 @@ import {
  * visitor's IP, which the rate limit keys on.
  *
  *   GET /p/{quizzes|flashcards|notes}/{token}/assets/{assetId} → image bytes
+ *   GET /p/{quizzes|flashcards|notes}/{token}/models/{assetId} → model JSON on demand
  *   GET /p/notes/{token}/assets/{assetId} → 302 to the audio's link
  *   GET /p/{quizzes|notes}/{token}/boards/{assetId} → a board's board JSON
  */
 
 const ROUTE =
-  /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards)\/(asset_[A-Za-z0-9_-]{1,64})$/;
+  /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards|models)\/(asset_[A-Za-z0-9_-]{1,64})$/;
 /** Workers Cache (wrangler.jsonc) keeps a shared render for five minutes and
  * answers repeats without running the Worker; browsers revalidate every time,
  * so an unshared item disappears once the cached copy expires. */
@@ -127,7 +128,7 @@ export async function handlePublicRequest(
     return respond(null, 405, { Allow: 'GET, HEAD' });
   const head = (response: Response) =>
     request.method === 'HEAD' ? new Response(null, response) : response;
-  const path = `/api/public/${kind}/${token}/${route}/${assetId}`;
+  const path = `/api/public/${kind}/${token}/${route === 'models' ? 'assets' : route}/${assetId}`;
   const upstream = await fetcher(
     new Request(`${apiOrigin}${path}`, {
       headers: {
@@ -166,7 +167,23 @@ export async function handlePublicRequest(
     );
   const asset = JSON.parse(
     new TextDecoder().decode(await bounded(upstream.body, JSON_LIMIT))
-  ) as { contentType?: unknown; url?: unknown };
+  ) as { contentType?: unknown; url?: unknown; modelUrl?: unknown };
+  if (route === 'models') {
+    if (typeof asset.modelUrl !== 'string') return error(404);
+    const model = await fetcher(asset.modelUrl, {
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!model.ok) {
+      await model.body?.cancel();
+      return error(503);
+    }
+    return head(
+      respond(await bounded(model.body, 256 * 1024), 200, {
+        'Cache-Control': 'no-store',
+        'Content-Type': 'application/json',
+      })
+    );
+  }
   if (typeof asset.url !== 'string' || typeof asset.contentType !== 'string')
     return error(503);
   if (kind === 'notes' && AUDIO_TYPES.has(asset.contentType))

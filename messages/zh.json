@@ -4276,7 +4276,6 @@
   "chem_view": "開啟 3D",
   "chem_rotate": "拖曳旋轉，雙指或滾動縮放。",
   "chem_share": "讀者可開啟模型並查看座標。",
-  "chem_still": "只會將此視角儲存為圖片。",
   "chem_unavailable": "此裝置無法顯示 3D 模型。",
   "chem_place": "插入",
   "chem_ready": "插入前請預覽結果。",

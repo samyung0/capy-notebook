@@ -6,6 +6,7 @@ import {
   boardFromJson,
   boardToJson,
 } from '@/features/blocksuite/boardJson';
+import { modelAsset, splitPicture } from '@/lib/modelPicture';
 import { coverEmbed, forgetCoverImage } from './covers';
 import {
   cancelMockUpload,
@@ -52,7 +53,7 @@ const assets: Record<
     name: 'animal-cell.svg',
     url: svgUrl(cellDiagram),
   },
-  asset_mock_glycine: {
+  asset_model_glycine: {
     contentType: 'image/webp',
     name: 'glycine.webp',
     url: glycine,
@@ -64,7 +65,9 @@ export const mockSvgAsset = (id: string, name: string, svg: string) => {
   assets[id] = { name, url: svgUrl(svg) };
 };
 
+const models = new Map<string, string>();
 type MockAssetUpload = {
+  model3d?: boolean;
   contentType: string;
   name: string;
   purpose: 'image' | 'audio';
@@ -73,10 +76,7 @@ type MockAssetUpload = {
 
 // Uploads keep their bytes as an object URL so resolve serves them back; a
 // bank question's names no material.
-const uploads = new Map<
-  string,
-  { contentType: string; materialId?: string; name: string; purpose: string }
->();
+const uploads = new Map<string, MockAssetUpload & { materialId?: string }>();
 
 /** Board assets (base64 snapshots), served as board JSON as the server keeps
  * them in their rows: e.g. a drawing question's sample answer. */
@@ -124,7 +124,19 @@ export const embeds: EditorAssetItem[] = [
   coverEmbed,
 ];
 
+async function mockModel(id: string) {
+  if (id === 'asset_model_glycine')
+    return HttpResponse.json((await import('./fixtures/glycine.json')).default);
+  const model = models.get(id);
+  return model
+    ? HttpResponse.text(model)
+    : new HttpResponse(null, { status: 404 });
+}
 export const editorAssetHandlers = [
+  http.get('/api/mock-model/:id', ({ params }) => mockModel(String(params.id))),
+  http.get('/p/:kind/:token/models/:id', ({ params }) =>
+    mockModel(String(params.id))
+  ),
   // Signed-out share pages load images, and a quiz's canvas boards, through
   // the site Worker's routes.
   http.get('/p/:kind/:token/boards/:assetId', ({ params }) => {
@@ -148,18 +160,30 @@ export const editorAssetHandlers = [
       const body = (await request.json()) as MockAssetUpload;
       return openMockUpload(body);
     }),
-    http.post(`${base}/:uploadId/complete`, ({ params }) => {
+    http.post(`${base}/:uploadId/complete`, async ({ params }) => {
       const upload = takeMockUpload<MockAssetUpload>(String(params.uploadId));
       if (upload instanceof Response) return upload;
       const { bytes, metadata: body } = upload;
-      const id = `asset_mock_${crypto.randomUUID()}`;
+      const id = `asset_${body.model3d ? 'model' : 'mock'}_${crypto.randomUUID()}`;
+      let still = bytes;
+      if (body.model3d) {
+        const split = await splitPicture(bytes);
+        still = split.still;
+        const ref = JSON.parse(split.model) as { assetId?: string };
+        models.set(
+          id,
+          ref.assetId
+            ? await (await mockModel(ref.assetId)).text()
+            : split.model
+        );
+      }
       uploads.set(id, {
         ...body,
         materialId: base.startsWith('/api/materials')
           ? String(params.id)
           : undefined,
       });
-      assets[id] = { name: body.name, url: URL.createObjectURL(bytes) };
+      assets[id] = { name: body.name, url: URL.createObjectURL(still) };
       return HttpResponse.json(
         {
           assetId: id,
@@ -205,8 +229,11 @@ export const editorAssetHandlers = [
     forgetCoverImage(String(params.id));
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get('/api/editor-assets/:id/resolve', async ({ params }) => {
-    const resolved = await resolveMockAsset(String(params.id));
+  http.get('/api/editor-assets/:id/resolve', async ({ params, request }) => {
+    const resolved = await resolveMockAsset(
+      String(params.id),
+      new URL(request.url).searchParams.get('model') === '1'
+    );
     return resolved
       ? HttpResponse.json(resolved)
       : new HttpResponse(null, { status: 404 });
@@ -226,7 +253,7 @@ export const editorAssetHandlers = [
 ];
 
 /** An asset as `resolve` answers it, or null where it 404s. */
-async function resolveMockAsset(id: string) {
+async function resolveMockAsset(id: string, model = false) {
   const board = mockBoardAssets.get(id);
   if (board !== undefined)
     return {
@@ -246,7 +273,8 @@ async function resolveMockAsset(id: string) {
     materialId: uploads.get(id)?.materialId,
     name: asset.name,
     purpose: uploads.get(id)?.purpose ?? 'image',
-    sizeBytes: asset.url.length,
+    sizeBytes: uploads.get(id)?.sizeBytes ?? asset.url.length,
+    ...(model && modelAsset(id) && { modelUrl: '/api/mock-model/' + id }),
     url: asset.url,
   };
 }

@@ -203,8 +203,10 @@ type drawingOutput struct {
 }
 
 type drawingPictureLink struct {
-	SourceID string `json:"sourceId"`
-	URL      string `json:"url"`
+	ModelURL  string `json:"modelUrl,omitempty"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"`
+	SourceID  string `json:"sourceId"`
+	URL       string `json:"url"`
 }
 
 func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutput, error) {
@@ -247,7 +249,15 @@ func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutpu
 		if err != nil {
 			return nil, hErr(err)
 		}
-		out.Body.Pictures = append(out.Body.Pictures, drawingPictureLink{SourceID: picture.SourceID, URL: link})
+		item := drawingPictureLink{SourceID: picture.SourceID, URL: link}
+		if key := imagecheck.ModelKey(picture.Object.Key); key != "" {
+			item.ModelURL, err = a.blob.PresignStableGet(ctx, key)
+			if err != nil {
+				return nil, hErr(err)
+			}
+			item.SizeBytes = picture.Object.Bytes
+		}
+		out.Body.Pictures = append(out.Body.Pictures, item)
 	}
 	return out, nil
 }
@@ -339,7 +349,14 @@ func checkedPictures(in []drawingPicture) ([]string, error) {
 		if len(picture.Data) > fieldlimits.BoardPictureBytes {
 			return nil, huma.Error422UnprocessableEntity("a picture on this drawing is too big")
 		}
-		format, width, height, err := imagecheck.Size(bytes.NewReader(picture.Data))
+		still, model, _, err := imagecheck.SplitPicture(picture.Data)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		format, width, height, err := imagecheck.Size(bytes.NewReader(still))
+		if model != nil && format == "gif" {
+			return nil, huma.Error400BadRequest("invalid model still")
+		}
 		contentType, allowed := drawingPictureTypes[format]
 		if err != nil || !allowed {
 			return nil, huma.Error400BadRequest("a picture on this drawing is not a WebP, JPEG, PNG or GIF")
@@ -377,12 +394,27 @@ func pictureBytes(in []drawingPicture) int64 {
 func (a *api) putDrawingPictures(ctx context.Context, w *drawingWrites, folder string, pictures []drawingPicture, types []string) ([]store.DrawingPicture, error) {
 	out := make([]store.DrawingPicture, 0, len(pictures))
 	for i, picture := range pictures {
+		still, model, err := a.splitModelPicture(ctx, userID(ctx), picture.Data)
+		if err != nil {
+			return nil, err
+		}
+		ext := drawingExtension(types[i])
+		if model != nil {
+			ext = ".model" + ext
+		}
 		object := store.DrawingObject{
-			Key:   "drawings/" + folder + "/" + store.ObjectKeyID("img") + drawingExtension(types[i]),
+			Key:   "drawings/" + folder + "/" + store.ObjectKeyID("img") + ext,
 			Bytes: int64(len(picture.Data)),
 			Type:  types[i],
 		}
-		if _, err := a.blob.PutObjectOnce(ctx, object.Key, bytes.NewReader(picture.Data), object.Type, drawingCache); err != nil {
+		if model != nil {
+			key := object.Key + ".json"
+			if _, err := a.blob.PutObjectOnce(ctx, key, bytes.NewReader(model), "application/json", drawingCache); err != nil {
+				return nil, err
+			}
+			w.keys = append(w.keys, key)
+		}
+		if _, err := a.blob.PutObjectOnce(ctx, object.Key, bytes.NewReader(still), object.Type, drawingCache); err != nil {
 			return nil, err
 		}
 		w.keys = append(w.keys, object.Key)

@@ -2882,7 +2882,10 @@ content. Never point the ordinary app migrator at `bank`.
    `concat("/file/capy-notebook-question-bank-public", http.request.uri.path)`
    and preserves the query. A Configuration Rule for the same hostname sets
    origin SSL to Full (strict). Stored asset URLs use the hostname root plus
-   the content-hash filename. Verify a published object in a browser: HTTP 200,
+   the content-hash filename. For public 3D bank figures allow cross-origin
+   GET of the public JSON companion from the app and shared page origins.
+   Check Open 3D on a published figure from each origin. The image can load
+   even when CORS blocks the JSON. Verify a published object in a browser: HTTP 200,
    the expected image content type, immutable cache headers and a Cloudflare
    cache hit after warming.
 4. Production comments require `BANK_COMMENT_EMAIL` and the existing email

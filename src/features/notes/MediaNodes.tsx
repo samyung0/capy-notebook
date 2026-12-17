@@ -102,7 +102,7 @@ export const MediaPlaceholderElement = withHOC(
     const content = PLACEHOLDER_COPY[purpose];
 
     const replaceCurrentPlaceholder = useCallback(
-      async (file: File, model3d?: string) => {
+      async (file: File) => {
         if (!canCreateAssets || !editor.api.findPath(element)) return;
         const refusal = isVideoFile(file)
           ? m.editor_video_disabled()
@@ -134,7 +134,6 @@ export const MediaPlaceholderElement = withHOC(
           const node = {
             ...mediaNodeFromAsset(asset),
             placeholderId: id,
-            ...(model3d ? { model3d } : {}),
           };
           editor.tf.withoutSaving(() => {
             editor.tf.removeNodes({ at: path });
@@ -312,9 +311,8 @@ export const MediaPlaceholderElement = withHOC(
               const { importChemical } = await import(
                 '@/features/chemistry/panel'
               );
-              const result = await importChemical(true);
-              if (result)
-                await replaceCurrentPlaceholder(result.file, result.model3d);
+              const result = await importChemical();
+              if (result) await replaceCurrentPlaceholder(result.file);
             }}
             type="button"
           >
@@ -453,7 +451,6 @@ function ReplaceImageButton({
       // block may have been deleted while the upload ran.
       const at = editor.api.findPath(node);
       if (at) {
-        editor.tf.unsetNodes('model3d', { at });
         editor.tf.setNodes({ assetId, contentType, name, sizeBytes }, { at });
       }
     } catch (cause) {

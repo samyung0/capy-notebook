@@ -2395,8 +2395,8 @@ Client export diagnostic: `node bench/editor/scripts/export-probe-server.mjs`, t
 
 ### Chemistry and image import
 
-- `src/features/chemistry/source.test.ts` covers source size, single structures, reaction components and coordinate checks. `src/features/blocksuite/canvasCopy.test.ts` checks model removal on a question copy.
-- `collaboration-rs/crates/server/src/board_agent/tests.rs` covers moves and replacements of model-backed pictures.
+- `src/features/chemistry/source.test.ts` covers source size, single structures, reaction components and coordinate checks. `src/lib/modelPicture.test.ts` checks shared and bank viewer routes and private copies. `src/features/quizzes/drawing/drawingBoards.test.ts` checks lazy model reads and repeat saves by reference.
+- `server/internal/imagecheck/model_test.go` covers bounded picture uploads. `server/internal/httpapi/model_picture_test.go` checks permission, combined charges, copying, orphan checks and saving an assignment twice. `server/internal/bank/assets_test.go` checks immutable public model pairs. `server/cmd/api/blob_workers_test.go` covers companion deletion failures. `workers/site/public.test.ts` covers shared model reads.
 - `pipeline/tests/test_decoder_sandbox.py` checks collection without waitid.
 - `server/internal/assetthumb/assetthumb_test.go` covers 2× and 3× PNG averages, lossless WebP averaging and general scaler selection.
-- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, the enlarged picture viewer, WebP upload, a still and inline alert without WebGL, editable equations, flashcard stills and 1440 × 720 reaction insertion in quizzes.
+- `e2e/editor/chemistry.spec.ts` checks note and 360 px workspace model reopening, the enlarged picture viewer, WebP upload, a still and inline alert without WebGL, editable equations, on-demand flashcard model requests and 1440 × 720 reaction insertion in quizzes.

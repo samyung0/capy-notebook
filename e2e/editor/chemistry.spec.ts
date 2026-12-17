@@ -168,9 +168,11 @@ test('a chemical equation stays editable in the note formula field', async ({
     .toContain('Mn');
 });
 
-test('a flashcard gets the selected still inside its edit dialog', async ({
-  page,
-}) => {
+test('a flashcard fetches its model only on Open 3D', async ({ page }) => {
+  const fetched: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/mock-model/')) fetched.push(r.url());
+  });
   await page.goto('/materials/dk_1');
   await page
     .getByRole('button', { exact: true, name: m.flashcards_edit_card() })
@@ -180,7 +182,10 @@ test('a flashcard gets the selected still inside its edit dialog', async ({
   await edit.getByRole('button', { name: m.chem_structure() }).click();
   await previewModel(page);
   await expect(edit.locator('img').first()).toBeVisible();
-  await expect(edit.getByRole('button', { name: m.chem_view() })).toHaveCount(
-    0
-  );
+  const open = edit.getByRole('button', { name: m.chem_view() }).first();
+  await expect(open).toBeVisible();
+  expect(fetched).toHaveLength(0);
+  await open.click();
+  await expect(panel(page).locator('canvas')).toBeVisible();
+  expect(fetched).toHaveLength(1);
 });

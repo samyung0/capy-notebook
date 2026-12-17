@@ -10,7 +10,7 @@ import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
-import { CardImage } from './CardView';
+import { CardImage, CardModel } from './CardView';
 
 /** A note shows one card front at a time. The picker mounts its list only
  * while open, and selecting by id keeps the same card through peer edits. */
@@ -140,6 +140,7 @@ export function NoteCardDeck({
           />
         </button>
       )}
+      <CardModel assetId={card?.image?.assetId} />
     </div>
   );
 }

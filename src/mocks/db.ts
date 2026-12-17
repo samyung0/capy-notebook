@@ -3569,7 +3569,7 @@ materials.push(
           .find((note) => note.id === 'mat_note_bio_feature_matrix')!
           .value.filter(
             (node) =>
-              !('model3d' in node) &&
+              !('assetId' in node && node.assetId === 'asset_model_glycine') &&
               ['img', 'chart', 'graph'].includes(node.type)
           )
       ),

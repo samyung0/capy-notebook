@@ -33,7 +33,7 @@ const render = async (
     flattenStudyBlocks(value, labels),
     format,
     labels,
-    { asset_mock_cell_diagram: image.data, asset_mock_glycine: image.data },
+    { asset_mock_cell_diagram: image.data, asset_model_glycine: image.data },
     'https://capy.test/materials/note',
     async () => image
   );

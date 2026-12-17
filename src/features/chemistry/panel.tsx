@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { BOARD_CATALOG } from '@/api/board.generated';
 import { Button } from '@/components/ui/Button';
 import {
   DialogFooter,
@@ -11,6 +12,8 @@ import {
 import { Textarea } from '@/components/ui/TextArea';
 import { EditorHoldScope } from '@/features/collaboration/CollaborationHold';
 import { m } from '@/i18n';
+import { fitImageOffThread } from '@/lib/fitImageOffThread';
+import { type ModelLoader, modelPicture } from '@/lib/modelPicture';
 import { useChemistryDialog } from './host';
 import { equation, picture, showModel, structure } from './render';
 import { bounded, FORMATS, SOURCE_LIMIT, smilesParts } from './source';
@@ -21,12 +24,11 @@ const SMILES_FILE = /\.(smi|smiles)$/i;
 
 export interface ChemicalImage {
   file: File;
-  model3d?: string;
 }
 type Request =
   | { kind: 'equation' }
-  | { kind: 'image'; live: boolean }
-  | { kind: 'view'; model: string; still: string };
+  | { kind: 'image' }
+  | { kind: 'view'; model: ModelLoader; still: string };
 type Output = ChemicalImage | string | undefined;
 type Preview =
   | { img: HTMLImageElement }
@@ -72,11 +74,12 @@ function Panel({
       let pose: number[] | undefined;
       let text: string;
       if (request.kind === 'view') {
-        if (request.model.length > SOURCE_LIMIT * 2)
-          throw new Error('Model too large');
+        const model = await request.model(signal);
+        if (signal.aborted) return;
+        if (model.length > SOURCE_LIMIT * 2) throw new Error('Model too large');
         const parsed = z
           .object({ data: z.string(), pose: z.array(z.number()).length(8) })
-          .parse(JSON.parse(request.model));
+          .parse(JSON.parse(model));
         text = parsed.data;
         pose = parsed.pose;
       } else if (math || paste) {
@@ -128,15 +131,20 @@ function Panel({
     }
     setBusy(true);
     try {
-      const live =
-        'canvas' in result && request.kind === 'image' && request.live;
-      const model3d = live
-        ? JSON.stringify({ data: result.data, pose: result.pose() })
-        : undefined;
       const file = await picture(
         'img' in result ? result.img : result.capture()
       );
-      if (!current.current?.signal.aborted) close({ file, model3d });
+      const saved =
+        'canvas' in result
+          ? modelPicture(
+              await fitImageOffThread(
+                file,
+                BOARD_CATALOG.limits.BOARD_IMAGE_MAX
+              ),
+              JSON.stringify({ data: result.data, pose: result.pose() })
+            )
+          : file;
+      if (!current.current?.signal.aborted) close({ file: saved });
     } catch {
       setBusy(false);
       setError(m.chem_timeout());
@@ -271,9 +279,7 @@ function Panel({
       )}
       {three && !error && (
         <p className="text-sm">
-          {m.chem_rotate()}{' '}
-          {request.kind === 'image' &&
-            (request.live ? m.chem_share() : m.chem_still())}
+          {m.chem_rotate()} {request.kind === 'image' && m.chem_share()}
         </p>
       )}
       {!view && (
@@ -325,14 +331,14 @@ function openPanel(request: Request) {
     });
   });
 }
-export async function importChemical(live: boolean) {
-  const result = await openPanel({ kind: 'image', live });
+export async function importChemical() {
+  const result = await openPanel({ kind: 'image' });
   return typeof result === 'object' ? result : undefined;
 }
 export async function insertEquation() {
   const result = await openPanel({ kind: 'equation' });
   return typeof result === 'string' ? result : undefined;
 }
-export function openModel(model: string, still: string) {
+export function openModel(model: ModelLoader, still: string) {
   return openPanel({ kind: 'view', model, still });
 }

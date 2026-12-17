@@ -636,9 +636,6 @@ const BOARD_PROPS: Record<(typeof BOARD_CATALOG.props)[number]['name'], Field> =
   {
     // A question's answer area's top left, [x, y] (boardArea.ts).
     area: opt(plain(isPair)),
-    model3d: opt(
-      plain((value) => typeof value === 'string' && value.length <= 256 * 1024)
-    ),
   };
 
 const tables = new Map<BoardKind, Record<string, Table>>();

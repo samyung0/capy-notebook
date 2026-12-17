@@ -203,6 +203,32 @@ describe('anonymous material routes', () => {
     expect(image).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['quizzes', 'flashcards', 'notes'])(
+    'reads a %s model through its picture permission',
+    async (kind) => {
+      const mock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          Response.json({
+            contentType: 'image/png',
+            modelUrl: 'https://b2.example.test/x.json',
+            url: 'https://b2.example.test/x',
+          })
+        )
+        .mockResolvedValueOnce(Response.json({ data: 'model' }));
+      const response = await handleSiteRequest(
+        request(`/p/${kind}/${TOKEN}/models/asset_model_abc`),
+        env,
+        mock
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data: 'model' });
+      expect((mock.mock.calls[0][0] as Request).url).toContain(
+        '/assets/asset_model_abc'
+      );
+      expect(mock.mock.calls[1][0]).toBe('https://b2.example.test/x.json');
+    }
+  );
   it.each(['quizzes', 'flashcards'])(
     'serves %s images as raster bytes only',
     async (kind) => {

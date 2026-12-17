@@ -2148,13 +2148,6 @@ export const BOARD_CATALOG = {
   ],
   "props": [
     {
-      "flavour": "affine:image",
-      "name": "model3d",
-      "boards": [
-        "workspace"
-      ]
-    },
-    {
       "flavour": "affine:page",
       "name": "area",
       "boards": [

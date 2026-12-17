@@ -3,6 +3,7 @@ import { CategoryChart } from '@/components/charts/CategoryChart';
 import { PlotChart } from '@/components/charts/PlotChart';
 import { Icon } from '@/components/ui/Icon';
 import {
+  OpenModelButton,
   RemovedMedia,
   useResolvedAsset,
 } from '@/features/materials/MediaAssetView';
@@ -170,6 +171,10 @@ function Figure({
         onError={onError}
         src={src}
         width={block.width}
+      />
+      <OpenModelButton
+        assetId={'assetId' in block.image ? block.image.assetId : undefined}
+        still={src}
       />
       {block.attribution && (
         <figcaption className="mt-1 text-fg-muted text-xs">

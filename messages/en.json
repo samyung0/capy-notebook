@@ -4485,7 +4485,6 @@
   "chem_view": "Open 3D",
   "chem_rotate": "Drag to rotate. Pinch or scroll to zoom.",
   "chem_share": "Readers can open the model and inspect its coordinates.",
-  "chem_still": "Only this view will be saved as an image.",
   "chem_unavailable": "3D view unavailable on this device.",
   "chem_place": "Insert",
   "chem_ready": "Preview the result before inserting.",

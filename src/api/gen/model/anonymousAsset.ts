@@ -10,5 +10,6 @@ export interface AnonymousAsset {
   readonly $schema?: string;
   contentType: string;
   expiresAt: string;
+  modelUrl?: string;
   url: string;
 }

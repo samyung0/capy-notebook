@@ -277,9 +277,9 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
   override renderGfxBlock() {
     const blobUrl = this.blobUrl;
     const { rotate, size: rawSize, caption = 'Image' } = this.model.props;
-    const modelLabel = this.model.props.model3d
-      ? this.std.host.closest<HTMLElement>('[data-open-model-label]')?.dataset.openModelLabel
-      : null;
+    const modelLabel = this.model.props.sourceId && this.std.host
+      .closest<HTMLElement & { modelLabel?: (source: string) => string | undefined }>('.capy-board')
+      ?.modelLabel?.(this.model.props.sourceId);
     const size = rawSize ?? 0;
     this._resetLodSource(blobUrl);
 

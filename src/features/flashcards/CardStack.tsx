@@ -5,7 +5,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SrsRating } from '@/lib/srs';
 import { useHydrated } from '@/lib/useHydrated';
-import { CardBackFace, CardFront } from './CardView';
+import { CardBackFace, CardFront, CardModel } from './CardView';
 
 /* The study card, shared by flashcard study (study page, shared page, note
    embed), the review session and the card dialog's preview. Its front reads
@@ -209,6 +209,7 @@ function StudyCard({
           {face(flipped)}
         </div>
       </button>
+      {!flipped && !inert && <CardModel assetId={card.image?.assetId} />}
       {flipped && ratings && (
         <div className="px-3 pt-2 pb-3">
           <RatingTiles chosen={rated} onRate={(rating) => onRate?.(rating)} />

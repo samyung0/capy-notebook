@@ -2,6 +2,7 @@ import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import { ImageUnreadableError, imageLimit } from '@/lib/fitImage';
 import { pngFromSvg } from '@/lib/svgImage';
+import { modelFile } from './modelPicture';
 
 export interface FitRequest {
   file: File;
@@ -32,6 +33,14 @@ export async function fitImageOffThread(
     signal,
   }: { maxSide?: number; quality?: number; signal?: AbortSignal } = {}
 ) {
+  if (modelFile(picked)) {
+    signal?.throwIfAborted();
+    if (picked.size > maxBytes)
+      throw new CopyError(
+        m.editor_import_too_large({ mb: Math.round(maxBytes / 1024 / 1024) })
+      );
+    return picked;
+  }
   const png = await pngFromSvg(picked).catch((error: unknown) => {
     throw error instanceof ImageUnreadableError
       ? new CopyError(m.image_unreadable())

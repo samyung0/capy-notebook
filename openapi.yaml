@@ -234,6 +234,8 @@ components:
         expiresAt:
           format: date-time
           type: string
+        modelUrl:
+          type: string
         url:
           type: string
       required:
@@ -3617,6 +3619,11 @@ components:
     DrawingPictureLink:
       additionalProperties: false
       properties:
+        modelUrl:
+          type: string
+        sizeBytes:
+          format: int64
+          type: integer
         sourceId:
           type: string
         url:

@@ -3121,12 +3121,11 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
       !refusesAdds(gfx.doc);
     if (!editable()) return;
     const { importChemical } = await import('@/features/chemistry/panel');
-    const result = await importChemical(kind === 'workspace');
+    const result = await importChemical();
     if (!result || !editable()) return;
     gfx.tool.setTool(DefaultTool);
     await addImages(std, [result.file], {
       maxWidth: MAX_IMAGE_WIDTH,
-      model3d: result.model3d,
     }).catch(() => undefined);
     if (this.isConnected) this.placed();
   }

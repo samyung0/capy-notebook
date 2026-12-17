@@ -1834,3 +1834,7 @@ also bounds.
 
 Item banks are capped by their owner's plan the same way (5 banks of 100
 questions on Free, 50 of 2,000 on Pro; question-bank.md, Item banks).
+
+## 3D picture storage
+
+[Picture uploads](../server/internal/imagecheck/model.go) reserve the still, model and 12-byte upload footer together. A stored picture owns one raster key and an optional JSON companion at that key plus `.json`. A model adds no document payload or second placement. Existing picture count, single-file and aggregate byte limits apply. The combined upload size is the charge, including transport framing. A reference on a later save uses padding to preserve that charge. The server checks the caller’s read access and the exact companion length before copying. Normal raster reads and drawing jobs receive only the still.

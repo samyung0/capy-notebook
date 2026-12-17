@@ -314,7 +314,6 @@ export async function addImages(
   std: BlockStdScope,
   files: File[],
   options: {
-    model3d?: string;
     point?: IVec;
     maxWidth?: number;
     shouldTransformPoint?: boolean; // determines whether we should use `toModelCoord` to convert the point
@@ -404,7 +403,6 @@ export async function addImages(
         flavour,
         blockProps: {
           ...props,
-          ...(options.model3d ? { model3d: options.model3d } : {}),
           sourceId: result.value,
           index: gfx.layer.generateIndex(),
         },

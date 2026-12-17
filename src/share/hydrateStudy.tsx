@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { USE_MSW } from '@/api/auth';
 import { AppToaster } from '@/components/app/AppToaster';
+import { ChemistryDialogHost } from '@/features/chemistry/host';
 import { StudyPage } from './StudyPage';
 
 /* A shared quiz or flashcard set (`page`, from hydrateQuiz.tsx or
@@ -18,5 +19,10 @@ export async function hydrateStudy(page: ReactNode) {
   hydrateRoot(document.getElementById('root')!, <StudyPage>{page}</StudyPage>);
 
   const extras = document.body.appendChild(document.createElement('div'));
-  createRoot(extras).render(<AppToaster />);
+  createRoot(extras).render(
+    <>
+      <AppToaster />
+      <ChemistryDialogHost />
+    </>
+  );
 }

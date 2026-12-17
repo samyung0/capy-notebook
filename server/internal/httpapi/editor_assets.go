@@ -50,6 +50,7 @@ func init() {
 func imagePurpose(purpose string) bool { return purpose == "image" || purpose == "cover" }
 
 type reserveEditorAssetRequest struct {
+	Model       bool   `json:"model3d,omitempty"`
 	Name        string `json:"name"`
 	Purpose     string `json:"purpose"`
 	SizeBytes   int64  `json:"sizeBytes"`
@@ -278,6 +279,10 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 		return uploadStart{}, err
 	}
 	assetID := randID("asset")
+	if in.Model {
+		assetID = randID("asset_model")
+		ext = ".model" + ext
+	}
 	uploadID := randID("eau")
 	incoming := incomingObjectKey(uploadID, store.ObjectKeyID("blob")+ext)
 	if _, _, err := a.s.CreateEditorAssetReservation(ctx, store.NewEditorAssetReservation{
@@ -325,6 +330,9 @@ func (a *api) checkEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 // takes cover images alone (its purpose may be left out), and a material's
 // editor-assets route none.
 func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetScope) (name, ext, contentType string, err error) {
+	if in.Model && (in.Purpose != "image" || imagecheck.ModelKey("x.model"+strings.ToLower(filepath.Ext(in.Name))) == "") {
+		return "", "", "", huma.Error400BadRequest("model requires a still picture")
+	}
 	freeLimits, err := a.s.PlanLimits(store.PlanFree)
 	if err != nil {
 		return "", "", "", err
@@ -411,11 +419,19 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 	if err != nil {
 		return store.EditorAsset{}, nil, err
 	}
-	info, err := storeUpload(ctx, a.blob, upload.ID, upload.ObjectPath, upload.FinalPath, upload.DeclaredSize, upload.ContentType)
+	key := upload.FinalPath
+	modelKey := imagecheck.ModelKey(key)
+	var etag string
+	if modelKey != "" {
+		key = upload.ObjectPath
+		_, err = checkUploadHead(ctx, a.blob, upload.ID, key, upload.DeclaredSize, upload.ContentType)
+	} else {
+		info, e := storeUpload(ctx, a.blob, upload.ID, upload.ObjectPath, key, upload.DeclaredSize, upload.ContentType)
+		etag, err = info.ETag, e
+	}
 	if err != nil {
 		return store.EditorAsset{}, nil, err
 	}
-	key := upload.FinalPath
 	ext := strings.ToLower(filepath.Ext(upload.FinalPath))
 	var image []byte
 	if imagePurpose(asset.Purpose) {
@@ -429,6 +445,16 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 		dropSpool(spool)
 		if err != nil {
 			return store.EditorAsset{}, nil, err
+		}
+	}
+	var model []byte
+	if modelKey != "" {
+		image, model, err = a.splitModelPicture(ctx, upload.CreatedBy, image)
+		if err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+		if model == nil {
+			return store.EditorAsset{}, nil, huma.Error400BadRequest("missing model")
 		}
 	}
 	head := image
@@ -450,7 +476,16 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 			return store.EditorAsset{}, nil, err
 		}
 	}
-	asset, err = a.s.FinalizeEditorAssetUpload(ctx, upload.ID, info.ETag)
+	if model != nil {
+		if _, err := a.blob.PutObjectOnce(ctx, modelKey, bytes.NewReader(model), "application/json", drawingCache); err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+		etag, err = a.blob.PutObjectOnce(ctx, upload.FinalPath, bytes.NewReader(image), upload.ContentType, drawingCache)
+		if err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+	}
+	asset, err = a.s.FinalizeEditorAssetUpload(ctx, upload.ID, etag)
 	return asset, image, err
 }
 
@@ -491,6 +526,7 @@ const maxEditorAssetCheck = 200
 // editorAssetLink is a readable asset's answer: a fresh signed link and what
 // the asset is.
 type editorAssetLink struct {
+	ModelURL    string    `json:"modelUrl,omitempty"`
 	URL         string    `json:"url,omitempty"`
 	ExpiresAt   time.Time `json:"expiresAt,omitzero"`
 	Name        string    `json:"name"`
@@ -503,6 +539,7 @@ type editorAssetLink struct {
 // checkedEditorAsset is one asset's answer to check: readable with its link,
 // or {assetId, readable: false} for whatever resolve answers 404.
 type checkedEditorAsset struct {
+	modelKey string
 	AssetID  string `json:"assetId"`
 	Readable bool   `json:"readable"`
 	*editorAssetLink
@@ -553,6 +590,14 @@ func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {
 	if !checked[0].Readable {
 		a.fail(w, store.ErrNotFound)
 		return
+	}
+	if key := checked[0].modelKey; key != "" && r.URL.Query().Get("model") == "1" {
+		signed, err := a.blob.PresignGetWithExpiry(r.Context(), key)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		checked[0].ModelURL = signed.URL
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, struct {
@@ -612,6 +657,7 @@ func (a *api) checkEditorAssets(ctx context.Context, userID string, ids []string
 					return nil, err
 				}
 				answer.URL, answer.ExpiresAt = signed.URL, signed.ExpiresAt
+				answer.modelKey = imagecheck.ModelKey(asset.ObjectPath)
 			}
 		}
 		checked = append(checked, answer)

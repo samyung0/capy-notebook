@@ -126,15 +126,11 @@ it('remaps links to fresh, unlocked ids on a copy that collides with existing id
 
 it('counts blocks, copies only source-owned images under fresh ids and omits new images on samples', async () => {
   const source = withCanvasBlock('affine:image', {
-    model3d: 'coordinates',
     sourceId: 'photo',
   });
   const copy = await prepareCanvasCopy(source, options);
   const doc = dest();
   Y.applyUpdate(doc, copy.trial(doc, 'a1'));
-  expect(Object.values(read(doc).blocks).some((b) => 'prop:model3d' in b)).toBe(
-    false
-  );
   const id = copy.images.get('photo');
   expect(id).toBeTruthy();
   expect(id).not.toBe('photo');

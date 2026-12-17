@@ -2859,3 +2859,7 @@ layouts, dedicated quiz edit routing and MathLive touch/physical entry; a focuse
 browser regression test verifies formula input survives commit and reopening.
 
 Chemical structures use the ordinary question picture path. The file and 3D preview stay in the author’s browser. Only the flattened image is placed. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.
+
+## Molecular figures
+
+A [public figure](../server/internal/bank/assets.go) with a model hashes the complete upload. Its immutable `.model.webp` (or PNG/JPEG) still and adjacent `.json` model are public. The question stores the still URL. In a private item bank or quiz the figure uses a normal editor asset with the same access and storage policy as other pictures. The interactive viewer exposes coordinates and bonds to the reader. Printed papers and flattened drawings show the captured view.

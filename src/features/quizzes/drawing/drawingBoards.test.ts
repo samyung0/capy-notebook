@@ -67,3 +67,37 @@ it("answers a stored drawing's picture as its link and reads its board apart as 
   expect(fetched).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
+
+it('keeps a reference across Done and reads model bytes only when opened', async () => {
+  const { pictureModel, splitPicture } = await import('@/lib/modelPicture');
+  const model = '{"data":"atom"}';
+  get.mockResolvedValue({
+    pictures: [
+      { modelUrl: 'model', sizeBytes: 300, sourceId: 'hash', url: 'still' },
+    ],
+  });
+  const fetch = vi.fn((url: string) =>
+    Promise.resolve(
+      url === 'model'
+        ? new Response(model)
+        : new Response(new Blob(['image'], { type: 'image/png' }))
+    )
+  );
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const file = await fetchDrawingPicture('dr_model', 'hash');
+    if (!file) throw new Error('Missing picture');
+    expect(file.size).toBe(300);
+    const split = await splitPicture(file);
+    expect(JSON.parse(split.model)).toEqual({
+      drawingId: 'dr_model',
+      sourceId: 'hash',
+    });
+    expect(await split.still.text()).toBe('image');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await pictureModel(file)(new AbortController().signal)).toBe(model);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

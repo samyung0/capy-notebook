@@ -1795,39 +1795,6 @@ fn a_question_canvas_refuses_what_its_picture_cannot_draw() {
 }
 
 #[test]
-fn a_model_stays_with_its_original_picture() {
-    let doc = first_state();
-    run(
-        &doc,
-        json!([add(
-            json!({"type":"image","id":"i1","x":1,"y":2,"w":320,"h":160,"asset":"photo"})
-        )]),
-    )
-    .unwrap();
-    let map = {
-        let mut txn = doc.transact_mut();
-        let layout = records::layout(&txn).unwrap();
-        let Some(Out::YMap(image)) = layout.blocks.get(&txn, "i1") else {
-            panic!("missing image")
-        };
-        image.insert(&mut txn, "prop:model3d", "coordinates");
-        image
-    };
-    assert!(record(&doc, "i1").get("model3d").is_none());
-    let edit = |set: Value| {
-        run(
-            &doc,
-            json!([{"op":"edit","id":"i1","seen":seen(&doc,"i1"),"set":set}]),
-        )
-        .unwrap()
-    };
-    edit(json!({"x":22}));
-    assert!(map.get(&doc.transact(), "prop:model3d").is_some());
-    edit(json!({"asset":"new_photo"}));
-    assert!(map.get(&doc.transact(), "prop:model3d").is_none());
-}
-
-#[test]
 fn a_question_canvas_takes_its_kinds() {
     let doc = drawn_question();
     let types: Vec<Value> = read(&doc)["records"]
