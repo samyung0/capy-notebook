@@ -158,22 +158,31 @@ base64url-encoded ([Go](../server/internal/store/share_link.go),
 forged path with the same 404 page before any API call, so guessed IDs never
 reach Go or Postgres. The signature only proves the link came from us; the
 summary query still decides visibility, so unsharing works as before, and
-rotating the secret replaces every link at once. The response contains the workspace
-name, stored `iconId`, description, tags, privacy, owner display name, topic names and,
-for every file including unfiled ones, its name, `sizeBytes` and `addedAt`. It
-contains no material content, extracted text, internal content IDs, blob keys,
-download URLs, member details or account email. This is a metadata projection, not an AI-generated content summary.
+rotating the secret replaces every link at once. The response includes the workspace name, icon, cover, description,
+tags, privacy, owner display name and avatar, and topic names. The topic tree combines visible uploads, notes, diagrams and mindmaps
+in workspace order. Each row carries a name, size and date. Uploads may have
+a workspace-scoped thumbnail reference. Documents include their kind.
+Visible quizzes and flashcard sets contribute only a title and kind. Hidden, trashed, assignment and embedded materials stay out.
+Readers can see a file's small preview, which can include page-one content.
+Original downloads, full materials, films and chat still require sign-in and
+workspace access. The summary omits file and material IDs, raw blob keys,
+extracted text, member details and account email.
 
 The query reads visibility, owner lifecycle and metadata in one SQL snapshot.
 Private, missing or malformed IDs and suspended, deletion-pending or deleted
 owners return `404`; an authenticated owner does not bypass private-summary
 exclusion. Over-quota owners retain summary reads under the existing read policy.
-Success and failure responses use `Cache-Control: no-store`; no summary cache,
-queue, R2 or KV invalidation is involved. More than 1000 topics or a projection
-larger than 256 KiB returns `422` rather than a truncated outline.
+The API answers with `Cache-Control: no-store`. The site Worker caches
+the rendered page and individual thumbnails for five minutes. More than 1000
+topics or a projection larger than 256 KiB returns `422`.
 
-The summary uses one full-width panel with a centered reading column, including
-its 404 and loading-error states. The header sits inside the panel with text-only branding on the left and a sun/moon theme
+The preview shows the workspace cover and description above a collapsible file
+outline and separate Quizzes and Flashcards lists. The first nonempty topic
+starts open. The topic control expands or collapses all nonempty topics.
+Each practice list shows up to three titles before Show all. On narrow
+screens the lists stack. Opening an item follows the
+same signed `/open/{token}` path as Open workspace. The header has text-only
+branding on the left and a sun/moon theme
 toggle and Sign in on the right at every width. The same header serves everyone without a session lookup,
 so the edge copy stays shared. Sign in opens /sign-in without a return path. Signed-in visitors land on the
 dashboard and new visitors can register from the sign-in page. The Worker renders the header. CSS picks
@@ -186,9 +195,8 @@ public items), Open Graph with `og:locale` `en_US` and `article:modified_time` w
 card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes); no
 `og:image` until file thumbnails exist. The workspace uses its stored icon and
 shows the owner's avatar (`authorAvatarUrl`, 1px high) beside their name in its byline. Topic and file rows use the file panel's
-Catppuccin sprite and filename icon mapping, with file icons shifted up 1px;
-the client supplies the hashed sprite URL. Files outside topics remain visible
-without an “Unfiled files” heading. Workspace Share and Settings → Sharing put
+Catppuccin sprite and filename icon mapping. The client supplies the hashed
+sprite URL. Files outside topics appear in Other files. Workspace Share and Settings → Sharing put
 Preview beside Copy for link/public workspaces; it opens the summary in a new
 tab. Private workspaces still have no anonymous or owner-bypass summary.
 
@@ -2499,8 +2507,8 @@ Sources: [upload reservation and finalization](../server/internal/store/uploads.
 List rows carry a file's thumbnail as `thumbnailUrl`, an hour-stable presigned
 link that follows the file's read access: handlers sign only rows their
 access-scoped queries returned, so members, link and public readers get links
-for the files they can open and nobody else does; the anonymous summary carries
-none ([thumbnails.md](thumbnails.md)).
+for the files they can open. The signed-out summary uses a separate cached
+thumbnail route ([thumbnails.md](thumbnails.md)).
 
 Workspace file status describes processing after upload finalization:
 `pending` is queued, `processing` is parsing or indexing, `ready` is finished

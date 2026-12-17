@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/review"
 )
 
@@ -22,8 +24,13 @@ type MemberProgress struct {
 	MemberMarks
 	// PracticeWeek counts the questions they checked in practice (quizzes and
 	// reviews, not assignments) over the last seven days.
-	PracticeWeek int            `json:"practiceWeek"`
-	Topics       []SummaryTopic `json:"topics" nullable:"false"`
+	// PracticeDays splits the same window into seven 24-hour intervals, oldest first.
+	PracticeDays []int `json:"practiceDays,omitempty"`
+	PracticeWeek int   `json:"practiceWeek"`
+	// Across all mastery topics, counting a multi-topic question only once.
+	QuestionsAttempted int            `json:"questionsAttempted"`
+	QuestionAttempts   int            `json:"questionAttempts"`
+	Topics             []SummaryTopic `json:"topics" nullable:"false"`
 }
 
 // MemberMarks is a member's standing on the assignments given to them.
@@ -41,13 +48,25 @@ type MemberMarks struct {
 	Missing  int `json:"missing"`
 }
 
+// ClassMiss is a current class question, counted once per student.
+type ClassMiss struct {
+	MaterialTitle string         `json:"materialTitle,omitempty"`
+	Number        int            `json:"number,omitempty"`
+	Preview       map[string]any `json:"preview,omitempty"`
+	Text          string         `json:"text"`
+	Asked         int            `json:"asked"`
+	MissedBy      []string       `json:"missedBy" nullable:"false"`
+}
+
 // MembersTopic is a column of By topic: a topic any member has standing in,
 // and its size, the most questions any member can answer in it.
 type MembersTopic struct {
-	Group     string  `json:"group" enum:"topic,others"`
-	TopicID   *string `json:"topicId,omitempty"`
-	Name      string  `json:"name,omitempty"`
-	Questions int     `json:"questions"`
+	Group          string      `json:"group" enum:"topic,others"`
+	TopicID        *string     `json:"topicId,omitempty"`
+	Name           string      `json:"name,omitempty"`
+	Questions      int         `json:"questions"`
+	Missed         []ClassMiss `json:"missed,omitempty"`
+	PracticeMissed []ClassMiss `json:"practiceMissed,omitempty"`
 }
 
 // MembersProgress is Study → Members: the class's viewer members by name, and
@@ -114,7 +133,12 @@ func (s *Store) WorkspaceMembersProgress(ctx context.Context, userID, wsID strin
 		return out, err
 	}
 	// The whole class at once, never a query per member (Q723, finding 3).
-	standings, err := s.membersStandings(ctx, wsID, ids, topics, now)
+	report := &classReport{current: map[string]classQuestion{}, all: missCounts{}, practice: missCounts{}, members: map[string]*MemberProgress{}}
+	for i := range out.Members {
+		member := &out.Members[i]
+		report.members[member.UserID] = member
+	}
+	standings, err := s.readStandings(ctx, wsID, ids, topics, now, report)
 	if err != nil {
 		return out, err
 	}
@@ -123,7 +147,11 @@ func (s *Store) WorkspaceMembersProgress(ctx context.Context, userID, wsID strin
 	for i := range out.Members {
 		mp := &out.Members[i]
 		mp.MemberMarks = marks[mp.UserID]
-		mp.PracticeWeek = practice[mp.UserID]
+		days := practice[mp.UserID]
+		mp.PracticeDays = days[:]
+		for _, n := range days {
+			mp.PracticeWeek += n
+		}
 		mp.Topics = standings[mp.UserID]
 		if mp.Topics == nil {
 			mp.Topics = []SummaryTopic{}
@@ -136,11 +164,11 @@ func (s *Store) WorkspaceMembersProgress(ctx context.Context, userID, wsID strin
 	}
 	for _, id := range topics.order {
 		if held[id] {
-			out.Topics = append(out.Topics, MembersTopic{Group: GroupTopic, TopicID: &id, Name: topics.names[id], Questions: sizes[id]})
+			out.Topics = append(out.Topics, MembersTopic{Group: GroupTopic, TopicID: &id, Name: topics.names[id], Questions: sizes[id], Missed: report.top(report.all[id]), PracticeMissed: report.top(report.practice[id])})
 		}
 	}
 	if held[""] {
-		out.Topics = append(out.Topics, MembersTopic{Group: GroupOthers, Questions: sizes[""]})
+		out.Topics = append(out.Topics, MembersTopic{Group: GroupOthers, Questions: sizes[""], Missed: report.top(report.all[""]), PracticeMissed: report.top(report.practice[""])})
 	}
 	return out, nil
 }
@@ -178,8 +206,93 @@ func standingQuizSQL(user string) string {
 // to a topic's size; a deleted quiz's count toward the topics they were given
 // in (answer_events.topic_ids).
 func (s *Store) membersStandings(ctx context.Context, wsID string, users []string, topics workspaceTopics, now time.Time) (map[string][]SummaryTopic, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u.id, m.id, m.revision, COALESCE(m.topic_id, m.practice_topic_id),
-			m.assignment_id IS NOT NULL OR NOT workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, u.id), m.trashed_at IS NOT NULL
+	return s.readStandings(ctx, wsID, users, topics, now, nil)
+}
+
+// Only collect prompts for live, shared workspace quizzes. The broader
+// standings also include private practice and removed questions.
+type classQuestion struct {
+	studyItem
+	number int
+}
+
+type classReport struct {
+	current       map[string]classQuestion
+	members       map[string]*MemberProgress
+	all, practice missCounts
+}
+
+type missCounts map[string]map[string]*ClassMiss
+
+func (counts missCounts) record(topic, user string, q review.QuestionResult) {
+	if counts[topic] == nil {
+		counts[topic] = map[string]*ClassMiss{}
+	}
+	item := counts[topic][q.ID]
+	if item == nil {
+		item = &ClassMiss{}
+		counts[topic][q.ID] = item
+	}
+	item.Asked++
+	if q.Result != review.ResultRight {
+		item.MissedBy = append(item.MissedBy, user)
+	}
+}
+
+func (r *classReport) visitor(topic, user string, seen map[string]bool) func(string, review.QuestionResult) {
+	if r == nil {
+		return nil
+	}
+	return func(label string, q review.QuestionResult) {
+		if !seen[q.ID] {
+			seen[q.ID] = true
+			member := r.members[user]
+			member.QuestionsAttempted++
+			member.QuestionAttempts += q.Attempts
+		}
+		if it, ok := r.current[q.ID]; !ok || it.hash != q.Hash {
+			return
+		}
+		r.all.record(topic, user, q)
+		if label == review.LabelNeedsPractice {
+			r.practice.record(topic, user, q)
+		}
+	}
+}
+
+func (r *classReport) top(counts map[string]*ClassMiss) []ClassMiss {
+	var ids []string
+	for id, q := range counts {
+		if len(q.MissedBy) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := len(counts[ids[i]].MissedBy), len(counts[ids[j]].MissedBy)
+		if a == b {
+			return ids[i] < ids[j]
+		}
+		return a > b
+	})
+	var out []ClassMiss
+	for _, id := range ids[:min(3, len(ids))] {
+		item := *counts[id]
+		current := r.current[id]
+		item.MaterialTitle, item.Number = current.MaterialTitle, current.number
+		item.Preview = questionPreview(current.Question)
+		prompt := []rune(strings.Join(strings.Fields(questions.PromptText(current.Question)), " "))
+		if len(prompt) > 180 {
+			prompt = append(prompt[:180], '…')
+		}
+		item.Text = string(prompt)
+		out = append(out, item)
+	}
+	return out
+}
+
+func (s *Store) readStandings(ctx context.Context, wsID string, users []string, topics workspaceTopics, now time.Time, report *classReport) (map[string][]SummaryTopic, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id),
+			m.assignment_id IS NOT NULL OR NOT workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, u.id), m.trashed_at IS NOT NULL, COALESCE(m.workspace_id=$1,false)
 		FROM unnest($2::text[]) u(id)
 		JOIN materials m ON m.workspace_id=$1 OR (m.practice_workspace_id=$1 AND m.owner_user_id=u.id)
 		WHERE m.kind='quiz' AND m.parent_material_id IS NULL AND `+standingQuizSQL("u.id")+`
@@ -196,17 +309,23 @@ func (s *Store) membersStandings(ctx context.Context, wsID string, users []strin
 		trashed bool
 	}
 	var quizzes []quiz
+	class := map[string]string{}
 	revisions := map[string]int64{}
 	quizTopic := map[string]*string{}
 	for rows.Next() {
 		var q quiz
+		var inClass bool
+		var title string
 		var revision int64
 		var topicID *string
-		if err := rows.Scan(&q.user, &q.id, &revision, &topicID, &q.assigned, &q.trashed); err != nil {
+		if err := rows.Scan(&q.user, &q.id, &title, &revision, &topicID, &q.assigned, &q.trashed, &inClass); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		quizzes = append(quizzes, q)
+		if report != nil && inClass && !q.assigned && !q.trashed {
+			class[q.id] = title
+		}
 		revisions[q.id], quizTopic[q.id] = revision, topicID
 	}
 	rows.Close()
@@ -221,9 +340,14 @@ func (s *Store) membersStandings(ctx context.Context, wsID string, users []strin
 	// topics other than their quiz's, by material/question id.
 	sizes := map[string]map[string]int{}
 	moved := map[string][]string{}
+
 	for id, items := range docs {
 		sizes[id] = map[string]int{}
-		for _, it := range items {
+		for i, it := range items {
+			if title, ok := class[id]; ok {
+				it.MaterialTitle = title
+				report.current[id+"/"+it.ItemID] = classQuestion{it, i + 1}
+			}
 			keys := topicKeys(itemTopics(it, quizTopic[id], topics))
 			for _, key := range keys {
 				sizes[id][key]++
@@ -330,6 +454,7 @@ func (s *Store) membersStandings(ctx context.Context, wsID string, users []strin
 	out := map[string][]SummaryTopic{}
 	for _, user := range users {
 		keys := held[user]
+		seen := map[string]bool{}
 		for _, id := range append(slices.Clone(topics.order), "") {
 			if !keys[id] {
 				continue
@@ -338,9 +463,9 @@ func (s *Store) membersStandings(ctx context.Context, wsID string, users []strin
 			if id != "" {
 				t.Group, t.TopicID, t.Name = GroupTopic, &id, topics.names[id]
 			}
-			standing := review.TopicLabel(parts[user][id], now)
+			standing := review.TopicLabelWithResults(parts[user][id], now, report.visitor(id, user, seen))
 			t.Label, t.Right, t.Partial, t.Wrong = standing.Label, standing.Right, standing.Partial, standing.Wrong
-			t.Asked = standing.Asked
+			t.Asked, t.Attempts = standing.Asked, standing.Attempts
 			// ponytail: answers to questions since removed (or whose quiz is
 			// deleted) still count as asked; reading each quiz's current ids
 			// here would parse them all.
@@ -420,23 +545,28 @@ func (s *Store) membersMarks(ctx context.Context, wsID string, users []string, n
 const practiceChecksSQL = `count(DISTINCT COALESCE(ae.material_id,'') || '/' || ae.question_id || '/' || COALESCE(ae.attempt_id, ae.created_at::text))::int`
 
 // membersPracticeWeek counts each member's practice questions over the window.
-func (s *Store) membersPracticeWeek(ctx context.Context, wsID string, users []string, now time.Time) (map[string]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT ae.user_id, `+practiceChecksSQL+`
-		FROM answer_events ae
-		WHERE ae.workspace_id=$1 AND ae.user_id = ANY($2) AND ae.source IN ('quiz','review') AND ae.created_at > $3
-		GROUP BY ae.user_id`, wsID, users, now.Add(-practiceWindow))
+func (s *Store) membersPracticeWeek(ctx context.Context, wsID string, users []string, now time.Time) (map[string][7]int, error) {
+	// Count an attempt question once even if parts were checked on different days.
+	rows, err := s.pool.Query(ctx, `WITH checks AS (
+  SELECT ae.user_id, min(ae.created_at) AS checked
+  FROM answer_events ae
+  WHERE ae.workspace_id=$1 AND ae.user_id = ANY($2) AND ae.source IN ('quiz','review') AND ae.created_at > $3 AND ae.created_at <= $4
+  GROUP BY ae.user_id, ae.material_id, ae.question_id, ae.attempt_id, CASE WHEN ae.attempt_id IS NULL THEN ae.created_at END
+ ) SELECT user_id, floor(extract(epoch FROM ($4::timestamptz-checked))/86400)::int, count(*) FROM checks GROUP BY 1,2`, wsID, users, now.Add(-practiceWindow), now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int{}
+	out := map[string][7]int{}
 	for rows.Next() {
 		var user string
-		var n int
-		if err := rows.Scan(&user, &n); err != nil {
+		var day, n int
+		if err := rows.Scan(&user, &day, &n); err != nil {
 			return nil, err
 		}
-		out[user] = n
+		days := out[user]
+		days[6-day] = n
+		out[user] = days
 	}
 	return out, rows.Err()
 }

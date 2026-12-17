@@ -10,10 +10,12 @@ import {
 } from '@/components/app/SortHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Menu } from '@/components/ui/Menu';
 import { answerKind, kindIcons } from '@/features/questions/editorFields';
-import { QuestionView } from '@/features/questions/QuestionView';
+import { FullPrompt, questionLine } from '@/features/questions/QuestionPrompt';
+
 import {
   type LearnerQuestion,
   type Question,
@@ -58,8 +60,8 @@ function PreviewPage({
 }
 
 /**
- * A grid card's picture (Epo 2026-12-03, board Main): the question drawn
- * whole, keys shown, on a 400px page scaled to the card as a note's preview
+ * A grid card's picture (Epo 2026-12-03, board Main): the prompt drawn
+ * on a 400px page scaled to the card as a note's preview
  * is, and cut where the panel ends. `stacked` lays two pages behind it, up
  * and to the right, for a whole bank (Explore's bank cards, board Gallery),
  * whose front page is blank while it holds no question.
@@ -72,10 +74,12 @@ export const QuestionPreview = memo(function QuestionPreview({
   className,
   question,
   stacked = false,
+  plain = false,
 }: {
   className?: string;
   question?: Question | LearnerQuestion;
   stacked?: boolean;
+  plain?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const near = useNear(ref, '400px');
@@ -98,18 +102,20 @@ export const QuestionPreview = memo(function QuestionPreview({
               <PreviewPage className="top-[17px] right-[23px] left-[33px] opacity-80" />
             </>
           )}
-          <PreviewPage
-            className={cn(
-              'px-5 py-4.5',
-              stacked
-                ? 'top-[24px] right-[34px] left-[22px]'
-                : 'inset-x-[22px] top-[22px]'
-            )}
-          >
-            {question && (
-              <QuestionView headerMarks={false} question={question} review />
-            )}
-          </PreviewPage>
+          {plain && question ? (
+            <FullPrompt question={question} />
+          ) : (
+            <PreviewPage
+              className={cn(
+                'px-5 py-4.5',
+                stacked
+                  ? 'top-[24px] right-[34px] left-[22px]'
+                  : 'inset-x-[22px] top-[22px]'
+              )}
+            >
+              {question && <FullPrompt question={question} />}
+            </PreviewPage>
+          )}
         </div>
       )}
     </div>
@@ -150,6 +156,63 @@ interface ItemProps {
   onOpen: (item: ItemBankQuestion) => void;
   selected: boolean;
 }
+
+/** The picker already names the bank. Leave the card for the prompt and
+ * a single line of tags and marks, with the same selection as the grid. */
+export const PickerQuestionCard = memo(function PickerQuestionCard({
+  item,
+  selected,
+}: Pick<ItemProps, 'item' | 'selected'>) {
+  const { question } = item;
+  const title = questionSummary(question);
+  const info = [
+    item.tags.join(', '),
+    question.parts.length > 1
+      ? m.prompt_parts({ count: question.parts.length })
+      : null,
+    markCount(questionMarks(question)),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Card
+      border="solid"
+      className={cn(
+        'relative min-w-0 gap-2 p-2.5',
+        selected &&
+          'border-action-accent bg-tint-accent-1 hover:bg-tint-accent-1'
+      )}
+      data-item
+    >
+      <PickOverlay
+        label={m.files_select_item({
+          name:
+            title === m.quiz_row_figure()
+              ? questionLine(question) + ' · ' + info
+              : title,
+        })}
+        pickKey={item.id}
+        selected={selected}
+      />
+      <QuestionPreview
+        className="aspect-[16/9] rounded-none bg-transparent [--frame:320px] [&_img]:max-h-40 [&_img]:object-contain [&_td]:py-1 [&_th]:py-1"
+        plain
+        question={question}
+      />
+      <div className="t-meta flex items-center gap-1.5 text-fg-muted">
+        <TypeIcon question={question} />
+        <span className="min-w-0 flex-1 truncate">{info}</span>
+        {selected && (
+          <Icon
+            className="shrink-0 text-action-accent"
+            name="check"
+            size={16}
+          />
+        )}
+      </div>
+    </Card>
+  );
+});
 
 /** A bank question in the grid: its picture, its answer type and first
  * words, then its tags and marks (marks alone on phones). */
@@ -294,7 +357,7 @@ function CappedQuestion({ item }: { item: ItemBankQuestion }) {
         )}
         ref={ref}
       >
-        <QuestionView headerMarks={false} question={item.question} review />
+        <FullPrompt question={item.question} />
       </div>
       {(over || open) && (
         <Button

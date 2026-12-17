@@ -9,6 +9,7 @@ import type {
   AssignmentReport as ReportData,
 } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -55,7 +56,7 @@ import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useFullscreenSearch } from '@/lib/useFullscreenSearch';
 import { useMediaQuery } from '@/lib/useMediaQuery';
-import { ListRow, PracticeFrame, Td, Th } from '../practice/studyPage';
+import { ListRow, PracticeFrame } from '../practice/studyPage';
 import type { AssignmentsSearch, ReportTab } from '../studyRoutes';
 import { ApproveTab } from './ApproveTab';
 import { AssignmentFiles } from './AssignmentFiles';
@@ -634,7 +635,10 @@ function MembersTab({
   };
   return (
     <>
-      <table className="mt-2 hidden w-full table-fixed border-separate border-spacing-0 md:table">
+      <ListTable
+        className="mt-2 hidden table-fixed md:table"
+        tableId="assignmentReport"
+      >
         <thead>
           <tr>
             <Th>{m.assignment_col_member()}</Th>
@@ -675,7 +679,7 @@ function MembersTab({
             </tr>
           ))}
         </tbody>
-      </table>
+      </ListTable>
       <ul className="mt-1 md:hidden">
         {members.map((member) => (
           <ListRow

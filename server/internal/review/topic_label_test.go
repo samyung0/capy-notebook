@@ -54,8 +54,8 @@ func TestTopicEvidenceCountsLatestAnswers(t *testing.T) {
 	// q3 was wrong, and is right three days later.
 	parts = append(parts, PartAnswer{QuestionID: "q3", Hash: "h", Awarded: 1, Marks: 1, KeySeen: true, At: topicStart.Add(72 * time.Hour)})
 	got := TopicLabel(parts, topicStart.Add(73*time.Hour))
-	if got.Right != 2 || got.Asked != 4 {
-		t.Fatalf("got %d of %d, want 2 of 4", got.Right, got.Asked)
+	if got.Right != 2 || got.Asked != 4 || got.Attempts != 5 {
+		t.Fatalf("got %+v, want 2 of 4 across 5 attempts", got)
 	}
 	if got.Wrong != 2 || got.Partial != 0 {
 		t.Fatalf("got %+v, want 2 wrong", got)
@@ -77,7 +77,7 @@ func TestTopicEditedQuestionStartsAgain(t *testing.T) {
 	parts := answers(0, 3)
 	parts = append(parts, PartAnswer{QuestionID: "q0", Hash: "new", Awarded: 1, Marks: 1, At: topicStart.Add(time.Hour)})
 	got := TopicLabel(parts, topicStart.Add(2*time.Hour))
-	if got.Right != 1 || got.Asked != 3 || got.Wrong != 2 {
+	if got.Right != 1 || got.Asked != 3 || got.Wrong != 2 || got.Attempts != 3 {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -135,7 +135,7 @@ func TestTopicLabelGroupsACheckByAttempt(t *testing.T) {
 		{QuestionID: "q", AttemptID: "a", Hash: "h", Awarded: 1, Marks: 1, At: topicStart},
 		{QuestionID: "q", AttemptID: "a", Hash: "h", Awarded: 0, Marks: 1, At: topicStart.Add(24 * time.Hour)},
 	}, topicStart.Add(48*time.Hour))
-	if got.Asked != 1 || got.Partial != 1 {
+	if got.Asked != 1 || got.Partial != 1 || got.Attempts != 1 {
 		t.Fatalf("standing = %+v, want one partly right check", got)
 	}
 }

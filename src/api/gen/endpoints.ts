@@ -11754,6 +11754,58 @@ export const headPublicWorkspaceSummary = async (token: string, options?: Reques
 
 
 
+export type getPublicWorkspaceThumbnailResponse200 = {
+  data: AnonymousAsset
+  status: 200
+}
+
+export type getPublicWorkspaceThumbnailResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getPublicWorkspaceThumbnailResponseSuccess = (getPublicWorkspaceThumbnailResponse200) & {
+  headers: Headers;
+};
+export type getPublicWorkspaceThumbnailResponseError = (getPublicWorkspaceThumbnailResponseDefault) & {
+  headers: Headers;
+};
+
+export type getPublicWorkspaceThumbnailResponse = (getPublicWorkspaceThumbnailResponseSuccess | getPublicWorkspaceThumbnailResponseError)
+
+export const getGetPublicWorkspaceThumbnailUrl = (token: string,
+    ref: string,) => {
+
+
+
+
+  return `/api/public/workspaces/${token}/thumbnails/${ref}`
+}
+
+/**
+ * @summary Get a shared file thumbnail URL
+ */
+export const getPublicWorkspaceThumbnail = async (token: string,
+    ref: string, options?: RequestInit): Promise<getPublicWorkspaceThumbnailResponse> => {
+
+  const res = await fetch(getGetPublicWorkspaceThumbnailUrl(token,ref),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getPublicWorkspaceThumbnailResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getPublicWorkspaceThumbnailResponse
+}
+
+
+
 export type createQuizResponse201 = {
   data: Quiz
   status: 201

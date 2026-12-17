@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { MemberProgress, MembersTopic, SummaryTopic } from '@/api/types';
-import {
-  focusOf,
-  needsAttention,
-  needsPractice,
-  sortMembers,
-  topicCount,
-} from './membersRows';
+import type { MemberProgress, SummaryTopic } from '@/api/types';
+import { classTopics, sortMembers } from './membersRows';
 
 const topic = (
   topicId: string,
@@ -31,6 +25,8 @@ const member = (
   missing: 0,
   name,
   practiceWeek: 0,
+  questionAttempts: 14,
+  questionsAttempted: 10,
   topics: [],
   userId: name,
   ...over,
@@ -42,10 +38,10 @@ describe('sortMembers', () => {
       member('Ben', { overall: 0.88 }),
       member('Cara', {
         overall: 0.76,
-        topics: [topic('a', 'needs_practice'), topic('b', 'needs_practice')],
+        topics: [topic('a', 'proficient'), topic('b', 'mastered')],
       }),
       member('Eve'),
-      member('Gus', { overall: 0.53, topics: [topic('a', 'needs_practice')] }),
+      member('Gus', { overall: 0.53, topics: [topic('a', 'proficient')] }),
     ];
     const names = (sorted: typeof list) => sorted.map((m) => m.name);
     expect(names(sortMembers(list, 'assignments', true))).toEqual([
@@ -54,7 +50,7 @@ describe('sortMembers', () => {
       'Ben',
       'Eve',
     ]);
-    expect(names(sortMembers(list, 'needs', false))).toEqual([
+    expect(names(sortMembers(list, 'mastery', false))).toEqual([
       'Cara',
       'Gus',
       'Ben',
@@ -69,81 +65,19 @@ describe('sortMembers', () => {
   });
 });
 
-describe('needsAttention', () => {
-  it('holds a member with work missing or a topic needing practice', () => {
-    expect(needsAttention(member('Dan', { missing: 2 }))).toBe(true);
-    expect(
-      needsAttention(member('Gus', { topics: [topic('a', 'needs_practice')] }))
-    ).toBe(true);
+it('counts each viewer once per topic, including students without a standing', () => {
+  const [column] = classTopics(
+    [
+      member('A', { topics: [topic('a', 'needs_practice')] }),
+      member('B'),
+      member('C', { topics: [topic('a', 'mastered')] }),
+    ],
+    [{ group: 'topic', questions: 4, topicId: 'a' }]
+  );
+  expect(column.counts).toMatchObject({
+    mastered: 1,
+    needs_practice: 1,
+    not_started: 1,
   });
-});
-
-describe('focusOf', () => {
-  it('names the topics needing practice, or says how far they got', () => {
-    expect(
-      focusOf(member('a', { topics: [topic('x', 'needs_practice')] }))
-    ).toMatchObject({
-      kind: 'topics',
-    });
-    expect(
-      focusOf(member('a', { topics: [topic('x', 'attempted')] })).kind
-    ).toBe('nothing');
-    expect(
-      focusOf(member('a', { topics: [topic('x', 'familiar')] })).kind
-    ).toBe('nothing');
-    expect(focusOf(member('a')).kind).toBe('not_started');
-  });
-});
-
-describe('needsPractice', () => {
-  it('puts the most missed first, more answers breaking a tie', () => {
-    const weak = (
-      topicId: string,
-      wrong: number,
-      partial: number,
-      asked: number
-    ) => ({
-      ...topic(topicId, 'needs_practice'),
-      asked,
-      partial,
-      right: asked - wrong - partial,
-      wrong,
-    });
-    const topics = [
-      weak('half', 2, 0, 4),
-      weak('most', 4, 1, 5),
-      weak('halfMore', 3, 0, 6),
-      topic('fine', 'familiar'),
-    ];
-    expect(
-      needsPractice(member('a', { topics })).map(({ topicId }) => topicId)
-    ).toEqual(['most', 'halfMore', 'half']);
-  });
-});
-
-describe('topicCount', () => {
-  const column: MembersTopic = { group: 'topic', questions: 14, topicId: 'x' };
-  it('counts who needs practice first, else the commonest label', () => {
-    expect(
-      topicCount(
-        [
-          member('a', { topics: [topic('x', 'needs_practice')] }),
-          member('b', { topics: [topic('x', 'mastered')] }),
-          member('c', { topics: [topic('x', 'mastered')] }),
-        ],
-        column
-      )
-    ).toEqual({ count: 1, label: 'needs_practice' });
-    expect(
-      topicCount(
-        [
-          member('a', { topics: [topic('x', 'mastered')] }),
-          member('b', { topics: [topic('x', 'familiar')] }),
-          member('c'),
-          member('d'),
-        ],
-        column
-      )
-    ).toEqual({ count: 2, label: 'not_started' });
-  });
+  expect(column.byMember.get('A')?.right).toBe(1);
 });

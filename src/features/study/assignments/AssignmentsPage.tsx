@@ -11,6 +11,7 @@ import {
 import type { Assignment } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
 import { ListEnd } from '@/components/app/ListEnd';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { FilterPopover, toggleValue } from '@/components/app/ListToolbar';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { Button } from '@/components/ui/Button';
@@ -23,13 +24,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
-import {
-  ListRow,
-  PracticeFrame,
-  Td,
-  Th,
-  TopicsCell,
-} from '../practice/studyPage';
+import { ListRow, PracticeFrame, TopicsCell } from '../practice/studyPage';
 import { studyView } from '../practice/studyView';
 import type { AssignmentsSearch } from '../studyRoutes';
 import { AssignmentAttemptPage } from './AssignmentAttemptPage';
@@ -321,7 +316,10 @@ function AssignmentList({
         </p>
       ) : (
         <div ref={revealRef}>
-          <table className="@4xl:table hidden w-full border-separate border-spacing-0">
+          <ListTable
+            className="@4xl:table hidden"
+            tableId={manages ? 'assignmentsStaff' : 'assignments'}
+          >
             <thead>
               <tr>
                 <Th sort={{ sorting, value: 'title' as const }}>
@@ -404,7 +402,7 @@ function AssignmentList({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           {/* Phones and narrow panes: one row per assignment. */}
           <ul className="@4xl:hidden">
             {rows.map((row) => (

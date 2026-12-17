@@ -946,6 +946,23 @@ type ItemAttempts struct {
 	questionTopics []string
 }
 
+// Keep the snapshots (including keys, drawings and card faces) in Postgres.
+// A multipart question contributes one square. Cards use the first rating,
+// just like the attempt score.
+const attemptOutcomesSQL = `ARRAY(
+  SELECT CASE WHEN a.kind='flashcards' THEN
+    CASE WHEN (item->'ratings'->>0)::int >= 3 THEN 'right' ELSE 'wrong' END
+  ELSE (
+    SELECT CASE
+      WHEN COALESCE(sum((part->>'marks')::numeric),0)=0 THEN 'unattempted'
+      WHEN sum((part->>'awarded')::numeric) >= sum((part->>'marks')::numeric) THEN 'right'
+      WHEN sum((part->>'awarded')::numeric)>0 THEN 'partial'
+      ELSE 'wrong' END
+    FROM jsonb_array_elements(item->'parts') part
+  ) END
+  FROM jsonb_array_elements(a.questions) WITH ORDINALITY AS checked(item, pos)
+  ORDER BY pos)`
+
 // itemRecentAttempts is how many attempts the progress page lists per item;
 // the rest are in All results.
 const itemRecentAttempts = 3
@@ -963,12 +980,12 @@ func (s *Store) WorkspaceAttempts(ctx context.Context, userID, wsID string) ([]I
 		index[it.MaterialID] = len(out)
 		out = append(out, ItemAttempts{MaterialID: it.MaterialID, Size: it.Size, Recent: []Attempt{}})
 	}
-	rows, err := s.pool.Query(ctx, `SELECT x.n, `+attemptCols+` FROM (
+	rows, err := s.pool.Query(ctx, `SELECT x.n, `+attemptCols+`, `+attemptOutcomesSQL+` FROM (
 			SELECT a.id, count(*) OVER (PARTITION BY a.material_id) AS n,
 				row_number() OVER (PARTITION BY a.material_id ORDER BY a.taken_at DESC, a.id) AS rn
 			FROM attempts a JOIN materials m ON m.id=a.material_id
-			WHERE a.user_id=$1 AND m.workspace_id=$2
-		) x JOIN attempts a ON a.id=x.id JOIN materials m ON m.id=a.material_id JOIN workspaces w ON w.id=m.workspace_id
+			WHERE a.user_id=$1 AND (m.workspace_id=$2 OR (m.practice_workspace_id=$2 AND m.owner_user_id=$1))
+		) x JOIN attempts a ON a.id=x.id JOIN materials m ON m.id=a.material_id JOIN workspaces w ON w.id=$2
 		WHERE x.rn <= $3 ORDER BY a.taken_at DESC, a.id`, userID, wsID, itemRecentAttempts)
 	if err != nil {
 		return nil, err
@@ -977,7 +994,7 @@ func (s *Store) WorkspaceAttempts(ctx context.Context, userID, wsID string) ([]I
 	for rows.Next() {
 		var n int
 		var a Attempt
-		if err := rows.Scan(append([]any{&n}, attemptDest(&a)...)...); err != nil {
+		if err := rows.Scan(append(append([]any{&n}, attemptDest(&a)...), &a.Outcomes)...); err != nil {
 			return nil, err
 		}
 		i, ok := index[*a.MaterialID]

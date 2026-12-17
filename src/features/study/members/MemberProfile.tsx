@@ -15,6 +15,10 @@ import { FileIcon } from '@/components/ui/FileIcon';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
+import {
+  ExpandablePrompt,
+  previewOf,
+} from '@/features/questions/QuestionPrompt';
 import { formatPoints } from '@/features/quizzes/grade';
 import { useStorageBlock } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
@@ -433,19 +437,20 @@ function TopicRow({
 function MissedRow({
   q,
 }: {
-  q: Pick<StudyQuestion, 'group' | 'text' | 'topicName'>;
+  q: Pick<StudyQuestion, 'group' | 'text' | 'topicName' | 'preview'>;
 }) {
   return (
-    <li className="flex flex-col items-start gap-1.5 border-divider border-b py-2.5">
-      <span className="line-clamp-2 font-semibold">{q.text}</span>
-      <span
-        className={cn(
-          CHIP,
-          'min-w-0 max-w-full truncate bg-page-hover text-fg-secondary'
-        )}
-      >
-        {topicName({ group: q.group, name: q.topicName })}
-      </span>
+    <li className="border-divider border-b">
+      <ExpandablePrompt fallback={q.text} question={previewOf(q)}>
+        <span
+          className={cn(
+            CHIP,
+            'min-w-0 max-w-full truncate bg-page-hover text-fg-secondary'
+          )}
+        >
+          {topicName({ group: q.group, name: q.topicName })}
+        </span>
+      </ExpandablePrompt>
     </li>
   );
 }

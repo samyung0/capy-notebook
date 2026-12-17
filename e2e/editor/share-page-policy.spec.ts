@@ -175,6 +175,20 @@ test('a workspace summary runs its page script under the script policy', async (
   await expect(
     page.locator('use[data-file-icon][href]').first()
   ).toBeAttached();
+  const preview = page.locator('.summary-thumb img').first();
+  await expect(preview).toBeVisible();
+  await preview.evaluate((image: HTMLImageElement) => image.decode());
+  await page.getByRole('button', { name: 'Expand all topics' }).click();
+  await expect(page.getByText('Osmosis notes.txt')).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse all topics' }).click();
+  await expect(page.getByText('Osmosis notes.txt')).toBeHidden();
+  await page.locator('summary').filter({ hasText: 'Cell structure' }).click();
+  const cellTopic = page
+    .locator('details')
+    .filter({ hasText: 'Cell structure.pdf' });
+  await expect(cellTopic.getByText('Lecture notes — the cell')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quizzes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Flashcards' })).toBeVisible();
   // Analytics loads after first paint.
   await page.waitForLoadState('networkidle');
   expect(await blocked()).toEqual([]);

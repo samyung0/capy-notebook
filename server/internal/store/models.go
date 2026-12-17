@@ -338,7 +338,8 @@ type Quiz struct {
 }
 
 type Attempt struct {
-	ID string `json:"id"`
+	Outcomes []string `json:"outcomes,omitempty" doc:"Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."`
+	ID       string   `json:"id"`
 	// MaterialID becomes null when the source quiz is deleted. QuizName and
 	// WorkspaceName are the submit-time snapshot that keeps the row readable.
 	MaterialID *string `json:"materialId"`

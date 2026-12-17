@@ -59,17 +59,27 @@ export function summaryVitePlugin(
               input instanceof Request ? input : new Request(String(input));
             const url = new URL(upstream.url);
             if (url.pathname.startsWith('/api/public/workspaces/')) {
-              const { mockWorkspaceSummary } = await server.ssrLoadModule(
-                '/src/mocks/workspaceSummary.ts'
-              );
-              // The API takes the share token, {id}.{signature}.
-              const summary = mockWorkspaceSummary(
-                url.pathname.split('/')[4]?.split('.')[0]
-              );
+              const { mockWorkspaceSummary, mockThumbnail } =
+                await server.ssrLoadModule('/src/mocks/workspaceSummary.ts');
+              const [, , , , token, route, ref] = url.pathname.split('/');
+              const id = token.split('.')[0];
+              if (route === 'thumbnails') {
+                const thumb = mockThumbnail(id, ref);
+                return thumb
+                  ? Response.json({
+                      contentType: 'image/webp',
+                      url: new URL(thumb, origin).href,
+                    })
+                  : new Response(null, { status: 404 });
+              }
+              const summary = mockWorkspaceSummary(id);
               return summary
                 ? Response.json(summary)
                 : new Response(null, { status: 404 });
             }
+            // The thumbnail proxy's second fetch reads a Vite fixture.
+            if (typeof input === 'string' && url.origin === origin)
+              return fetch(input);
             const [{ getResponse }, { handlers }] = await Promise.all([
               import('msw'),
               server.ssrLoadModule('/src/mocks/handlers.ts'),
@@ -121,7 +131,9 @@ export function summaryVitePlugin(
           // A fresh visitor requests server-rendered media before the
           // browser's service worker starts. Use its same /p/ fixtures here.
           const response: Response =
-            useMsw && pathname.startsWith('/p/')
+            useMsw &&
+            pathname.startsWith('/p/') &&
+            !pathname.startsWith('/p/workspaces/')
               ? await fetchMocked(request)
               : await servePage();
           res.statusCode = response.status;

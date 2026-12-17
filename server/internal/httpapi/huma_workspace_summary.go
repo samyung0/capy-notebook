@@ -31,6 +31,24 @@ type workspaceSummaryHeadOutput struct {
 func (a *api) registerWorkspaceSummary(api huma.API) {
 	reg(api, http.MethodGet, "/api/public/workspaces/{token}/summary", "getPublicWorkspaceSummary", "Sharing", "Get public workspace metadata", http.StatusOK, a.getPublicWorkspaceSummary)
 	reg(api, http.MethodHead, "/api/public/workspaces/{token}/summary", "headPublicWorkspaceSummary", "Sharing", "Check public workspace metadata", http.StatusOK, a.headPublicWorkspaceSummary)
+	reg(api, http.MethodGet, "/api/public/workspaces/{token}/thumbnails/{ref}", "getPublicWorkspaceThumbnail", "Sharing", "Get a shared file thumbnail URL", http.StatusOK, a.getPublicWorkspaceThumbnail)
+}
+
+type workspaceThumbnailInput struct {
+	Token string `path:"token" maxLength:"128"`
+	Ref   string `path:"ref" pattern:"^[a-f0-9]{32}$"`
+}
+
+func (a *api) getPublicWorkspaceThumbnail(ctx context.Context, in *workspaceThumbnailInput) (*anonymousAssetOutput, error) {
+	id, ok := a.s.VerifyShareToken(in.Token)
+	if !ok || !summaryWorkspaceID.MatchString(id) {
+		return nil, huma.Error404NotFound("not found")
+	}
+	key, err := a.s.PublicWorkspaceThumbnail(ctx, id, in.Ref)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return a.signedAnonymousAsset(ctx, key, "image/webp")
 }
 
 func (a *api) readPublicWorkspaceSummary(ctx context.Context, token string) (store.WorkspaceSummary, error) {
@@ -52,8 +70,11 @@ func (a *api) getPublicWorkspaceSummary(ctx context.Context, in *workspaceSummar
 	if err != nil {
 		return nil, err
 	}
-	if err := a.signIcons(ctx, []iconLink{{summary.IconAsset, &summary.IconImageURL}}); err != nil {
+	if err := a.signIcons(ctx, []iconLink{{summary.IconAsset, &summary.IconImageURL}}, summary.Cover); err != nil {
 		return nil, err
+	}
+	if summary.Cover != nil {
+		summary.Cover.Asset = ""
 	}
 	return &workspaceSummaryOutput{CacheControl: "no-store", Body: summary}, nil
 }

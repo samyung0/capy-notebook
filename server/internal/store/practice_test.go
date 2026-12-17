@@ -170,6 +170,11 @@ func TestMemberPracticeQuiz(t *testing.T) {
 	if len(mine.Items) != 1 || mine.Items[0].ID != made.ID || !mine.Items[0].OnlyYou {
 		t.Fatalf("the member's practice = %+v", mine.Items)
 	}
+	checked := checkQuiz(t, f.s, member, made.ID, []byte(studySnapshot), studyAnswers)
+	items, err := f.s.WorkspaceAttempts(ctx, member, f.ws.ID)
+	if err != nil || len(items) != 1 || len(items[0].Recent) != 1 || items[0].Recent[0].ID != checked.ID {
+		t.Fatalf("member's own attempts = %+v, %v", items, err)
+	}
 	// Its attempt page says so (Epo 2026-11-20).
 	if quiz, err := f.s.GetQuiz(ctx, made.ID); err != nil || !quiz.OnlyYou {
 		t.Fatalf("the member's quiz = %+v, %v", quiz.OnlyYou, err)

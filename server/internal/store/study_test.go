@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -587,6 +588,13 @@ func TestFlashcardAttemptRecordsRatings(t *testing.T) {
 	for _, it := range items {
 		if it.Count != 1 || len(it.Recent) != 1 || it.Size != 2 {
 			t.Fatalf("item = %+v", it)
+		}
+		want := []string{"right", "wrong"}
+		if it.Recent[0].Kind == "flashcards" {
+			want = []string{"wrong", "right"}
+		}
+		if !slices.Equal(it.Recent[0].Outcomes, want) {
+			t.Fatalf("outcomes = %v, want %v", it.Recent[0].Outcomes, want)
 		}
 	}
 }

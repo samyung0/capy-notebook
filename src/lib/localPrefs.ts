@@ -68,6 +68,7 @@ export const PREF_KEYS = {
   /** When each workspace, file and material open was last sent (sentOpens.ts). */
   sentOpens: 'capy.opens.sent',
   sort: (list: SortedList) => `capy.sort.${list}`,
+  tableWidths: (table: string) => `capy.tableWidths.${table}`,
 } as const;
 
 /** The lists whose sort menu pick is remembered. */

@@ -46,7 +46,7 @@ export function WorkspaceCell({
           />
         )
       )}
-      <span className="wrap-break-word line-clamp-2">{name}</span>
+      <span className="wrap-anywhere line-clamp-2">{name}</span>
     </div>
   );
 }

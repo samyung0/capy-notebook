@@ -4,8 +4,10 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 import type { Privacy } from './privacy.ts';
 import type { WorkspaceSummaryFile } from './workspaceSummaryFile.ts';
+import type { WorkspaceSummaryMaterial } from './workspaceSummaryMaterial.ts';
 import type { WorkspaceSummaryTopic } from './workspaceSummaryTopic.ts';
 
 export interface WorkspaceSummary {
@@ -13,12 +15,14 @@ export interface WorkspaceSummary {
   readonly $schema?: string;
   author: string;
   authorAvatarUrl?: string;
+  cover?: Cover;
   description: string;
   /** Unfiled files */
   files: WorkspaceSummaryFile[];
   iconId: string;
   /** A custom icon's image, an hour-stable link; absent for a catalog icon */
   readonly iconImageUrl?: string;
+  materials: WorkspaceSummaryMaterial[];
   name: string;
   privacy: Privacy;
   tags: string[];

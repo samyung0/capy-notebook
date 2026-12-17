@@ -59,10 +59,12 @@ vi.mock('../assignments/LazyNewAssignmentDialog', () => ({
     return <div data-new-assignment />;
   },
 }));
-// No portals: menus show their trigger, the chip's hint renders in place.
+// Keep the practice group in the test DOM instead of a portal.
 const pass = ({ children }: { children?: ReactNode }) => children;
-vi.mock('@/components/ui/Menu', () => ({
-  Menu: ({ trigger }: { trigger: ReactNode }) => trigger,
+vi.mock('@/components/ui/Dialog', () => ({
+  SimpleDialog: ({ children }: { children: ReactNode }) => (
+    <div role="dialog">{children}</div>
+  ),
 }));
 vi.mock('@/components/ui/Tooltip', () => ({
   Tooltip: pass,
@@ -110,6 +112,8 @@ const member = (
   name,
   overall: 0.8,
   practiceWeek: 0,
+  questionAttempts: 14,
+  questionsAttempted: 10,
   topics: [topic('familiar', 7, 10)],
   userId,
   ...extra,
@@ -124,14 +128,23 @@ const workspace = {
   role: 'owner',
 } as never;
 /** Study's marks for a class's staff (Epo 2026-11-13). */
-const show = async ({ member }: { member?: string } = {}) => {
+const show = async ({
+  member,
+  section,
+  tab = 'overview',
+}: {
+  member?: string;
+  section?: 'practice';
+  tab?: 'overview' | 'topics' | 'details';
+} = {}) => {
   const root = createRoot(host);
   await act(async () =>
     root.render(
       <MembersMarks
         header={<h1>Study</h1>}
         member={member}
-        tab="overview"
+        section={section}
+        tab={tab}
         workspace={workspace}
       />
     )
@@ -154,43 +167,94 @@ beforeEach(() => {
       member('ann', 'Ann', {
         missing: 2,
         practiceWeek: 12,
-        topics: [topic('needs_practice', 2, 6)],
+        topics: [{ ...topic('needs_practice', 2, 6), attempts: 9 }],
       }),
       member('ben', 'Ben'),
     ],
-    topics: [{ group: 'topic', name: 'Osmosis', questions: 10, topicId: 't1' }],
+    topics: [
+      {
+        group: 'topic',
+        name: 'Osmosis',
+        practiceMissed: [
+          { asked: 1, missedBy: ['ann'], text: 'Which way does water move?' },
+        ],
+        questions: 10,
+        topicId: 't1',
+      },
+    ],
   };
 });
 
-it('lays out a table where it fits and a plain list on phones', async () => {
+it('shows the mastery legend before the whole class table', async () => {
   const root = await show();
-  const [table, phones] = [...host.querySelectorAll('ul')];
-  // The container query picks one: the table from @4xl, the list below it.
-  expect(table.parentElement?.className).toContain('@4xl:block');
-  expect(phones.className).toContain('@4xl:hidden');
-  expect(host.textContent).toContain(m.members_col_practice());
-  expect(table.textContent).toContain(m.practice_questions({ count: 12 }));
-  expect(table.textContent).toContain('Osmosis');
-  // Labels and practice wait for the profile on a phone.
-  expect(phones.textContent).not.toContain('Osmosis');
-  expect(phones.textContent).not.toContain(m.practice_questions({ count: 12 }));
-  expect(phones.textContent).toContain(m.members_missing({ count: 2 }));
+  expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
+  expect(
+    host.querySelector('table')?.parentElement?.previousElementSibling
+      ?.textContent
+  ).toContain(m.topic_label_needs_practice());
+  expect(host.textContent).toContain(m.practice_questions({ count: 12 }));
+  expect(host.textContent).toContain(m.members_missing({ count: 2 }));
   await act(async () => root.unmount());
 });
 
-it('keeps the weekly participation count for the whole class when filtering', async () => {
-  const root = await show();
-  const [all, attention] = host.querySelectorAll(
-    '[data-slot="segmented-item"]'
+it('opens only the topic’s practice group and links each row to its questions', async () => {
+  const root = await show({ tab: 'topics' });
+  await press(button(m.members_count_needs_practice_one()));
+  const dialog = host.querySelector('[role="dialog"]');
+  expect(dialog?.querySelectorAll('li')).toHaveLength(1);
+  const student = dialog?.querySelector('li button');
+  expect(student?.textContent).toContain('Ann');
+  expect(student?.textContent).toContain(m.members_attempted() + ' 6');
+  expect(student?.textContent).toContain('33%');
+  expect(dialog?.textContent).toContain(
+    m.summary_right({ asked: 6, right: 2 })
   );
-  await press(attention);
-  expect(host.textContent).toContain(
-    m.members_week_active({ active: 1, total: 2 })
+  expect(student?.getAttribute('title')).toContain(
+    m.todo_attempts({ count: 9 })
   );
-  expect(host.querySelector('ul')?.children).toHaveLength(1);
-  expect(host.querySelector('ul')?.textContent).toContain('Ann');
-  await press(all);
-  expect(host.querySelector('ul')?.children).toHaveLength(2);
+  expect(dialog?.textContent).toContain('Which way does water move?');
+  await press(student);
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      search: { fromMastery: true, member: 'ann', topic: 't1' },
+    })
+  );
+  await act(async () => root.unmount());
+});
+
+it('links a score directly to the member’s topic questions', async () => {
+  const root = await show({ tab: 'topics' });
+  await press(button('2 / 6'));
+
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      search: { fromMastery: true, member: 'ann', topic: 't1' },
+    })
+  );
+  await act(async () => root.unmount());
+});
+
+it('shows distinct questions and all attempts separately from weekly practice', async () => {
+  const root = await show({ section: 'practice', tab: 'details' });
+  const stats = Array.from(host.querySelectorAll('dt'), (dt) => [
+    dt.textContent,
+    dt.nextElementSibling?.textContent,
+  ]);
+  expect(stats).toContainEqual([m.members_distinct_questions(), '10']);
+  expect(stats).toContainEqual([m.members_total_attempts(), '14']);
+  await act(async () => root.unmount());
+});
+
+it('opens the same topic in Mastery from Details', async () => {
+  const root = await show({ tab: 'details' });
+  expect(host.textContent).toContain(m.members_of({ count: 1, total: 2 }));
+  await press(button(m.members_view_mastery()));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: { tab: 'topics', workspaceId: 'ws' },
+      search: { topic: 't1' },
+    })
+  );
   await act(async () => root.unmount());
 });
 
@@ -205,7 +269,7 @@ it("gives a class's staff the people alone on Members", async () => {
 
 it("opens a member's profile from their row", async () => {
   const root = await show();
-  const ann = host.querySelector('ul li');
+  const ann = host.querySelector('tbody tr');
   await press(ann);
   expect(navigate).toHaveBeenLastCalledWith({
     params: { tab: 'summary', workspaceId: 'ws' },

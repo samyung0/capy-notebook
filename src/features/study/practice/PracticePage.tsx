@@ -14,6 +14,7 @@ import type {
   Topic,
 } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { ListToolbar, toggleValue } from '@/components/app/ListToolbar';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { PageButton } from '@/components/ui/Button';
@@ -27,18 +28,17 @@ import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { materialIconName } from '@/lib/fileIcons';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
+import { REVIEW_MODE, reviewReason } from '../reviewText';
 import { type PracticeSearch, studyLink } from '../studyRoutes';
 import { MakePractice } from './MakePractice';
 import { groupLabel, scoreText, sizeLabel } from './practiceText';
 import { ReadingCapy } from './ReadingCapy';
-import { SuggestedList } from './SuggestedList';
+import { RecentActivity } from './RecentActivity';
 import {
   ListRow,
   PracticeFrame,
   RowScore,
   StudyTabs,
-  Td,
-  Th,
   TopicsCell,
 } from './studyPage';
 import { studyView } from './studyView';
@@ -51,7 +51,7 @@ import { TopicsSection, weakestTopicId } from './TopicsSection';
 
 /** Practice (Epo 2026-11-03, boards P1 and P2; who sees what, board U3; its own
  * page on the rail since Epo 2026-11-11), the workspace's centre page at
- * `study/practice` (Overview's too, for whoever practises). Whoever practises gets Suggested, Topics and
+ * `study/practice` (Overview's too, for whoever practises). Whoever practises gets Topics and
  * every quiz and set with their best score, the row starting it; a class's owner and teaching
  * assistants the same list with how members use it. A topic session (F1, F1b)
  * and its result (F4) keep the page's place: the rail shows Practice. */
@@ -121,7 +121,6 @@ function PracticeList({
   const revealRef = useLoadingReveal(loading);
   const [making, setMaking] = useState(false);
   const navigate = useNavigate();
-  const suggested = !staff && !!data?.suggestions.length;
   const topicName = (id?: string | null) =>
     id ? topics?.find((t) => t.id === id)?.name : undefined;
 
@@ -161,6 +160,19 @@ function PracticeList({
                   label: m.practice_whole_workspace(),
                   onClick: () => onStart({ group: 'workspace' }),
                 },
+                ...(data?.suggestions ?? []).map((s, index) => ({
+                  description: reviewReason(s),
+                  heading: index === 0 ? m.learning_suggested() : undefined,
+                  icon: REVIEW_MODE[s.mode].icon,
+                  id: `suggestion:${s.topicId ?? s.group}`,
+                  label: groupLabel(s.group, s.topicName),
+                  onClick: () =>
+                    onStart({
+                      group: s.group,
+                      reviewMode: s.mode,
+                      topicId: s.topicId,
+                    }),
+                })),
                 ...(reviewTopics ?? []).map(
                   ({ topicId, group, name }, index) => ({
                     heading: index === 0 ? m.summary_topics() : undefined,
@@ -197,43 +209,20 @@ function PracticeList({
         />
       ) : (
         <div className="@container" ref={revealRef}>
-          <div
-            className={cn(
-              staff
-                ? 'mt-2'
-                : 'mt-6 grid @[1200px]:gap-14 @[960px]:gap-10 gap-6 @[960px]:has-[aside:not(:empty)]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]'
-            )}
-          >
-            <div className="flex min-w-0 flex-col gap-5">
-              {suggested && (
-                <SuggestedList
-                  list={data.suggestions}
-                  onStart={(s) =>
-                    onStart({
-                      group: s.group,
-                      reviewMode: s.mode,
-                      topicId: s.topicId,
-                    })
-                  }
-                />
-              )}
-              <AllPractice
-                action={hasQuestions && create}
-                canEdit={canEdit}
-                data={data}
-                onStart={onStart}
-                staff={staff}
-                title={!staff}
-                topicName={topicName}
-                topics={topics ?? []}
-                workspaceId={workspaceId}
-              />
-            </div>
-            {!staff && (
-              <aside className="flex min-w-0 flex-col gap-6 empty:hidden">
-                <TopicsSection workspaceId={workspaceId} />
-              </aside>
-            )}
+          <div className={cn('flex flex-col gap-6', staff ? 'mt-2' : 'mt-6')}>
+            {!staff && <TopicsSection workspaceId={workspaceId} />}
+            <AllPractice
+              action={hasQuestions && create}
+              canEdit={canEdit}
+              data={data}
+              onStart={onStart}
+              staff={staff}
+              title={!staff}
+              topicName={topicName}
+              topics={topics ?? []}
+              workspaceId={workspaceId}
+            />
+            {!staff && <RecentActivity workspaceId={workspaceId} />}
           </div>
         </div>
       )}
@@ -358,15 +347,7 @@ function AllPractice({
             to: '/workspaces/$workspaceId',
           })
         : undefined;
-    return row.item.kind === 'quiz'
-      ? navigate({
-          params: { quizId: row.item.id },
-          to: '/quizzes/$quizId/attempt',
-        })
-      : navigate({
-          params: { flashcardSetId: row.item.id },
-          to: '/flashcards/$flashcardSetId',
-        });
+    return openPracticeItem(navigate, row.item);
   };
   const nameOf = (row: Row) =>
     row.kind === 'review' ? reviewTitle(row.review) : row.item.title;
@@ -469,11 +450,12 @@ function AllPractice({
         <>
           {/* Wide: the boards' table, once its fixed columns leave the Name
               column room. By the pane, which a dragged panel can narrow. */}
-          <table
+          <ListTable
             className={cn(
-              'hidden w-full table-fixed border-separate border-spacing-0',
+              'hidden table-fixed',
               staff ? '@[740px]:table' : '@[560px]:table'
             )}
+            tableId={staff ? 'practiceStaff' : 'practice'}
           >
             <thead>
               <tr>
@@ -576,7 +558,7 @@ function AllPractice({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           {/* Phones and narrow panes: one row per item, its facts under it. */}
           <ul className={staff ? '@[740px]:hidden' : '@[560px]:hidden'}>
             {shown.map((row) => {
@@ -647,7 +629,19 @@ function AllPractice({
   );
 }
 
-function ItemName({
+export function openPracticeItem(
+  navigate: ReturnType<typeof useNavigate>,
+  item: PracticeItem
+) {
+  return item.kind === 'quiz'
+    ? navigate({ params: { quizId: item.id }, to: '/quizzes/$quizId/attempt' })
+    : navigate({
+        params: { flashcardSetId: item.id },
+        to: '/flashcards/$flashcardSetId',
+      });
+}
+
+export function ItemName({
   kind,
   onlyYou,
   title,

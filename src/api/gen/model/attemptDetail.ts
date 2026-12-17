@@ -21,6 +21,11 @@ export interface AttemptDetail {
   kind: AttemptDetailKind;
   /** @nullable */
   materialId: string | null;
+  /**
+     * Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.
+     * @nullable
+     */
+  outcomes?: string[] | null;
   pct: number;
   previous?: PreviousAttempt;
   questions: AttemptDetailQuestionsItem[];

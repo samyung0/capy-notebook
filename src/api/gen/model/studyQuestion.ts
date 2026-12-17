@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { StudyQuestionGroup } from './studyQuestionGroup.ts';
+import type { StudyQuestionPreview } from './studyQuestionPreview.ts';
 import type { StudyQuestionQuestion } from './studyQuestionQuestion.ts';
 import type { StudyQuestionResult } from './studyQuestionResult.ts';
 
@@ -14,6 +15,8 @@ export interface StudyQuestion {
   materialId: string;
   materialTitle: string;
   misses: number;
+  number?: number;
+  preview?: StudyQuestionPreview;
   question?: StudyQuestionQuestion;
   questionId: string;
   result: StudyQuestionResult;

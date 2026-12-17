@@ -70,6 +70,17 @@ const edit = (text: string) =>
     field.dispatchEvent(new window.Event('input', { bubbles: true }));
   });
 
+it('jumps directly to a case page and marks the current page', async () => {
+  await mount();
+  await click(m.table_page_number({ page: 2 }));
+  expect(
+    button(m.table_page_number({ page: 2 })).getAttribute('aria-current')
+  ).toBe('page');
+  expect(host.querySelector('tbody th')?.textContent).toBe('6');
+  await click(m.action_previous());
+  expect(host.querySelector('tbody th')?.textContent).toBe('1');
+});
+
 it('pages by case number and bounds each cell in Unicode code points', async () => {
   await mount();
   await click(m.action_next());

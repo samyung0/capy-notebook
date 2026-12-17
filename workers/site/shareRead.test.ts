@@ -44,10 +44,11 @@ describe('share-read header', () => {
     for (const path of [
       `/share/quizzes/${material}`,
       `/w/${workspace}`,
+      `/p/workspaces/${workspace}/thumbnails/${'a'.repeat(32)}`,
       `/p/notes/${material}/assets/asset_1`,
     ])
       await handleSiteRequest(request(path), env, fetcher);
-    expect(reads).toHaveLength(3);
+    expect(reads).toHaveLength(4);
     for (const read of reads) {
       const { pathname } = new URL(read.url);
       const header = read.headers.get(SHARE_READ_HEADER) ?? '';

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -89,5 +90,26 @@ func TestMemberAnswerIsTheLatest(t *testing.T) {
 	}
 	if _, err := f.s.WorkspaceMemberAnswer(ctx, f.other, f.ws.ID, f.viewer, f.quiz.ID, "q1"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("a member read another's answer: %v", err)
+	}
+}
+
+func TestQuestionPreview(t *testing.T) {
+	image := map[string]any{"type": "image", "image": map[string]any{"assetId": "diagram"}}
+	blocks := []any{image}
+	q := map[string]any{
+		"stem": []any{}, "labels": "letters",
+		"groups": []any{map[string]any{"id": "a", "blocks": blocks}},
+		"parts": []any{map[string]any{
+			"id": "p", "group": "a", "blocks": blocks,
+			"answer": map[string]any{"accepted": []string{"secret"}}, "solution": blocks, "marks": 1,
+		}},
+	}
+	got := questionPreview(q)
+	want := map[string]any{
+		"stem": q["stem"], "labels": "letters", "groups": q["groups"],
+		"parts": []map[string]any{{"id": "p", "group": "a", "blocks": blocks}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("preview: %+v", got)
 	}
 }

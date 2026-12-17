@@ -439,10 +439,11 @@ type SummaryTopic struct {
 	Label   string  `json:"label" enum:"not_started,attempted,needs_practice,familiar,proficient,mastered"`
 	// Right, Partial and Wrong count each question's latest answer; Asked is
 	// their sum.
-	Right   int `json:"right"`
-	Partial int `json:"partial"`
-	Wrong   int `json:"wrong"`
-	Asked   int `json:"asked"`
+	Right    int `json:"right"`
+	Partial  int `json:"partial"`
+	Wrong    int `json:"wrong"`
+	Asked    int `json:"asked"`
+	Attempts int `json:"attempts,omitempty"`
 	// Unattempted counts the topic's questions with no answer yet, those of a
 	// quiz left partway included.
 	Unattempted int        `json:"unattempted"`

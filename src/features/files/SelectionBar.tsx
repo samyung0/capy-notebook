@@ -42,7 +42,7 @@ export function SelectionBar({
       {!allSelected && (
         <SelectionAction
           disabled={busy}
-          icon="check"
+          icon="checkSquare"
           label={m.files_select_all()}
           onClick={onSelectAll}
         />

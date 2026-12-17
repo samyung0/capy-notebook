@@ -40,7 +40,7 @@ import type { GradedSource } from '@/features/study/assignments/gradedSource';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useDebounced } from '@/lib/useDebounced';
-import { BankQuestionCard } from './BankQuestionItems';
+import { PickerQuestionCard } from './BankQuestionItems';
 import { bankName } from './bankText';
 
 /** The questions picked from one bank, in the order picked. */
@@ -450,12 +450,11 @@ function BankQuestions({
     list = (
       <>
         <ItemPick.Provider value={pickContext}>
-          <ItemGrid>
+          <ItemGrid className="@min-[1008px]/items:grid-cols-[repeat(auto-fill,minmax(270px,1fr))] @min-[280px]/items:grid-cols-1 @min-[440px]/items:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
             {items.map((item) => (
-              <BankQuestionCard
+              <PickerQuestionCard
                 item={item}
                 key={item.id}
-                onOpen={noop}
                 selected={pickedIds.has(item.id)}
               />
             ))}
@@ -518,5 +517,3 @@ function BankQuestions({
     </>
   );
 }
-
-const noop = () => {};

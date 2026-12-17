@@ -153,6 +153,19 @@ function recordCard(
   }
 }
 
+// One finished and one resumable run in the Calculus topic.
+for (const ago of [5, 3]) {
+  const at = new Date(Date.now() - ago * 86_400_000).toISOString();
+  const ref = {
+    id: ago === 5 ? 'fa_integration' : 'at_open_cards',
+    startedAt: new Date(Date.parse(at) - 180_000).toISOString(),
+  };
+  for (const [i, card] of cardsOf('dk_2').entries()) {
+    recordCard(ref, 'dk_2', card.id, i === 0 ? 2 : 3, at);
+    if (ago === 3) break;
+  }
+}
+
 const daysAgo = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString();
 /** Workspaces with history but no rated items in the mock. */
@@ -337,18 +350,30 @@ function topicOf(materialId: string) {
   return db.materials.find((x) => x.id === materialId)?.topicId ?? null;
 }
 
+// A question's own workspace topics take precedence over its file's.
+function questionTopics(mt: Material, q: Question) {
+  const ids = q.topicIds?.filter((id) =>
+    db.topics.some((t) => t.id === id && t.workspaceId === mt.workspaceId)
+  );
+  return ids?.length ? ids : mt.topicId ? [mt.topicId] : [];
+}
+
 function inGroup(
   wsId: string,
   group: ReviewSuggestion['group'],
   topicId?: string
 ) {
-  return pool(wsId).filter((it) =>
-    group === 'topic'
-      ? topicOf(it.materialId) === topicId
-      : group === 'others'
-        ? !topicOf(it.materialId)
-        : true
-  );
+  return pool(wsId).filter((it) => {
+    if (group === 'workspace') return true;
+    const mt = db.materials.find((m) => m.id === it.materialId);
+    if (!mt) return false;
+    const q =
+      mt.kind === 'quiz'
+        ? db.quizFromMaterial(mt).questions.find((q) => q.id === it.itemId)
+        : undefined;
+    const ids = q ? questionTopics(mt, q) : mt.topicId ? [mt.topicId] : [];
+    return group === 'topic' ? !!topicId && ids.includes(topicId) : !ids.length;
+  });
 }
 
 /** Why a session serves an item: never rated, missed, or fading. */
@@ -359,12 +384,7 @@ function reasonOf(it: { materialId: string; itemId: string }): ReviewReason {
 }
 
 /** The group's quizzes in reading order, top-level and untrashed. */
-function groupQuizzes(
-  wsId: string,
-  group: ReviewSuggestion['group'],
-  topicId?: string,
-  sets = false
-) {
+function workspaceQuizzes(wsId: string, sets = false) {
   const order = (id?: string | null) =>
     db.topics.find((t) => t.id === id)?.order ?? Number.MAX_SAFE_INTEGER;
   return db.materials
@@ -372,12 +392,7 @@ function groupQuizzes(
       (mt) =>
         mt.workspaceId === wsId &&
         (mt.kind === 'quiz' || (sets && mt.kind === 'flashcards')) &&
-        !mt.parentMaterialId &&
-        (group === 'topic'
-          ? mt.topicId === topicId
-          : group === 'others'
-            ? !mt.topicId
-            : true)
+        !mt.parentMaterialId
     )
     .sort((a, b) => order(a.topicId) - order(b.topicId));
 }
@@ -388,10 +403,17 @@ function newQuestions(
   group: ReviewSuggestion['group'],
   topicId?: string
 ): ReviewItem[] {
-  return groupQuizzes(wsId, group, topicId).flatMap((mt) =>
+  return workspaceQuizzes(wsId).flatMap((mt) =>
     db
       .quizFromMaterial(mt)
-      .questions.filter((q) => !rated.has(`${mt.id}/${q.id}`))
+      .questions.filter((q) => {
+        if (rated.has(`${mt.id}/${q.id}`)) return false;
+        const ids = questionTopics(mt, q);
+        return (
+          group === 'workspace' ||
+          (group === 'topic' ? !!topicId && ids.includes(topicId) : !ids.length)
+        );
+      })
       .map((question) => ({
         itemId: question.id,
         kind: 'question' as const,
@@ -719,11 +741,16 @@ function studyQuestions(
   let i = 0;
   for (const mt of db.materials) {
     if (mt.workspaceId !== wsId || mt.kind !== 'quiz') continue;
-    for (const question of db.quizFromMaterial(mt).questions) {
+    for (const [index, question] of db
+      .quizFromMaterial(mt)
+      .questions.entries()) {
       const key = `${mt.id}/${question.id}`;
       const check = checkOf(key, i++);
-      const topic = topics.find((t) => t.id === mt.topicId);
-      if (list === 'topic' && mt.topicId !== topicId) continue;
+      const ids = questionTopics(mt, question);
+      const topic = topics.find(
+        (t) => t.id === (list === 'topic' ? topicId : ids[0])
+      );
+      if (list === 'topic' && (!topicId || !ids.includes(topicId))) continue;
       if (list === 'others' && topic) continue;
       if (
         list === 'wrong' &&
@@ -735,6 +762,7 @@ function studyQuestions(
         group: topic ? 'topic' : 'others',
         materialId: mt.id,
         materialTitle: mt.title,
+        number: index + 1,
         question: learnerView(question),
         questionId: question.id,
         text: promptOf(question),
@@ -806,7 +834,8 @@ const SHOWCASE_PAST: PastReview[] = [
     mode: 'learned',
     quiz: { correct: 6, total: 9 },
     startedAt: new Date(Date.now() - 2 * 86_400_000 - 360_000).toISOString(),
-    topicName: 'Integration by parts',
+    topicId: 'ch_c1',
+    topicName: 'Techniques of integration',
     total: 9,
     workspaceId: 'ws_calc',
     workspaceName: 'Calculus II',
@@ -972,6 +1001,20 @@ function pastRow(id: string, s: Session): PastReview {
   };
 }
 
+function outcomes(attempt: db.SeedAttempt) {
+  if (attempt.kind === 'flashcards')
+    return attempt.cards?.map((card) =>
+      card.ratings[0] >= 3 ? 'right' : 'wrong'
+    );
+  return attempt.questions?.map((q) => {
+    const marks = q.parts.reduce((n, p) => n + p.marks, 0);
+    const earned = q.parts.reduce((n, p) => n + (p.awarded ?? 0), 0);
+    if (!marks) return 'unattempted';
+    if (earned >= marks) return 'right';
+    return earned > 0 ? 'partial' : 'wrong';
+  });
+}
+
 /** Learning → History as the server lists it: every recorded session (an
  * unfinished one open to go on) and every quiz and set attempt. */
 function studyHistory(params: URLSearchParams) {
@@ -995,57 +1038,45 @@ function studyHistory(params: URLSearchParams) {
           ? 'partial'
           : 'done'
         : 'open',
+      topicId: r.topicId,
       topics: r.group === 'topic' && r.topicName ? [r.topicName] : [],
       total: (r.quiz?.total ?? 0) + (r.cards?.total ?? 0),
       workspaceId: r.workspaceId,
       workspaceName: r.workspaceName,
     })
   );
+  const material = params.get('materialId');
   const attempts = db.attempts.map((raw): HistoryRow => {
     const a = db.attemptSummary(raw);
+    const mt = db.materials.find((m) => m.id === a.materialId);
+    const items =
+      mt?.kind === 'quiz'
+        ? db.quizFromMaterial(mt).questions.length
+        : mt?.kind === 'flashcards'
+          ? cardsOf(mt.id).length
+          : 0;
+    const answered = raw.questions?.length ?? raw.cards?.length ?? 0;
+    const newer = db.attempts.some(
+      (other) => other.materialId === a.materialId && other.takenAt > a.takenAt
+    );
     return {
-      answered: 0,
+      answered,
       at: a.takenAt,
       correct: a.correct,
       iconId: a.iconId ?? '',
       id: a.id,
-      items: 0,
+      items,
       kind: a.kind,
       materialId: a.materialId,
       name: a.quizName,
-      status: 'done',
+      outcomes: material ? outcomes(raw) : undefined,
+      status: answered >= items ? 'done' : newer ? 'partial' : 'open',
       topics: a.topics,
       total: a.total,
       workspaceId: a.workspaceId,
       workspaceName: a.workspaceName,
     };
   });
-  const calc = db.workspaces.find((ws) => ws.id === 'ws_calc');
-  // Two tries left partway this week, for Continue.
-  const openTries = [
-    ['at_open_quiz', 'quiz', 'qz_3', 'Integration techniques', 3, 9, 2],
-    ['at_open_cards', 'flashcards', 'dk_2', 'Integration rules', 4, 10, 72],
-    ['at_open_series', 'quiz', 'qz_series', 'Series tests', 2, 8, 96],
-    ['at_open_limits', 'quiz', 'qz_3', 'Limits drill', 5, 12, 120],
-  ].map(
-    ([id, kind, materialId, name, answered, items, hours]): HistoryRow => ({
-      answered: answered as number,
-      at: new Date(Date.now() - (hours as number) * 3_600_000).toISOString(),
-      correct: answered as number,
-      iconId: calc?.iconId ?? '',
-      id: id as string,
-      items: items as number,
-      kind: kind as 'quiz' | 'flashcards',
-      materialId: materialId as string,
-      name: name as string,
-      status: 'open',
-      topics: [],
-      total: answered as number,
-      workspaceId: 'ws_calc',
-      workspaceName: calc?.name ?? '',
-    })
-  );
-  attempts.push(...openTries);
   const workspaces = params.get('workspaceId')?.split(',') ?? [];
   const kinds = params.get('kind')?.split(',') ?? [];
   const statuses = params.get('status')?.split(',') ?? [];
@@ -1065,6 +1096,7 @@ function studyHistory(params: URLSearchParams) {
   const list = [...revisions, ...attempts]
     .filter(
       (r) =>
+        (!material || r.materialId === material) &&
         (!workspaces.length ||
           (r.workspaceId !== null && workspaces.includes(r.workspaceId))) &&
         (!kinds.length || kinds.includes(r.kind)) &&
@@ -1184,7 +1216,7 @@ export function practiceBody(wsId: string, staff: boolean): Practice {
   const TRIED = [5, 2, 6, 0];
   const AVERAGE = [0.74, 0, 0.81, 0];
   // A graded quiz's own quiz is nobody's practice (migration 0174).
-  const practised = groupQuizzes(wsId, 'workspace', undefined, true).filter(
+  const practised = workspaceQuizzes(wsId, true).filter(
     (mt) => !mt.assignmentId
   );
   const practiceItems = practised.map((mt, i): PracticeItem => {
@@ -1423,7 +1455,10 @@ export const studyHandlers = [
         return {
           count: mine.length,
           materialId: mt.id,
-          recent: mine.slice(0, 3).map(db.attemptSummary),
+          recent: mine.slice(0, 3).map((raw) => ({
+            ...db.attemptSummary(raw),
+            outcomes: outcomes(raw),
+          })),
           size:
             mt.kind === 'quiz'
               ? db.quizFromMaterial(mt).questions.length

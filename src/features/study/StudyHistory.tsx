@@ -7,6 +7,7 @@ import type {
   HistorySort,
   HistoryStatus,
 } from '@/api/types';
+import { DataTable } from '@/components/app/DataTable';
 import { ListEnd } from '@/components/app/ListEnd';
 import { ListToolbar, toggleValue } from '@/components/app/ListToolbar';
 import { PageBody } from '@/components/app/layout';
@@ -16,7 +17,6 @@ import { WorkspaceCell } from '@/components/app/WorkspaceCell';
 import { FileIcon } from '@/components/ui/FileIcon';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
-import { BillingTable } from '@/features/billing/BillingTable';
 import { formatPoints } from '@/features/quizzes/grade';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -158,15 +158,15 @@ export function StudyHistory({ workspaceId }: { workspaceId?: string }) {
         {waitsForConnection(fetchStatus, data) ? (
           <QueryPausedState />
         ) : isLoading ? (
-          <SkeletonList count={6} rowHeight={44} />
+          <SkeletonList count={6} rowHeight={36} />
         ) : rows.length === 0 ? (
           <p className="py-8 text-center text-fg-muted">
             {filtered ? m.common_no_matches() : m.history_empty()}
           </p>
         ) : (
           <div className="flex flex-col gap-3" ref={revealRef}>
-            {/* Billing's plain table, scrolling sideways on phones. */}
-            <BillingTable
+            {/* Keep all columns accessible by scrolling sideways on phones. */}
+            <DataTable
               columns={[
                 { id: 'date', label: m.quiz_col_date(), sort: 'date' },
                 ...(workspaceId
@@ -181,13 +181,14 @@ export function StudyHistory({ workspaceId }: { workspaceId?: string }) {
                     ]),
                 {
                   clamp: true,
-                  className: 'md:max-w-none',
+                  className: 'min-w-49 md:max-w-72',
                   id: 'name',
                   label: m.list_col_name(),
                   sort: 'name',
                 },
                 {
                   clamp: true,
+                  className: 'min-w-46',
                   id: 'topic',
                   label: m.history_col_topic(),
                   sort: 'topic',
@@ -198,12 +199,12 @@ export function StudyHistory({ workspaceId }: { workspaceId?: string }) {
               rows={rows.map((r) => ({
                 cells: {
                   date: formatDate(r.at),
-                  name: <RowLink row={r} />,
+                  name: <HistoryRowLink row={r} />,
                   score:
                     r.total > 0
                       ? `${formatPoints(r.correct)} / ${formatPoints(r.total)}`
                       : '-',
-                  status: <Status row={r} />,
+                  status: <HistoryStatusText row={r} />,
                   topic: topicText(r),
                   workspace: (
                     <WorkspaceCell
@@ -213,10 +214,11 @@ export function StudyHistory({ workspaceId }: { workspaceId?: string }) {
                     />
                   ),
                 },
-                className: 'relative h-11 hover:bg-surface-hover-bg',
+                className: 'relative hover:bg-surface-hover-bg',
                 key: `${r.kind}-${r.id}`,
               }))}
               sorting={sorting}
+              tableId={workspaceId ? 'workspaceHistory' : 'history'}
             />
             <ListEnd
               fetchNextPage={fetchNextPage}
@@ -232,11 +234,11 @@ export function StudyHistory({ workspaceId }: { workspaceId?: string }) {
 }
 
 const LINK_COVER =
-  'wrap-break-word line-clamp-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-action focus-visible:after:ring-inset';
+  'wrap-anywhere line-clamp-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-action focus-visible:after:ring-inset';
 
 /** What the row is and its name, linking the whole row: an unfinished one
  * goes on where it stopped, the rest open their result. */
-function RowLink({ row: r }: { row: HistoryRow }) {
+export function HistoryRowLink({ row: r }: { row: HistoryRow }) {
   const icon =
     r.kind === 'revision' ? (
       <Icon className="shrink-0 text-tint-warning-fg" name="retry" size={18} />
@@ -284,7 +286,7 @@ function topicText(r: HistoryRow) {
 
 /** Done; "6 of 15 answered" for one that ended with some left (skipped or
  * ended early); "In progress · 4 of 10" for one that can go on. */
-function Status({ row: r }: { row: HistoryRow }) {
+export function HistoryStatusText({ row: r }: { row: HistoryRow }) {
   if (r.status === 'done') return m.history_status_done();
   const counts = { answered: r.answered, total: r.items };
   return (

@@ -512,6 +512,7 @@ export type HistoryStatus = HistoryRow['status'];
 export interface HistoryParams {
   dir?: 'asc';
   kinds?: HistoryKind[];
+  materialId?: string;
   sort?: HistorySort;
   statuses?: HistoryStatus[];
   workspaceIds?: string[];

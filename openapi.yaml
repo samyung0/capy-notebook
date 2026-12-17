@@ -1337,6 +1337,12 @@ components:
         materialId:
           nullable: true
           type: string
+        outcomes:
+          description: "Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."
+          items:
+            type: string
+          nullable: true
+          type: array
         pct:
           format: int64
           type: integer
@@ -1428,6 +1434,12 @@ components:
         materialId:
           nullable: true
           type: string
+        outcomes:
+          description: "Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."
+          items:
+            type: string
+          nullable: true
+          type: array
         pct:
           format: int64
           type: integer
@@ -2504,6 +2516,31 @@ components:
         - fileId
         - fileName
         - snippet
+      type: object
+    ClassMiss:
+      additionalProperties: false
+      properties:
+        asked:
+          format: int64
+          type: integer
+        materialTitle:
+          type: string
+        missedBy:
+          items:
+            type: string
+          type: array
+        number:
+          format: int64
+          type: integer
+        preview:
+          additionalProperties: {}
+          type: object
+        text:
+          type: string
+      required:
+        - text
+        - asked
+        - missedBy
       type: object
     CloneFileReq:
       additionalProperties: false
@@ -4708,6 +4745,12 @@ components:
           type: string
         name:
           type: string
+        outcomes:
+          description: "Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."
+          items:
+            type: string
+          nullable: true
+          type: array
         status:
           enum:
             - done
@@ -6662,7 +6705,19 @@ components:
         overall:
           format: double
           type: number
+        practiceDays:
+          items:
+            format: int64
+            type: integer
+          nullable: true
+          type: array
         practiceWeek:
+          format: int64
+          type: integer
+        questionAttempts:
+          format: int64
+          type: integer
+        questionsAttempted:
           format: int64
           type: integer
         topics:
@@ -6675,6 +6730,8 @@ components:
         - userId
         - name
         - practiceWeek
+        - questionsAttempted
+        - questionAttempts
         - topics
         - assigned
         - done
@@ -6709,8 +6766,18 @@ components:
             - topic
             - others
           type: string
+        missed:
+          items:
+            $ref: "#/components/schemas/ClassMiss"
+          nullable: true
+          type: array
         name:
           type: string
+        practiceMissed:
+          items:
+            $ref: "#/components/schemas/ClassMiss"
+          nullable: true
+          type: array
         questions:
           format: int64
           type: integer
@@ -9506,6 +9573,12 @@ components:
         misses:
           format: int64
           type: integer
+        number:
+          format: int64
+          type: integer
+        preview:
+          additionalProperties: {}
+          type: object
         question:
           additionalProperties: {}
           type: object
@@ -9761,6 +9834,9 @@ components:
       additionalProperties: false
       properties:
         asked:
+          format: int64
+          type: integer
+        attempts:
           format: int64
           type: integer
         group:
@@ -11225,6 +11301,8 @@ components:
           type: string
         authorAvatarUrl:
           type: string
+        cover:
+          $ref: "#/components/schemas/Cover"
         description:
           type: string
         files:
@@ -11238,6 +11316,10 @@ components:
           description: A custom icon's image, an hour-stable link; absent for a catalog icon
           readOnly: true
           type: string
+        materials:
+          items:
+            $ref: "#/components/schemas/WorkspaceSummaryMaterial"
+          type: array
         name:
           type: string
         privacy:
@@ -11252,6 +11334,7 @@ components:
           type: array
       required:
         - name
+        - materials
         - iconId
         - author
         - description
@@ -11266,15 +11349,40 @@ components:
         addedAt:
           format: date-time
           type: string
+        materialKind:
+          description: For workspace documents, the kind to display alongside the title
+          enum:
+            - note
+            - diagram
+            - mindmap
+          type: string
         name:
           type: string
         sizeBytes:
           format: int64
           type: integer
+        thumbnail:
+          description: Opaque reference to a shared thumbnail, scoped to this workspace
+          pattern: ^[a-f0-9]{32}$
+          type: string
       required:
         - name
         - sizeBytes
         - addedAt
+      type: object
+    WorkspaceSummaryMaterial:
+      additionalProperties: false
+      properties:
+        kind:
+          enum:
+            - quiz
+            - flashcards
+          type: string
+        title:
+          type: string
+      required:
+        - title
+        - kind
       type: object
     WorkspaceSummaryTopic:
       additionalProperties: false
@@ -15507,6 +15615,13 @@ paths:
     get:
       operationId: listStudyHistory
       parameters:
+        - description: Attempts of one quiz or flashcard set
+          explode: false
+          in: query
+          name: materialId
+          schema:
+            description: Attempts of one quiz or flashcard set
+            type: string
         - explode: false
           in: query
           name: sort
@@ -17131,6 +17246,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Check public workspace metadata
+      tags:
+        - Sharing
+  /api/public/workspaces/{token}/thumbnails/{ref}:
+    get:
+      operationId: getPublicWorkspaceThumbnail
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+        - in: path
+          name: ref
+          required: true
+          schema:
+            pattern: ^[a-f0-9]{32}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousAsset"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a shared file thumbnail URL
       tags:
         - Sharing
   /api/quizzes:

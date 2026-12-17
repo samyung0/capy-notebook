@@ -2,23 +2,23 @@ import { useRef, useState } from 'react';
 import { listUsageEventsQueryLimitMax as PAGE_SIZE } from '@/api/gen/validators';
 import { useUsageEvents } from '@/api/hooks';
 import type { UsageEventParams, UsageEventSort } from '@/api/types';
+import {
+  type DataColumn,
+  DataTable,
+  DataTableSkeleton,
+} from '@/components/app/DataTable';
 import { InlineErrorState } from '@/components/app/ErrorState';
 import type { ColumnSort } from '@/components/app/SortHeader';
+import { TablePagination } from '@/components/app/TablePagination';
 import { TabHeader } from '@/components/app/tabPanel';
-import { IconButton } from '@/components/ui/IconButton';
 import { getLocale, m } from '@/i18n';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
-import {
-  type BillingColumn,
-  BillingTable,
-  BillingTableSkeleton,
-} from './BillingTable';
 import { formatCredits } from './format';
 import { areaOf, kindLabel } from './labels';
 
 // A function so labels follow the current locale. Area and Resource do not
 // sort: the server would order their keys, not the translated labels.
-const columns = (): BillingColumn<UsageEventSort>[] => [
+const columns = (): DataColumn<UsageEventSort>[] => [
   { id: 'date', label: m.billing_col_date(), muted: true, sort: 'date' },
   { id: 'area', label: m.billing_col_area() },
   { id: 'resource', label: m.billing_col_resource() },
@@ -75,13 +75,13 @@ export function DetailsTab() {
   const items = pages[page]?.items ?? [];
   const locale = getLocale();
 
-  const next = () => {
-    if (page + 1 < pages.length) {
-      show(page + 1);
+  const changePage = (index: number) => {
+    if (index < pages.length) {
+      show(index);
       return;
     }
     void fetchNextPage().then(({ isError: failed }) => {
-      if (!failed) show(page + 1);
+      if (!failed) show(index);
     });
   };
 
@@ -93,12 +93,12 @@ export function DetailsTab() {
       onRetry={() => void refetch()}
     />
   ) : isPending ? (
-    <BillingTableSkeleton columns={columns()} />
+    <DataTableSkeleton columns={columns()} />
   ) : items.length === 0 ? (
     <p className="text-fg-muted">{m.common_nothing_yet()}</p>
   ) : (
     <>
-      <BillingTable
+      <DataTable
         columns={columns()}
         rows={items.map((ev, i) => ({
           cells: {
@@ -123,36 +123,20 @@ export function DetailsTab() {
           key: `${ev.createdAt}-${ev.kind}-${i}`,
         }))}
         sorting={sorting}
+        tableId="usage"
       />
-      <div className="flex items-center justify-between pt-4">
-        <span className="t-meta text-fg-muted">
-          {m.billing_events_range({
+      <div className="pt-4">
+        <TablePagination
+          busy={isPlaceholderData || isFetchingNextPage}
+          hasMore={hasNextPage}
+          onPage={changePage}
+          page={page}
+          pages={pages.length}
+          range={m.billing_events_range({
             from: String(page * PAGE_SIZE + 1),
             to: String(page * PAGE_SIZE + items.length),
           })}
-        </span>
-        <div className="flex gap-1">
-          <IconButton
-            disabled={page === 0}
-            icon="navigationBack"
-            label={m.action_previous()}
-            onClick={() => show(page - 1)}
-            size="sm"
-            variant="ghost-hover"
-          />
-          <IconButton
-            disabled={
-              isPlaceholderData ||
-              isFetchingNextPage ||
-              (page + 1 >= pages.length && !hasNextPage)
-            }
-            icon="navigationForward"
-            label={m.action_next()}
-            onClick={next}
-            size="sm"
-            variant="ghost-hover"
-          />
-        </div>
+        />
       </div>
     </>
   );

@@ -1,20 +1,22 @@
 import { useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useStudyTopics } from '@/api/hooks';
 import type { SummaryTopic } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
+import { Button } from '@/components/ui/Button';
 import { SkeletonList } from '@/components/ui/feedback';
 import { m } from '@/i18n';
-import { unexpectedErrorId } from '@/lib/errors';
-import { studyLink } from '../studyRoutes';
-import { LabelChip, TopicSquares } from '../topicLabels';
 
-/** Study's Overview, whoever practises (boards G5, M1; Study's own page until
- * Epo 2026-11-13): their standing per topic, each topic's label, what it rests
- * on and every question's result, grey when not attempted. A row opens the
- * topic's questions, each practised there (Epo 2026-11-22: the row is the
- * practise button). Not drawn without a topic. */
+import { unexpectedErrorId } from '@/lib/errors';
+import { itemCount } from '../reviewText';
+import { studyLink } from '../studyRoutes';
+import { LabelChip } from '../topicLabels';
+
+import { TopicTrail } from './TopicTrail';
+
 export function TopicsSection({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
+  const [expanded, setExpanded] = useState(false);
   const { data, error, isError, isPending, refetch } = useStudyTopics(
     workspaceId,
     { errorBoundary: false }
@@ -32,12 +34,13 @@ export function TopicsSection({ workspaceId }: { workspaceId: string }) {
         onRetry={() => void refetch()}
       />
     );
-  if (!data.topics.length) return null;
+  const { topics } = data;
+  if (!topics.length) return null;
   return (
     <section>
       <h2 className="t-subtitle font-bold">{m.summary_topics()}</h2>
-      <ul className="mt-3 border-divider border-t">
-        {data.topics.map((topic) => (
+      <ul className="mt-3 grid @[1280px]:grid-cols-4 @[720px]:grid-cols-3 grid-cols-2 gap-3">
+        {(expanded ? topics : topics.slice(0, 6)).map((topic) => (
           <TopicRow
             key={topic.topicId ?? topic.group}
             onOpen={() => void open(topic)}
@@ -45,6 +48,16 @@ export function TopicsSection({ workspaceId }: { workspaceId: string }) {
           />
         ))}
       </ul>
+      {topics.length > 6 && !expanded && (
+        <Button
+          className="mt-3"
+          onClick={() => setExpanded(true)}
+          size="sm"
+          variant="outline"
+        >
+          {m.list_load_more()}
+        </Button>
+      )}
     </section>
   );
 }
@@ -66,26 +79,26 @@ function TopicRow({
   onOpen: () => void;
   topic: SummaryTopic;
 }) {
-  const evidence =
-    topic.asked > 0
-      ? m.summary_right({ asked: topic.asked, right: topic.right })
-      : '';
   return (
-    <li>
+    <li className="min-w-0">
       <button
-        className="flex w-full cursor-pointer flex-col gap-1.5 border-divider border-b py-3 text-left outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
+        className="flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-card border border-line bg-surface/50 text-left outline-none hover:border-line-strong hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action"
         onClick={onOpen}
         type="button"
       >
-        <span className="flex w-full items-center justify-between gap-3">
-          <span className="min-w-0 truncate font-semibold">
+        <div className="w-full">
+          <TopicTrail topic={topic} />
+        </div>
+        <span className="flex w-full flex-1 flex-col justify-between gap-2 @[530px]:p-3.5 p-2.5">
+          <span className="wrap-anywhere line-clamp-2 font-semibold leading-snug">
             {topic.group === 'others' ? m.topic_other_files() : topic.name}
           </span>
-          <LabelChip label={topic.label} />
-        </span>
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <TopicSquares className="flex" topic={topic} />
-          <span className="t-meta text-fg-secondary">{evidence}</span>
+          <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <LabelChip label={topic.label} />
+            <span className="t-meta text-fg-secondary">
+              {itemCount(topic.asked + topic.unattempted)}
+            </span>
+          </span>
         </span>
       </button>
     </li>

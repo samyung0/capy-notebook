@@ -123,6 +123,7 @@ import type {
   InvitePreview,
   InvoiceList,
   Item,
+  ItemAttempts,
   ItemListParams,
   ItemPage,
   Label,
@@ -3718,6 +3719,21 @@ export const usePractice = (
     meta: queryMeta(options),
   });
 
+/** A single batch of score summaries for all the topic's files. */
+export const useWorkspaceAttempts = (workspaceId: string) =>
+  useQuery({
+    meta: queryMeta({ errorBoundary: false }),
+    queryFn: () =>
+      api.get<{ items: ItemAttempts[] }>(
+        `/workspaces/${workspaceId}/study/attempts`
+      ),
+    queryKey: [...qk.study(workspaceId), 'attempts'],
+    select: indexAttempts,
+  });
+
+const indexAttempts = ({ items }: { items: ItemAttempts[] }) =>
+  new Map(items.map((item) => [item.materialId, item]));
+
 /** The columns the assignments list sorts by on the server. */
 export type AssignmentSort = 'title' | 'kind' | 'topic' | 'posted' | 'due';
 export interface AssignmentListParams {
@@ -4753,6 +4769,7 @@ export const historyQuery = (params: HistoryParams = {}) => ({
           dir: params.dir,
           kind: params.kinds,
           limit: String(HISTORY_PAGE),
+          materialId: params.materialId,
           offset: pageParam ? String(pageParam) : undefined,
           sort: params.sort,
           status: params.statuses,
@@ -4763,9 +4780,13 @@ export const historyQuery = (params: HistoryParams = {}) => ({
     ),
   queryKey: qk.history(params),
 });
-export const useStudyHistory = (params: HistoryParams = {}) =>
+export const useStudyHistory = (
+  params: HistoryParams = {},
+  options?: QueryUiOptions
+) =>
   useInfiniteQuery({
     ...historyQuery(params),
+    meta: queryMeta(options),
     placeholderData: keepPreviousData,
   });
 

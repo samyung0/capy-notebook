@@ -286,3 +286,4 @@
 - Developer Epo decided (2026-12-15, same review, "Leave it") a coding part's JSON view keeps writing the whole selected test list on Apply, so tests a co-author typed into since the JSON view opened are reset; table edits merge.
 - Developer Epo accepted (2026-12-15, same review, "Accept, as open parts") that two teachers starting an empty coding sample answer at the same moment lose one teacher's first characters, as open parts' sample answers do (2026-11-22).
 - Developer Epo decided (2026-12-15, same review, "Leave, same as options") a co-author typing in the test cell being edited moves its caret to the end, as multiple-choice option fields do; no characters are lost.
+- Developer Epo approved (2026-12-17, question previews mock) prompt-only question previews in the bank and its picker. The opened question retains the key. src/features/itemBanks/BankQuestionItems.tsx

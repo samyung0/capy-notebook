@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useAssignments } from '@/api/hooks';
 import type { Assignment } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { SkeletonList } from '@/components/ui/feedback';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { TO_GRADE } from '@/features/workspace/workspacePreload';
@@ -9,7 +10,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
-import { ListRow, Td, Th } from '../practice/studyPage';
+import { ListRow } from '../practice/studyPage';
 import { assignmentsLink } from '../studyRoutes';
 import { dateLabel } from './assignmentText';
 import { submissionsText, WorkChip } from './todoParts';
@@ -106,7 +107,7 @@ export function ToGradeSection({ workspaceId }: { workspaceId: string }) {
       )}
       {data && rows.length > 0 && (
         <div ref={revealRef}>
-          <table className="@4xl:table hidden w-full border-separate border-spacing-0">
+          <ListTable className="@4xl:table hidden" tableId="toGrade">
             <thead>
               <tr>
                 <Th>{m.assignment_col_assignment()}</Th>
@@ -138,7 +139,7 @@ export function ToGradeSection({ workspaceId }: { workspaceId: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           {/* Phones and narrow panes: two lines a row. */}
           <ul className="@4xl:hidden">
             {rows.map((a) => (

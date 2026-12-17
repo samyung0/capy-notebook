@@ -1889,13 +1889,16 @@ https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
   `BankQuestions.tsx` is Files' toolbar: Sort Newest or Oldest added (hidden
   from md in the list, whose Added header sorts), Filter by tag, Search, New
   question for editors, grid or list (`capy.bankQuestions.view`). The grid's
-  cards draw the question whole with its keys on a 400px page scaled to the
+  cards draw the prompt without the key on a 400px page scaled to the
   card, as a note's preview, once near the screen (`QuestionPreview` in
   `BankQuestionItems.tsx`), titled by the answer type's icon and its first
   words, then tags · marks (marks alone on phones). The list (no Type column)
-  draws the question whole up to 240px, once its row comes near the screen,
+  draws the prompt up to 240px, once its row comes near the screen,
   with a fade and Show all, then Marks,
-  Tags and Added; phones put the facts under it. Items pick as Files' do
+  Tags and Added. Phones put the facts under it. The picker reuses the
+  prompt in a bordered tile with tags, part count for multipart questions
+  and marks. Image-only questions show their figure, with keys and worked
+  solutions reserved for the opened question. Items pick as Files' do
   (`useFileSelection`, `ItemPick`): the selection bar copies picks to a bank
   (`BankTargetMenu`: the caller's banks, then those shared with them to edit,
   then New bank), and for editors moves or deletes them. A question opens in

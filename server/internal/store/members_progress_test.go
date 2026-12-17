@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/samyung0/capy-notebook/server/internal/review"
 )
 
 // logPractice adds one practice check of question q of quiz material in a quiz
@@ -82,8 +83,8 @@ func TestMembersProgress(t *testing.T) {
 		if v.Assigned != 1 || v.Done != 1 || v.Missing != 0 || v.Overall == nil || *v.Overall != 1.0/3 {
 			t.Fatalf("the viewer = %+v overall %v", v.MemberMarks, v.Overall)
 		}
-		if v.PracticeWeek != 2 {
-			t.Fatalf("the viewer's practice %d", v.PracticeWeek)
+		if v.PracticeWeek != 2 || !reflect.DeepEqual(v.PracticeDays, []int{0, 0, 0, 0, 0, 2, 0}) {
+			t.Fatalf("the viewer's practice %d %v", v.PracticeWeek, v.PracticeDays)
 		}
 		if o.Assigned != 1 || o.Done != 0 || o.Missing != 1 || o.Overall != nil {
 			t.Fatalf("the other member = %+v", o.MemberMarks)
@@ -362,5 +363,68 @@ func TestStillMissingWaitsForGrades(t *testing.T) {
 	}
 	if got := missed(); len(got) != 1 || got[0].QuestionID != "q2" {
 		t.Fatalf("still missing after release = %+v", got)
+	}
+}
+
+func TestClassMisses(t *testing.T) {
+	f := newAssignmentFixture(t, "class-misses")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	own := ownPractice(t, f, f.viewer)
+	docs, err := f.s.cachedItems(ctx, map[string]int64{f.quiz.ID: 0, own.ID: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{own.ID, f.quiz.ID} {
+		items := docs[id]
+		if err != nil || len(items) == 0 {
+			t.Fatalf("quiz items: %v %v", items, err)
+		}
+		logPractice(t, f, id, f.viewer, id+"1", "q1", 0, now)
+		if id == f.quiz.ID {
+			logPractice(t, f, id, f.other, "try1", "q1", 0, now)
+			logPractice(t, f, id, f.other, "try2", "q1", 1, now.Add(time.Minute))
+		}
+		if _, err := f.s.pool.Exec(ctx, `UPDATE answer_events SET item_hash=$1 WHERE material_id=$2 AND question_id='q1'`, items[0].hash, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.s.WorkspaceMembersProgress(ctx, f.editor, f.ws.ID, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range got.Members {
+		if m.UserID == f.other && (m.QuestionsAttempted != 1 || m.QuestionAttempts != 2) {
+			t.Fatalf("one question retried: %+v", m)
+		}
+	}
+	var missed []ClassMiss
+	for _, t := range got.Topics {
+		missed = append(missed, t.Missed...)
+	}
+	if len(missed) != 1 || missed[0].Number == 0 || missed[0].MaterialTitle == "" || missed[0].Preview == nil || missed[0].Asked != 2 || !reflect.DeepEqual(missed[0].MissedBy, []string{f.viewer}) {
+		t.Fatalf("expected only the current class question and latest results, got %+v", missed)
+	}
+}
+
+func TestClassMissesPracticeGroup(t *testing.T) {
+	r := &classReport{
+		current: map[string]classQuestion{"q": {studyItem: studyItem{hash: "h"}}},
+		all:     missCounts{}, practice: missCounts{},
+		members: map[string]*MemberProgress{"a": {}, "b": {}, "c": {}},
+	}
+	q := review.QuestionResult{ID: "q", Hash: "h", Result: review.ResultPartial, Attempts: 2}
+	seen := map[string]bool{}
+	r.visitor("one", "a", seen)(review.LabelNeedsPractice, q)
+	r.visitor("two", "a", seen)(review.LabelFamiliar, q)
+	r.visitor("one", "b", map[string]bool{})(review.LabelFamiliar, q)
+	q.Result = review.ResultRight
+	r.visitor("one", "c", map[string]bool{})(review.LabelNeedsPractice, q)
+	if a := r.members["a"]; a.QuestionsAttempted != 1 || a.QuestionAttempts != 2 {
+		t.Fatalf("multi-topic question counted twice: %+v", a)
+	}
+	got := r.practice["one"]["q"]
+	if got.Asked != 2 || !reflect.DeepEqual(got.MissedBy, []string{"a"}) || r.all["one"]["q"].Asked != 3 {
+		t.Fatalf("practice group: %+v, class: %+v", got, r.all["one"]["q"])
 	}
 }

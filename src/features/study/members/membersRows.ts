@@ -1,17 +1,14 @@
 import type { MemberProgress, MembersTopic, SummaryTopic } from '@/api/types';
 import { m } from '@/i18n';
 
-/** The columns Study's marks sort by (Epo 2026-11-13): a member's name, their
- * assignments' overall, this week's practice, how many topics need practice,
- * or their standing in one topic (`topic:` and its key). */
 export type MembersSort =
   | 'name'
   | 'assignments'
   | 'practice'
-  | 'needs'
+  | 'mastery'
   | `topic:${string}`;
 /** Study's marks for a class's staff: every member, or members × topics. */
-export type MembersTab = 'overview' | 'topics';
+export type MembersTab = 'overview' | 'topics' | 'details';
 type Label = SummaryTopic['label'];
 
 /** A topic's name, Other files for the group without one. */
@@ -20,28 +17,44 @@ export const topicName = (t: { group: string; name?: string }) =>
 
 const key = (t: { group: string; topicId?: string }) => t.topicId ?? t.group;
 
-/** A member's standing in one of By topic's columns. */
-export const standingIn = (member: MemberProgress, topic: MembersTopic) =>
-  member.topics.find((t) => key(t) === key(topic));
-
-/** The share of a topic's latest answers missed, a partial counting half. */
-const missedShare = (t: SummaryTopic) =>
-  t.asked ? (t.wrong + t.partial / 2) / t.asked : 0;
-
-/** The topics labelled Needs practice, most missed first (Epo 2026-11-19); more
- * answers break a tie, then the workspace's order. */
-export const needsPractice = (member: MemberProgress) =>
-  member.topics
-    .filter((t) => t.label === 'needs_practice')
-    .sort((a, b) => missedShare(b) - missedShare(a) || b.asked - a.asked);
-
-/** A topic column's key, for its `topic:` sort. */
 export const topicKey = key;
+export const proficient = (member: MemberProgress) =>
+  member.topics.filter(
+    (t) => t.label === 'proficient' || t.label === 'mastered'
+  ).length;
 
-/** Needs attention (board Main), now a filter (Epo 2026-11-13): work missing,
- * or a topic that needs practice. */
-export const needsAttention = (member: MemberProgress) =>
-  member.missing > 0 || needsPractice(member).length > 0;
+export const levels: Label[] = [
+  'not_started',
+  'attempted',
+  'needs_practice',
+  'familiar',
+  'proficient',
+  'mastered',
+];
+
+export function classTopics(members: MemberProgress[], topics: MembersTopic[]) {
+  const standings = members.map(
+    (member) => new Map(member.topics.map((t) => [key(t), t]))
+  );
+  return topics.map((topic) => {
+    const counts = {
+      attempted: 0,
+      familiar: 0,
+      mastered: 0,
+      needs_practice: 0,
+      not_started: 0,
+      proficient: 0,
+    };
+    const byMember = new Map<string, SummaryTopic>();
+    members.forEach((member, i) => {
+      const t = standings[i].get(key(topic));
+      if (t) byMember.set(member.userId, t);
+      counts[t?.label ?? 'not_started']++;
+    });
+    return { byMember, counts, topic };
+  });
+}
+export type ClassTopic = ReturnType<typeof classTopics>[number];
 
 /** Weakest to strongest; Attempted (too few answers to label) sits between. */
 const LABEL_RANK: Record<Label, number> = {
@@ -57,7 +70,7 @@ const LABEL_RANK: Record<Label, number> = {
 function columnValue(member: MemberProgress, sort: MembersSort) {
   if (sort === 'assignments') return member.overall;
   if (sort === 'practice') return member.practiceWeek;
-  if (sort === 'needs') return needsPractice(member).length;
+  if (sort === 'mastery') return proficient(member);
   if (sort.startsWith('topic:')) {
     const standing = member.topics.find(
       (t) => key(t) === sort.slice('topic:'.length)
@@ -84,46 +97,4 @@ export function sortMembers(
       return a === b ? 0 : a === undefined ? 1 : -1;
     return ascending ? a - b : b - a;
   });
-}
-
-/** The Needs practice column: the topics that need it, else nothing flagged
- * (Attempted only shows By topic); Not started before any answer. */
-export function focusOf(
-  member: MemberProgress
-):
-  | { kind: 'topics'; topics: SummaryTopic[] }
-  | { kind: 'nothing' | 'not_started' } {
-  const topics = needsPractice(member);
-  if (topics.length > 0) return { kind: 'topics', topics };
-  if (member.topics.every((t) => t.label === 'not_started'))
-    return { kind: 'not_started' };
-  return { kind: 'nothing' };
-}
-
-/** Strongest first, for breaking ties. */
-const STRENGTH: Label[] = [
-  'mastered',
-  'proficient',
-  'familiar',
-  'attempted',
-  'needs_practice',
-  'not_started',
-];
-
-/** The All members row's count for a topic (board G4): how many need practice
- * when any do, else the commonest label, a tie going to the stronger. */
-export function topicCount(members: MemberProgress[], topic: MembersTopic) {
-  const counts = new Map<Label, number>();
-  for (const member of members) {
-    const label = standingIn(member, topic)?.label ?? 'not_started';
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  const needing = counts.get('needs_practice');
-  if (needing) return { count: needing, label: 'needs_practice' as const };
-  let best: { count: number; label: Label } | null = null;
-  for (const label of STRENGTH) {
-    const count = counts.get(label) ?? 0;
-    if (count > (best?.count ?? 0)) best = { count, label };
-  }
-  return best;
 }

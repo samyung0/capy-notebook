@@ -4,9 +4,17 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { WorkspaceSummaryFileMaterialKind } from './workspaceSummaryFileMaterialKind.ts';
 
 export interface WorkspaceSummaryFile {
   addedAt: string;
+  /** For workspace documents, the kind to display alongside the title */
+  materialKind?: WorkspaceSummaryFileMaterialKind;
   name: string;
   sizeBytes: number;
+  /**
+     * Opaque reference to a shared thumbnail, scoped to this workspace
+     * @pattern ^[a-f0-9]{32}$
+     */
+  thumbnail?: string;
 }

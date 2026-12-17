@@ -174,3 +174,37 @@ The package includes TeaVM and teavm-javac under Apache 2.0 and OpenJDK
 components under GPLv2 with the Classpath Exception. The [distributed
 notices and licenses](public/licenses/java-wasm.txt) include the upstream
 source references.
+
+
+---
+
+## Shadcn Table
+
+`src/components/ui/shadcn-table` adapts the Radix registry's table container,
+horizontal overflow hook and column resize handle from
+[anindosarker/shadcn-table](https://github.com/anindosarker/shadcn-table/tree/fd1a6dc9f33032523a4306973e3a44bafe3378f6/packages/shadcn-table/registry/radix).
+
+```
+MIT License
+
+Copyright (c) 2026 Anindo Sarker
+Copyright (c) 2022 Kevin Vandy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

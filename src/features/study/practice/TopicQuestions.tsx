@@ -8,7 +8,6 @@ import {
   useMemberAnswer,
   useMemberProfile,
   useStudyQuestions,
-  useStudyTopics,
 } from '@/api/hooks';
 import type { StudyQuestion, SummaryTopic } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
@@ -20,10 +19,15 @@ import {
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { SkeletonList } from '@/components/ui/feedback';
+import { Icon } from '@/components/ui/Icon';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { markGettingStarted } from '@/features/guide/gettingStarted';
 import { answerLabels } from '@/features/questions/editorFields';
-import { TextView } from '@/features/questions/TextView';
+import {
+  FullPrompt,
+  PromptSummary,
+  previewOf,
+} from '@/features/questions/QuestionPrompt';
 import type { LearnerQuestion, Question } from '@/features/questions/types';
 import type { Answers } from '@/features/quizzes/grade';
 import { QuestionRunner } from '@/features/quizzes/QuestionRunner';
@@ -88,46 +92,70 @@ export function QuestionRow({
   q: StudyQuestion;
   showTopic?: boolean;
 }) {
-  const body = (
-    <>
-      <span
-        aria-hidden
-        className={cn('mt-1 size-3 rounded-[3px]', SQUARE[q.result])}
-      />
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className="line-clamp-2 font-semibold">
-          <TextView marks text={q.text} />
-        </span>
-        <span className="t-meta flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-fg-muted">
-          {showTopic && (
-            <span className="t-meta inline-flex h-5.5 min-w-0 max-w-full items-center truncate whitespace-nowrap rounded-md bg-page-hover px-1.75 font-semibold text-fg-secondary">
-              {q.group === 'others' ? m.topic_other_files() : q.topicName}
-            </span>
-          )}
-          <span className="min-w-0 truncate">
-            {q.at ? `${q.materialTitle} · ${dayMonth(q.at)}` : q.materialTitle}
+  const [open, setOpen] = useState(false);
+  const question = q.question ?? previewOf(q);
+  const summary = (
+    <PromptSummary expanded={open} fallback={q.text} question={question}>
+      <span className="t-meta flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-fg-muted">
+        {showTopic && (
+          <span className="t-meta inline-block min-w-0 max-w-full truncate rounded-md bg-page-hover px-1.75 py-0.5 font-semibold text-fg-secondary">
+            {q.group === 'others' ? m.topic_other_files() : q.topicName}
           </span>
-        </span>
+        )}
+        <span className="min-w-0 truncate">{q.materialTitle}</span>
+        {q.number && <span>· Q{q.number}</span>}
+        {q.at && <span>· {dayMonth(q.at)}</span>}
       </span>
-    </>
+    </PromptSummary>
   );
-  const row =
-    'grid w-full grid-cols-[0.75rem_minmax(0,1fr)] items-start gap-x-3 border-divider border-b py-2.5 text-left';
+  const toggle = () => setOpen(!open);
   return (
-    <li>
-      {onOpen ? (
-        <button
-          className={cn(
-            row,
-            'outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset'
-          )}
-          onClick={onOpen}
-          type="button"
-        >
-          {body}
-        </button>
-      ) : (
-        <div className={row}>{body}</div>
+    <li className="border-divider border-b">
+      <div className="flex items-center gap-1">
+        <span
+          aria-hidden
+          className={cn('mr-2 size-3 shrink-0 rounded-[3px]', SQUARE[q.result])}
+        />
+        {onOpen || question ? (
+          <button
+            aria-expanded={onOpen ? undefined : open}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-button py-2.5 text-left outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action"
+            onClick={onOpen ?? toggle}
+            type="button"
+          >
+            {summary}
+            {!onOpen && (
+              <Icon
+                className="text-fg-muted"
+                name={open ? 'chevronUp' : 'chevronDown'}
+                size={16}
+              />
+            )}
+          </button>
+        ) : (
+          <div className="min-w-0 flex-1 py-2.5">{summary}</div>
+        )}
+        {question && onOpen && (
+          <button
+            aria-expanded={open}
+            aria-label={
+              m.prompt_preview() +
+              ' · ' +
+              q.materialTitle +
+              (q.number ? ' · Q' + q.number : '')
+            }
+            className="grid size-8 shrink-0 place-items-center rounded-button text-fg-muted outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action"
+            onClick={toggle}
+            type="button"
+          >
+            <Icon name={open ? 'chevronUp' : 'chevronDown'} size={16} />
+          </button>
+        )}
+      </div>
+      {open && question && (
+        <div className="pb-4 pl-6">
+          <FullPrompt question={question} />
+        </div>
       )}
     </li>
   );
@@ -358,16 +386,16 @@ function KeptAnswer({
 
 type Sort = 'missed' | 'quiz';
 
-/** A topic's questions (`topic`, an id or `others`) or Frequently wrong's
- * (none), the caller's own, or a member's for a class's staff (`memberId`,
- * read only, back to the profile). */
+/** Staff drill down from a member profile to see the member's answers. */
 export function TopicQuestionsPage({
+  fromMastery,
   memberId,
   show,
   topic,
   workspaceId,
 }: {
-  memberId?: string;
+  memberId: string;
+  fromMastery?: true;
   show?: 'topics';
   topic?: string;
   workspaceId: string;
@@ -380,16 +408,10 @@ export function TopicQuestionsPage({
     memberId,
     { errorBoundary: false }
   );
-  // The topic's label and the member's name come with Summary or the profile.
-  const { data: own } = useStudyTopics(workspaceId, {
-    enabled: !memberId,
+  const { data: profile } = useMemberProfile(workspaceId, memberId, {
     errorBoundary: false,
   });
-  const { data: profile } = useMemberProfile(workspaceId, memberId ?? '', {
-    enabled: !!memberId,
-    errorBoundary: false,
-  });
-  const topics = (memberId ? profile?.topics : own?.topics) ?? [];
+  const topics = profile?.topics ?? [];
   const standing = topics.find((t) =>
     list.list === 'topic' ? t.topicId === list.topicId : t.group === 'others'
   );
@@ -415,8 +437,7 @@ export function TopicQuestionsPage({
         : [...kept].sort(mostMissed);
     return sort.ascending ? sorted : [...sorted].reverse();
   }, [rows, list.list, picked, results, sort]);
-  // A learner practises what can be; staff open what the member answered.
-  const opens = (q: StudyQuestion) => (memberId ? !!q.at : !!q.question);
+  const opens = (q: StudyQuestion) => !!q.at;
   const openable = shown.filter(opens);
 
   const title =
@@ -427,14 +448,14 @@ export function TopicQuestionsPage({
         : (standing?.name ?? '');
   const back = (
     <BackLink
-      label={memberId ? (profile?.name ?? '') : m.workspace_tab_study()}
+      label={fromMastery ? m.members_mastery() : (profile?.name ?? '')}
       onClick={() =>
         void navigate(
-          memberId
-            ? studyLink(workspaceId, show === 'topics' ? 'topics' : 'summary', {
+          fromMastery
+            ? studyLink(workspaceId, 'topics', { topic })
+            : studyLink(workspaceId, show === 'topics' ? 'topics' : 'summary', {
                 member: memberId,
               })
-            : studyLink(workspaceId, 'summary')
         )
       }
     />
@@ -473,7 +494,7 @@ export function TopicQuestionsPage({
   const right = asked.filter((q) => q.result === 'right').length;
   const notTried = rows.length - asked.length;
   const meta = [
-    memberId ? profile?.name : undefined,
+    profile?.name,
     rows.length === 1
       ? m.practice_questions_one()
       : m.practice_questions({ count: rows.length }),

@@ -155,7 +155,8 @@ func TestCoverUploadsAndReads(t *testing.T) {
 	}
 	var summary store.WorkspaceSummary
 	if rec := doReq(t, h, http.MethodGet, "/api/public/workspaces/"+store.ShareToken(nil, ws.ID)+"/summary", "", nil); rec.Code != http.StatusOK ||
-		json.Unmarshal(rec.Body.Bytes(), &summary) != nil || summary.IconImageURL != artwork.IconImageURL {
+		json.Unmarshal(rec.Body.Bytes(), &summary) != nil || summary.IconImageURL != artwork.IconImageURL ||
+		summary.Cover == nil || summary.Cover.ImageURL == "" || summary.Cover.Asset != "" {
 		t.Fatalf("public summary: %d %s", rec.Code, rec.Body.String())
 	}
 	if _, err := st.Pool().Exec(ctx, `UPDATE workspaces SET privacy='private' WHERE id=$1`, ws.ID); err != nil {

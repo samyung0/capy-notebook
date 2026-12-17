@@ -45,6 +45,7 @@ const WORKSPACE = {
   description: '',
   files: [],
   iconId: 'waves-03',
+  materials: [],
   name: 'Biology',
   privacy: 'public',
   tags: [],

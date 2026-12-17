@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { Icon } from './Icon';
 
@@ -51,13 +51,15 @@ export interface CheckboxProps extends VariantProps<typeof checkboxVariants> {
   'aria-label'?: string;
   checked?: boolean;
   className?: string;
-  onChange?: (checked: boolean) => void;
+  indeterminate?: boolean;
+  onChange?: (checked: boolean, event: MouseEvent<HTMLButtonElement>) => void;
   size?: number;
 }
 
 export function Checkbox({
   'aria-label': ariaLabel,
   checked = false,
+  indeterminate = false,
   onChange,
   size = 20,
   tone = 'dark',
@@ -65,17 +67,26 @@ export function Checkbox({
 }: CheckboxProps) {
   return (
     <button
-      aria-checked={checked}
+      aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={ariaLabel}
-      className={cn(checkboxVariants({ checked, tone }), className)}
+      className={cn(
+        checkboxVariants({ checked: checked || indeterminate, tone }),
+        className
+      )}
       data-slot="checkbox"
       data-tone={tone}
-      onClick={() => onChange?.(!checked)}
+      onClick={(event) => onChange?.(!checked, event)}
       role="checkbox"
       style={{ height: size, width: size }}
       type="button"
     >
-      {checked && <Icon name="check" size={size * 0.72} strokeWidth={2.4} />}
+      {(checked || indeterminate) && (
+        <Icon
+          name={indeterminate ? 'minus' : 'check'}
+          size={size * 0.72}
+          strokeWidth={2.4}
+        />
+      )}
     </button>
   );
 }

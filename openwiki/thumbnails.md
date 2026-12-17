@@ -114,8 +114,15 @@ fetch. The signature lifetime controls new requests.
   cached signing key, about 15 µs per row; no database call per row. It signs
   outside the S3 SDK's presign stack, which measured about 130 µs per URL.
   Memory and disk blob stores (E2E) return a constant URL per key.
-- The anonymous workspace summary still lists files as name, size and date
-  only (its 2026 decision), so it carries no thumbnails.
+- The anonymous workspace summary uses a separate path for visible files.
+  A workspace-scoped digest of the thumbnail key identifies a small preview.
+  The browser lazily requests `/p/workspaces/{token}/thumbnails/{ref}`. The
+  Worker verifies the signature and caches the WebP for five minutes. On
+  a miss, Go rechecks the signature, workspace privacy, owner lifecycle,
+  visibility and trash state before signing a short-lived read of that
+  thumbnail. Both the projection and Worker limit previews to 128 KiB.
+  The file icon remains when the image is absent or fails. Original bytes
+  and text previews stay behind sign-in.
 
 Sources: [presign](../server/internal/blob/s3.go),
 [handlers](../server/internal/httpapi/huma_content.go),

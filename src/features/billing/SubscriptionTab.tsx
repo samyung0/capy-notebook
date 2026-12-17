@@ -9,17 +9,17 @@ import {
   useUsage,
 } from '@/api/hooks';
 import type { Invoice } from '@/api/types';
+import {
+  type DataColumn,
+  DataTable,
+  DataTableSkeleton,
+} from '@/components/app/DataTable';
 import { InlineErrorState } from '@/components/app/ErrorState';
 import { TabHeader } from '@/components/app/tabPanel';
 import { Button } from '@/components/ui/Button';
 import { getLocale, m } from '@/i18n';
 import { track } from '@/lib/analytics';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
-import {
-  type BillingColumn,
-  BillingTable,
-  BillingTableSkeleton,
-} from './BillingTable';
 import { CreditNotices } from './CreditNotices';
 import { CreditsSection } from './CreditsSection';
 import { shortDate } from './creditLabels';
@@ -139,7 +139,7 @@ export function SubscriptionTab() {
 function Invoices() {
   const { data, error, isError, isPending, refetch } = useInvoices();
   const locale = getLocale();
-  const columns: BillingColumn[] = [
+  const columns: DataColumn[] = [
     { id: 'date', label: m.billing_col_date() },
     { id: 'type', label: m.billing_col_type(), muted: true },
     { id: 'total', label: m.billing_col_total() },
@@ -163,12 +163,12 @@ function Invoices() {
       />
     );
   }
-  if (isPending) return <BillingTableSkeleton columns={columns} />;
+  if (isPending) return <DataTableSkeleton columns={columns} />;
   if (data.items.length === 0) {
     return <p className="text-fg-muted">{m.common_nothing_yet()}</p>;
   }
   return (
-    <BillingTable
+    <DataTable
       columns={columns}
       rows={data.items.map((invoice) => {
         // An unpaid invoice with a next attempt failed and Stripe retries it;
@@ -218,6 +218,7 @@ function Invoices() {
           key: invoice.id,
         };
       })}
+      tableId="invoices"
     />
   );
 }

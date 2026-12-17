@@ -1010,7 +1010,7 @@ export const files: SourceFile[] = [
     indexed: true,
     isPayer: true,
     kind: 'md',
-    name: 'Taylor series.md',
+    name: 'TaylorSeries_MaclaurinExpansionsAndLagrangeRemainders_WorkedExamples_2026_FinalRevision.md',
     position: 0,
     revision: 1,
     sizeBytes: 11 * 1024,
@@ -2071,10 +2071,13 @@ const seedQuizzes: EditableQuiz[] = [
       ['If a series converges, its terms approach zero.', true],
       ['A geometric series with ratio 1/2 converges.', true],
       ['The ratio test proves convergence when its limit is one.', false],
-      ['The series of reciprocal squares converges.', true],
+      [
+        'The integral test proves that the series of reciprocal squares converges.',
+        true,
+      ],
       ['Every bounded sequence converges.', false],
       ['A convergent sequence has a unique limit.', true],
-    ]),
+    ]).map((q, i) => (i === 5 ? { ...q, topicIds: ['ch_c2', 'ch_c1'] } : q)),
     revision: 1,
     topics: ['Sequences & series'],
     workspaceId: 'ws_calc',
@@ -2367,11 +2370,16 @@ export const attempts: SeedAttempt[] = [
       'q14:increase': '4',
     },
     {
+      // Historical titles exercise wrapping in the study tables.
       id: 'at_1',
-      quizName: 'Cell biology basics',
+      quizName:
+        'Cell biology basics — identifying organelles in electron micrographs and comparing cell types',
       takenAt: days(2),
-      topics: ['Cell structure'],
-      workspaceName: 'Biology 101',
+      topics: [
+        'Cell structure and function in prokaryotic and eukaryotic organisms',
+      ],
+      workspaceName:
+        'Biology 101 — Molecular and Cellular Biology Laboratory, Autumn Semester',
     },
     // Full, half and none of the open part's first three items' marks.
     Object.fromEntries(
@@ -2420,6 +2428,40 @@ export const attempts: SeedAttempt[] = [
     }
   ),
   seedAttempt(
+    seedQuizzes[2],
+    byPart({ q9: [1], q10: true, q23: [0], q24: true, q25: 'C' }),
+    {
+      id: 'at_integration_6',
+      quizName: 'Integration techniques',
+      takenAt: days(6),
+      topics: ['Techniques of integration'],
+      workspaceName: 'Calculus II',
+    }
+  ),
+  // Recent activity can resume these snapshots and result tiles can open them.
+  seedAttempt(
+    { ...seedQuizzes[2], questions: seedQuizzes[2].questions.slice(0, 3) },
+    byPart({ q9: [0], q10: false, q23: [0] }),
+    {
+      id: 'at_open_quiz',
+      quizName: 'Integration techniques',
+      takenAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+      topics: ['Techniques of integration'],
+      workspaceName: 'Calculus II',
+    }
+  ),
+  seedAttempt(
+    { ...seedQuizzes[3], questions: seedQuizzes[3].questions.slice(0, 2) },
+    byPart({ tf_0: false, tf_1: false }),
+    {
+      id: 'at_open_series',
+      quizName: 'Series tests',
+      takenAt: days(4),
+      topics: ['Sequences & series'],
+      workspaceName: 'Calculus II',
+    }
+  ),
+  seedAttempt(
     seedQuizzes[1],
     byPart({
       q7: [0],
@@ -2435,7 +2477,8 @@ export const attempts: SeedAttempt[] = [
     }),
     {
       id: 'at_3',
-      quizName: 'Genetics check-in',
+      quizName:
+        'GeneticsCheckIn_MendelianInheritanceAndPedigreeAnalysis_SecondSemesterRevisionSet_Biology101',
       takenAt: days(5),
       topics: ['Genetics'],
       workspaceName: 'Biology 101',
@@ -3650,7 +3693,7 @@ seedFlashcardSets.forEach((d, i) => {
       scopeFileNames: [],
       scopeTopics: [],
       title: d.name,
-      topicId: null,
+      topicId: d.id === 'dk_2' ? 'ch_c1' : null,
       workspaceId: d.workspaceId,
       workspaceName: d.workspaceName,
     })

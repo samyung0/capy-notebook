@@ -416,9 +416,9 @@ How it is drawn:
 - Anything that paints its own fill across a panel hides the frost, so it
   drops it there: the workspace viewer's wrapper fills only in fullscreen,
   the note toolbar and source editor go transparent, and the Members Topics
-  grid's All members row turns a light wash. The sticky header in CSVs and
-  the sticky title column in a note's table view blur the content scrolling
-  beneath them. The table shares that treatment in Edit and Preview: its
+  grid's All members row turns a light wash. Shared list headers stay transparent and clip rows scrolling
+  underneath. CSV headers and the sticky title column in a note's table
+  view blur the content beneath them. The table shares that treatment in Edit and Preview: its
   title cells go clear over one frost for the whole column (`TableFrame` in
   `src/features/notes/tableView/cells.tsx`), not a blur per cell, since a
   table holds up to 500 rows (Epo 2026-12-14).

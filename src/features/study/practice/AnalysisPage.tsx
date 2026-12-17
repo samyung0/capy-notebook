@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { useStudyQuestions } from '@/api/hooks';
 import type { StudyQuestion } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
+import { FilterPopover } from '@/components/app/ListToolbar';
 import { Accordion } from '@/components/ui/Accordion';
 import { Button } from '@/components/ui/Button';
-import { CheckRow } from '@/components/ui/Checkbox';
 import { SkeletonList } from '@/components/ui/feedback';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { m } from '@/i18n';
@@ -54,16 +54,17 @@ const PAGE_SIZE = 20;
 // The missed list gives a question its first topic so it counts only once.
 const topicKey = (q: StudyQuestion) => q.topicId ?? 'others';
 
-function byTopic(rows: StudyQuestion[]) {
+function byTopic(rows: StudyQuestion[], minimum: number) {
   const counts = new Map<string, { id: string; name: string; count: number }>();
   for (const q of rows) {
     const id = topicKey(q);
     const entry = counts.get(id);
-    if (entry) entry.count++;
+    const count = q.misses >= minimum ? 1 : 0;
+    if (entry) entry.count += count;
     else {
       const name =
         q.group === 'others' ? m.topic_other_files() : (q.topicName ?? '');
-      counts.set(id, { count: 1, id, name });
+      counts.set(id, { count, id, name });
     }
   }
   return [...counts.values()].sort((a, b) => b.count - a.count);
@@ -76,58 +77,65 @@ function MissedQuestions({
   rows: StudyQuestion[];
   workspaceId: string;
 }) {
-  const topics = useMemo(() => byTopic(rows), [rows]);
+  const [minimum, setMinimum] = useState(1);
+  const topics = useMemo(() => byTopic(rows, minimum), [rows, minimum]);
   const [picked, setPicked] = useState<string[]>([]);
   const phone = useMediaQuery('(max-width: 639px)');
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [repeated, setRepeated] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [practising, setPractising] = useState<number>();
+  const total = topics.reduce((sum, t) => sum + t.count, 0);
   const selectedTopics = topics.filter((topic) => picked.includes(topic.id));
-  const scoped = selectedTopics.length
-    ? rows.filter((q) => picked.includes(topicKey(q)))
-    : rows;
-  const recurring = scoped.filter((q) => q.misses >= 2);
-  const shown = repeated ? recurring : scoped;
+  // Changing the threshold can move a selected topic out of the top five.
+  const visibleTopics = expanded
+    ? topics
+    : topics.filter((topic, i) => i < 5 || picked.includes(topic.id));
+  const shown = rows.filter(
+    (q) =>
+      q.misses >= minimum &&
+      (!selectedTopics.length || picked.includes(topicKey(q)))
+  );
+  const changeMinimum = (count: number) => {
+    setMinimum(count);
+    setLimit(PAGE_SIZE);
+  };
   const available = shown.filter((q) => q.question);
   const title = m.member_frequently_wrong();
   const chart = (
     <div className="mt-2 flex flex-col">
-      {topics
-        .slice(0, expanded ? topics.length : 5)
-        .map(({ id, name, count }) => {
-          const active = picked.includes(id);
-          return (
-            <button
-              aria-pressed={active}
-              className={cn(
-                'flex cursor-pointer flex-col gap-1.5 rounded-button px-2.5 py-2 text-left text-sm outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action',
-                active && 'bg-action-accent/10 text-tint-accent-1-fg'
-              )}
-              key={id}
-              onClick={() => {
-                setPicked(
-                  active ? picked.filter((k) => k !== id) : [...picked, id]
-                );
-                setLimit(PAGE_SIZE);
-              }}
-              type="button"
-            >
-              <span className="flex w-full justify-between gap-3 font-semibold">
-                <span className="truncate">{name}</span>
-                {count}
-              </span>
-              <ProgressBar
-                className="w-full"
-                tone="accent"
-                value={(100 * count) / rows.length}
-              />
-            </button>
-          );
-        })}
+      {visibleTopics.map(({ id, name, count }) => {
+        const active = picked.includes(id);
+        return (
+          <button
+            aria-pressed={active}
+            className={cn(
+              'flex cursor-pointer flex-col gap-1.5 rounded-button px-2.5 py-2 text-left text-sm outline-none hover:bg-surface-hover-bg focus-visible:ring-2 focus-visible:ring-action',
+              active && 'bg-action-accent/10 text-tint-accent-1-fg'
+            )}
+            key={id}
+            onClick={() => {
+              setPicked(
+                active ? picked.filter((k) => k !== id) : [...picked, id]
+              );
+              setLimit(PAGE_SIZE);
+            }}
+            type="button"
+          >
+            <span className="flex w-full justify-between gap-3 font-semibold">
+              <span className="truncate">{name}</span>
+              {count}
+            </span>
+            <ProgressBar
+              className="w-full"
+              tone="accent"
+              value={total ? (100 * count) / total : 0}
+            />
+          </button>
+        );
+      })}
       <div className="flex items-center justify-between">
-        {!expanded && topics.length > 5 && (
+        {topics.length > visibleTopics.length && (
           <Button onClick={() => setExpanded(true)} size="sm" variant="outline">
             {m.list_load_more()}
           </Button>
@@ -189,23 +197,36 @@ function MissedQuestions({
           <span className="t-meta text-fg-muted">
             {questionsLabel(shown.length)}
           </span>
+          <div className="flex items-center gap-3">
+            {minimum > 1 && (
+              <span
+                aria-hidden
+                className="t-meta text-tint-accent-1-fg sm:hidden"
+              >
+                ≥ {minimum}
+              </span>
+            )}
+            <FilterPopover
+              filters={[
+                {
+                  defaultValue: '1',
+                  key: 'misses',
+                  label: m.analysis_times_wrong(),
+                  onToggle: (value) => changeMinimum(Number(value)),
+                  options: [1, 2, 3, 4, 5].map((count) => ({
+                    label:
+                      count === 1
+                        ? m.analysis_wrong_once()
+                        : m.analysis_wrong_min({ count }),
+                    value: String(count),
+                  })),
+                  selected: [String(minimum)],
+                },
+              ]}
+              onResetFilters={() => changeMinimum(1)}
+            />
+          </div>
         </div>
-        {(recurring.length > 0 || repeated) && (
-          <CheckRow
-            boxClassName="mt-0"
-            checked={repeated}
-            className="items-center gap-2 border-b-0 px-0 pt-3 pb-1 text-sm"
-            onChange={(next) => {
-              setRepeated(next);
-              setLimit(PAGE_SIZE);
-            }}
-          >
-            <span>
-              {m.analysis_repeated()}{' '}
-              <span className="text-fg-muted">({recurring.length})</span>
-            </span>
-          </CheckRow>
-        )}
         {shown.length === 0 && (
           <p className="mt-6 text-fg-muted">{m.common_no_matches()}</p>
         )}

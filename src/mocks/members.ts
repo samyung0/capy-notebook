@@ -177,6 +177,7 @@ const QUESTIONS: {
       [
         'Describe how active transport differs from diffusion.',
         'It moves substances against a gradient using energy',
+        [CELL],
       ],
       [
         "Explain why plant cells don't burst in pure water.",
@@ -441,9 +442,49 @@ const viewers = (workspaceId: string) =>
   );
 
 function progress(workspaceId: string): MembersProgress {
+  const rows = viewers(workspaceId)
+    .flatMap((member) =>
+      memberQuestions(member.name).map(({ row }) => ({
+        ...row,
+        userId: member.userId,
+      }))
+    )
+    .filter((row) => row.result !== 'unattempted');
+  function mostMissed(topicId: MembersTopic['topicId'], group?: Set<string>) {
+    const questions = new Map<
+      string,
+      NonNullable<MembersTopic['missed']>[number]
+    >();
+    for (const row of rows) {
+      if (row.topicId !== topicId || (group && !group.has(row.userId)))
+        continue;
+      const q = questions.get(row.questionId) ?? {
+        asked: 0,
+        materialTitle: row.materialTitle,
+        missedBy: [] as string[],
+        number: row.number,
+        preview: row.preview,
+        text: row.text,
+      };
+      q.asked++;
+      if (row.result !== 'right') q.missedBy.push(row.userId);
+      questions.set(row.questionId, q);
+    }
+    return [...questions.values()]
+      .filter((q) => q.missedBy.length)
+      .sort((a, b) => b.missedBy.length - a.missedBy.length)
+      .slice(0, 3);
+  }
   const members: MemberProgress[] = viewers(workspaceId)
     .map((m) => {
       const line = LINES[m.name];
+      const answers = rows.filter((row) => row.userId === m.userId);
+      const topics = standings(line);
+      for (const topic of topics) {
+        topic.attempts = answers
+          .filter((row) => row.topicId === topic.topicId)
+          .reduce((total, row) => total + Math.max(1, row.misses), 0);
+      }
       return {
         assigned: 4,
         avatarUrl: undefined,
@@ -451,13 +492,42 @@ function progress(workspaceId: string): MembersProgress {
         missing: line?.missing ?? 0,
         name: m.name,
         overall: line?.overall,
+        practiceDays: Array.from({ length: 7 }, (_, i) => {
+          const total = line?.practiceWeek ?? 0;
+          const weights = [0, 2, 2, 6, 7, 7, 9, 12];
+          return (
+            Math.floor((weights[i + 1] * total) / 12) -
+            Math.floor((weights[i] * total) / 12)
+          );
+        }),
         practiceWeek: line?.practiceWeek ?? 0,
-        topics: standings(line),
+        questionAttempts: topics.reduce(
+          (sum, topic) => sum + (topic.attempts ?? 0),
+          0
+        ),
+        questionsAttempted: answers.length,
+        topics,
         userId: m.userId,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-  return { members, topics: members.length ? TOPICS : [] };
+  return {
+    members,
+    topics: members.length
+      ? TOPICS.map((topic, i) => {
+          const group = new Set(
+            members
+              .filter((m) => m.topics[i].label === 'needs_practice')
+              .map((m) => m.userId)
+          );
+          return {
+            ...topic,
+            missed: mostMissed(topic.topicId),
+            practiceMissed: mostMissed(topic.topicId, group),
+          };
+        })
+      : [],
+  };
 }
 
 const daysAgo = (days: number) =>
@@ -483,6 +553,12 @@ function memberQuestions(
         group: 'topic' as const,
         materialId: `mt_${quiz.toLowerCase().replaceAll(' ', '_')}`,
         materialTitle: quiz,
+        number: (i % Math.ceil(questions.length / 2)) + 1,
+        preview: {
+          labels: 'letters',
+          parts: [{ blocks: [text(prompt)], id: questionId + ':part' }],
+          stem: lead,
+        },
         questionId,
         // The stem's text when it has one, as the server's PromptText reads.
         text:

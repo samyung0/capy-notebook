@@ -3,11 +3,14 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { passesCap } from '@/api/mergedCap';
+import { ListTable } from '@/components/app/ListTable';
+import { TablePagination } from '@/components/app/TablePagination';
 import { Accordion } from '@/components/ui/Accordion';
 import { Button } from '@/components/ui/Button';
 import { ButtonGroup } from '@/components/ui/ButtonGroup';
 import { IconButton } from '@/components/ui/IconButton';
 import { InputError } from '@/components/ui/Input';
+import { ColumnResize } from '@/components/ui/shadcn-table/ColumnSizing';
 import { Textarea } from '@/components/ui/TextArea';
 import { m } from '@/i18n';
 import { PREF_KEYS, useLocalPref } from '@/lib/localPrefs';
@@ -108,20 +111,27 @@ function CaseTable({
   return (
     <>
       <div className="overflow-hidden rounded-card border border-line">
-        <table
+        <ListTable
           aria-label={label}
-          className="w-full table-fixed border-collapse text-left text-sm"
+          className="table-fixed border-collapse"
+          sticky={false}
+          tableId="codingCases"
         >
           <thead className="bg-page text-fg-muted text-xs">
             <tr>
               <th className="w-8 py-2 text-center" scope="col">
                 #
               </th>
-              <th className="border-line border-l px-2 py-2" scope="col">
-                {columns.input}
+              <th
+                aria-label={columns.input}
+                className="relative border-line border-l px-2 py-2"
+                scope="col"
+              >
+                <div className="truncate">{columns.input}</div>
+                <ColumnResize label={columns.input} />
               </th>
               <th className="border-line border-l px-2 py-2" scope="col">
-                {columns.expected}
+                <div className="truncate">{columns.expected}</div>
               </th>
               <th className="w-10" scope="col">
                 <span className="sr-only">{m.action_remove()}</span>
@@ -175,7 +185,7 @@ function CaseTable({
               );
             })}
           </tbody>
-        </table>
+        </ListTable>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
@@ -193,31 +203,7 @@ function CaseTable({
           {add}
         </Button>
         {pages > 1 && (
-          <div className="ml-auto flex items-center gap-2">
-            <span aria-live="polite" className="t-meta text-fg-muted">
-              {m.question_coding_page({ page: current + 1, pages })}
-            </span>
-            <ButtonGroup>
-              <IconButton
-                disabled={current === 0}
-                icon="navigationBack"
-                label={m.action_previous()}
-                onClick={() => setPage(current - 1)}
-                size="toolbar"
-                type="button"
-                variant="outline"
-              />
-              <IconButton
-                disabled={current + 1 === pages}
-                icon="navigationForward"
-                label={m.action_next()}
-                onClick={() => setPage(current + 1)}
-                size="toolbar"
-                type="button"
-                variant="outline"
-              />
-            </ButtonGroup>
-          </div>
+          <TablePagination onPage={setPage} page={current} pages={pages} />
         )}
       </div>
     </>

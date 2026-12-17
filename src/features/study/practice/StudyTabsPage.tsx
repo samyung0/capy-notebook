@@ -18,12 +18,14 @@ export function StudyTabsPage({
   tab: StudyTab;
   workspaceId: string;
 }) {
-  if (tab === 'summary' || tab === 'topics')
+  if (tab === 'summary' || tab === 'topics' || tab === 'details')
     return (
       <SummaryPage
         search={{
+          fromMastery: tab === 'topics' ? search.fromMastery : undefined,
           member: search.member,
-          show: tab === 'topics' ? 'topics' : undefined,
+          section: search.section,
+          show: tab === 'summary' ? undefined : tab,
           topic: search.topic,
           wrong: search.wrong,
         }}

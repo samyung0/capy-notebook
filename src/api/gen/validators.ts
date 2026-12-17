@@ -1803,6 +1803,7 @@ export const GetAttemptResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "previous": zod.object({
   "correct": zod.number(),
@@ -6645,6 +6646,7 @@ export const ListContinueResponse = zod.object({
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
   "name": zod.string(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "status": zod.enum(['done', 'partial', 'open']),
   "topicId": zod.string().optional(),
   "topics": zod.array(zod.string()),
@@ -6679,6 +6681,7 @@ export const listStudyHistoryQueryLimitMax = 100;
 
 
 export const ListStudyHistoryQueryParams = zod.object({
+  "materialId": zod.string().optional().describe('Attempts of one quiz or flashcard set'),
   "sort": zod.enum(['date', 'workspace', 'name', 'topic', 'score']).default(listStudyHistoryQuerySortDefault),
   "dir": zod.enum(['asc', 'desc']).default(listStudyHistoryQueryDirDefault),
   "workspaceId": zod.string().optional().describe('Comma-separated workspace ids; an attempt\'s quiz or set\'s current workspace'),
@@ -6702,6 +6705,7 @@ export const ListStudyHistoryResponse = zod.object({
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
   "name": zod.string(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "status": zod.enum(['done', 'partial', 'open']),
   "topicId": zod.string().optional(),
   "topics": zod.array(zod.string()),
@@ -9190,26 +9194,65 @@ export const GetPublicWorkspaceSummaryParams = zod.object({
   "token": zod.string().max(getPublicWorkspaceSummaryPathTokenMax).describe('The summary link\'s {id}.{signature}')
 })
 
+export const getPublicWorkspaceSummaryResponseCoverAssetMax = 64;
+
+export const getPublicWorkspaceSummaryResponseCoverColorRegExp = new RegExp('^#[0-9a-f]{6}$');
+export const getPublicWorkspaceSummaryResponseCoverLineMax = 40;
+
+export const getPublicWorkspaceSummaryResponseCoverSeedMax = 16;
+
+
+export const getPublicWorkspaceSummaryResponseCoverSeedRegExp = new RegExp('^[a-z0-9]*$');
+export const getPublicWorkspaceSummaryResponseCoverXMin = 0;
+export const getPublicWorkspaceSummaryResponseCoverXMax = 1;
+
+export const getPublicWorkspaceSummaryResponseCoverYMin = 0;
+export const getPublicWorkspaceSummaryResponseCoverYMax = 1;
+
+export const getPublicWorkspaceSummaryResponseFilesItemThumbnailRegExp = new RegExp('^[a-f0-9]{32}$');
+export const getPublicWorkspaceSummaryResponseTopicsItemFilesItemThumbnailRegExp = new RegExp('^[a-f0-9]{32}$');
+
+
 export const GetPublicWorkspaceSummaryResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "author": zod.string(),
   "authorAvatarUrl": zod.string().optional(),
+  "cover": zod.object({
+  "asset": zod.string().max(getPublicWorkspaceSummaryResponseCoverAssetMax).optional().describe('An image cover\'s image: the editor asset id its cover upload answered'),
+  "color": zod.string().regex(getPublicWorkspaceSummaryResponseCoverColorRegExp).describe('The art\'s colour; an image cover\'s shows while its image loads'),
+  "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
+  "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
+  "line": zod.string().max(getPublicWorkspaceSummaryResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
+  "seed": zod.string().max(getPublicWorkspaceSummaryResponseCoverSeedMax).regex(getPublicWorkspaceSummaryResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
+  "x": zod.number().min(getPublicWorkspaceSummaryResponseCoverXMin).max(getPublicWorkspaceSummaryResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
+  "y": zod.number().min(getPublicWorkspaceSummaryResponseCoverYMin).max(getPublicWorkspaceSummaryResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
+}).optional(),
   "description": zod.string(),
   "files": zod.array(zod.object({
   "addedAt": zod.iso.datetime({"offset":true}),
+  "materialKind": zod.enum(['note', 'diagram', 'mindmap']).optional().describe('For workspace documents, the kind to display alongside the title'),
   "name": zod.string(),
-  "sizeBytes": zod.int()
+  "sizeBytes": zod.int(),
+  "thumbnail": zod.string().regex(getPublicWorkspaceSummaryResponseFilesItemThumbnailRegExp).optional().describe('Opaque reference to a shared thumbnail, scoped to this workspace')
 })).describe('Unfiled files'),
   "iconId": zod.string(),
   "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
+  "materials": zod.array(zod.object({
+  "kind": zod.enum(['quiz', 'flashcards']),
+  "title": zod.string()
+})),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
   "tags": zod.array(zod.string()),
   "topics": zod.array(zod.object({
   "files": zod.array(zod.object({
   "addedAt": zod.iso.datetime({"offset":true}),
+  "materialKind": zod.enum(['note', 'diagram', 'mindmap']).optional().describe('For workspace documents, the kind to display alongside the title'),
   "name": zod.string(),
-  "sizeBytes": zod.int()
+  "sizeBytes": zod.int(),
+  "thumbnail": zod.string().regex(getPublicWorkspaceSummaryResponseTopicsItemFilesItemThumbnailRegExp).optional().describe('Opaque reference to a shared thumbnail, scoped to this workspace')
 })),
   "name": zod.string()
 }))
@@ -9228,6 +9271,27 @@ export const HeadPublicWorkspaceSummaryParams = zod.object({
 })
 
 export const HeadPublicWorkspaceSummaryResponse = zod.unknown()
+
+
+/**
+ * @summary Get a shared file thumbnail URL
+ */
+export const getPublicWorkspaceThumbnailPathTokenMax = 128;
+
+export const getPublicWorkspaceThumbnailPathRefRegExp = new RegExp('^[a-f0-9]{32}$');
+
+
+export const GetPublicWorkspaceThumbnailParams = zod.object({
+  "token": zod.string().max(getPublicWorkspaceThumbnailPathTokenMax),
+  "ref": zod.string().regex(getPublicWorkspaceThumbnailPathRefRegExp)
+})
+
+export const GetPublicWorkspaceThumbnailResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "contentType": zod.string(),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "url": zod.string()
+})
 
 
 /**
@@ -9540,6 +9604,7 @@ export const CheckQuizQuestionResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "previous": zod.object({
   "correct": zod.number(),
@@ -13762,6 +13827,7 @@ export const GetWorkspaceStudyResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "quizName": zod.string(),
   "startedAt": zod.iso.datetime({"offset":true}).nullable(),
@@ -13804,6 +13870,7 @@ export const GetWorkspaceAttemptsResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "quizName": zod.string(),
   "startedAt": zod.iso.datetime({"offset":true}).nullable(),
@@ -13834,9 +13901,13 @@ export const GetWorkspaceMembersProgressResponse = zod.object({
   "missing": zod.int(),
   "name": zod.string(),
   "overall": zod.number().optional(),
+  "practiceDays": zod.array(zod.int()).nullish(),
   "practiceWeek": zod.int(),
+  "questionAttempts": zod.int(),
+  "questionsAttempted": zod.int(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
+  "attempts": zod.int().optional(),
   "group": zod.enum(['topic', 'others']),
   "label": zod.enum(['not_started', 'attempted', 'needs_practice', 'familiar', 'proficient', 'mastered']),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),
@@ -13851,7 +13922,23 @@ export const GetWorkspaceMembersProgressResponse = zod.object({
 })),
   "topics": zod.array(zod.object({
   "group": zod.enum(['topic', 'others']),
+  "missed": zod.array(zod.object({
+  "asked": zod.int(),
+  "materialTitle": zod.string().optional(),
+  "missedBy": zod.array(zod.string()),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
+  "text": zod.string()
+})).nullish(),
   "name": zod.string().optional(),
+  "practiceMissed": zod.array(zod.object({
+  "asked": zod.int(),
+  "materialTitle": zod.string().optional(),
+  "missedBy": zod.array(zod.string()),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
+  "text": zod.string()
+})).nullish(),
   "questions": zod.int(),
   "topicId": zod.string().optional()
 }))
@@ -13900,6 +13987,8 @@ export const GetWorkspaceMemberProfileResponse = zod.object({
   "materialId": zod.string(),
   "materialTitle": zod.string(),
   "misses": zod.int(),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
   "question": zod.record(zod.string(), zod.unknown()).optional(),
   "questionId": zod.string(),
   "result": zod.enum(['right', 'partial', 'wrong', 'unattempted']),
@@ -13912,6 +14001,7 @@ export const GetWorkspaceMemberProfileResponse = zod.object({
   "overall": zod.number().optional(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
+  "attempts": zod.int().optional(),
   "group": zod.enum(['topic', 'others']),
   "label": zod.enum(['not_started', 'attempted', 'needs_practice', 'familiar', 'proficient', 'mastered']),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),
@@ -13965,6 +14055,8 @@ export const GetWorkspaceMemberQuestionsResponse = zod.object({
   "materialId": zod.string(),
   "materialTitle": zod.string(),
   "misses": zod.int(),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
   "question": zod.record(zod.string(), zod.unknown()).optional(),
   "questionId": zod.string(),
   "result": zod.enum(['right', 'partial', 'wrong', 'unattempted']),
@@ -14015,6 +14107,8 @@ export const GetWorkspaceStudyQuestionsResponse = zod.object({
   "materialId": zod.string(),
   "materialTitle": zod.string(),
   "misses": zod.int(),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
   "question": zod.record(zod.string(), zod.unknown()).optional(),
   "questionId": zod.string(),
   "result": zod.enum(['right', 'partial', 'wrong', 'unattempted']),
@@ -14046,6 +14140,7 @@ export const GetWorkspaceStudyTopicsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
+  "attempts": zod.int().optional(),
   "group": zod.enum(['topic', 'others']),
   "label": zod.enum(['not_started', 'attempted', 'needs_practice', 'familiar', 'proficient', 'mastered']),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),

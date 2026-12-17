@@ -52,6 +52,7 @@ type reviewSessionIDInput struct {
 	ID string `path:"id" format:"uuid"`
 }
 type studyHistoryInput struct {
+	MaterialID  string `query:"materialId" doc:"Attempts of one quiz or flashcard set"`
 	Sort        string `query:"sort" enum:"date,workspace,name,topic,score" default:"date"`
 	Dir         string `query:"dir" enum:"asc,desc" default:"desc"`
 	WorkspaceID string `query:"workspaceId" doc:"Comma-separated workspace ids; an attempt's quiz or set's current workspace"`
@@ -309,7 +310,7 @@ func (a *api) finishReviewSession(ctx context.Context, in *reviewSessionIDInput)
 func (a *api) listStudyHistory(ctx context.Context, in *studyHistoryInput) (*studyHistoryOutput, error) {
 	list, more, err := a.s.StudyHistory(ctx, userID(ctx), store.HistoryParams{
 		Sort: in.Sort, Ascending: in.Dir == "asc",
-		Workspaces: commaValues(in.WorkspaceID), Kinds: commaValues(in.Kind),
+		Workspaces: commaValues(in.WorkspaceID), Kinds: commaValues(in.Kind), MaterialID: in.MaterialID,
 		Statuses: historyStatuses(in.Status), Offset: in.Offset, Limit: in.Limit,
 	})
 	if err != nil {

@@ -52,11 +52,18 @@ type TopicStanding struct {
 	Label string
 	// Right, Partial and Wrong count each question's latest check; Asked is
 	// their sum, the different questions answered.
-	Right   int
-	Partial int
-	Wrong   int
-	Asked   int
-	LastAt  time.Time
+	Right    int
+	Partial  int
+	Wrong    int
+	Asked    int
+	Attempts int // Scored checks, including repeats.
+	LastAt   time.Time
+}
+
+// QuestionResult is the latest graded outcome and number of checks of that version.
+type QuestionResult struct {
+	ID, Hash, Result string
+	Attempts         int
 }
 
 type topicCheck struct {
@@ -72,6 +79,12 @@ type topicCheck struct {
 // Replaying is what lets Needs practice stick and Mastered wait for a later
 // check. Only a question's latest content counts: an edit starts it again.
 func TopicLabel(parts []PartAnswer, now time.Time) TopicStanding {
+	return TopicLabelWithResults(parts, now, nil)
+}
+
+// TopicLabelWithResults also visits each question's latest scored check, so
+// class reports use exactly the evidence counted by the label.
+func TopicLabelWithResults(parts []PartAnswer, now time.Time, visit func(label string, question QuestionResult)) TopicStanding {
 	if len(parts) == 0 {
 		return TopicStanding{Label: LabelNotStarted}
 	}
@@ -111,14 +124,20 @@ func TopicLabel(parts []PartAnswer, now time.Time) TopicStanding {
 	if label == LabelProficient && mastered {
 		label = LabelMastered
 	}
-	out := TopicStanding{Label: label, LastAt: at}
-	latest := map[string]topicCheck{}
+	out := TopicStanding{Label: label, LastAt: at, Attempts: len(checks)}
+	latest := map[string]QuestionResult{}
 	for _, c := range checks {
-		latest[c.questionID] = c
+		latest[c.questionID] = QuestionResult{
+			ID: c.questionID, Hash: c.parts[0].Hash, Result: resultOf(c),
+			Attempts: latest[c.questionID].Attempts + 1,
+		}
 	}
 	out.Asked = len(latest)
-	for _, c := range latest {
-		switch resultOf(c) {
+	for _, q := range latest {
+		if visit != nil {
+			visit(label, q)
+		}
+		switch q.Result {
 		case ResultRight:
 			out.Right++
 		case ResultPartial:

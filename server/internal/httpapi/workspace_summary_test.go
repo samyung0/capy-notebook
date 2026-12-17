@@ -16,7 +16,7 @@ import (
 )
 
 func TestPublicWorkspaceSummary(t *testing.T) {
-	h := openShareHTTP(t)
+	h, _, blobs := openInternalHTTPWithBlob(t)
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, testdb.URL(t))
 	if err != nil {
@@ -35,7 +35,7 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 	defer pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, owner)
 	exec(`INSERT INTO workspaces (id,user_id,name,description,privacy,icon_id) VALUES ($1,$2,'<script>title</script>','Only metadata','public','waves-03')`, ws, owner)
 	exec(`INSERT INTO topics (id,workspace_id,name) VALUES ($1,$2,'Topic A')`, topic, ws)
-	exec(`INSERT INTO files (id,workspace_id,user_id,name,kind,topic_id) VALUES ($1,$2,$3,'Source.pdf','pdf',$4)`, file, ws, owner, topic)
+	exec(`INSERT INTO files (id,workspace_id,user_id,name,kind,topic_id,position) VALUES ($1,$2,$3,'Source.pdf','pdf',$4,1)`, file, ws, owner, topic)
 	// A member sees the owner's profile on the workspace card.
 	exec(`INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,'u_viewer','viewer')`, ws)
 	listed := doReq(t, h, http.MethodGet, "/api/workspaces?q=script%3Etitle", "u_viewer", nil)
@@ -46,6 +46,17 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &cards) != nil || len(cards) != 1 || cards[0].Author.Name != "Summary author" || cards[0].Author.AvatarURL != "/icons/waves-01.svg" || cards[0].FileCount != 1 {
 		t.Fatalf("workspace card: %d %s", listed.Code, listed.Body.String())
 	}
+	exec(`INSERT INTO materials (id,created_by,owner_user_id,workspace_id,kind,title,hidden,topic_id,position)
+  VALUES ('mat_a_'||$1,$1,$1,$2,'note','Lecture notes',false,$3,1),
+  ('mat_b_'||$1,$1,$1,$2,'quiz','Hidden quiz',true,NULL,2),
+  ('mat_c_'||$1,$1,$1,$2,'quiz','Cell practice',false,$3,3),
+  ('mat_d_'||$1,$1,$1,$2,'diagram','Hidden diagram',true,$3,4),
+  ('mat_e_'||$1,$1,$1,$2,'mindmap','Revision map',false,NULL,5)`, owner, ws, topic)
+	key := "thumbs/" + file + "/capture.webp"
+	if _, err := blobs.PutObjectOnce(ctx, key, strings.NewReader("preview"), "image/webp", ""); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE files SET thumbnail_key=$1 WHERE id=$2`, key, file)
 	// The API takes the share token; the bare id never reaches it (Sam
 	// 2026-10-18).
 	if rec := doReq(t, h, http.MethodGet, "/api/public/workspaces/"+ws+"/summary", "", nil); rec.Code != 404 {
@@ -63,7 +74,7 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
 		t.Fatal(err)
 	}
-	if summary.Name != "<script>title</script>" || summary.Description != "Only metadata" || summary.Author != "Summary author" || summary.Privacy != store.PrivacyPublic || len(summary.Topics) != 1 || len(summary.Topics[0].Files) != 1 || summary.Topics[0].Files[0].Name != "Source.pdf" || summary.Topics[0].Files[0].AddedAt.IsZero() || summary.Files == nil || summary.Tags == nil {
+	if summary.Name != "<script>title</script>" || summary.Description != "Only metadata" || summary.Author != "Summary author" || summary.Privacy != store.PrivacyPublic || len(summary.Topics) != 1 || len(summary.Topics[0].Files) != 2 || summary.Topics[0].Files[0].Name != "Source.pdf" || summary.Topics[0].Files[0].AddedAt.IsZero() || summary.Files == nil || summary.Tags == nil {
 		t.Fatalf("summary = %#v", summary)
 	}
 	var keys map[string]json.RawMessage
@@ -73,7 +84,7 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 	if summary.IconID != "waves-03" {
 		t.Fatalf("summary icon = %q", summary.IconID)
 	}
-	if len(keys) != 9 || summary.AuthorAvatarURL != "/icons/waves-01.svg" {
+	if len(keys) != 10 || summary.AuthorAvatarURL != "/icons/waves-01.svg" {
 		t.Fatalf("unexpected projection keys: %v", keys)
 	}
 	for _, secret := range []string{owner, ws, topic, file, "summary@example.test", "workspaceId", "content", "blob"} {
@@ -81,6 +92,30 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 			t.Fatalf("summary leaked %q", secret)
 		}
 	}
+	if note := summary.Topics[0].Files[1]; note.MaterialKind != "note" || note.Name != "Lecture notes" || len(summary.Files) != 1 || summary.Files[0].MaterialKind != "mindmap" {
+		t.Fatalf("public topic and unfiled rows: %v %v", summary.Topics, summary.Files)
+	}
+	if len(summary.Materials) != 1 || summary.Materials[0].Title != "Cell practice" {
+		t.Fatalf("public materials: %v", summary.Materials)
+	}
+	ref := summary.Topics[0].Files[0].Thumbnail
+	thumbPath := "/api/public/workspaces/" + store.ShareToken(nil, ws) + "/thumbnails/" + ref
+	checkThumb := func(status int) {
+		t.Helper()
+		res := doReq(t, h, http.MethodGet, thumbPath, "", nil)
+		if res.Code != status || (status == 200 && !strings.Contains(res.Body.String(), "image/webp")) {
+			t.Fatalf("thumbnail %d %s", res.Code, res.Body.String())
+		}
+	}
+	checkThumb(200)
+	exec(`UPDATE files SET thumbnail_bytes=131073 WHERE id=$1`, file)
+	checkThumb(404)
+	exec(`UPDATE files SET thumbnail_bytes=7 WHERE id=$1`, file)
+	exec(`UPDATE files SET hidden=true WHERE id=$1`, file)
+	checkThumb(404)
+	exec(`UPDATE files SET hidden=false,trashed_at=now(),trash_episode_id='test',purge_after=now()+interval '30 days' WHERE id=$1`, file)
+	checkThumb(404)
+	exec(`UPDATE files SET trashed_at=NULL,trash_episode_id=NULL,purge_after=NULL WHERE id=$1`, file)
 	rec = doReq(t, h, http.MethodHead, path, "", nil)
 	if rec.Code != 200 || rec.Body.Len() != 0 || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("HEAD %d %s", rec.Code, rec.Body.String())
@@ -96,6 +131,7 @@ func TestPublicWorkspaceSummary(t *testing.T) {
 		t.Fatalf("oversized outline: %d %s", rec.Code, rec.Body.String())
 	}
 	exec(`UPDATE workspaces SET privacy='private' WHERE id=$1`, ws)
+	checkThumb(404)
 	for _, user := range []string{"", "u_owner"} {
 		rec = doReq(t, h, http.MethodGet, path, user, nil)
 		if rec.Code != 404 {
