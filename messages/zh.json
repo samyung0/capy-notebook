@@ -1709,7 +1709,7 @@
   "workspace_change_process": "处理",
   "workspace_change_process_all": "全部处理",
   "workspace_note_changes_more": "未显示的笔记：{count}",
-  "workspace_auto_process": "自动处理编辑",
+  "workspace_auto_process": "自动更新索引",
   "pdf_highlight": "高亮",
   "pdf_rectangle": "矩形",
   "pdf_ellipse": "椭圆",

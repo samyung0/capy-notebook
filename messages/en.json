@@ -1835,7 +1835,7 @@
   "workspace_change_process": "Process",
   "workspace_change_process_all": "Process all",
   "workspace_note_changes_more": "Notes not shown: {count}",
-  "workspace_auto_process": "Auto process edits",
+  "workspace_auto_process": "Auto reindex",
   "pdf_highlight": "Highlight",
   "pdf_rectangle": "Rectangle",
   "pdf_ellipse": "Ellipse",
