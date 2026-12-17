@@ -200,11 +200,15 @@ func (s *Store) EditorAssetBoards(ctx context.Context, ids []string) (map[string
 
 // EditorAssetsByID reads the asset rows of ids, those that exist, by id.
 func (s *Store) EditorAssetsByID(ctx context.Context, ids []string) (map[string]EditorAsset, error) {
+	return editorAssetsByID(ctx, s.pool, ids)
+}
+
+func editorAssetsByID(ctx context.Context, q rowsQueryer, ids []string) (map[string]EditorAsset, error) {
 	out := map[string]EditorAsset{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets WHERE id = ANY($1::text[])`, ids)
+	rows, err := q.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets WHERE id = ANY($1::text[])`, ids)
 	if err != nil {
 		return nil, err
 	}

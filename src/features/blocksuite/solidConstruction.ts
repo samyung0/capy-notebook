@@ -34,7 +34,11 @@ import {
   type Vec3,
 } from '@/features/solid/mesh';
 import { planeDelta } from '@/features/solid/moveSurface';
-import { planarConvex, type Surface } from '@/features/solid/surface';
+import {
+  carryDiscarded,
+  planarConvex,
+  type Surface,
+} from '@/features/solid/surface';
 import { m } from '@/i18n';
 import { numberField, selectField } from './solidFields';
 import { rounded } from './solidHandles';
@@ -54,6 +58,7 @@ type Pick =
   | { mode: 'crease'; sites: Site[]; result?: never }
   | {
       mode: 'cut';
+      dotted?: boolean;
       shaded?: boolean;
       measure?: SectionLabel['measure'];
       labels?: string[];
@@ -188,11 +193,24 @@ export function outcome({ source, op }: Draft): Surface | null {
       return op.value.trim()
         ? fold(op.sheet, op.hinges[op.selected], Number(op.value))
         : null;
-    case 'crease':
-      return crease(source, op.sites);
-    case 'cut':
+    case 'crease': {
+      const next = crease(source, op.sites);
+      return next && carryDiscarded(source, next, false);
+    }
+    case 'cut': {
       if (op.result === 'outline') return source;
-      return op.result ? (cutResult(source, op)?.[op.result] ?? null) : null;
+      if (!op.result) return null;
+      const cut = cutResult(source, op);
+      const kept = cut?.[op.result];
+      if (!cut || !kept) return null;
+      if (op.result === 'section') return kept;
+      // An earlier cut's dots stay where their corners do.
+      return carryDiscarded(
+        source,
+        op.dotted ? { ...kept, discarded: cut.discarded(op.result) } : kept,
+        false
+      );
+    }
   }
 }
 export function draftPreview(draft: Draft) {
@@ -965,7 +983,13 @@ export function constructionPanel(draft: Draft, cmd: Commands) {
                 op.shaded = !op.shaded;
               }
             )}/></label>`
-          : nothing
+          : op.result === 'section'
+            ? nothing
+            : html`<label><span>${m.drawing_board_cutaway()}</span><input type="checkbox" .checked=${!!op.dotted} @change=${edit(
+                () => {
+                  op.dotted = !op.dotted;
+                }
+              )}/></label>`
       }
       ${action(
         parallel

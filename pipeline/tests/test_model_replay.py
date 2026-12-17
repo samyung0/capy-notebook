@@ -79,7 +79,8 @@ def _spec(provider_slug: str, model_id: str) -> ModelConfig:
         levels = ("low", "high", "max")
         default = "max"
     elif provider_slug == "openrouter":
-        # MiniMax 3.1 Flash's catalog levels (migration 0112).
+        # The OpenRouter chat pins' catalog levels: MiniMax 3.1 Flash (migration
+        # 0112) and Muse Ember 1.1 (migration 0221).
         levels = ("low", "mid", "high")
         default = "high"
     else:

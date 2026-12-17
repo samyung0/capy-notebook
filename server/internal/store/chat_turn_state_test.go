@@ -28,7 +28,7 @@ func TestAbortOrphanedStreamsKeepsTheLastTurnCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := reg.ResolveUser(ctx, flashModelRef, models.SlotChat)
+	cfg, err := reg.Default(ctx, models.SlotChat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestConversationPromptReplaysStoppedAndFailedTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := reg.ResolveUser(ctx, flashModelRef, models.SlotChat)
+	cfg, err := reg.Default(ctx, models.SlotChat)
 	if err != nil {
 		t.Fatal(err)
 	}

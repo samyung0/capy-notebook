@@ -41,7 +41,6 @@ import type {
   CreateQuizReq as GenCreateQuizReq,
   CreateWorkspaceInviteReq as GenCreateWorkspaceInviteReq,
   Discussion as GenDiscussion,
-  UserModelSlot as GeneratedModelSlot,
   File as GenFile,
   FilePage as GenFilePage,
   FilePreview as GenFilePreview,
@@ -82,12 +81,6 @@ import type {
    them bind to the wire contract instead of restating it. Contracts whose UI
    shape is richer than the wire (rich text, the Question union,
    non-transferable roles) are overridden further down. */
-/** The slots a user may pick a model for. Ingest, retrieval, captioning and
- * rerank are operator-only: they are chosen from the registry and never stored per
- * user, so they are absent from the query enum the server accepts. Quiz is
- * user-selectable and includes in-tab `browser:` keys that never live in
- * model_configs. */
-export type ModelSlot = GeneratedModelSlot;
 export type {
   AccessCapabilities,
   AccountStatus,
@@ -145,9 +138,6 @@ export type {
   MCPWorkspaceCall,
   MCPWorkspaceCallPage,
   MicrosoftDriveHost,
-  ModelOption,
-  ModelsResponse,
-  ModelThinking,
   MoveFilesReq,
   NoteChange,
   NoteFont,
@@ -158,7 +148,6 @@ export type {
   PaperFile,
   PaymentMethod,
   PendingWorkspaceInvite,
-  Ref as ModelRef,
   Region,
   ReloadState,
   ReorderContentReq,
@@ -166,7 +155,6 @@ export type {
   ReportEditIncidentReq,
   RequestAccountDeletionReq,
   RetryProcessingInputBody as RetryProcessingReq,
-  SetModelPrefsReq,
   ShareRedemption,
   SourceImportStatus,
   SourceUploadPolicy,

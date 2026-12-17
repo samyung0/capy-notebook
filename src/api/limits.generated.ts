@@ -66,4 +66,4 @@ export const GENERATE_SCOPE_FILES_MAX = 20;
 export const ASSIGNMENT_POINTS_MAX = 1000;
 export const IMAGE_MAX_SIDE = 2400;
 export const SOURCE_IMAGE_MAX_PIXELS = 5000000;
-export const BOARD_PICTURES_MAX = 10;
+export const BOARD_PICTURES_MAX = 16;

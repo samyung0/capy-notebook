@@ -20,7 +20,7 @@ import math
 import random
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,6 +63,26 @@ class _StreamReceipt:
 
 
 CALL_LIMIT_BUSY = "the AI process is at its model call limit"
+
+
+class ThinkingLimit(Exception):
+    """A streamed call its caller's limit on thinking closed: the thinking text
+    passed ``thinking_chars_max`` before the answer came, so there is no answer."""
+
+
+def _thinking_meter(limit: int) -> Callable[[Any], None]:
+    """Counts one stream's thinking text and raises ThinkingLimit past ``limit``."""
+    seen = 0
+
+    def count(event: Any) -> None:
+        nonlocal seen
+        if event.kind != "reasoning":
+            return
+        seen += len(event.text)
+        if seen > limit:
+            raise ThinkingLimit(f"the call's thinking passed {limit} characters")
+
+    return count
 
 
 class CallNotStarted(Exception):
@@ -677,6 +697,7 @@ async def complete_response(
     max_tokens: int | None = None,
     reasoning: bool | None = None,
     call_purpose: str = "llm",
+    thinking_chars_max: int | None = None,
 ) -> Any:
     """One completion as a chat-completion-shaped response.
 
@@ -686,6 +707,13 @@ async def complete_response(
     keeps the plain request under its own larger bound, and there (the file
     summary) an empty or cut-off answer is a failed attempt: it settles, then
     takes the next attempt like a transient error.
+
+    ``thinking_chars_max`` closes a streamed call whose thinking text passes it
+    and raises ThinkingLimit, with no further attempt. Closing the stream stops
+    the provider's billing at what it had written (measured on InferenceNet,
+    Inferact vLLM, Cloudflare, Particle AI and Relace, 2026-12-15). The provider
+    sends usage only at a stream's end, so the closed call is abandoned unbilled,
+    like any stream that ends without usage (``_tracked_call``).
     """
     spec = _as_spec(model)
     thinking = elitellm.resolve_thinking(spec, reasoning)
@@ -697,6 +725,8 @@ async def complete_response(
         response_format=response_format,
     )
     streamed = _interactive()
+    if thinking_chars_max is not None and not streamed:
+        raise ValueError("thinking_chars_max needs a streamed call")
 
     async def _one(deadline: float) -> Any:
         receipt = _StreamReceipt() if streamed else None
@@ -715,7 +745,9 @@ async def complete_response(
                     submitted_messages,
                     tools,
                     temperature,
-                    None,
+                    _thinking_meter(thinking_chars_max)
+                    if thinking_chars_max is not None
+                    else None,
                     receipt=receipt,
                     max_tokens=max_tokens,
                     reasoning=reasoning,
@@ -1036,14 +1068,17 @@ async def _stream_via_adapter(
         input_items=input_items,
         response_format=response_format,
     )
-    async for chunk in stream:
-        if receipt is not None:
-            receipt.seen = True
-        for item in assembler.push(chunk):
-            if receipt is not None and item.usage is not None:
-                receipt.usage = item.usage
-            if on_event is not None:
-                on_event(item)
+    # Closed on the way out, so an ``on_event`` that raises (a thinking limit)
+    # drops the provider's connection at once.
+    async with aclosing(stream):
+        async for chunk in stream:
+            if receipt is not None:
+                receipt.seen = True
+            for item in assembler.push(chunk):
+                if receipt is not None and item.usage is not None:
+                    receipt.usage = item.usage
+                if on_event is not None:
+                    on_event(item)
     return assembler.finish()
 
 

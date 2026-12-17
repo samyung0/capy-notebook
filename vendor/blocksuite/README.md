@@ -1459,6 +1459,8 @@ Outside this directory, for BlockSuite:
     alongside the dimensions. Automatic text sizing and resize to one size use
     the same hook, including grouped shapes (`shapeMarksReach.resize`, local change 99, 2026-12-13).
 
+100. Connectors offer dotted strokes in the line picker and draw the same spacing in the canvas and DOM renderers. Shapes and note borders retain their existing options.
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

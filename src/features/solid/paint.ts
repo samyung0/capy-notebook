@@ -132,6 +132,7 @@ export function paintFigure(
     ctx.stroke();
   };
   const strokes = markStrokes(figure);
+  stroke(figure.discarded, SEGMENT, PATTERNS.dotted);
   stroke(figure.hidden, HIDDEN, DASH);
   for (const { lines, width, dash } of strokes)
     if (dash.length) stroke(lines, width, dash);
@@ -215,6 +216,7 @@ export function figureSvg(
           ]
         : []
     ),
+    path(figure.discarded, SEGMENT, PATTERNS.dotted),
     path(figure.hidden, HIDDEN, DASH),
     ...strokes.map(({ lines, width, dash }) =>
       dash.length ? path(lines, width, dash) : ''

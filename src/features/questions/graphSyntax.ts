@@ -768,6 +768,8 @@ export const COMMAND_SHORTCUTS = Object.fromEntries(
  * none. The marks the graph editor's selection bar sets (Epo 2026-12-05, D1)
  * are kept: `dotless`, `measure`, `arcs`, `reflex` and `clockwise`. */
 export type RowStyle = LineStyle & {
+  arcScale?: number;
+  labelDistance?: number;
   parallel?: Count;
   hatch?: boolean;
   fillTo?: string | string[];
@@ -812,7 +814,16 @@ export type GraphRow =
     };
 
 const STYLE_KEYS: Record<RowElement['type'], (keyof RowStyle)[]> = {
-  angle: ['hidden', 'label', 'labelOffset', 'measure', 'arcs', 'reflex'],
+  angle: [
+    'arcScale',
+    'labelDistance',
+    'hidden',
+    'label',
+    'labelOffset',
+    'measure',
+    'arcs',
+    'reflex',
+  ],
   arc: ['dash', 'weight', 'hidden', 'clockwise', 'fillTo', 'hatch'],
   circle: ['dash', 'weight', 'hidden'],
   expression: ['dash', 'weight', 'hidden', 'fillTo', 'fillRange', 'hatch'],

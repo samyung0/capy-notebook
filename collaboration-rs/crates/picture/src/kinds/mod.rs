@@ -50,17 +50,28 @@ pub struct Frame {
     pub scale: f64,
     pub width: u32,
     pub height: u32,
+    pub small: bool,
 }
 
 impl Frame {
     pub fn of([x, y]: [f64; 2]) -> Frame {
         let scale = (IMAGE_SIDE_MAX / AREA_W.max(AREA_H)).min(2.0);
         Frame {
+            small: false,
             bound: [x, y, AREA_W, AREA_H],
             scale,
             width: (AREA_W * scale).round() as u32,
             height: (AREA_H * scale).round() as u32,
         }
+    }
+
+    /// Keep the same board area at half the output density.
+    fn compact(mut self) -> Self {
+        self.small = true;
+        self.width /= 2;
+        self.height /= 2;
+        self.scale /= 2.0;
+        self
     }
 
     /// The matrix an element at board (x, y) draws with: the renderer's
@@ -102,7 +113,12 @@ impl<'a> Ctx<'a> {
 }
 
 /// The board's display list.
-pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<DisplayList, Refusal> {
+pub fn build(
+    read: &Read,
+    images: &dyn ImageSource,
+    fonts: &Fonts,
+    small: bool,
+) -> Result<DisplayList, Refusal> {
     // Nothing is laid out of a board past its bounds.
     for item in &read.items {
         if let Err(bound) = crate::bounds::check(item)? {
@@ -112,7 +128,11 @@ pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<Dis
     // Notes at the size they lay out to, as the tab shows them.
     let (measured, notes) = note::measured(read, images, fonts)?;
     let read = measured.as_ref().unwrap_or(read);
-    let ctx = Ctx::new(read, fonts, images, notes)?;
+    let mut ctx = Ctx::new(read, fonts, images, notes)?;
+    // Reduce the raster surface before paint, keeping layout in board units.
+    if small {
+        ctx.frame = ctx.frame.compact();
+    }
     // The parts' sheet; an empty one changes no pixel, so it is left out.
     let parts = layers(read, &ctx, |item| item.locked)?;
     let mut items = Vec::new();

@@ -175,7 +175,14 @@ pub const ELEMENTS: &[Element] = &[
 	for _, code := range c.Emoji {
 		fmt.Fprintf(&out, "    %q,\n", code)
 	}
-	out.WriteString("];\n\n/// The limits the keys' checks use.\npub mod limits {\n")
+	out.WriteString("];\n\n/// The sizes an angle mark's arc and label distance take.\npub const ANGLE_SCALES: &[f64] = &[")
+	for i, n := range c.AngleScales {
+		if i > 0 {
+			out.WriteString(", ")
+		}
+		out.WriteString(rustFloat(n))
+	}
+	fmt.Fprintf(&out, "];\n/// The angle mark sizes as a refusal lists them.\npub const ANGLE_SCALES_TEXT: &str = %q;\n\n/// The limits the keys' checks use.\npub mod limits {\n", AngleScalesText())
 	for _, name := range slices.Sorted(maps.Keys(c.Limits)) {
 		fmt.Fprintf(&out, "    pub const %s: i64 = %d;\n", name, c.Limits[name])
 	}

@@ -15,7 +15,7 @@ use yrs::Any;
 enum Plot {
     Histogram,
     Polygon,
-    Cumulative,
+    Cumulative { straight: bool },
 }
 
 struct ExamAxis<'a> {
@@ -42,14 +42,30 @@ struct ExamBar<'a> {
     label: &'a str,
 }
 
+struct BoxStyle {
+    shallow: bool,
+    bold: bool,
+    no_fill: bool,
+    no_caps: bool,
+    title_at_end: bool,
+}
+
+struct BarStyle {
+    width: Option<bool>,
+    dense: bool,
+    dark: bool,
+    thick: bool,
+}
+
 enum Statistics<'a> {
     ExamGrid {
         x: ExamAxis<'a>,
         y: ExamAxis<'a>,
     },
-    Box([f64; 5], BoxAxis<'a>),
+    Box([f64; 5], BoxAxis<'a>, BoxStyle),
     ExamBars {
         bars: Vec<ExamBar<'a>>,
+        style: BarStyle,
         x_label: &'a str,
         y_label: &'a str,
     },
@@ -62,7 +78,8 @@ enum Statistics<'a> {
     },
     StemLeaf {
         rows: Vec<(&'a str, &'a str)>,
-        key: &'a str,
+        key: Option<&'a str>,
+        headings: bool,
     },
 }
 
@@ -122,17 +139,35 @@ fn exam_axis(value: &Any) -> Option<ExamAxis<'_>> {
     })
 }
 
-fn parse(data: &Any) -> Option<Statistics<'_>> {
+fn parse(data: &Any) -> Option<(Statistics<'_>, bool)> {
     let Any::Map(map) = data else { return None };
     let Any::String(kind) = map.get("kind")? else {
         return None;
     };
-    match kind.as_ref() {
-        "examGrid" if map.len() == 3 => Some(Statistics::ExamGrid {
+    // Count only fields consumed by this kind. Unknown options stay errors.
+    let mut len = map.len();
+    let mut flag = |name: &str| match map.get(name) {
+        Some(Any::Bool(value)) => {
+            len -= 1;
+            Some(*value)
+        }
+        None => Some(false),
+        _ => None,
+    };
+    let borderless = flag("borderless")?;
+    let chart = match kind.as_ref() {
+        "examGrid" => (len == 3).then_some(Statistics::ExamGrid {
             x: exam_axis(map.get("x")?)?,
             y: exam_axis(map.get("y")?)?,
         }),
         "box" => {
+            let style = BoxStyle {
+                shallow: flag("shallowBox")?,
+                bold: flag("boldBox")?,
+                no_fill: flag("noFill")?,
+                no_caps: flag("noCaps")?,
+                title_at_end: flag("titleAtEnd")?,
+            };
             let schematic = map.contains_key("positions");
             let field = if schematic { "positions" } else { "values" };
             let points: [f64; 5] = numbers(map.get(field)?, 5)?.try_into().ok()?;
@@ -143,7 +178,7 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                 if points[0] < 0.0 || points[4] > 100.0 {
                     return None;
                 }
-                match map.len() {
+                match len {
                     2 => BoxAxis::None,
                     3 | 4 => {
                         let Any::Array(labels) = map.get("labels")? else {
@@ -156,7 +191,7 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                         for (slot, value) in printed.iter_mut().zip(labels.iter()) {
                             *slot = text(value, limits::STATS_STEM_MAX, false)?;
                         }
-                        let title = if map.len() == 4 {
+                        let title = if len == 4 {
                             text(map.get("axisLabel")?, limits::STATS_LABEL_MAX, false)?
                         } else {
                             ""
@@ -169,7 +204,7 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                     _ => return None,
                 }
             } else {
-                match map.len() {
+                match len {
                     2 => BoxAxis::Values,
                     3 => {
                         let grid = exam_axis(map.get("axis")?)?;
@@ -181,9 +216,23 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                     _ => return None,
                 }
             };
-            Some(Statistics::Box(points, axis))
+            Some(Statistics::Box(points, axis, style))
         }
-        "examBars" if map.len() == 4 => {
+        "examBars" => {
+            let style = BarStyle {
+                dense: flag("denseHatch")?,
+                dark: flag("darkHatch")?,
+                thick: flag("thickHatch")?,
+                width: match map.get("barWidth") {
+                    Some(Any::String(width)) if width.as_ref() == "wide" => Some(true),
+                    Some(Any::String(width)) if width.as_ref() == "narrow" => Some(false),
+                    None => None,
+                    _ => return None,
+                },
+            };
+            if len != 4 + usize::from(style.width.is_some()) {
+                return None;
+            }
             let Any::Array(rows) = map.get("bars")? else {
                 return None;
             };
@@ -207,18 +256,23 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                 return None;
             }
             Some(Statistics::ExamBars {
+                style,
                 bars,
                 x_label: text(map.get("xLabel")?, limits::STATS_LABEL_MAX, false)?,
                 y_label: text(map.get("yLabel")?, limits::STATS_LABEL_MAX, false)?,
             })
         }
-        _ if map.len() == 5 => {
+        "histogram" | "frequencyPolygon" | "cumulativeFrequency" => {
             let plot = match kind.as_ref() {
                 "histogram" => Plot::Histogram,
                 "frequencyPolygon" => Plot::Polygon,
-                "cumulativeFrequency" => Plot::Cumulative,
-                _ => return None,
+                _ => Plot::Cumulative {
+                    straight: flag("straight")?,
+                },
             };
+            if len != 5 {
+                return None;
+            }
             let bins = map.get("frequencies")?;
             let Any::Array(items) = bins else { return None };
             let min = if plot == Plot::Polygon { 2 } else { 1 };
@@ -241,14 +295,29 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                 y_label: text(map.get("yLabel")?, limits::STATS_LABEL_MAX, true)?,
             })
         }
-        "stemLeaf" if map.len() == 3 => {
+        "stemLeaf" => {
+            let key = match map.get("key") {
+                Some(value) => Some(text(value, limits::STATS_KEY_MAX, true)?),
+                None => None,
+            };
+            let headings = match map.get("headings") {
+                Some(Any::Map(names)) if names.len() == 2 => Some((
+                    text(names.get("stem")?, limits::STATS_LABEL_MAX, true)?,
+                    text(names.get("leaves")?, limits::STATS_LABEL_MAX, true)?,
+                )),
+                None => None,
+                _ => return None,
+            };
+            if len != 2 + usize::from(key.is_some()) + usize::from(headings.is_some()) {
+                return None;
+            }
             let Any::Array(rows) = map.get("rows")? else {
                 return None;
             };
             if !(1..=limits::STATS_ROWS_MAX as usize).contains(&rows.len()) {
                 return None;
             }
-            let rows = rows
+            let mut rows = rows
                 .iter()
                 .map(|row| {
                     let Any::Map(fields) = row else { return None };
@@ -261,13 +330,18 @@ fn parse(data: &Any) -> Option<Statistics<'_>> {
                     ))
                 })
                 .collect::<Option<Vec<_>>>()?;
+            if let Some(row) = headings {
+                rows.insert(0, row);
+            }
             Some(Statistics::StemLeaf {
                 rows,
-                key: text(map.get("key")?, limits::STATS_KEY_MAX, true)?,
+                key,
+                headings: headings.is_some(),
             })
         }
         _ => None,
-    }
+    }?;
+    Some((chart, borderless))
 }
 
 /// A plain `statistics.data` record accepted on the board.
@@ -277,7 +351,7 @@ pub fn valid_statistics(data: &Any) -> bool {
 
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let p = Props(item);
-    let data = match p.raw("data") {
+    let (data, borderless) = match p.raw("data") {
         Some(Value::Plain(value)) => parse(value),
         _ => None,
     }
@@ -313,8 +387,8 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                     c.pen.stroke = Some(if major { paper.axis } else { paper.rule });
                     c.set_line_width(if major { 1.0 } else { 0.8 });
                     c.begin_path();
-                    grid_axis(&mut c, &x, true, major)?;
-                    grid_axis(&mut c, &y, false, major)?;
+                    grid_axis(&mut c, &x, true, major, 436.0)?;
+                    grid_axis(&mut c, &y, false, major, 216.0)?;
                     c.stroke();
                 }
                 c.pen.stroke = paper.ink;
@@ -324,13 +398,14 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                 c.pen.fill = Some(paper.text);
                 axis_labels(&mut c, x.label, y.label)?;
             }
-            Statistics::Box(points, axis) => box_plot(&mut c, &paper, points, axis)?,
+            Statistics::Box(points, axis, style) => box_plot(&mut c, &paper, points, axis, style)?,
             Statistics::ExamBars {
+                style,
                 bars,
                 x_label,
                 y_label,
             } => {
-                exam_bars(&mut c, &paper, &bars, x_label, y_label)?;
+                exam_bars(&mut c, &paper, &bars, x_label, y_label, style)?;
             }
             Statistics::Grouped {
                 plot,
@@ -339,14 +414,20 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                 x_label,
                 y_label,
             } => grouped_plot(&mut c, &paper, plot, &edges, &frequencies, x_label, y_label)?,
-            Statistics::StemLeaf { rows, key } => stem_leaf(&mut c, &paper, &rows, key)?,
+            Statistics::StemLeaf {
+                rows,
+                key,
+                headings,
+            } => stem_leaf(&mut c, &paper, &rows, key, headings)?,
         }
         card.items.extend(c.items);
         Ok(())
     })?;
-    card.pen.stroke = Some(paper.edge);
-    card.set_line_width(1.0);
-    card.stroke_rect(0.0, 0.0, w, h);
+    if !borderless {
+        card.pen.stroke = paper.edge;
+        card.set_line_width(1.0);
+        card.stroke_rect(0.0, 0.0, w, h);
+    }
     Ok(card.items)
 }
 
@@ -367,11 +448,23 @@ fn box_plot(
     paper: &Paper,
     points: [f64; 5],
     axis: BoxAxis<'_>,
+    style: BoxStyle,
 ) -> Result<(), Refusal> {
+    let title = match &axis {
+        BoxAxis::Grid(grid) => grid.label,
+        BoxAxis::Labels { title, .. } => *title,
+        _ => "",
+    };
+    let width = if style.title_at_end && !title.is_empty() {
+        arial(c, 17.0)?.width(title)?
+    } else {
+        0.0
+    };
+    let room = (width - 30.0).clamp(0.0, 188.0);
     let x = |v: f64| match &axis {
-        BoxAxis::Grid(grid) => 108.0 + 436.0 * (v - grid.min) / (grid.max - grid.min),
+        BoxAxis::Grid(grid) => 108.0 + (436.0 - room) * (v - grid.min) / (grid.max - grid.min),
         BoxAxis::Values => 56.0 + 488.0 * (v - points[0]) / (points[4] - points[0]),
-        _ => 56.0 + 488.0 * v / 100.0,
+        _ => 56.0 + (488.0 - room) * v / 100.0,
     };
     if let BoxAxis::Grid(grid) = &axis {
         c.pen.fill = Some(paper.number);
@@ -381,30 +474,49 @@ fn box_plot(
         c.begin_path();
         c.move_to(108.0, 54.0);
         c.line_to(108.0, 275.0);
-        grid_axis(c, grid, true, false)?;
-        grid_axis(c, grid, true, true)?;
+        grid_axis(c, grid, true, false, 436.0 - room)?;
+        grid_axis(c, grid, true, true, 436.0 - room)?;
         c.stroke();
         c.set_line_dash(&[]);
         c.set_line_width(1.5);
-        line(c, 103.0, 270.0, 549.0, 270.0);
-        c.pen.fill = Some(paper.text);
-        axis_labels(c, grid.label, "")?;
+        line(c, 103.0, 270.0, 549.0 - room, 270.0);
     }
     let [low, q1, median, q3, high] = points.map(x);
-    c.set_line_width(2.0);
+    if !title.is_empty() {
+        c.pen.fill = Some(paper.text);
+        if style.title_at_end {
+            let face = arial(c, (17.0 * ((30.0 + room) / width).min(1.0)).floor())?;
+            let (x, y) = if matches!(axis, BoxAxis::Grid(_)) {
+                (558.0 - room, 270.0)
+            } else {
+                (high + 14.0, 252.0)
+            };
+            c.fill_text(&face, title, x, y, Align::Left, Baseline::Middle)?;
+        } else {
+            axis_labels(c, title, "")?;
+        }
+    }
+    let top = if style.shallow { 120.0 } else { 84.0 };
+    let height = 2.0 * (150.0 - top);
+    let cap = if style.shallow { 16.0 } else { 34.0 };
+    c.set_line_width(if style.bold { 3.0 } else { 2.0 });
     c.pen.stroke = paper.ink;
     line(c, low, 150.0, q1, 150.0);
     line(c, q3, 150.0, high, 150.0);
-    for end in [low, high] {
-        line(c, end, 116.0, end, 184.0);
+    if !style.no_caps {
+        for end in [low, high] {
+            line(c, end, 150.0 - cap, end, 150.0 + cap);
+        }
     }
     if q1 != q3 {
         c.pen.fill = Some(paper.minor);
-        c.fill_rect(q1, 84.0, q3 - q1, 132.0);
-        c.stroke_rect(q1, 84.0, q3 - q1, 132.0);
+        if !style.no_fill {
+            c.fill_rect(q1, top, q3 - q1, height);
+        }
+        c.stroke_rect(q1, top, q3 - q1, height);
     }
-    c.set_line_width(3.0);
-    line(c, median, 84.0, median, 216.0);
+    c.set_line_width(if style.bold { 4.0 } else { 3.0 });
+    line(c, median, top, median, top + height);
 
     if matches!(axis, BoxAxis::Grid(_) | BoxAxis::None) {
         return Ok(());
@@ -453,9 +565,6 @@ fn box_plot(
             Baseline::Middle,
         )?;
     }
-    if let BoxAxis::Labels { title, .. } = axis {
-        axis_labels(c, title, "")?;
-    }
     Ok(())
 }
 
@@ -465,6 +574,7 @@ fn exam_bars(
     bars: &[ExamBar<'_>],
     x_label: &str,
     y_label: &str,
+    style: BarStyle,
 ) -> Result<(), Refusal> {
     let font = arial(c, 15.0)?;
     let mut longest = 0.0_f64;
@@ -475,7 +585,11 @@ fn exam_bars(
     let (left, bottom) = if angled { (74.0, 230.0) } else { (44.0, 270.0) };
     let plot_width = 556.0 - left;
     let pitch = plot_width / bars.len() as f64;
-    let width = (pitch * 0.6).min(88.0);
+    let width = match style.width {
+        Some(true) => (pitch * 0.85).min(128.0),
+        Some(false) => (pitch * 0.35).min(52.0),
+        None => (pitch * 0.6).min(88.0),
+    };
     let category_font = if angled {
         let size = 15.0_f64
             .min(pitch * std::f64::consts::FRAC_1_SQRT_2 - 2.0)
@@ -530,7 +644,12 @@ fn exam_bars(
         }
     }
     c.stroke();
-    c.hatch([left, 74.0, plot_width, bottom - 74.0]);
+    c.hatch_style(
+        [left, 74.0, plot_width, bottom - 74.0],
+        style.dense,
+        style.dark,
+        style.thick,
+    );
     c.stroke_rect(left, 42.0, plot_width, bottom - 42.0);
     axis_labels(c, x_label, y_label)
 }
@@ -540,10 +659,10 @@ fn frequency_line(
     paper: &Paper,
     edges: &[f64],
     ys: &[f64],
-    cumulative: bool,
+    plot: Plot,
 ) -> Result<(), Refusal> {
     let midpoints;
-    let xs = if cumulative {
+    let xs = if matches!(plot, Plot::Cumulative { .. }) {
         edges
     } else {
         midpoints = edges
@@ -556,7 +675,7 @@ fn frequency_line(
     c.set_line_width(2.5);
     c.begin_path();
     c.move_to(xs[0], ys[0]);
-    if cumulative {
+    if matches!(plot, Plot::Cumulative { straight: false }) {
         // The smaller adjacent slope keeps each cubic monotone, even across empty classes.
         let slopes: Vec<_> = ys
             .windows(2)
@@ -636,7 +755,7 @@ fn grouped_plot(
     for (i, &n) in frequencies.iter().enumerate() {
         values.push(match plot {
             Plot::Histogram if density => n * 1e10 / (milli[i + 1] - milli[i]),
-            Plot::Cumulative => values[i] + n,
+            Plot::Cumulative { .. } => values[i] + n,
             _ => n,
         });
     }
@@ -729,7 +848,7 @@ fn grouped_plot(
             .iter()
             .map(|n| base - 216.0 * n / (step * count))
             .collect();
-        frequency_line(c, paper, &xs, &ys, plot == Plot::Cumulative)?;
+        frequency_line(c, paper, &xs, &ys, plot)?;
     }
     axis_labels(c, x_label, y_label)
 }
@@ -757,11 +876,11 @@ fn grid_axis(
     axis: &ExamAxis<'_>,
     horizontal: bool,
     major: bool,
+    length: f64,
 ) -> Result<(), Refusal> {
     let lower = (axis.min * 1000.0).round();
     let step = (axis.step * 1000.0).round();
     let range = ((axis.max * 1000.0).round() - lower) * axis.divisions as f64;
-    let length = if horizontal { 436.0 } else { 216.0 };
     let intervals = (range / step).ceil() as usize;
     let radius = |label: &str| if horizontal { half(label) } else { 7.5 };
     let stop = length - radius(&js_string(axis.max)) - 6.0;
@@ -814,11 +933,13 @@ fn stem_leaf(
     c: &mut Canvas,
     paper: &Paper,
     rows: &[(&str, &str)],
-    key: &str,
+    key: Option<&str>,
+    headings: bool,
 ) -> Result<(), Refusal> {
-    let pitch = (288.0 / rows.len() as f64).min(40.0);
+    let footer = if key.is_some() { 48.0 } else { 0.0 };
+    let pitch = ((336.0 - footer) / rows.len() as f64).min(40.0);
     let height = pitch * rows.len() as f64;
-    let top = (360.0 - height - 48.0) / 2.0;
+    let top = (360.0 - height - footer) / 2.0;
     let size = (pitch * 0.78).floor().min(24.0);
     let font = arial(c, size)?;
     let (mut stems, mut leaves) = (0.0f64, 0.0f64);
@@ -831,6 +952,15 @@ fn stem_leaf(
     c.pen.stroke = paper.ink;
     c.set_line_width(2.0);
     line(c, split, top, split, top + height);
+    if headings {
+        line(
+            c,
+            split - stems * scale - 26.0,
+            top + pitch,
+            split + leaves * scale + 26.0,
+            top + pitch,
+        );
+    }
     c.pen.fill = Some(paper.text);
     let body = arial(c, (size * scale).floor())?;
     for (i, (stem, leaf)) in rows.iter().enumerate() {
@@ -838,6 +968,9 @@ fn stem_leaf(
         c.fill_text(&body, stem, split - 16.0, y, Align::Right, Baseline::Middle)?;
         c.fill_text(&body, leaf, split + 16.0, y, Align::Left, Baseline::Middle)?;
     }
+    let Some(key) = key else {
+        return Ok(());
+    };
     let width = arial(c, 17.0)?.width(key)?;
     let key_font = arial(c, (17.0 * (552.0 / width).min(1.0)).floor())?;
     c.fill_text(
@@ -850,6 +983,12 @@ fn stem_leaf(
     )
 }
 
+/// A specific correction when a supplied key fails the same check as the painter.
+pub fn invalid_stem_key(data: &Any) -> bool {
+    matches!(data,Any::Map(map) if matches!(map.get("kind"),Some(Any::String(k)) if k.as_ref()=="stemLeaf")
+        && map.get("key").is_some_and(|v|text(v,limits::STATS_KEY_MAX,true).is_none()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -858,6 +997,28 @@ mod tests {
 
     fn valid(record: serde_json::Value) -> bool {
         valid_statistics(&Any::from_json(&record.to_string()).unwrap())
+    }
+
+    #[test]
+    fn presentation_fields_are_specific_to_each_diagram() {
+        let mut record = json!({"kind":"stemLeaf","rows":[{"stem":"2","leaves":"1 2 2 3"}],
+            "headings":{"stem":"Stem (tens)","leaves":"Leaves (units)"},"borderless":true});
+        assert!(valid(record.clone()));
+        record["headings"]["leaves"] = json!(" ");
+        assert!(!valid(record));
+        assert!(valid(
+            json!({"kind":"box","values":[1,2,3,4,5],"noFill":true,"noCaps":true,
+            "shallowBox":true,"boldBox":true,"titleAtEnd":true})
+        ));
+        assert!(valid(
+            json!({"kind":"examBars","xLabel":"","yLabel":"","bars":[{"category":"A","height":100,"label":"k"}],
+            "barWidth":"narrow","denseHatch":true,"darkHatch":true,"thickHatch":true})
+        ));
+        let mut cumulative = json!({"kind":"cumulativeFrequency","edges":[0,4,7],"frequencies":[5,6],
+            "xLabel":"Time","yLabel":"Count","straight":true});
+        assert!(valid(cumulative.clone()));
+        cumulative["kind"] = json!("histogram");
+        assert!(!valid(cumulative));
     }
 
     #[test]

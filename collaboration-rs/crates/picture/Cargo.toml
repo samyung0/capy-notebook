@@ -18,6 +18,9 @@ skrifa = "0.44"
 tiny-skia = "0.12"
 # Pictures on the board: PNG, JPEG, GIF (first frame) and WebP, pure Rust.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# A 16-bit PNG read a row at a time (`kinds/image.rs` `png16`): the version
+# `image` decodes PNGs with.
+png = "0.18"
 # The picture as stored: lossless WebP while it is small (pure Rust), lossy
 # WebP past that through libwebp, which libwebp-sys builds from its own copy
 # of the C sources, so the image needs no system package (Epo 2026-12-11).

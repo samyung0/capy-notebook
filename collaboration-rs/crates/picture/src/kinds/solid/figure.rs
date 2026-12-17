@@ -22,6 +22,7 @@ use super::mesh::{
 /// degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turn {
+    pub depth: [f64; 2],
     pub pitch: f64,
     pub yaw: f64,
 }
@@ -38,7 +39,14 @@ const D: f64 = PI / 180.0;
 
 /// `turned`: a point of the solid as the viewer sees it: x right, y up, z
 /// towards them.
-pub fn turned(p: V3, Turn { pitch, yaw }: Turn) -> V3 {
+pub fn turned(
+    p: V3,
+    Turn {
+        pitch,
+        yaw,
+        depth: [a, b],
+    }: Turn,
+) -> V3 {
     let cy = (yaw * D).cos();
     let sy = (yaw * D).sin();
     let x = p[0] * cy + p[2] * sy;
@@ -46,13 +54,35 @@ pub fn turned(p: V3, Turn { pitch, yaw }: Turn) -> V3 {
     let y = p[1];
     let cp = (pitch * D).cos();
     let sp = (pitch * D).sin();
-    [x, y * cp - z * sp, y * sp + z * cp]
+    let (up, front) = (y * cp - z * sp, y * sp + z * cp);
+    if a == 0.0 && b == 0.0 {
+        return [x, up, front];
+    }
+    [
+        x - a * front,
+        up - b * front,
+        (a * x + b * up + front) / (1.0 + a * a + b * b).sqrt(),
+    ]
 }
 
 /// `unturned`: `turned` undone.
-fn unturned(p: V3, Turn { pitch, yaw }: Turn) -> V3 {
+fn unturned(
+    p: V3,
+    Turn {
+        pitch,
+        yaw,
+        depth: [a, b],
+    }: Turn,
+) -> V3 {
     let cp = (pitch * D).cos();
     let sp = (pitch * D).sin();
+    let p = if a == 0.0 && b == 0.0 {
+        p
+    } else {
+        let den = 1.0 + a * a + b * b;
+        let z = (p[2] * den.sqrt() - a * p[0] - b * p[1]) / den;
+        [p[0] + a * z, p[1] + b * z, z]
+    };
     let y = p[1] * cp + p[2] * sp;
     let z = -p[1] * sp + p[2] * cp;
     let cy = (yaw * D).cos();
@@ -66,14 +96,22 @@ const OUTLINE: usize = 48;
 
 /// `outline(c, r, turn, true)`: a ball's outline as the viewer sees it, the
 /// half over its middle's level (a hemisphere's dome).
-fn dome_outline(c: V3, r: f64, turn: Turn) -> Vec<V3> {
-    let across = unturned([1.0, 0.0, 0.0], turn);
-    let up = unturned([0.0, 1.0, 0.0], turn);
-    let middle = up[1].atan2(across[1]);
-    let from = middle - PI / 2.0;
-    (0..=OUTLINE)
+fn outline(c: V3, r: f64, turn: Turn, half: bool) -> Vec<V3> {
+    let right = unturned([1.0, 0.0, 0.0], turn);
+    let (across, up) = if turn.depth == [0.0, 0.0] {
+        (right, unturned([0.0, 1.0, 0.0], turn))
+    } else {
+        let across = unit(right);
+        (across, cross(unturned([0.0, 0.0, 1.0], turn), across))
+    };
+    let (from, span, n) = if half {
+        (up[1].atan2(across[1]) - PI / 2.0, PI, OUTLINE)
+    } else {
+        (0.0, 2.0 * PI, EQUATOR)
+    };
+    (0..=n)
         .map(|i| {
-            let t = from + (PI * i as f64) / OUTLINE as f64;
+            let t = from + (span * i as f64) / n as f64;
             add(c, add(mul(across, r * t.cos()), mul(up, r * t.sin())))
         })
         .collect()
@@ -128,11 +166,12 @@ pub fn project(solid: &Solid, turn: Turn, [fx, fy, fw, fh]: [f64; 4], pad: f64) 
     for shape in &solid.parts {
         if let Some(ball) = shape.ball {
             let [x, y, _] = seen[ball.centre];
-            reach.push([x - ball.r, y - ball.r, 0.0]);
-            reach.push([x + ball.r, y + ball.r, 0.0]);
+            let [rx, ry] = turn.depth.map(|a| ball.r * a.hypot(1.0));
+            reach.push([x - rx, y - ry, 0.0]);
+            reach.push([x + rx, y + ry, 0.0]);
         }
         if let Some(dome) = shape.dome {
-            for p in dome_outline(solid.vertices[dome.centre], dome.r, turn) {
+            for p in outline(solid.vertices[dome.centre], dome.r, turn, true) {
                 reach.push(turned(p, turn));
             }
         }
@@ -400,7 +439,14 @@ fn plane_bend(a: V3, b: V3, c: V3, d: V3) -> Option<[V3; 3]> {
 
 /// `angleArc`: an angle at `v` between the arms to `a` and `b`, its arc and
 /// its label's place.
-fn angle_arc(p: &Projection, v: V3, a: V3, b: V3) -> Option<(Vec<V2>, V2)> {
+fn angle_arc(
+    p: &Projection,
+    arc_scale: f64,
+    label_distance: f64,
+    v: V3,
+    a: V3,
+    b: V3,
+) -> Option<(Vec<V2>, V2)> {
     let arm_a = sub(a, v);
     let arm_b = sub(b, v);
     if length3(arm_a) < EPS || length3(arm_b) < EPS {
@@ -411,14 +457,17 @@ fn angle_arc(p: &Projection, v: V3, a: V3, b: V3) -> Option<(Vec<V2>, V2)> {
     if length3(add(u, w)) < 1e-6 {
         return None;
     }
-    let rho = ARC_SHARE * js::min(length3(arm_a), length3(arm_b));
+    let rho = arc_scale * ARC_SHARE * js::min(length3(arm_a), length3(arm_b));
     let arc = (0..=ARC_STEPS)
         .map(|i| {
             let t = i as f64 / ARC_STEPS as f64;
             p.on_screen(add(v, mul(unit(add(mul(u, 1.0 - t), mul(w, t))), rho)))
         })
         .collect();
-    let at = p.on_screen(add(v, mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT)));
+    let at = p.on_screen(add(
+        v,
+        mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT * label_distance),
+    ));
     Some((arc, at))
 }
 
@@ -688,6 +737,7 @@ impl FigureMark {
 pub struct Figure {
     pub circle: Option<(V2, f64)>,
     pub dots: Vec<V2>,
+    pub discarded: Vec<Vec<V2>>,
     pub edges: Vec<Vec<V2>>,
     pub hidden: Vec<Vec<V2>>,
     pub marks: Vec<FigureMark>,
@@ -854,7 +904,7 @@ impl LabelSpace<'_> {
         if matches!(reading.kind, Measure::Radius | Measure::Diameter) {
             let axis = cross(reading.normal, unturned([0., 0., 1.], p.turn));
             let mut axis = if length3(axis) < EPS {
-                unturned([1., 0., 0.], p.turn)
+                unit(unturned([1., 0., 0.], p.turn))
             } else {
                 unit(axis)
             };
@@ -963,9 +1013,8 @@ impl LabelSpace<'_> {
 }
 
 /// `figureOf`: the solid and the marks made on its parts as they are.
-pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> Figure {
+fn figure_of(p: &Projection, form: &[Part], look: Look, marks: Vec<Placed>) -> Figure {
     let solid = p.solid;
-    let marks = placed_marks(form, stored);
     let mut edges: Vec<Vec<V2>> = Vec::new();
     let mut hidden: Vec<Vec<V2>> = Vec::new();
     let mut circle = None;
@@ -1050,7 +1099,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         // A dome's centre shows a dot only when a mark uses it.
         if let Some(dome) = shape.dome {
             edges.push(
-                dome_outline(solid.vertices[dome.centre], dome.r, p.turn)
+                outline(solid.vertices[dome.centre], dome.r, p.turn, true)
                     .into_iter()
                     .map(|q| p.on_screen(q))
                     .collect(),
@@ -1058,7 +1107,16 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         }
         let Some(ball) = shape.ball else { continue };
         let c = solid.vertices[ball.centre];
-        circle = Some((p.on_screen(c), ball.r * p.scale));
+        if p.turn.depth == [0.0, 0.0] {
+            circle = Some((p.on_screen(c), ball.r * p.scale));
+        } else {
+            edges.push(
+                outline(c, ball.r, p.turn, false)
+                    .into_iter()
+                    .map(|q| p.on_screen(q))
+                    .collect(),
+            );
+        }
         // The equator in runs on either side, each one line so its dashes
         // run on.
         let mut run: Vec<V2> = Vec::new();
@@ -1314,6 +1372,8 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
         body,
         size,
         label_offset,
+        arc_scale,
+        label_distance,
     } in &marks
     {
         let size = *size;
@@ -1355,7 +1415,8 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 measure,
                 text,
             } => {
-                let (Some(part), At::Section { t, tilt, bearing }) = (at.part, at.at) else {
+                let (Some(part), At::Section { t, tilt, bearing }) = (at.part, at.at.clone())
+                else {
                     continue;
                 };
                 let (points, reading) =
@@ -1534,7 +1595,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 };
                 lines.extend(angle_arm(v, a));
                 lines.extend(angle_arm(v, b));
-                let Some((arc, label)) = angle_arc(p, v, a, b) else {
+                let Some((arc, label)) = angle_arc(p, *arc_scale, *label_distance, v, a, b) else {
                     continue;
                 };
                 drawn.push(FigureMark {
@@ -1561,7 +1622,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 else {
                     continue;
                 };
-                let arc = angle_arc(p, near, far, foot);
+                let arc = angle_arc(p, *arc_scale, *label_distance, near, far, foot);
                 let mut lines = strokes(near, foot);
                 lines.extend(strokes(far, foot));
                 let square = square_at(p.on_screen(foot), p.on_screen(near), p.on_screen(far));
@@ -1589,7 +1650,7 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
                 else {
                     continue;
                 };
-                let arc = angle_arc(p, middle, arms[0], arms[1]);
+                let arc = angle_arc(p, *arc_scale, *label_distance, middle, arms[0], arms[1]);
                 let lines = arms
                     .into_iter()
                     .flat_map(|arm| strokes(middle, arm))
@@ -1661,6 +1722,11 @@ pub fn figure_of(p: &Projection, form: &[Part], look: Look, stored: &[Mark]) -> 
     Figure {
         circle,
         dots,
+        discarded: solid
+            .discarded
+            .iter()
+            .map(|&[a, b]| vec![p.points[a], p.points[b]])
+            .collect(),
         edges: trim_edges(edges, &cuts),
         hidden: trim_edges(hidden, &cuts),
         marks: drawn,
@@ -1814,7 +1880,7 @@ fn card_pad(w: f64, h: f64, form: &[Part], marks: &[Mark]) -> f64 {
 
 /// `cardFigure`: a solid drawn to fill a card of `w` by `h`.
 pub fn card_figure(
-    solid: &Solid,
+    mut solid: Solid,
     form: &[Part],
     turn: Turn,
     look: Look,
@@ -1822,8 +1888,10 @@ pub fn card_figure(
     w: f64,
     h: f64,
 ) -> Figure {
-    let p = project(solid, turn, [0.0, 0.0, w, h], card_pad(w, h, form, marks));
-    figure_of(&p, form, look, marks)
+    let placed = placed_marks(form, marks);
+    super::mesh::bind_segments(&mut solid, &placed);
+    let p = project(&solid, turn, [0.0, 0.0, w, h], card_pad(w, h, form, marks));
+    figure_of(&p, form, look, placed)
 }
 
 #[cfg(test)]
@@ -1838,6 +1906,7 @@ mod tests {
     // and run in node) for the same form, turn, look, marks and card.
 
     const DEFAULT: Turn = Turn {
+        depth: [0.0, 0.0],
         pitch: 24.0,
         yaw: -34.0,
     };
@@ -1854,7 +1923,7 @@ mod tests {
                 _ => panic!("a mark is a map"),
             })
             .collect();
-        card_figure(&build(&form), &form, turn, look, &marks, w, h)
+        card_figure(build(&form), &form, turn, look, &marks, w, h)
     }
 
     fn near(a: V2, b: V2) -> bool {
@@ -1877,6 +1946,41 @@ mod tests {
     const CARD: [f64; 2] = [300.0, 250.0];
 
     #[test]
+    fn oblique_constructions_resolve_out_of_order() {
+        let t = Turn {
+            pitch: 0.,
+            yaw: 0.,
+            depth: [0.3, 0.4],
+        };
+        assert!(near(
+            [turned([0., 0., -1.], t)[0], turned([0., 0., -1.], t)[1]],
+            [0.3, 0.4]
+        ));
+        let marks = r#"[
+          {"type":"point","id":"N","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"segment":"CM","t":0.5},"text":"N"},
+          {"type":"point","id":"F","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"segment":"CM","plane":1},"text":"F"},
+          {"type":"segment","id":"CM","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":2},"to":{"part":0,"segment":"AG","other":"BH"}},
+          {"type":"segment","id":"AG","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":6}},
+          {"type":"segment","id":"BH","on":[{"id":"b0","kind":"cuboid"}],"from":{"part":0,"corner":1},"to":{"part":0,"corner":7}}
+        ]"#;
+        let f = drawn(CUBOID, marks, t, Look::Dashed, CARD);
+        let form = read_form(Some(&Any::from_json(CUBOID).unwrap()), "solid").unwrap();
+        let solid = build(&form);
+        let p = project(&solid, t, [0., 0., 300., 250.], 36.);
+        let c = solid.vertices[solid.parts[0].corners[2]];
+        assert!(near(mark(&f, "N").dot.unwrap(), p.on_screen(mul(c, 0.5))));
+        assert!(near(mark(&f, "F").dot.unwrap(), p.on_screen(mul(c, -1.))));
+        let broken = drawn(
+            CUBOID,
+            &marks.replace(r#""corner":7"#, r#""corner":3"#),
+            t,
+            Look::Dashed,
+            CARD,
+        );
+        assert!(broken.marks.iter().all(|m| m.id != "N" && m.id != "F"));
+    }
+
+    #[test]
     fn manual_positions_follow_a_vertex_and_an_edge_through_rotation() {
         let marks = r#"[
           {"type":"name","on":[{"id":"b0","kind":"cuboid"}],"id":"name-b0-cuboid-0","at":{"part":0,"corner":0},"text":"P","labelOffset":[12,-20]},
@@ -1887,6 +1991,7 @@ mod tests {
         for turn in [
             DEFAULT,
             Turn {
+                depth: [0.0, 0.0],
                 pitch: 0.0,
                 yaw: 0.0,
             },
@@ -1918,6 +2023,7 @@ mod tests {
             CUBOID,
             marks,
             Turn {
+                depth: [0.0, 0.0],
                 pitch: 0.0,
                 yaw: 0.0,
             },
@@ -2083,6 +2189,7 @@ mod tests {
     fn net_corner_names_follow_the_original_faces_and_hide_when_crowded() {
         let sheet = r#"[{"id":"n","kind":"surface","vertices":[[0,0,0],[2,0,0],[2,2,0],[0,2,0],[1,-2,0],[4,1,0],[1,4,0],[-2,1,0]],"faces":[[0,1,2,3],[0,1,4],[1,2,5],[2,3,6],[3,0,7]],"net":{"labels":["A","B","C","D","V"],"showLabels":true,"vertices":[[0,0,0],[2,0,0],[2,2,0],[0,2,0],[1,1,1.7320508076]],"faces":[[0,1,2,3],[0,1,4],[1,2,4],[2,3,4],[3,0,4]],"parents":[0,0,0,0,0],"open":100}}]"#;
         let front = Turn {
+            depth: [0.0, 0.0],
             pitch: 0.0,
             yaw: 0.0,
         };
@@ -2109,6 +2216,7 @@ mod tests {
     fn dimension_arrows_clear_the_text_and_flip_across_the_edge() {
         let marks = r#"[{"id":"width","type":"length","on":[{"id":"b0","kind":"cuboid"}],"at":{"part":0,"edge":[0,1]},"text":"6 cm","dimension":2}]"#;
         let front = Turn {
+            depth: [0.0, 0.0],
             pitch: 0.0,
             yaw: 0.0,
         };
@@ -2148,6 +2256,7 @@ mod tests {
             form,
             "[]",
             Turn {
+                depth: [0.0, 0.0],
                 yaw: 0.0,
                 pitch: 0.0,
             },
@@ -2164,6 +2273,7 @@ mod tests {
             form,
             r#"[{"type":"segment","id":"m","on":[{"id":"p","kind":"surface"}],"from":{"part":0,"corner":0},"to":{"part":0,"corner":1},"parallel":2}]"#,
             Turn {
+                depth: [0.0, 0.0],
                 yaw: 0.0,
                 pitch: 0.0,
             },
@@ -2177,6 +2287,7 @@ mod tests {
             form,
             "[]",
             Turn {
+                depth: [0.0, 0.0],
                 yaw: 180.0,
                 pitch: 0.0,
             },
@@ -2197,10 +2308,12 @@ mod tests {
     #[test]
     fn pyramids_turn_with_their_height_attached_to_the_base_centroid() {
         let front = Turn {
+            depth: [0.0, 0.0],
             pitch: 0.0,
             yaw: 0.0,
         };
         let side = Turn {
+            depth: [0.0, 0.0],
             pitch: 0.0,
             yaw: -90.0,
         };
@@ -2270,6 +2383,7 @@ mod tests {
         assert_eq!(counts(Look::Hidden, CUBOID, DEFAULT), (9, 0));
         assert_eq!(counts(Look::Shown, CUBOID, DEFAULT), (12, 0));
         let front = Turn {
+            depth: [0.0, 0.0],
             pitch: 0.0,
             yaw: 0.0,
         };
@@ -2390,6 +2504,7 @@ mod tests {
             r#"[{"id":"s0","kind":"sphere","r":3}]"#,
             r#"[{"id":"name-s0-sphere-0","on":[{"id":"s0","kind":"sphere"}],"type":"name","at":{"part":0,"corner":0},"text":"C"}]"#,
             Turn {
+                depth: [0.0, 0.0],
                 pitch: 10.0,
                 yaw: 0.0,
             },
@@ -2437,6 +2552,21 @@ mod tests {
         assert_eq!(angle.lines.len(), 3);
         assert!(angle.arc.is_some());
         assert_eq!(angle.label.as_ref().unwrap().text, "β");
+        let larger = marks.replace(
+            r#""text":"β""#,
+            r#""text":"β","arcScale":2,"labelDistance":0.5"#,
+        );
+        let resized = drawn(CUBOID, &larger, DEFAULT, Look::Shown, CARD);
+        assert_eq!(mark(&resized, "p").label, angle.label);
+        assert_ne!(mark(&resized, "p").arc, angle.arc);
+    }
+
+    #[test]
+    fn dotted_cut_edges_survive_projection_without_becoming_faces() {
+        let form = r#"[{"id":"s","kind":"surface","vertices":[[0,0,0],[3,0,0],[0,0,3]],"faces":[[0,1,2]],"discarded":[[[0,0,0],[0,5,0]],[[3,0,0],[0,5,0]],[[0,0,3],[0,5,0]]]}]"#;
+        let figure = drawn(form, "[]", DEFAULT, Look::Shown, CARD);
+        assert_eq!(figure.discarded.len(), 3);
+        assert_eq!(figure.names.len(), 3);
     }
 
     #[test]
@@ -2569,6 +2699,7 @@ mod tests {
             r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3},{"id":"t1","kind":"pyramid","h":4}]"#,
             r#"[{"id":"name-t1-pyramid-0","on":[{"id":"t1","kind":"pyramid"}],"type":"name","at":{"part":0,"corner":0},"text":"E′"}]"#,
             Turn {
+                depth: [0.0, 0.0],
                 pitch: 20.0,
                 yaw: 30.0,
             },

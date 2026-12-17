@@ -33,7 +33,10 @@ pub struct View {
 #[derive(Clone, Copy, Debug)]
 pub struct Paper {
     pub axis: Color,
-    pub edge: Color,
+    pub edge: Option<Color>,
+    pub dense_hatch: bool,
+    pub dark_hatch: bool,
+    pub thick_hatch: bool,
     pub ink: Option<Color>,
     pub major: Color,
     pub minor: Color,
@@ -50,7 +53,10 @@ fn rgb(hex: u32) -> Color {
 pub fn export_paper() -> Paper {
     Paper {
         axis: rgb(0x6f6f6c),
-        edge: rgb(0xd9d9d6),
+        edge: Some(rgb(0xd9d9d6)),
+        dense_hatch: false,
+        dark_hatch: false,
+        thick_hatch: false,
         ink: Some(rgb(0x000000)),
         major: rgb(0xdededb),
         minor: rgb(0xf1f1ef),
@@ -151,6 +157,8 @@ pub enum Kind {
         label: Option<String>,
         measure: bool,
         arcs: f64,
+        arc_scale: f64,
+        label_distance: f64,
         reflex: bool,
     },
     Arc {
@@ -213,6 +221,15 @@ impl<'a> Fields<'a> {
         match self.get(key) {
             None => Ok(None),
             Some(value) => number(value).map(Some).ok_or_else(|| self.wrong(key)),
+        }
+    }
+
+    fn angle_scale(&self, key: &str) -> Result<f64, Refusal> {
+        let n = self.number(key)?.unwrap_or(1.0);
+        if board_catalog::ANGLE_SCALES.contains(&n) {
+            Ok(n)
+        } else {
+            Err(self.wrong(key))
         }
     }
 
@@ -350,6 +367,8 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
             points: f.id_array("points")?,
             label: f.text("label")?,
             measure: f.flag("measure")?,
+            arc_scale: f.angle_scale("arcScale")?,
+            label_distance: f.angle_scale("labelDistance")?,
             arcs: f.number("arcs")?.unwrap_or(1.0),
             reflex: f.flag("reflex")?,
         },
@@ -473,10 +492,12 @@ pub fn draw_graph(
         grid::draw(canvas, screen, grid)?;
         elements::draw(canvas, screen, elements, None)
     })?;
-    canvas.pen.stroke = Some(screen.paper.edge);
-    canvas.set_line_width(1.0);
-    canvas.set_line_dash(&[]);
-    canvas.stroke_rect(x, y, w, h);
+    if let Some(edge) = screen.paper.edge {
+        canvas.pen.stroke = Some(edge);
+        canvas.set_line_width(1.0);
+        canvas.set_line_dash(&[]);
+        canvas.stroke_rect(x, y, w, h);
+    }
     Ok(())
 }
 

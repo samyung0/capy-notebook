@@ -234,7 +234,6 @@ type gridSaveRequest struct {
 type RegistrySaveResult struct {
 	Version       int64
 	DisabledRows  int64
-	RemappedUsers int64
 	InsertedRows  int
 	Notifications int
 }
@@ -486,7 +485,8 @@ func (s *RegistryStore) Save(
 	if _, err := tx.Exec(ctx, `
 		SELECT record_registry_audit($1, $2, $3, $4, $5, $6, $7)`,
 		principal.UserID, req.Revision, result.Version,
-		result.InsertedRows, result.DisabledRows, result.RemappedUsers,
+		// No user holds a model preference since 0222, so none is remapped.
+		result.InsertedRows, result.DisabledRows, 0,
 		obs.TraceID(ctx),
 	); err != nil {
 		return RegistrySnapshot{}, err
@@ -606,11 +606,6 @@ func (s *RegistryStore) saveTx(
 	}
 	result.DisabledRows += disabled
 	result.InsertedRows += inserted
-	remapped, err := remapPrefsToDefaults(ctx, tx)
-	if err != nil {
-		return result, err
-	}
-	result.RemappedUsers += remapped
 	result.Version = version + 1
 	if _, err := tx.Exec(ctx, `
 		UPDATE model_registry_state
@@ -1051,62 +1046,6 @@ const insertModelConfigSQL = `
 	) VALUES (
 		$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15,$16,$16
 	)`
-
-func remapPrefsToDefaults(ctx context.Context, tx pgx.Tx) (int64, error) {
-	var remapped int64
-	for slot, columns := range userPreferenceColumns {
-		var defaultRef models.Ref
-		err := tx.QueryRow(ctx, `
-			SELECT provider_slug, model_slug FROM model_configs
-			 WHERE enabled AND $1 = ANY(is_default_for)
-			 ORDER BY version DESC LIMIT 1`, slot).Scan(&defaultRef.ProviderSlug, &defaultRef.ModelSlug)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return remapped, validation("slot %q needs exactly one default", slot)
-			}
-			return remapped, err
-		}
-		// Each moved user gets a model_deprecated notification naming the
-		// retired model and the slot default that replaced it. users AS old is
-		// the pre-update snapshot, so it still holds the retired slugs.
-		tag, err := tx.Exec(ctx, fmt.Sprintf(`
-			WITH moved AS (
-			  UPDATE users u SET %[1]s = $1, %[2]s = $2, updated_at = now()
-			    FROM users old
-			   WHERE old.id = u.id
-			     AND (u.%[1]s, u.%[2]s) IS DISTINCT FROM ($1, $2)
-			     AND NOT EXISTS (
-			       SELECT 1 FROM model_configs c
-			        WHERE c.provider_slug = u.%[1]s
-			          AND c.model_slug = u.%[2]s
-			          AND c.enabled
-			          AND $3 = ANY(c.slots)
-			     )
-			  RETURNING u.id, old.%[1]s AS provider_slug, old.%[2]s AS model_slug
-			)
-			INSERT INTO notifications (id, user_id, kind, data, href)
-			SELECT 'nt_' || substr(md5(random()::text || clock_timestamp()::text || m.id), 1, 10),
-			       m.id, 'system',
-			       jsonb_build_object(
-			         'code', 'model_deprecated',
-			         'fromName', COALESCE((
-			           SELECT c.model_name FROM model_configs c
-			            WHERE c.provider_slug = m.provider_slug AND c.model_slug = m.model_slug
-			            ORDER BY c.version DESC LIMIT 1), m.model_slug),
-			         'toName', COALESCE((
-			           SELECT c.model_name FROM model_configs c
-			            WHERE c.provider_slug = $1 AND c.model_slug = $2
-			            ORDER BY c.version DESC LIMIT 1), $2)),
-			       '/settings?tab=llm'
-			  FROM moved m`, columns.Provider, columns.Model),
-			defaultRef.ProviderSlug, defaultRef.ModelSlug, slot)
-		if err != nil {
-			return remapped, err
-		}
-		remapped += tag.RowsAffected()
-	}
-	return remapped, nil
-}
 
 func contains(values []string, value string) bool {
 	for _, item := range values {

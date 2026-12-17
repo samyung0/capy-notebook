@@ -1,4 +1,5 @@
 import * as limits from '@/api/limits.generated';
+import type { AngleStyle } from './angleStyle';
 /* The one graph model every surface holds and draws (the graph convergence
  * plan, Epo 2026-11-16, D1/D16): quiz and note graphs, the bank and the
  * canvas plane. Constructions name their points by id; free marks hold their
@@ -111,7 +112,7 @@ type Construction =
       size?: number;
       hidden?: boolean;
     }
-  | {
+  | (AngleStyle & {
       /** The non-reflex angle at the middle point, or with `reflex` the one
        * round the other way; a right angle draws the square mark. Its label is
        * typed text, or with `measure` its size in degrees; 2 or 3 `arcs` mark
@@ -125,7 +126,7 @@ type Construction =
       arcs?: number;
       reflex?: boolean;
       hidden?: boolean;
-    }
+    })
   | ({
       /** Counterclockwise from the first point to the second around `center`,
        * or with `clockwise` the other way round (the bar's Swap ends, Epo
@@ -194,8 +195,22 @@ const FREE_MARKS = new Set<GraphElement['type']>([
 export const isFreeMark = (element: GraphElement): element is FreeMark =>
   FREE_MARKS.has(element.type);
 
+export type HatchStyle = {
+  darkHatch?: boolean;
+  denseHatch?: boolean;
+  thickHatch?: boolean;
+};
+
+export type PlanePrint = HatchStyle & {
+  borderless?: boolean;
+  axisArrows?: boolean;
+  xTicks?: boolean;
+  yTicks?: boolean;
+  outsideTicks?: boolean;
+};
+
 /** Axes and grid shown or not; a polar board draws rings and spokes. */
-export type Board = {
+export type Board = PlanePrint & {
   bbox: [number, number, number, number];
   axis: boolean;
   grid: boolean;

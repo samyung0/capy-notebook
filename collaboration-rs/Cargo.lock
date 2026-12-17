@@ -2407,6 +2407,7 @@ dependencies = [
  "image-webp",
  "katex-rs",
  "libwebp-sys",
+ "png",
  "serde_json",
  "skrifa",
  "thiserror",

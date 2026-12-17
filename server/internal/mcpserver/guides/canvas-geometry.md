@@ -183,7 +183,7 @@ The bottom part holds its kind and exactly its sizes:
 | sphere, hemisphere (dome up) | `r` |
 | surface (standalone) | `vertices`, `faces` |
 
-**Custom solid or open sheet.** Supply one `surface` part. Each vertex is [x, y, z], right, up, towards you at yaw and pitch zero. Give 3 to {{.Limit.SOLID_VERTICES_MAX}} distinct points with coordinates from −{{.Limit.SOLID_SIZE_MAX}} to {{.Limit.SOLID_SIZE_MAX}}. Each of 1 to {{.Limit.SOLID_FACES_MAX}} faces lists 3 to {{.Limit.SOLID_FACE_CORNERS_MAX}} vertex indices starting at zero, in boundary order without repeating the start. Faces must be flat and strictly convex. Use each vertex, each face once, up to {{.Limit.SOLID_EDGES_MAX}} distinct edges, each on at most two faces. Both sides block the view. To draw a cut, specify just the surviving vertices and faces, including the section. To model a fold, share its edge. This sheet folds along BC.
+**Custom solid or open sheet.** Supply one `surface` part. Each vertex is [x, y, z], right, up, towards you at yaw and pitch zero. Give 3 to {{.Limit.SOLID_VERTICES_MAX}} distinct points with coordinates from −{{.Limit.SOLID_SIZE_MAX}} to {{.Limit.SOLID_SIZE_MAX}}. Each of 1 to {{.Limit.SOLID_FACES_MAX}} faces lists 3 to {{.Limit.SOLID_FACE_CORNERS_MAX}} vertex indices starting at zero, in boundary order without repeating the start. Faces must be flat and strictly convex. Use each vertex, each face once, up to {{.Limit.SOLID_EDGES_MAX}} distinct edges, each on at most two faces. Both sides block the view. To draw a cut, specify the surviving vertices and faces, including the section. For the dotted outline of the removed side add `discarded` to the surface, an array of 1 to {{.Limit.SOLID_EDGES_MAX}} pairs of distinct XYZ triples in the same coordinate range. Clip each original edge to the removed side, for example `"discarded":[[[1,3,1],[0,6,0]]]`. These lines turn with the solid and have no faces or labelled corners. A net cannot also store a cutaway. To model a fold, share its edge. This sheet folds along BC.
 
 ```json
 {"type":"solid","x":80,"y":80,"w":480,"h":400,"form":[{"id":"s","kind":"surface","vertices":[[-4,0,2],[0,0,2],[0,0,-2],[-4,0,-2],[-2,3,2],[-2,3,-2]],"faces":[[0,1,2,3],[1,2,5,4]]}]}
@@ -203,6 +203,8 @@ Each part above stands on the one below's top face and takes its size from that 
 **The turn.**
 - `yaw` is the turn about the upright axis, in degrees (default {{.Default.solid.yaw}}).
 - `pitch` is how far you look down from the front, −89.9 to 89.9 (default {{.Default.solid.pitch}}).
+- For an exam cuboid with a true rectangular front, use `"yaw":0,"pitch":0,"depthScale":0.5,"depthAngle":45`. Depth recedes up right. Use 135° for up left. Set depthScale from 0 (ordinary orthographic view) to 1 (full depth). The angle runs from −180° to 180° counterclockwise from screen right, default 45°. Yaw and pitch rotate the model before this projection.
+- For equal foreshortening along all three axes use `"yaw":-45,"pitch":35.264389682754654,"depthScale":0` (isometric).
 - Front view is yaw 0, pitch 0; side view is yaw −90; top view is pitch 89.9.
 
 `hiddenEdges` is `"dashed"` (default), `"hidden"` or `"shown"`.
@@ -236,6 +238,9 @@ A place (point) is one of:
 
 - `{"part", "corner"}`: a corner;
 - `{"part", "edge": [a, b], "t"}`: t from 0 at corner a to 1 at b. For AP ∶ PB = 5 ∶ 3 on AB, put P at `{"part":0,"edge":[0,1],"t":0.625}`. For a distance from A divide it by the true 3D length of AB. The fraction stays fixed when the solid is resized;
+- `{"part":0,"segment":"AG","t":0.5}` gives the midpoint of added segment AG. Use a fraction from 0 to 1 from its `from` to its `to`.
+- `{"part":0,"segment":"AG","other":"BH"}` is the unique intersection of two finite added segments in 3D. A crossing in the picture alone is insufficient.
+- `{"part":0,"segment":"AG","plane":1}` extends the line through AG to the infinite plane of flat face 1 on this part. Use the face's part for `part`, otherwise use the source part. Segment names refer to mark ids on this solid. Supply the segments as separate marks. For example, use `{"id":"M","type":"point","on":[{"id":"p1","kind":"cuboid"}],"at":{"part":0,"segment":"AG","t":0.5},"text":"M"}` with the example above. Reuse the same place as an endpoint in a new segment to chain constructions. Undefined results (including missing sources, cycles and nonunique intersections) disappear until defined again.
 - `{"part", "face", "u", "v"}`: on a flat face.
   - On a polygon face, u is a share along its first side and v along its last, both from its first corner (the corner listed first in its letters above), each 0 to 1. On a three-sided face u + v is at most 1. The face's middle is (0.5, 0.5) on a four-sided face and (1/3, 1/3) on a three-sided one.
   - On a disc, u and v are shares of the radius to the right and to the front: its centre is (0, 0) and its rim at u² + v² = 1.
@@ -260,6 +265,7 @@ Mark types:
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.
   - Add the line itself as a segment.
+- On any solid angle mark, `arcScale` multiplies the radius and `labelDistance` multiplies the resulting distance from the vertex to the caption. Each accepts {{.AngleScales}}. To double the arc and keep the caption in place use `"arcScale":2,"labelDistance":0.5`.
 - `planeAngle` takes four point places in `at` and a `text` label. For planes ABC and ABD use A, B, C, D in that order. AB is their shared line, which can be a diagonal. Keep C and D off the line and the four points noncoplanar: a mark without them is stored but not drawn. The mark draws the shared line, a perpendicular from a common foot into each half-plane, towards C and towards D, and the angle between those half-planes, from 0° to 180°: the angle between a pyramid's adjacent faces can be obtuse. An existing segment on the line keeps its style.
 - `faceAngle`: `{"faces": [{"part", "face"}, {"part", "face"}], "text"}`: the angle between two faces that share an edge.
 - `length`: `{"at": ..., "text"}`, a label beside one of:

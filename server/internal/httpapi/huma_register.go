@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 
@@ -159,6 +160,9 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) || errors.Is(err, store.ErrCanvasPicture) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
+	if refused := (*store.DrawingPicturesError)(nil); errors.As(err, &refused) {
+		return huma.Error422UnprocessableEntity(err.Error())
+	}
 	// An upload whose session expired (the sweeper) or changed state (its
 	// payer changed) before its complete.
 	if errors.Is(err, store.ErrUploadExpired) || errors.Is(err, store.ErrEditorAssetUploadExpired) {
@@ -219,9 +223,6 @@ func mapHTTPError(err error) error {
 	}
 	if errors.Is(err, store.ErrInvalidCustomization) {
 		return huma.Error422UnprocessableEntity(err.Error())
-	}
-	if errors.Is(err, store.ErrModelRefRequired) {
-		return huma.Error400BadRequest("a model preference is required")
 	}
 	if errors.Is(err, store.ErrTooManyLLMLeases) {
 		return &huma.ErrorModel{
@@ -547,7 +548,13 @@ func init() {
 		if status < http.StatusInternalServerError || ok && typedServerError(model.Errors) {
 			return built
 		}
-		if cause := errors.Join(errs...); cause != nil {
+		cause := errors.Join(errs...)
+		// A body that broke off is the client's: a browser that left mid-upload
+		// (Epo 2026-12-17). A 400, kept out of Sentry.
+		if errors.Is(cause, io.ErrUnexpectedEOF) {
+			return huma.NewError(http.StatusBadRequest, "the request body ended early")
+		}
+		if cause != nil {
 			obs.RecordHTTPError(ctx.Context(), fmt.Errorf("%s: %w", msg, cause))
 		}
 		return newUnexpectedError(status, obs.TraceID(ctx.Context()))

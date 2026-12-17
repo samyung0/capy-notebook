@@ -597,6 +597,8 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 &["id", "points", "type"],
                 &[
                     "arcs",
+                    "arcScale",
+                    "labelDistance",
                     "hidden",
                     "label",
                     "labelOffset",
@@ -604,6 +606,18 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                     "reflex",
                 ],
             )?;
+            for key in ["arcScale", "labelDistance"] {
+                optional(map, key, |v| {
+                    if board_catalog::ANGLE_SCALES.contains(&number(v, what)?) {
+                        Ok(())
+                    } else {
+                        fail(format!(
+                            "{what}: {key} must be {}",
+                            board_catalog::ANGLE_SCALES_TEXT
+                        ))
+                    }
+                })?;
+            }
             optional(map, "arcs", |v| one_to_three(v, what, "arcs"))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "label", |v| graph_name(v, what))?;

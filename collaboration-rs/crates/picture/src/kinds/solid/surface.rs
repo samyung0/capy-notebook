@@ -18,6 +18,7 @@ pub struct Net {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Surface {
+    pub discarded: Vec<[V3; 2]>,
     pub net: Option<Net>,
     pub vertices: Vec<V3>,
     pub faces: Vec<Vec<usize>>,
@@ -129,10 +130,34 @@ pub fn read(fields: &HashMap<String, Any>) -> Option<Surface> {
             flat: open == 100.0,
             labels,
         });
+    } else if let Some(lines) = fields.get("discarded") {
+        let lines = array(lines)?;
+        if fields.len() != 5 || !(1..=SOLID_EDGES_MAX as usize).contains(&lines.len()) {
+            return None;
+        }
+        for line in lines {
+            let [a, b] = array(line)? else {
+                return None;
+            };
+            let pair = [vertex(a)?, vertex(b)?];
+            if same_place(pair[0], pair[1]) {
+                return None;
+            }
+            shape.discarded.push(pair);
+        }
     } else if fields.len() != 4 {
         return None;
     }
     Some(shape)
+}
+fn vertex(point: &Any) -> Option<V3> {
+    let [x, y, z] = array(point)? else {
+        return None;
+    };
+    let p = [number(x)?, number(y)?, number(z)?];
+    p.iter()
+        .all(|n| n.abs() <= SOLID_SIZE_MAX as f64)
+        .then_some(p)
 }
 fn geometry(fields: &HashMap<String, Any>) -> Option<Surface> {
     let points = array(fields.get("vertices")?)?;
@@ -144,13 +169,8 @@ fn geometry(fields: &HashMap<String, Any>) -> Option<Surface> {
     }
     let mut vertices = Vec::new();
     for point in points {
-        let [x, y, z] = array(point)? else {
-            return None;
-        };
-        let p = [number(x)?, number(y)?, number(z)?];
-        if p.iter().any(|n| n.abs() > SOLID_SIZE_MAX as f64)
-            || vertices.iter().any(|&q| same_place(p, q))
-        {
+        let p = vertex(point)?;
+        if vertices.iter().any(|&q| same_place(p, q)) {
             return None;
         }
         vertices.push(p);
@@ -192,6 +212,7 @@ fn geometry(fields: &HashMap<String, Any>) -> Option<Surface> {
     (used.len() == vertices.len() && edges.len() <= SOLID_EDGES_MAX as usize).then_some(Surface {
         vertices,
         faces,
+        discarded: Vec::new(),
         net: None,
     })
 }

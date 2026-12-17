@@ -1,0 +1,156 @@
+interactions:
+  - request:
+      body:
+        '{"model":"meta/muse-ember-1.1","messages":[{"role":"user","content":"Call
+        search_workspace with query photosynthesis. Do not answer until the tool result
+        is available."}],"provider":{"order":["meta"],"allow_fallbacks":false},"reasoning":{"effort":"high"},"temperature":0.0,"tools":[{"type":"function","function":{"name":"search_workspace","description":"Search
+        the user''s notes.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}],"tool_choice":"auto","stream":true,"stream_options":{"include_usage":true}}'
+      headers:
+        accept:
+          - "*/*"
+        accept-encoding:
+          - gzip, deflate
+        connection:
+          - keep-alive
+        content-length:
+          - "551"
+        content-type:
+          - application/json
+        host:
+          - openrouter.ai
+        user-agent:
+          - python-httpx/0.28.1
+      method: POST
+      uri: https://openrouter.ai/api/v1/chat/completions
+    response:
+      body:
+        string:
+          "data: {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null,\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"Q-PaDgF6NZk9I1VFWt_q4npwODcEerjYx2ipycSmNnSLG0ZjrJkpiQnsgbsAcGKx7gtIeyLs2ua-_SBYebD8t2uMcJgAI8sDUK4ASHpxQbNxSFQmHgqkZkKu5dbJkVXWvYyBbm-ehNXYmBJ3yGb2E-ixbrX9VCy7JczyxQ9N3R2ihKcFKrlHiuSrWWLRltgzmNx9Kn6DtnRN4-irpaRxfOJye_hvWiN-U434aBndv4UA0rCMPp3Lb87OZwwH-YcQCFSrMQkbuNTApvHmyJDPtE2AGptdN8PvfcREpJYdzjSCeIxxqzsXnGxtmqtTh76Ncy3kmnrj_itMaYz6Ug5nIzhJgyV1OwcE-Hg3C8Zm-MZFsxjOkDtP4_WkDr21wAtSRDi2KWHEZEWc7tzihs__FVfqRcZPii3tGP9s0jlOm9Z37frqh5eJvpeoVj6jURECMceFr-0Q93bXGa1bLPYeV4NYSMMhOpkxDs3WU76pek6jjwEFrcrcquyxuDbTXJ8gp1BUjLx0K3QNTfnt9Pj88TuBsoYd_yPrLBuuBb2T72Sn63NjK0FAiHc39b1kmcA4KgSdQh9JJP9dFFJAPk7rWhok7FRiD0SrMuB1WwnKNI3hEVXnbei7IAoKmercdM4nEgKnwVD2f_A0Lu75fL92gCDLT55Ngm1qt-sSO35vfT3VjtKcgND5eGqRPHUTu8S-lsMHXtHuE-fSX9pcsXNYbmP1VJMyDd-SHN66dwulOYzQwzaJyBy80ehEkgXWD_5nNcygJi9xXLIfj1UwpowzGc_FRH_BLml2RHP8RSeDWjSlNmZooDCAD70aWomG6gFCnPOXr3l8kvy1wKtDNJ_mS4QaWkZol2x-_O7C5G3PfsxJO-M6AT1VWZVGecA8fWqb3TY0kypXbE44my4G3ymgN-cKrCMToXMDN6JsS7IRp-lhW4780AGnCF_7n8r1fXJhhhlO2By62GuCD56z-c6Iu75hSicG2WvViu8TC4ZEoP4tJfMFvBE8BK5o7w44LjWdGEfsdzPwilslthnX0ChfZ4jPLd1Rm8p9bRDZ6gDt8fdRzOSZ44a5DJ-V4_Wobfj-ArmmBw9fh35OidcGHp7EpOaZIOeyQwifqExCXauADOgldKHby_ZJfOq-Ff36P77K7yEjbVaVTYffoo0nk_OEn4RU2tbHmB6yn9KAsF2nh_LZlTVFnw_4SiBCjCR3vDkYIDIcX4HFpii5396ABrDTuwed8WrtBbHR_tZvaPfc64kAHW2-MNF40AvMFILFENAUhTmzS8zKv_RfuBp8_1uvoBF5ArqlWfbtiu0mty_ffa-2CBv5WCdYvdjghb8EiKiyU-WbZgzxOFzQivW5wKc4a8AvM_yKTIfphNDCvRtnfc37ddEuEJWKRcmgm9xpfP88sDRQYqvXB1XGMMPztg.eyJlbmRwb2ludF9zbHVnIjoibWV0YS9tdXNlLWVtYmVyLTEuMS0yMDI2MTIwOHxtZXRhIn0\",\"format\":\"unknown\",\"id\":\"rs_6b227e763a6858e11a134b18:rs_01a27ebdfd127546bb08f67e28d98d18\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata:
+          {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Searching
+          your notes for \\\"photosynthesis\\\" \u2014 I'll wait for the results before
+          answering.\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata:
+          {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_01a27ebdfe25766b8af826367e66533f\",\"type\":\"function\",\"function\":{\"name\":\"search_workspace\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata:
+          {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata:
+          {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"query\\\":\\\"photosynthesis\\\"}\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata:
+          {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"tool_calls\",\"native_finish_reason\":\"completed\"}]}\n\ndata:
+          {\"id\":\"gen-1797422709-5elc2PKCBysvdKjrn5RR\",\"object\":\"chat.completion.chunk\",\"created\":1797422709,\"model\":\"meta/muse-ember-1.1\",\"provider\":\"Meta\",\"service_tier\":\"default\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"tool_calls\",\"native_finish_reason\":\"completed\"}],\"usage\":{\"prompt_tokens\":487,\"completion_tokens\":144,\"total_tokens\":631,\"cost\":0.00008449,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0.00008449,\"upstream_inference_prompt_cost\":0.00003409,\"upstream_inference_completions_cost\":0.0000504},\"completion_tokens_details\":{\"reasoning_tokens\":71,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata:
+          [DONE]\n\n"
+      headers:
+        access-control-allow-origin:
+          - "*"
+        access-control-expose-headers:
+          - WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,X-Audio-Media-Type,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray,Accept-Ranges,Content-Range
+        alt-svc:
+          - h3=":443"; ma=86400
+        cache-control:
+          - no-cache
+        cf-ray:
+          - a6ad8dfbaf5380d8-NRT
+        connection:
+          - keep-alive
+        content-type:
+          - text/event-stream
+        date:
+          - Wed, 16 Dec 2026 12:05:10 GMT
+        permissions-policy:
+          - payment=(self "https://checkout.stripe.com" "https://connect-js.stripe.com"
+            "https://js.stripe.com" "https://*.js.stripe.com" "https://hooks.stripe.com")
+        referrer-policy:
+          - no-referrer, strict-origin-when-cross-origin
+        server:
+          - cloudflare
+        strict-transport-security:
+          - max-age=63072000; includeSubDomains
+        transfer-encoding:
+          - chunked
+        x-content-type-options:
+          - nosniff
+        x-generation-id:
+          - gen-1797422709-5elc2PKCBysvdKjrn5RR
+        x-openrouter-release:
+          - api;91d4ba18-483e-45cf-be26-845a8fbcf37b
+      status:
+        code: 200
+        message: OK
+  - request:
+      body:
+        "{\"model\":\"meta/muse-ember-1.1\",\"messages\":[{\"role\":\"user\",\"content\":\"Call
+        search_workspace with query photosynthesis. Do not answer until the tool result
+        is available.\"},{\"role\":\"assistant\",\"content\":\"Searching your notes
+        for \\\"photosynthesis\\\" \u2014 I'll wait for the results before answering.\",\"tool_calls\":[{\"id\":\"call_01a27ebdfe25766b8af826367e66533f\",\"type\":\"function\",\"function\":{\"name\":\"search_workspace\",\"arguments\":\"{\\\"query\\\":\\\"photosynthesis\\\"}\"}}],\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"Q-PaDgF6NZk9I1VFWt_q4npwODcEerjYx2ipycSmNnSLG0ZjrJkpiQnsgbsAcGKx7gtIeyLs2ua-_SBYebD8t2uMcJgAI8sDUK4ASHpxQbNxSFQmHgqkZkKu5dbJkVXWvYyBbm-ehNXYmBJ3yGb2E-ixbrX9VCy7JczyxQ9N3R2ihKcFKrlHiuSrWWLRltgzmNx9Kn6DtnRN4-irpaRxfOJye_hvWiN-U434aBndv4UA0rCMPp3Lb87OZwwH-YcQCFSrMQkbuNTApvHmyJDPtE2AGptdN8PvfcREpJYdzjSCeIxxqzsXnGxtmqtTh76Ncy3kmnrj_itMaYz6Ug5nIzhJgyV1OwcE-Hg3C8Zm-MZFsxjOkDtP4_WkDr21wAtSRDi2KWHEZEWc7tzihs__FVfqRcZPii3tGP9s0jlOm9Z37frqh5eJvpeoVj6jURECMceFr-0Q93bXGa1bLPYeV4NYSMMhOpkxDs3WU76pek6jjwEFrcrcquyxuDbTXJ8gp1BUjLx0K3QNTfnt9Pj88TuBsoYd_yPrLBuuBb2T72Sn63NjK0FAiHc39b1kmcA4KgSdQh9JJP9dFFJAPk7rWhok7FRiD0SrMuB1WwnKNI3hEVXnbei7IAoKmercdM4nEgKnwVD2f_A0Lu75fL92gCDLT55Ngm1qt-sSO35vfT3VjtKcgND5eGqRPHUTu8S-lsMHXtHuE-fSX9pcsXNYbmP1VJMyDd-SHN66dwulOYzQwzaJyBy80ehEkgXWD_5nNcygJi9xXLIfj1UwpowzGc_FRH_BLml2RHP8RSeDWjSlNmZooDCAD70aWomG6gFCnPOXr3l8kvy1wKtDNJ_mS4QaWkZol2x-_O7C5G3PfsxJO-M6AT1VWZVGecA8fWqb3TY0kypXbE44my4G3ymgN-cKrCMToXMDN6JsS7IRp-lhW4780AGnCF_7n8r1fXJhhhlO2By62GuCD56z-c6Iu75hSicG2WvViu8TC4ZEoP4tJfMFvBE8BK5o7w44LjWdGEfsdzPwilslthnX0ChfZ4jPLd1Rm8p9bRDZ6gDt8fdRzOSZ44a5DJ-V4_Wobfj-ArmmBw9fh35OidcGHp7EpOaZIOeyQwifqExCXauADOgldKHby_ZJfOq-Ff36P77K7yEjbVaVTYffoo0nk_OEn4RU2tbHmB6yn9KAsF2nh_LZlTVFnw_4SiBCjCR3vDkYIDIcX4HFpii5396ABrDTuwed8WrtBbHR_tZvaPfc64kAHW2-MNF40AvMFILFENAUhTmzS8zKv_RfuBp8_1uvoBF5ArqlWfbtiu0mty_ffa-2CBv5WCdYvdjghb8EiKiyU-WbZgzxOFzQivW5wKc4a8AvM_yKTIfphNDCvRtnfc37ddEuEJWKRcmgm9xpfP88sDRQYqvXB1XGMMPztg.eyJlbmRwb2ludF9zbHVnIjoibWV0YS9tdXNlLWVtYmVyLTEuMS0yMDI2MTIwOHxtZXRhIn0\",\"format\":\"unknown\",\"id\":\"rs_6b227e763a6858e11a134b18:rs_01a27ebdfd127546bb08f67e28d98d18\",\"index\":0}]},{\"role\":\"tool\",\"tool_call_id\":\"call_01a27ebdfe25766b8af826367e66533f\",\"content\":\"{\\\"passages\\\":[]}\"}],\"provider\":{\"order\":[\"meta\"],\"allow_fallbacks\":false},\"reasoning\":{\"effort\":\"high\"},\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"search_workspace\",\"description\":\"Search
+        the user's notes.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+      headers:
+        accept:
+          - "*/*"
+        accept-encoding:
+          - gzip, deflate
+        connection:
+          - keep-alive
+        content-length:
+          - "2602"
+        content-type:
+          - application/json
+        host:
+          - openrouter.ai
+        user-agent:
+          - python-httpx/0.28.1
+      method: POST
+      uri: https://openrouter.ai/api/v1/chat/completions
+    response:
+      body:
+        string:
+          'data: {"id":"gen-1797422710-5qf7882TTJ95WtA2TYEz","object":"chat.completion.chunk","created":1797422710,"model":"meta/muse-ember-1.1","provider":"Meta","choices":[{"index":0,"delta":{"content":"","role":"assistant","reasoning":null,"reasoning_details":[{"type":"reasoning.encrypted","data":"Q-PaDgFJrrcXZV___KFYcxq7asy8YhgjO_lW_oCW5q0BMrKLzA3wDkuh2TXCTnYAUFCmFSxMT8_JQdizYWIMnjZQFmdAL7_rQ0P33LBv_xAWTYhNoOInsEsdllTiVJiE7LyxUxSiJb2TeQ2B3e4NUZBm-BdbRANI3MhNF0oqrLmWyxjdGAYUvTxttkDb7gVhcd22UrSWHMcs_LSdubIpl7z0Q7YkZQ1lKShg3L4lGmh2t096biUA3_odI_DljosxJ2JldvA-YDKXzb9GiQxdcl7f8uOyGgdZeG00PhfzAHFBpZO1-oVZBAWldJih0TYff2AUKekQsqYYOtnB4G4sKOU0GCEKFFE2i2XrjrcNQYub0eEE2ycUcA0go9JLTuG3wQLNSPAFy9BGfEawz00PcmIzrG2Hl3COvMXYgjRJrsVjcgM-IP10CJQey-sTEXC8LRP6cSFOYe03Mi3rmkg7m9Qrp8bFq9VHmrIcYLVkoMXasGX6eYgzpTAVzWGA4BmFyqlqS3ENmZiOeGifYCc3FYV9khXCr1BeTy2JYwICzxh3OOK3qLaZYXv7W-8EhUDrEMwRf7Yt2TrH8ysNqYCIDYW1z4nP2TtuwUABar8tS7GwRdoT0ycWFSlmIvz-27gA3TDMJXlDkppz6xKx6lAQnHb4SxtB-ryaP1lgRxmctbZrpfLCWJYwXKZkLqg4zrDI2akW5zBHJymZkEolTB3LSyE9PdYha-D8uRkijg6OFhm8Rm5tP-zBpgPF8h-z-8MGYEtYFZCDYn9Ye_7SSym1Z6pfU1GWUPtUyiibEr12DYXQmuiuiI6klbGsuDPSFjcYrbcmanTYD-8nmVfL2KaleRNxGWo4CcuFJMYolQc3dArN5P0m1qLuYgenMQVbIDUnrRHrQhb2mcdsaTILzHFM-mLgFlJE1ZnbUmpwEjJIztOWy3EYC3pGdnJqENgb8SL7ed60fPNLKCpb1dQTZ5uvhpXqiDGRo6hGfslzHyamvftCjnuMTYBW-n0jmOV7BzCmCwXVkHzl7c0L6EsdI_XcsoZiEPSA_jRaKDG7tO5oz1Ae_4wj8o0SJgrC777FryZ3LBit132jkPOAPr0HIhhZXri7nS5Txn11R2zuj-0GY9sQ2zRJZbRcVcYrxr2fnEK4KhLZBHH600G92jZ1R-R7tbi4ia3KmPC6uwbDp5RhuUh9-3fyoRF_DEbg537WVjBnXRupkQ0VbEM8_Lt2RyKSvuaQ7Bv9AoFPi2qdvo7i9xu2666qpyCICXWaEAorwhvchZT7-uycs6VvcJOpCN7oj_LZRDkYJGSjE1yHywMVam08RW-CJQApRUpD62IFyY2NVET2aTIsP__QIfrzbFWqOVz7r7mZ6edPnhs9T4i4uytr0_mhdzpysefeaGx6NlesmNKCYZTiFIk4QklCtg.eyJlbmRwb2ludF9zbHVnIjoibWV0YS9tdXNlLWVtYmVyLTEuMS0yMDI2MTIwOHxtZXRhIn0","format":"unknown","id":"rs_6b227e778573eb60e18b4a0f:rs_01a27ebe02557181bf3c840b55ba72d9","index":0}]},"finish_reason":null,"native_finish_reason":null}]}
+
+
+          data: {"id":"gen-1797422710-5qf7882TTJ95WtA2TYEz","object":"chat.completion.chunk","created":1797422710,"model":"meta/muse-ember-1.1","provider":"Meta","choices":[{"index":0,"delta":{"content":"Search
+          for \"photosynthesis\" returned no passages.","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+
+          data: {"id":"gen-1797422710-5qf7882TTJ95WtA2TYEz","object":"chat.completion.chunk","created":1797422710,"model":"meta/muse-ember-1.1","provider":"Meta","choices":[{"index":0,"delta":{"content":"","role":"assistant","reasoning":null},"finish_reason":"stop","native_finish_reason":"completed"}]}
+
+
+          data: {"id":"gen-1797422710-5qf7882TTJ95WtA2TYEz","object":"chat.completion.chunk","created":1797422710,"model":"meta/muse-ember-1.1","provider":"Meta","service_tier":"default","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"completed"}],"usage":{"prompt_tokens":657,"completion_tokens":129,"total_tokens":786,"cost":0.000065844,"is_byok":false,"prompt_tokens_details":{"cached_tokens":372,"cache_write_tokens":0,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0.000065844,"upstream_inference_prompt_cost":0.000020694,"upstream_inference_completions_cost":0.00004515},"completion_tokens_details":{"reasoning_tokens":110,"image_tokens":0,"audio_tokens":0}}}
+
+
+          data: [DONE]
+
+
+          '
+      headers:
+        access-control-allow-origin:
+          - "*"
+        access-control-expose-headers:
+          - WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,X-Audio-Media-Type,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray,Accept-Ranges,Content-Range
+        alt-svc:
+          - h3=":443"; ma=86400
+        cache-control:
+          - no-cache
+        cf-ray:
+          - a6ad8e067d3b80d8-NRT
+        connection:
+          - keep-alive
+        content-type:
+          - text/event-stream
+        date:
+          - Wed, 16 Dec 2026 12:05:11 GMT
+        permissions-policy:
+          - payment=(self "https://checkout.stripe.com" "https://connect-js.stripe.com"
+            "https://js.stripe.com" "https://*.js.stripe.com" "https://hooks.stripe.com")
+        referrer-policy:
+          - no-referrer, strict-origin-when-cross-origin
+        server:
+          - cloudflare
+        strict-transport-security:
+          - max-age=63072000; includeSubDomains
+        transfer-encoding:
+          - chunked
+        x-content-type-options:
+          - nosniff
+        x-generation-id:
+          - gen-1797422710-5qf7882TTJ95WtA2TYEz
+        x-openrouter-release:
+          - api;91d4ba18-483e-45cf-be26-845a8fbcf37b
+      status:
+        code: 200
+        message: OK
+version: 1

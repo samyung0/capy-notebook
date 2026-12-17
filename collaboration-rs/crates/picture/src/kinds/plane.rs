@@ -76,6 +76,10 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
                 x_axis: !p.boolean("hideXAxis", false)?,
                 y_axis: !p.boolean("hideYAxis", false)?,
                 numbers: !p.boolean("hideNumbers", false)?,
+                x_ticks: p.boolean("xTicks", false)?,
+                y_ticks: p.boolean("yTicks", false)?,
+                outside_ticks: p.boolean("outsideTicks", false)?,
+                arrows: p.boolean("axisArrows", false)?,
             },
         )
     };
@@ -84,6 +88,13 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         .into_iter()
         .map(|element| graph::element(element, &what))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut paper = export_paper();
+    if p.boolean("borderless", false)? {
+        paper.edge = None;
+    }
+    paper.dense_hatch = p.boolean("denseHatch", false)?;
+    paper.dark_hatch = p.boolean("darkHatch", false)?;
+    paper.thick_hatch = p.boolean("thickHatch", false)?;
     let screen = Screen {
         frame: [0.0, 0.0, w, h],
         view: View {
@@ -92,7 +103,7 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
             ppu_x,
             ppu_y,
         },
-        paper: export_paper(),
+        paper,
     };
     // Turned round its middle, as a formula card is.
     let matrix = ctx
@@ -226,6 +237,23 @@ pub(super) mod tests {
         assert_eq!(plain.axes.len(), 4);
         assert_eq!(plain.numbers, 0);
         assert_eq!(plain.line, [[40., 160.], [80., 120.]]);
+    }
+
+    #[test]
+    fn cartesian_ticks_follow_visible_axes_without_numbers_or_grid() {
+        let drawn = diagonal(
+            r#"{"hideGrid":true,"hideNumbers":true,"axisArrows":true,"xTicks":true,"yTicks":true,"outsideTicks":true,"borderless":true}"#,
+        );
+        // x=2 and y=2. The y tick at the upper edge would overlap the arrow.
+        assert!(
+            drawn
+                .axes
+                .windows(2)
+                .any(|p| p == [[120., 160.], [120., 166.]])
+        );
+        assert!(drawn.axes.windows(2).any(|p| p == [[40., 80.], [34., 80.]]));
+        assert_eq!(drawn.numbers, 0);
+        assert_eq!(drawn.grid, 0);
     }
 
     #[test]

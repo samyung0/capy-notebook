@@ -3701,7 +3701,7 @@ components:
           description: The pictures pasted on the board
           items:
             $ref: "#/components/schemas/DrawingPicture"
-          maxItems: 10
+          maxItems: 16
           nullable: true
           type: array
       required:
@@ -6852,28 +6852,6 @@ components:
         - driveType
         - webUrl
       type: object
-    ModelOption:
-      additionalProperties: false
-      properties:
-        isDefault:
-          type: boolean
-        modelName:
-          type: string
-        modelSlug:
-          type: string
-        providerName:
-          type: string
-        providerSlug:
-          type: string
-        thinking:
-          $ref: "#/components/schemas/ModelThinking"
-      required:
-        - providerName
-        - modelName
-        - modelSlug
-        - isDefault
-        - providerSlug
-      type: object
     ModelSlotsOutputBody:
       additionalProperties: false
       properties:
@@ -6889,44 +6867,6 @@ components:
           type: array
       required:
         - slots
-      type: object
-    ModelThinking:
-      additionalProperties: false
-      properties:
-        default:
-          type: string
-        levels:
-          items:
-            type: string
-          type: array
-      required:
-        - levels
-        - default
-      type: object
-    ModelsResponse:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/ModelsResponse.json
-          format: uri
-          readOnly: true
-          type: string
-        defaultModel:
-          $ref: "#/components/schemas/Ref"
-        models:
-          items:
-            $ref: "#/components/schemas/ModelOption"
-          type: array
-        selectedModel:
-          $ref: "#/components/schemas/Ref"
-        selectedThinking:
-          type: string
-      required:
-        - models
-        - selectedModel
-        - defaultModel
-        - selectedThinking
       type: object
     MoveFilesReq:
       additionalProperties: false
@@ -7883,17 +7823,6 @@ components:
       required:
         - token
       type: object
-    Ref:
-      additionalProperties: false
-      properties:
-        modelSlug:
-          type: string
-        providerSlug:
-          type: string
-      required:
-        - providerSlug
-        - modelSlug
-      type: object
     Region:
       additionalProperties: false
       properties:
@@ -8577,21 +8506,20 @@ components:
             - verbose
           type: string
       type: object
-    SetModelPrefsReq:
+    SetNoteAIInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/SetModelPrefsReq.json
+          example: https://example.com/schemas/SetNoteAIInputBody.json
           format: uri
           readOnly: true
           type: string
-        chatModel:
-          $ref: "#/components/schemas/Ref"
-        chatThinking:
-          type: string
-        noteAiEnabled:
+        enabled:
+          description: "Note AI: ghost text in notes."
           type: boolean
+      required:
+        - enabled
       type: object
     ShareItemBankReq:
       additionalProperties: false
@@ -10910,8 +10838,6 @@ components:
           type: string
         avatarUrl:
           type: string
-        chatModel:
-          $ref: "#/components/schemas/Ref"
         chatSendKey:
           enum:
             - enter
@@ -10963,7 +10889,6 @@ components:
         - studyPreferences
         - chatSteps
         - chatSendKey
-        - chatModel
         - noteAiEnabled
         - planTier
         - subscriptionStatus
@@ -10977,10 +10902,6 @@ components:
         - coral
         - graphite
         - transparent
-      type: string
-    UserModelSlot:
-      enum:
-        - chat
       type: string
     VoiceTranscription:
       additionalProperties: false
@@ -16532,14 +16453,14 @@ paths:
       summary: Set account locale
       tags:
         - Account
-  /api/me/models:
+  /api/me/note-ai:
     patch:
-      operationId: setModelPrefs
+      operationId: setNoteAI
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SetModelPrefsReq"
+              $ref: "#/components/schemas/SetNoteAIInputBody"
         required: true
       responses:
         "204":
@@ -16550,7 +16471,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Set the chat model and the note AI switch
+      summary: Turn note AI on or off
       tags:
         - Account
   /api/me/study-preferences:
@@ -16591,31 +16512,6 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Known model slots
-      tags:
-        - Account
-  /api/models:
-    get:
-      operationId: listModels
-      parameters:
-        - explode: false
-          in: query
-          name: slot
-          schema:
-            $ref: "#/components/schemas/UserModelSlot"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ModelsResponse"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Enabled models for a slot
       tags:
         - Account
   /api/notification-prefs:

@@ -3664,6 +3664,15 @@ for (const width of [360, 1280]) {
       await toggle(name).click();
     await expect(toggle('X axis')).toHaveAttribute('aria-checked', 'true');
     await expect(toggle('Numbers')).toBeInViewport();
+    const printOptions = [
+      'Axis arrows',
+      'X ticks',
+      'Outward ticks',
+      'Borderless',
+      'Dark hatching',
+      'Thick hatching',
+    ];
+    for (const name of printOptions) await toggle(name).click();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -3672,6 +3681,7 @@ for (const width of [360, 1280]) {
     await expect(equal).toHaveText('Y 2×');
     for (const name of ['Grid', 'Y axis', 'Numbers'])
       await expect(toggle(name)).toHaveAttribute('aria-checked', 'false');
+    for (const name of printOptions) await expect(toggle(name)).toBeChecked();
     await equal.click();
     await expect(equal).toHaveText('Y 1×');
   });
@@ -3936,7 +3946,9 @@ test.describe('phone statistics', () => {
     await tile.tap();
     const d = page.getByRole('dialog', { name: 'Stem-and-leaf diagram' });
     await expect(d).toBeVisible({ timeout: 8000 });
-    await d.getByLabel('Key', { exact: true }).fill('3 | 2 means 32');
+    await d.getByLabel('Stem heading').fill('Stem (tens)');
+    await d.getByLabel('Leaf heading').fill('Leaves (units)');
+    await d.getByRole('checkbox', { name: 'Borderless' }).tap();
     for (const [i, leaves] of ['2 3 3 6', '', '1 3'].entries()) {
       if (i) await d.getByRole('button', { name: 'Add row' }).tap();
       await d
@@ -3952,6 +3964,10 @@ test.describe('phone statistics', () => {
       .locator('affine-toolbar-widget')
       .getByLabel('Edit the chart')
       .tap({ timeout: 5500 });
+    await expect(d.getByLabel('Stem heading')).toHaveValue('Stem (tens)');
+    await expect(d.getByLabel('Leaf heading')).toHaveValue('Leaves (units)');
+    await expect(d.getByLabel('Key', { exact: true })).toHaveValue('');
+    await expect(d.getByRole('checkbox', { name: 'Borderless' })).toBeChecked();
     await expect(d.getByLabel('Leaves 2', { exact: true })).toHaveValue('');
     await expect(d.getByLabel('Leaves 3', { exact: true })).toHaveValue('1 3');
   });
@@ -4157,13 +4173,19 @@ test('a gridded box can become a symbolic question and then a shape alone', asyn
     ['Label', 'Time'],
   ])
     await field('X axis ' + label).fill(value);
+  await dialog.getByRole('checkbox', { name: 'Title at axis end' }).click();
   await commit.click();
   await expect.poll(data).toEqual({
     axis: { divisions: 2, label: 'Time', max: 60, min: 0, step: 10 },
     kind: 'box',
+    titleAtEnd: true,
     values,
   });
   await reopen();
+  await expect(
+    dialog.getByRole('checkbox', { name: 'Title at axis end' })
+  ).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Title at axis end' }).click();
   await field('X axis Maximum').fill('40');
   await expect(commit).toBeDisabled();
   await display('Custom labels');
@@ -4798,6 +4820,11 @@ test('solid plane angle uses a diagonal and two points in one editable mark', as
   expect(await panel.boundingBox()).toEqual(before);
   await click('Apply');
   await click('β');
+  await choose('Arc radius', '200%');
+  await choose('Label distance', '50%');
+  await expect.poll(marks).toMatchObject([{ arcScale: 2, labelDistance: 0.5 }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(marks).toMatchObject([
     {
       at: [5, 7, 0, 4].map((corner) => ({ corner, part: 0 })),
@@ -4884,7 +4911,11 @@ test('parallel cuts keep the exact face distance and preview both sides before a
   await field('Percentage').fill('40');
   await click('Preview');
   await click('Base side');
+  await panel.getByRole('checkbox', { name: 'Dotted cutaway' }).check();
   await click('Far side');
+  await expect(
+    panel.getByRole('checkbox', { name: 'Dotted cutaway' })
+  ).toBeChecked();
   await expect.poll(marks).toEqual([]);
   await click('Adjust cut');
   await expect(field('Height')).toHaveValue('2.4');
@@ -4904,6 +4935,43 @@ test('parallel cuts keep the exact face distance and preview both sides before a
   );
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(marks).toEqual([]);
+});
+
+test('a dotted cutaway is saved with the kept side and goes with Undo', async ({
+  page,
+}) => {
+  test.slow();
+  const { click, panel } = await openPhonePyramid(page);
+  const form = () =>
+    page.evaluate(() => {
+      type Card = {
+        type: string;
+        form: { kind: string; discarded?: number[][][] }[];
+      };
+      const root = document.querySelector(
+        'affine-edgeless-root'
+      ) as unknown as { gfx: { layer: { canvasElements: Card[] } } };
+      const solid = root.gfx.layer.canvasElements.find(
+        (el) => el.type === 'solid'
+      );
+      return solid?.form.map((part) => ({
+        dotted: part.discarded?.length ?? 0,
+        kind: part.kind,
+      }));
+    });
+  await click('Cross-section');
+  await click('Parallel to face');
+  await panel
+    .getByRole('spinbutton', { exact: true, name: 'Percentage' })
+    .fill('40');
+  await click('Preview');
+  await click('Base side');
+  await panel.getByRole('checkbox', { name: 'Dotted cutaway' }).check();
+  await click('Apply');
+  // The apex is gone: its four slanted edges are dotted above the rim.
+  await expect.poll(form).toEqual([{ dotted: 4, kind: 'surface' }]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(form).toEqual([{ dotted: 0, kind: 'pyramid' }]);
 });
 
 test('a section label follows the cut until the author replaces it with custom text', async ({
@@ -5092,7 +5160,8 @@ test('free deformation splits a cuboid, undoes the change and moves selected ver
   await page.mouse.dblclick(...at(0.5, 0.4));
   await click('Convert to custom solid');
   const pane = page.locator('.capy-reshape');
-  const select = pane.getByRole('combobox');
+  // The pane also holds the view's Projection field.
+  const select = pane.getByRole('combobox', { exact: true, name: 'Select' });
   const outputs = pane.locator('output');
   await expectOptions(select, /^Face /, 6);
   await click('Free deform');
@@ -5267,4 +5336,107 @@ test('build a prism, preview a corner cut and fold a flat sheet in the solid pan
   });
   await segment.click();
   await expect(segment).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('solid projection controls save oblique depth and return to isometric', async ({
+  page,
+}, info) => {
+  test.slow();
+  const { choose, click, panel } = await openPhonePyramid(page);
+  await choose('Solid', 'Cuboid');
+  const settings = panel.getByRole('button', { name: 'View settings' });
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  await settings.click();
+  await choose('Projection', 'Oblique');
+  const depth = panel.getByRole('spinbutton', { name: 'Depth (%)' });
+  await expect(depth).toHaveValue('50');
+  const angle = panel.getByRole('spinbutton', { name: 'Depth angle (°)' });
+  await angle.fill('135');
+  await angle.press('Enter');
+  await expect(angle).toHaveValue('135');
+  await settings.click();
+  await expect(angle).toBeHidden();
+  await page.screenshot({ path: info.outputPath('collapsed-360.png') });
+  await settings.click();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ height: 780, width });
+    await expect(depth).toBeInViewport();
+    await page.screenshot({
+      path: info.outputPath('oblique-' + width + '.png'),
+    });
+  }
+  await click('Done');
+  await expect(panel).toHaveCount(0);
+  const at = await onCard(page, 'solid');
+  await page.mouse.dblclick(...at(0.5, 0.5));
+  await expect(angle).toHaveValue('135');
+  await expect(depth).toHaveValue('50');
+  await choose('Projection', 'Isometric');
+  await expect(panel.getByRole('spinbutton', { name: 'Yaw (°)' })).toHaveValue(
+    '-45'
+  );
+});
+
+test('intersect and divide added segments on a phone, then restore a missing source', async ({
+  page,
+}, info) => {
+  test.slow();
+  const { choose, click, panel, marks } = await openPhonePyramid(page);
+  await choose('Solid', 'Cuboid');
+  const diagonal = async (id: string, start: number, end: number) =>
+    page.evaluate(
+      ({ id, start, end }) => {
+        type Solid = {
+          type: string;
+          form: { id: string; kind: string }[];
+          marks: Map<string, unknown>;
+        };
+        const root = document.querySelector(
+          'affine-edgeless-root'
+        ) as unknown as { gfx: { layer: { canvasElements: Solid[] } } };
+        const box = root.gfx.layer.canvasElements.find(
+          (el) => el.type === 'solid'
+        )!;
+        const base = box.form[0];
+        box.marks.set(id, {
+          element: {
+            from: { corner: start, part: 0 },
+            id,
+            on: [{ id: base.id, kind: base.kind }],
+            to: { corner: end, part: 0 },
+            type: 'segment',
+          },
+          order: id === 'AG' ? 'a0' : 'a1',
+        });
+      },
+      { end, id, start }
+    );
+  await diagonal('AG', 0, 6);
+  await diagonal('BH', 1, 7);
+  await click('Point');
+  await click('Intersect');
+  await choose('First segment', 'A → G');
+  await choose('Second segment', 'B → H');
+  await page.screenshot({ path: info.outputPath('intersect-360.png') });
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toContainEqual(
+      expect.objectContaining({ at: { other: 'BH', part: 0, segment: 'AG' } })
+    );
+  await diagonal('BH', 1, 3);
+  await expect(panel.getByRole('status')).toContainText('undefined');
+  await diagonal('BH', 1, 7);
+  await expect(panel.getByText(/undefined/)).toHaveCount(0);
+  await click('Point');
+  await click('Divide edge or segment');
+  await choose('Edge', 'A → G');
+  await choose('Divide by', 'Percentage');
+  await panel.getByRole('spinbutton', { name: 'Percentage' }).fill('25');
+  await click('Apply');
+  await expect
+    .poll(marks)
+    .toContainEqual(
+      expect.objectContaining({ at: { part: 0, segment: 'AG', t: 0.25 } })
+    );
 });

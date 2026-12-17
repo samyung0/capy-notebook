@@ -89,7 +89,7 @@ export const connector: ElementRenderer<
     ctx,
     rc,
     points,
-    strokeStyle === 'dash',
+    strokeStyle === 'dash' ? [12, 12] : strokeStyle === 'dot' ? [1, strokeWidth * 2 + 2] : undefined,
     mode === ConnectorMode.Curve,
     strokeColor
   );
@@ -134,7 +134,7 @@ function renderPoints(
   ctx: CanvasRenderingContext2D,
   rc: RoughCanvas,
   points: PointLocation[],
-  dash: boolean,
+  dash: number[] | undefined,
   curve: boolean,
   stroke: string
 ) {
@@ -145,9 +145,12 @@ function renderPoints(
       seed,
       roughness,
       stroke,
-      strokeLineDash: dash ? [12, 12] : undefined,
+      strokeLineDash: dash,
       strokeWidth,
     };
+    // Round caps make a dotted line's short dashes dots, as a plain one.
+    ctx.save();
+    if (model.strokeStyle === 'dot') ctx.lineCap = 'round';
     if (curve) {
       const b = getBezierParameters(points);
       rc.path(
@@ -157,13 +160,14 @@ function renderPoints(
     } else {
       rc.linearPath(points as unknown as [number, number][], options);
     }
+    ctx.restore();
   } else {
     ctx.save();
     ctx.strokeStyle = stroke;
     ctx.lineWidth = strokeWidth;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    dash && ctx.setLineDash([12, 12]);
+    dash && ctx.setLineDash(dash);
     ctx.beginPath();
     if (curve) {
       points.forEach((point, index) => {

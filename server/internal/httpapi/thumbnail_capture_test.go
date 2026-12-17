@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/getsentry/sentry-go"
@@ -407,4 +408,27 @@ func TestThumbnailCaptureRefusesAFrozenPayer(t *testing.T) {
 	rec = httptest.NewRecorder()
 	f.member.ServeHTTP(rec, req)
 	expectStatus(t, rec, http.StatusForbidden, "a frozen payer's capture")
+}
+
+// A browser that leaves while its capture is still being read sends a body that
+// breaks off: the client's doing, a 400 with no Sentry event (Epo 2026-12-17).
+func TestThumbnailCaptureCutOffBodyIsTheClients(t *testing.T) {
+	previous := sentry.CurrentHub().Client()
+	defer sentry.CurrentHub().BindClient(previous)
+	transport := &thumbnailSentryTransport{}
+	if err := sentry.Init(sentry.ClientOptions{Dsn: "https://test@example.invalid/1", Transport: transport}); err != nil {
+		t.Fatal(err)
+	}
+	th := openThumbnailHarness(t)
+	th.file(t, "f_capture_cut_off", "ws_e2e_private", "deck.pptx", "slides")
+	body := io.MultiReader(bytes.NewReader(webpCapture[:64]), iotest.ErrReader(io.ErrUnexpectedEOF))
+	req := httptest.NewRequest(http.MethodPost, "/api/files/f_capture_cut_off/thumbnail", body)
+	req.Header.Set("Content-Type", "image/webp")
+	req.Header.Set(auth.HeaderE2EUserID, "u_editor")
+	req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
+	rec := httptest.NewRecorder()
+	th.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || len(transport.events) != 0 {
+		t.Fatalf("a cut-off body: status=%d events=%d body=%s", rec.Code, len(transport.events), rec.Body.String())
+	}
 }

@@ -1,4 +1,6 @@
 # One project on the ingest host, shared by production, UAT and local workers.
+# Deploy ingest services builds and rolls it, Deploy ingest leaves it alone
+# (scripts/deploy/ingest-service-release.sh, runbook §7.7).
 services:
   formula:
     image: capy-formula:${FORMULA_REVISION:?set the exact 40-character commit}

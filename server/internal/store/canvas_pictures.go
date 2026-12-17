@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"github.com/jackc/pgx/v5"
+	"slices"
 
 	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 )
@@ -27,31 +26,33 @@ var ErrCanvasPicture = errors.New("a picture on a question's canvas does not fit
 
 // checkCanvasPicturesTx checks the rows of the picture assets ids, which owns
 // says belong to the question being saved.
-func checkCanvasPicturesTx(ctx context.Context, q rowsQueryer, ids []string, owns func(EditorAsset) bool) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	rows, err := q.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
-		WHERE id = ANY($1::text[]) ORDER BY id`, ids)
+func checkCanvasPicturesTx(ctx context.Context, q rowsQueryer, boards [][]string, owns func(EditorAsset) bool) error {
+	rows, err := editorAssetsByID(ctx, q, slices.Concat(boards...))
 	if err != nil {
 		return err
 	}
-	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EditorAsset, error) { return scanEditorAsset(row) })
-	if err != nil {
-		return err
-	}
-	for _, asset := range found {
-		reason := ""
-		switch {
-		case asset.Purpose != "image" || !owns(asset):
-			reason = boardcatalog.PictureNotOwn()
-		case asset.SizeBytes > boardcatalog.PictureBytesMax:
-			reason = boardcatalog.PictureOver(asset.SizeBytes)
-		case !boardcatalog.PictureType(asset.ContentType):
-			reason = boardcatalog.PictureNotType()
-		}
-		if reason != "" {
-			return fmt.Errorf("%w: picture %s %s", ErrCanvasPicture, asset.ID, reason)
+	for _, ids := range boards {
+		var total int64
+		for _, id := range ids {
+			asset, ok := rows[id]
+			if !ok {
+				continue
+			}
+			total += asset.SizeBytes
+			reason := ""
+			switch {
+			case asset.Purpose != "image" || !owns(asset):
+				reason = boardcatalog.PictureNotOwn()
+			case asset.SizeBytes > boardcatalog.PictureBytesMax:
+				reason = boardcatalog.PictureOver(asset.SizeBytes)
+			case !boardcatalog.PictureType(asset.ContentType):
+				reason = boardcatalog.PictureNotType()
+			case total > boardcatalog.PicturesBytesMax:
+				reason = boardcatalog.PictureOverTotal()
+			}
+			if reason != "" {
+				return fmt.Errorf("%w: picture %s %s", ErrCanvasPicture, asset.ID, reason)
+			}
 		}
 	}
 	return nil

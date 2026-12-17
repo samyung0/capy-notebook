@@ -455,17 +455,10 @@ export const failureScenarios = [
     status: 503,
   },
   {
-    id: 'models-load',
-    label: 'Models GET 503',
-    method: 'get',
-    paths: ['/api/models'],
-    status: 503,
-  },
-  {
-    id: 'models-save',
-    label: 'Model preferences save 500',
+    id: 'note-ai-save',
+    label: 'Note AI switch save 500',
     method: 'patch',
-    paths: ['/api/me/models'],
+    paths: ['/api/me/note-ai'],
     status: 500,
   },
   {

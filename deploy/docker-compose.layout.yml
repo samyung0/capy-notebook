@@ -1,8 +1,9 @@
 # The layout model for Make a quiz's figure boxes, PP-DocLayout_plus-L with int8
 # convolutions (layout/quantise.py at image build). Runs only on the ingest host,
-# as its own compose project outside the release workflows and outside the UAT
-# and production projects: one pool serves both, with no split and no queue of
-# its own (Epo 2026-11-04). Runbook §7.6.
+# as its own compose project outside the UAT and production projects: one pool
+# serves both, with no split and no queue of its own (Epo 2026-11-04). Deploy
+# ingest services builds and rolls it, Deploy ingest leaves it alone
+# (scripts/deploy/ingest-service-release.sh, runbook §7.6).
 #
 # Host networking, like the parser and the library database: the host firewall
 # drops forwarded traffic into Docker bridges, so the service itself listens on

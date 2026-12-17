@@ -24,6 +24,8 @@ export type NetSource = {
 };
 export type Surface = {
   net?: NetSource;
+  /** Dotted portions of edges outside the cut. They never make faces or snap points. */
+  discarded?: [Vec3, Vec3][];
   kind: 'surface';
   vertices: Vec3[];
   faces: number[][];
@@ -40,6 +42,18 @@ const vertex = (p: unknown): p is Vec3 =>
   Array.isArray(p) &&
   p.length === 3 &&
   p.every((n) => typeof n === 'number' && Math.abs(n) <= SOLID_SIZE_MAX);
+
+export const validDiscarded = (lines: unknown) =>
+  Array.isArray(lines) &&
+  lines.length > 0 &&
+  lines.length <= SOLID_EDGES_MAX &&
+  lines.every(
+    (line) =>
+      Array.isArray(line) &&
+      line.length === 2 &&
+      line.every(vertex) &&
+      !samePlace(line[0], line[1])
+  );
 
 // Every other vertex must be strictly inside each directed side. This rejects
 // bow ties, star order, repeated corners and flat turns as well as concavity.
@@ -153,4 +167,35 @@ export function splitVisibility(faces: Plane[][], a: Vec3, b: Vec3) {
   }
   if (end < 1 - EPS) spans.push({ end: 1, hidden: false, start: end });
   return spans;
+}
+
+/**
+ * A cut's dotted lines on a reshaped surface. An end on a corner stays while
+ * a corner is still there. With `follow` (a move, a deform, Edit as text
+ * keeping the corner count) an end whose corner moved follows it; otherwise
+ * a line whose corner is gone goes with it. Ends on the removed part never
+ * move. A new cut's own lines on `after` come first.
+ */
+export function carryDiscarded<S extends Surface>(
+  before: Surface,
+  after: S,
+  follow = after.vertices.length === before.vertices.length
+): S & Pick<Surface, 'discarded'> {
+  const { discarded, ...rest } = after;
+  const lines: [Vec3, Vec3][] = [...(discarded ?? [])];
+  for (const line of before.discarded ?? []) {
+    const ends = line.map((end) => {
+      const i = before.vertices.findIndex((v) => samePlace(v, end));
+      if (i < 0) return end;
+      const kept = after.vertices.find((v) => samePlace(v, end));
+      return kept ?? (follow ? after.vertices[i] : null);
+    });
+    const [a, b] = ends;
+    if (a && b && !samePlace(a, b)) lines.push([a, b]);
+  }
+  return (
+    lines.length
+      ? { ...rest, discarded: lines.slice(0, SOLID_EDGES_MAX) }
+      : rest
+  ) as S & Pick<Surface, 'discarded'>;
 }

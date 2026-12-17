@@ -154,7 +154,6 @@ import type {
   ListItemBankQuestionsParams,
   ListItemsParams,
   ListMCPConnectionCallsParams,
-  ListModelsParams,
   ListNotificationsParams,
   ListOwnedFilesParams,
   ListOwnedMaterialsParams,
@@ -188,7 +187,6 @@ import type {
   Message,
   MicrosoftDriveHost,
   ModelSlotsOutputBody,
-  ModelsResponse,
   MoveFilesReq,
   NotificationCountOutputBody,
   NotificationPage,
@@ -220,7 +218,7 @@ import type {
   SearchParams,
   SearchResult,
   SetChatPrefsReq,
-  SetModelPrefsReq,
+  SetNoteAIInputBody,
   ShareItemBankReq,
   ShareRedemption,
   SharedCodingInputsParams,
@@ -10334,37 +10332,37 @@ const res = await fetch(getSetLocaleUrl(),
 
 
 
-export type setModelPrefsResponse204 = {
+export type setNoteAIResponse204 = {
   data: void
   status: 204
 }
 
-export type setModelPrefsResponseDefault = {
+export type setNoteAIResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 204>
 }
 
-export type setModelPrefsResponseSuccess = (setModelPrefsResponse204) & {
+export type setNoteAIResponseSuccess = (setNoteAIResponse204) & {
   headers: Headers;
 };
-export type setModelPrefsResponseError = (setModelPrefsResponseDefault) & {
+export type setNoteAIResponseError = (setNoteAIResponseDefault) & {
   headers: Headers;
 };
 
-export type setModelPrefsResponse = (setModelPrefsResponseSuccess | setModelPrefsResponseError)
+export type setNoteAIResponse = (setNoteAIResponseSuccess | setNoteAIResponseError)
 
-export const getSetModelPrefsUrl = () => {
-
-
+export const getSetNoteAIUrl = () => {
 
 
-  return `/api/me/models`
+
+
+  return `/api/me/note-ai`
 }
 
 /**
- * @summary Set the chat model and the note AI switch
+ * @summary Turn note AI on or off
  */
-export const setModelPrefs = async (setModelPrefsReq: NonReadonly<SetModelPrefsReq>, options?: RequestInit): Promise<setModelPrefsResponse> => {
+export const setNoteAI = async (setNoteAIInputBody: NonReadonly<SetNoteAIInputBody>, options?: RequestInit): Promise<setNoteAIResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -10380,20 +10378,20 @@ export const setModelPrefs = async (setModelPrefsReq: NonReadonly<SetModelPrefsR
     }
     return headers;
   };
-const res = await fetch(getSetModelPrefsUrl(),
+const res = await fetch(getSetNoteAIUrl(),
   {
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(setModelPrefsReq)
+    body: JSON.stringify(setNoteAIInputBody)
   }
 )
 
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: setModelPrefsResponse['data'] = body ? JSON.parse(body) : undefined
-  return { data, status: res.status, headers: res.headers } as setModelPrefsResponse
+  const data: setNoteAIResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as setNoteAIResponse
 }
 
 
@@ -10508,63 +10506,6 @@ export const listModelSlots = async ( options?: RequestInit): Promise<listModelS
 
   const data: listModelSlotsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as listModelSlotsResponse
-}
-
-
-
-export type listModelsResponse200 = {
-  data: ModelsResponse
-  status: 200
-}
-
-export type listModelsResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listModelsResponseSuccess = (listModelsResponse200) & {
-  headers: Headers;
-};
-export type listModelsResponseError = (listModelsResponseDefault) & {
-  headers: Headers;
-};
-
-export type listModelsResponse = (listModelsResponseSuccess | listModelsResponseError)
-
-export const getListModelsUrl = (params?: ListModelsParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/models?${stringifiedParams}` : `/api/models`
-}
-
-/**
- * @summary Enabled models for a slot
- */
-export const listModels = async (params?: ListModelsParams, options?: RequestInit): Promise<listModelsResponse> => {
-
-  const res = await fetch(getListModelsUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: listModelsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as listModelsResponse
 }
 
 

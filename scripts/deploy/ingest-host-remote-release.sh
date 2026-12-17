@@ -170,8 +170,9 @@ rollback() {
 }
 if [[ "$mode" == reclaim ]]; then
   [[ -d "$pending" ]] || { printf 'No pending ingest release.\n'; exit; }
-  # Every workflow that reaches this host shares one concurrency group, so the
-  # pending owner is always a finished run; an operator opted in explicitly.
+  # Every workflow that can own a pending ingest release shares one concurrency
+  # group, so the pending owner is always a finished run; an operator opted in
+  # explicitly.
   owner="$(cat "$pending/owner")"
   [[ "$owner" =~ ^[A-Za-z0-9_-]+$ ]] || die 'invalid pending owner'
   revision="$(read_sha "$pending/candidate")"

@@ -852,6 +852,12 @@ fn geometry_is_checked_as_the_browser_checks_it() {
     let cone_on_cube = json!([{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cone", "h": 2 }]);
     assert!(why(solid("s", &cone_on_cube, Vec::new())).contains("form does not fit"));
     let mut tilted = solid("s", &cuboid, Vec::new());
+    tilted["depthScale"] = json!(1.5);
+    assert!(why(tilted.clone()).contains("depthScale does not fit"));
+    tilted["depthScale"] = json!(0.5);
+    tilted["depthAngle"] = json!(181);
+    assert!(why(tilted.clone()).contains("depthAngle does not fit"));
+    tilted["depthAngle"] = json!(135);
     tilted["pitch"] = json!(95);
     assert!(why(tilted).contains("pitch does not fit"));
     assert!(
@@ -1839,11 +1845,11 @@ fn a_question_canvas_refuses_what_it_holds_none_of() {
 
 /// A question's canvas takes pictures under the answer board's rule (Epo
 /// 2026-12-10, P8): an image on the canvas and one in a note are admitted,
-/// keeping their assets; a call leaving an eleventh is refused at the op that
+/// keeping their assets; a call leaving a seventeenth is refused at the op that
 /// added it, a note's picture counted with the canvas's. Fails if images are
 /// refused again, or the count misses notes.
 #[test]
-fn a_question_canvas_holds_up_to_ten_pictures() {
+fn a_question_canvas_holds_up_to_sixteen_pictures() {
     let image = |n: usize| json!({"type": "image", "id": format!("i{n}"), "x": n * 10, "y": 0, "w": 100, "h": 80, "asset": format!("asset_{n}")});
     let doc = first_state();
     ask(
@@ -1859,20 +1865,20 @@ fn a_question_canvas_holds_up_to_ten_pictures() {
         record(&doc, "n1")["blocks"][0],
         json!({"type": "image", "asset": "asset_note"})
     );
-    // Eight more make ten, with the note's.
-    ask(&doc, Value::Array((2..10).map(|n| add(image(n))).collect())).unwrap();
+    // Fourteen more make sixteen, with the note's.
+    ask(&doc, Value::Array((2..16).map(|n| add(image(n))).collect())).unwrap();
     let refused = ask(
         &doc,
         json!([
             add(json!({"type": "shape", "x": 0, "y": 600, "w": 40, "h": 40})),
-            add(image(10))
+            add(image(16))
         ]),
     )
     .err()
     .expect("refused");
     assert_eq!(
         refused.message,
-        "op 2: a question's canvas holds at most 10 pictures"
+        "op 2: a question's canvas holds at most 16 pictures"
     );
 }
 
@@ -2738,6 +2744,30 @@ fn preview_leaves_out_text_the_renderer_cannot_draw() {
 }
 
 #[test]
+fn preview_keeps_oblique_projection_and_dependent_solid_points() {
+    let doc = first_state();
+    let on = json!([{"kind":"cube","id":"base"}]);
+    let marks = json!([
+        {"id":"M","type":"point","on":on,"at":{"part":0,"segment":"AG","other":"BH"},"text":"M"},
+        {"id":"N","type":"point","on":on,"at":{"part":0,"segment":"AG","t":0.25},"text":"N"},
+        {"id":"P","type":"point","on":on,"at":{"part":0,"segment":"AG","plane":1},"text":"P"},
+        {"id":"AG","type":"segment","on":on,"from":{"part":0,"corner":0},"to":{"part":0,"corner":6}},
+        {"id":"BH","type":"segment","on":on,"from":{"part":0,"corner":1},"to":{"part":0,"corner":7}}
+    ]);
+    let solid = json!({"type":"solid","id":"box","form":[{"id":"base","kind":"cube","a":4}],"marks":marks,
+        "depthAngle":135,"depthScale":0.5,"yaw":0,"pitch":0,"x":140,"y":100,"w":620,"h":580});
+    ask(&doc, json!([add(solid)])).unwrap();
+    let crop = super::preview::prepare(doc, [0, 0]).unwrap();
+    let copy = super::board_json::doc_from_json(&crop["board"]).unwrap();
+    let rec = record(&copy, "box");
+    assert_eq!(rec["depthAngle"].as_f64(), Some(135.0));
+    assert_eq!(rec["depthScale"], 0.5);
+    assert_eq!(rec["marks"], marks);
+    let state = super::board_json::update_of(&crop["board"]).unwrap();
+    webp_of(&drawn_board(state, None, &Default::default()).unwrap());
+}
+
+#[test]
 fn preview_keeps_a_dense_exam_chart_and_draws_its_names() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../picture/fixtures/exam-regions.json")).unwrap();
@@ -2769,7 +2799,7 @@ fn plane_axis_controls_survive_records_and_drawing_limits() {
     let doc = first_state();
     let plane = |id: &str, y: f64| {
         add(
-            json!({"type":"plane","id":id,"x":0,"y":0,"w":400,"h":240,"x0":-1,"y0":2,"ppu":20,"ppuY":y,"hideGrid":true,"hideXAxis":true,"hideYAxis":false,"hideNumbers":true,"elements":[]}),
+            json!({"type":"plane","id":id,"x":0,"y":0,"w":400,"h":240,"x0":-1,"y0":2,"ppu":20,"ppuY":y,"hideGrid":true,"hideXAxis":true,"hideYAxis":false,"hideNumbers":true,"axisArrows":true,"yTicks":true,"outsideTicks":true,"denseHatch":true,"borderless":true,"elements":[]}),
         )
     };
     run(&doc, json!([plane("pl", 80.0)])).unwrap();
@@ -2778,6 +2808,15 @@ fn plane_axis_controls_survive_records_and_drawing_limits() {
     assert_eq!(rec["hideXAxis"], true);
     assert_eq!(rec["hideGrid"], true);
     assert_eq!(rec["hideNumbers"], true);
+    for option in [
+        "axisArrows",
+        "yTicks",
+        "outsideTicks",
+        "denseHatch",
+        "borderless",
+    ] {
+        assert_eq!(rec[option], true);
+    }
     assert!(run(&doc, json!([plane("high", 1_000_001.0)])).is_err());
 }
 
@@ -2873,4 +2912,77 @@ fn exam_diagrams_survive_a_question_board_round_trip() {
         .unwrap();
     assert_eq!(pie["spokes"][1]["arcs"], 2);
     assert_eq!(reopened["records"], picture["records"]);
+}
+
+#[test]
+fn initial_records_are_checked_as_workspace_edits() {
+    let text = json!({"op":"add","record":{"id":"caption","type":"text","x":0,"y":0,"w":120,"h":36,"text":"Figure 2"}});
+    assert!(super::check_new(std::slice::from_ref(&text)).is_ok());
+    assert!(super::check_new(&[text.clone(), text]).is_err());
+}
+
+/// Angle mark sizes come from the catalog and only fit angle marks; a
+/// connector may be dotted; a refusal names an enum's choices and a stem
+/// key's rule.
+#[test]
+fn angle_sizes_dotted_connectors_and_refusals_that_name_the_rule() {
+    let doc = first_state();
+    let on = json!([{"id": "b", "kind": "cuboid"}]);
+    let solid = |id: &str, mark: Value| {
+        add(
+            json!({"type": "solid", "id": id, "x": 0, "y": 0, "w": 200, "h": 180,
+            "form": [{"id": "b", "kind": "cuboid", "w": 6, "d": 4, "h": 3}], "marks": [mark]}),
+        )
+    };
+    let angle = |scale: f64| {
+        json!({"id": "t", "on": on, "type": "angle", "text": "θ", "arcScale": scale, "labelDistance": 0.5,
+            "at": [{"part": 0, "corner": 1}, {"part": 0, "corner": 0}, {"part": 0, "corner": 3}]})
+    };
+    run(&doc, json!([solid("sized", angle(2.0))])).unwrap();
+    let mark = &record(&doc, "sized")["marks"][0];
+    assert_eq!(mark["arcScale"].as_f64(), Some(2.0));
+    assert_eq!(mark["labelDistance"].as_f64(), Some(0.5));
+    let why = refused(&doc, json!([solid("odd", angle(2.5))])).message;
+    assert!(
+        why.contains("arcScale must be 0.5, 1, 1.5, 2 or 3 on an angle"),
+        "{why}"
+    );
+    let name = json!({"id": "n", "on": on, "type": "name", "at": {"part": 0, "corner": 0}, "text": "A", "arcScale": 2});
+    let why = refused(&doc, json!([solid("named", name)])).message;
+    assert!(
+        why.contains("arcScale must be 0.5, 1, 1.5, 2 or 3 on an angle"),
+        "{why}"
+    );
+
+    let connector = |id: &str, style: &str| {
+        add(
+            json!({"type": "connector", "id": id, "source": {"position": [0, 0]},
+            "target": {"position": [50, 50]}, "strokeStyle": style}),
+        )
+    };
+    run(&doc, json!([connector("dots", "dot")])).unwrap();
+    assert_eq!(record(&doc, "dots")["strokeStyle"], "dot");
+    let why = refused(&doc, json!([connector("wavy", "wavy")])).message;
+    assert!(
+        why.contains("must be one of dash, dot, none, solid"),
+        "{why}"
+    );
+
+    let stems = add(
+        json!({"type": "statistics", "id": "stems", "x": 0, "y": 300, "w": 300, "h": 200,
+        "data": {"kind": "stemLeaf", "key": " ", "rows": [{"stem": "1", "leaves": "2 3"}]}}),
+    );
+    let why = refused(&doc, json!([stems])).message;
+    assert!(why.contains(".key must be a nonblank single line"), "{why}");
+}
+
+#[test]
+fn picture_files_share_one_decoded_budget() {
+    let encode = |len| base64::engine::general_purpose::STANDARD.encode(vec![0_u8; len]);
+    let mut sent: std::collections::HashMap<_, _> = (0..16)
+        .map(|i| (format!("picture_{i}"), encode(640 * 1024)))
+        .collect();
+    assert!(super::question_images(sent.clone(), true).is_ok());
+    sent.insert("picture_0".into(), encode(640 * 1024 + 1));
+    assert!(super::question_images(sent, true).is_err());
 }

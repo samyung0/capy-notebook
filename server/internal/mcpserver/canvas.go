@@ -84,7 +84,7 @@ func (t *tools) canvas(ctx context.Context, c *call, id string) (canvasInfo, err
 
 // fetchCanvas reads a canvas's board as records (§6.2), a page at a time, or
 // with block one record whole (canvasRecord).
-func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor string, preview *[2]int64) (any, error) {
+func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor string, preview *previewRequest, check bool) (any, error) {
 	info, err := t.canvas(ctx, c, id)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor stri
 	} else if block != "" {
 		out, err = t.canvasRecord(ctx, c, info.ID, block, cursor)
 	} else {
-		out, err = t.canvasPage(ctx, c, info.ID, cursor)
+		out, err = t.canvasPage(ctx, c, info.ID, cursor, check)
 	}
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (t *tools) fetchCanvas(ctx context.Context, c *call, id, block, cursor stri
 // cursor is the next page's first record by its place in z-order, so a
 // record added or removed between pages can shift the rest (each page names
 // the board's version).
-func (t *tools) canvasPage(ctx context.Context, c *call, id, cursor string) (fetchOut, error) {
+func (t *tools) canvasPage(ctx context.Context, c *call, id, cursor string, check bool) (fetchOut, error) {
 	from := 0
 	if cursor != "" {
 		n, err := strconv.Atoi(cursor)
@@ -145,6 +145,9 @@ func (t *tools) canvasPage(ctx context.Context, c *call, id, cursor string) (fet
 	out := fetchOut{Text: compact(records), Metadata: map[string]any{
 		"format": "records", "version": board.Version, "bounds": board.Bounds, "count": board.Count,
 	}}
+	if check {
+		out.Metadata["checks"] = drawingChecks(records)
+	}
 	if next != nil {
 		out.NextCursor = strconv.Itoa(*next)
 	}
@@ -317,8 +320,8 @@ func (t *tools) editCanvas(ctx context.Context, c *call, in editCanvasIn) (canva
 }
 
 // createCanvas makes a canvas (POST /api/canvases), private to the user, then
-// draws ops on it. Ops refused or failed leave the canvas made, and the
-// refusal names it.
+// validates initial records before creation. A later write can still fail,
+// in which case the refusal names the new canvas.
 func (t *tools) createCanvas(ctx context.Context, c *call, in createCanvasIn) (canvasOut, error) {
 	body := map[string]any{"title": in.Title}
 	switch in.WorkspaceID {
@@ -327,6 +330,21 @@ func (t *tools) createCanvas(ctx context.Context, c *call, in createCanvasIn) (c
 	case "none":
 	default:
 		body["workspaceId"] = in.WorkspaceID
+	}
+	if len(in.Ops) > 0 {
+		var checked struct {
+			Valid bool `json:"valid"`
+		}
+		check := map[string]any{"ops": in.Ops}
+		if in.WorkspaceID != "none" {
+			check["workspaceId"] = in.WorkspaceID
+		}
+		if err := t.send(ctx, c, http.MethodPost, "/api/canvases/check", nil, check, &checked); err != nil {
+			return canvasOut{}, canvasRefusal(err)
+		}
+		if !checked.Valid {
+			return canvasOut{}, refusal("could not validate the initial records")
+		}
 	}
 	var info canvasInfo
 	if err := t.send(ctx, c, http.MethodPost, "/api/canvases", nil, body, &info); err != nil {

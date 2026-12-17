@@ -36,6 +36,7 @@ type tools struct {
 	blob  Blob
 	// pictures reads the files of a question canvas's pictures for its draw.
 	pictures Pictures
+	previews previewPool
 	// appURL is the app's origin, where an item's link opens it.
 	appURL string
 	// attachedHost admits an attached file's download URL, which

@@ -371,7 +371,7 @@ export const saveAssignmentDrawingBodyPicturesItemSourceIdMax = 128;
 
 
 export const saveAssignmentDrawingBodyPicturesItemSourceIdRegExp = new RegExp('^[A-Za-z0-9_=-]+$');
-export const saveAssignmentDrawingBodyPicturesMax = 10;
+export const saveAssignmentDrawingBodyPicturesMax = 16;
 
 
 
@@ -8355,10 +8355,6 @@ export const GetMeResponse = zod.object({
 }),
   "avatarIconId": zod.string().optional(),
   "avatarUrl": zod.string().optional(),
-  "chatModel": zod.object({
-  "modelSlug": zod.string(),
-  "providerSlug": zod.string()
-}),
   "chatSendKey": zod.enum(['enter', 'shift_enter']),
   "chatSteps": zod.enum(['normal', 'verbose']),
   "classLabel": zod.string().optional(),
@@ -8448,10 +8444,6 @@ export const UpdateMeResponse = zod.object({
 }),
   "avatarIconId": zod.string().optional(),
   "avatarUrl": zod.string().optional(),
-  "chatModel": zod.object({
-  "modelSlug": zod.string(),
-  "providerSlug": zod.string()
-}),
   "chatSendKey": zod.enum(['enter', 'shift_enter']),
   "chatSteps": zod.enum(['normal', 'verbose']),
   "classLabel": zod.string().optional(),
@@ -8566,18 +8558,13 @@ export const SetLocaleResponse = zod.void()
 
 
 /**
- * @summary Set the chat model and the note AI switch
+ * @summary Turn note AI on or off
  */
-export const SetModelPrefsBody = zod.object({
-  "chatModel": zod.object({
-  "modelSlug": zod.string(),
-  "providerSlug": zod.string()
-}).optional(),
-  "chatThinking": zod.string().optional(),
-  "noteAiEnabled": zod.boolean().optional()
+export const SetNoteAIBody = zod.object({
+  "enabled": zod.boolean().describe('Note AI: ghost text in notes.')
 })
 
-export const SetModelPrefsResponse = zod.void()
+export const SetNoteAIResponse = zod.void()
 
 
 /**
@@ -8604,38 +8591,6 @@ export const SetStudyPreferencesResponse = zod.void()
 export const ListModelSlotsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "slots": zod.array(zod.enum(['chat', 'editor', 'ingest', 'extraction', 'grading', 'retrieval', 'captioning', 'rerank']))
-})
-
-
-/**
- * @summary Enabled models for a slot
- */
-export const ListModelsQueryParams = zod.object({
-  "slot": zod.enum(['chat']).optional()
-})
-
-export const ListModelsResponse = zod.object({
-  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "defaultModel": zod.object({
-  "modelSlug": zod.string(),
-  "providerSlug": zod.string()
-}),
-  "models": zod.array(zod.object({
-  "isDefault": zod.boolean(),
-  "modelName": zod.string(),
-  "modelSlug": zod.string(),
-  "providerName": zod.string(),
-  "providerSlug": zod.string(),
-  "thinking": zod.object({
-  "default": zod.string(),
-  "levels": zod.array(zod.string())
-}).optional()
-})),
-  "selectedModel": zod.object({
-  "modelSlug": zod.string(),
-  "providerSlug": zod.string()
-}),
-  "selectedThinking": zod.string()
 })
 
 

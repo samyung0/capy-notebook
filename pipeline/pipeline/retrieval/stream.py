@@ -22,6 +22,7 @@ class ToolCall:
 @dataclass
 class StreamEvent:
     kind: str
+    # A text delta's text, or a reasoning delta's thinking text.
     text: str = ""
     phase: str = ""
     usage: NormalizedUsage | None = None
@@ -69,6 +70,7 @@ class ChatCompletionsAssembler:
         self.reasoning_content_parts: list[str] = []
         self.reasoning_parts: list[str] = []
         self.thinking_blocks: list[Any] = []
+        self.reasoning_details: dict[int, dict[str, Any]] = {}
         self._last_message: dict[str, Any] = {}
 
     def push(self, chunk: Any) -> list[StreamEvent]:
@@ -96,13 +98,30 @@ class ChatCompletionsAssembler:
         reasoning = _get(delta, "reasoning_content")
         if reasoning:
             self.reasoning_content_parts.append(str(reasoning))
-            events.append(StreamEvent(kind="reasoning"))
+            events.append(StreamEvent(kind="reasoning", text=str(reasoning)))
         # OpenRouter streams reasoning as `reasoning`; it goes back under that
         # name, so GLM keeps its reasoning across a tool loop (decision
         # 2026-10-21).
         openrouter_reasoning = _get(delta, "reasoning")
         if openrouter_reasoning:
             self.reasoning_parts.append(str(openrouter_reasoning))
+            events.append(StreamEvent(kind="reasoning", text=str(openrouter_reasoning)))
+        # OpenRouter's encrypted reasoning_details: Muse Ember on Meta sends its
+        # thinking only this way, and it goes back on the next tool round so the
+        # reasoning carries over (Epo 2026-12-15). Readable items are left out:
+        # their text already goes back as `reasoning`. A streamed item arrives
+        # in pieces under one index; their text fields join.
+        for item in _get(delta, "reasoning_details") or []:
+            piece = _as_dict(item)
+            if not piece or piece.get("type") != "reasoning.encrypted":
+                continue
+            index = int(piece.get("index") or 0)
+            held = self.reasoning_details.setdefault(index, {})
+            for key, value in piece.items():
+                if key in ("text", "summary", "data") and isinstance(value, str):
+                    held[key] = held.get(key, "") + value
+                elif value is not None:
+                    held[key] = value
             events.append(StreamEvent(kind="reasoning"))
         blocks = _get(delta, "thinking_blocks")
         if blocks:
@@ -160,6 +179,10 @@ class ChatCompletionsAssembler:
             provider_message["reasoning"] = "".join(self.reasoning_parts)
         if self.thinking_blocks:
             provider_message["thinking_blocks"] = list(self.thinking_blocks)
+        if self.reasoning_details:
+            provider_message["reasoning_details"] = [
+                item for _, item in sorted(self.reasoning_details.items())
+            ]
         return AssembledResponse(
             text=text,
             tool_calls=calls,
@@ -194,7 +217,9 @@ class OpenAIResponsesAssembler:
                 events.append(StreamEvent(kind="text", text=text))
             return events
         if etype == "response.reasoning_text.delta":
-            events.append(StreamEvent(kind="reasoning"))
+            events.append(
+                StreamEvent(kind="reasoning", text=str(_get(event, "delta") or ""))
+            )
             return events
         if etype == "response.output_item.added":
             item = _as_dict(_get(event, "item"))

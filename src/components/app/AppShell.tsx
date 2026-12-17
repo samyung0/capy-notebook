@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { api } from '@/api/client';
 import { useEventStream, useMe } from '@/api/hooks';
 import { prefetchCanvas } from '@/features/canvas/canvasPrefetch';
+import { afterOfficeEntry } from '@/features/files/officeStartup';
 import { Tour } from '@/features/guide/Tour';
 import { useRunningTour } from '@/features/guide/tourStore';
 import { useFinishToasts } from '@/features/questions/finishToasts';
@@ -58,7 +59,7 @@ export function AppShell() {
         .catch(() => undefined);
       // The board's and the canvas pages' code for a first canvas open (Epo
       // 2026-11-30).
-      prefetchCanvas();
+      afterOfficeEntry(prefetchCanvas);
     });
   }, [actorId, filesEditable]);
   useFinishToasts();

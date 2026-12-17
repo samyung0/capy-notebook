@@ -167,6 +167,9 @@ it("takes a stack and refuses another kind's sizes, a part its face can't hold, 
       ],
     },
     { pitch: 95 },
+    { depthAngle: 181 },
+    { depthScale: 1.1 },
+    { depthScale: -0.1 },
     { hiddenEdges: 'faint' },
     {
       marks: keyedMap([

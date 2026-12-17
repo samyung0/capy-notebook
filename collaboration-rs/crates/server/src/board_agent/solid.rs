@@ -189,6 +189,18 @@ impl Refs {
         let Some(value) = value.and_then(object) else {
             return false;
         };
+        if value.contains_key("segment") {
+            let Some(id) = text(value.get("segment")).filter(|id| is_id(id)) else {
+                return false;
+            };
+            return self.part(value)
+                && ((keys_are(value, &["part", "segment", "other"])
+                    && text(value.get("other")).is_some_and(|other| other != id && is_id(other)))
+                    || (keys_are(value, &["part", "segment", "plane"])
+                        && is_index(value.get("plane"), self.faces))
+                    || (keys_are(value, &["part", "segment", "t"])
+                        && is_share(value.get("t"), 0.0)));
+        }
         if value.contains_key("corner") {
             return self.corner_at(value);
         }
@@ -274,6 +286,17 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
     {
         return Err("leader must be a boolean on a name or point".into());
     }
+    for key in ["arcScale", "labelDistance"] {
+        if let Some(value) = mark.get(key)
+            && (!matches!(kind, "angle" | "planeAngle" | "faceAngle" | "lineFace")
+                || !finite(value).is_some_and(|n| board_catalog::ANGLE_SCALES.contains(&n)))
+        {
+            return Err(format!(
+                "{key} must be {} on an angle",
+                board_catalog::ANGLE_SCALES_TEXT
+            ));
+        }
+    }
     let size = mark.get("size");
     if let Some(value) = size {
         use board_catalog::limits::{TEXT_SIZE_MAX, TEXT_SIZE_MIN};
@@ -292,6 +315,8 @@ pub fn check_solid_mark(mark: &Any) -> Result<(), String> {
         let all: Vec<&str> = ["id", "on"]
             .into_iter()
             .chain(leader.map(|_| "leader"))
+            .chain(mark.get("arcScale").map(|_| "arcScale"))
+            .chain(mark.get("labelDistance").map(|_| "labelDistance"))
             .chain(size.map(|_| "size"))
             .chain(offset.map(|_| "labelOffset"))
             .chain(rest.iter().copied())

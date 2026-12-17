@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/boardjson"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
@@ -24,7 +25,7 @@ import (
 // contents (boardLoad.ts).
 
 // picturesMaxBody is one board's pictures at their most, as base64.
-const picturesMaxBody = fieldlimits.BoardPictures * fieldlimits.BoardPictureBytes * 4 / 3
+const picturesMaxBody = fieldlimits.BoardPicturesBytes * 4 / 3
 
 // drawingMaxBody bounds a request carrying one board as JSON, its marking
 // image and its pictures as base64.
@@ -83,7 +84,7 @@ type drawingUpload struct {
 	Image []byte          `json:"image,omitempty" doc:"The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt" maxLength:"420000"`
 	// Pictures are every picture on the board, each time: the ones stored
 	// before are replaced.
-	Pictures []drawingPicture `json:"pictures,omitempty" maxItems:"10" doc:"The pictures pasted on the board"`
+	Pictures []drawingPicture `json:"pictures,omitempty" maxItems:"16" doc:"The pictures pasted on the board"`
 }
 
 // The attempt's id names the bucket folder its objects go under, so it is
@@ -271,12 +272,15 @@ type boardOutput struct {
 }
 
 // checkedBoard checks a board sent as board JSON: its outline, depth and the
-// cap on its compact bytes (boardjson.Check), tooBig said past the cap.
-func checkedBoard(raw json.RawMessage, tooBig string) (boardjson.Board, error) {
+// cap on its compact bytes (boardjson.Check), tooBig said past the cap and
+// tooMany past the picture count.
+func checkedBoard(raw json.RawMessage, tooBig, tooMany string) (boardjson.Board, error) {
 	board, err := boardjson.Check(raw)
 	switch {
 	case errors.Is(err, boardjson.ErrTooBig):
 		return board, huma.Error422UnprocessableEntity(tooBig)
+	case errors.Is(err, boardjson.ErrPictures):
+		return board, huma.Error422UnprocessableEntity(tooMany)
 	case errors.Is(err, boardjson.ErrNotBoard):
 		return board, huma.Error400BadRequest("this board can't be read")
 	}
@@ -292,7 +296,7 @@ type checkedUpload struct {
 // checkedDrawing checks a board and an image a browser sent, before anything
 // reaches the bucket.
 func checkedDrawing(in drawingUpload) (checkedUpload, string, error) {
-	board, err := checkedBoard(in.Board, "this drawing is too big to save")
+	board, err := checkedBoard(in.Board, "this drawing is too big to save", store.TooManyDrawingPictures)
 	if err != nil {
 		return checkedUpload{}, "", err
 	}
@@ -320,7 +324,10 @@ func checkedDrawing(in drawingUpload) (checkedUpload, string, error) {
 // under an id no other has.
 func checkedPictures(in []drawingPicture) ([]string, error) {
 	if len(in) > fieldlimits.BoardPictures {
-		return nil, huma.Error422UnprocessableEntity("this drawing holds too many pictures")
+		return nil, huma.Error422UnprocessableEntity(store.TooManyDrawingPictures)
+	}
+	if pictureBytes(in) > fieldlimits.BoardPicturesBytes {
+		return nil, huma.Error422UnprocessableEntity(boardcatalog.PicturesTooLarge())
 	}
 	types := make([]string, len(in))
 	seen := map[string]bool{}
@@ -345,6 +352,15 @@ func checkedPictures(in []drawingPicture) ([]string, error) {
 		types[i] = contentType
 	}
 	return types, nil
+}
+
+// The answer points at the question's files and uploads only its own.
+func drawingSizes(in []drawingPicture) map[string]int64 {
+	sizes := make(map[string]int64, len(in))
+	for _, pic := range in {
+		sizes[pic.SourceID] = int64(len(pic.Data))
+	}
+	return sizes
 }
 
 // pictureBytes is what a board's pictures hold together.
@@ -487,7 +503,7 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 	// One moment for both checks: a Done that arrived inside a time limit's
 	// grace is not turned away because its bucket writes ran past it.
 	now := time.Now()
-	if err := a.s.CheckAssignmentDrawing(ctx, userID(ctx), in.ID, in.PartID, now); err != nil {
+	if err := a.s.CheckAssignmentDrawing(ctx, userID(ctx), in.ID, in.PartID, drawingSizes(in.Body.Pictures), now); err != nil {
 		return nil, drawingSaveError(err)
 	}
 	writes := &drawingWrites{}
@@ -512,6 +528,9 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 }
 
 func drawingSaveError(err error) error {
+	if refused := (*store.DrawingPicturesError)(nil); errors.As(err, &refused) {
+		return hErr(err)
+	}
 	if errors.Is(err, store.ErrNotDrawingPart) {
 		return huma.Error422UnprocessableEntity("that part takes no drawing")
 	}

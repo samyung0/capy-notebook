@@ -22,7 +22,6 @@ import type {
   Item,
   Material,
   MaterialDiscussion,
-  ModelRef,
   MoveFilesReq,
   PDFAnnotation,
   PDFAnnotationChanges,
@@ -65,11 +64,6 @@ import {
 } from '@/features/questions/questionFixtures';
 import { partAnswer } from '@/features/quizzes/drawing/canvasParts';
 import { type Answers, runScore } from '@/features/quizzes/grade';
-import {
-  modelRefValue,
-  optionRef,
-  sameModel,
-} from '@/features/settings/llmOptions';
 import { getFileKind } from '@/features/workspace/sourceUpload';
 import { DEV_SHARE_LINK_SECRET, sharePath } from '@/lib/shareLink';
 import { accountChatHandlers } from './accountChat';
@@ -226,33 +220,6 @@ const meBody = () => ({
   ...db.user,
   account: { ...db.accountStatus, userId: db.user.id },
 });
-function mockCatalogModels() {
-  const thinking = {
-    default: 'high',
-    levels: ['low', 'mid', 'high', 'max'],
-  };
-  return [
-    {
-      isDefault: true,
-      modelName: 'DeepSeek Flash',
-      modelSlug: 'deepseek-flash',
-      providerName: 'DeepSeek',
-      providerSlug: 'deepseek',
-      thinking,
-    },
-    {
-      isDefault: false,
-      modelName: 'GLM 5.3 Flash',
-      modelSlug: 'glm-5.3-flash',
-      providerName: 'Z.ai',
-      providerSlug: 'zai',
-      thinking: {
-        default: 'high',
-        levels: ['low', 'high', 'max'],
-      },
-    },
-  ];
-}
 const ownerMaterialAccess = {
   capabilities: {
     canEdit: true,
@@ -1336,72 +1303,9 @@ export const handlers = [
     if (sendKey) db.user.chatSendKey = sendKey;
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get('/api/models', async ({ request }) => {
-    const slot = new URL(request.url).searchParams.get('slot');
-    const fallback = {
-      modelSlug: 'deepseek-flash',
-      providerSlug: 'deepseek',
-    };
-    if (!slot) {
-      return HttpResponse.json({
-        defaultModel: { modelSlug: '', providerSlug: '' },
-        models: [],
-        selectedModel: { modelSlug: '', providerSlug: '' },
-        selectedThinking: '',
-      });
-    }
-    const selected = slot === 'chat' ? db.user.chatModel : fallback;
-    const models = mockCatalogModels();
-    const stored = db.userThinking[modelRefValue(selected)]?.[slot] ?? '';
-    const selectedOption = models.find((item) =>
-      sameModel(optionRef(item), selected)
-    );
-    const selectedThinking = stored || selectedOption?.thinking?.default || '';
-    if (
-      selectedOption?.thinking &&
-      !selectedOption.thinking.levels.includes(selectedThinking)
-    ) {
-      return HttpResponse.json(
-        { message: 'Stored thinking is not supported by the selected model.' },
-        { status: 503 }
-      );
-    }
-    return HttpResponse.json({
-      defaultModel: fallback,
-      models,
-      selectedModel: selected,
-      selectedThinking,
-    });
-  }),
-  http.patch('/api/me/models', async ({ request }) => {
-    const body = (await request.json()) as {
-      chatModel?: ModelRef;
-      chatThinking?: string;
-      noteAiEnabled?: boolean;
-    };
-    if (body.chatModel !== undefined) {
-      if (!body.chatModel?.providerSlug || !body.chatModel.modelSlug)
-        return HttpResponse.json(
-          { message: 'a model preference is required' },
-          { status: 400 }
-        );
-      db.user.chatModel = body.chatModel;
-    }
-    if (body.noteAiEnabled !== undefined)
-      db.user.noteAiEnabled = body.noteAiEnabled;
-    const value = body.chatThinking;
-    if (value !== undefined) {
-      const model = db.user.chatModel;
-      const spec = mockCatalogModels().find((item) =>
-        sameModel(optionRef(item), model)
-      )?.thinking;
-      if (value && spec && !spec.levels.includes(value)) {
-        return HttpResponse.json({ message: 'not found' }, { status: 404 });
-      }
-      const identity = modelRefValue(model);
-      if (!db.userThinking[identity]) db.userThinking[identity] = {};
-      db.userThinking[identity].chat = value;
-    }
+  http.patch('/api/me/note-ai', async ({ request }) => {
+    const { enabled } = (await request.json()) as { enabled: boolean };
+    db.user.noteAiEnabled = enabled;
     return new HttpResponse(null, { status: 204 });
   }),
   // The share reads the site Worker renders from; MSW skips the signature check.

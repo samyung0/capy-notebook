@@ -446,6 +446,21 @@ function splitPlane(s: Surface, n: Vec3, d: number[]) {
     return result && canSection(result) ? result : null;
   };
   return {
+    // Clip original edges on the discarded side, never dot the new rim.
+    // A sliver can exceed the face cap even though the kept side fits.
+    discarded(kept: 'positive' | 'negative') {
+      const away = (i: number) => (kept === 'positive' ? -d[i] : d[i]) > EPS;
+      const lines: [Vec3, Vec3][] = [];
+      for (const [a, b] of edgesOf(s)) {
+        if (!away(a) && !away(b)) continue;
+        const j = crossings.get(edgeKey(a, b));
+        lines.push([
+          vertices[j !== undefined && !away(a) ? j : a],
+          vertices[j !== undefined && !away(b) ? j : b],
+        ]);
+      }
+      return lines;
+    },
     negative: half(-1),
     outline: rim.map((i) => refs[i]),
     positive: half(1),

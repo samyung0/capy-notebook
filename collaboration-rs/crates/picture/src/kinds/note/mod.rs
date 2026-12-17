@@ -1,7 +1,6 @@
-//! Notes (`affine:note`) as Done draws them: html2canvas's capture of the
-//! note's view (`blockImage`, html2canvas-pro 2.3.3) at the device scale
-//! (2, the reference pictures' and [inline::DEVICE_SCALE]), drawn into the
-//! note's box ([draw]). The capture is opaque white under the note, has no
+//! Notes (`affine:note`) use Done's layout and a temporary white sheet
+//! like html2canvas's capture of the note view (`blockImage`). The server
+//! chooses the density of that sheet for the output size ([capture]). It has no
 //! shadows (Done's `onclone` drops every `box-shadow`) and no underline or
 //! strike (see `inline`).
 //!
@@ -24,13 +23,12 @@ use std::collections::HashMap;
 use tiny_skia::{Color, FillRule, Path, PathBuilder, Rect, Stroke};
 use yrs::Any;
 
-use super::{Ctx, Props};
+use super::{Ctx, Frame, Props};
 use crate::board::{Item, Read, Value};
 use crate::display::{self, Dash, GlyphRun, PlacedGlyph};
 use crate::geometry::Matrix;
 use crate::text::Font;
 use crate::{Fonts, ImageSource, Refusal, colour};
-use inline::DEVICE_SCALE;
 
 /// `DEFAULT_NOTE_WIDTH`: where an inline note's text wraps.
 const INLINE_WIDTH: f64 = 498.0;
@@ -400,13 +398,64 @@ pub fn measured(
     Ok((Some(read), notes))
 }
 
-/// The note as Done draws it: html2canvas copies the note's element (its
-/// box in CSS pixels before its scale, turned content cut there) onto a
-/// white canvas at the device scale, that box rounded up to whole pixels,
-/// and Done draws the copy into the note's place on the board, which
-/// Chrome's `drawImage` shrinks with its 16-step bilinear ([crate::bitmap]):
-/// thin lines and stems come out darker than drawn at the picture's scale.
-/// Its layout is the one [measured] made.
+struct Capture {
+    width: u32,
+    height: u32,
+    rect: Rect,
+    transform: Matrix,
+}
+
+/// Full-size draws keep the rounded CSS box, at 1.5 pixels per CSS pixel.
+/// In a small preview the bilinear sampler would skip thin strokes. Give
+/// each output pixel exactly a 2 by 2 square to average: the note's box is
+/// stretched onto the pixels drawImage covers (its edges rounded, in f64),
+/// so an edge between pixels is filled as drawImage fills it, with no white
+/// rim and nothing painted over its neighbours.
+fn capture(frame: &Frame, place: Matrix, w: f64, h: f64) -> Option<Capture> {
+    let (l, t) = place.apply(0.0, 0.0);
+    let (r, b) = place.apply(w, h);
+    if !frame.small {
+        let rect = Rect::from_xywh(l as f32, t as f32, (r - l) as f32, (b - t) as f32)?;
+        const SCALE: f64 = 1.5;
+        // Chrome measures in 64ths of a CSS pixel before rounding the box up.
+        let side = |css: f64| (((css * 64.0).floor() / 64.0).ceil() * SCALE).ceil() as u32;
+        let (width, height) = (side(w), side(h));
+        return (width > 0 && height > 0).then_some(Capture {
+            width,
+            height,
+            rect,
+            transform: Matrix::scale(SCALE),
+        });
+    }
+    // SkScan::FillRect's rounding (`bitmap::unturned`). Clip before
+    // allocation, so even an enormous off-screen note costs at most one
+    // full-size surface.
+    let round = |v: f64| (v + 0.5).floor();
+    let [rl, rt, rr, rb] = [round(l), round(t), round(r), round(b)];
+    let [left, top] = [rl.max(0.0), rt.max(0.0)];
+    let [right, bottom] = [
+        rr.min(f64::from(frame.width)),
+        rb.min(f64::from(frame.height)),
+    ];
+    if left >= right || top >= bottom {
+        return None;
+    }
+    let (sx, sy) = ((rr - rl) / (r - l), (rb - rt) / (b - t));
+    let stretch = Matrix {
+        a: 2.0 * sx,
+        d: 2.0 * sy,
+        e: 2.0 * (rl - left - sx * l),
+        f: 2.0 * (rt - top - sy * t),
+        ..Matrix::IDENTITY
+    };
+    Some(Capture {
+        width: 2 * (right - left) as u32,
+        height: 2 * (bottom - top) as u32,
+        rect: Rect::from_ltrb(left as f32, top as f32, right as f32, bottom as f32)?,
+        transform: stretch.multiply(place),
+    })
+}
+
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let taken = ctx.notes.borrow_mut().remove(&item.id);
     let laid = match taken {
@@ -418,16 +467,16 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let rotate = Props(item).number("rotate", 0.0)?;
     let (w, h) = (laid.width, laid.height);
     let place = ctx.frame.origin(x, y).multiply(Matrix::scale(style.scale));
-    let (l, t) = place.apply(0.0, 0.0);
-    let (r, b) = place.apply(w, h);
-    let Some(rect) = Rect::from_xywh(l as f32, t as f32, (r - l) as f32, (b - t) as f32) else {
+    let Some(Capture {
+        width,
+        height,
+        rect,
+        transform,
+    }) = capture(&ctx.frame, place, w, h)
+    else {
         return Ok(Vec::new());
     };
-    let (width, height) = (capture_side(w), capture_side(h));
-    if width == 0 || height == 0 {
-        return Ok(Vec::new());
-    }
-    let turned = Matrix::scale(DEVICE_SCALE)
+    let turned = transform
         .translate(w / 2.0, h / 2.0)
         .rotate(rotate)
         .translate(-w / 2.0, -h / 2.0);
@@ -442,14 +491,6 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         rect,
         items,
     }])
-}
-
-/// html2canvas's canvas side for a box side of `css` pixels: the element's
-/// side in layout units, rounded up to a whole pixel (`Math.ceil` of its
-/// bounds), times the device scale.
-fn capture_side(css: f64) -> u32 {
-    let laid = (css * 64.0).floor() / 64.0;
-    (laid.ceil() * DEVICE_SCALE) as u32
 }
 
 /// A point or a corner's cubic (start, two controls, end): html2canvas's
@@ -714,14 +755,48 @@ impl Curves {
 mod tests {
     use super::*;
 
-    /// html2canvas sizes its canvas from the element's bounds in layout
-    /// units (64ths), rounded up to a pixel, at the device scale.
+    fn near(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
+    }
+
     #[test]
-    fn a_capture_is_the_box_rounded_up_at_the_device_scale() {
-        assert_eq!(capture_side(400.0), 800);
-        assert_eq!(capture_side(522.391), 1046);
-        // 100.01 is 100 in 64ths: no extra pixel.
-        assert_eq!(capture_side(100.01), 200);
-        assert_eq!(capture_side(0.01), 0);
+    fn compact_capture_stretches_the_box_onto_its_rounded_pixels() {
+        let frame = Frame::of([0., 0.]).compact();
+        // From 10.75 to 31.25 across: pixels 11 to 30, as the bitmap draw
+        // rounds them. Expanding outwards would paint over adjacent content.
+        let place = Matrix::IDENTITY
+            .translate(10.75, 3.25)
+            .multiply(Matrix::scale(0.5));
+        let c = capture(&frame, place, 41., 20.).unwrap();
+        assert_eq!(c.rect, Rect::from_ltrb(11., 3., 31., 13.).unwrap());
+        assert_eq!((c.width, c.height), (40, 20));
+        assert!(near(c.transform.apply(0., 0.), (0., 0.)));
+        assert!(near(c.transform.apply(41., 20.), (40., 20.)));
+    }
+
+    #[test]
+    fn compact_capture_is_bounded_by_the_visible_frame() {
+        let frame = Frame::of([30., 20.]).compact();
+        let place = frame.origin(-150., -80.).multiply(Matrix::scale(4.));
+        let c = capture(&frame, place, 1e6, 1e6).unwrap();
+        assert_eq!((c.width, c.height), (1568, 980));
+        assert_eq!(c.rect, Rect::from_xywh(0., 0., 784., 490.).unwrap());
+        // The box's rounded corner keeps its place off the frame.
+        let (x, y) = place.apply(0., 0.);
+        let round = |v: f64| (v + 0.5).floor();
+        assert!(near(
+            c.transform.apply(0., 0.),
+            (2. * round(x), 2. * round(y))
+        ));
+        assert!(capture(&frame, frame.origin(-100., 0.), 10., 10.).is_none());
+    }
+
+    #[test]
+    fn full_capture_rounds_layout_before_scaling() {
+        let frame = Frame::of([0., 0.]);
+        let copy = capture(&frame, frame.origin(0., 0.), 100.01, 522.391).unwrap();
+        assert_eq!((copy.width, copy.height), (150, 785));
+        assert_eq!(copy.transform.apply(20., 10.), (30., 15.));
+        assert!(capture(&frame, frame.origin(0., 0.), 0.01, 10.).is_none());
     }
 }

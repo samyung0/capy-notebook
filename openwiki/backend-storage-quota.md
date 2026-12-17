@@ -448,7 +448,7 @@ a board at every insert and delete (about 4.5 ms a row near the cap).
   0215).
 - **Pictures on the board (Epo 2026-11-09, migration 0166).** A picture pasted
   on an answer board goes up with the board at Done or Check, at most
-  `BoardPictures` (10) of `BoardPictureBytes` (1 MiB) each, WebP, JPEG, PNG or
+  `BoardPictures` (16) of `BoardPictureBytes` (1 MiB) each, 10 MiB in all, WebP, JPEG, PNG or
   GIF within `imagecheck.MaxSide` on either side (`checkedPictures`), and is
   stored beside the board under the drawing's folder. `drawing_pictures` names each by the id its image block keeps, as a
   counted blob reference; `drawings.picture_bytes` charges them to the person
@@ -464,9 +464,9 @@ a board at every insert and delete (about 4.5 ms a row near the cap).
   limit's grace out. A board copied from a question's canvas points to that
   canvas's pictures (Epo 2026-12-10, "im fine with pointing to teachers
   photos"): they are never sent, stored or charged with the answer, and
-  still count in the board's 10.
+  count toward the same 16 placements and 10 MiB. Each source id uses its bytes once.
 - **Pictures on a question's canvas (Epo 2026-12-10, P8).** A quiz's or bank
-  question's drawn canvas holds at most 10 pictures (`BoardPictures`,
+  question's drawn canvas holds at most 16 pictures totaling at most 10 MiB (`BoardPictures`,
   `boardcatalog.PicturesMax`), each an ordinary `image` editor asset of the quiz or bank
   question of at most `BoardPictureBytes` (1 MiB), a PNG, JPEG, GIF or WebP,
   named in the block's `pictures` (question-bank.md). They are charged, copied

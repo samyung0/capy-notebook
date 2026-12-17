@@ -264,7 +264,25 @@ async function codedRefusal(latex: string) {
  * 2026-12-11). A question's check counts the files a canvas names
  * (validation.ts), as Go's save does; its count and words are picturesMax.ts's. */
 
-export const { BOARD_IMAGE_MAX: PICTURE_BYTES_MAX } = BOARD_CATALOG.limits;
+export const {
+  BOARD_IMAGE_MAX: PICTURE_BYTES_MAX,
+  BOARD_IMAGES_BYTES_MAX: PICTURES_BYTES_MAX,
+} = BOARD_CATALOG.limits;
+
+// images() and imageFiles() each return one entry per source id, including
+// the question's pictures. Missing files still count toward placements.
+export function pictureBytesRefusal(
+  images: ReadonlyArray<{ file?: Blob | null }>,
+  adding = 0
+) {
+  const total = images.reduce(
+    (sum, { file }) => sum + (file?.size ?? 0),
+    adding
+  );
+  return total > PICTURES_BYTES_MAX
+    ? m.drawing_pictures_too_large({ max: PICTURES_BYTES_MAX / (1 << 20) })
+    : null;
+}
 
 /** Why a pasted picture can't land on `board` holding `held` picture blocks
  * (those still landing counted): a drawn sample takes none of its own (Epo

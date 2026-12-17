@@ -105,7 +105,7 @@ it('opens each activity row on its file or material', () => {
     ownerName: 'Ms Wong',
   };
   const html = render();
-  expect(html).toContain('href="?file=f_1"');
+  expect(html).toContain('href="?file=f_1&amp;office=pptx"');
   expect(html).toContain('href="?material=m_1"');
 });
 

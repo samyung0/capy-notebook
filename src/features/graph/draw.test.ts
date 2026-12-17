@@ -221,6 +221,13 @@ describe('each element kind draws its path', () => {
       points: ['a', 'o', 'b'] as [string, string, string],
       type: 'angle' as const,
     };
+    const larger = drawn(...corner, {
+      ...angle,
+      arcScale: 2,
+      labelDistance: 0.5,
+    });
+    expect(ink(larger)[0]).toContain('A48 48');
+    expect(larger).toContain('x="135.5" y="85.3"');
     const twice = drawn(...corner, { ...angle, arcs: 2 });
     expect(ink(twice)).toEqual([
       'M124 100A24 24 0 0 0 117 83M128 100A28 28 0 0 0 119.8 80.2',

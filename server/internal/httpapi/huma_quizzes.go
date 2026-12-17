@@ -263,6 +263,9 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	if err != nil {
 		return nil, gradeRequestError(err)
 	}
+	if err := a.checkPlanPictures(ctx, plan); err != nil {
+		return nil, err
+	}
 	// A quick check in a note keeps nothing, drawings included.
 	keep := quiz.ParentMaterialID == ""
 	if keep && len(plan.drawings) > 0 {

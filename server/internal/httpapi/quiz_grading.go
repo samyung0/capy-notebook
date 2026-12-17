@@ -232,6 +232,18 @@ func gradeRequestError(err error) error {
 	return hErr(err)
 }
 
+// checkPlanPictures holds each drawn answer in plan to the board's picture
+// count and byte budget, the question's own pictures included, so every
+// grading path refuses the same answer.
+func (a *api) checkPlanPictures(ctx context.Context, plan gradePlan) error {
+	for partID, drawing := range plan.drawings {
+		if err := a.s.CheckDrawingPictures(ctx, plan.questions, partID, drawingSizes(drawing.Pictures)); err != nil {
+			return hErr(err)
+		}
+	}
+	return nil
+}
+
 // gradingLimitError is the refusal past the signed-in daily part cap.
 func gradingLimitError() error {
 	return limitError("grading_limit", "today's grading limit is reached; it resets at midnight UTC")
@@ -808,7 +820,7 @@ func (a *api) gradeAnonymousQuiz(ctx context.Context, in *gradeAnonymousQuizInpu
 	if err != nil {
 		return nil, storedContentError(ctx, id, err)
 	}
-	return gradeAnonymous(quiz.Questions, in.Body)
+	return a.gradeAnonymous(ctx, quiz.Questions, in.Body)
 }
 
 // gradeAnonymousNoteQuiz grades a quiz the shared note embeds and references;
@@ -822,14 +834,14 @@ func (a *api) gradeAnonymousNoteQuiz(ctx context.Context, in *gradeAnonymousNote
 	if err != nil {
 		return nil, storedContentError(ctx, id, err)
 	}
-	return gradeAnonymous(stored, in.Body)
+	return a.gradeAnonymous(ctx, stored, in.Body)
 }
 
 // gradeAnonymous checks one question against the stored questions. Closed parts
 // mark here; no model reads an open answer, so an answered open part comes back
 // Not marked, with the marking points and solution any check reveals. Nothing is
 // stored.
-func gradeAnonymous(stored json.RawMessage, body apimodel.GradeAnonymousQuizReq) (*gradedQuestionOutput, error) {
+func (a *api) gradeAnonymous(ctx context.Context, stored json.RawMessage, body apimodel.GradeAnonymousQuizReq) (*gradedQuestionOutput, error) {
 	qs, err := decodeStoredQuestions(stored)
 	if err != nil {
 		return nil, hErr(err)
@@ -841,6 +853,9 @@ func gradeAnonymous(stored json.RawMessage, body apimodel.GradeAnonymousQuizReq)
 	plan, err := planGrading([]map[string]any{q}, body.Answers, sampleOwner{})
 	if err != nil {
 		return nil, gradeRequestError(err)
+	}
+	if err := a.checkPlanPictures(ctx, plan); err != nil {
+		return nil, err
 	}
 	graded, correct, total := gradedWithModel(plan, nil)
 	if total <= 0 {

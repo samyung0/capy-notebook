@@ -552,7 +552,13 @@ function drawShapeMarks(
 function drawConnector([from, to]: [Vec, Vec], fields: Fields, pen: Pen) {
   const width = Math.max(Number(fields.strokeWidth) || 2, pen.pixel);
   const stroke = colour(fields.stroke, INK);
-  let out = `<path d="M${num(from[0])} ${num(from[1])}L${num(to[0])} ${num(to[1])}" stroke="${stroke}" stroke-width="${num(width)}"/>`;
+  const dash =
+    fields.strokeStyle === 'dot'
+      ? ` stroke-linecap="round" stroke-dasharray="1 ${num(width * 2 + 2)}"`
+      : fields.strokeStyle === 'dash'
+        ? ' stroke-dasharray="12 12"'
+        : '';
+  let out = `<path${dash} d="M${num(from[0])} ${num(from[1])}L${num(to[0])} ${num(to[1])}" stroke="${stroke}" stroke-width="${num(width)}"/>`;
   const head = (tip: Vec, tail: Vec) => {
     const angle = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]);
     const size = width * 3 + 6;
@@ -694,7 +700,12 @@ function drawSolid({ h, w, x, y }: Box, fields: Fields, pen: Pen) {
   const scale = solidCardScale(w, h);
   const figure = cardFigure(
     fields.form as SolidForm,
-    { pitch: Number(fields.pitch), yaw: Number(fields.yaw) },
+    {
+      depthAngle: Number(fields.depthAngle ?? 45),
+      depthScale: Number(fields.depthScale ?? 0),
+      pitch: Number(fields.pitch),
+      yaw: Number(fields.yaw),
+    },
     fields.hiddenEdges as HiddenEdges,
     listOf<SolidMark>(fields.marks),
     w / scale,

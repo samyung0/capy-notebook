@@ -227,7 +227,7 @@ func (p Projection) EditorAssetIDs() []string {
 }
 
 // CanvasPictureIDs is CanvasPictureIDs for the projection's value.
-func (p Projection) CanvasPictureIDs() []string {
+func (p Projection) CanvasPictureIDs() [][]string {
 	return canvasPictureIDs(p.value)
 }
 
@@ -1666,7 +1666,7 @@ func editorAssetIDs(nodes []map[string]any) []string {
 // CanvasPictureIDs returns the picture assets the drawn canvases of a
 // document's quiz questions name (questions.QuestionPictures, Epo 2026-12-10,
 // P8), which a save checks.
-func CanvasPictureIDs(raw string) ([]string, error) {
+func CanvasPictureIDs(raw string) ([][]string, error) {
 	doc, err := Parse(raw)
 	if err != nil {
 		return nil, err
@@ -1674,8 +1674,8 @@ func CanvasPictureIDs(raw string) ([]string, error) {
 	return canvasPictureIDs(doc.Value), nil
 }
 
-func canvasPictureIDs(nodes []map[string]any) []string {
-	var ids []string
+func canvasPictureIDs(nodes []map[string]any) [][]string {
+	var ids [][]string
 	var collect func(map[string]any)
 	collect = func(node map[string]any) {
 		if q, ok := node["question"].(map[string]any); ok && node["type"] == "quiz_question" {

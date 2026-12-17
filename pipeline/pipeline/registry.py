@@ -257,47 +257,6 @@ class Registry:
         provider_slug, model_slug, version = self.default_pin(slot)
         return self.get(provider_slug, model_slug, version)
 
-    def resolve_user(
-        self, provider_slug: str | None, model_slug: str | None, slot: Slot
-    ) -> ModelConfig:
-        if not provider_slug or not model_slug:
-            raise RegistryError(f"empty preference for {slot}")
-        return self._latest_enabled(provider_slug, model_slug, slot)
-
-    def _latest_enabled(
-        self, provider_slug: str, model_slug: str, slot: Slot
-    ) -> ModelConfig:
-        with self._lock:
-            best: ModelConfig | None = None
-            for spec in self._by_pin.values():
-                if (
-                    spec.provider_slug == provider_slug
-                    and spec.model_slug == model_slug
-                    and spec.enabled
-                    and spec.allows(slot)
-                    and (best is None or spec.version > best.version)
-                ):
-                    best = spec
-        if best is not None:
-            return best
-        with db.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                _select_cols
-                + """
-                 WHERE provider_slug=%s AND model_slug=%s
-                   AND enabled AND %s = ANY(slots)
-                 ORDER BY version DESC LIMIT 1
-                """,
-                (provider_slug, model_slug, slot),
-            )
-            row = cur.fetchone()
-        if not row:
-            raise RegistryError(f"no enabled {provider_slug}/{model_slug} for {slot}")
-        spec = _from_row(row)
-        with self._lock:
-            self._by_pin[spec.pin] = spec
-        return spec
-
 
 def _cached_rate_from_row(row: tuple[Any, ...]) -> int:
     if len(row) <= 14 or row[14] is None:

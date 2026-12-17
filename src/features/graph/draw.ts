@@ -21,6 +21,7 @@ import {
   type Frame,
   type Graph,
   type GraphElement,
+  type HatchStyle,
   LABEL_SIZE,
   type Vec,
 } from './model';
@@ -114,6 +115,7 @@ export function wrapLabel(
 }
 
 type Screen = {
+  hatchStyle?: HatchStyle;
   ctx: DrawContext;
   frame: Frame;
   paper: Paper;
@@ -141,6 +143,7 @@ export function drawGraph(
   const at: Screen = {
     ctx,
     frame,
+    hatchStyle: graph.board,
     paper,
     view,
     X: (x) => frame.x + (x - view.left) * view.ppuX,
@@ -156,6 +159,7 @@ export function drawGraph(
   else drawSquareGrid(at, graph.board);
   drawElements(at, graph.elements, refresh, shapes);
   ctx.restore();
+  if (graph.board.borderless) return;
   ctx.strokeStyle = paper.edge;
   ctx.lineWidth = 1;
   ctx.setLineDash([]);
@@ -240,14 +244,65 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
   const axisY = Y(0);
   ctx.strokeStyle = paper.axis;
   ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  if (!board.hideYAxis && axisX >= frame.x && axisX <= frame.x + frame.w) {
-    ctx.moveTo(axisX, frame.y);
-    ctx.lineTo(axisX, frame.y + frame.h);
+  const showY =
+    !board.hideYAxis && axisX >= frame.x && axisX <= frame.x + frame.w;
+  const showX =
+    !board.hideXAxis && axisY >= frame.y && axisY <= frame.y + frame.h;
+  if (board.axisArrows) {
+    ctx.fillStyle = paper.axis;
+    if (showY)
+      strokeLine(
+        ctx,
+        [
+          [axisX, frame.y + frame.h],
+          [axisX, frame.y],
+        ],
+        true
+      );
+    if (showX)
+      strokeLine(
+        ctx,
+        [
+          [frame.x, axisY],
+          [frame.x + frame.w, axisY],
+        ],
+        true
+      );
   }
-  if (!board.hideXAxis && axisY >= frame.y && axisY <= frame.y + frame.h) {
-    ctx.moveTo(frame.x, axisY);
-    ctx.lineTo(frame.x + frame.w, axisY);
+  ctx.beginPath();
+  const start = board.outsideTicks ? 0 : -3;
+  const end = start + 6;
+  if (showY) {
+    if (!board.axisArrows) {
+      ctx.moveTo(axisX, frame.y);
+      ctx.lineTo(axisX, frame.y + frame.h);
+    }
+    if (board.yTicks)
+      for (const y of ticks(bottom, top, stepY)) {
+        if (
+          (y === 0 && showX) ||
+          (board.axisArrows && Y(y) < frame.y + ARROW_LENGTH)
+        )
+          continue;
+        ctx.moveTo(axisX - start, Y(y));
+        ctx.lineTo(axisX - end, Y(y));
+      }
+  }
+  if (showX) {
+    if (!board.axisArrows) {
+      ctx.moveTo(frame.x, axisY);
+      ctx.lineTo(frame.x + frame.w, axisY);
+    }
+    if (board.xTicks)
+      for (const x of ticks(left, right, stepX)) {
+        if (
+          (x === 0 && showY) ||
+          (board.axisArrows && X(x) > frame.x + frame.w - ARROW_LENGTH)
+        )
+          continue;
+        ctx.moveTo(X(x), axisY + start);
+        ctx.lineTo(X(x), axisY + end);
+      }
   }
   ctx.stroke();
   if (board.hideNumbers) return;
@@ -264,6 +319,7 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
     for (const x of ticks(left, right, stepX))
       haloText(at, axisNumber(x, stepX), X(x), numbersY, 'center');
   if (board.hideYAxis) return;
+  const padding = board.yTicks && board.outsideTicks ? 10 : 7;
   for (const y of ticks(bottom, top, stepY)) {
     const text = axisNumber(y, stepY);
     // Left of the y axis; past the right edge, on it; with no room left of
@@ -274,9 +330,9 @@ function drawSquareGrid(at: Screen, board: Graph['board']) {
     }
     // 12 px Arial digits are under 7 px wide: an estimate, as previews have
     // nothing to measure with and draw many.
-    if (axisX - 7 - text.length * 7 < frame.x + EDGE_GAP)
+    if (axisX - padding - text.length * 7 < frame.x + EDGE_GAP)
       haloText(at, text, Math.max(axisX + 7, frame.x + EDGE_GAP), Y(y), 'left');
-    else haloText(at, text, axisX - 7, Y(y), 'right');
+    else haloText(at, text, axisX - padding, Y(y), 'right');
   }
 }
 
@@ -450,14 +506,17 @@ function arrowHead(ctx: DrawContext, from: Vec, tip: Vec, head: number) {
   ctx.fill();
 }
 
-function fillRegion({ ctx, frame }: Screen, hatched: boolean | undefined) {
+function fillRegion(
+  { ctx, frame, hatchStyle }: Screen,
+  hatched: boolean | undefined
+) {
   if (!hatched) {
     ctx.globalAlpha = SHADE;
     ctx.fill();
     ctx.globalAlpha = 1;
     return;
   }
-  hatchRegion(ctx, frame);
+  hatchRegion(ctx, frame, hatchStyle);
 }
 
 function closedShape(
@@ -916,6 +975,7 @@ function drawElement(
         Math.atan2(second[1] - vertex[1], second[0] - vertex[0]) -
           Math.atan2(first[1] - vertex[1], first[0] - vertex[0])
       );
+      const radius = ANGLE_RADIUS * (element.arcScale ?? 1);
       const arcs = element.arcs ?? 1;
       const square =
         !element.reflex &&
@@ -926,7 +986,7 @@ function drawElement(
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       if (square) {
-        const side = ANGLE_RADIUS * 0.7;
+        const side = radius * 0.7;
         ctx.moveTo(v[0] + u1[0] * side, v[1] + u1[1] * side);
         ctx.lineTo(
           v[0] + (u1[0] + u2[0]) * side,
@@ -938,7 +998,7 @@ function drawElement(
         // rest of the turn when reflex; equal angles take 2 or 3 arcs.
         const { a1, sweep } = angleSweep(u1, u2, element.reflex);
         for (let k = 0; k < arcs; k++) {
-          const r = ANGLE_RADIUS + k * ARC_GAP;
+          const r = radius + k * ARC_GAP;
           ctx.moveTo(v[0] + Math.cos(a1) * r, v[1] + Math.sin(a1) * r);
           ctx.arc(v[0], v[1], r, a1, a1 + sweep, sweep < 0);
         }
@@ -954,13 +1014,15 @@ function drawElement(
       [mx, my] = unit([mx, my]);
       const half =
         Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))) / 2;
-      const outer = ANGLE_RADIUS + (arcs - 1) * ARC_GAP;
-      const distance = element.reflex
-        ? outer * 1.6
-        : Math.min(
-            70,
-            Math.max(outer * 1.6, 15 / Math.tan(Math.max(half, 0.05)))
-          );
+      const outer = radius + (arcs - 1) * ARC_GAP;
+      const distance =
+        (element.labelDistance ?? 1) *
+        (element.reflex
+          ? outer * 1.6
+          : Math.min(
+              Math.max(70, outer * 1.6),
+              Math.max(outer * 1.6, 15 / Math.tan(Math.max(half, 0.05)))
+            ));
       if (element.reflex) [mx, my] = [-mx, -my];
       labels.push({
         align: 'center',

@@ -12,9 +12,6 @@ import "github.com/danielgtaylor/huma/v2"
 // open quiz answers (Epo 2026-11-04: the same pin).
 type Slot string
 
-// UserModelSlot is the subset exposed by the account model picker.
-type UserModelSlot Slot
-
 const (
 	SlotChat       = "chat"
 	SlotEditor     = "editor"
@@ -35,12 +32,6 @@ var allSlots = []Slot{
 	SlotRetrieval,
 	SlotCaptioning,
 	SlotRerank,
-}
-
-// The editor slot runs on its default pin (Epo 2026-10-28), so only chat is
-// picked per user.
-var userModelSlots = []UserModelSlot{
-	SlotChat,
 }
 
 // llmSlots are the slots served by a text model: they need a context window
@@ -152,20 +143,6 @@ func (Slot) Schema(r huma.Registry) *huma.Schema {
 	if r.Map()[name] == nil {
 		values := make([]any, len(allSlots))
 		for index, slot := range allSlots {
-			values[index] = string(slot)
-		}
-		r.Map()[name] = &huma.Schema{Type: huma.TypeString, Enum: values}
-	}
-	return &huma.Schema{Ref: "#/components/schemas/" + name}
-}
-
-// Schema keeps the user-selectable subset separate from operator-only model
-// slots while still generating one reusable frontend type.
-func (UserModelSlot) Schema(r huma.Registry) *huma.Schema {
-	const name = "UserModelSlot"
-	if r.Map()[name] == nil {
-		values := make([]any, len(userModelSlots))
-		for index, slot := range userModelSlots {
 			values[index] = string(slot)
 		}
 		r.Map()[name] = &huma.Schema{Type: huma.TypeString, Enum: values}

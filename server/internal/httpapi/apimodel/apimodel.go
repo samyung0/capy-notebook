@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
-	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -118,35 +117,6 @@ type (
 type MCPConnectionList struct {
 	URL         string          `json:"url,omitempty" doc:"The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP"`
 	Connections []MCPConnection `json:"connections" nullable:"false" doc:"Newest first, revoked and lapsed ones included"`
-}
-
-type ModelThinking struct {
-	Levels  []string `json:"levels" nullable:"false"`
-	Default string   `json:"default"`
-}
-
-type ModelOption struct {
-	ProviderName string         `json:"providerName"`
-	ModelName    string         `json:"modelName"`
-	ModelSlug    string         `json:"modelSlug"`
-	IsDefault    bool           `json:"isDefault"`
-	ProviderSlug string         `json:"providerSlug"`
-	Thinking     *ModelThinking `json:"thinking,omitempty"`
-}
-
-type ModelsResponse struct {
-	Models           []ModelOption `json:"models" nullable:"false"`
-	SelectedModel    models.Ref    `json:"selectedModel"`
-	DefaultModel     models.Ref    `json:"defaultModel"`
-	SelectedThinking string        `json:"selectedThinking"`
-}
-
-// SetModelPrefsReq patches Settings → LLM. Omitted fields are left as they
-// are, so one control cannot reset another.
-type SetModelPrefsReq struct {
-	ChatModel     *models.Ref `json:"chatModel,omitempty"`
-	ChatThinking  *string     `json:"chatThinking,omitempty"`
-	NoteAIEnabled *bool       `json:"noteAiEnabled,omitempty"`
 }
 
 // SourceUploadPolicy describes the server-owned file allowlist and parser

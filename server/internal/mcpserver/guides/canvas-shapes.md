@@ -42,6 +42,7 @@ A line or arrow. Its ends place it, so it has no box:
 ```
 
 - An end is `{"id": "<record id>"}`, joined to the side of that record facing the other end; `{"id", "position": [rx, ry]}`, a point of the record's box from 0 to 1 across and down (`[0.5, 0]` its top middle); or `{"position": [x, y]}`, a free point on the board. A joined end follows its record when it moves.
+- strokeStyle `"dot"` distinguishes construction lines from `"dash"` hidden edges. The regular line style is `"solid"`. For a line inside a solid, use a segment mark so its endpoints follow rotation.
 - mode: 0 straight, 1 elbowed, 2 curved.
 - frontEndpointStyle is the source end's mark, `"None"` unless set, and rearEndpointStyle the target's, `"Arrow"` unless set.
 - A label is text with labelXYWH `[0, 0, w, h]`, the label's size (Capy places it); without labelXYWH it does not show. It sits halfway along unless labelOffset `{"distance": d}` says otherwise, 0 at the source to 1 at the target. Its style is black 16 px unless labelStyle (color, fontFamily, fontSize, fontStyle, fontWeight and textAlign, all six) says otherwise.

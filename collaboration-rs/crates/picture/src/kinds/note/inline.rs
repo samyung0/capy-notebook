@@ -9,7 +9,7 @@
 //! space taking room, and between any two graphemes when nothing else fits.
 //! An empty one is a line of a zero-width space. Lines are the block's
 //! `line-height` apart, each run's box set in its line as Chrome sets it at
-//! a device scale of 2 ([DEVICE_SCALE]).
+//! a device scale of 2, independent of capture density.
 //!
 //! A tab stops every `tab-size` spaces from the row's start. A footnote is
 //! its node (an atomic inline in padding), a formula its node (an
@@ -41,10 +41,6 @@ use crate::geometry::Matrix;
 use crate::kinds::formula::{self, Drawn, Host, Step};
 use crate::text::{Font, graphemes, line_breaks};
 
-/// The device pixel ratio the page is laid out at: Chrome rounds font
-/// metrics in device pixels, so text sits up to half a pixel from where a
-/// ratio of 1 puts it. 2 is a Mac's and most phones'.
-pub const DEVICE_SCALE: f64 = 2.0;
 /// A board note's text face (`drawingBoard.css`).
 pub const TEXT_FAMILY: &str = "Google Sans Flex Soft";
 /// Inline code's face: the open one in `--affine-font-code-family`.

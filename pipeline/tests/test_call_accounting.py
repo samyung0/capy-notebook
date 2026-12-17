@@ -1000,6 +1000,36 @@ async def test_a_stream_failing_after_its_usage_bills_that_usage(monkeypatch):
     assert events[2] == ("release", call_id)
 
 
+async def test_a_call_past_its_thinking_limit_is_closed_and_abandoned(monkeypatch):
+    """A completion whose thinking text passes thinking_chars_max raises
+    ThinkingLimit on its one attempt: the provider's stream is closed where it is,
+    and with no usage sent the call is abandoned and its lease freed."""
+    events = _record_call_lifecycle(monkeypatch)
+    closed = []
+
+    async def stream(*_args, **_kwargs):
+        try:
+            for _ in range(10):
+                yield {"choices": [{"index": 0, "delta": {"reasoning": "x" * 40}}]}
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(models.elitellm, "stream", stream)
+    token = accounting.bind("cr_1")
+    try:
+        with pytest.raises(models.ThinkingLimit):
+            await models.complete_response(
+                [{"role": "user", "content": "hi"}],
+                model=_spec(),
+                thinking_chars_max=100,
+            )
+    finally:
+        accounting.reset(token)
+
+    assert closed == [True]
+    assert [event[0] for event in events] == ["open", "abandon", "release"]
+
+
 async def test_openrouter_serving_provider_is_recorded_as_served_by(monkeypatch):
     """OpenRouter names the provider that served the call on every response;
     it reaches usage_events.metadata as servedBy, from the gateway receipt

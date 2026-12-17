@@ -1,0 +1,180 @@
+{
+  "budget": 88,
+  "elements": [
+    {
+      "id": "dihedral",
+      "type": "solid",
+      "index": "a1",
+      "xywh": "[60,60,560,460]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "p0",
+          "kind": "pyramid",
+          "w": 5,
+          "h": 1.871
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "pa": {
+            "element": {
+              "id": "pa",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "planeAngle",
+              "at": [
+                {
+                  "corner": 4,
+                  "part": 0
+                },
+                {
+                  "corner": 1,
+                  "part": 0
+                },
+                {
+                  "corner": 0,
+                  "part": 0
+                },
+                {
+                  "corner": 2,
+                  "part": 0
+                }
+              ],
+              "text": "θ",
+              "arcScale": 1.5,
+              "labelDistance": 1.5
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "box",
+      "type": "statistics",
+      "index": "a2",
+      "xywh": "[820,650,910,470]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "box",
+        "values": [2, 5, 8, 9, 16],
+        "shallowBox": true,
+        "boldBox": true,
+        "noFill": true,
+        "noCaps": true,
+        "borderless": true
+      }
+    },
+    {
+      "id": "stem",
+      "type": "statistics",
+      "index": "a3",
+      "xywh": "[45,650,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "stemLeaf",
+        "rows": [
+          {
+            "stem": "2",
+            "leaves": "3 5 6 7"
+          },
+          {
+            "stem": "3",
+            "leaves": "2 3 3 6 8 9"
+          },
+          {
+            "stem": "4",
+            "leaves": ""
+          },
+          {
+            "stem": "5",
+            "leaves": "1 3"
+          },
+          {
+            "stem": "6",
+            "leaves": "0 0 4"
+          }
+        ],
+        "borderless": true,
+        "headings": {
+          "stem": "Stem (tens)",
+          "leaves": "Leaves (units)"
+        }
+      }
+    },
+    {
+      "id": "between",
+      "type": "plane",
+      "index": "a4",
+      "xywh": "[840,40,900,520]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "f": {
+            "element": {
+              "type": "expression",
+              "id": "f",
+              "latex": "y=x^2-1",
+              "fillRange": [-1, 1],
+              "fillTo": "g"
+            },
+            "order": "a00"
+          },
+          "g": {
+            "element": {
+              "type": "expression",
+              "id": "g",
+              "latex": "y=0",
+              "weight": 1
+            },
+            "order": "a01"
+          }
+        }
+      },
+      "ppu": 125,
+      "x0": -3.28,
+      "y0": 2.0,
+      "hideGrid": true,
+      "hideXAxis": false,
+      "hideYAxis": false,
+      "hideNumbers": true,
+      "xTicks": true,
+      "yTicks": true,
+      "outsideTicks": true,
+      "borderless": true,
+      "axisArrows": true
+    },
+    {
+      "id": "dotted",
+      "type": "connector",
+      "mode": 0,
+      "index": "a5",
+      "source": {
+        "position": [60, 584]
+      },
+      "target": {
+        "position": [1840, 584]
+      },
+      "strokeStyle": "dot",
+      "strokeWidth": 3,
+      "stroke": "#333333",
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "None",
+      "seed": 1
+    }
+  ]
+}

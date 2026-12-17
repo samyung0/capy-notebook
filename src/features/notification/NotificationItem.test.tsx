@@ -20,10 +20,6 @@ const sent: Pick<AppNotification, 'data' | 'kind'>[] = [
     data: { code: 'pending_edits_too_large', fileName: 'Notes' },
     kind: 'system',
   },
-  {
-    data: { code: 'model_deprecated', fromName: 'A', toName: 'B' },
-    kind: 'system',
-  },
   { data: { code: 'over_quota_started' }, kind: 'system' },
   {
     data: { code: 'over_quota_t7', graceEndsAt: '2026-10-20T00:00:00Z' },

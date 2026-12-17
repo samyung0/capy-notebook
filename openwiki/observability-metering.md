@@ -624,8 +624,9 @@ named provider directly. These exact routing exceptions are allowed:
   workspace's OpenAI-compatible base (`ALIBABA_MODELSTUDIO_URL` with
   `/compatible-mode/v1` replaced by `/compatible-api/v1/reranks`) with
   `ALIBABA_MODELSTUDIO_KEY`; the `alibaba` provider allows only that model.
-- `zai/glm-5.3-flash` keeps its `zai` catalog identity, credit rates and
-  capacity row but is served through OpenRouter (decision 2026-10-21): the
+- `zai/glm-5.3-flash` (no catalog or capacity row since migration `0222`, Epo
+  2026-12-15; its provider entry, route and certificate stay, unused) kept its
+  `zai` catalog identity, credit rates and capacity row but was served through OpenRouter (decision 2026-10-21): the
   request names OpenRouter's `z-ai/glm-5.3-flash`, routed to DigitalOcean, then
   Z.AI, with the platform key `OPENROUTER_API_KEY` (the `zai` provider's
   `platformEnv`). Earlier hops (DeepInfra, Tencent TokenHub, Relace from
@@ -653,13 +654,25 @@ named provider directly. These exact routing exceptions are allowed:
   (`https://openrouter.ai/api/v1/chat/completions`, platform-only
   `OPENROUTER_API_KEY`) with `reasoning: {enabled: false}` at `instant` (every
   caption, page read, summary and ghost-text call) and otherwise at the call's
-  effort (Make a quiz's page windows on 1017 at `mid`, sent as `medium`),
-  except MiniMax 3.1
-  Flash (`minimax/minimax-m3.1-flash`, a chat choice since 2026-10-24, Q224,
-  migration `0112_chat_sources.sql`), which sends the chat pin's effort
-  (`low`, `mid` as `medium`, `high`; `MINIMAX_EFFORTS`) at temperature 0.2 and
-  goes to Together, then DigitalOcean (Epo 2026-10-30; Wafer, its fallback
-  from 2026-10-25, stopped serving the model). Every OpenRouter
+  effort (Make a quiz's page windows at `mid`, sent as `medium`),
+  except the two pins that always reason, which send the chat pin's effort
+  (`low`, `mid` as `medium`, `high`; `EFFORT_ONLY`) and refuse any other level.
+  MiniMax 3.1 Flash (`minimax/minimax-m3.1-flash`, a chat choice from
+  2026-10-24, Q224, migration `0112_chat_sources.sql`, until migration `0222`
+  removed its catalog and capacity rows; its route stays, unused) ran at temperature 0.2
+  and goes to Together, then DigitalOcean (Epo 2026-10-30; Wafer, its fallback
+  from 2026-10-25, stopped serving the model). Muse Ember 1.1
+  (`meta/muse-ember-1.1`, chat's default from migration
+  `0221_chat_muse_ember.sql`, Epo 2026-12-15) goes to Meta alone: Google
+  Vertex's endpoint for it dropped `add_questions`' options and answers in 3
+  replays of 3. It ran on OpenRouter's free `meta/muse-ember-1.1:free` until
+  OpenRouter withdrew it; migration `0223_chat_muse_ember_paid.sql` moved the
+  row and its capacity to the paid slug (Epo 2026-12-16), at the same rates,
+  which already followed Meta's list price. Meta sends
+  Ember's thinking only as an encrypted `reasoning_details` item; the stream
+  assembler keeps encrypted items on the assistant message, so they go back on
+  the next tool round (about 50 input tokens a round), and readable items stay
+  out because their text already goes back as `reasoning`. Every OpenRouter
   model, GLM included, takes its provider list from `OPENROUTER_ROUTING` in
   `pipeline/elitellm/client.py`: an
   ordered `order` with `allow_fallbacks: false`, so OpenRouter tries the listed
@@ -667,13 +680,19 @@ named provider directly. These exact routing exceptions are allowed:
   only when every listed provider is busy. `deepseek/deepseek-v4-flash-0731`,
   the ingest descriptor pin, goes to Reka, then DigitalOcean, then StreamLake
   (decision 2026-10-20, after Relace's endpoint answered 429 for every summary;
-  each held 32 summary calls in flight without a 429 when probed that day);
+  each held 32 summary calls in flight without a 429 when probed that day;
+  migration `0222` gives a database built from migrations UAT's row);
   `deepseek/deepseek-v4.1-flash-1017`, the captioning pin for page reads and
-  image captions (decision 2026-10-19), the editor slot's ghost-text pin
-  (decision 2026-10-28) and the extraction slot's pin (Epo 2026-11-03), goes
-  to Wafer's US endpoint, then InferenceNet, then Cloudflare (Epo
-  2026-11-04), except Make a quiz's calls, which take the extraction slot's
-  own route, InferenceNet, then Cloudflare, then `wafer/us`
+  image captions (decision 2026-10-19) and the editor slot's ghost-text pin
+  (decision 2026-10-28; migration `0222` moves both defaults onto it, at
+  instant, in a database built from migrations, where they sat on direct
+  DeepSeek Flash and GLM), goes to Wafer's US endpoint, then InferenceNet, then
+  Cloudflare (Epo 2026-11-04); `deepseek/deepseek-v4.1-flash-1214`, the
+  extraction slot's pin from migration `0220` (Epo 2026-12-15), goes to
+  InferenceNet, then Inferact vLLM (`inferact-vllm`), then Cloudflare. 1017
+  served extraction from 2026-11-03 and keeps that slot, so Make a quiz moved
+  back onto it takes the extraction slot's own route, InferenceNet, then
+  Cloudflare, then `wafer/us`
   (`OPENROUTER_SLOT_ROUTING`, bound for the run with `bind_route_slot`; on
   Wafer two runs lost the open parts' model answers and one ran away). One
   model has two routes, so the catalog row, rates and pins stay one
@@ -701,13 +720,14 @@ named provider directly. These exact routing exceptions are allowed:
 No exception opens a general router path. Other DeepInfra, ZAI and
 OpenRouter slugs fail registry validation.
 A **slot** is a named place the product calls a model. Every slot holds one
-default pin; chat and editor also hold a per-user preference. Generate
+default pin, and no user chooses a model for any of them (chat's choice went
+in migration `0222`, Epo 2026-12-15; editor's in `0128`). Generate
 workflows run on the chat slot (migration `0044` merged the former `generate`
 slot into it; usage `surface` still records `generate`).
 The slots are `chat`, `editor`, `ingest`, `extraction` (Make a quiz's page
 windows, outline and answer-file parse, migration `0141`: a vision text slot
-on OpenRouter's DeepSeek V4.1 Flash 1017, never direct DeepSeek, Epo
-2026-11-03), `retrieval`
+on OpenRouter's DeepSeek V4.1 Flash, 1214 since migration `0220` and 1017
+before, never direct DeepSeek, Epo 2026-11-03 and 2026-12-15), `retrieval`
 (the workspace embedding model, used by ingest indexing and by chat/generate
 query embedding), `captioning` (the vision model used for standalone image
 uploads; embedded figure captioning was retired) and `rerank` (the
@@ -740,7 +760,11 @@ clean seed offers it for chat as well as captioning. Migration `0009` makes
 GLM the chat default, and `0116` moves the chat default and new accounts'
 chat pin to `deepseek/deepseek-flash` at its default high reasoning (Epo
 2026-10-25), refusing to run without an enabled chat row at high; existing
-accounts keep their pin. Migration `0010` replaces Flash Vision with
+accounts keep their pin. `0221` moves both to
+`openrouter/meta/muse-ember-1.1` at its default mid reasoning (Epo
+2026-12-15); DeepSeek Flash stays a chat choice. Ember's certification was
+recorded on Meta's endpoint (2026-12-15); `reasoning_details` is a continuity
+key for it. Migration `0010` replaces Flash Vision with
 `deepseek/deepseek-flash` (V4.1 Flash, text and vision), preserving versioned
 credit rates and other model choices. Existing Flash Vision preferences move
 to Flash 4.1. Migration `0012` deletes the retained Flash Vision rows and the
@@ -770,27 +794,21 @@ pinned pair that is not in cache is a point read of the table. A cache miss
 **never** falls back to the current default — that would quietly reprice an
 in-flight pin. Operators disable rows rather than deleting them for that
 reason (ops dashboard registry grid). In-flight assistant pins keep resolving
-via `Get` of the disabled row. Clearing a preference remaps users to the
-slot default. A registry save that moves a user off a model they can no
-longer use (`remapPrefsToDefaults` in `server/internal/ops/registry.go`)
-also writes one `model_deprecated` in-app notification per moved slot; it
-sends no email and is not pushed live (the ops process has no Redis), so it
-appears on the next load of the notifications page. A pref that still names an unusable key fails
-`model_unavailable`.
+via `Get` of the disabled row.
 
-Conversations do not snapshot a model. Each chat turn calls
-`ratesForSlot`, which reads `users.chat_model_provider_slug` and
-`users.chat_model_slug` (always set; populated
-from the registry slot default at account creation) and resolves the latest
-enabled version of that provider/model identity. The
+Users do not choose a chat model or its thinking (Epo 2026-12-15; a user who
+wants another model uses their own agent over MCP, [mcp.md](mcp.md)).
+Migration `0222` dropped `users.chat_model_provider_slug`, `chat_model_slug`
+and `user_model_reasoning`, with `GET /api/models` and `PATCH /api/me/models`,
+and with them the Ops remap of users off a removed chat model and its
+`model_deprecated` notification. Conversations do not snapshot a model. Each
+chat turn calls `ratesForSlot`, which resolves the chat slot's current default
+at that row's default thinking (Muse Ember 1.1 at mid since `0221`). The
 `{providerSlug, modelSlug, modelVersion, modelDisplayName}` tuple
-is written onto the **assistant message**. Settings changes apply to the next
-message in an existing thread. Generate resolves the
-same chat pair and chat thinking per request. The browser cannot choose a model per message.
-The chat preference is edited in **Settings → LLM** (`GET /api/models`,
-`PATCH /api/me/models`). Empty preference writes are rejected, and a `PATCH`
-only touches the fields it names. The same `PATCH` carries the note AI switch
-(`noteAiEnabled`, `users.note_ai_enabled`, off by default). Note ghost text
+is written onto the **assistant message**, so an Ops change of the default
+applies from the next message in an existing thread. Generate resolves the
+same default per request. Settings → LLM holds only the note AI switch
+(`PATCH /api/me/note-ai`, `users.note_ai_enabled`, off by default). Note ghost text
 (`/ai/copilot`) has no per-user model (Epo 2026-10-28): it always runs on the
 editor slot's default pin, `deepseek/deepseek-v4.1-flash-1017`, with reasoning
 off (`instant`). It is the highest-call-volume path per user, about 0.08
@@ -906,7 +924,7 @@ preference.
 
 Nothing resolves a slot default on the way to a provider call. `resolve_pinned`
 in the pipeline requires an exact `(key, version)` for every slot, and a pin
-or preference that cannot be loaded fails the request (`model_unavailable`) or
+that cannot be loaded fails the request (`model_unavailable`) or
 the job. There is no Flash fallback.
 
 Per-model credit multipliers live on the config row as three rates: input,
@@ -920,12 +938,18 @@ peak price on its own API, $0.30 / $0.006 / $1.20 per million, Epo's rate
 InferenceNet, version 7 at this rate on DeepSeek's API and version 8 at
 300 / 8 / 1400 on the Morph-then-Cloudflare route), OpenRouter
 DeepSeek V4 Flash 0731 42 / 12 / 1056 (Reka's list price, its first route,
-decision 2026-10-20), V4.1 Flash 1017 200 / 20 / 1200 for every use (Epo
+decision 2026-10-20; migration 0222 seeds a fresh database's row at it), V4.1 Flash 1017 200 / 20 / 1200 for every use (Epo
 2026-11-04: the highest of its providers' list prices in each column,
 Cloudflare's $0.10 input and $0.60 output and Wafer's $0.010 cached input;
 160 / 16 / 1000, InferenceNet's list price, from decision 2026-10-21; migration
-0141 seeds a fresh database's row at it), MiniMax 3.1 Flash 300 / 30 /
-1200 (Together's list price, which DigitalOcean matches, 2026-10-24), embedding 40,
+0141 seeds a fresh database's row at it), V4.1 Flash 1214 300 / 18 / 1396
+(migration 0220, Make a quiz alone: the highest of its route's list prices in
+each column, Cloudflare's $0.15 input and InferenceNet's $0.009 cached input and
+$0.698 output), MiniMax 3.1 Flash 300 / 30 /
+1200 (Together's list price, which DigitalOcean matches, 2026-10-24), Muse Ember
+1.1 140 / 14 / 700 (migration 0221: Meta's list price for 1.1, $0.07 input and
+$0.35 output, and cached input at a tenth of input, Epo 2026-12-15; OpenRouter's
+free slug costs us nothing for now), embedding 40,
 reranker 200 (Alibaba qwen3-rerank's $0.10, migration 0134).
 While there is no production data these values are set directly in the UAT
 database, so a database built from migrations still seeds the older rates.
@@ -945,8 +969,9 @@ than reported input is still refused as
 `cached_gt_input` and charged in full.
 There is no BYOK (Q290): users cannot bring their own provider keys, every
 model session is platform-paid, and a catalog row's only switch is `enabled`.
-UAT's catalog has only GLM-5.3-Flash, DeepSeek Flash, the embedding,
-reranker and descriptor rows. Every row carries credit rates
+UAT's catalog (after migration `0222`) has Muse Ember 1.1, OpenRouter's
+DeepSeek 0731, 1017 and 1214 rows, DeepSeek Flash (no slot's default), the
+embedding and the reranker. Every row carries credit rates
 (`model_configs_credit_rates_check`): chat/generate/editor/
 ingest/vision rows need input, cached-read, and output all > 0. Embedding needs
 input > 0; cached-read and output may be 0.
@@ -2007,11 +2032,10 @@ picture decodes run on a pool of two threads of their own
 independently of versioned `model_configs`. Ops exposes the required field in
 the model form, including for existing embedding models; capacity-only edits
 do not create a catalog version. A row's capacity is keyed on its catalog
-identity, shared across its versions: GLM uses `zai:glm-5.3-flash` (earlier
-`relace:`, `tencent:` and `deepinfra:` rows are history and unused). Each
-environment's database holds its own limits; no capacity values are seeded
-across environments, so the `zai` GLM capacity row must be created in Ops
-before GLM traffic.
+identity, shared across its versions (GLM's `zai:`, `relace:` and `tencent:`
+rows went with it in migration `0222`). Each environment's database holds its
+own limits; no capacity values are seeded across environments except the ones
+migrations name (0731 and Muse Ember), so set the rest in Ops before traffic.
 An enabled platform model missing capacity or a provider credential has a
 clickable warning icon in the registry. It opens a dialog listing the missing
 configuration for that model.
@@ -2077,23 +2101,22 @@ sends at most `CAPY_VLM_PAGES_PER_JOB` reads at once.
 
 Before enabling traffic, configure the environment's limits in Ops. The opt-in
 `deploy/model-capacities.sql` fills only missing rows: DeepSeek Flash 40 (on
-DeepSeek's API, whose account allows 2500; chat and Generate only, Epo
-2026-10-29), GLM 150 (still keyed `zai/glm-5.3-flash`), OpenRouter DeepSeek V4
-Flash 0731 32 and V4.1 Flash 1017 84 (Epo 2026-11-04, raised from 40 with 20
+DeepSeek's API, whose account allows 2500; Epo 2026-10-29; it defaults no slot
+since migration `0222`, direct DeepSeek serving web search alone), OpenRouter DeepSeek V4
+Flash 0731 32 (which migration `0222` also sets where none exists), V4.1 Flash 1214 84 (Make a quiz alone; migration `0220` copies
+1017's row where one exists) and V4.1 Flash 1017 84 (Epo 2026-11-04, raised from 40 with 20
 kept for interactive calls: Wafer took 100 grading calls at once with no error,
 its latency doubling from about 60 in flight, and InferenceNet takes the
 overflow past about 100; the shared OpenRouter account's 100 is split
 production 84, UAT 16, local development not counted; page reads count in it),
-MiniMax 3.1 Flash 16 (chat only; Together and DigitalOcean each held
-16 calls at once in the 2026-10-30 probe), Qwen embedding 200, Alibaba
+Muse Ember 1.1 64 (chat's default;
+set by migration `0221`, Epo 2026-12-15; the free Meta
+endpoint took 32 to 256 grading calls at once without a refusal on 2026-12-15,
+though from 64 some slowed to about 16 tokens a second), Qwen embedding 200, Alibaba
 qwen3-rerank 64. Existing settings remain, so an environment that already has
 rows changes them in Ops. DeepSeek and DeepInfra totals follow their published
-account/model concurrency limits. GLM's 150 (decision 2026-10-21):
-DigitalOcean held 150 in flight for 66 s with no error and a first-token p95 of
-2.2 s, and answered 250 at once, but half of those waited past the 15 s
-first-event bound. Migration `0097` (2026-10-20) copied an existing
-`relace/glm-5.3-flash` row to `zai/glm-5.3-flash` capped at 48; the relace and
-`tencent` rows are history. GLM 429s appear under Health "Busy models". An
+account/model concurrency limits. GLM had 150 (decision 2026-10-21) until
+migration `0222` removed it. A model's 429s appear under Health "Busy models". An
 interactive 429 fails at once with the busy message when its `Retry-After` is
 past the 3 s interactive retry budget; ingest calls wait and retry within
 their 120 s budget. See the script for assumptions and official sources; split

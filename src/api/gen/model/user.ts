@@ -7,7 +7,6 @@
 import type { AccountStatus } from './accountStatus.ts';
 import type { Customization } from './customization.ts';
 import type { PlanTier } from './planTier.ts';
-import type { Ref } from './ref.ts';
 import type { StudyPreferences } from './studyPreferences.ts';
 import type { SubscriptionStatus } from './subscriptionStatus.ts';
 import type { UserChatSendKey } from './userChatSendKey.ts';
@@ -19,7 +18,6 @@ export interface User {
   account: AccountStatus;
   avatarIconId?: string;
   avatarUrl?: string;
-  chatModel: Ref;
   chatSendKey: UserChatSendKey;
   chatSteps: UserChatSteps;
   classLabel?: string;

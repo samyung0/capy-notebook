@@ -552,11 +552,11 @@ func TestABoardsPicturesAreStoredWithItAndReadByItsLinks(t *testing.T) {
 	with := func(pictures ...map[string]any) map[string]any {
 		return map[string]any{"board": done["board"], "image": done["image"], "pictures": pictures}
 	}
-	many := make([]map[string]any, 11)
+	many := make([]map[string]any, 17)
 	for i := range many {
 		many[i] = picture("hash" + string(rune('a'+i)))
 	}
-	expectStatus(t, doReq(t, h, http.MethodPut, path, "u_viewer", with(many...)), http.StatusUnprocessableEntity, "eleven pictures")
+	expectStatus(t, doReq(t, h, http.MethodPut, path, "u_viewer", with(many...)), http.StatusUnprocessableEntity, "seventeen pictures")
 	expectStatus(t, doReq(t, h, http.MethodPut, path, "u_viewer", with(map[string]any{
 		"sourceId": "hashA", "data": base64.StdEncoding.EncodeToString([]byte("not an image")),
 	})), http.StatusBadRequest, "a picture that is no image")

@@ -1978,6 +1978,7 @@ const BLOCKSUITE_ENUMS: Partial<
   Record<keyof typeof ENUMS, (string | number)[]>
 > = {
   connectorMode: numbers(ConnectorMode),
+  connectorStrokeStyle: values(StrokeStyle),
   fontStyle: values(FontStyle),
   fontWeight: values(FontWeight),
   labelAnchor: values(ConnectorLabelOffsetAnchor),
@@ -1988,7 +1989,7 @@ const BLOCKSUITE_ENUMS: Partial<
   pointStyle: values(PointStyle),
   shapeStyle: values(ShapeStyle),
   shapeType: values(ShapeType),
-  strokeStyle: values(StrokeStyle),
+  strokeStyle: values(StrokeStyle).filter((style) => style !== StrokeStyle.Dot),
   textAlign: values(TextAlign),
   textResizing: numbers(TextResizing),
   textVerticalAlign: values(TextVerticalAlign),

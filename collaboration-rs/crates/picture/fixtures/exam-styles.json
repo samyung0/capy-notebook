@@ -1,0 +1,253 @@
+{
+  "budget": 1278,
+  "elements": [
+    {
+      "id": "cutaway",
+      "type": "solid",
+      "index": "a1",
+      "xywh": "[40,40,520,480]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "s0",
+          "faces": [[2, 1, 3, 4], [1, 0, 2], [3, 0, 1], [4, 0, 3], [2, 0, 4]],
+          "kind": "surface",
+          "vertices": [
+            [0, 3, 0],
+            [1.25, 0, 1.25],
+            [-1.25, 0, 1.25],
+            [1.25, 0, -1.25],
+            [-1.25, 0, -1.25]
+          ],
+          "discarded": [
+            [[-2.5, -3, 2.5], [2.5, -3, 2.5]],
+            [[2.5, -3, 2.5], [2.5, -3, -2.5]],
+            [[2.5, -3, -2.5], [-2.5, -3, -2.5]],
+            [[-2.5, -3, -2.5], [-2.5, -3, 2.5]],
+            [[2.5, -3, 2.5], [1.25, 0, 1.25]],
+            [[-1.25, 0, 1.25], [-2.5, -3, 2.5]],
+            [[2.5, -3, -2.5], [1.25, 0, -1.25]],
+            [[-2.5, -3, -2.5], [-1.25, 0, -1.25]]
+          ]
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 18,
+      "yaw": -30,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "hatched",
+      "type": "plane",
+      "index": "a2",
+      "xywh": "[620,40,620,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "f": {
+            "element": {
+              "type": "expression",
+              "id": "f",
+              "latex": "y=x^2-1",
+              "fillRange": [-1, 1],
+              "fillTo": "g",
+              "hatch": true
+            },
+            "order": "a00"
+          },
+          "g": {
+            "element": {
+              "type": "expression",
+              "id": "g",
+              "latex": "y=0",
+              "weight": 1
+            },
+            "order": "a01"
+          },
+          "A": {
+            "element": {
+              "type": "point",
+              "id": "A",
+              "coords": [1.5, 0]
+            },
+            "order": "a02"
+          },
+          "O": {
+            "element": {
+              "type": "point",
+              "id": "O",
+              "coords": [0, -1]
+            },
+            "order": "a03"
+          },
+          "B": {
+            "element": {
+              "type": "point",
+              "id": "B",
+              "coords": [-1.5, 0]
+            },
+            "order": "a04"
+          },
+          "OA": {
+            "element": {
+              "type": "segment",
+              "id": "OA",
+              "points": ["O", "A"]
+            },
+            "order": "a05"
+          },
+          "OB": {
+            "element": {
+              "type": "segment",
+              "id": "OB",
+              "points": ["O", "B"]
+            },
+            "order": "a06"
+          },
+          "aob": {
+            "element": {
+              "type": "angle",
+              "id": "aob",
+              "points": ["A", "O", "B"],
+              "label": "θ",
+              "arcScale": 2,
+              "labelDistance": 1.5
+            },
+            "order": "a07"
+          }
+        }
+      },
+      "ppu": 110,
+      "x0": -2.8,
+      "y0": 1.6,
+      "hideGrid": true,
+      "hideNumbers": true,
+      "borderless": true,
+      "denseHatch": true,
+      "darkHatch": true,
+      "thickHatch": true
+    },
+    {
+      "id": "box",
+      "type": "statistics",
+      "index": "a3",
+      "xywh": "[1300,40,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "box",
+        "values": [7, 15, 23, 37, 49],
+        "axis": {
+          "min": 0,
+          "max": 60,
+          "step": 10,
+          "divisions": 2,
+          "label": "Time (min)"
+        },
+        "titleAtEnd": true
+      }
+    },
+    {
+      "id": "bars",
+      "type": "statistics",
+      "index": "a4",
+      "xywh": "[40,600,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examBars",
+        "bars": [
+          {
+            "category": "A",
+            "height": 40,
+            "label": "8"
+          },
+          {
+            "category": "B",
+            "height": 86,
+            "label": "k"
+          },
+          {
+            "category": "C",
+            "height": 65,
+            "label": "13"
+          }
+        ],
+        "xLabel": "Group",
+        "yLabel": "Count",
+        "barWidth": "narrow",
+        "denseHatch": true,
+        "darkHatch": true,
+        "thickHatch": true
+      }
+    },
+    {
+      "id": "wide",
+      "type": "statistics",
+      "index": "a5",
+      "xywh": "[680,600,600,360]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "examBars",
+        "bars": [
+          {
+            "category": "P",
+            "height": 30,
+            "label": "6"
+          },
+          {
+            "category": "Q",
+            "height": 70,
+            "label": "14"
+          }
+        ],
+        "xLabel": "Team",
+        "yLabel": "Wins",
+        "barWidth": "wide"
+      }
+    },
+    {
+      "id": "ogive",
+      "type": "statistics",
+      "index": "a6",
+      "xywh": "[1300,460,600,500]",
+      "rotate": 0,
+      "seed": 1,
+      "data": {
+        "kind": "cumulativeFrequency",
+        "edges": [0, 10, 20, 30, 40, 50],
+        "frequencies": [4, 9, 15, 8, 4],
+        "xLabel": "Time (minutes)",
+        "yLabel": "Cumulative frequency",
+        "straight": true
+      }
+    },
+    {
+      "id": "roughdots",
+      "type": "connector",
+      "mode": 0,
+      "index": "a7",
+      "source": {
+        "position": [40, 562]
+      },
+      "target": {
+        "position": [1240, 562]
+      },
+      "strokeStyle": "dot",
+      "strokeWidth": 3,
+      "stroke": "#333333",
+      "rough": true,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "None",
+      "seed": 1,
+      "roughness": 1.4
+    }
+  ]
+}

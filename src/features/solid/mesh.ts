@@ -1,6 +1,7 @@
 import type {
   CornerRef,
   FaceRef,
+  PlacedMark,
   PointRef,
   SolidForm,
   SolidKind,
@@ -90,7 +91,9 @@ type PartShape = {
 };
 
 export type Solid = {
+  segments?: Map<string, [Vec3, Vec3]>;
   /** Each named corner, bottom up, as its default letter and first ref. */
+  discarded: [number, number][];
   corners: { letter: string; ref: CornerRef; vertex: number }[];
   /** Each edge (by its vertices' key) with the faces beside it, inside ones
    * left out. */
@@ -177,6 +180,7 @@ function build(form: SolidForm): Solid {
   const faces: MeshFace[] = [];
   const flats: Flat[] = [];
   const parts: PartShape[] = [];
+  const discarded: [number, number][] = [];
   const smooth = new Set<string>();
   const at = (p: Vec3) => vertices.push(p) - 1;
   /** The top face the next part stands on. */
@@ -275,6 +279,8 @@ function build(form: SolidForm): Solid {
       case 'surface': {
         const centre = mean(part.vertices);
         shape.corners = part.vertices.map((p) => at(sub(p, centre)));
+        for (const [a, b] of part.discarded ?? [])
+          discarded.push([at(sub(a, centre)), at(sub(b, centre))]);
         for (const face of part.faces)
           polygons.push(face.map((i) => shape.corners[i]));
         break;
@@ -525,7 +531,17 @@ function build(form: SolidForm): Solid {
     });
   }
 
-  return { corners, edges, faces, flats, markable, parts, smooth, vertices };
+  return {
+    corners,
+    discarded,
+    edges,
+    faces,
+    flats,
+    markable,
+    parts,
+    smooth,
+    vertices,
+  };
 }
 
 // ---------------------------------------------------------------- points
@@ -645,6 +661,39 @@ export const centreOf = (flat: Flat) =>
         : { u: 0.5, v: 0.5 }
       : { u: 0, v: 0 };
 
+// Segment dependencies need not be stored in creation order. Each pass must
+// settle at least one more line. Missing sources and cycles stay undefined.
+export function withSegments(base: Solid, marks: readonly PlacedMark[]): Solid {
+  const lines = marks.filter((m) => m.type === 'segment');
+  if (!lines.length && !base.segments) return base;
+  const segments = new Map<string, [Vec3, Vec3]>();
+  const solid = { ...base, segments };
+  let before: number;
+  do {
+    before = segments.size;
+    for (const line of lines) {
+      if (segments.has(line.id)) continue;
+      const a = pointOf(solid, line.from),
+        b = pointOf(solid, line.to);
+      if (a && b && !samePlace(a, b)) segments.set(line.id, [a, b]);
+    }
+  } while (segments.size > before && segments.size < lines.length);
+  return solid;
+}
+
+function intersection([a, b]: [Vec3, Vec3], [c, d]: [Vec3, Vec3]) {
+  const u = sub(b, a),
+    v = sub(d, c),
+    n = cross(u, v),
+    den = dot(n, n);
+  if (den <= 1e-18 * dot(u, u) * dot(v, v)) return null;
+  const t = dot(cross(sub(c, a), v), n) / den,
+    s = dot(cross(sub(c, a), u), n) / den;
+  if (t < -1e-9 || t > 1 + 1e-9 || s < -1e-9 || s > 1 + 1e-9) return null;
+  const p = lerp(a, b, t);
+  return samePlace(p, lerp(c, d, s)) ? p : null;
+}
+
 /** A stored point in the solid, or null where its part has no such place. */
 export function pointOf(solid: Solid, ref: PointRef): Vec3 | null {
   const part = solid.parts[ref.part];
@@ -662,6 +711,27 @@ export function pointOf(solid: Solid, ref: PointRef): Vec3 | null {
       solid.vertices[part.corners[b]],
       ref.t
     );
+  }
+  if ('segment' in ref) {
+    const line = solid.segments?.get(ref.segment);
+    if (!line) return null;
+    const [a, b] = line;
+    if ('t' in ref) return lerp(a, b, ref.t);
+    if ('other' in ref) {
+      const other = solid.segments?.get(ref.other);
+      return other ? intersection(line, other) : null;
+    }
+    const plane = flatOf(solid, { face: ref.plane, part: ref.part });
+    if (!plane) return null;
+    const { normal, point } = planeOf(solid, plane);
+    const dir = sub(b, a),
+      den = dot(dir, normal);
+    if (Math.abs(den) <= 1e-9 * length3(dir)) return null;
+    const hit = lerp(a, b, dot(sub(point, a), normal) / den);
+    // Bound successive extensions, including nearly parallel lines.
+    return length3(hit) <= 1e4 * Math.max(...solid.vertices.map(length3))
+      ? hit
+      : null;
   }
   const flat = flatOf(solid, ref);
   return flat ? onFlat(solid, flat, ref.u, ref.v) : null;

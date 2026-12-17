@@ -242,10 +242,6 @@ export const FILES_EDITABLE = false;
 export const user: Omit<User, 'account'> = {
   avatarIconId: 'avataaars-01',
   avatarUrl: '/icons/avataaars-01.svg',
-  chatModel: {
-    modelSlug: 'deepseek-flash',
-    providerSlug: 'deepseek',
-  },
   chatSendKey: 'enter',
   chatSteps: 'verbose',
   classLabel: 'Grade 11 · Science',
@@ -261,8 +257,6 @@ export const user: Omit<User, 'account'> = {
   studyPreferences: {},
   subscriptionStatus: 'active',
 };
-
-export const userThinking: Record<string, Record<string, string>> = {};
 
 export const workspaces: Workspace[] = [
   {
@@ -2681,17 +2675,6 @@ export const notifications: AppNotification[] = [
     memberAvatarUrl: '/icons/avataaars-02.svg',
     workspaceIconId: 'waves-01',
     workspaceName: 'Biology 101',
-  },
-  {
-    at: hours(5),
-    data: {
-      code: 'model_deprecated',
-      fromName: 'Previous model',
-      toName: 'GLM-5.3 Flash',
-    },
-    href: '/settings?tab=llm',
-    id: 'nt_3',
-    kind: 'system',
   },
   {
     at: hours(26),

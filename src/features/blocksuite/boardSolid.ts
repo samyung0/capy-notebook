@@ -105,6 +105,8 @@ export class SolidElementModel extends GfxPrimitiveElementModel<{
   hiddenEdges: HiddenEdges;
   index: string;
   marks: Entries;
+  depthScale: number;
+  depthAngle: number;
   pitch: number;
   rotate: number;
   seed: number;
@@ -151,6 +153,8 @@ export class SolidElementModel extends GfxPrimitiveElementModel<{
       this.form,
       turn.yaw,
       turn.pitch,
+      turn.depthAngle,
+      turn.depthScale,
       this.hiddenEdges,
       this.markList,
       w,
@@ -210,6 +214,12 @@ export class SolidElementModel extends GfxPrimitiveElementModel<{
   @observe(observeMarks)
   @field()
   accessor marks: Entries = new Y.Map();
+
+  @field()
+  accessor depthAngle = 45;
+
+  @field()
+  accessor depthScale = 0;
 
   @field()
   accessor pitch = DEFAULT_TURN.pitch;

@@ -209,6 +209,7 @@ export const connectorToolbarConfig = {
               @select=${onPickStrokeStyle}
               .lineSize=${strokeWidth}
               .lineStyle=${strokeStyle}
+              .lineStyles=${[StrokeStyle.Solid, StrokeStyle.Dash, StrokeStyle.Dot, StrokeStyle.None]}
             ></edgeless-line-styles-panel>
             <editor-toolbar-separator
               slot="separator"

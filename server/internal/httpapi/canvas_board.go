@@ -30,6 +30,9 @@ func (a *api) registerCanvasBoard(api huma.API) {
 	regWithMaxBody(api, http.MethodGet, "/api/canvases/{id}/records", "getCanvasRecords", tag,
 		"MCP only: the board of a canvas the caller holds as records, a page or one record, read through its room; with state, its whole Yjs state instead",
 		http.StatusOK, 0, a.getCanvasRecords, hidden)
+	regWithMaxBody(api, http.MethodPost, "/api/canvases/check", "checkNewCanvas", tag,
+		"MCP only: validate initial records on an empty workspace canvas", http.StatusOK,
+		materialRequestMaxBytes, a.checkNewCanvas, hidden)
 	regWithMaxBody(api, http.MethodPost, "/api/canvases/{id}/edit", "editCanvas", tag,
 		"MCP only: apply agent ops to a canvas the caller edits, all or none, through its room", http.StatusOK,
 		materialRequestMaxBytes, a.editCanvas, hidden)
@@ -92,6 +95,53 @@ func boardRefusal(refusal *store.EditRefusal) error {
 		Status: http.StatusConflict, Title: http.StatusText(http.StatusConflict), Detail: refusal.Message,
 		Errors: []*huma.ErrorDetail{{Message: string(refusal.Code), Value: refusal.Details}},
 	}
+}
+
+type checkCanvasInput struct {
+	Body struct {
+		WorkspaceID string           `json:"workspaceId,omitempty" maxLength:"64"`
+		Ops         []map[string]any `json:"ops" minItems:"1" maxItems:"50" nullable:"false"`
+	}
+}
+type checkCanvasOutput struct {
+	Body struct {
+		Valid bool `json:"valid"`
+	}
+}
+
+// Repeat authorization and validation on the write. A successful check never grants access.
+func (a *api) checkNewCanvas(ctx context.Context, in *checkCanvasInput) (*checkCanvasOutput, error) {
+	if err := mcpOnly(ctx); err != nil {
+		return nil, err
+	}
+	var canvas store.Canvas
+	canvas.CanvasWorkspaceID = in.Body.WorkspaceID
+	if canvas.CanvasWorkspaceID != "" {
+		if err := a.requireWorkspaceMember(ctx, canvas.CanvasWorkspaceID); err != nil {
+			return nil, err
+		}
+	}
+	for i, op := range in.Body.Ops {
+		if op["op"] != "add" {
+			return nil, canvasOpRefusal(i+1, "a new canvas takes add operations only")
+		}
+		if len(assetsIn(op)) > 0 {
+			return nil, canvasOpRefusal(i+1, "create the canvas first, upload its images, then add them with edit_canvas")
+		}
+	}
+	if err := a.checkCanvasOps(ctx, canvas, in.Body.Ops); err != nil {
+		return nil, err
+	}
+	if err := a.s.CheckNewCanvas(ctx, in.Body.Ops); err != nil {
+		var refusal *store.EditRefusal
+		if errors.As(err, &refusal) {
+			return nil, boardRefusal(refusal)
+		}
+		return nil, hErr(err)
+	}
+	var out checkCanvasOutput
+	out.Body.Valid = true
+	return &out, nil
 }
 
 type editCanvasInput struct {

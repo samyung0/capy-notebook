@@ -3235,6 +3235,14 @@ design, option d), and the nudge's release file on 2026-10-17.
   which read as empty, so UAT's coding quizzes are deleted by hand at that
   deploy (Epo 2026-12-15, as canvases at 44). `MIN_SOURCE` stays 52. The
   deploy request names "client protocol 55 -> 56, material 55 -> 56".
+  The exam styling round (Epo 2026-12-15) raises both to 57. An older
+  writer can drop plane settings, stem headings, cut outlines and angle
+  sizes. Source stays 52. The deploy request names "client protocol 56 -> 57,
+  material 56 -> 57".
+  Solid projections and dependent points (Epo 2026-12-16) raise the client
+  protocol and material minimum from 57 to 58. Older material tabs could
+  discard the new fields. Source stays 52. The deploy request names
+  "client protocol 57 -> 58, material 57 -> 58".
 
 #### When to bump
 
@@ -6727,10 +6735,19 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     face (an arm in the face two stacked parts share dashing), and the arc between them.
     A `planeAngle` uses a shared perpendicular foot when both projections
     coincide on the line segment. Otherwise the perpendiculars pass through
-    its midpoint and reach the sides of the two triangles. The second ray
-    reverses for an obtuse pair so the angle stays at most 90°. Existing mesh
+    its midpoint and reach the sides of the two triangles. Each ray stays on its selected
+    point’s side, preserving obtuse angles up to 180°. Existing mesh
     edges and segments supply any coincident strokes. Recompute from the
-    four points after dimension changes.
+    four points after dimension changes. A marked angle can independently
+    scale its arc and its label distance to 50%, 100%, 150%, 200% or 300%
+    (the board catalog's `angleScales`, which every layer reads).
+    On a polyhedral cut the teacher can retain the discarded edge portions
+    as a dotted outline. These segments rotate with the result and supply
+    no new selectable corners. A later edit carries them (`carryDiscarded`):
+    an end on a corner stays while the corner does and follows it through a
+    move, a free deform or Edit as text that keeps the corner count; a crease
+    or a second cut keeps the lines whose corners survive, beside the new
+    cut's own; a line whose corner is gone goes.
     Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.
@@ -6744,7 +6761,17 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     is locked. The top-left panel holds Solid, its sizes in steps of 0.5,
     controls for stacked parts, and Hidden edges. **Stack on top** adds
     the first compatible kind when space remains. **Yaw** and **Pitch**
-    in degrees share the drag controls' turn, saved on Done.
+    in degrees share the drag controls' turn, saved on Done. Done writes only
+    the settings changed in this editor, so a peer's change to the others
+    stays. Projection offers the ordinary orthographic view (keeping the
+    current yaw and pitch; a depth of 0% also returns to it), an isometric preset (yaw −45°,
+    pitch arctan(1/√2)) and Oblique. Oblique starts front-on with 50% depth
+    at 45°. At zero turn, the receding axis goes up right at 45° and up left
+    at 135°. A turn rotates the solid before projection. The optional
+    `depthScale` (0 to 1, 0 for orthographic) and `depthAngle` (−180° to
+    180° from screen right) travel with the saved view. Picking uses the
+    inverse projection. Below 420 px, View settings opens these controls.
+    At larger widths they stay visible. Zoom and card size are independent.
     With the selection cleared, Card preview draws the current turn and marks
     in the card's frame at board zoom. Drag to pan an oversized preview.
     Close or Escape returns to editing. At 100% an ordinary edge is 2 px
@@ -6771,6 +6798,21 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     in either direction. Enter a ratio, percentage or distance in cm. Apply
     saves one point at the fraction along the 3D edge, so resizing the solid
     preserves the proportion. Endpoints and existing points are excluded.
+    With added segments, Point also divides those segments and offers
+    Intersect. Choose two finite segments or a line through one segment and a
+    flat face's infinite plane. References store the segment mark id and
+    `t`, `other` (second segment id) or `plane` (face index on this part).
+    Other marks can reuse these places. The browser and Rust renderer resolve
+    them from the current 3D geometry in dependency order. Missing sources,
+    cycles, skew or parallel lines and nonunique intersections hide the result
+    and downstream marks. The panel warns until they resolve again, with
+    Remove undefined constructions to delete them (`undefinedMarks`), since
+    hidden marks still count toward the card's marks. The editor's
+    projection carries the added segments (`withSegments`), so Add dimension
+    and picking work on a segment ending at a dependent point; its length is
+    `segmentLength`. To bound
+    nearly parallel extensions, line–plane hits beyond 10,000 times the
+    furthest vertex radius from the centre are undefined.
     Label leader links a selected corner or point name to its projected anchor.
     Angle's first click takes a named point (corners, placed points, an
     apex), else a segment or edge (then a face: one the line has one end on and the
@@ -7386,7 +7428,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   with no observations stays flat. Readings between boundaries are estimates.
   The two line diagrams use a linear grid even when class widths differ.
   Stem-and-leaf diagrams keep up to
-  16 rows in the author's order, including empty rows, and a key.
+  16 rows in the author's order, including empty rows. Omit the key when
+  none is printed. Custom stem and leaf headings are a pair. A box can
+  be shallow, outlined, bold and capless, with the axis title at the end.
+  An exam bar chart can change bar width. A cumulative graph can join its
+  running totals by straight segments; its dialog is then titled a
+  cumulative frequency polygon, as HKDSE names it, and a curve otherwise.
+  Statistics and plane cards can drop the outer frame and use denser,
+  darker or thicker hatching. Cartesian axes also offer positive arrows
+  and independent tick marks, centred or one-sided. These are drawing
+  options. The student data entry restrictions still apply.
+  A free connector accepts a dotted stroke in addition to the existing
+  styles; a rough one draws its dots with round caps too. Dots on solid segments and plane marks remain independent.
   Save writes a single `data` field in one undo step so edges and frequencies
   cannot merge separately. If the card changed or disappeared during editing,
   the dialog keeps the draft for copying. A full board refuses a new diagram
@@ -7746,7 +7799,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     says what it brings onto a board, how a kept picture draws it and how a
     workspace list card draws it (todo-canvas-picture-renderer.md §12, Epo
     2026-12-11): `assets` (`file`: `none`, `picture` for a file named by
-    `sourceId`, `film`, `material` or `outside`; `counts`: one of a board's 10
+    `sourceId`, `film`, `material` or `outside`; `counts`: one of a board's 16
     pictures, today `affine:image` alone), `picture` (`itself`, `frame`,
     `nothing` for a group, the page and surface, `refused` exactly where the
     question board lacks the kind) and `card` (`sketch`, `frame`, `titled` for a
@@ -8610,13 +8663,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     an asset no block names, which the pruner's rule for it was not checked.
     On an **answer board** (`DrawingBoardScreen`) a picture is compressed as it lands
     (`shrink`: `fitImageOffThread` under `BOARD_IMAGE_MAX`, 1 MiB, from the board
-    catalog) and refused with a toast past `BOARD_IMAGES_MAX` (10, counting the ones of
-    the same drop still being compressed) or when no size fits; its block keeps
+    catalog) and refused with a toast past `BOARD_IMAGES_MAX` (16, counting the ones of
+    the same drop still being compressed), past 10 MiB in total or when no size fits; its block keeps
     BlockSuite's hash for good, and the file stays on the board. The device keeps each
     file once, beside the draft (`drawingPictures` in `localDb.ts`, by draft and id;
     `syncLocalDrawingPictures` adds the new ones and forgets the ones off the board),
     so a reload before Done loses none and a stroke rewrites no picture. Done checks the
-    count again, asks the board for every file (`imageFiles`, fetching a stored
+    count again and checks the byte total after asking the board for every file (`imageFiles`, fetching a stored
     drawing's not shown yet) and keeps them in the page's memory under the part's key
     (`holdDrawingPictures`); the value names them by that key (`pictures`), since files
     don't sit in an answer. An assignment's Done sends them in base64 with the board
@@ -8649,7 +8702,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     canvas), its pictures load from those assets (`useCanvasPictures`, through a shared
     page's asset route there). A student's board points to them (`pictures.pointed`,
     Epo 2026-12-10): Done leaves them out of what it holds and sends, so only the
-    student's own go with the answer, while the count of ten takes every picture on the
+    student's own go with the answer, while the count of sixteen takes every picture on the
     board; a stored drawing's reader gets them with its own from `GET
     /api/drawings/{id}`. A
     drawn sample answer's board takes none of its own (Epo 2026-11-10: the sample
@@ -8936,9 +8989,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   pictures, a picture too big), which agents' writes and the question
   route (`board_agent::server_drawn`) and the question validators read; Go's picture
   checks are `boardcatalog`'s `drawn.go`. The board counts its picture blocks
-  against the 10 (`pictureCount()`), as collab counts an agent's; Go and the
+  against the 16 (`pictureCount()`), as collab counts an agent's; Go and the
   question validators count the files a canvas names (Epo 2026-12-11). Past
-  them, every drawing says "…10 pictures…". The catalog also supplies
+  them, every drawing says "…16 pictures…". Repeated source ids use their bytes once toward the 10 MiB total,
+  including the pictures shared with an answer. The catalog also supplies
   the answer frame, marking image side, fade and the 64 nested levels and
   100 blocks a drawn note may contain. A note's child ids form a separate
   tree from the JSON that contains them. Done on a question's canvas checks the board once (`refused()` on the

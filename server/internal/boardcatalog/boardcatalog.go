@@ -10,6 +10,8 @@ package boardcatalog
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
@@ -71,7 +73,7 @@ var Values = []string{
 	"connection", "shadow", "labelStyle", "labelOffset", "labelConstraints",
 	"groupChildren", "mindmapChildren", "booleanMap",
 	"background", "edgeless",
-	"polygonCorners", "marksFrame", "solidForm", "pitch", "statisticsData",
+	"polygonCorners", "marksFrame", "solidForm", "depthScale", "depthAngle", "pitch", "statisticsData",
 	"card:link", "card:material", "card:picture",
 }
 
@@ -192,6 +194,23 @@ type Catalog struct {
 	// The emoji a picture may show, by code points: Noto Animated Emoji (Google, CC
 	// BY 4.0, credited on the Credits page), resized in public/emoji/noto.
 	Emoji []string `json:"emoji"`
+	// The sizes an angle mark's arc and label distance take (`arcScale`,
+	// `labelDistance` on graph angles and solid angle marks), as multiples of
+	// the drawn default (Epo 2026-12-15).
+	AngleScales []float64 `json:"angleScales"`
+}
+
+// AngleScale reports whether n is one of the catalog's angle mark sizes.
+func AngleScale(n float64) bool { return slices.Contains(Get().AngleScales, n) }
+
+// AngleScalesText lists the angle mark sizes for a refusal: "0.5, 1, 1.5, 2 or 3".
+func AngleScalesText() string {
+	scales := Get().AngleScales
+	text := make([]string, len(scales))
+	for i, n := range scales {
+		text[i] = strconv.FormatFloat(n, 'g', -1, 64)
+	}
+	return strings.Join(text[:len(text)-1], ", ") + " or " + text[len(text)-1]
 }
 
 // Range keeps a number of the kinds listed (every kind when none are) from Min
@@ -384,7 +403,7 @@ func Get() Catalog {
 				opt("roughness", "number"),
 				req("source", "connection"),
 				opt("stroke", "colour"),
-				opt("strokeStyle", "enum:strokeStyle"),
+				opt("strokeStyle", "enum:connectorStrokeStyle"),
 				opt("strokeWidth", "number"),
 				req("target", "connection"),
 				opt("text", "text"),
@@ -409,6 +428,14 @@ func Get() Catalog {
 			{Type: "plane", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
 				req("elements", "keyed:ELEMENTS_MAX:graphElement"),
 				opt("fit", "boolean"),
+				opt("axisArrows", "boolean"),
+				opt("borderless", "boolean"),
+				opt("darkHatch", "boolean"),
+				opt("denseHatch", "boolean"),
+				opt("outsideTicks", "boolean"),
+				opt("thickHatch", "boolean"),
+				opt("xTicks", "boolean"),
+				opt("yTicks", "boolean"),
 				opt("hideGrid", "boolean"),
 				opt("hideNumbers", "boolean"),
 				opt("hideXAxis", "boolean"),
@@ -448,6 +475,8 @@ func Get() Catalog {
 			// turn, its hidden edges and its keyed marks, naming parts and segments by
 			// id, twice the marks a card keeps in all.
 			{Type: "solid", Boards: both, Assets: noAssets, Picture: "itself", Card: "sketch", Keys: element(
+				opt("depthScale", "depthScale"),
+				opt("depthAngle", "depthAngle"),
 				req("form", "solidForm"),
 				req("hiddenEdges", "enum:hiddenEdges"),
 				req("marks", "keyed:SOLID_MARKS_KEPT_MAX:solidMark"),
@@ -540,7 +569,11 @@ func Get() Catalog {
 			"formula":    {"rotate": 0},
 			"group":      {},
 			"mindmap":    {"layoutType": 0, "style": 1},
-			"plane":      {"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false, "polar": false, "rotate": 0},
+			"plane": {
+				"axisArrows": false, "borderless": false, "darkHatch": false, "denseHatch": false,
+				"fit": false, "hideGrid": false, "hideNumbers": false, "hideXAxis": false, "hideYAxis": false,
+				"outsideTicks": false, "polar": false, "rotate": 0, "thickHatch": false, "xTicks": false, "yTicks": false,
+			},
 			"shape": {
 				"fillColor": "#fcd34d", "filled": false, "maxWidth": false, "padding": []any{10, 20},
 				"radius": 0, "rotate": 0, "roughness": 1.4, "shadow": nil, "shapeStyle": "General",
@@ -548,7 +581,7 @@ func Get() Catalog {
 				"textResizing": 1,
 			},
 			// SolidElementModel's own field defaults (boardSolid.ts).
-			"solid": {"hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
+			"solid": {"depthAngle": 45, "depthScale": 0, "hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
 			"text": {
 				"color":      map[string]any{"dark": "#ffffff", "light": "#000000"},
 				"fontFamily": "blocksuite:surface:Inter", "fontSize": 16, "fontStyle": "normal",
@@ -587,10 +620,11 @@ func Get() Catalog {
 				"rect", "ellipse", "diamond", "triangle", "rightTriangle",
 				"parallelogram", "trapezium", "pentagon", "hexagon", "polygon",
 			},
-			"strokeStyle":       {"dash", "none", "solid"},
-			"textAlign":         {"center", "left", "right"},
-			"textResizing":      {0, 1},
-			"textVerticalAlign": {"bottom", "center", "top"},
+			"strokeStyle":          {"dash", "none", "solid"},
+			"connectorStrokeStyle": {"dash", "dot", "none", "solid"},
+			"textAlign":            {"center", "left", "right"},
+			"textResizing":         {0, 1},
+			"textVerticalAlign":    {"bottom", "center", "top"},
 		},
 		Limits: map[string]int64{
 			// A chart's label characters (bar and pie labels). A plane holds a graph,
@@ -704,8 +738,9 @@ func Get() Catalog {
 			// A picture on an answer board or a question's canvas after
 			// compression, and how many a board holds (Epo 2026-12-10, P8; the
 			// workspace canvas's are editor assets, under the plan's image cap).
-			"BOARD_IMAGE_MAX":  fieldlimits.BoardPictureBytes,
-			"BOARD_IMAGES_MAX": fieldlimits.BoardPictures,
+			"BOARD_IMAGE_MAX":        fieldlimits.BoardPictureBytes,
+			"BOARD_IMAGES_MAX":       fieldlimits.BoardPictures,
+			"BOARD_IMAGES_BYTES_MAX": fieldlimits.BoardPicturesBytes,
 			// The long side every picture on a board is fitted within (the
 			// browser's fitImage, the gateway's imagecheck), which the picture
 			// renderer's decode keeps to.
@@ -722,6 +757,7 @@ func Get() Catalog {
 			"2728", "2b50", "1f389", "2705", "274c", "1f4a1", "1f9e0", "1f4da",
 			"1f3af", "1f680", "1f3c6", "1f947", "23f0", "1f4c8", "1f440", "1f308",
 		},
+		AngleScales: []float64{0.5, 1, 1.5, 2, 3},
 	}
 	c.Ranges = ranges(c.Limits, c.Defaults)
 	return c

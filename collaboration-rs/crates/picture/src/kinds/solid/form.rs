@@ -196,10 +196,13 @@ pub enum Side {
 /// Where a ref sits on its part (`PointRef`, `FaceRef`, and `LengthAt`'s
 /// part refs). Indices are kept as stored numbers: one that is not a corner
 /// or face of its part reads as missing there, as an array read does.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum At {
     /// A corner (`CornerRef`).
     Corner(f64),
+    Along(String, f64),
+    Crossing(String, String),
+    Through(String, f64),
     /// A share `t` along an edge from its first corner.
     Edge([f64; 2], f64),
     /// A place on a flat face: face, u, v.
@@ -213,12 +216,16 @@ pub enum At {
     /// A free label, in fractions of the card frame.
     Free([f64; 2]),
     /// A cut through a round part, located along its plane normal.
-    Section { t: f64, tilt: f64, bearing: f64 },
+    Section {
+        t: f64,
+        tilt: f64,
+        bearing: f64,
+    },
 }
 
 /// A ref on a part: stored, `P` is its place in the mark's `on` (a number);
 /// placed, the form's part it stands on (None for none).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Ref<P> {
     pub part: P,
     pub at: At,
@@ -392,6 +399,8 @@ impl<R> Body<R> {
 /// kind each was made on, and its refs by their place in `on`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
+    pub arc_scale: f64,
+    pub label_distance: f64,
     pub label_offset: Option<[f64; 2]>,
     pub size: Option<f64>,
     pub id: String,
@@ -402,6 +411,8 @@ pub struct Mark {
 /// A placed mark (`PlacedMark`): its refs on the form's parts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
+    pub arc_scale: f64,
+    pub label_distance: f64,
     pub label_offset: Option<[f64; 2]>,
     pub size: Option<f64>,
     pub id: String,
@@ -549,6 +560,19 @@ impl<'a> Fields<'a> {
             At::Corner(self.number("corner")?)
         } else if self.has("edge") {
             At::Edge(self.pair("edge")?, self.number("t")?)
+        } else if self.has("segment") {
+            let id = self.string("segment")?;
+            if self.has("other") {
+                At::Crossing(id, self.string("other")?)
+            } else if self.has("plane") {
+                At::Through(id, self.number("plane")?)
+            } else {
+                let t = self.number("t")?;
+                if !(0.0..=1.0).contains(&t) {
+                    return Err(self.wrong());
+                }
+                At::Along(id, t)
+            }
         } else {
             At::Spot(self.number("face")?, self.number("u")?, self.number("v")?)
         };
@@ -678,7 +702,28 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
     } else {
         None
     };
-    let fields = map.len() - usize::from(size.is_some()) - usize::from(label_offset.is_some());
+    let scale = |key: &str| {
+        if !f.has(key) {
+            return Ok(1.0);
+        }
+        let value = f.number(key)?;
+        if matches!(
+            kind.as_str(),
+            "angle" | "planeAngle" | "faceAngle" | "lineFace"
+        ) && board_catalog::ANGLE_SCALES.contains(&value)
+        {
+            Ok(value)
+        } else {
+            Err(f.wrong())
+        }
+    };
+    let arc_scale = scale("arcScale")?;
+    let label_distance = scale("labelDistance")?;
+    let fields = map.len()
+        - usize::from(f.has("arcScale"))
+        - usize::from(f.has("labelDistance"))
+        - usize::from(size.is_some())
+        - usize::from(label_offset.is_some());
     let text = || f.text();
     let body = match kind.as_str() {
         "name" => Body::Name {
@@ -864,6 +909,8 @@ pub fn read_mark(map: &HashMap<String, Any>, what: &str) -> Result<Mark, Refusal
         _ => return Err(f.wrong()),
     };
     Ok(Mark {
+        arc_scale,
+        label_distance,
         id,
         on,
         body,
@@ -931,9 +978,9 @@ pub fn placed_marks(form: &[Part], marks: &[Mark]) -> Vec<Placed> {
                 .collect::<Option<Vec<usize>>>()?;
             let body = mark.body.clone().with_refs(|stored: Ref<f64>| {
                 let part = index(stored.part).and_then(|i| parts.get(i).copied());
-                let down = part
-                    .filter(|&p| p > 0)
-                    .and_then(|p| across(form[p - 1].kind, stored.at, false).map(|at| (p, at)));
+                let down = part.filter(|&p| p > 0).and_then(|p| {
+                    across(form[p - 1].kind, stored.at.clone(), false).map(|at| (p, at))
+                });
                 match down {
                     Some((p, at)) => Ref {
                         part: Some(p - 1),
@@ -946,6 +993,8 @@ pub fn placed_marks(form: &[Part], marks: &[Mark]) -> Vec<Placed> {
                 }
             });
             Some(Placed {
+                arc_scale: mark.arc_scale,
+                label_distance: mark.label_distance,
                 size: mark.size,
                 label_offset: mark.label_offset,
                 id: mark.id.clone(),

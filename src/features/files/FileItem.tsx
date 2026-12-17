@@ -2,7 +2,11 @@ import { memo, useContext, useState } from 'react';
 import type { SourceFile, Workspace } from '@/api/types';
 import { ItemCard, ItemPick } from '@/components/app/ItemCard';
 import type { ListView } from '@/components/app/ListToolbar';
-import { fileCanClone, formatFileSize } from '@/features/files/fileUtils';
+import {
+  fileCanClone,
+  formatFileSize,
+  officeLinkHint,
+} from '@/features/files/fileUtils';
 import { toastLostAccess } from '@/features/files/lostAccess';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import { AddSourceDialog } from '@/features/workspace/AddSourceDialog';
@@ -118,7 +122,11 @@ export const FileItem = memo(function FileItem({
         link={
           file.lostAccess
             ? undefined
-            : { params: { fileId: file.id }, to: '/files/$fileId' }
+            : {
+                params: { fileId: file.id },
+                search: officeLinkHint(file),
+                to: '/files/$fileId',
+              }
         }
         meta={relativeTime(file.addedAt)}
         onOpen={file.lostAccess ? toastLostAccess : undefined}

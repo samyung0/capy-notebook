@@ -271,9 +271,11 @@ func mcpFetch() *MCPTool {
 			"or flashcard set from explore. Content only.", "blocks", "plate"),
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
+		"check_drawing": boolean("On a canvas records page, return geometry observations in metadata.checks. Review each page and any cut records. No image or changes."),
 		"preview": obj(map[string]any{
-			"x": intRange(fmt.Sprintf("Left edge of the %d by %d preview in canvas units.", boardcatalog.AnswerAreaWidth, boardcatalog.AnswerAreaHeight), -boardcatalog.NumberMax, boardcatalog.NumberMax),
-			"y": intRange("Top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.", -boardcatalog.NumberMax, boardcatalog.NumberMax),
+			"small": boolean("Half-size WebP for checking placement. Omit for fine details. Both use one heavy call."),
+			"x":     intRange(fmt.Sprintf("Integer left edge of the %d by %d preview in canvas units.", boardcatalog.AnswerAreaWidth, boardcatalog.AnswerAreaHeight), -boardcatalog.NumberMax, boardcatalog.NumberMax),
+			"y":     intRange("Integer top edge of the preview. Use only with a canvas material id, without cursor, block_id, format or part.", -boardcatalog.NumberMax, boardcatalog.NumberMax),
 		}, "x", "y"),
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
 			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +
@@ -291,7 +293,7 @@ func mcpViewPages() *MCPTool {
 		"PDF, or an uploaded image as page 1, as images; or with asset_ids alone, up to 4 images of " +
 		"notes, quizzes, flashcard sets and bank questions by the asset ids fetch or browse_bank shows. Wherever a URL can be " +
 		"fetched, download_file and reading the file yourself comes first; for a file's text, fetch. " +
-		"Heavy: 60 heavy calls an hour, uploads included. Any page of a file the user can " +
+		"Heavy, rate limited with the other heavy calls and uploads. Any page of a file the user can " +
 		"open; with attempt_id or assignment_id, a file handed in for an assignment, as download_file " +
 		"takes them. Word, Excel and PowerPoint files have no pages here: download them, or read " +
 		"their text with fetch."
@@ -463,7 +465,6 @@ func mcpOnlyDefinitions() []Definition {
 				"grade_ready (the user's grade for data.title is ready), mark_changed (their mark for " +
 				"data.title changed), workspace_invite_accepted (data.memberName joined workspace_name), " +
 				"pending_edits_too_large (data.fileName has too many unprocessed edits for AI to know of), " +
-				"model_deprecated (the chat model data.fromName was retired for data.toName), " +
 				"office_maintenance (Office files cannot be edited for about data.hours hours from " +
 				"data.startsAt), over_quota_started (a lapsed subscription left storage over the free plan, " +
 				"and a grace period began), over_quota_t7 and over_quota_t3 (the account turns read-only on " +

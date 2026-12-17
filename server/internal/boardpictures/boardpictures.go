@@ -48,6 +48,9 @@ const DrawBudget = 60 * time.Second
 // headsAtOnce bounds the bucket checks one publish runs at once.
 const headsAtOnce = 8
 
+// Keep the same bucket fan-out even for boards with more placements.
+const readsAtOnce = 10
+
 // Store is what the pictures are read and drawn with (store.Store).
 type Store interface {
 	EditorAssetsByID(ctx context.Context, ids []string) (map[string]store.EditorAsset, error)
@@ -112,6 +115,7 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 		id, path string
 		size     int64
 	}
+	var total int64
 	sources := make([]source, 0, len(ids))
 	for _, id := range ids {
 		asset, ok := rows[pictures[id]]
@@ -123,6 +127,10 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 		case asset.SizeBytes > boardcatalog.PictureBytesMax:
 			return nil, &Refusal{Picture: asset.ID, Reason: boardcatalog.PictureOver(asset.SizeBytes)}
 		}
+		total += asset.SizeBytes
+		if total > boardcatalog.PicturesBytesMax {
+			return nil, &Refusal{Picture: asset.ID, Reason: boardcatalog.PictureOverTotal()}
+		}
 		sources = append(sources, source{id, asset.ObjectPath, asset.SizeBytes})
 	}
 	type read struct {
@@ -131,8 +139,11 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 		err  error
 	}
 	reads := make(chan read, len(sources))
+	slots := make(chan struct{}, readsAtOnce)
 	for _, file := range sources {
+		slots <- struct{}{}
 		go func() {
+			defer func() { <-slots }()
 			data, err := p.cache.Read(ctx, file.path, file.size, boardcatalog.PictureBytesMax)
 			reads <- read{file.id, data, err}
 		}()
@@ -151,6 +162,15 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 	}
 	if failed != nil {
 		return nil, failed
+	}
+	// The bucket or disk file may disagree with its row. Use source order
+	// again so the refusal identifies the same file on every attempt.
+	total = 0
+	for _, file := range sources {
+		total += int64(len(files[file.id]))
+		if total > boardcatalog.PicturesBytesMax {
+			return nil, &Refusal{Picture: pictures[file.id], Reason: boardcatalog.PictureOverTotal()}
+		}
 	}
 	return files, nil
 }

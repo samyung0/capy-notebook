@@ -16,8 +16,8 @@ const testLLMParams = `{"temperature":0.3}`
 
 var (
 	flashRef = Ref{ProviderSlug: "deepseek", ModelSlug: "deepseek-flash"}
-	// The chat slot default since 0009_default_chat_model.sql.
-	glmRef   = Ref{ProviderSlug: "zai", ModelSlug: "glm-5.3-flash"}
+	// The chat slot default since 0221_chat_muse_ember.sql.
+	emberRef = Ref{ProviderSlug: "openrouter", ModelSlug: "meta/muse-ember-1.1"}
 	embedRef = Ref{ProviderSlug: "deepinfra", ModelSlug: "Qwen/Qwen3-Embedding-4B"}
 )
 
@@ -83,7 +83,7 @@ func TestGetLoadsPinnedVersionOnMissAndNeverFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Version == 9999 || def.Ref() != flashRef {
+	if def.Version == 9999 || def.Ref() != emberRef || def.DefaultThinking != ThinkingMid {
 		t.Fatalf("default mutated by a miss: %#v", def)
 	}
 }
@@ -140,17 +140,17 @@ func TestOldVersionStaysResolvableAfterNewerDefault(t *testing.T) {
 	}
 }
 
-func TestDeepSeekDefaultReasoningHigh(t *testing.T) {
+// TestChatDefaultRunsAtMidWithoutInstant: chat runs on the slot default at its
+// default thinking (no per-user choice since 0222), and Muse Ember offers no
+// instant because its thinking cannot be turned off (0221).
+func TestChatDefaultRunsAtMidWithoutInstant(t *testing.T) {
 	_, reg := openRegistry(t)
-	cfg, err := reg.ResolveUser(context.Background(), flashRef, SlotChat)
+	cfg, err := reg.Default(context.Background(), SlotChat)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := cfg.ResolveThinking(""); err != nil || got != ThinkingHigh {
-		t.Fatalf("DeepSeek default reasoning = %q, error = %v", got, err)
-	}
-	if slices.Contains(cfg.ThinkingLevels, ThinkingInstant) {
-		t.Fatal("chat still advertises instant")
+	if got, err := cfg.ResolveThinking(""); err != nil || cfg.Ref() != emberRef || got != ThinkingMid {
+		t.Fatalf("chat default = %s at %q, error = %v", cfg.Ref(), got, err)
 	}
 	if _, err := cfg.ResolveThinking(ThinkingInstant); err == nil {
 		t.Fatal("chat accepted instant")
@@ -158,15 +158,16 @@ func TestDeepSeekDefaultReasoningHigh(t *testing.T) {
 }
 
 // TestExtractionDefaultsToTheOpenRouterVisionPin: Make a quiz runs on its own
-// slot, pinned to OpenRouter's DeepSeek V4.1 Flash 1017 with vision and mid
-// thinking, never direct DeepSeek (Epo 2026-11-03, migration 0141).
+// slot, pinned to OpenRouter's DeepSeek V4.1 Flash with vision and mid thinking,
+// never direct DeepSeek (Epo 2026-11-03, migration 0141): 1214 since migration
+// 0220 (Epo 2026-12-15).
 func TestExtractionDefaultsToTheOpenRouterVisionPin(t *testing.T) {
 	_, reg := openRegistry(t)
 	cfg, err := reg.Default(context.Background(), SlotExtraction)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ProviderSlug != "openrouter" || cfg.ModelSlug != "deepseek/deepseek-v4.1-flash-1017" ||
+	if cfg.ProviderSlug != "openrouter" || cfg.ModelSlug != "deepseek/deepseek-v4.1-flash-1214" ||
 		!slices.Contains(cfg.Capabilities, CapabilityVision) || !slices.Contains(cfg.ThinkingLevels, ThinkingMid) {
 		t.Fatalf("extraction default = %+v", cfg)
 	}
@@ -338,26 +339,6 @@ func TestOneDefaultPerSlot(t *testing.T) {
 	}
 }
 
-func TestResolveUserRequiresAnEnabledPreference(t *testing.T) {
-	_, reg := openRegistry(t)
-	ctx := context.Background()
-	_, err := reg.ResolveUser(ctx, Ref{}, SlotChat)
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("empty pref: %v", err)
-	}
-	_, err = reg.ResolveUser(ctx, Ref{ProviderSlug: "deepseek", ModelSlug: "not-a-model"}, SlotChat)
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown pref: %v", err)
-	}
-	got, err := reg.ResolveUser(ctx, flashRef, SlotChat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Ref() != flashRef {
-		t.Fatalf("got %#v", got)
-	}
-}
-
 func TestResolveThinking(t *testing.T) {
 	cfg := Config{ThinkingLevels: []string{"instant", "low", "high", "max"}, DefaultThinking: "instant"}
 	if got, err := cfg.ResolveThinking(""); err != nil || got != ThinkingInstant {
@@ -466,36 +447,5 @@ func TestSeedOmitsAnthropicModels(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("seeded anthropic models = %d, want none", count)
-	}
-}
-
-func TestSeededGLMKeepsZAIIdentityAndServesCertifiedChat(t *testing.T) {
-	pool, _ := openRegistry(t)
-	var (
-		contextWindow         int
-		thinkingLevels, slots []string
-		defaultThinking       string
-	)
-	if err := pool.QueryRow(context.Background(), `
-		SELECT context_window_tokens,
-		       thinking_levels, default_thinking, slots
-		  FROM model_configs
-		 WHERE provider_slug='zai' AND model_slug='glm-5.3-flash' AND version=1`).Scan(
-		&contextWindow,
-		&thinkingLevels, &defaultThinking, &slots,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if contextWindow != 1048576 {
-		t.Fatalf("routed GLM window = %d", contextWindow)
-	}
-	if !slices.Equal(thinkingLevels, []string{"low", "high", "max"}) || defaultThinking != "low" {
-		t.Fatalf("routed GLM thinking = %v default %q", thinkingLevels, defaultThinking)
-	}
-	if !AgenticLoopCertified("zai", "glm-5.3-flash") {
-		t.Fatal("seeded GLM chat row needs its agentic-loop certificate")
-	}
-	if !slices.Equal(slots, []string{"chat", "captioning"}) {
-		t.Fatalf("routed GLM slots = %v", slots)
 	}
 }

@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
 import { fromPreset } from '@/features/solid/construction';
-import { DEFAULT_TURN, project } from '@/features/solid/figure';
-import { add, mean, type Vec } from '@/features/solid/mesh';
+import { DEFAULT_TURN, figureOf, project } from '@/features/solid/figure';
+import { isSolidForm } from '@/features/solid/form';
+import { add, mean, samePlace, type Vec } from '@/features/solid/mesh';
+import { translated } from '@/features/solid/moveSurface';
+import { carryDiscarded } from '@/features/solid/surface';
 import {
   beginRaise,
   type Draft,
@@ -124,4 +127,95 @@ it('picks an interior face point in the original coordinates and previews the in
   expect(outcome(draft)).toEqual(section);
   op.result = 'outline';
   expect(draftSectionLabel(draft)?.at).toEqual(refs);
+});
+
+it('clips a dotted pyramid apex to the removed side and fits it in the card', () => {
+  const source = fromPreset([{ h: 6, id: 'p', kind: 'pyramid', w: 5 }]);
+  if (!source) throw new Error('missing pyramid');
+  const draft: Draft = {
+    op: {
+      dotted: true,
+      mode: 'cut',
+      parallel: { face: 0, unit: 'percent', value: '50' },
+      result: 'negative',
+      sites: [],
+    },
+    source,
+  };
+  const shape = outcome(draft);
+  if (!shape) throw new Error('missing cut');
+  expect(shape.discarded).toHaveLength(4);
+  for (const edge of shape.discarded ?? [])
+    expect(edge.map((p) => p[1]).sort()).toEqual([0, 3]);
+  const form = [{ id: 'kept', ...shape }] as const;
+  expect(isSolidForm(form, () => true)).toBe(true);
+  const p = project(
+    form,
+    DEFAULT_TURN,
+    { h: 300, w: 300, x: 0, y: 0 },
+    'box',
+    20
+  );
+  const fig = figureOf(p, 'hidden', []);
+  expect(fig.discarded).toHaveLength(4);
+  expect(fig.names).toHaveLength(8);
+  for (const [x, y] of fig.discarded.flat()) {
+    expect(Math.min(x, y)).toBeGreaterThanOrEqual(19.99);
+    expect(Math.max(x, y)).toBeLessThanOrEqual(280.01);
+  }
+});
+
+it('keeps a dotted cutaway on the corners it meets through later edits', () => {
+  const source = fromPreset([{ h: 6, id: 'p', kind: 'pyramid', w: 5 }]);
+  if (!source) throw new Error('missing pyramid');
+  const cut = outcome({
+    op: {
+      dotted: true,
+      mode: 'cut',
+      parallel: { face: 0, unit: 'percent', value: '50' },
+      result: 'negative',
+      sites: [],
+    },
+    source,
+  });
+  if (!cut?.discarded) throw new Error('missing cut');
+  const rim = cut.vertices.findIndex((v) =>
+    cut.discarded?.some(([a]) => samePlace(a, v))
+  );
+  // A rim corner moved by free deform takes its dotted line with it.
+  const moved = translated(
+    cut,
+    { index: rim, kind: 'vertex' },
+    [0, 0.5, 0],
+    true
+  );
+  if (!moved) throw new Error('move refused');
+  const carried = carryDiscarded(cut, {
+    faces: moved.faces,
+    kind: 'surface',
+    vertices: moved.vertices,
+  });
+  expect(carried.discarded).toHaveLength(4);
+  expect(
+    carried.discarded?.some(([a]) => samePlace(a, moved.vertices[rim]))
+  ).toBe(true);
+  // Edit as text saved unchanged keeps every line.
+  const { discarded: _, ...text } = cut;
+  expect(carryDiscarded(cut, text).discarded).toEqual(cut.discarded);
+  // A second cut below keeps the first cut's lines on the surviving rim.
+  const again = outcome({
+    op: {
+      mode: 'cut',
+      parallel: { face: 0, unit: 'percent', value: '50' },
+      result: 'negative',
+      sites: [],
+    },
+    source: cut,
+  });
+  if (!again) throw new Error('missing second cut');
+  expect(again.discarded?.length).toBeGreaterThan(0);
+  for (const line of again.discarded ?? [])
+    expect(
+      line.some((end) => again.vertices.some((v) => samePlace(v, end)))
+    ).toBe(true);
 });

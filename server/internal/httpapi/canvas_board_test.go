@@ -404,3 +404,41 @@ func TestCanvasCopyPagesAcrossReadableWorkspaces(t *testing.T) {
 		t.Fatalf("non-member page %+v", other)
 	}
 }
+
+func TestNewCanvasChecksBeforeCreation(t *testing.T) {
+	h, st, board := openCanvasBoardHTTP(t)
+	board.reply(http.StatusOK, map[string]any{"valid": true})
+	body := map[string]any{"ops": []any{map[string]any{"op": "add", "record": map[string]any{"type": "text", "text": "Figure 2"}}}}
+	rec := mcpReq(t, h, http.MethodPost, "/api/canvases/check", "u_editor", body)
+	expectStatus(t, rec, http.StatusOK, "valid initial records")
+	if len(board.paths) != 1 || board.paths[0] != "/internal/boards/check" {
+		t.Fatalf("unexpected preflight %v", board.paths)
+	}
+	board.reply(http.StatusConflict, map[string]any{"code": "invalid_input", "message": "data.key is empty"})
+	rec = mcpReq(t, h, http.MethodPost, "/api/canvases/check", "u_editor", body)
+	expectCode(t, rec, http.StatusConflict, "invalid_input", "invalid initial records")
+
+	// Go's own gates answer before collab is asked: a workspace the caller is
+	// not in, an op other than add, an image before the canvas exists and a
+	// card of a quiz outside the canvas's workspace.
+	board.paths = nil
+	check := func(user, workspace string, op map[string]any) *httptest.ResponseRecorder {
+		return mcpReq(t, h, http.MethodPost, "/api/canvases/check", user,
+			map[string]any{"workspaceId": workspace, "ops": []any{op}})
+	}
+	text := map[string]any{"op": "add", "record": map[string]any{"type": "text", "text": "Figure 2"}}
+	expectStatus(t, check("u_other", "ws_e2e_private", text), http.StatusNotFound, "a workspace the caller is not in")
+	elsewhere := makeCardQuiz(t, st, "u_editor", "", "My own quiz")
+	for name, op := range map[string]map[string]any{
+		"an edit":      {"op": "edit", "id": "e1", "seen": "s", "set": map[string]any{"x": 1}},
+		"an image":     {"op": "add", "record": map[string]any{"type": "image", "asset": "ea_canvas_own"}},
+		"a note image": {"op": "add", "record": map[string]any{"type": "note", "blocks": []any{map[string]any{"type": "image", "asset": "ea_canvas_own"}}}},
+		"a card of a quiz outside the workspace": {"op": "add", "record": map[string]any{
+			"type": "material", "materialId": elsewhere.ID}},
+	} {
+		expectCode(t, check("u_editor", "ws_e2e_private", op), http.StatusUnprocessableEntity, "invalid_input", name)
+	}
+	if len(board.paths) != 0 {
+		t.Fatalf("the collaboration server was asked: %v", board.paths)
+	}
+}

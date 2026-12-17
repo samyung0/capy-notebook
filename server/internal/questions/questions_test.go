@@ -830,7 +830,7 @@ func TestCanvasPictureAssets(t *testing.T) {
 	if got := AssetIDs(q); !slices.Equal(got, []string{"c_board", "c_image", "p_1", "p_2"}) {
 		t.Fatalf("asset ids = %v", got)
 	}
-	if got := QuestionPictures(q); !slices.Equal(got, []string{"p_1", "p_2"}) {
+	if got := QuestionPictures(q); len(got) != 1 || !slices.Equal(got[0], []string{"p_1", "p_2"}) {
 		t.Fatalf("pictures = %v", got)
 	}
 	copies := map[string]string{"c_board": "d_board", "c_image": "d_image", "p_1": "q_1", "p_2": "q_2"}

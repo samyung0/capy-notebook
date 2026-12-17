@@ -2,7 +2,7 @@
 // 2026-12-12, todo-canvas-picture-renderer.md §13): board JSON, the board's
 // Yjs `blocks` root written out (collab's board_agent/board_json.rs and the
 // browser's src/features/blocksuite/boardJson.ts convert it). Go checks only
-// its outline, size, depth and text; what a board holds is checked by the
+// its outline, picture count, size, depth and text; what a board holds is checked by the
 // browser that opens it and by collab, as before.
 package boardjson
 
@@ -15,10 +15,24 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 )
 
+// Placements count independently of source ids, including pictures in notes.
+var counted = func() map[string]bool {
+	kinds := map[string]bool{}
+	for _, block := range boardcatalog.Get().Blocks {
+		if block.Assets.Counts {
+			kinds[block.Flavour] = true
+		}
+	}
+	return kinds
+}()
+
 var (
+	// ErrPictures counts placements, even when several blocks use one file.
+	ErrPictures = errors.New("too many pictures on a drawing")
 	// ErrTooBig is a board past fieldlimits.DrawingBoardBytes as compact JSON.
 	ErrTooBig = errors.New("board too big")
 	// ErrNotBoard is JSON that is not a board's outline, nests past
@@ -64,9 +78,17 @@ func Check(raw []byte) (Board, error) {
 	if err := decoder.Decode(&outline); err != nil || outline.Blocks == nil {
 		return Board{}, ErrNotBoard
 	}
+	pictures := 0
 	for _, block := range outline.Blocks {
 		if block == nil {
 			return Board{}, ErrNotBoard
+		}
+		var kind string
+		if raw := block["sys:flavour"]; raw != nil && json.Unmarshal(raw, &kind) == nil && counted[kind] {
+			pictures++
+			if pictures > fieldlimits.BoardPictures {
+				return Board{}, ErrPictures
+			}
 		}
 	}
 	size, err := Gzipped(compact.Bytes())

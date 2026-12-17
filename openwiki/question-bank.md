@@ -307,7 +307,7 @@ none. A drawn one may also hold the pictures pasted on its board (Epo
 canvases"): `pictures` names each picture's id on the board (its image block's
 `sourceId`, BlockSuite's hash or the asset id an agent's image named;
 `questions.PictureID`) to the image asset holding its file, at most
-10 (`fieldlimits.BoardPictures`: `boardcatalog.PicturesMax`, the browser's
+16 (`fieldlimits.BoardPictures`: `boardcatalog.PicturesMax`, the browser's
 `PICTURES_MAX`, collab's `notes::server_drawn`), never on an empty
 canvas and never empty; no other key. The ids stay with the board, so a copy
 changes only the assets they name. Each picture follows the answer board's
@@ -325,8 +325,9 @@ becuase the asset cannot be resolved"): a picture whose asset is gone
 service's own-asset check and MCP's draw alike, and every board shows it as
 missing (a placeholder, below). An uploaded picture is not checked against
 the server's picture renderer (Epo 2026-12-11): one its decoders can't read
-draws the same placeholder in the server's picture. The cap stays 10 on every board, since the
-server resolves each picture when it draws one. A canvas's text holds only the
+draws the same placeholder in the server's picture. Each board has its own 10 MiB budget
+across source ids (Epo 2026-12-16). Repeated placements of one source count
+toward 16 and use its bytes once. This includes pictures in notes. A canvas's text holds only the
 characters its picture draws (Epo 2026-12-10, plan §5a; the table and its fonts
 in [frontend/plate-editor.md](frontend/plate-editor.md), Characters on a
 question's canvas): Latin, Greek, Cyrillic, symbols, Chinese, Japanese, Korean
@@ -427,7 +428,7 @@ never the board drawn live); empty, a dotted
 canvas reading "Start drawing". Edit canvas, at its top right, opens the
 teacher's board full screen (`DrawingBoardScreen` with `canvas`): its area
 labelled "Canvas area" and movable, taking pictures as an answer board does
-(P8: fitted to 1 MiB, at most 10, the same toasts), Done at the top right. Done
+(P8: fitted to 1 MiB, at most 16 placements and 10 MiB in total, the same toasts), Done at the top right. Done
 uploads the board and its picture as a drawn sample's are (`quizSampleUpload`),
 and each picture new to the board as a quiz image, a picture the block already
 named keeping its asset, and writes `{type: 'canvas', board, image, pictures?}`,
@@ -600,8 +601,13 @@ sends them (`pointed`), so they are neither stored nor charged with the
 answer, and `GET /api/drawings/{id}` answers them beside the drawing's own,
 read from the attempt's question (`DrawingQuestionPictures`: an assignment's
 frozen questions, a practice attempt's copy), for every reader of the
-drawing. A student's own pictures follow the same rule, the board's ten
-counting the question's. A picture the question later dropped, or whose file
+drawing. A student's own pictures follow the same rule, the board's 16 placements
+and 10 MiB including the question's pictures (every row counted, whatever its
+status, as the draw counts it). Every grading path holds an answer to them
+(`checkPlanPictures`: a quiz check, Study, bank practice and an anonymous
+check), and the refusal is the drawing's own wording ("this drawing holds too
+many pictures", "pictures on a drawing can total at most 10 MiB",
+`store.DrawingPicturesError`), never a question canvas's. A picture the question later dropped, or whose file
 is gone, shows as missing. Its dashed answer area labelled
 "Answer area" (`answerArea`), opened fitted to it, on phones too; the area's
 frame is on the page only, never in the saved board, and not shown read only.

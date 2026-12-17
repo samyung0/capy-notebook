@@ -588,7 +588,7 @@ pub const ELEMENTS: &[Element] = &[
                 name: "strokeStyle",
                 required: false,
                 unset: true,
-                value: "enum:strokeStyle",
+                value: "enum:connectorStrokeStyle",
             },
             Key {
                 name: "strokeWidth",
@@ -850,6 +850,54 @@ pub const ELEMENTS: &[Element] = &[
             },
             Key {
                 name: "fit",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "axisArrows",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "borderless",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "darkHatch",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "denseHatch",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "outsideTicks",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "thickHatch",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "xTicks",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "yTicks",
                 required: false,
                 unset: true,
                 value: "boolean",
@@ -1219,6 +1267,18 @@ pub const ELEMENTS: &[Element] = &[
                 required: true,
                 unset: false,
                 value: "string",
+            },
+            Key {
+                name: "depthScale",
+                required: false,
+                unset: true,
+                value: "depthScale",
+            },
+            Key {
+                name: "depthAngle",
+                required: false,
+                unset: true,
+                value: "depthAngle",
             },
             Key {
                 name: "form",
@@ -2097,13 +2157,21 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     (
         "plane",
         &[
+            ("axisArrows", "false"),
+            ("borderless", "false"),
+            ("darkHatch", "false"),
+            ("denseHatch", "false"),
             ("fit", "false"),
             ("hideGrid", "false"),
             ("hideNumbers", "false"),
             ("hideXAxis", "false"),
             ("hideYAxis", "false"),
+            ("outsideTicks", "false"),
             ("polar", "false"),
             ("rotate", "0"),
+            ("thickHatch", "false"),
+            ("xTicks", "false"),
+            ("yTicks", "false"),
         ],
     ),
     (
@@ -2128,6 +2196,8 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
     (
         "solid",
         &[
+            ("depthAngle", "45"),
+            ("depthScale", "0"),
             ("hiddenEdges", "\"dashed\""),
             ("pitch", "24"),
             ("rotate", "0"),
@@ -2168,6 +2238,15 @@ pub const ENUMS: &[(&str, &[EnumValue])] = &[
     (
         "connectorMode",
         &[EnumValue::Int(0), EnumValue::Int(1), EnumValue::Int(2)],
+    ),
+    (
+        "connectorStrokeStyle",
+        &[
+            EnumValue::Str("dash"),
+            EnumValue::Str("dot"),
+            EnumValue::Str("none"),
+            EnumValue::Str("solid"),
+        ],
     ),
     (
         "fontStyle",
@@ -2436,6 +2515,11 @@ pub const EMOJI: &[&str] = &[
     "1f308",
 ];
 
+/// The sizes an angle mark's arc and label distance take.
+pub const ANGLE_SCALES: &[f64] = &[0.5, 1.0, 1.5, 2.0, 3.0];
+/// The angle mark sizes as a refusal lists them.
+pub const ANGLE_SCALES_TEXT: &str = "0.5, 1, 1.5, 2 or 3";
+
 /// The limits the keys' checks use.
 pub mod limits {
     pub const ANSWER_AREA_HEIGHT: i64 = 1200;
@@ -2443,7 +2527,8 @@ pub mod limits {
     pub const AXIS_LINES_MAX: i64 = 100;
     pub const AXIS_MAX: i64 = 1000000000;
     pub const BARS_MAX: i64 = 24;
-    pub const BOARD_IMAGES_MAX: i64 = 10;
+    pub const BOARD_IMAGES_BYTES_MAX: i64 = 10485760;
+    pub const BOARD_IMAGES_MAX: i64 = 16;
     pub const BOARD_IMAGE_MAX: i64 = 1048576;
     pub const BOARD_JSON_DEPTH_MAX: i64 = 126;
     pub const CANVAS_BOARD_MAX: i64 = 4194304;

@@ -464,6 +464,10 @@ pub fn fits(value: &str, held: &Held, id: &str) -> bool {
         // 2026-12-05, R1; 2026-12-06, C1).
         "solidForm" => plain(held, solid::is_solid_form),
         "statisticsData" => plain(held, picture::valid_statistics),
+        "depthScale" => plain(held, |v| {
+            finite(v).is_some_and(|n| (0.0..=1.0).contains(&n))
+        }),
+        "depthAngle" => plain(held, |v| finite(v).is_some_and(|n| n.abs() <= 180.0)),
         "pitch" => plain(held, |value| {
             finite(value).is_some_and(|n| n.abs() <= PITCH_MAX)
         }),
@@ -506,6 +510,25 @@ pub fn table_fits(stored: &BTreeMap<String, Held>, keys: &[Key], id: &str) -> Re
             continue;
         }
         if !fits(key.value, held, id) {
+            if key.value == "statisticsData" && plain(held, picture::invalid_stem_key) {
+                return Err(format!(
+                    "{name}.key must be a nonblank single line of at most {} characters. Omit key to hide it.",
+                    catalog::limits::STATS_KEY_MAX
+                ));
+            }
+            if let Some(kind) = key.value.strip_prefix("enum:")
+                && let Some((_, allowed)) = catalog::ENUMS.iter().find(|(k, _)| *k == kind)
+            {
+                let choices = allowed
+                    .iter()
+                    .map(|v| match v {
+                        EnumValue::Str(s) => s.to_string(),
+                        EnumValue::Int(n) => n.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!("{name} must be one of {choices}"));
+            }
             return Err(format!("{name} does not fit its rule ({})", key.value));
         }
     }

@@ -136,6 +136,34 @@ def test_chat_completions_returns_openrouter_reasoning_for_the_next_request():
     assert out.text == "" and kinds.count("reasoning") == 2
 
 
+def test_chat_completions_returns_encrypted_reasoning_details_for_the_next_request():
+    """Muse Ember on Meta thinks only in encrypted reasoning_details; the
+    assistant message carries the joined item back in a tool loop."""
+    asm = ChatCompletionsAssembler("openrouter")
+    for delta in (
+        {
+            "reasoning_details": [
+                {"type": "reasoning.encrypted", "data": "Q-Pa", "index": 0}
+            ]
+        },
+        {
+            "reasoning_details": [
+                {"type": "reasoning.encrypted", "data": "DgG", "index": 0}
+            ]
+        },
+        {
+            "tool_calls": [
+                {"index": 0, "id": "c1", "function": {"name": "s", "arguments": "{}"}}
+            ]
+        },
+    ):
+        asm.push({"choices": [{"delta": delta}]})
+    out = asm.finish()
+    assert out.provider_message["reasoning_details"] == [
+        {"type": "reasoning.encrypted", "data": "Q-PaDgG", "index": 0}
+    ]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "events",

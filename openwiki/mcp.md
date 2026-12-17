@@ -315,7 +315,8 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   RFC 3339 UTC; Capy stores no time zone, so relative dates and written times
   are the user's local time, asked when unsure), what each refusal
   means and what to tell the user, and the limits (16,000-token results with
-  cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
+  cursors, which calls are heavy and how to handle `rate_limited`). Hourly
+  allowances and remaining counts stay private. Not every
   client is known to show server instructions to its model, so the advice that
   matters is in the tool descriptions too. Clients also cut them: Claude Code
   keeps the first 4,096 characters (2,048 before v2.1.296; the user's
@@ -1092,7 +1093,26 @@ can't edit, and a payer at the storage limit makes it view-only.
   x, y, w, h}`. The cursor is collab's `next`, the next record's place in
   z-order. Collab counts the JSON unescaped, so Go ends a page early when its
   escaped text would pass 36,000 bytes, and cuts a lone record the same way.
+  - With `check_drawing: true` and optionally a cursor, an ordinary canvas
+    records page includes up to twelve short observations in `metadata.checks`.
+    They cover independent coincident connector ends, overlapping unrotated
+    text boxes, stored part dimensions and the deviation of free segment
+    contacts from tangency on a coordinate circle. Only records on that
+    page are compared. Review dimensions against the actual question.
+    Findings come before the dimension listings; past twelve, the last line
+    counts what was left out. Plane elements are read one at a time, so a
+    shape the check does not know (an ellipse's center pair) leaves the rest
+    checked, and a record that cannot be read is named. A contact counts as
+    on the circle within 0.2% of its radius (coordinates typed to three or
+    four decimals) and is reported only under 10° from tangency, so secants
+    and radii are not; hidden elements are skipped (Epo 2026-12-15).
   - With `preview: {x, y}` alone beside a canvas material id, fetch is heavy.
+    The optional boolean `small` inside preview halves both raster dimensions
+    to 784 × 490 without changing the crop or the charge. The same layout
+    and drawing sandbox are used. Full-size server draws capture notes at
+    1.5 pixels per CSS pixel. Compact previews align each visible note to
+    the output grid and average a 2 × 2 square per pixel to retain thin
+    strokes. No remaining allowance is returned.
     The gateway checks the live canvas and the room checks read permission
     again. Collab prepares a detached crop from the current state. The
     question renderer draws 1920 × 1200 units from the given integer corner
@@ -1105,9 +1125,20 @@ can't edit, and a payer at the storage limit makes it view-only.
     area; a record with no position is always listed. Only ready image
     assets owned by that canvas and at most 1 MiB (the renderer's cap; a
     workspace canvas takes 2 MiB) enter the cache read; the rest are listed
-    in `missing_images`. More than 10 pictures in the area is a refusal
-    naming the preview area.
-    The board, image and temporary ids are never saved. Ordinary reads
+    in `missing_images`. More than 16 picture placements in the area is a refusal
+    naming the preview area. The drawable files share a 10 MiB budget by source id;
+    past it the picture refusal ends "; move the area", as the count's does.
+    Two gateway slots bound concurrent crops, downloads and draws, and each
+    user has one preview in them at a time. A preview that waits 20 s for
+    its turn and a slot is the approved busy refusal (still charged). A
+    complete crop can reuse a WebP from the last 32 draws (4 MiB total
+    per gateway) after both access checks and a fresh live crop. The key
+    includes canvas id, version, integer corner, scale and a hash of the
+    crop. For pictures the gateway rechecks ownership and readiness, reads
+    the current files through the disk cache and includes a digest of each
+    image id and its bytes in the key. A crop with missing pictures always
+    redraws and stays out of this cache.
+    No preview or temporary id is persisted. Ordinary reads
     keep their existing record cache and never start a draw.
   - With `block_id`, fetch reads one record whole (`?record=<id>`; unknown is
     collab's 409 `not_found`), its JSON paged by `<offset>.<mark>` cursors as
@@ -1120,6 +1151,12 @@ can't edit, and a payer at the storage limit makes it view-only.
   the Files page never sends, so the Files page is unchanged.
 - **`edit_canvas`** `{file_id, ops}` and **`create_canvas`**
   `{title, workspace_id | "none", ops?}` call `POST /api/canvases/{id}/edit`.
+  - Before creating a canvas with initial records, the in-process
+    `POST /api/canvases/check` checks workspace membership, cards and adds.
+    `/internal/boards/check` applies the real workspace writer against
+    the initial state without material or room creation. The subsequent edit
+    repeats validation. If a later write fails, the refusal identifies
+    the canvas that was created. Images require an existing canvas id.
   - Before collab sees the ops, Go fills in a material card's `kind` and
     `title` (an add, a replace, or an edit's `set` naming `materialId`), and
     checks the card: the caller can open the material, and it's a quiz or set
@@ -1373,11 +1410,11 @@ gets nothing new.
   the ops to the board, sent and answered as board JSON (Epo 2026-12-12,
   `board_agent/board_json.rs`), under the question board's rules
   (`rules::Board::Question`: the question catalog's kinds, image records and
-  note images included since P8 with at most `BOARD_IMAGES_MAX` (10) on the
+  note images included since P8 with at most `BOARD_IMAGES_MAX` (16) on the
   board, `write::apply`'s area check; the kinds, characters and pictures and
   their refusals are collab's one table, `notes::server_drawn`, read through
-  `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 10
-  pictures: "a question's canvas holds at most 10 pictures") and answers the whole board, the
+  `board_agent/server_drawn.rs`, todo-canvas-picture-renderer.md §12; past 16
+  pictures: "a question's canvas holds at most 16 pictures") and answers the whole board, the
   area, the version and every record. Without ops it reads.
 - **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
   before collab, the bucket or the quiz's assets see anything, every image a
@@ -1416,9 +1453,10 @@ gets nothing new.
   base64 by their id on the board): those on the kept board (read through
   collab first, only when the block sends `pictures`) that the block's
   `pictures` map, and the ops' own; a new board takes only the ops'. They are
-  read by `boardpictures.Pictures.Files` from their rows first (past 10
-  pictures or a picture past 1 MiB is refused naming it before any file is
-  read) and then through the gateway's disk cache (`assetcache`,
+  read by `boardpictures.Pictures.Files` from their rows first. More than 16 files,
+  a picture over 1 MiB or a total over 10 MiB is refused before any file is
+  read. The gateway rechecks the byte total after reading at most ten files
+  concurrently per draw through its disk cache (`assetcache`,
   `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache; the
   blob reaper drops a file when it deletes its object). A
   picture whose row or file is gone is left out and drawn as missing, as is

@@ -122,14 +122,6 @@ function systemCopy(notification: AppNotification) {
         }),
         title: m.notification_system_pending_edits_title(),
       };
-    case 'model_deprecated':
-      return {
-        body: m.notification_system_model_deprecated_body({
-          fromName: dataString(data, 'fromName'),
-          toName: dataString(data, 'toName'),
-        }),
-        title: m.notification_system_model_deprecated_title(),
-      };
     case 'over_quota_started':
       return {
         body: m.notification_system_over_quota_body(),

@@ -88,7 +88,8 @@ it('leaves empty stems in place and preserves spaces and variables in SVG', () =
 function trace(
   kind: 'frequencyPolygon' | 'cumulativeFrequency',
   edges: number[],
-  frequencies: number[]
+  frequencies: number[],
+  straight?: boolean
 ) {
   const c = new SvgRecorder(600, 360, () => 0);
   const dots = vi.spyOn(c, 'arc');
@@ -100,6 +101,7 @@ function trace(
       edges,
       frequencies,
       kind,
+      straight,
       xLabel: 'Time (min)',
       yLabel:
         kind === 'frequencyPolygon' ? 'Frequency' : 'Cumulative frequency',
@@ -307,4 +309,82 @@ it('turns only crowded category names, leaving the amounts and titles level', ()
   expect(dense.match(/rotate\(-45 /g)).toHaveLength(24);
   expect(dense).toMatch(angledCategory);
   expect(printed(dense).slice(-2)).toEqual(['Books', 'Schools']);
+});
+
+it('joins the same running totals with straight segments on request', () => {
+  const smooth = trace('cumulativeFrequency', [2, 5, 8, 11], [3, 4, 5]);
+  const angular = trace('cumulativeFrequency', [2, 5, 8, 11], [3, 4, 5], true);
+  expect(angular.points).toEqual(smooth.points);
+  expect(angular.curves).toHaveLength(0);
+});
+
+it('prints native column headings and duplicates without an answer key', () => {
+  const svg = draw({
+    borderless: true,
+    headings: { leaves: 'Leaves (units)', stem: 'Stem (tens)' },
+    kind: 'stemLeaf',
+    rows: [
+      { leaves: '1 2 2 3', stem: '2' },
+      { leaves: '', stem: '3' },
+    ],
+  });
+  expect(printed(svg)).toEqual([
+    'Stem (tens)',
+    'Leaves (units)',
+    '2',
+    '1 2 2 3',
+    '3',
+    '',
+  ]);
+});
+
+it('draws a shallow outline with its title at the end of the numbered scale', () => {
+  const c = new SvgRecorder(600, 360, (_, s) => s.length * 10);
+  const text = vi.spyOn(c, 'fillText');
+  const edge = vi.spyOn(c, 'strokeRect');
+  const fill = vi.spyOn(c, 'fillRect');
+  drawStatistics(
+    c,
+    { h: 360, w: 600, x: 0, y: 0 },
+    {
+      axis: { divisions: 5, label: 'Age', max: 50, min: 10, step: 5 },
+      boldBox: true,
+      borderless: true,
+      kind: 'box',
+      noCaps: true,
+      noFill: true,
+      shallowBox: true,
+      titleAtEnd: true,
+      values: [15, 20, 25, 35, 45],
+    },
+    EXPORT_PAPER
+  );
+  expect(text).toHaveBeenCalledWith('Age', 558, 270);
+  expect(edge.mock.calls).toEqual([[217, 120, 163.5, 60]]);
+  expect(fill.mock.calls).toEqual([[0, 0, 600, 360]]);
+});
+
+it('narrows hatched exam bars without moving their centres', () => {
+  const c = new SvgRecorder(600, 360, () => 10);
+  const rectangles = vi.spyOn(c, 'rect');
+  drawStatistics(
+    c,
+    { h: 360, w: 600, x: 0, y: 0 },
+    {
+      bars: [
+        { category: 'A', height: 100, label: 'k' },
+        { category: 'B', height: 50, label: '' },
+      ],
+      barWidth: 'narrow',
+      darkHatch: true,
+      denseHatch: true,
+      kind: 'examBars',
+      thickHatch: true,
+      xLabel: '',
+      yLabel: '',
+    },
+    EXPORT_PAPER
+  );
+  expect(rectangles).toHaveBeenCalledWith(146, 74, 52, 196);
+  expect(rectangles).toHaveBeenCalledWith(402, 172, 52, 98);
 });

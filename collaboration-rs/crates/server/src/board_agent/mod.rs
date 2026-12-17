@@ -141,6 +141,9 @@ pub struct QuestionRequest {
     /// canvas's or a drawn sample answer's. An edit always draws it.
     #[serde(default)]
     pub picture: bool,
+    /// Placement-only MCP preview, never used for saved boards.
+    #[serde(default)]
+    pub small: bool,
 }
 
 /// The code of a board the picture renderer refuses (`picture::Refusal`):
@@ -150,12 +153,9 @@ pub struct QuestionRequest {
 pub const PICTURE_REFUSED: &str = "picture_refused";
 
 /// The most bytes a question board request carries: the documents routes'
-/// cap for the board and ops, and every picture a board holds at its largest,
-/// in base64 (`BOARD_IMAGES_MAX` × `BOARD_IMAGE_MAX`).
+/// cap for the board and ops, and its aggregate picture budget in base64.
 pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
-    + (board_catalog::limits::BOARD_IMAGES_MAX * board_catalog::limits::BOARD_IMAGE_MAX) as usize
-        * 4
-        / 3
+    + board_catalog::limits::BOARD_IMAGES_BYTES_MAX as usize * 4 / 3
     + 64 * 1024;
 
 /// `/internal/boards/{read,edit,question}` after the secret check.
@@ -164,6 +164,17 @@ pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value
     if path.ends_with("/read") {
         let request: ReadRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         read(app, &request).await
+    } else if path.ends_with("/check") {
+        let raw: Vec<Value> = serde_json::from_slice(&body).map_err(|_| invalid())?;
+        let charge = WorkKind::Agent.charge(body.len() as u64);
+        drop(body);
+        let work = admitted_work(app, WorkKind::Agent, Path::Edit, QUESTION_WORK, charge).await?;
+        tokio::task::spawn_blocking(move || {
+            let _work = work;
+            check_new(&raw)
+        })
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?
     } else if path.ends_with("/question") {
         let request: QuestionRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         drop(body);
@@ -172,6 +183,23 @@ pub async fn board(app: &Shared, path: &str, body: bytes::Bytes) -> Result<Value
         let request: EditRequest = serde_json::from_slice(&body).map_err(|_| invalid())?;
         edit(app, &request).await
     }
+}
+
+// The same writer and initial document as a new workspace board, without
+// room admission or persistence. The actual edit still checks current state.
+fn check_new(raw: &[Value]) -> Result<Value, DocumentError> {
+    let ops = write::parse_ops(raw)?;
+    let doc = scratch(&[crate::model::BOARD_FIRST_STATE.to_vec()], &HashSet::new())
+        .map_err(unreadable)?;
+    let edited = write::apply(&doc, &ops, rules::Board::Workspace, &mut rand::rng())?;
+    if edited
+        .update
+        .as_ref()
+        .is_some_and(|update| update.len() > ydoc::MAX_UPDATE_BYTES)
+    {
+        return Err(DocumentError::Quota(UPDATE_TOO_LARGE.into()));
+    }
+    Ok(json!({"valid":true}))
 }
 
 /// A canvas's room name, read before anything else touches it: its stored
@@ -754,7 +782,7 @@ async fn admitted_work(
 /// 2026-12-12), with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
 /// With ops they are applied as a canvas edit's are, under the question
-/// board's rules (no mind map or card, at most 10 pictures
+/// board's rules (no mind map or card, at most 16 pictures
 /// ([server_drawn::pictures]), and everything written inside the answer
 /// area, [area]), and the answer carries
 /// the whole board after them (`board`, board JSON), the edit's answer
@@ -773,6 +801,11 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         true => None,
         false => Some(write::parse_ops(&request.ops)?),
     };
+    if request.small && (ops.is_some() || !request.picture || request.board.is_none()) {
+        return Err(DocumentError::Invalid(
+            "small requires a read-only picture of an existing board".into(),
+        ));
+    }
     let draw = ops.is_some() || request.picture;
     drop(request.ops);
     let images = question_images(request.images, draw)?;
@@ -801,7 +834,12 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))??;
     if let Some(board) = drawn {
-        let picture = match app.pictures.draw(&board, &images).await {
+        let outcome = if request.small {
+            app.pictures.draw_frame(&board, &images, true).await
+        } else {
+            app.pictures.draw(&board, &images).await
+        };
+        let picture = match outcome {
             crate::pictures::Outcome::Drawn(picture) => picture,
             crate::pictures::Outcome::Refused(message) => {
                 return Err(DocumentError::edit(PICTURE_REFUSED, message));
@@ -861,7 +899,11 @@ fn question_images(
         ));
     }
     server_drawn::pictures(sent.len()).map_err(refused)?;
-    sent.into_iter()
+    // In id order, so the same request names the same picture every time.
+    let mut sent: Vec<_> = sent.into_iter().collect();
+    sent.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+    let images = sent
+        .into_iter()
         .map(|(id, file)| {
             let bytes = BASE64
                 .decode(file)
@@ -869,7 +911,9 @@ fn question_images(
             server_drawn::picture_bytes(&id, bytes.len()).map_err(refused)?;
             Ok((id, bytes))
         })
-        .collect()
+        .collect::<Result<HashMap<_, _>, DocumentError>>()?;
+    server_drawn::pictures_bytes(images.values().map(Vec::len).sum()).map_err(refused)?;
+    Ok(images)
 }
 
 /// A board that does not load, with why.

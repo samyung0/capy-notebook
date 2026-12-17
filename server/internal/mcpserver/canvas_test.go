@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,12 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/boardcatalog"
+	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -27,6 +30,7 @@ import (
 type canvasApp struct {
 	records []any
 	state   string
+	invalid bool
 	reads   []url.Values
 	edits   []map[string]any
 	created []map[string]any
@@ -36,6 +40,13 @@ type canvasApp struct {
 
 func (a *canvasApp) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/canvases/check", func(w http.ResponseWriter, r *http.Request) {
+		if a.invalid {
+			answer(w, 409, map[string]any{"status": 409, "detail": "ops[0].record.data.key is empty", "errors": []any{map[string]any{"message": "invalid_input"}}})
+			return
+		}
+		answer(w, 200, map[string]bool{"valid": true})
+	})
 	canvas := map[string]any{"id": "cv_1", "title": "Triangles", "workspaceId": "ws_1", "shared": true,
 		"capabilities": map[string]bool{"canEditContent": true}}
 	mux.HandleFunc("GET /api/canvases/cv_1", func(w http.ResponseWriter, _ *http.Request) {
@@ -428,5 +439,194 @@ func TestFetchCanvasPreviewListsPicturesOverTheCapAsMissing(t *testing.T) {
 	}
 	if compact(out.Metadata["missing_images"]) != `["big"]` || !reflect.DeepEqual(pictures.asked, []map[string]string{{"small": "small"}}) {
 		t.Fatalf("missing %v, pictures %v", out.Metadata["missing_images"], pictures.asked)
+	}
+}
+
+func TestCreateCanvasRejectsInvalidRecordsBeforeCreation(t *testing.T) {
+	app := &canvasApp{invalid: true}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, app.handler(), nil, fakeBlob{})
+	res := callTool(t, session, "create_canvas", map[string]any{"title": "Stats", "workspace_id": "none", "ops": []any{map[string]any{"op": "add", "record": map[string]any{"type": "statistics", "data": map[string]any{"key": ""}}}}})
+	if !res.IsError || len(app.created) > 0 || len(app.edits) > 0 {
+		t.Fatalf("expected preflight rejection before writes: %+v", res)
+	}
+}
+
+// Pictures past the shared byte budget refuse the preview with the count
+// refusal's hint: a smaller area holds fewer pictures.
+func TestCanvasPreviewOverThePictureBudgetSaysMoveTheArea(t *testing.T) {
+	err := previewError(&boardpictures.Refusal{Picture: "asset_9", Reason: boardcatalog.PictureOverTotal()})
+	if want := "picture asset_9 " + boardcatalog.PictureOverTotal() + "; move the area"; err == nil || err.Error() != want {
+		t.Fatalf("refusal = %v", err)
+	}
+}
+
+func TestFetchCanvasPreviewRechecksLiveRoomAndReusesOnlyMatchingDraws(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas",
+		preview: store.CanvasPreview{Board: json.RawMessage(`{"blocks":{}}`), Version: "one"},
+		board:   store.QuestionBoard{Picture: []byte("drawn")}}
+	session := drawSession(t, st, (&canvasApp{}).handler(), nil, fakeBlob{}, &fakePictures{})
+	box := map[string]any{"x": 0, "y": 0}
+	fetch := func(want int) {
+		t.Helper()
+		st.previewActor = ""
+		res := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "preview": box})
+		if res.IsError || len(res.Content) != 2 || len(st.boards) != want || st.previewActor != "user_mcp" {
+			t.Fatalf("draws %d, actor %s: %s", len(st.boards), st.previewActor, resultText(res))
+		}
+	}
+	fetch(1)
+	fetch(1)
+	box["small"] = true
+	fetch(2)
+	box["x"] = 1
+	fetch(3)
+	st.preview.Version = "two"
+	fetch(4)
+}
+
+func TestFetchCanvasPreviewRechecksPicturesBeforeReuse(t *testing.T) {
+	ready := store.EditorAsset{MaterialID: "cv_1", Status: "ready", Purpose: "image"}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas",
+		preview: store.CanvasPreview{Board: json.RawMessage(`{"blocks":{}}`), Version: "live", Images: []string{"a", "b"}},
+		assets:  map[string]store.EditorAsset{"a": ready, "b": ready},
+		board:   store.QuestionBoard{Picture: []byte("drawn")}}
+	pictures := &fakePictures{files: map[string][]byte{"a": []byte("A"), "b": []byte("B")}}
+	session := drawSession(t, st, (&canvasApp{}).handler(), nil, fakeBlob{}, pictures)
+	fetch := func(draws int, missing string) {
+		t.Helper()
+		res := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "preview": map[string]any{"x": 0, "y": 0}})
+		var out fetchOut
+		if res.IsError || len(res.Content) != 2 || json.Unmarshal([]byte(resultText(res)), &out) != nil || compact(out.Metadata["missing_images"]) != missing || len(st.boards) != draws {
+			t.Fatalf("draws %d, expected %d: %s", len(st.boards), draws, resultText(res))
+		}
+	}
+	fetch(1, "[]")
+	fetch(1, "[]")
+	pictures.files["a"], pictures.files["b"] = pictures.files["b"], pictures.files["a"]
+	fetch(2, "[]")
+	delete(pictures.files, "b")
+	fetch(3, `["b"]`)
+	pictures.files["b"] = []byte("A")
+	fetch(3, "[]")
+	delete(st.assets, "a")
+	fetch(4, `["a"]`)
+	if len(pictures.asked) != 6 || len(st.imagesSent[3]) != 1 {
+		t.Fatalf("read requests %v, draws %v", pictures.asked, st.imagesSent)
+	}
+}
+
+func TestFetchCanvasChecksGeometryWithoutDrawing(t *testing.T) {
+	app := &canvasApp{records: []any{
+		json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"A","type":"point","coords":[1,0]},{"id":"P","type":"point","coords":[1.04,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"AP","points":["A","P"]}]}`),
+		json.RawMessage(`{"id":"s","type":"solid","form":[{"id":"f","kind":"frustum","r":9,"h":8}]}`),
+	}}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: "canvas"}
+	session := appSession(t, st, app.handler(), nil, fakeBlob{})
+	result := callTool(t, session, "fetch", map[string]any{"id": "cv_1", "check_drawing": true})
+	var out fetchOut
+	if err := json.Unmarshal([]byte(resultText(result)), &out); err != nil {
+		t.Fatal(resultText(result))
+	}
+	checks := compact(out.Metadata["checks"])
+	if !strings.Contains(checks, "2.2906°") || !strings.Contains(checks, "frustum") || len(st.boards) != 0 {
+		t.Fatalf("checks %s", checks)
+	}
+	// A check reads records only: no preview or single record beside it.
+	for _, extra := range []map[string]any{{"preview": map[string]any{"x": 0, "y": 0}}, {"block_id": "g"}} {
+		args := map[string]any{"id": "cv_1", "check_drawing": true}
+		maps.Copy(args, extra)
+		res := callTool(t, session, "fetch", args)
+		if !res.IsError || resultText(res) != "check_drawing takes a canvas id and optionally cursor" {
+			t.Fatalf("%v: %s", extra, resultText(res))
+		}
+	}
+}
+
+func TestDrawingChecksReadEachPlaneElementAlone(t *testing.T) {
+	// The ellipse's center is a pair; the near tangent beside it still shows.
+	checks := drawingChecks([]json.RawMessage{json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"A","type":"point","coords":[1,0]},{"id":"P","type":"point","coords":[1.04,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"AP","points":["A","P"]},{"id":"e","type":"ellipse","center":[3,3],"radii":[1,0.5]}]}`)})
+	if len(checks) != 1 || !strings.Contains(checks[0], "2.2906°") {
+		t.Fatalf("checks %v", checks)
+	}
+}
+
+func TestDrawingChecksReportNearTangentsOnly(t *testing.T) {
+	// T is typed to three decimals; PA and PB are secants and OQ a radius
+	// carried outside, none of which is a slightly-off tangent.
+	checks := drawingChecks([]json.RawMessage{json.RawMessage(`{"id":"g","type":"plane","elements":[{"id":"O","type":"point","coords":[0,0]},{"id":"T","type":"point","coords":[0.5,0.866]},{"id":"P","type":"point","coords":[2,0]},{"id":"A","type":"point","coords":[0.8,0.6]},{"id":"B","type":"point","coords":[0.8,-0.6]},{"id":"Q","type":"point","coords":[0,3]},{"id":"R","type":"point","coords":[0,1]},{"id":"c","type":"circle","center":"O","radius":1},{"type":"segment","id":"PT","points":["P","T"]},{"type":"segment","id":"PA","points":["P","A"]},{"type":"segment","id":"PB","points":["P","B"]},{"type":"segment","id":"RQ","points":["R","Q"]}]}`)})
+	if len(checks) != 1 || !strings.Contains(checks[0], "segment PT at T") {
+		t.Fatalf("checks %v", checks)
+	}
+}
+
+func TestDrawingChecksListFindingsBeforeDimensionsAndSayWhatWasLeftOut(t *testing.T) {
+	var records []json.RawMessage
+	for n := range 13 {
+		records = append(records, json.RawMessage(fmt.Sprintf(`{"id":"s%d","type":"solid","form":[{"id":"p","kind":"cuboid","w":2,"d":3,"h":4}]}`, n)))
+	}
+	records = append(records,
+		json.RawMessage(`{"id":"a","type":"connector","source":{"position":[10,10]},"target":{"position":[50,10]}}`),
+		json.RawMessage(`{"id":"b","type":"connector","source":{"position":[50,10]},"target":{"position":[50,60]}}`),
+		json.RawMessage(`{"id":"t1","type":"text","x":0,"y":0,"w":40,"h":20}`),
+		json.RawMessage(`{"id":"t2","type":"text","x":30,"y":10,"w":40,"h":20}`),
+		json.RawMessage(`{"id":"bad","type":"text","x":"left"}`),
+	)
+	checks := drawingChecks(records)
+	if len(checks) != 12 ||
+		!strings.Contains(checks[0], "a and b meet at [50 10]") ||
+		!strings.Contains(checks[1], "t2 and t1 have overlapping text boxes") ||
+		!strings.Contains(checks[2], "bad could not be checked") ||
+		!strings.Contains(checks[3], "s0 part p (cuboid)") ||
+		checks[11] != "5 more observations on this page are not shown. Check fewer records with block_id." {
+		t.Fatalf("checks %q", checks)
+	}
+}
+
+func TestCanvasPreviewPoolBoundsRetainedBytesAndEntries(t *testing.T) {
+	var p previewPool
+	for n := range 40 {
+		p.remember(previewKey{id: strconv.Itoa(n)}, []byte("diagram"))
+	}
+	if len(p.recent) != 32 || p.get(previewKey{id: "0"}) != nil {
+		t.Fatalf("retained %d", len(p.recent))
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		p.remember(previewKey{id: id}, make([]byte, 2<<20))
+	}
+	if len(p.recent) != 2 || p.get(previewKey{id: "a"}) != nil {
+		t.Fatal("retained over four MiB")
+	}
+}
+
+func TestCanvasPreviewsTakeTurnsPerUserAndRefuseALongWait(t *testing.T) {
+	defer func(wait time.Duration) { previewWait = wait }(previewWait)
+	previewWait = 50 * time.Millisecond
+	p := previewPool{slots: make(chan struct{}, 2)}
+	leave, err := p.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another user still gets the second slot; the same user waits its turn.
+	other, err := p.enter(t.Context(), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.enter(t.Context(), "a"); err == nil || err.Error() != store.CollaborationBusyText {
+		t.Fatalf("second preview of a: %v", err)
+	}
+	// Both slots are taken, so a third user is refused as busy too.
+	if _, err := p.enter(t.Context(), "c"); err == nil || err.Error() != store.CollaborationBusyText {
+		t.Fatalf("third user: %v", err)
+	}
+	leave()
+	other()
+	again, err := p.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
+	if len(p.users) != 0 || len(p.slots) != 0 {
+		t.Fatalf("left %d users, %d slots", len(p.users), len(p.slots))
 	}
 }

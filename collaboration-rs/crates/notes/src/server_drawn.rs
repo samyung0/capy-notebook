@@ -16,6 +16,10 @@ pub const PICTURES_MAX: usize = limits::BOARD_IMAGES_MAX as usize;
 /// The most bytes a picture on it may be.
 pub const PICTURE_BYTES_MAX: usize = limits::BOARD_IMAGE_MAX as usize;
 
+/// The most bytes its pictures' files total, each source file once
+/// (Epo 2026-12-16).
+pub const PICTURES_BYTES_MAX: usize = limits::BOARD_IMAGES_BYTES_MAX as usize;
+
 /// The keys of an agent's record whose text the picture never draws, which
 /// the character rule leaves: a group's `title` (a group draws nothing of its
 /// own) and a canvas picture's `caption` (`picture::kinds::image` draws none;
@@ -27,6 +31,7 @@ pub const UNDRAWN: [&str; 2] = ["title", "caption"];
 // The size refusal says the limit in whole MiB.
 const MIB: usize = 1 << 20;
 const _: () = assert!(PICTURE_BYTES_MAX.is_multiple_of(MIB));
+const _: () = assert!(PICTURES_BYTES_MAX.is_multiple_of(MIB));
 
 /// Why a board the server may draw refuses: the table of what each says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +45,8 @@ pub enum Refused {
     Pictures,
     /// A picture past [PICTURE_BYTES_MAX].
     PictureBytes { id: String, bytes: usize },
+    /// Pictures totalling more than [PICTURES_BYTES_MAX].
+    PicturesBytes,
     /// A number of record `id` past what the editor makes (`picture::bounds`,
     /// the board catalog's `RANGES`) or past the overflow guard (its
     /// `NUMBER_MAX`, either way); Epo 2026-12-12, on every canvas an agent
@@ -73,6 +80,10 @@ impl Refused {
                 "picture {id} is {bytes} bytes; a canvas picture is at most {} MiB: upload a smaller one",
                 PICTURE_BYTES_MAX / MIB
             ),
+            Refused::PicturesBytes => format!(
+                "pictures on a drawing can total at most {} MiB",
+                PICTURES_BYTES_MAX / MIB
+            ),
             Refused::Number {
                 id,
                 what,
@@ -93,6 +104,15 @@ impl Refused {
 pub fn pictures(count: usize) -> Result<(), Refused> {
     if count > PICTURES_MAX {
         Err(Refused::Pictures)
+    } else {
+        Ok(())
+    }
+}
+
+/// Pictures whose files total `bytes`.
+pub fn pictures_bytes(bytes: usize) -> Result<(), Refused> {
+    if bytes > PICTURES_BYTES_MAX {
+        Err(Refused::PicturesBytes)
     } else {
         Ok(())
     }
@@ -128,7 +148,7 @@ mod tests {
         );
         assert_eq!(
             Refused::Pictures.message(),
-            "a question's canvas holds at most 10 pictures"
+            "a question's canvas holds at most 16 pictures"
         );
         assert_eq!(
             Refused::PictureBytes {
@@ -137,6 +157,10 @@ mod tests {
             }
             .message(),
             "picture p is 2000000 bytes; a canvas picture is at most 1 MiB: upload a smaller one"
+        );
+        assert_eq!(
+            Refused::PicturesBytes.message(),
+            "pictures on a drawing can total at most 10 MiB"
         );
         assert_eq!(
             Refused::Number {
@@ -191,11 +215,13 @@ mod tests {
         );
     }
 
-    /// Ten pictures of 1 MiB pass; one more, or a byte more, does not.
+    /// Count, per-file size and total size are independent bounds.
     #[test]
-    fn ten_pictures_of_a_mib() {
-        assert_eq!(pictures(10), Ok(()));
-        assert_eq!(pictures(11), Err(Refused::Pictures));
+    fn picture_count_and_file_size() {
+        assert_eq!(pictures_bytes(10 << 20), Ok(()));
+        assert_eq!(pictures_bytes((10 << 20) + 1), Err(Refused::PicturesBytes));
+        assert_eq!(pictures(16), Ok(()));
+        assert_eq!(pictures(17), Err(Refused::Pictures));
         assert_eq!(picture_bytes("p", 1 << 20), Ok(()));
         assert_eq!(
             picture_bytes("p", (1 << 20) + 1),

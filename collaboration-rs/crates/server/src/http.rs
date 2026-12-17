@@ -46,6 +46,7 @@ pub fn router(app: Shared) -> Router {
         )
         .route("/internal/documents/create", post(document))
         .route("/internal/boards/read", post(board))
+        .route("/internal/boards/check", post(board))
         .route("/internal/boards/edit", post(board))
         // A question board comes with its pictures' files (P8).
         .route(
@@ -1177,6 +1178,7 @@ pub(crate) mod tests {
                 "/internal/documents/undo",
                 "/internal/documents/create",
                 "/internal/boards/read",
+                "/internal/boards/check",
                 "/internal/boards/edit",
                 "/internal/boards/question",
                 "/internal/materials/live",

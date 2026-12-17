@@ -73,6 +73,31 @@ pinned to 1017's new version fail (ghost text, Make a quiz, page reads), a resta
 of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
+The release that brings migration `0220` (Make a quiz on DeepSeek V4.1 Flash 1214,
+Epo 2026-12-15) deploys the app, the retrieval pipeline, the ingest host and Ops
+together, right after the migration: the previous release's catalog does not allow
+the 1214 slug, so its pipeline refuses Make a quiz and its registry may refuse the
+new row until it runs the new release. The migration copies the environment's 1017
+capacity row to 1214 (production 84, UAT 16); an environment with no 1017 row gets
+none, so set 1214's in Ops before Make a quiz runs there.
+
+The release that brings migrations `0221` and `0222` (chat's default on Muse
+Ember 1.1, `openrouter` / `meta/muse-ember-1.1`, at mid, and no per-user chat
+model or thinking; Epo 2026-12-15) deploys the app, the retrieval pipeline and Ops
+together, right after the migrations, and re-applies `deploy/ops-roles.sql`
+([§8](#8-database) step 3, `pnpm uat:ops-roles` on UAT): the previous release's catalog does not allow the slug or certify it
+for chat, and its gateway and Ops read and write the users chat columns `0222`
+drops, so chats and Ops registry saves fail until the new release runs. `0221`
+sets Ember's capacity row to 64 in flight (Epo 2026-12-15) where the environment
+has none. It runs on the platform `OPENROUTER_API_KEY`, routed to Meta alone.
+`0222` also leaves direct DeepSeek to web search alone (Epo 2026-12-15): where
+ghost text, captions or ingest still default elsewhere (a database built from
+migrations), it moves ghost text and captions to OpenRouter's DeepSeek V4.1
+Flash 1017 at instant and ingest to a DeepSeek V4 Flash 0731 row at UAT's
+prices (42 / 12 / 1056) and capacity (32). UAT already runs both, so there it
+changes nothing; set 1017's capacity in Ops (`deploy/model-capacities.sql`, 84 in
+production) before ghost text runs.
+
 The release that brings MCP's `asset:` note images (Epo 2026-12-02,
 `openwiki/mcp.md` Pipeline writes) changes the agent markdown converter in the
 collaboration service (then a bundle of `src/features/notes/markdownConvert.ts`
@@ -1214,16 +1239,20 @@ local setup sets `development` (`deploy/docker-compose.yml`, `deploy/.env.exampl
 120/minute editor class are not env-overridable. Configure model capacity in the
 Ops model catalog before allowing platform model calls. Each environment stores
 its own provider/model limits in `model_capacities`; new databases start
-without limits and missing capacity fails explicitly. GLM-5.3-Flash keeps its
-`zai/glm-5.3-flash` capacity row but runs through OpenRouter on DigitalOcean,
-then Z.AI (decision 2026-10-21): production and UAT get 150 in flight, local
-development 8. Rows already in a database keep their values (UAT had 48 from
-migration 0097), so raise them in Ops. Production's Qwen embedding is 200.
+without limits and missing capacity fails explicitly; migration `0222` removed
+GLM-5.3-Flash and MiniMax 3.1 Flash with their capacity rows (Epo 2026-12-15).
+Rows already in a database keep their values, so change them in Ops.
+Production's Qwen embedding is 200.
 A total is the model's whole capacity, shared by every use with no reserve
 (Epo 2026-11-04); calls past it wait their turn. DeepSeek V4.1 Flash 1017
 (`openrouter` / `deepseek/deepseek-v4.1-flash-1017`) shares one OpenRouter
 account's 100 in flight between environments: set it in Ops at deploy to 84 in
 production and 16 in UAT; local development is not counted (Epo 2026-11-04).
+DeepSeek V4.1 Flash 1214 (`openrouter` / `deepseek/deepseek-v4.1-flash-1214`, Make
+a quiz alone from migration `0220`) takes the same 84 and 16, copied by the
+migration. Muse Ember 1.1 (`openrouter` / `meta/muse-ember-1.1`, chat's
+default from migration `0221`) takes 64, set by the migration; UAT and
+production call the same free Meta endpoint.
 UAT and full local development must use limits appropriate to their own
 provider accounts.
 `deploy/model-capacities.sql` is an opt-in bootstrap after migrations. It inserts
@@ -1271,7 +1300,9 @@ configuration directly. Its original seed remains in frozen `0001`; fresh
 databases replay the removal before serving traffic.
 `pnpm model:certify --provider deepseek --model deepseek-flash` records/replays
 two live tool turns on DeepSeek's API (`DEEPSEEK_API_KEY`; last recorded on
-the UAT host 2026-10-29); `uv run --extra test python pipeline/scripts/smoke_deepseek_flash.py`
+the UAT host 2026-10-29); `pnpm model:certify --provider openrouter --model
+meta/muse-ember-1.1` does the same on OpenRouter's Meta endpoint
+(`OPENROUTER_API_KEY`; recorded 2026-12-15); `uv run --extra test python pipeline/scripts/smoke_deepseek_flash.py`
 makes two additional small paid calls for image input and max thinking.
 
 The initial schema in `0001_init.sql` creates the capacity table. Apply the Ops
@@ -2536,8 +2567,8 @@ Cancelling a run does not signal the remote script (no tty), but its next
 parser poll write fails and exits through cleanup, so `operation.lock` is free
 within about 15 seconds. `pending` keeps the original owner, so the next run
 stops at `another release is pending`. Re-dispatch Deploy ingest with
-`reclaim_pending` ticked: every workflow that reaches the host shares one
-concurrency group, so that owner is a finished run, and the host applies the
+`reclaim_pending` ticked: every workflow that can own a pending ingest release
+shares one concurrency group, so that owner is a finished run, and the host applies the
 usual recovery rules under it before preparing. A backend at the candidate
 resumes preparation using the candidate configuration: stop consumers, start
 the parser, wait for health, then activate consumers. This also covers a failure
@@ -3097,8 +3128,8 @@ onnxruntime, its convolutions in int8 (`layout/app.py`). One pool runs on this
 host and serves UAT and production together, with no split and no queue of its
 own (Epo 2026-11-04). The service is stateless: a JPEG in, regions out, nothing
 stored, only counts and timings logged. It is its own compose project under
-`/opt/capy-layout`, outside the UAT and production projects and the release
-workflows, like the library database (§7.3). The image holds the model:
+`/opt/capy-layout`, outside the UAT and production projects, built and rolled
+by **Deploy ingest services** (below); Deploy ingest leaves it alone. The image holds the model:
 `layout/Dockerfile` adds the float export from a pinned Hugging Face revision
 and checks its SHA-256 at build, and a build stage makes the int8 model from it
 (`layout/quantise.py`, with the calibration ranges in
@@ -3106,8 +3137,8 @@ and checks its SHA-256 at build, and a build stage makes the int8 model from it
 the runtime image, which has no quantisation package. So the build needs the
 network and the running service does not. The int8 file's bytes differ between
 build machines (the Mac's and this host's differ, and agree on 99.9% of
-regions), and the timings are of this host's build, so build here, as step 3
-does. It runs at a low CPU weight (`cpu_shares: 128`, no `cpus` cap) with
+regions), and the timings are of this host's build, so build here, as the
+workflow does. It runs at a low CPU weight (`cpu_shares: 128`, no `cpus` cap) with
 onnxruntime's spinning off, so the parser beside it keeps the cores when both
 are busy; sizes come from the
 [capacity test](../bench/extraction/reports/2026-11-04-layout-capacity.md),
@@ -3117,29 +3148,90 @@ which ran the float model. With int8
 a higher `LAYOUT_THREADS` only shortens one page's wait; one process running a
 page at a time peaks at 425 MB, 544 MB with the float model.
 
-1. Check out the reviewed commit under `/opt/capy-layout/src`.
-2. Create `/opt/capy-layout/.env` (mode 0600) from `deploy/layout.env.example`.
-   `LAYOUT_REVISION` is that commit, `LAYOUT_BIND_ADDRESS` the host's WireGuard
-   address `10.77.0.2`, and `CAPY_LAYOUT_TOKEN` comes from `openssl rand -hex 32`.
-3. Build and start:
+**Deploy ingest services** (`.github/workflows/deploy-ingest-services.yml`,
+Epo 2026-12-15) builds and restarts one shared ingest-host service, `layout` or
+`formula` (§7.7), at a full SHA on `main`. Dispatch it from `main` whenever
+`layout/`, `formula/` or the service's compose file
+(`deploy/docker-compose.<service>.yml`) changes; Deploy ingest neither builds
+nor restarts either. It runs in its own concurrency group, `ingest-services`,
+apart from the app and ingest releases, so a long build never holds them up;
+a Deploy ingest release may build on the host at the same time. It reaches the
+host with the `uat` environment's ingest SSH key and address
+(`INGEST_HOST_KNOWN_HOSTS`, `INGEST_HOST_SSH_PRIVATE_KEY`, `INGEST_HOST`,
+`INGEST_HOST_USER`, `INGEST_HOST_SSH_PORT`), as `capy-ingest`: no sudo, Docker
+through its `docker` group.
+
+`scripts/deploy/ingest-service-release.sh` follows Deploy ingest's pattern. It
+ships the revision's `deploy/docker-compose.<service>.yml` and `<service>/`
+into a staging directory beside `/opt/capy-<service>/src` and builds
+`capy-<service>:<sha>` from it on every dispatch (quick from the host's build
+cache when nothing changed). A failed build leaves `src` and the running
+container as they were. It refuses, before changing anything, when the
+service's container runs an image other than `capy-<service>:<sha>`, since it
+would have nothing to restore. Then the old `src` moves aside, the staging copy
+becomes `src`, and `docker compose up -d --force-recreate --wait` restarts the
+service from it and waits for its health check. If the check fails, the run
+puts the old `src` back, starts the image it replaced and waits for that to be
+healthy, then fails naming both revisions; with nothing to replace (a first
+install) it just fails. On success it records the replaced revision in
+`/opt/capy-<service>/previous` (a same-revision redeploy leaves that file as it
+was), prints the running, replaced and previous releases, and removes the
+service's other image tags. For layout it also copies `.env` to `.env.running`
+after each healthy roll, and a restore starts the replaced image with that
+file, as Deploy ingest restores its previous configuration; until the first
+healthy roll a restore uses the current `.env`.
+
+To roll back by hand, dispatch the previous release. That dispatch rebuilds:
+from the host's build cache when the cache is still there, otherwise a full
+build that needs the network (and for layout may give a different model hash);
+only a restore inside a failed run starts a kept image without building. A
+same-revision dispatch rebuilds its tag first, so if that rebuild changed the
+image and it fails its health check, the restore starts the same failing image
+(Deploy ingest has the same gap). Don't cancel a run after its build: a cancel
+or timeout during the start or restore can leave the service stopped or on the
+wrong release with the old `src` back (as with Deploy ingest); if it happens,
+check `docker ps` on the host and dispatch the release that should run. A run
+interrupted between its two renames leaves the last release's source in
+`/opt/capy-<service>/.old.*`. The next run removes such leftovers only while
+`src` exists; with `src` missing it stops and names the leftover, so move its
+`src` back to `/opt/capy-<service>/src` before dispatching again.
+
+1. Once, as root on the host, give the deploy user the directory and its
+   configuration. On a new host:
 
    ```bash
-   docker compose --project-name capy-layout --env-file /opt/capy-layout/.env \
-     -f /opt/capy-layout/src/deploy/docker-compose.layout.yml up -d --build
+   install -d -m 0700 -o capy-ingest -g capy-ingest /opt/capy-layout
    ```
 
-4. Check it. `docker exec capy-layout sha256sum /opt/layout/inference.onnx`
-   gives `9f8d9c6d53b2051b3ab8620c5881c9741df1bf71cc9b8a6266862fb267083304`,
-   the build that was timed; another value is a model nobody measured (a new
-   CPU, onnxruntime or pin), so score the gold figures with it before use
-   ([report](../bench/extraction/reports/2026-11-10-layout-int8.md)). The
+   then create `/opt/capy-layout/.env` from `deploy/layout.env.example`,
+   owned by `capy-ingest`, mode 0600: `LAYOUT_BIND_ADDRESS` is the host's
+   WireGuard address `10.77.0.2` and `CAPY_LAYOUT_TOKEN` comes from
+   `openssl rand -hex 32`. The file names no revision: the workflow passes
+   `LAYOUT_REVISION` and refuses a file that sets it. The current host's
+   service was installed by hand as root before the workflow, so there:
+
+   ```bash
+   chown capy-ingest:capy-ingest /opt/capy-layout /opt/capy-layout/.env
+   chown -R capy-ingest:capy-ingest /opt/capy-layout/src
+   sed -i '/^LAYOUT_REVISION=/d' /opt/capy-layout/.env
+   ```
+
+2. Dispatch **Deploy ingest services** with `service: layout` and the revision.
+3. Check it. The run prints the built model's SHA-256 before it swaps the
+   service in, and never refuses on it. Compare it with the measured model,
+   `9f8d9c6d53b2051b3ab8620c5881c9741df1bf71cc9b8a6266862fb267083304`, the
+   build that was timed. Another value is a model nobody measured (a new CPU,
+   onnxruntime or pin) that is already serving: roll back by dispatching the
+   previous release, score the gold figures with the new build
+   ([report](../bench/extraction/reports/2026-11-10-layout-int8.md)) and
+   record its hash here before rolling it again. The
    measurements are from CPUs with VNNI, as this host's; x86 without it can
    saturate the int8 convolutions. `docker inspect --format '{{.State.Health.Status}}' capy-layout`
    reports `healthy`, `curl http://10.77.0.2:8092/healthz` answers `ok`, `ss -tlnp
    | grep 8092` shows the WireGuard address alone, and a probe of the public
    address is refused. The container uses host networking like the parser, because
    the host firewall drops forwarded traffic into Docker bridges.
-5. Give both environments the service. In `deploy/.env.uat` and `deploy/.env.prod`
+4. Give both environments the service. In `deploy/.env.uat` and `deploy/.env.prod`
    set `CAPY_LAYOUT_URL=http://10.77.0.2:8092` and the same `CAPY_LAYOUT_TOKEN`,
    then push them (§12.7) and deploy the app. Retrieval makes the calls, over
    WireGuard, as it reads the library database.
@@ -3158,22 +3250,35 @@ counts `served`, `busy` and each refusal; a rising `busy` means the pool is shor
 
 ### 7.7 Formula OCR
 
-Install one [formula service](../deploy/docker-compose.formula.yml) on the
+Run one [formula service](../deploy/docker-compose.formula.yml) on the
 ingest host before rolling out the ingest workers. Production, UAT and local
 share the same four RapidLaTeXOCR processes. This is a separate Compose
-project like layout. The release workflows do not install or update it.
-Use a clean checkout of the reviewed revision in `/opt/capy-formula/src`.
-Run on the host with permission to create the socket directory and run Docker.
+project like layout, built and rolled by **Deploy ingest services** (§7.6)
+with `service: formula`; Deploy ingest leaves it alone. Once, as root on the
+host, give the deploy user the directory and create the socket directory. On a
+new host:
 
 ```sh
+install -d -m 0700 -o capy-ingest -g capy-ingest /opt/capy-formula
 install -d -m 0750 -o 10004 -g 10001 /opt/capy-formula/run
-cd /opt/capy-formula/src
-export FORMULA_REVISION=$(git rev-parse HEAD)
-docker compose -p capy-formula -f deploy/docker-compose.formula.yml up -d --build --wait
-curl --fail -i --unix-socket /opt/capy-formula/run/ocr.sock http://localhost/healthz
 ```
 
-Expect HTTP 204. The build needs package and model downloads. The running
+The current host's service was installed by hand as root before the workflow,
+so there, leaving `run` as it is (the hand install's build log is not used):
+
+```sh
+chown capy-ingest:capy-ingest /opt/capy-formula
+chown -R capy-ingest:capy-ingest /opt/capy-formula/src
+rm -f /opt/capy-formula/build.log
+```
+
+Then dispatch the workflow. It refuses to run without `run` (Docker would
+create an empty root-owned one in its place), and its wait is the container's
+health check, which asks the socket for `/healthz`; a failed check restores
+the previous release (§7.6). The deploy user cannot
+read `run`; as root,
+`curl --fail -i --unix-socket /opt/capy-formula/run/ocr.sock http://localhost/healthz`
+answers HTTP 204. The build needs package and model downloads. The running
 service has no network, credentials or document store. Only ingest workers
 mount the socket directory read-only. Keep the directory permissions above
 because Uvicorn creates a world-writable socket inside it. The coordinators
@@ -3186,13 +3291,16 @@ The pool admits eight requests including running work. A busy response
 keeps the crop at the client within the 120 s document budget. Watch
 `incomplete=True`, parser latency, service restarts, memory and sustained
 swap I/O. The service has 1536 MiB RAM and up to 512 MiB swap at 128 CPU
-shares. If needed reduce `FORMULA_WORKERS` to two and recreate the service.
+shares. If needed reduce `FORMULA_WORKERS` to two in the compose file and
+dispatch the workflow at that commit.
 
 Keep the model, filtering rules and the ingest [OCR version](../pipeline/pipeline/ingest/formula.py)
-in sync. Coordinate upgrades across environments. To roll back, restore
-the previous worker and coordinator releases in each environment before
-running `docker compose -p capy-formula -f deploy/docker-compose.formula.yml down`
-from that checkout with `FORMULA_REVISION` exported. Leaving the service
+in sync. Coordinate upgrades across environments. To roll back a healthy
+release, dispatch the previous release the run printed; the dispatch rebuilds
+it (§7.6). To take it offline, restore the previous worker and coordinator releases in each
+environment before running
+`docker compose -p capy-formula -f /opt/capy-formula/src/deploy/docker-compose.formula.yml down`
+on the host with `FORMULA_REVISION` exported as the running revision. Leaving the service
 offline while clients remain enabled produces incomplete enrichment on
 eligible PDFs. Existing indexes stay in place.
 
@@ -3201,7 +3309,7 @@ when it was deleted and re-created keep the old directory in their mounts and
 see no socket until they are recreated, so every PDF ends incomplete. The
 daily Audit runs pip-audit on `formula/requirements.txt` and scans the
 formula image with the others; bump its `OS_PACKAGES` date when the scan
-flags a fixed OS advisory, then rebuild the service as above.
+flags a fixed OS advisory, then dispatch the workflow at that commit.
 
 ## 8. Database
 
@@ -4205,7 +4313,7 @@ Prefer a version bump or a commented `overrides` entry (the developer's rule,
 the entry says what. Drop an entry when its fix lands.
 
 **Image scan.** The same workflow's daily run (and a manual dispatch) builds
-the six app images (server, ops, collaboration, layout, pipeline, parser) and
+the seven app images (server, ops, collaboration, layout, formula, pipeline, parser) and
 pulls the upstream images `deploy/docker-compose.prod.yml` runs as they are
 (Postgres, Redis), and scans their OS packages with Trivy
 (`scripts/ci/trivy-image.sh`, the `aquasec/trivy` image pinned by digest, not
@@ -4214,9 +4322,10 @@ dependencies are left to the jobs above.
 
 The app images upgrade their OS packages at build (`apk upgrade`,
 `apt-get upgrade`), so the usual fix is a date: bump `ARG OS_PACKAGES` in the
-flagged image's Dockerfile (server, ops, collaboration, layout, pipeline). The
+flagged image's Dockerfile (server, ops, collaboration, layout, formula, pipeline). The
 date keys the deploy registry layer cache, which would otherwise keep the
-first upgrade forever. The parser installs from a dated Debian snapshot
+first upgrade forever. Layout and formula take the fix when **Deploy ingest
+services** is dispatched at that commit (§7.6). The parser installs from a dated Debian snapshot
 (`parser/debian.sources`) and upgrades within it, so its fix is a newer
 snapshot. A newer base image digest works too.
 
@@ -4258,7 +4367,11 @@ same way because it reads the database the backend migrates. Name the revision
 explicitly on a UAT Ops run you intend to promote: the promotion gate finds the
 prior UAT run by its title, and a blank run's title carries no SHA. The three are isolated: neither the
 ingest host nor Ops can fail a **Deploy UAT** run, and its quality gate checks
-only that what it deployed is answering. The authenticated Playwright suite is
+only that what it deployed is answering. **Deploy ingest services** rebuilds the
+ingest host's shared layout or formula OCR service, which every environment
+uses, at a named `main` revision when `layout/`, `formula/` or the service's
+compose file changes, in its own concurrency group (§7.6); Deploy ingest
+leaves both alone. The authenticated Playwright suite is
 opt-in: it runs on a manual **Deterministic UAT quality** dispatch and as the
 production promotion gate, not on every deploy. All
 apply their selected GitHub configuration on every run, and nothing deploys

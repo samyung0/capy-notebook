@@ -500,7 +500,7 @@ it("a canvas's Done with a picture it could not read keeps it as missing, and le
 
 // A student's board points to its question canvas's pictures (Epo
 // 2026-12-10): Done sends only the student's own, and still counts the
-// question's among the board's ten.
+// question's among the board's picture limit.
 it("an answer's Done sends none of the question's pictures", async () => {
   const host = document.createElement('div');
   document.body.append(host);
@@ -527,10 +527,24 @@ it("an answer's Done sends none of the question's pictures", async () => {
   const [value] = onDone.mock.calls[0];
   expect(heldDrawingPictures(value)).toEqual([{ file: own, id: 'hash_own' }]);
   expect(missingDrawingPictures(value)).toEqual([]);
-  // Eleven picture blocks, though they show one file, are one too many: the
+  const large = new Blob([new Uint8Array(PICTURE_BYTES_MAX)]);
+  boardImages.mockReturnValue([
+    ...Array.from({ length: 10 }, (_, i) => ({ file: large, id: String(i) })),
+    { file: question, id: 'hash_question' },
+  ]);
+  onDone.mockClear();
+  userToast.mockClear();
+  await act(async () => finishOpenDrawing());
+  expect(onDone).not.toHaveBeenCalled();
+  expect(userToast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: m.drawing_pictures_too_large({ max: 10 }),
+    })
+  );
+  // Seventeen picture blocks, though they show one file, are one too many: the
   // board counts its blocks (Epo 2026-12-11).
   boardImages.mockReturnValue([{ file: own, id: 'hash_own' }]);
-  pictureCount.mockReturnValue(11);
+  pictureCount.mockReturnValue(PICTURES_MAX + 1);
   onDone.mockClear();
   userToast.mockClear();
   await act(async () => finishOpenDrawing());

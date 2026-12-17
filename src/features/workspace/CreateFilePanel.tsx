@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { DialogFooter, DialogPrimary } from '@/components/ui/Dialog';
 import type { FileIconName } from '@/components/ui/FileIcon';
 import { SectionGallery } from '@/components/ui/SectionGallery';
+import { officeLinkHint } from '@/features/files/fileUtils';
 import {
   createMaterialDocument,
   flashcardsNode,
@@ -152,7 +153,10 @@ export function CreateFilePanel({
     else if (selected && isBlankOffice(selected)) {
       createBlank(
         { format: selected, name: nextBlankName(selected, files ?? []) },
-        { onSuccess: (file) => onCreated({ id: file.id, kind: 'file' }) }
+        {
+          onSuccess: (file) =>
+            onCreated({ id: file.id, kind: 'file', ...officeLinkHint(file) }),
+        }
       );
     } else if (selected && hasStarter(selected)) {
       createMaterial(
@@ -250,6 +254,7 @@ export function StandaloneCreatePanel({
             onCreated();
             void navigate({
               params: { fileId: file.id },
+              search: officeLinkHint(file),
               to: '/files/$fileId',
             });
           },

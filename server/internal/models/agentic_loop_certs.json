@@ -4,6 +4,7 @@
       "deepseek-flash": true
     },
     "openrouter": {
+      "meta/muse-ember-1.1": true,
       "minimax/minimax-m3.1-flash": true
     },
     "zai": {

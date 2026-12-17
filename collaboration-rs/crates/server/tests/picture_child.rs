@@ -162,11 +162,10 @@ fn request(board: &[u8], pictures: &Pictures) -> Vec<u8> {
 
 /// One draw through the child, set as the server sets it.
 fn draw(board: &[u8], memory_limit: u64) -> Output {
-    draw_with(board, &Vec::new(), memory_limit)
+    draw_frame(board, &Vec::new(), memory_limit, false)
 }
 
-/// [draw] with the board's pictures.
-fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
+fn draw_frame(board: &[u8], pictures: &Pictures, memory_limit: u64, small: bool) -> Output {
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../picture/fonts/server")
         .canonicalize()
@@ -176,6 +175,7 @@ fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
         .env_clear()
         .env("CAPY_PICTURE_MEMORY_LIMIT", memory_limit.to_string())
         .env("CAPY_PICTURE_FONTS", fonts)
+        .env("CAPY_PICTURE_SMALL", if small { "1" } else { "0" })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -188,6 +188,16 @@ fn draw_with(board: &[u8], pictures: &Pictures, memory_limit: u64) -> Output {
         .unwrap()
         .write_all(&request(board, pictures));
     child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_small_preview_halves_both_dimensions() {
+    let output = draw_frame(&board(&[shape("box", json!({}))]), &vec![], CAP, true);
+    assert!(output.status.success());
+    assert_eq!(output.stdout[0], b'P');
+    assert_eq!(&output.stdout[1..5], &784_u32.to_le_bytes());
+    assert_eq!(&output.stdout[5..9], &490_u32.to_le_bytes());
+    assert_eq!(&output.stdout[9..13], b"RIFF");
 }
 
 fn shape(id: &str, extra: serde_json::Value) -> serde_json::Value {
@@ -272,17 +282,25 @@ fn a_long_plane_row_draws_under_the_cap() {
     );
 }
 
-/// A 2400² picture (the board's largest side) as PNG: RGB, its first rows
-/// noise so the file is about 1 MiB as a photo's is, or 16-bit RGBA of one
-/// colour (decoded as large, its file a few KiB).
-fn picture(deep: bool) -> Vec<u8> {
+/// A 2400² PNG (the board's largest side). Give each format enough
+/// noisy rows to keep ten compressed files over 8 MiB in the child; a deep
+/// picture takes `noisy` such rows.
+fn picture(deep: bool, noisy: u32) -> Vec<u8> {
     let mut file = std::io::Cursor::new(Vec::new());
+    let mut seed = 1u32;
     if deep {
-        image::ImageBuffer::from_pixel(2400, 2400, image::Rgba([1000u16, 20000, 40000, 65535]))
-            .write_to(&mut file, image::ImageFormat::Png)
-            .unwrap();
+        image::ImageBuffer::from_fn(2400, 2400, |_, y| {
+            if y >= noisy {
+                return image::Rgba([1000u16, 20000, 40000, 65535]);
+            }
+            image::Rgba(std::array::from_fn(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (seed >> 16) as u16
+            }))
+        })
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
     } else {
-        let mut seed = 1u32;
         image::RgbImage::from_fn(2400, 2400, |x, y| {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
             let noise = (seed >> 16) as u8;
@@ -335,14 +353,23 @@ fn plane(polar: bool, x0: f64, ppu: f64, elements: Value) -> Value {
 /// the review's realistic board, ten 16-bit pictures, notes at the smallest
 /// scales and with 100 long paragraphs, a 5e6 Scribbled rectangle, numbers
 /// at the overflow guard's edge (1e12 at the 1e6 zoom), and the worst found:
-/// a drawn answer over its question's faded parts, among them a note copied
-/// whole just under 8 Mpx holding a 2400² picture.
+/// a drawn answer over a faded question note holding
+/// one of ten 2400² RGBA16 pictures, and one just under the picture-note
+/// band threshold in Chinese; and sixteen 2400² RGBA16 pictures filling
+/// the shared 10 MiB budget (Epo 2026-12-16).
 #[test]
 fn the_heaviest_boards_draw_under_the_cap() {
-    let photo = picture(false);
-    let deep = picture(true);
-    let ten =
-        |file: &Vec<u8>| -> Pictures { (0..10).map(|i| (format!("p{i}"), file.clone())).collect() };
+    let photo = picture(false, 0);
+    let deep = picture(true, 30);
+    assert!(deep.len() <= 1 << 20 && deep.len() * 10 > 8 << 20);
+    let shallow = picture(true, 16);
+    assert!(shallow.len() * 16 <= 10 << 20 && shallow.len() * 16 > 9 << 20);
+    let many = |count: usize, file: &Vec<u8>| -> Pictures {
+        (0..count)
+            .map(|i| (format!("p{i}"), file.clone()))
+            .collect()
+    };
+    let ten = |file: &Vec<u8>| many(10, file);
     let images = |count: usize| -> Vec<Value> {
         (0..count)
             .map(|i| {
@@ -387,7 +414,7 @@ fn the_heaviest_boards_draw_under_the_cap() {
     long.extend((0..100).map(|i| paragraph(&format!("p{i}"), "n", &"word ".repeat(800))));
 
     // The question's parts, locked: a plane, a shape and a note whose copy
-    // (2,600 by 2,908 pixels) is just under the 8 Mpx painted whole.
+    // needs bands when decoding its picture.
     let mut parts = vec![note("q", "[0,0,1300,100]", plain(), true)];
     parts.push(
         json!({ "id": "qi", "flavour": "affine:image", "parent": "q",
@@ -459,7 +486,39 @@ fn the_heaviest_boards_draw_under_the_cap() {
         "strokeWidth": 4, "strokeStyle": "dash", "rough": true, "roughness": 1.4,
         "frontEndpointStyle": "None", "rearEndpointStyle": "Arrow", "labelDisplay": true });
 
+    // p0 is inside the locked note. The remaining nine are on the surface.
+    let mut mixed = parts.clone();
+    mixed.extend(images(10).into_iter().skip(1));
+    // A picture note still copied whole (940 wide: 1,410 by 1,670
+    // pixels, just under 2,359,296), in Traditional Chinese at 400 and 600,
+    // whose faces the child reads as it draws: the 16-bit decode next to
+    // the whole copy, the faces and nine pictures on the surface.
+    let mut chinese = vec![
+        note("q", "[0,0,940,100]", plain(), true),
+        json!({ "id": "qi", "flavour": "affine:image", "parent": "q",
+                "props": { "sourceId": "p0" } }),
+        json!({ "id": "qh", "flavour": "affine:paragraph", "parent": "q",
+                "props": { "type": "h3", "text": { "$text": "第一題：請根據圖表回答下列問題。" } } }),
+    ];
+    chinese.extend((0..3).map(|i| {
+        paragraph(
+            &format!("q{i}"),
+            "q",
+            "這是題目的一部分，內容會換行到下一行或兩行。",
+        )
+    }));
+    chinese.extend(images(10).into_iter().skip(1));
     let cases: Vec<(&str, Vec<u8>, Pictures)> = vec![
+        (
+            "answer with ten large files",
+            board_of(&answer, &mixed),
+            ten(&deep),
+        ),
+        (
+            "Chinese note under the band threshold",
+            board_of(&answer, &chinese),
+            ten(&deep),
+        ),
         (
             "scripts",
             board_of(&array("elements"), &array("blocks")),
@@ -467,6 +526,11 @@ fn the_heaviest_boards_draw_under_the_cap() {
         ),
         ("realistic", board_of(&shapes, &realistic), ten(&photo)),
         ("16-bit pictures", board_of(&[], &images(10)), ten(&deep)),
+        (
+            "sixteen pictures in 10 MiB",
+            board_of(&[], &images(16)),
+            many(16, &shallow),
+        ),
         ("scale 0.01", board_of(&[], &scaled_note(0.01)), vec![]),
         ("scale 0.001", board_of(&[], &scaled_note(0.001)), vec![]),
         ("scale 1e-12", board_of(&[], &scaled_note(1e-12)), vec![]),
@@ -504,19 +568,21 @@ fn the_heaviest_boards_draw_under_the_cap() {
         ),
     ];
     for (name, board, pictures) in cases {
-        let output = draw_with(&board, &pictures, CAP);
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{name}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            output.stdout[0],
-            b'P',
-            "{name}: {}",
-            String::from_utf8_lossy(&output.stdout)
-        );
+        for small in [false, true] {
+            let output = draw_frame(&board, &pictures, CAP, small);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{name}, small={small}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                output.stdout.first(),
+                Some(&b'P'),
+                "{name}, small={small}: {}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
     }
 }
 

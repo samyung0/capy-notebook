@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::js;
-use super::form::{At, Kind, Part, Ref, index};
+use super::form::{At, Body, Kind, Part, Placed, Ref, index};
 
 pub type V2 = [f64; 2];
 pub type V3 = [f64; 3];
@@ -153,7 +153,9 @@ pub struct Corner {
 /// `Solid`. Its edges are kept in the order the TS's Map holds them.
 #[derive(Clone, Debug)]
 pub struct Solid {
+    segments: HashMap<String, [V3; 2]>,
     pub corners: Vec<Corner>,
+    pub discarded: Vec<[usize; 2]>,
     pub edges: Vec<Edge>,
     edge_at: HashMap<(usize, usize), usize>,
     pub faces: Vec<MeshFace>,
@@ -233,6 +235,7 @@ fn size(value: Option<f64>) -> f64 {
 
 /// `solidOf` (`build`): the solid a form builds.
 pub fn build(form: &[Part]) -> Solid {
+    let mut discarded = Vec::new();
     let mut vertices: Vec<V3> = Vec::new();
     let mut faces: Vec<MeshFace> = Vec::new();
     let mut flats: Vec<Flat> = Vec::new();
@@ -327,6 +330,12 @@ pub fn build(form: &[Part]) -> Solid {
                         .iter()
                         .map(|&p| at(&mut vertices, sub(p, centre)))
                         .collect();
+                    for &[a, b] in &surface.discarded {
+                        discarded.push([
+                            at(&mut vertices, sub(a, centre)),
+                            at(&mut vertices, sub(b, centre)),
+                        ]);
+                    }
                     polygons = surface
                         .faces
                         .iter()
@@ -728,6 +737,8 @@ pub fn build(form: &[Part]) -> Solid {
     }
 
     Solid {
+        segments: HashMap::new(),
+        discarded,
         corners,
         edges,
         edge_at,
@@ -871,6 +882,46 @@ pub fn centre_of(flat: &Flat) -> (f64, f64) {
     }
 }
 
+// Each pass resolves at least one more dependency, independent of mark order.
+// Cycles or missing sources simply have no coordinates.
+pub fn bind_segments(solid: &mut Solid, marks: &[Placed]) {
+    loop {
+        let before = solid.segments.len();
+        for m in marks {
+            let Body::Segment { from, to, .. } = &m.body else {
+                continue;
+            };
+            if solid.segments.contains_key(&m.id) {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (point_of(solid, from), point_of(solid, to))
+                && !same_place(a, b)
+            {
+                solid.segments.insert(m.id.clone(), [a, b]);
+            }
+        }
+        if before == solid.segments.len() {
+            break;
+        }
+    }
+}
+
+fn intersection([a, b]: [V3; 2], [c, d]: [V3; 2]) -> Option<V3> {
+    let (u, v) = (sub(b, a), sub(d, c));
+    let n = cross(u, v);
+    let den = dot(n, n);
+    if den <= 1e-18 * dot(u, u) * dot(v, v) {
+        return None;
+    }
+    let t = dot(cross(sub(c, a), v), n) / den;
+    let s = dot(cross(sub(c, a), u), n) / den;
+    if !(-1e-9..=1.0 + 1e-9).contains(&t) || !(-1e-9..=1.0 + 1e-9).contains(&s) {
+        return None;
+    }
+    let p = lerp(a, b, t);
+    same_place(p, lerp(c, d, s)).then_some(p)
+}
+
 /// `pointOf`: a placed point in the solid, or None where its part has no
 /// such place.
 pub fn point_of(solid: &Solid, r: &Ref<Option<usize>>) -> Option<V3> {
@@ -888,6 +939,33 @@ pub fn point_of(solid: &Solid, r: &Ref<Option<usize>>) -> Option<V3> {
             }
             let [from, to] = [index(a)?, index(b)?].map(|corner| part.corners[corner]);
             Some(lerp(solid.vertices[from], solid.vertices[to], t))
+        }
+        At::Along(ref id, t) => {
+            let [a, b] = *solid.segments.get(id)?;
+            Some(lerp(a, b, t))
+        }
+        At::Crossing(ref id, ref other) => {
+            intersection(*solid.segments.get(id)?, *solid.segments.get(other)?)
+        }
+        At::Through(ref id, face) => {
+            let [a, b] = *solid.segments.get(id)?;
+            let plane = &solid.flats[flat_of(solid, r.part, face)?];
+            let (normal, point) = plane_of(solid, plane);
+            let dir = sub(b, a);
+            let den = dot(dir, normal);
+            if den.abs() <= 1e-9 * length3(dir) {
+                return None;
+            }
+            let hit = lerp(a, b, dot(sub(point, a), normal) / den);
+            (length3(hit)
+                <= 1e4
+                    * solid
+                        .vertices
+                        .iter()
+                        .copied()
+                        .map(length3)
+                        .fold(0.0, f64::max))
+            .then_some(hit)
         }
         At::Spot(face, u, v) => {
             let flat = flat_of(solid, r.part, face)?;

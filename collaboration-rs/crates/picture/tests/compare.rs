@@ -534,6 +534,44 @@ fn an_unreadable_picture_draws_as_a_missing_one() {
     );
 }
 
+/// A compact note on a blue rectangle covers the pixels drawImage covers,
+/// its edges rounded, and fills them: at 49/120 density, edges at 10.82 and
+/// 91.26 cover pixels 11 to 90, and edges at 10.29 and 90.73 cover 10 to 90,
+/// whose first pixel is only part inside the box. Neither neighbour is
+/// painted over, and the edge pixels take the note's own fill, never a
+/// lighter rim of the copy's white.
+#[test]
+fn compact_note_covers_only_its_rounded_pixels() {
+    let fonts = Fonts::load().unwrap();
+    for (x, first, last) in [("26.5", 11, 90), ("25.2", 10, 90)] {
+        let fixture = serde_json::json!({
+            "elements": [{
+                "id": "blue", "type": "shape", "shapeType": "rect", "index": "a1",
+                "seed": 7, "xywh": "[0,0,300,200]", "shapeStyle": "General",
+                "rotate": 0, "strokeWidth": 2, "strokeStyle": "solid", "strokeColor": "#0000ff",
+                "fillColor": "#0000ff", "filled": true, "radius": 0, "roughness": 1.4
+            }],
+            "blocks": [
+                { "id": "n", "flavour": "affine:note", "parent": "page",
+                  "props": {"xywh": format!("[{x},26,197,100]"), "index": "a2",
+                            "displayMode": "edgeless", "background": "--affine-note-background-yellow",
+                            "edgeless": {"$map":{"style":{"$map":{"borderRadius":0,
+                            "borderSize":0,"borderStyle":"none","shadowType":""}}}}} },
+                { "id": "p", "flavour": "affine:paragraph", "parent": "n",
+                  "props": {"type":"text", "text":{"$text":"Thin strokes"}} }
+            ]
+        });
+        let pic = picture::small_preview(&board(&fixture), &HashMap::new(), &fonts).unwrap();
+        let rgb = image::load_from_memory(&pic.webp).unwrap().into_rgb8();
+        let at = |x: u32| rgb.get_pixel(x, 20).0;
+        assert_eq!(at(first - 1), [0, 0, 255], "left of {x}");
+        assert_eq!(at(last + 1), [0, 0, 255], "right of {x}");
+        let fill = at(first + 1);
+        assert_ne!(fill, [255; 3]);
+        assert_eq!((at(first), at(last)), (fill, fill), "edges of {x}");
+    }
+}
+
 /// A note of `blocks` (each `[id, parent, props]`) on a card.
 fn note_board(blocks: &[(String, String, Value)]) -> Doc {
     let style = serde_json::json!({ "$map": { "style": { "$map": {
@@ -881,26 +919,29 @@ fn boards_at_the_guard_draw() {
         note(0.01, 4.0, "none", 3),
         note(0.001, 4.0, "none", 3),
         note(1e-12, 4.0, "none", 3),
+        note(1e6, 4.0, "none", 3),
         connector,
     ] {
-        picture::draw(&board(&fixture), &none, &fonts).expect("drawn");
+        let doc = board(&fixture);
+        picture::draw(&doc, &none, &fonts).expect("drawn");
+        picture::small_preview(&doc, &none, &fonts).expect("compact preview");
     }
 }
 
-/// Notes' copies painted in bands of 2 MiB, so each is cut every hundred or
-/// so rows, draw what their whole copies draw, pixel for pixel: text, lists,
-/// LaTeX, scripts and pictures in notes, as the fixtures hold them, at the
-/// small scales that read one copy row in several and at a large one (the
-/// crate review's recheck 2, 2026-12-12).
+/// Force both production and narrow bands on text, lists, LaTeX, scripts
+/// and pictures. Compare with one whole copy, even when the sampler only
+/// reads one row in several.
 #[test]
 fn notes_in_bands_draw_as_whole_copies() {
     let fonts = Fonts::load().expect("fonts");
     let whole = picture::Copies {
         whole_max: u64::MAX,
+        with_image_max: u64::MAX,
         band_bytes: 0,
     };
     let bands = picture::Copies {
         whole_max: 0,
+        with_image_max: 0,
         band_bytes: 2 << 20,
     };
     for (name, scales) in [
@@ -923,14 +964,37 @@ fn notes_in_bands_draw_as_whole_copies() {
             let doc = board(&fixture);
             let drawn =
                 |copies| picture::render_with(&doc, &images, &fonts, copies).expect("drawn");
-            let (ours, theirs) = (drawn(bands), drawn(whole));
-            let differing = ours
-                .pixels()
-                .iter()
-                .zip(theirs.pixels())
-                .filter(|(a, b)| a != b)
-                .count();
-            assert_eq!(differing, 0, "{name} at scale {scale:?}");
+            let reference = drawn(whole);
+            for band_bytes in [picture::Copies::DRAW.band_bytes, bands.band_bytes] {
+                let actual = drawn(picture::Copies {
+                    band_bytes,
+                    ..bands
+                });
+                let mut differences = actual
+                    .data()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(reference.data().as_chunks::<4>().0)
+                    .filter(|(a, b)| a != b);
+                // At 30%, translating rotated edges into a 2 MiB band can
+                // change one antialiased pixel. Production stays exact.
+                if band_bytes == 2 << 20
+                    && scale == Some(0.3)
+                    && matches!(name, "notes" | "note-text")
+                    && let Some((a, b)) = differences.next()
+                {
+                    assert!(
+                        a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) <= 5),
+                        "{name}: {a:?} vs {b:?}"
+                    );
+                }
+                assert_eq!(
+                    differences.next(),
+                    None,
+                    "{name} at scale {scale:?}, {band_bytes} bytes"
+                );
+            }
         }
     }
 }

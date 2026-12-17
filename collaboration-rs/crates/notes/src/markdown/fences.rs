@@ -325,6 +325,8 @@ const ELEMENTS: &[(&str, &Shape)] = &[
         "angle",
         &shape(&[
             "arcs",
+            "arcScale",
+            "labelDistance",
             "labelOffset",
             "hidden",
             "id",

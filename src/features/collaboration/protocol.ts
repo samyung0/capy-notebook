@@ -211,7 +211,8 @@ export function pieceMessage(
  * in protocol.rs is the same number (a test keeps them equal). When to bump:
  * openwiki/frontend/plate-editor.md "Client protocol".
  */
-export const CLIENT_PROTOCOL = 56;
+// 58 adds oblique solid views and dependent construction points.
+export const CLIENT_PROTOCOL = 58;
 
 /** A JOIN's payload: the room, the token, the client protocol, the Y.Doc's
  * client id (Q213), the stored version it holds (in-place collection, 0 when

@@ -73,17 +73,27 @@ export function officePrefetch(): Plugin {
     apply: 'build',
     name: 'office-prefetch',
     transformIndexHtml: {
-      handler: (_html, { bundle, path: page }) =>
-        bundle && page === '/index.html'
-          ? [
-              {
-                attrs: { id: 'office-prefetch', type: 'application/json' },
-                children: JSON.stringify(officePrefetchList(bundle)),
-                injectTo: 'head',
-                tag: 'script',
-              },
-            ]
-          : [],
+      handler: (_html, { bundle, path: page }) => {
+        if (!bundle || page !== '/index.html') return [];
+        const entry = Object.values(bundle).find(
+          (item) =>
+            item.type === 'chunk' && item.isEntry && item.name === 'officeEntry'
+        );
+        if (!entry) throw new Error('Missing Office entry');
+        return [
+          {
+            children: `if (/^\\/(files|workspaces)\\/[^/]+\\/?$/.test(location.pathname) && (location.pathname.startsWith('/files/') || new URLSearchParams(location.search).has('file'))) import(${JSON.stringify('/' + entry.fileName)}).catch(()=>{});`,
+            injectTo: 'body-prepend',
+            tag: 'script',
+          },
+          {
+            attrs: { id: 'office-prefetch', type: 'application/json' },
+            children: JSON.stringify(officePrefetchList(bundle)),
+            injectTo: 'head',
+            tag: 'script',
+          },
+        ];
+      },
       order: 'post',
     },
   };
