@@ -295,6 +295,8 @@ components:
           type: array
         color:
           $ref: "#/components/schemas/UserColor"
+        hasCoverImage:
+          type: boolean
         id:
           type: string
         name:
@@ -331,6 +333,8 @@ components:
           items:
             $ref: "#/components/schemas/AnonymousEmbed"
           type: array
+        hasCoverImage:
+          type: boolean
         id:
           type: string
         name:
@@ -364,6 +368,8 @@ components:
           type: string
         author:
           $ref: "#/components/schemas/MaterialAuthor"
+        hasCoverImage:
+          type: boolean
         id:
           type: string
         name:
@@ -17258,6 +17264,46 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a shared file thumbnail URL
+      tags:
+        - Sharing
+  /api/public/{kind}/{token}/images/cover:
+    get:
+      operationId: getPublicCover
+      parameters:
+        - in: path
+          name: kind
+          required: true
+          schema:
+            enum:
+              - workspaces
+              - notes
+              - quizzes
+              - flashcards
+            type: string
+        - in: path
+          name: token
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousAsset"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a shared page’s current banner image URL
       tags:
         - Sharing
   /api/quizzes:

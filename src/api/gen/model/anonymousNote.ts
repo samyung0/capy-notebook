@@ -16,6 +16,7 @@ export interface AnonymousNote {
   author: MaterialAuthor;
   content: unknown;
   embeds: AnonymousEmbed[];
+  hasCoverImage?: boolean;
   id: string;
   name: string;
   noteFont?: NoteFont;

@@ -97,9 +97,13 @@ export function renderSummary(
     description:
       summary.description ||
       m.share_seo_workspace({ author: summary.author, meta: counts }),
-    indexable: summary.privacy === 'public',
+    imagePath:
+      summary.cover?.style === 'image' && summary.cover.imageUrl
+        ? `/p/workspaces/${token}/images/cover`
+        : undefined,
     jsonLd: { '@type': 'CreativeWork' },
     name: summary.name,
+    privacy: summary.privacy,
   });
   const body = renderToStaticMarkup(
     createElement(WorkspacePreview, { fileCount, id, openURL, summary, token })

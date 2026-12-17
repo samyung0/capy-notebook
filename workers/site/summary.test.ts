@@ -87,6 +87,56 @@ describe('public workspace SSR', () => {
     expect(sent.headers.has('Authorization')).toBe(false);
     // The first render imports the share renderer bundle.
   }, 20_000);
+  it.each(['uat', 'app'])(
+    'shares the uploaded workspace banner on %s',
+    async (host) => {
+      const origin = `https://${host}.capynotebook.com`;
+      const bindings = { ...env, APP_ORIGIN: origin };
+      const response = await handleSiteRequest(
+        new Request(origin + SHARED),
+        bindings,
+        upstream({
+          ...summary,
+          cover: {
+            color: '#7866cf',
+            imageUrl: 'https://bucket.example.test/signed',
+            style: 'image',
+          },
+        })
+      );
+      const html = await response.text();
+      const robots = host === 'uat' ? 'noindex, nofollow' : 'index, follow';
+      expect(response.headers.get('X-Robots-Tag')).toBe(
+        host === 'uat' ? robots : null
+      );
+      expect(html).toContain(`<meta name="robots" content="${robots}">`);
+      const path = `/p/workspaces/${SHARED.slice(3)}/images/cover`;
+      expect(html).toContain(
+        `<meta property="og:image" content="${origin}${path}">`
+      );
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          Response.json({
+            contentType: 'image/jpeg',
+            url: 'https://bucket.example.test/signed',
+          })
+        )
+        .mockResolvedValueOnce(new Response('banner'));
+      const image = await handleSiteRequest(
+        new Request(origin + path),
+        bindings,
+        fetcher
+      );
+      expect((fetcher.mock.calls[0][0] as Request).url).toBe(
+        `${env.API_ORIGIN}/api/public${path.slice(2)}`
+      );
+      expect(image.headers.get('Content-Type')).toBe('image/jpeg');
+      expect(image.headers.get('Cache-Control')).toBe(SHARED_CACHE);
+      expect(await image.text()).toBe('banner');
+    }
+  );
+
   it('shows a cover, lazy thumbnail and material titles with the workspace sign-in path', async () => {
     const ref = 'b'.repeat(32);
     const response = await handleSiteRequest(
@@ -113,6 +163,7 @@ describe('public workspace SSR', () => {
     );
     const html = await response.text();
     expect(html).toContain('background-color:#7866cf');
+    expect(html).not.toContain('og:image');
     expect(html).toContain('loading="lazy"');
     expect(html).toContain(
       `/p/workspaces/${SHARED.slice(3)}/thumbnails/${ref}`

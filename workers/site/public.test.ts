@@ -37,6 +37,7 @@ describe('anonymous material routes', () => {
     for (const path of [
       `/p/quizzes/${TOKEN.slice(0, -1)}x/assets/asset_1`,
       '/p/quizzes/mat_0123456789/assets/asset_1',
+      '/p/notes/mat_0123456789/images/cover',
       // Pages render in the Worker now; there is no JSON read.
       `/p/quizzes/${TOKEN}`,
       `/p/notes/${TOKEN}`,
@@ -66,6 +67,46 @@ describe('anonymous material routes', () => {
         expect(list).toContain(`"${path}"`);
     }
   });
+
+  it('disallows all UAT crawling', async () => {
+    const origin = 'https://uat.capynotebook.com';
+    const response = await handleSiteRequest(
+      new Request(origin + '/robots.txt'),
+      { ...env, APP_ORIGIN: origin }
+    );
+    expect(await response.text()).toBe('User-agent: *\nDisallow: /\n');
+  });
+
+  it.each([
+    ['uat', 'public', 'noindex, nofollow'],
+    ['app', 'public', 'index, follow'],
+    ['app', 'link', 'noindex, nofollow'],
+  ])(
+    'renders %s %s quiz robots and banner metadata',
+    async (host, privacy, robots) => {
+      const origin = `https://${host}.capynotebook.com`;
+      const canonical = `${origin}/share/quizzes/${TOKEN}`;
+      const response = await handleSiteRequest(
+        new Request(canonical + '?lang=zh'),
+        { ...env, APP_ORIGIN: origin },
+        async () => Response.json({ ...quiz, hasCoverImage: true, privacy })
+      );
+      expect(response.headers.get('X-Robots-Tag')).toBe(
+        robots === 'index, follow' ? null : robots
+      );
+      const html = await response.text();
+      expect(html).toContain(`<meta name="robots" content="${robots}">`);
+      expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
+      const image = `${origin}/p/quizzes/${TOKEN}/images/cover`;
+      expect(html).toContain(`<meta property="og:image" content="${image}">`);
+      expect(html).toContain(`<meta name="twitter:image" content="${image}">`);
+      expect(html).toContain(
+        '<meta name="twitter:card" content="summary_large_image">'
+      );
+      expect(html).toContain(`"image":"${image}"`);
+    },
+    20_000
+  );
 
   it('renders a shared page from one API read', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json(quiz));
@@ -120,6 +161,7 @@ describe('anonymous material routes', () => {
         ],
       },
       embeds: [],
+      hasCoverImage: true,
       id: 'mat_0123456789',
       name: 'Long note',
       privacy: 'link',
@@ -135,6 +177,9 @@ describe('anonymous material routes', () => {
       'public, s-maxage=300, max-age=0, must-revalidate'
     );
     const html = await response.text();
+    expect(html).toContain(
+      `property="og:image" content="${env.APP_ORIGIN}/p/notes/${TOKEN}/images/cover"`
+    );
     const at = (text: string) => html.indexOf(text);
     expect(at('Paragraph 0 ')).toBeGreaterThan(
       at('<style>body{color:red}</style>')

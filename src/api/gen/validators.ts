@@ -8711,6 +8711,7 @@ export const GetAnonymousFlashcardsResponse = zod.object({
 }).optional()
 })),
   "color": zod.enum(['green', 'purple', 'blue', 'amber', 'coral', 'graphite', 'transparent']),
+  "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -8853,6 +8854,7 @@ export const GetAnonymousNoteResponse = zod.object({
 }).optional(),
   "questions": zod.unknown().optional()
 })),
+  "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
   "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
@@ -9027,6 +9029,7 @@ export const GetAnonymousQuizResponse = zod.object({
   "avatarUrl": zod.string().optional(),
   "name": zod.string()
 }),
+  "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -9271,6 +9274,26 @@ export const GetPublicWorkspaceThumbnailParams = zod.object({
 })
 
 export const GetPublicWorkspaceThumbnailResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "contentType": zod.string(),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "url": zod.string()
+})
+
+
+/**
+ * @summary Get a shared page’s current banner image URL
+ */
+export const getPublicCoverPathTokenMax = 128;
+
+
+
+export const GetPublicCoverParams = zod.object({
+  "kind": zod.enum(['workspaces', 'notes', 'quizzes', 'flashcards']),
+  "token": zod.string().max(getPublicCoverPathTokenMax)
+})
+
+export const GetPublicCoverResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "contentType": zod.string(),
   "expiresAt": zod.iso.datetime({"offset":true}),

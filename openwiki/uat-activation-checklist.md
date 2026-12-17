@@ -314,8 +314,10 @@ Clerk development instance. Point a local gateway at the UAT database only with
 - Public and link summaries return
   `Cache-Control: public, s-maxage=300, max-age=0, must-revalidate`; a repeat
   request is `CF-Cache-Status: HIT` (Workers Cache). The `Performance`
-  workflow's `share_pages` job checks this for every share page. Link summaries
-  include `X-Robots-Tag: noindex, nofollow`. Changing to private returns the
+  workflow's `share_pages` job checks this for every share page. On UAT,
+  `/robots.txt` disallows `/` for all agents and public and link shares include
+  `X-Robots-Tag: noindex, nofollow` with matching HTML. For an uploaded banner,
+  fetch the absolute `og:image` URL signed out and verify the image. Changing to private returns the
   same 404 as a missing workspace once the cached copy expires (five minutes). Full file/material/quiz routes
   reject anonymous requests.
 - `/assets/*` on every app host is Worker `capy-notebook-assets-uat`

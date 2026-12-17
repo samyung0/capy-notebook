@@ -20,10 +20,13 @@ import {
  *
  *   GET /p/{quizzes|flashcards|notes}/{token}/assets/{assetId} → image bytes
  *   GET /p/notes/{token}/assets/{assetId} → 302 to the audio's link
+ *   GET /p/{kind}/{token}/images/cover → current uploaded banner
  *   GET /p/workspaces/{token}/thumbnails/{ref} → a small WebP
  *   GET /p/{quizzes|notes}/{token}/boards/{assetId} → a board's board JSON
  */
 
+const COVER_ROUTE =
+  /^\/p\/(workspaces|quizzes|flashcards|notes)\/([^/]+)\/(images)\/(cover)$/;
 const ROUTE =
   /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards)\/(asset_[A-Za-z0-9_-]{1,64})$/;
 const THUMBNAIL_ROUTE =
@@ -119,7 +122,9 @@ export async function handlePublicRequest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const match =
-    url.pathname.match(ROUTE) ?? url.pathname.match(THUMBNAIL_ROUTE);
+    url.pathname.match(ROUTE) ??
+    url.pathname.match(THUMBNAIL_ROUTE) ??
+    url.pathname.match(COVER_ROUTE);
   if (!match) return error(404);
   const [, kind, token, route, assetId] = match;
   // A drawn canvas's or sample answer's board, a quiz's (boardAsset.ts).
@@ -173,9 +178,13 @@ export async function handlePublicRequest(
   ) as { contentType?: unknown; url?: unknown };
   if (typeof asset.url !== 'string' || typeof asset.contentType !== 'string')
     return error(503);
-  if (kind === 'notes' && AUDIO_TYPES.has(asset.contentType))
+  if (
+    route === 'assets' &&
+    kind === 'notes' &&
+    AUDIO_TYPES.has(asset.contentType)
+  )
     return respond(null, 302, { Location: asset.url });
-  const thumbnail = kind === 'workspaces';
+  const thumbnail = route === 'thumbnails';
   if (
     thumbnail
       ? asset.contentType !== 'image/webp'

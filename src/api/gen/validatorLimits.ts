@@ -444,6 +444,7 @@ export const getPublicWorkspaceSummaryResponseCoverYMin = 0;
 export const getPublicWorkspaceSummaryResponseCoverYMax = 1;
 export const headPublicWorkspaceSummaryPathTokenMax = 128;
 export const getPublicWorkspaceThumbnailPathTokenMax = 128;
+export const getPublicCoverPathTokenMax = 128;
 export const createQuizBodyNameMax = 120;
 export const createQuizResponseCoverAssetMax = 64;
 export const createQuizResponseCoverLineMax = 40;

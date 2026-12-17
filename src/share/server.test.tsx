@@ -111,7 +111,7 @@ const note: AnonymousNote = {
 
 describe('renderSharePage', () => {
   const html = renderSharePage({
-    canonical: 'https://app.example.test/share/notes/mat_note.sig',
+    canonical: 'https://app.capynotebook.com/share/notes/mat_note.sig',
     page: { kind: 'notes', note, token: 'mat_note.sig' },
     template: TEMPLATE,
   });
