@@ -2345,6 +2345,25 @@ re-embedding stays on the parse path and is handled later by ingest.
    Do it once per project that receives browser reports (`capy-web`), before
    the first deploy that sends the policy; a report from a shared page should
    then show `[Filtered]` where the path was.
+10. Sentry autofix (`.github/workflows/sentry-autofix.yml`): a new or
+    regressed issue opens a GitHub issue that Claude answers with a draft fix
+    PR or a comment with its findings.
+    - Install Sentry's **GitHub** integration (Settings → Integrations) on
+      `samyung0/capy-notebook`, and create the repository label
+      `sentry-autofix`.
+    - In the repository, add the secret `ANTHROPIC_API_KEY`, the variable
+      `SENTRY_AUTOFIX_MODEL` (the model id), and install the Claude GitHub
+      App, whose token opens the PR so CI runs on it. Protect `main` with a
+      ruleset that blocks direct pushes.
+    - Create one Alert per environment (`uat` now, `production` at launch),
+      projects `capy-backend` and `capy-web`. When: *A new issue is created*
+      or *The issue changes state from resolved to unresolved*. If (all):
+      issue type is Error, level ≥ error. Then: *Create a GitHub issue* in
+      `samyung0/capy-notebook` with label `sentry-autofix`. Action interval:
+      one day, so a flapping issue opens at most one GitHub issue a day.
+    - The repository is public, so each GitHub issue shows the error's
+      message, stack trace and tags to anyone. Step 9's scrubbing applies to
+      what Sentry stores, not to the issue text.
 
 ---
 
