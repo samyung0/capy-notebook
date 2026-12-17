@@ -397,6 +397,7 @@ function TrashTab({
                     m.list_col_details(),
                     m.list_col_expires(),
                   ]}
+                  tableId="trash"
                   view={view}
                 >
                   {items.map((item) => (

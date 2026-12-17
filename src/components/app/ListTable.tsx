@@ -4,7 +4,10 @@ import {
   Sizing,
   useColumnSizing,
 } from '@/components/ui/shadcn-table/ColumnSizing';
-import { useTableScroll } from '@/components/ui/shadcn-table/TableContainer';
+import {
+  TableContainer,
+  useTableScroll,
+} from '@/components/ui/shadcn-table/TableContainer';
 import { cn } from '@/lib/cn';
 import { FrostedSurface } from '@/theme/theme';
 import {
@@ -14,17 +17,30 @@ import {
   sortDirection,
 } from './SortHeader';
 
-export function ListTable({
+type ListTableProps = Pick<
+  ComponentProps<'table'>,
+  'aria-label' | 'children' | 'className'
+> & {
+  /** Stable across languages and accounts. Omitted for loading placeholders. */
+  tableId?: string;
+  sticky?: boolean;
+};
+
+export function ListTable(props: ListTableProps) {
+  return (
+    <TableContainer>
+      <SizedTable key={props.tableId} {...props} />
+    </TableContainer>
+  );
+}
+
+function SizedTable({
   children,
   className,
   tableId,
   sticky = true,
   ...props
-}: Pick<ComponentProps<'table'>, 'aria-label' | 'children' | 'className'> & {
-  /** Stable across languages and accounts. Omitted for loading placeholders. */
-  tableId?: string;
-  sticky?: boolean;
-}) {
+}: ListTableProps) {
   const ref = useRef<HTMLTableElement>(null);
   const frosted = useContext(FrostedSurface);
   useTableScroll(ref, sticky, frosted);
@@ -36,9 +52,9 @@ export function ListTable({
         className={cn(
           'group/table w-full border-separate border-spacing-0 text-left text-sm',
           sticky &&
-            '[&>thead]:sticky [&>thead]:top-0 [&>thead]:z-10 [&>thead]:bg-surface frosted:[&>thead]:bg-transparent frosted:[&>thead]:backdrop-blur-xl',
+            '[&>thead]:sticky [&>thead]:top-0 [&>thead]:z-20 [&>thead]:bg-surface frosted:[&>thead]:bg-transparent frosted:[&>thead]:backdrop-blur-xl',
           className,
-          widths && 'table-fixed'
+          widths && 'min-w-0 table-fixed'
         )}
         data-sized={widths ? true : undefined}
         ref={ref}
@@ -80,12 +96,11 @@ export function Th<S extends string>({
         sort ? ariaSort(sortDirection(sort.sorting, sort.value)) : undefined
       }
       className={cn(
-        // The first and last columns start and end at the page's gutter, no
-        // inset of their own (Epo 2026-11-13).
-        'group/heading t-meta relative whitespace-nowrap border-divider border-b px-3 py-1.5 text-left align-bottom font-semibold text-fg-muted first:pl-0 last:pr-0',
+        // The final resize handle sits inside the table edge.
+        'group/heading t-meta relative whitespace-nowrap border-divider border-b px-3 py-1.5 text-left align-bottom font-semibold text-fg-muted first:pl-0',
+        !children && 'last:pr-0',
         className
       )}
-      data-fixed={!children || undefined}
       scope="col"
     >
       {sort && typeof children === 'string' ? (

@@ -130,8 +130,13 @@ function CaseTable({
                 <div className="truncate">{columns.input}</div>
                 <ColumnResize label={columns.input} />
               </th>
-              <th className="border-line border-l px-2 py-2" scope="col">
+              <th
+                aria-label={columns.expected}
+                className="relative border-line border-l px-2 py-2"
+                scope="col"
+              >
                 <div className="truncate">{columns.expected}</div>
+                <ColumnResize label={columns.expected} />
               </th>
               <th className="w-10" scope="col">
                 <span className="sr-only">{m.action_remove()}</span>

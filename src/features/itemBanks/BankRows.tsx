@@ -178,6 +178,7 @@ export function BankTable({
           : { label: m.bank_col_updated(), sort: 'updated' },
       ]}
       sorting={sorting}
+      tableId={classCan ? 'classBanks' : 'questionBanks'}
       view="list"
     >
       {banks.map((bank) => (

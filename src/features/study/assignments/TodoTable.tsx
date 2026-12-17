@@ -12,7 +12,6 @@ import type { ColumnSort } from '@/components/app/SortHeader';
 import { useIsPhone } from '@/components/ui/Dialog';
 import { FileIcon } from '@/components/ui/FileIcon';
 import { Icon } from '@/components/ui/Icon';
-import { TableContainer } from '@/components/ui/shadcn-table/TableContainer';
 import {
   TableCheckbox,
   useTableSelection,
@@ -505,114 +504,113 @@ export function TodoTable({
 
   return (
     <div ref={box}>
-      <TableContainer key={columns}>
-        <ListTable
-          className="min-w-[680px] table-fixed"
-          tableId={wide ? 'todoWide' : 'todo'}
-        >
-          <thead>
-            {/* The Study pages' header cells (Epo 2026-11-20: no icons,
+      <ListTable
+        className="min-w-[680px] table-fixed"
+        key={columns}
+        tableId={wide ? 'todoWide' : 'todo'}
+      >
+        <thead>
+          {/* The Study pages' header cells (Epo 2026-11-20: no icons,
                 styled as Assignments'), in by the cells' own padding. */}
-            <tr>
-              <th className="w-8 border-divider border-b py-1.5 pr-2 pl-1.25">
-                <span className="flex">
-                  <TableCheckbox
-                    aria-label={m.files_select_all()}
-                    checked={ticks.allSelected}
-                    indeterminate={ticks.count > 0 && !ticks.allSelected}
-                    onChange={() =>
-                      ticks.allSelected ? ticks.clear() : ticks.selectAll()
-                    }
-                  />
-                </span>
-              </th>
-              <Th
-                className="pl-0"
-                sort={doneTab ? undefined : { sorting, value: 'title' }}
-              >
-                {m.todo_col_todo()}
-              </Th>
-              {wide && <Th className="w-40">{m.todo_fact_posted()}</Th>}
-              <Th className="w-44">{m.todo_col_details()}</Th>
-              {/* When it went out (Epo 2026-11-20), the To do tab's first
+          <tr>
+            <th className="w-8 border-divider border-b py-1.5 pr-2 pl-1.25">
+              <span className="flex">
+                <TableCheckbox
+                  aria-label={m.files_select_all()}
+                  checked={ticks.allSelected}
+                  indeterminate={ticks.count > 0 && !ticks.allSelected}
+                  onChange={() =>
+                    ticks.allSelected ? ticks.clear() : ticks.selectAll()
+                  }
+                />
+              </span>
+            </th>
+            <Th
+              className="pl-0"
+              sort={doneTab ? undefined : { sorting, value: 'title' }}
+            >
+              {m.todo_col_todo()}
+            </Th>
+            {wide && <Th className="w-40">{m.todo_fact_posted()}</Th>}
+            <Th className="w-44">{m.todo_col_details()}</Th>
+            {/* When it went out (Epo 2026-11-20), the To do tab's first
                   sort, newest first. */}
-              <Th
-                className="w-32"
-                sort={doneTab ? undefined : { sorting, value: 'posted' }}
-              >
-                {m.assignment_col_posted()}
-              </Th>
-              <Th
-                className="w-36 last:pr-1"
-                sort={{ sorting, value: doneTab ? 'done' : 'due' }}
-              >
-                {doneTab ? m.todo_col_done_on() : m.todo_col_due()}
-              </Th>
-            </tr>
-          </thead>
-          <tbody>
-            {sections
-              .filter((s) => visible(s).length > 0)
-              .map((section) => (
-                <Fragment key={section.workspace.workspaceId}>
-                  {!single && (
-                    <tr>
-                      <td
-                        // In by the row boxes' 4px, so the button's focus ring isn't
-                        // clipped and its chevron lines up with the boxes.
-                        className="border-divider border-b pt-5 pb-2 pl-1"
-                        colSpan={columns}
+            <Th
+              className="w-32"
+              sort={doneTab ? undefined : { sorting, value: 'posted' }}
+            >
+              {m.assignment_col_posted()}
+            </Th>
+            <Th
+              className="w-36"
+              sort={{ sorting, value: doneTab ? 'done' : 'due' }}
+            >
+              {doneTab ? m.todo_col_done_on() : m.todo_col_due()}
+            </Th>
+          </tr>
+        </thead>
+        <tbody>
+          {sections
+            .filter((s) => visible(s).length > 0)
+            .map((section) => (
+              <Fragment key={section.workspace.workspaceId}>
+                {!single && (
+                  <tr>
+                    <td
+                      // In by the row boxes' 4px, so the button's focus ring isn't
+                      // clipped and its chevron lines up with the boxes.
+                      className="border-divider border-b pt-5 pb-2 pl-1"
+                      colSpan={columns}
+                    >
+                      {group(section)}
+                    </td>
+                  </tr>
+                )}
+                {!folded.has(section.workspace.workspaceId) &&
+                  visible(section).map((row) => (
+                    <tr
+                      className={cn(
+                        'cursor-pointer hover:bg-surface-hover-bg',
+                        ticks.isSelected(row) &&
+                          'bg-action-accent/5 hover:bg-action-accent/10',
+                        // Done reads as finished: the row is muted past its
+                        // box (Epo 2026-11-10: no strike line).
+                        // Closed reads apart too (Epo 2026-11-13).
+                        (doneTab || tickedOf(row) || row.a.closed) &&
+                          '[&>td:not(:first-child)]:opacity-55'
+                      )}
+                      key={keyOf(row)}
+                      onClick={() => setOpened(keyOf(row))}
+                    >
+                      <Td
+                        className="overflow-visible pr-2 first:pl-1.25"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {group(section)}
-                      </td>
+                        <span className="flex">{tick(row)}</span>
+                      </Td>
+                      <Td className="pl-0">{title(row)}</Td>
+                      {wide && (
+                        <Td>
+                          <span className="t-meta">{row.a.postedBy}</span>
+                        </Td>
+                      )}
+                      <Td>
+                        <Details doneTab={doneTab} row={row} />
+                      </Td>
+                      <Td>
+                        <span className="t-meta">
+                          {dateLabel(row.a.postedAt)}
+                        </span>
+                      </Td>
+                      <Td className="last:pr-1">
+                        <DueCell a={row.a} doneTab={doneTab} />
+                      </Td>
                     </tr>
-                  )}
-                  {!folded.has(section.workspace.workspaceId) &&
-                    visible(section).map((row) => (
-                      <tr
-                        className={cn(
-                          'cursor-pointer hover:bg-surface-hover-bg',
-                          ticks.isSelected(row) &&
-                            'bg-action-accent/5 hover:bg-action-accent/10',
-                          // Done reads as finished: the row is muted past its
-                          // box (Epo 2026-11-10: no strike line).
-                          // Closed reads apart too (Epo 2026-11-13).
-                          (doneTab || tickedOf(row) || row.a.closed) &&
-                            '[&>td:not(:first-child)]:opacity-55'
-                        )}
-                        key={keyOf(row)}
-                        onClick={() => setOpened(keyOf(row))}
-                      >
-                        <Td
-                          className="overflow-visible pr-2 first:pl-1.25"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <span className="flex">{tick(row)}</span>
-                        </Td>
-                        <Td className="pl-0">{title(row)}</Td>
-                        {wide && (
-                          <Td>
-                            <span className="t-meta">{row.a.postedBy}</span>
-                          </Td>
-                        )}
-                        <Td>
-                          <Details doneTab={doneTab} row={row} />
-                        </Td>
-                        <Td>
-                          <span className="t-meta">
-                            {dateLabel(row.a.postedAt)}
-                          </span>
-                        </Td>
-                        <Td className="last:pr-1">
-                          <DueCell a={row.a} doneTab={doneTab} />
-                        </Td>
-                      </tr>
-                    ))}
-                </Fragment>
-              ))}
-          </tbody>
-        </ListTable>
-      </TableContainer>
+                  ))}
+              </Fragment>
+            ))}
+        </tbody>
+      </ListTable>
       {dialogs}
     </div>
   );

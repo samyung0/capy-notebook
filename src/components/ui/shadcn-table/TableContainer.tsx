@@ -23,14 +23,11 @@ export function useTableScroll(
   useLayoutEffect(() => {
     const table = ref.current;
     const head = table?.tHead;
-    if (!sticky || !table || !head || typeof ResizeObserver === 'undefined')
-      return;
+    if (!table || !head || typeof ResizeObserver === 'undefined') return;
     const body = table.tBodies[0];
-    const box = table.parentElement?.hasAttribute('data-table-scroll')
-      ? table.parentElement
-      : null;
-    if (!box && !frosted) return;
-    let panel = box ? box.parentElement : table.parentElement;
+    const box = table.parentElement;
+    if (!box) return;
+    let panel = sticky ? box.parentElement : null;
     while (
       panel &&
       !['auto', 'scroll'].includes(getComputedStyle(panel).overflowY)
@@ -41,14 +38,12 @@ export function useTableScroll(
     let overflow = false;
     const measure = () => {
       frame = 0;
-      if (box) {
-        const scrolled = Math.abs(box.scrollLeft);
-        // Sort buttons extend their hit area a few pixels beyond the table.
-        const remaining = table.offsetWidth - box.clientWidth;
-        overflow = remaining > 1;
-        box.toggleAttribute('data-overflow-start', overflow && scrolled > 1);
-        box.toggleAttribute('data-overflow-end', scrolled < remaining - 1);
-      }
+      const scrolled = Math.abs(box.scrollLeft);
+      // Sort buttons extend their hit area a few pixels beyond the table.
+      const remaining = table.offsetWidth - box.clientWidth;
+      overflow = remaining > 1;
+      box.toggleAttribute('data-overflow-start', overflow && scrolled > 1);
+      box.toggleAttribute('data-overflow-end', scrolled < remaining - 1);
       const top =
         panel && (overflow || frosted)
           ? panel.getBoundingClientRect().top -
@@ -72,14 +67,14 @@ export function useTableScroll(
     };
     measure();
     panel?.addEventListener('scroll', pin, { passive: true });
-    box?.addEventListener('scroll', schedule, { passive: true });
+    box.addEventListener('scroll', schedule, { passive: true });
     const observer = new ResizeObserver(schedule);
     if (panel) observer.observe(panel);
-    if (box) observer.observe(box);
+    observer.observe(box);
     observer.observe(table);
     return () => {
       panel?.removeEventListener('scroll', pin);
-      box?.removeEventListener('scroll', schedule);
+      box.removeEventListener('scroll', schedule);
       observer.disconnect();
       cancelAnimationFrame(frame);
       if (body) body.style.clipPath = '';

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/feedback';
-import { TableContainer } from '@/components/ui/shadcn-table/TableContainer';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { ListTable, Td, Th } from './ListTable';
@@ -37,53 +36,51 @@ export function DataTable<S extends string = string>({
   }[];
 }) {
   return (
-    <TableContainer key={tableId}>
-      <ListTable tableId={tableId}>
-        <thead>
-          <tr>
+    <ListTable tableId={tableId}>
+      <thead>
+        <tr>
+          {columns.map((c) => (
+            <Th
+              className={cn(c.align === 'right' && 'text-right', c.className)}
+              key={c.id}
+              sort={
+                sorting && c.sort
+                  ? { fit: true, sorting, value: c.sort }
+                  : undefined
+              }
+            >
+              {c.label}
+            </Th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr className={row.className} key={row.key}>
             {columns.map((c) => (
-              <Th
-                className={cn(c.align === 'right' && 'text-right', c.className)}
+              <Td
+                className={cn(
+                  c.align === 'right' && 'text-right',
+                  c.muted && 'text-fg-muted',
+                  c.clamp &&
+                    'min-w-36 max-w-56 whitespace-normal py-1 group-data-sized/table:min-w-0 group-data-sized/table:max-w-none',
+                  c.className
+                )}
                 key={c.id}
-                sort={
-                  sorting && c.sort
-                    ? { fit: true, sorting, value: c.sort }
-                    : undefined
-                }
               >
-                {c.label}
-              </Th>
+                {c.clamp ? (
+                  <div className="wrap-anywhere line-clamp-2">
+                    {row.cells[c.id]}
+                  </div>
+                ) : (
+                  row.cells[c.id]
+                )}
+              </Td>
             ))}
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr className={row.className} key={row.key}>
-              {columns.map((c) => (
-                <Td
-                  className={cn(
-                    c.align === 'right' && 'text-right',
-                    c.muted && 'text-fg-muted',
-                    c.clamp &&
-                      'min-w-36 max-w-56 whitespace-normal py-1 group-data-sized/table:min-w-0 group-data-sized/table:max-w-none',
-                    c.className
-                  )}
-                  key={c.id}
-                >
-                  {c.clamp ? (
-                    <div className="wrap-anywhere line-clamp-2">
-                      {row.cells[c.id]}
-                    </div>
-                  ) : (
-                    row.cells[c.id]
-                  )}
-                </Td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </ListTable>
-    </TableContainer>
+        ))}
+      </tbody>
+    </ListTable>
   );
 }
 

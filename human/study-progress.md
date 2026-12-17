@@ -239,3 +239,5 @@
 - Developer Epo requested (2026-12-17) arrow-free selection rows and actions, container scrolling and “Questions done” in Study Details. src/features/study/members/ClassDetails.tsx
 - Developer Epo requested (2026-12-17) question and attempt counts and commonly missed questions in the topic practice group dialog. Use a wider dialog and compact, flush rows showing distinct questions attempted and accuracy. src/features/study/members/Mastery.tsx server/internal/store/members_progress.go
 - Developer Epo approved (2026-12-17, question previews mock) compact expandable prompts in long lists and larger inline figures for the three most missed questions, including image-only prompts. src/features/questions/QuestionPrompt.tsx, src/features/study/members/Mastery.tsx, src/features/study/practice/TopicQuestions.tsx
+
+- Developer Epo chose (2026-12-17) independent column widths across shared lists including Files, Question banks, Assignments and Study. Widening one column grows the table and scrolls horizontally, keeping every other width unchanged. src/components/app/ItemCard.tsx src/components/app/ListTable.tsx src/components/ui/shadcn-table/ColumnSizing.tsx

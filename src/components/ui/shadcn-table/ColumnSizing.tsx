@@ -1,5 +1,5 @@
 // shadcn-table's ST_TableHeadCellResizeHandle and sizing features, adapted for
-// keyboard use and adjacent columns in Capy's native tables. See THIRD-PARTY-NOTICES.md.
+// keyboard use and independent widths in Capy's native tables. See THIRD-PARTY-NOTICES.md.
 import {
   type ColumnSizingState,
   columnResizingFeature,
@@ -22,31 +22,8 @@ import { PREF_KEYS, readPref, removePref, writePref } from '@/lib/localPrefs';
 
 const features = tableFeatures({ columnResizingFeature, columnSizingFeature });
 const MIN_COLUMN = 72;
-type Column = { id: string; size: number; fixed: boolean };
+type Column = { id: string; size: number; minSize: number };
 const emptyRows: never[] = [];
-
-// Redistribute only the space above the minimums. Narrow utility columns
-// (checkboxes, row numbers, actions) keep their measured width.
-function restoreWidths(saved: number[], columns: Column[]): ColumnSizingState {
-  const minimums = columns.map(({ size, fixed }) =>
-    fixed ? size : Math.min(MIN_COLUMN, size)
-  );
-  const spare = columns.map(({ size, fixed }, i) =>
-    fixed || size < MIN_COLUMN ? 0 : Math.max(0, saved[i] - minimums[i])
-  );
-  const total = spare.reduce((sum, n) => sum + n, 0);
-  if (!total) return {};
-  const available = columns.reduce(
-    (sum, col, i) => sum + col.size - minimums[i],
-    0
-  );
-  return Object.fromEntries(
-    columns.map(({ id }, i) => [
-      id,
-      minimums[i] + (spare[i] / total) * available,
-    ])
-  );
-}
 
 // Keep server-sorted rows and let the browser lay out the initial widths.
 // Only the colgroup updates during a drag, even for a long list.
@@ -67,25 +44,20 @@ export function useColumnSizing(
       features,
       onColumnSizingChange: (update) => {
         edited.current = true;
-        setSizes((prev) => {
-          const next = functionalUpdate(update, prev);
-          const i = columns.findIndex(({ id }) => next[id] !== prev[id]);
-          if (i < 0 || !columns[i + 1] || next[i] === undefined) return next;
-          const left = prev[i] ?? columns[i].size;
-          const right = prev[i + 1] ?? columns[i + 1].size;
-          const shift = Math.max(
-            Math.min(0, MIN_COLUMN - left),
-            Math.min(next[i] - left, Math.max(0, right - MIN_COLUMN))
-          );
-          return { ...prev, [i]: left + shift, [i + 1]: right - shift };
+        // TanStack's drag updates contain raw widths. Clamp them before
+        // writing to the native colgroup and the saved preference.
+        setSizes((previous) => {
+          const next = functionalUpdate(update, previous);
+          const small = columns.find(({ id, minSize }) => next[id] < minSize);
+          return small ? { ...next, [small.id]: small.minSize } : next;
         });
       },
       state: { columnSizing: sizes },
     },
     (state) => state.columnResizing.isResizingColumn
   );
-  // Only persist completed gestures. A layout change must never overwrite
-  // the user's proportions with the narrower pane's measurements.
+  // Save all measured widths in pixels once the gesture is complete.
+  // An edited table scrolls instead of redistributing space among siblings.
   useLayoutEffect(() => {
     if (!key || table.state || !edited.current) return;
     edited.current = false;
@@ -98,34 +70,29 @@ export function useColumnSizing(
   }, [key, table.state, sized, columns, sizes]);
 
   useLayoutEffect(() => {
-    const element = ref.current;
-    const box = element?.parentElement;
-    const row = element?.tHead?.rows[0];
-    if (!box || !row || typeof ResizeObserver === 'undefined') return;
-    const paneWidth = box.clientWidth;
-    const saved =
-      key && !sized
-        ? readPref<number[]>(
-            key,
-            [],
-            (v): v is number[] =>
-              Array.isArray(v) &&
-              v.length === row.cells.length &&
-              v.every((n) => Number.isFinite(n) && n > 0 && n < 100_000)
-          )
-        : [];
+    const row = ref.current?.tHead?.rows[0];
+    if (sized || !row || typeof ResizeObserver === 'undefined') return;
+    const saved = key
+      ? readPref<number[]>(
+          key,
+          [],
+          (v): v is number[] =>
+            Array.isArray(v) &&
+            v.length === row.cells.length &&
+            v.every((n) => Number.isFinite(n) && n > 0 && n < 100_000)
+        )
+      : [];
     const measure = () => {
-      if (sized) {
-        if (box.clientWidth !== paneWidth) setSizes({});
-        return;
-      }
-      const next = Array.from(row.cells, (cell, i) => ({
-        fixed: cell.hasAttribute('data-fixed'),
-        id: String(i),
-        size: cell.getBoundingClientRect().width,
-      }));
+      const next = Array.from(row.cells, (cell, i) => {
+        const size = cell.getBoundingClientRect().width;
+        return { id: String(i), minSize: Math.min(MIN_COLUMN, size), size };
+      });
       if (saved.length && next.every((col) => col.size > 0)) {
-        setSizes(restoreWidths(saved, next));
+        setSizes(
+          Object.fromEntries(
+            next.map(({ id, minSize }, i) => [id, Math.max(minSize, saved[i])])
+          )
+        );
       }
       setColumns((previous) =>
         previous.length === next.length &&
@@ -135,8 +102,7 @@ export function useColumnSizing(
       );
     };
     const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    if (!sized) for (const cell of row.cells) observer.observe(cell);
+    for (const cell of row.cells) observer.observe(cell);
     measure();
     return () => observer.disconnect();
   }, [ref, sized, key]);
@@ -163,7 +129,7 @@ export function ColumnResize({ label }: { label: string }) {
   return (
     <button
       aria-label={m.table_resize_column({ column: label })}
-      className="group/resize absolute inset-y-0 -right-1.5 z-10 flex w-3 cursor-col-resize touch-none select-none items-center justify-center outline-none group-last/heading:hidden group-has-[+th[data-fixed]]/heading:hidden"
+      className="group/resize absolute inset-y-0 -right-1.5 z-10 flex w-3 cursor-col-resize touch-none select-none items-center justify-center outline-none group-last/heading:right-0"
       onClick={(event) => {
         if (event.detail === 0) reset();
       }}

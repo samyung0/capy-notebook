@@ -186,7 +186,7 @@ test('a full topic trail links its files, open attempts and completed results', 
   ).toBeVisible();
 });
 
-test('History resizes adjacent columns independently of sorting and resets to fit', async ({
+test('History grows one column independently of sorting and resets to fit', async ({
   page,
 }) => {
   await page.goto('/workspaces/ws_calc/study/history');
@@ -218,10 +218,10 @@ test('History resizes adjacent columns independently of sorting and resets to fi
   const shifted = (delta: number) =>
     initial.map((width, i) => {
       if (i === 0) return expect.closeTo(width + delta, 0);
-      if (i === 1) return expect.closeTo(width - delta, 0);
       return expect.closeTo(width, 0);
     });
   await expect.poll(widths).toEqual(shifted(32));
+  await expect(table.locator('..')).toHaveAttribute('data-overflow-end', '');
   await expect(date).toHaveAttribute('aria-sort', 'descending');
   await divider.press('ArrowLeft');
   await expect.poll(widths).toEqual(shifted(20));
@@ -233,6 +233,13 @@ test('History resizes adjacent columns independently of sorting and resets to fi
   await page.reload();
   await expect(divider).toBeVisible({ timeout: 60_000 });
   await expect.poll(widths).toEqual(shifted(20));
+  const resized = await divider.boundingBox();
+  if (!resized) throw new Error('Missing resized divider');
+  await page.mouse.move(resized.x + resized.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(0, y);
+  await page.mouse.up();
+  await expect.poll(widths).toEqual(shifted(72 - initial[0]));
   await divider.dblclick();
   await expect.poll(widths).toEqual(shifted(0));
   await page.reload();

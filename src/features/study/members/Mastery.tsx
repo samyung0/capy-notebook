@@ -5,7 +5,6 @@ import { ListTable, Td, Th } from '@/components/app/ListTable';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { Accordion } from '@/components/ui/Accordion';
 import { SimpleDialog } from '@/components/ui/Dialog';
-import { TableContainer } from '@/components/ui/shadcn-table/TableContainer';
 import {
   FullPrompt,
   PromptSummary,
@@ -208,97 +207,95 @@ export function Mastery({
           <div className="mb-3">
             <Legend />
           </div>
-          <TableContainer>
-            <ListTable
-              aria-label={m.members_mastery_title()}
-              tableId="classMastery"
-            >
-              <thead>
-                <tr>
-                  <Th sort={{ sorting, value: 'name' }}>
-                    {m.members_col_member()}
-                  </Th>
+          <ListTable
+            aria-label={m.members_mastery_title()}
+            tableId="classMastery"
+          >
+            <thead>
+              <tr>
+                <Th sort={{ sorting, value: 'name' }}>
+                  {m.members_col_member()}
+                </Th>
+                {topics.map((c) => {
+                  const key = topicKey(c.topic);
+                  return (
+                    <Th
+                      below={
+                        <button
+                          aria-haspopup={
+                            c.counts.needs_practice ? 'dialog' : undefined
+                          }
+                          aria-label={[
+                            topicName(c.topic),
+                            needCount(c.counts.needs_practice),
+                            m.members_details(),
+                          ].join(' · ')}
+                          className={cn(
+                            'mt-1 block w-full truncate rounded-md py-0.5 text-xs enabled:cursor-pointer enabled:hover:bg-fg/5 disabled:cursor-default',
+                            key === focus &&
+                              'bg-action-accent/10 text-tint-accent-1-fg'
+                          )}
+                          disabled={!c.counts.needs_practice}
+                          onClick={() => setPracticeTopic(key)}
+                          ref={key === focus ? target : undefined}
+                          title={topicName(c.topic)}
+                          type="button"
+                        >
+                          {needCount(c.counts.needs_practice)}
+                        </button>
+                      }
+                      className="min-w-32 max-w-44 px-1 text-center group-data-sized/table:min-w-0 [&>button]:gap-1.5"
+                      key={key}
+                      sort={{ sorting, value: `topic:${key}` }}
+                    >
+                      {topicName(c.topic)}
+                    </Th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((member) => (
+                <tr key={member.userId}>
+                  <Td className="min-w-32 max-w-44 py-2 group-data-sized/table:min-w-0">
+                    <MemberName
+                      member={member}
+                      onOpen={() => onOpen(member)}
+                      small
+                    />
+                  </Td>
                   {topics.map((c) => {
+                    const t = c.byMember.get(member.userId);
+                    const label = t?.label ?? 'not_started';
                     const key = topicKey(c.topic);
+                    const score = t?.asked ? `${t.right} / ${t.asked}` : '–';
+                    const title = [
+                      member.name,
+                      topicName(c.topic),
+                      topicLabelName(label),
+                      score,
+                    ].join(' · ');
                     return (
-                      <Th
-                        below={
-                          <button
-                            aria-haspopup={
-                              c.counts.needs_practice ? 'dialog' : undefined
-                            }
-                            aria-label={[
-                              topicName(c.topic),
-                              needCount(c.counts.needs_practice),
-                              m.members_details(),
-                            ].join(' · ')}
-                            className={cn(
-                              'mt-1 block w-full truncate rounded-md py-0.5 text-xs enabled:cursor-pointer enabled:hover:bg-fg/5 disabled:cursor-default',
-                              key === focus &&
-                                'bg-action-accent/10 text-tint-accent-1-fg'
-                            )}
-                            disabled={!c.counts.needs_practice}
-                            onClick={() => setPracticeTopic(key)}
-                            ref={key === focus ? target : undefined}
-                            title={topicName(c.topic)}
-                            type="button"
-                          >
-                            {needCount(c.counts.needs_practice)}
-                          </button>
-                        }
-                        className="min-w-32 max-w-44 px-1 text-center group-data-sized/table:min-w-0 [&>button]:gap-1.5"
-                        key={key}
-                        sort={{ sorting, value: `topic:${key}` }}
-                      >
-                        {topicName(c.topic)}
-                      </Th>
+                      <Td className="border-b-0 px-0.75 py-0.75" key={key}>
+                        <button
+                          aria-label={title}
+                          className={cn(
+                            'block h-8 w-full cursor-pointer truncate rounded-md text-center font-semibold text-[13px] ring-inset hover:ring-1 hover:ring-fg-muted',
+                            colors[label].tile
+                          )}
+                          onClick={() => questions(key, member.userId)}
+                          title={title}
+                          type="button"
+                        >
+                          {score}
+                        </button>
+                      </Td>
                     );
                   })}
                 </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => (
-                  <tr key={member.userId}>
-                    <Td className="min-w-32 max-w-44 py-2 group-data-sized/table:min-w-0">
-                      <MemberName
-                        member={member}
-                        onOpen={() => onOpen(member)}
-                        small
-                      />
-                    </Td>
-                    {topics.map((c) => {
-                      const t = c.byMember.get(member.userId);
-                      const label = t?.label ?? 'not_started';
-                      const key = topicKey(c.topic);
-                      const score = t?.asked ? `${t.right} / ${t.asked}` : '–';
-                      const title = [
-                        member.name,
-                        topicName(c.topic),
-                        topicLabelName(label),
-                        score,
-                      ].join(' · ');
-                      return (
-                        <Td className="border-b-0 px-0.75 py-0.75" key={key}>
-                          <button
-                            aria-label={title}
-                            className={cn(
-                              'block h-8 w-full cursor-pointer truncate rounded-md text-center font-semibold text-[13px] ring-inset hover:ring-1 hover:ring-fg-muted',
-                              colors[label].tile
-                            )}
-                            onClick={() => questions(key, member.userId)}
-                            title={title}
-                            type="button"
-                          >
-                            {score}
-                          </button>
-                        </Td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </ListTable>
-          </TableContainer>
+              ))}
+            </tbody>
+          </ListTable>
           {selected && (
             <SimpleDialog
               onClose={() => setPracticeTopic(undefined)}

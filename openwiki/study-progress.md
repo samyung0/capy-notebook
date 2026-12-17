@@ -1123,13 +1123,15 @@ Partly answered, Done) and Workspace, the
 user's workspaces as Files lists them) right under the tabs, then the shared
 `DataTable`. It scrolls sideways on phones. Single-line rows are 36 px tall.
 Names and topics can wrap to two lines. History, Practice, Assignments, To do
-and Billing share `components/app/ListTable.tsx`. The resize handle and scroll
-container in `components/ui/shadcn-table` adapt Shadcn Table's Radix registry
+and Billing share `components/app/ListTable.tsx`. The Files, Canvas, Trash and
+Question banks lists use it from 768 px up, keeping their two-line phone rows.
+The resize handle and scroll container in `components/ui/shadcn-table` adapt Shadcn Table's Radix registry
 to the app's theme, using TanStack Table for column sizing. On small screens
 an edge fades where more columns are available. Drag a header divider or
-use the left and right arrow keys to trade width between adjacent columns.
-The browser remembers widths per table layout and scales them to the available
-space. Double-click a divider or press Enter on it to clear the saved widths.
+use the left and right arrow keys to resize one column. The other columns
+keep their widths and the table scrolls sideways when it outgrows the panel.
+The browser remembers pixel widths per table layout. Double-click a divider
+or press Enter on it to clear the saved widths.
 The header stays at the top of the scrolling panel, including while scrolling
 sideways. History and Done keep loading as you scroll. Detailed usage and
 coding cases use the shared `TablePagination` footer. Its numbered buttons

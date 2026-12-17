@@ -6,7 +6,6 @@ import { ErrorState } from '@/components/app/ErrorState';
 import { ListTable, Td, Th } from '@/components/app/ListTable';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { SkeletonList } from '@/components/ui/feedback';
-import { TableContainer } from '@/components/ui/shadcn-table/TableContainer';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
@@ -198,69 +197,62 @@ function Overview({
           <Legend />
         </div>
       )}
-      <TableContainer>
-        <ListTable tableId="classOverview">
-          <thead>
-            <tr>
-              <Th sort={{ sorting, value: 'name' }}>
-                {m.members_col_member()}
-              </Th>
-              <Th sort={{ fit: true, sorting, value: 'assignments' }}>
-                {m.study_panel_assignments()}
-              </Th>
-              <Th sort={{ fit: true, sorting, value: 'practice' }}>
-                {m.members_col_practice()}
-              </Th>
-              <Th sort={{ sorting, value: 'mastery' }}>
-                {m.members_mastery()}
-              </Th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((member) => (
-              <tr
-                className="cursor-pointer hover:bg-fg/5"
-                key={member.userId}
-                onClick={() => onOpen(member)}
-              >
-                <Td className="min-w-32 max-w-44 py-2 group-data-sized/table:min-w-0">
-                  <MemberName member={member} onOpen={() => onOpen(member)} />
-                </Td>
-                <Td>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
-                    <AssignmentsCell member={member} />
+      <ListTable tableId="classOverview">
+        <thead>
+          <tr>
+            <Th sort={{ sorting, value: 'name' }}>{m.members_col_member()}</Th>
+            <Th sort={{ fit: true, sorting, value: 'assignments' }}>
+              {m.study_panel_assignments()}
+            </Th>
+            <Th sort={{ fit: true, sorting, value: 'practice' }}>
+              {m.members_col_practice()}
+            </Th>
+            <Th sort={{ sorting, value: 'mastery' }}>{m.members_mastery()}</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((member) => (
+            <tr
+              className="cursor-pointer hover:bg-fg/5"
+              key={member.userId}
+              onClick={() => onOpen(member)}
+            >
+              <Td className="min-w-32 max-w-44 py-2 group-data-sized/table:min-w-0">
+                <MemberName member={member} onOpen={() => onOpen(member)} />
+              </Td>
+              <Td>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
+                  <AssignmentsCell member={member} />
+                </div>
+              </Td>
+              <Td>
+                {member.practiceWeek === 1
+                  ? m.practice_questions_one()
+                  : m.practice_questions({ count: member.practiceWeek })}
+              </Td>
+              <Td className="min-w-40 group-data-sized/table:min-w-0">
+                {topics.length ? (
+                  <div className="flex max-w-64 flex-col gap-1 py-2">
+                    <LevelStrip
+                      labels={topics.map(
+                        (c) =>
+                          c.byMember.get(member.userId)?.label ?? 'not_started'
+                      )}
+                    />
+                    <span className="text-fg-muted text-xs">
+                      {m.members_proficient_count({
+                        count: proficient(member),
+                      })}
+                    </span>
                   </div>
-                </Td>
-                <Td>
-                  {member.practiceWeek === 1
-                    ? m.practice_questions_one()
-                    : m.practice_questions({ count: member.practiceWeek })}
-                </Td>
-                <Td className="min-w-40 group-data-sized/table:min-w-0">
-                  {topics.length ? (
-                    <div className="flex max-w-64 flex-col gap-1 py-2">
-                      <LevelStrip
-                        labels={topics.map(
-                          (c) =>
-                            c.byMember.get(member.userId)?.label ??
-                            'not_started'
-                        )}
-                      />
-                      <span className="text-fg-muted text-xs">
-                        {m.members_proficient_count({
-                          count: proficient(member),
-                        })}
-                      </span>
-                    </div>
-                  ) : (
-                    '–'
-                  )}
-                </Td>
-              </tr>
-            ))}
-          </tbody>
-        </ListTable>
-      </TableContainer>
+                ) : (
+                  '–'
+                )}
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </ListTable>
     </>
   );
 }

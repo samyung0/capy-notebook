@@ -383,6 +383,7 @@ export function ItemsList({
                   { label: m.files_sort_added(), sort: 'added' },
                 ]}
                 sorting={sorting}
+                tableId="files"
                 view={view}
               >
                 {items.map((item) => {
