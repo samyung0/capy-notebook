@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { uploadEditorAsset } from '@/api/editorAssets';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog, useIsPhone } from '@/components/ui/Dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
+import { Icon } from '@/components/ui/Icon';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
+import { Tabs } from '@/components/ui/Tabs';
 import { Textarea } from '@/components/ui/TextArea';
 import type { ItemRoomStatus } from '@/features/collaboration/itemRoom';
 import {
@@ -12,6 +20,9 @@ import {
 } from '@/features/collaboration/LiveItemControls';
 import type { UndoTarget } from '@/features/collaboration/undo';
 import { useBoundText } from '@/features/collaboration/yText';
+import type { FigureType } from '@/features/figures/figureMap';
+import { newVisualBlock } from '@/features/figures/newVisualBlock';
+import type { PlotBlock } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
@@ -19,6 +30,8 @@ import { IMAGE_ACCEPT } from '@/lib/fitImage';
 import { textLength } from '@/lib/textLength';
 import { CardPreview } from './CardStack';
 import { CardImage, CardModel } from './CardView';
+import { bindFigure, type Face, insertFigure } from './cardFigures';
+import { cardFigure } from './content';
 import {
   cardFace,
   MAX_BACK,
@@ -27,6 +40,13 @@ import {
   setCardImage,
   useCards,
 } from './liveSet';
+
+const FigureEditor = lazy(() => import('./FigureEditor'));
+const names = {
+  chart: m.editor_chart,
+  graph: m.editor_graph,
+  plot: m.editor_plot,
+};
 
 /** Edits one card of a live set: every field writes to the set as you type
  * and the picked image uploads at once (Epo 2026-10-10). No Save or Cancel:
@@ -57,6 +77,12 @@ export function CardDialog({
   const card = cards[index];
   const front = useBoundText<HTMLInputElement>(cardFace(doc, cardId, 'front'));
   const back = useBoundText<HTMLTextAreaElement>(cardFace(doc, cardId, 'back'));
+  const [editing, setEditing] = useState<{
+    face: Face;
+    binding: ReturnType<typeof bindFigure>;
+    draft?: PlotBlock;
+  } | null>(null);
+  const [preview, setPreview] = useState(false);
   const [picking, setPicking] = useState(false);
   const [imageError, setImageError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -76,7 +102,14 @@ export function CardDialog({
         signal: controller.signal,
       });
       // Someone may have removed the card while the image uploaded.
-      if (readCards(doc).some((c) => c.id === cardId))
+      if (
+        readCards(doc).some(
+          (c) =>
+            c.id === cardId &&
+            !c.frontFigure &&
+            c.image?.assetId === card.image?.assetId
+        )
+      )
         setCardImage(doc, cardId, { assetId });
     } catch (error) {
       if (!controller.signal.aborted)
@@ -92,6 +125,90 @@ export function CardDialog({
     if (!card) onClose();
   }, [card, onClose]);
   if (!card) return null;
+  function edit(face: Face) {
+    const binding = bindFigure(doc, cardId, face);
+    if (binding) setEditing({ binding, face });
+  }
+  function add(face: Face, type: FigureType) {
+    const block = newVisualBlock(type);
+    if (block.type === 'plot') {
+      setEditing({ binding: null, draft: block, face });
+      return;
+    }
+    insertFigure(doc, cardId, face, block);
+    edit(face);
+  }
+  function controls(face: Face) {
+    const block = cardFigure(
+      face === 'front' ? card.frontFigure : card.backFigure
+    );
+    if (block)
+      return (
+        <div className="flex shrink-0 gap-1">
+          <Button
+            iconLeft="pencil"
+            onClick={() => edit(face)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {names[block.type]()}
+          </Button>
+          <Button
+            aria-label={m.action_remove()}
+            iconLeft="trash"
+            onClick={() => bindFigure(doc, cardId, face)?.remove()}
+            size="sm"
+            type="button"
+            variant="outline"
+          />
+        </div>
+      );
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            disabled={face === 'front' && picking}
+            iconLeft="plus"
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {m.flashcards_add_visual()}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {face === 'front' && (
+            <>
+              <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                <Icon name="image" />
+                {m.flashcards_add_image()}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={async () => {
+                  const { importChemical } = await import(
+                    '@/features/chemistry/panel'
+                  );
+                  const result = await importChemical();
+                  if (result && fileInput.current) await pick(result.file);
+                }}
+              >
+                <Icon name="image" />
+                {m.chem_structure()}
+              </DropdownMenuItem>
+            </>
+          )}
+          {(['chart', 'plot', 'graph'] as const).map((type) => (
+            <DropdownMenuItem key={type} onSelect={() => add(face, type)}>
+              <Icon name={type} />
+              {names[type]()}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
   return (
     <SimpleDialog
       compactFooter
@@ -140,47 +257,32 @@ export function CardDialog({
           {setTitle}
         </p>
       )}
-      <div className="grid gap-3 sm:gap-5 md:grid-cols-2 md:items-center md:gap-x-14">
-        <div className="flex min-w-0 flex-col gap-4 md:self-stretch">
+      <Tabs
+        className="mb-4 md:hidden"
+        onChange={(value) => setPreview(value === 'preview')}
+        tabs={[
+          { label: m.action_edit(), value: 'edit' },
+          { label: m.editor_embed_preview(), value: 'preview' },
+        ]}
+        value={preview ? 'preview' : 'edit'}
+      />
+      <div className="grid md:grid-cols-2 md:items-center md:gap-x-14">
+        <div
+          className={cn(
+            'min-w-0 flex-col gap-4 md:flex md:self-stretch',
+            preview ? 'hidden' : 'flex'
+          )}
+        >
           <div className="flex flex-col gap-1.5">
             <div className="flex min-h-7 items-center justify-between gap-2">
               <label className="flex-1" htmlFor="card-front">
                 <InputTitle
                   count={{ max: MAX_FRONT, value: textLength(front.value) }}
-                  required
                 >
                   {m.editor_card_front()}
                 </InputTitle>
               </label>
-              {!card.image && (
-                <Button
-                  disabled={picking}
-                  onClick={async () => {
-                    const { importChemical } = await import(
-                      '@/features/chemistry/panel'
-                    );
-                    const result = await importChemical();
-                    if (result && fileInput.current) await pick(result.file);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {m.chem_structure()}
-                </Button>
-              )}
-              {!card.image && (
-                <Button
-                  disabled={picking}
-                  iconLeft="image"
-                  onClick={() => fileInput.current?.click()}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {m.flashcards_add_image()}
-                </Button>
-              )}
+              {!card.image && controls('front')}
             </div>
             <div data-content-surface="flashcards">
               <Input
@@ -236,16 +338,20 @@ export function CardDialog({
             />
             <InputError>{imageError}</InputError>
           </div>
-          <label className="flex flex-col gap-1.5 md:grow" htmlFor="card-back">
-            <InputTitle
-              count={{ max: MAX_BACK, value: textLength(back.value) }}
-              required
-            >
-              {m.editor_card_back()}
-            </InputTitle>
+          <div className="flex flex-col gap-1.5 md:grow">
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <label className="flex-1" htmlFor="card-back">
+                <InputTitle
+                  count={{ max: MAX_BACK, value: textLength(back.value) }}
+                >
+                  {m.editor_card_back()}
+                </InputTitle>
+              </label>
+              {controls('back')}
+            </div>
             <Textarea
               className={cn(
-                'max-h-[10lh] min-h-32 rounded-input md:grow',
+                'max-h-[10lh] min-h-44 rounded-input md:min-h-32 md:grow',
                 card.image && 'min-h-20 sm:min-h-32'
               )}
               data-content-surface="flashcards"
@@ -255,11 +361,18 @@ export function CardDialog({
               ref={back.ref}
               value={back.value}
             />
-          </label>
+          </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex min-h-7 items-center justify-between gap-2">
-            <InputTitle>{m.editor_embed_preview()}</InputTitle>
+        <div
+          className={cn(
+            'min-w-0 flex-col gap-1.5 md:flex',
+            preview ? 'flex' : 'hidden'
+          )}
+        >
+          <div className="flex items-center justify-end gap-2 md:min-h-7 md:justify-between">
+            <div className="hidden md:block">
+              <InputTitle>{m.editor_embed_preview()}</InputTitle>
+            </div>
             <span className="t-meta text-fg-muted">
               {m.flashcards_click_to_flip()}
             </span>
@@ -267,6 +380,16 @@ export function CardDialog({
           <CardPreview card={card} key={card.image?.assetId} />
         </div>
       </div>
+      {editing && (
+        <Suspense fallback={null}>
+          <FigureEditor
+            binding={editing.binding}
+            draft={editing.draft}
+            insert={(block) => insertFigure(doc, cardId, editing.face, block)}
+            onClose={() => setEditing(null)}
+          />
+        </Suspense>
+      )}
     </SimpleDialog>
   );
 }

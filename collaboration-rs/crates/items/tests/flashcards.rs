@@ -390,6 +390,8 @@ fn node(id: &str, front: &str, back: &str) -> Value {
         front: front.into(),
         back: back.into(),
         image: None,
+        front_figure: None,
+        back_figure: None,
     })
 }
 
@@ -729,4 +731,50 @@ fn replace_card_sets_and_removes_the_image() {
         .apply_commands(&mut doc.transact_mut(), &[image("")])
         .unwrap();
     assert_eq!(cards(&doc)[0].image, None);
+}
+
+#[test]
+fn card_figures_survive_projection_and_reopening() {
+    let (doc, client) = room(&set_value(&[("c1", "", "")]));
+    let front = json!({"type":"chart","kind":"bar","title":"T","series":[{"name":"S","values":[1]}],"labels":["A"]});
+    let back = json!({"type":"graph","width":320,"height":190,"board":{"bbox":[-5,5,5,-5],"axis":true,"grid":true},"elements":[{"type":"point","id":"p","coords":[0,1]}]});
+    let map = card(&client, "c1");
+    {
+        let mut txn = client.transact_mut();
+        notes::figure_map::insert(&mut txn, &map, "image", &front);
+        notes::figure_map::insert(&mut txn, &map, "backFigure", &back);
+    }
+    let mut check = validator(&doc);
+    admit(&mut check, &doc, &diff(&client, &doc)).0.unwrap();
+    let value = flashcards::value(&doc.transact());
+    let first = &value[0]["children"][0];
+    assert_eq!(first["frontFigure"], front);
+    assert_eq!(first["backFigure"], back);
+    let plate = Doc::with_options(ydoc::doc_options(5));
+    plate
+        .transact_mut()
+        .apply_update(Update::decode_v1(&notes::slate_yjs::state_from_value(&value, 0)).unwrap())
+        .unwrap();
+    let inspected = notes::edit::inspect_material(&plate.transact()).unwrap();
+    let item = &inspected[0].children.as_ref().unwrap()[0];
+    assert_eq!(item.front_figure.as_ref(), Some(&front));
+    assert_eq!(item.back_figure.as_ref(), Some(&back));
+    let (reopened, _) = room(&value);
+    assert_eq!(flashcards::value(&reopened.transact()), value);
+
+    let replace = DocumentCommand::ReplaceCard {
+        card_id: "c1".into(),
+        front: Some("What does the chart show?".into()),
+        back: None,
+        expected_front: Some(String::new()),
+        expected_back: None,
+        image: None,
+    };
+    Kind::Flashcards
+        .apply_commands(&mut reopened.transact_mut(), &[replace])
+        .unwrap();
+    let after = cards(&reopened);
+    assert_eq!(after[0].front, "What does the chart show?");
+    assert_eq!(after[0].front_figure.as_ref(), Some(&front));
+    assert_eq!(after[0].back_figure.as_ref(), Some(&back));
 }

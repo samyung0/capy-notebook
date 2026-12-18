@@ -5,13 +5,17 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CardImage } from './cardImage.ts';
+import type { ReviewItemBackFigure } from './reviewItemBackFigure.ts';
+import type { ReviewItemFrontFigure } from './reviewItemFrontFigure.ts';
 import type { ReviewItemKind } from './reviewItemKind.ts';
 import type { ReviewItemQuestion } from './reviewItemQuestion.ts';
 import type { ReviewItemReason } from './reviewItemReason.ts';
 
 export interface ReviewItem {
   back?: string;
+  backFigure?: ReviewItemBackFigure;
   front?: string;
+  frontFigure?: ReviewItemFrontFigure;
   image?: CardImage;
   itemId: string;
   kind: ReviewItemKind;

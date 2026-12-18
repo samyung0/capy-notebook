@@ -85,22 +85,23 @@ func TestAnonymousMaterialsVisibilityAndAssets(t *testing.T) {
 	}
 	// A visitor reads only the images of the cards they study.
 	f := editorAssetFixture{t: t, s: s, ctx: ctx}
-	shown, hidden := f.ready(ownerID, "", cards.ID), f.ready(ownerID, "", cards.ID)
+	shown, picture, hidden := f.ready(ownerID, "", cards.ID), f.ready(ownerID, "", cards.ID), f.ready(ownerID, "", cards.ID)
 	setCards(t, s, ownerID, cards.ID, func(c []materialdoc.Card) []materialdoc.Card {
 		for i := range c {
 			if c[i].Front == "Front" {
 				c[i].Image = &materialdoc.CardImage{AssetID: shown.ID}
-			} else {
-				c[i].Image = &materialdoc.CardImage{AssetID: hidden.ID}
 			}
 		}
-		return c
+		return append(c, materialdoc.Card{ID: "onlyPicture", Image: &materialdoc.CardImage{AssetID: picture.ID}})
 	})
+	if path, _, err := s.AnonymousFlashcardAssetPath(ctx, cards.ID, picture.ID); err != nil || path != picture.ObjectPath {
+		t.Fatalf("picture-only card = %q, %v", path, err)
+	}
 	if path, _, err := s.AnonymousFlashcardAssetPath(ctx, cards.ID, shown.ID); err != nil || path != shown.ObjectPath {
 		t.Fatalf("studied card image = %q, %v", path, err)
 	}
 	if _, _, err := s.AnonymousFlashcardAssetPath(ctx, cards.ID, hidden.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("blank card's image err = %v, want not found", err)
+		t.Fatalf("unreferenced image err = %v, want not found", err)
 	}
 
 	if _, err := s.pool.Exec(ctx, `UPDATE users SET suspended_at=now(), suspended_reason='test' WHERE id=$1`, ownerID); err != nil {

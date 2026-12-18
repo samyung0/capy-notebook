@@ -11,6 +11,7 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { modelAsset } from '@/lib/modelPicture';
+import { CardFigure, FaceAction } from './CardFigure';
 
 /** The front as the grid, previews and study show it: the text, centred,
  * its image under it. A grid tile's image takes over half the tile. */
@@ -19,7 +20,7 @@ export function CardFront({
   className,
   size = 'tile',
 }: {
-  card: Pick<FlashcardContent, 'front' | 'image'>;
+  card: Pick<FlashcardContent, 'front' | 'image' | 'frontFigure'>;
   className?: string;
   size?: 'tile' | 'compact';
 }) {
@@ -36,6 +37,7 @@ export function CardFront({
           {card.front}
         </p>
       )}
+      {card.frontFigure && <CardFigure size={size} value={card.frontFigure} />}
       {card.image && (
         <CardImage
           assetId={card.image.assetId}
@@ -118,7 +120,7 @@ export function CardBackFace({
   className,
   size,
 }: {
-  card: Pick<FlashcardContent, 'back' | 'front'>;
+  card: Pick<FlashcardContent, 'back' | 'front' | 'backFigure'>;
   className?: string;
   size: 'compact' | 'tile';
 }) {
@@ -145,12 +147,20 @@ export function CardBackFace({
         className={cn(
           // Safe centring: a long answer starts at its first line and scrolls.
           'items-center-safe flex min-h-0 flex-1 justify-center overflow-auto',
-          size === 'compact' && 'p-5',
+          size === 'compact' && (card.backFigure ? 'px-4 py-2.5' : 'p-5'),
+          size === 'tile' && (card.backFigure ? 'max-h-80' : 'max-h-52'),
           size === 'tile' &&
-            'scroll-fade-y max-h-52 px-3 py-4 text-[15px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            'scroll-fade-y px-3 py-4 text-[15px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
         )}
       >
-        <CardBack card={card} />
+        {card.backFigure ? (
+          <div className="justify-center-safe flex w-full min-w-0 flex-col gap-2 self-stretch">
+            {card.back.trim() && <CardBack card={card} />}
+            <CardFigure size={size} value={card.backFigure} />
+          </div>
+        ) : (
+          <CardBack card={card} />
+        )}
       </div>
     </div>
   );
@@ -170,7 +180,10 @@ export function CardTile({
   onOpen,
   ref,
 }: {
-  card: Pick<FlashcardContent, 'back' | 'front' | 'image'>;
+  card: Pick<
+    FlashcardContent,
+    'back' | 'front' | 'image' | 'frontFigure' | 'backFigure'
+  >;
   n: number;
   face: 'turned' | 'front';
   aside?: ReactNode;
@@ -181,6 +194,7 @@ export function CardTile({
   // Face changes since mount: only a flip animates, never the first paint.
   const [shown, setShown] = useState({ face, n: 0 });
   if (shown.face !== face) setShown({ face, n: shown.n + 1 });
+  const figure = face === 'front' ? card.frontFigure : card.backFigure;
   const body = (
     <div
       className={cn(
@@ -192,10 +206,18 @@ export function CardTile({
       {face === 'front' ? (
         <CardFront
           card={card}
-          className="scroll-fade-y justify-center-safe h-32 overflow-y-auto px-5 pt-5 [scrollbar-width:none] sm:h-43 [&::-webkit-scrollbar]:hidden"
+          className={cn(
+            'scroll-fade-y justify-center-safe overflow-y-auto px-5 pt-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            figure ? 'h-76' : 'h-32 sm:h-43'
+          )}
         />
       ) : (
-        <CardBackFace card={card} className="flex-1" size="tile" />
+        <>
+          {!onOpen && card.frontFigure && (
+            <CardFigure value={card.frontFigure} />
+          )}
+          <CardBackFace card={card} className="flex-1" size="tile" />
+        </>
       )}
       <span className="flex h-9 shrink-0 items-center px-3.5 pb-3 font-content-strong text-[13px] text-fg-muted">
         {n}
@@ -212,14 +234,14 @@ export function CardTile({
     >
       <li ref={ref}>
         {onOpen ? (
-          <button
-            aria-label={label}
+          <FaceAction
             className="flex w-full min-w-0 flex-1 flex-col rounded-flashcard focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
+            label={label}
             onClick={onOpen}
-            type="button"
+            withFigure={!!figure}
           >
             {body}
-          </button>
+          </FaceAction>
         ) : (
           body
         )}
@@ -263,7 +285,7 @@ export function CompactCardTile({
   label,
   onOpen,
 }: {
-  card: Pick<FlashcardContent, 'front' | 'image'>;
+  card: Pick<FlashcardContent, 'front' | 'image' | 'frontFigure'>;
   label?: string;
   onOpen: () => void;
 }) {
@@ -280,7 +302,12 @@ export function CompactCardTile({
             {card.front}
           </span>
         ) : (
-          card.image && <Icon className="text-fg-muted" name="image" />
+          (card.image || card.frontFigure) && (
+            <Icon
+              className="text-fg-muted"
+              name={card.image ? 'image' : 'chart'}
+            />
+          )
         )}
       </button>
     </li>

@@ -281,6 +281,7 @@ export type MaterialPreview =
   | {
       kind: 'flashcards';
       cardCount: number;
+      hasVisual?: boolean;
       first?: { front: string; hasImage: boolean };
     }
   | { kind: 'mindmap' | 'diagram'; source: string };

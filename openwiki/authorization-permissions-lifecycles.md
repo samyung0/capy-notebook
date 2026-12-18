@@ -245,8 +245,7 @@ straight to `/api/public/.../grade`, because a Worker subrequest reaches the API
 the rate limit keys on. Go verifies the token again on `/api/public/...` because the API hostname is public, and
 reads visibility and the owner's lifecycle in the same statement as the content. Quiz reads are answer-free
 (`questions.LearnerView`), like every read for viewing; grading returns the keys for the attempt just graded and
-stores nothing on the server. Flashcard reads carry written cards only (a new set's blank starter card is left
-out), never the owner's study state. An image is served only when it belongs to the item and appears in its
+stores nothing on the server. Flashcard reads include cards with any text or visual, including pictures alone, and omit empty placeholders, never the owner's study state. An image is served only when it belongs to the item and appears in its
 current content, checked against the full content so a worked solution's images resolve after grading.
 Unsharing takes up to five minutes to clear the edge. A forged link, unknown kind, or private, unshared or
 missing item gets the summary's not-found page (404), any other failure its unavailable variant (503); owners

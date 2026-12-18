@@ -1,3 +1,4 @@
+const CARD_FIGURES = /Prompt.*Question graph.*Solution.*Answer graph/s;
 const CUSTOM_SYNTAX = /```(?:quiz|flashcards)|<video|<column/;
 
 import { describe, expect, it, vi } from 'vitest';
@@ -350,7 +351,21 @@ describe('readable note exports', () => {
       width: 400,
     };
     const markdown = await renderExport(
-      [element('graph', [{ text: '' }], { block })],
+      flattenStudyBlocks(
+        [
+          element('graph', [{ text: '' }], { block }),
+          flashcardsNode([
+            {
+              back: 'Solution',
+              backFigure: { ...block, description: 'Answer graph' },
+              front: 'Prompt',
+              frontFigure: { ...block, description: 'Question graph' },
+              id: 'c',
+            },
+          ]),
+        ],
+        labels
+      ),
       'markdown',
       labels,
       {},
@@ -359,6 +374,7 @@ describe('readable note exports', () => {
     );
     expect(draw).toHaveBeenCalledWith({ block, type: 'graph' });
     expect(markdown.content).toContain('![A line](assets/figure-1.png)');
+    expect(markdown.content).toMatch(CARD_FIGURES);
   });
 
   // Epo 2026-10-23: a diagram that cannot be drawn (here the renderer

@@ -67,6 +67,7 @@ type questionPreview struct {
 type flashcardsPreview struct {
 	Kind      string       `json:"kind"`
 	CardCount int          `json:"cardCount"`
+	HasVisual bool         `json:"hasVisual,omitempty"`
 	First     *cardPreview `json:"first,omitempty"`
 }
 
@@ -332,6 +333,12 @@ func flashcardsPreviewOf(nodes []map[string]any) flashcardsPreview {
 	}
 	cards := childrenOfType(deck, "flashcard")
 	out.CardCount = len(cards)
+	for _, card := range cards {
+		if card["image"] != nil || card["frontFigure"] != nil || card["backFigure"] != nil {
+			out.HasVisual = true
+			break
+		}
+	}
 	if len(cards) > 0 {
 		front := strings.TrimSpace(nodeText(firstChild(cards[0], "flashcard_front")))
 		out.First = &cardPreview{

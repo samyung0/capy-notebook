@@ -800,8 +800,9 @@ embedded mode: Submit grades in place, a flashcard flips when clicked), Edit sho
 Remove per question and Add question, editing the quiz's content and keys
 rooms). For flashcards, `FlashcardsEditor` shows `NoteCardDeck` (2026-12-13).
 Its arrows step through the set and its position menu jumps to a card by
-number or front text. The edit button shows only the front and its optional
-image. The picker labels image-only fronts as Image, keeping answers hidden.
+number or front text. The edit button centres the front text across the deck, with the pencil at
+the right edge. A figure underneath opens separately. Its height tracks
+70% of the deck width, from 128 to 304 px. The picker labels image-only fronts as Image, keeping answers hidden.
 The dialog edits the set's live room. Add card opens the same dialog. Closing
 it shows the new card, or keeps the previous selection if the new card was
 left blank. An embed joins its rooms only while within about a viewport
@@ -5340,21 +5341,35 @@ sources; [error-handling.md](error-handling.md#collaborative-source-failures)).
 
 Flashcard sets edit live (live-items, Epo 2026-10-10). Each set has its own
 Yjs document, `material:<id>:schema:<n>` like a note's: the root map `cards`
-holds card id to `{order, front: Y.Text, back: Y.Text, image?: {assetId}}`,
+holds each card's order, two plain Y.Text fields (`front`, `back`) and optional
+visuals. The live `image` entry holds either the existing picture pointer
+(`{assetId}`) or the front figure map. Using one key makes simultaneous
+offline additions compete for one slot. `backFigure` holds the back's
+figure map. The plain API uses `image`, `frontFigure` and `backFigure`.
+Cards are
 ordered by fractional-index keys with the card id breaking ties
 (`src/features/flashcards/liveSet.ts`, `src/lib/orderKey.ts`;
 `collaboration-rs/crates/items`). The server admits only that shape (a struct
 anywhere else, a card id outside 1-128 `[A-Za-z0-9_-]`, a non-text face, rich
-text in a face or an image that is not `{assetId}` closes the writer), caps a
+text in a face or an invalid visual closes the writer), caps a
 front at 200 and a back at 1,000 characters, measures the limits on every
 card, blank ones included, and projects the set to its Plate envelope with blank
 cards left out (a set keeps one card). `FlashcardsEditor` edits it in the
 workspace file's editor (a standalone set at `/materials/$id`; the
 old `/flashcards/$id/edit` page is gone) and inside a note. The card dialog
 (`CardDialog.tsx`) pairs Front and Back fields with a live study card preview.
-Add image sits beside Front. A chosen image uses the field width with
+Add visual beside either field offers Chart, Plot and Graph. Front also
+offers an image or a molecule. Charts and graphs edit the live map through
+the quiz dialog, plots use the note dialog and publish on Save. A tap on a figure opens its preview without flipping the card.
+Hover highlights it and keyboard focus shows a ring. Figure thumbnails reserve
+space for the title and legend and fit the SVG or graph in the remaining
+area. A grid visual gets up to 224 px of height. Practice starts at 288 px
+and adjusts to fit the card, including a resized canvas block. Its thumbnail mounts near the viewport,
+and the grid and editor share a snapshot that rereads only touched cards
+until membership or order changes. A chosen image uses the field width with
 Replace and Remove underneath. The preview (`CardPreview` in `CardStack.tsx`)
-sits beside the fields from `md` and below them on narrow screens. It opens
+sits beside the fields from `md`. Below 768 px, Edit and Preview tabs share
+the space, keeping the two text bindings mounted. The preview opens
 on the front with its image, flips on click and returns to the front when
 the image changes. The dialog writes as you type through
 `useBoundText` (`src/features/collaboration/yText.ts`: the fewest changes to the
@@ -7689,7 +7704,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       through `workspace` in the mount options), with a filter field from six items. A **New** tile comes first: the page
       creates the quiz or set unfiled in the workspace, named as the Create page names
       one (`nextGenerateTitle`), places its card and opens it. A click places a card
-      that runs it (440 × 500 for a quiz, 400 × 340 for a set, `MATERIAL_CARD_SIZE`):
+      that runs it (440 × 500 for a quiz, 400 × 340 for a text set or 400 × 500 with visuals, `materialCardSize`):
       the card is the note embed's own runner, answered and checked on the canvas
       (below). A double click on its header opens the material in the workspace for
       editing, and a card whose material the workspace no longer lists shows "can't be
@@ -7755,7 +7770,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     outside its own lines (a long answer's Plate editor) as invalid and removed it
     at each key, and vendor/blocksuite local change 86 keeps such a Plate block's
     `data-block-id` from being read as a board block. A card is placed 440 by 500 screen pixels for a quiz and 400 by 340 for a
-    set (Epo 2026-11-13), and a set's card face takes the height its card has, under
+    text set (Epo 2026-11-13). A picture or figure anywhere in the set makes
+    a new placement 400 by 500 (Sam 2026-12-17). Existing blocks keep their
+    saved dimensions. A set's card face takes the height its card has, under
     the count and above Previous and Next (`fill` on `AppEmbedView`, `StudyBody` and
     `CardStack`), where a note's set sizes it from the window; a quiz scrolls in its
     card. The block is a BlockSuite block

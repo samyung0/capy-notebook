@@ -1791,7 +1791,9 @@ export const GetAttemptResponse = zod.object({
   "answers": zod.record(zod.string(), zod.unknown()),
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
@@ -5110,7 +5112,9 @@ export const ListCardsParams = zod.object({
 
 export const ListCardsResponseItem = zod.object({
   "back": zod.string(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
@@ -8689,7 +8693,9 @@ export const GetAnonymousFlashcardsResponse = zod.object({
 }),
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
@@ -8783,7 +8789,9 @@ export const GetAnonymousNoteResponse = zod.object({
   "embeds": zod.array(zod.object({
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
@@ -9474,7 +9482,9 @@ export const CheckQuizQuestionResponse = zod.object({
   "answers": zod.record(zod.string(), zod.unknown()),
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
@@ -10312,8 +10322,10 @@ export const ResumeReviewSessionResponse = zod.object({
   "done": zod.array(zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).optional(),
   "back": zod.string().optional(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "correct": zod.number().optional(),
   "front": zod.string().optional(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "image": zod.object({
   "assetId": zod.string()
 }).optional(),
@@ -10336,7 +10348,9 @@ export const ResumeReviewSessionResponse = zod.object({
   "group": zod.enum(['topic', 'others', 'workspace']),
   "items": zod.array(zod.object({
   "back": zod.string().optional(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string().optional(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "image": zod.object({
   "assetId": zod.string()
 }).optional(),
@@ -10381,8 +10395,10 @@ export const GetReviewResultResponse = zod.object({
   "items": zod.array(zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).optional(),
   "back": zod.string().optional(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "correct": zod.number().optional(),
   "front": zod.string().optional(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "image": zod.object({
   "assetId": zod.string()
 }).optional(),
@@ -13416,8 +13432,10 @@ export const GetWorkspaceReviewResponse = zod.object({
   "done": zod.array(zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).optional(),
   "back": zod.string().optional(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "correct": zod.number().optional(),
   "front": zod.string().optional(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "image": zod.object({
   "assetId": zod.string()
 }).optional(),
@@ -13440,7 +13458,9 @@ export const GetWorkspaceReviewResponse = zod.object({
   "group": zod.enum(['topic', 'others', 'workspace']),
   "items": zod.array(zod.object({
   "back": zod.string().optional(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string().optional(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "image": zod.object({
   "assetId": zod.string()
 }).optional(),
@@ -13690,7 +13710,9 @@ export const GetWorkspaceStudyResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "quickReview": zod.array(zod.object({
   "back": zod.string().optional(),
+  "backFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "front": zod.string().optional(),
+  "frontFigure": zod.record(zod.string(), zod.unknown()).optional(),
   "image": zod.object({
   "assetId": zod.string()
 }).optional(),

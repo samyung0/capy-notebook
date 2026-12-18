@@ -244,6 +244,8 @@
   "flashcards_card_position": "第 {position} 张，共 {total} 张",
   "flashcards_card_of_total": "第 {position} 张，共 {total} 张",
   "flashcards_edit_card": "编辑卡片",
+  "flashcards_add_visual": "添加图示",
+  "flashcards_expand": "放大{figure}",
   "flashcards_add_image": "添加图片",
   "action_reset": "重置",
   "flashcards_click_to_flip": "点击翻转",

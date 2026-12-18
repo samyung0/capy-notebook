@@ -305,6 +305,13 @@ shows unless the rule is `none`.
 
 ## Live figures
 
+A flashcard can carry one chart, plot or graph per face (Sam, 2026-12-17).
+Each plain block lives on the card as `frontFigure` or `backFigure`. A
+front picture and a front figure are mutually exclusive. In the room
+the front slot retains the key `image`, the back uses `backFigure`.
+Figure writes take the exact document check, since one axis edit can
+grow every series. Plain text edits retain their incremental check.
+
 A chart, plot or graph is one figure map wherever a room holds it (Epo
 2026-10-17; one layout for notes and quizzes, Epo 2026-11-16, D9, D15): a
 note figure's `block` and a live quiz's block entry (beside its `order`) are

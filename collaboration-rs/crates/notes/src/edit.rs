@@ -1159,6 +1159,18 @@ pub fn apply_text_commands(
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InspectedChild {
+    #[serde(
+        rename = "frontFigure",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub front_figure: Option<Value>,
+    #[serde(
+        rename = "backFigure",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub back_figure: Option<Value>,
     pub id: String,
     pub text: String,
     #[serde(rename = "type")]
@@ -1213,6 +1225,8 @@ pub fn inspect_material<T: ReadTxn>(txn: &T) -> Result<Vec<InspectedBlock>, Edit
                                     .map_or(Ok(String::new()), node_string)
                             };
                             Ok(InspectedChild {
+                                front_figure: child.get("frontFigure").cloned(),
+                                back_figure: child.get("backFigure").cloned(),
                                 id: stable_id(child),
                                 text: match child_kind.as_str() {
                                     "quiz_question" => child

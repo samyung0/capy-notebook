@@ -4,11 +4,15 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { CardBackFigure } from './cardBackFigure.ts';
+import type { CardFrontFigure } from './cardFrontFigure.ts';
 import type { CardImage } from './cardImage.ts';
 
 export interface Card {
   back: string;
+  backFigure?: CardBackFigure;
   front: string;
+  frontFigure?: CardFrontFigure;
   id: string;
   image?: CardImage;
 }

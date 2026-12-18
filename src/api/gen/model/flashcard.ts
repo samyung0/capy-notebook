@@ -5,10 +5,14 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CardImage } from './cardImage.ts';
+import type { FlashcardBackFigure } from './flashcardBackFigure.ts';
+import type { FlashcardFrontFigure } from './flashcardFrontFigure.ts';
 
 export interface Flashcard {
   back: string;
+  backFigure?: FlashcardBackFigure;
   front: string;
+  frontFigure?: FlashcardFrontFigure;
   id: string;
   image?: CardImage;
   materialId: string;

@@ -101,6 +101,13 @@ func TestPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	visualSet, err := FlashcardsDocument([]Card{
+		{ID: "c1", Front: "ATP"},
+		{ID: "c2", BackFigure: map[string]any{"type": "chart", "kind": "bar", "title": "Answer", "labels": []any{"A"}, "series": []any{map[string]any{"name": "Count", "values": []any{2}}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	flow, err := MermaidDocument("flowchart LR\n  A --> B", "")
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +270,13 @@ func TestPreview(t *testing.T) {
 			name:    "flashcards count and the first front",
 			kind:    "flashcards",
 			content: cards,
-			want:    `{"kind":"flashcards","cardCount":2,"first":{"front":"Mitosis","hasImage":true}}`,
+			want:    `{"kind":"flashcards","cardCount":2,"hasVisual":true,"first":{"front":"Mitosis","hasImage":true}}`,
+		},
+		{
+			name:    "a figure on a later back marks the set without exposing its answer",
+			kind:    "flashcards",
+			content: visualSet,
+			want:    `{"kind":"flashcards","cardCount":2,"hasVisual":true,"first":{"front":"ATP","hasImage":false}}`,
 		},
 		{
 			name:    "diagram source",

@@ -25,7 +25,9 @@ export interface QuizBlock {
 }
 export interface FlashcardContent {
   back: string;
+  backFigure?: Record<string, unknown>;
   front: string;
+  frontFigure?: Record<string, unknown>;
   id: string;
   /** Shown on the front under the text. */
   image?: { assetId: string };

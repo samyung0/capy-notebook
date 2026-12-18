@@ -1168,7 +1168,7 @@ Quizzes and flashcard sets edit live (Epo
 2026-10-10, D6): a picked image is shrunk and uploads at once, and the block
 or card takes its asset id (`quizImageUpload` in
 `src/features/quizzes/QuizForm.tsx`, `src/features/flashcards/CardDialog.tsx`;
-a card's image is `image: {assetId}` on its `flashcard` node); an image the
+a card's image is `image: {assetId}` on its `flashcard` node, with native figures charged as document JSON); an image the
 user abandons is trashed, hidden, by the next projection, as below. Bank figures have a flat 4 MiB
 cap ([question-bank.md](question-bank.md)). Every material content
 write (the PATCH and the collaboration projection behind live editing, agent

@@ -105,8 +105,11 @@ function recordCard(
     const face = db.cardsFromMaterial(mt).find((c) => c.id === cardId);
     attempt.cards.push({
       back: face?.back ?? '',
+      backFigure: face?.backFigure,
       front: face?.front ?? '',
+      frontFigure: face?.frontFigure,
       id: cardId,
+      image: face?.image,
       ratings: [rating],
     });
   }
@@ -178,7 +181,9 @@ function pool(wsId: string): ReviewItem[] {
         if (rank)
           out.push({
             back: card.back,
+            backFigure: card.backFigure,
             front: card.front,
+            frontFigure: card.frontFigure,
             ...(card.image ? { image: card.image } : {}),
             itemId: card.id,
             kind: 'card',
@@ -931,7 +936,9 @@ function showcaseResultItems(): ReviewAnswer[] {
         ? [
             {
               back: card.back,
+              backFigure: card.backFigure,
               front: card.front,
+              frontFigure: card.frontFigure,
               itemId: card.id,
               kind: 'card' as const,
               materialId: 'dk_1',

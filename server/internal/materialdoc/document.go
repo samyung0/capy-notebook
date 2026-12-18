@@ -90,13 +90,19 @@ func (m DocumentMetrics) LimitError() error {
 	return nil
 }
 
-// Card is the plain-text API projection of one authored flashcard. Scheduling
+// Card is the API projection of one authored flashcard. Scheduling
 // state remains relational and is intentionally not part of the document.
 type Card struct {
-	ID    string     `json:"id"`
-	Front string     `json:"front"`
-	Back  string     `json:"back"`
-	Image *CardImage `json:"image,omitempty"`
+	ID          string         `json:"id"`
+	Front       string         `json:"front"`
+	Back        string         `json:"back"`
+	Image       *CardImage     `json:"image,omitempty"`
+	FrontFigure map[string]any `json:"frontFigure,omitempty"`
+	BackFigure  map[string]any `json:"backFigure,omitempty"`
+}
+
+func (c Card) Blank() bool {
+	return strings.TrimSpace(c.Front) == "" && strings.TrimSpace(c.Back) == "" && c.Image == nil && c.FrontFigure == nil && c.BackFigure == nil
 }
 
 // CardImage is a card's one image, shown on its front under the text. It
@@ -836,7 +842,7 @@ func validateElement(node map[string]any, typ string, depth int, children []any,
 	case "flashcards":
 		return validateFlashcards(node)
 	case "flashcard":
-		return validateFlashcard(node)
+		return validateFlashcard(node, live)
 	case "mermaid":
 		return validateDiagram(node)
 	case "video":
@@ -1100,7 +1106,7 @@ func validateFlashcards(node map[string]any) error {
 	return nil
 }
 
-func validateFlashcard(node map[string]any) error {
+func validateFlashcard(node map[string]any, live bool) error {
 	if err := rejectOpaque(node); err != nil {
 		return err
 	}
@@ -1119,11 +1125,36 @@ func validateFlashcard(node map[string]any) error {
 	if err := ValidateHeldCardText(front, back); err != nil {
 		return err
 	}
+	if err := validateCardFigures(node, questions.Policy{Live: live}); err != nil {
+		return err
+	}
 	if raw, ok := node["image"]; ok {
 		image, ok := raw.(map[string]any)
 		assetID, _ := image["assetId"].(string)
 		if !ok || len(image) != 1 || strings.TrimSpace(assetID) == "" || len(assetID) > 128 {
 			return errors.New("flashcard image must be {assetId}")
+		}
+	}
+	return nil
+}
+
+func validateCardFigures(node map[string]any, policy questions.Policy) error {
+	for _, key := range []string{"frontFigure", "backFigure"} {
+		raw, ok := node[key]
+		if !ok {
+			continue
+		}
+		if key == "frontFigure" && node["image"] != nil {
+			return errors.New("a flashcard front holds one visual")
+		}
+		block, _ := raw.(map[string]any)
+		switch block["type"] {
+		case "chart", "plot", "graph":
+			if err := questions.ValidateBlock(block, policy); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+		default:
+			return fmt.Errorf("%s must be a chart, plot or graph", key)
 		}
 	}
 	return nil
@@ -1331,6 +1362,9 @@ func checkWritten(value []map[string]any) error {
 			}
 			quiz = append(quiz, question)
 		case "flashcard":
+			if err := validateCardFigures(node, questions.Policy{Written: true}); err != nil {
+				return err
+			}
 			faces := children(node)
 			if len(faces) == 2 {
 				if err := ValidateCardText(nodeText(faces[0]), nodeText(faces[1])); err != nil {
@@ -1511,7 +1545,10 @@ func ExtractFlashcards(raw string) ([]Card, error) {
 	cards := make([]Card, len(values))
 	for i, value := range values {
 		card := value.(map[string]any)
+		frontFigure, _ := card["frontFigure"].(map[string]any)
+		backFigure, _ := card["backFigure"].(map[string]any)
 		cards[i] = Card{
+			FrontFigure: frontFigure, BackFigure: backFigure,
 			ID:    card["id"].(string),
 			Front: nodeText(firstChild(card, "flashcard_front")),
 			Back:  nodeText(firstChild(card, "flashcard_back")),
@@ -1894,6 +1931,12 @@ func cardNode(card Card) map[string]any {
 			textElement("flashcard_front", card.Front),
 			textElement("flashcard_back", card.Back),
 		},
+	}
+	if card.FrontFigure != nil {
+		node["frontFigure"] = card.FrontFigure
+	}
+	if card.BackFigure != nil {
+		node["backFigure"] = card.BackFigure
 	}
 	if card.Image != nil {
 		node["image"] = map[string]any{"assetId": card.Image.AssetID}

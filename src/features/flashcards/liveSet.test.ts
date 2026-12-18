@@ -1,14 +1,18 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { applyTextChange, mapOffset } from '@/features/collaboration/yText';
+import { newVisualBlock } from '@/features/figures/newVisualBlock';
 import { m } from '@/i18n';
+import { bindFigure, insertFigure } from './cardFigures';
 import {
   addCard,
   addCardIssue,
   cardFace,
+  liveCards,
   MAX_CARDS,
   readCards,
   seedCards,
+  setCardImage,
 } from './liveSet';
 
 function peers(): [Y.Doc, Y.Doc, () => void] {
@@ -71,4 +75,44 @@ it('adds no card past the set cap, blank cards counted', () => {
   expect(addCardIssue(doc)).toBeNull();
   addCard(doc);
   expect(addCardIssue(doc)).toBe(m.flashcards_cards_max({ max: 500 }));
+});
+
+it('merges offline chart cells and an opposite-face graph without rereading unrelated cards', () => {
+  const [a, b, sync] = peers();
+  const chart = {
+    kind: 'bar',
+    labels: ['A', 'B'],
+    series: [{ name: 's', values: [1, 2] }],
+    title: 'Time',
+    type: 'chart',
+  } as const;
+  seedCards(a, [
+    { back: '', front: '', frontFigure: chart, id: 'c' },
+    { back: '', front: 'text', id: 'other' },
+  ]);
+  sync();
+  const store = liveCards(a);
+  const other = store.snapshot()[1];
+  const left = bindFigure(a, 'c', 'front');
+  const right = bindFigure(b, 'c', 'front');
+  const ids = left?.read();
+  if (!left || !right || !ids) throw new Error('missing chart');
+  left.setChartCell(ids.series[0], ids.labels[0], 5);
+  right.setChartCell(ids.series[0], ids.labels[1], 6);
+  const graph = newVisualBlock('graph');
+  insertFigure(b, 'c', 'back', graph);
+  sync();
+  expect(store.snapshot()[0]).toMatchObject({
+    backFigure: graph,
+    frontFigure: { series: [{ name: 's', values: [5, 6] }] },
+  });
+  expect(store.snapshot()).toEqual(readCards(b));
+  expect(store.snapshot()[1]).toBe(other);
+  setCardImage(b, 'c', { assetId: 'picture' });
+  sync();
+  expect(left.read()).toBeNull();
+  expect(store.snapshot()[0]).toMatchObject({
+    backFigure: graph,
+    image: { assetId: 'picture' },
+  });
 });

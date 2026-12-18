@@ -565,9 +565,10 @@ func TestSuspendedOwnerHidesCloneSources(t *testing.T) {
 }
 
 func TestRewriteCardIDs(t *testing.T) {
+	chart := map[string]any{"type": "chart", "kind": "bar", "title": "Cells", "labels": []any{"x"}, "series": []any{map[string]any{"name": "S", "values": []any{2}}}}
 	source, err := materialdoc.FlashcardsDocument([]materialdoc.Card{
-		{ID: "c_old_1", Front: "A", Back: "B"},
-		{ID: "c_old_2", Front: "C", Back: "D"},
+		{ID: "c_old_1", Front: "A", Back: "B", FrontFigure: chart},
+		{ID: "c_old_2", Front: "C", Back: "D", BackFigure: chart},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -595,6 +596,9 @@ func TestRewriteCardIDs(t *testing.T) {
 	cards, err := materialdoc.ExtractFlashcards(cloned)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cards[0].FrontFigure["title"] != "Cells" || cards[1].BackFigure["title"] != "Cells" {
+		t.Fatalf("cloned figures: %#v", cards)
 	}
 	if cards[0].ID != ids[0] || cards[0].Front != "A" || cards[0].Back != "B" {
 		t.Fatalf("cloned card content changed: %#v", cards[0])

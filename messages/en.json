@@ -253,6 +253,8 @@
   "flashcards_card_position": "{position} of {total}",
   "flashcards_card_of_total": "Card {position} of {total}",
   "flashcards_edit_card": "Edit card",
+  "flashcards_add_visual": "Add visual",
+  "flashcards_expand": "Expand {figure}",
   "flashcards_add_image": "Add image",
   "action_reset": "Reset",
   "flashcards_click_to_flip": "Click to flip",

@@ -77,7 +77,9 @@ export function useKeptFlashcardRun(
             ? [
                 {
                   back: card.back,
+                  backFigure: card.backFigure,
                   front: card.front,
+                  frontFigure: card.frontFigure,
                   id,
                   image: card.image,
                   ratings,

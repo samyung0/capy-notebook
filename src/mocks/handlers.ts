@@ -48,6 +48,7 @@ import type {
 } from '@/api/types';
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import { legacyOfficeTarget } from '@/features/files/fileUtils';
+import { isBlank } from '@/features/flashcards/content';
 import { parseFlashcardsBlock } from '@/features/materials/blocks';
 import {
   createMaterialDocument,
@@ -1345,8 +1346,8 @@ export const handlers = [
       author: db.mockAuthor,
       cards: db
         .cardsFromMaterial(mt)
-        .filter(({ back, front }) => front.trim() || back.trim())
-        .map(({ back, front, id, image }) => ({ back, front, id, image })),
+        .filter((c) => !isBlank(c))
+        .map(({ materialId, revision, ...card }) => card),
       color: set.color,
       id: set.id,
       name: set.name,
@@ -1400,13 +1401,8 @@ export const handlers = [
           : {
               cards: db
                 .cardsFromMaterial(child)
-                .filter(({ back, front }) => front.trim() || back.trim())
-                .map(({ back, front, id, image }) => ({
-                  back,
-                  front,
-                  id,
-                  image,
-                })),
+                .filter((c) => !isBlank(c))
+                .map(({ materialId, revision, ...card }) => card),
               id: child.id,
               kind: 'flashcards',
             }

@@ -12,11 +12,16 @@ export const RATING_LABEL: Record<SrsRating, () => string> = {
 
 /** A review card item as the shared card shows it. */
 export function reviewCard(
-  item: Pick<ReviewItem, 'back' | 'front' | 'image' | 'itemId'>
+  item: Pick<
+    ReviewItem,
+    'back' | 'front' | 'image' | 'itemId' | 'frontFigure' | 'backFigure'
+  >
 ): FlashcardContent {
   return {
     back: item.back ?? '',
+    backFigure: item.backFigure,
     front: item.front ?? '',
+    frontFigure: item.frontFigure,
     id: item.itemId,
     ...(item.image ? { image: item.image } : {}),
   };

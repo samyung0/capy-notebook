@@ -1,15 +1,22 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import * as Y from 'yjs';
 import { EMBED_CATALOG } from '@/api/embeds.generated';
 import { passesCap } from '@/api/mergedCap';
 import { LOCAL_EDIT } from '@/features/collaboration/yText';
+import {
+  isFigureType,
+  newFigureMap,
+  readFigure,
+} from '@/features/figures/figureMap';
+import { mapAt, ordered } from '@/features/figures/yMaps';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
 import { uid } from '@/lib/id';
 import { keyBetween } from '@/lib/orderKey';
+import { cardFigure } from './content';
 
 /* A flashcard set's live document (live-items DESIGN.md 1.4): the root map
- * `cards`, card id -> {order, front: Y.Text, back: Y.Text, image?}. The
+ * `cards`, card id -> {order, front: Y.Text, back: Y.Text, image?: asset or figure map, backFigure?: figure map}. The
  * collaboration server checks every update against this shape
  * (collaboration-rs/crates/items/src/flashcards.rs) and projects it to the
  * set's Plate content, so reads elsewhere keep their JSON. */
@@ -24,32 +31,13 @@ export const MAX_CARDS = EMBED_CATALOG.limits.CARD_COUNT_MAX;
 
 export const setScope = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>(CARDS_ROOT);
 
-interface Entry {
-  card: Y.Map<unknown>;
-  id: string;
-  order: string;
+function entries(doc: Y.Doc) {
+  return ordered(doc.getMap<unknown>(CARDS_ROOT));
 }
-
-function entries(doc: Y.Doc): Entry[] {
-  const out: Entry[] = [];
-  setScope(doc).forEach((card, id) => {
-    if (!(card instanceof Y.Map)) return;
-    const order = card.get('order');
-    out.push({ card, id, order: typeof order === 'string' ? order : '' });
-  });
-  // Two writers who inserted at the same place hold the same key; the id
-  // breaks the tie the same way everywhere (the server sorts alike).
-  return out.sort((a, b) =>
-    a.order < b.order
-      ? -1
-      : a.order > b.order
-        ? 1
-        : a.id < b.id
-          ? -1
-          : a.id > b.id
-            ? 1
-            : 0
-  );
+function figure(card: Y.Map<unknown>, key: string) {
+  const map = mapAt(card, key);
+  const type = map?.get('type');
+  return map && isFigureType(type) ? readFigure(map, type)?.block : undefined;
 }
 
 const textOf = (card: Y.Map<unknown>, field: 'front' | 'back') => {
@@ -59,17 +47,20 @@ const textOf = (card: Y.Map<unknown>, field: 'front' | 'back') => {
 
 /** Every card, in order, as plain content. */
 export function readCards(doc: Y.Doc): FlashcardContent[] {
-  return entries(doc).map(({ card, id }) => {
-    const image = card.get('image') as { assetId?: unknown } | undefined;
-    return {
-      back: textOf(card, 'back'),
-      front: textOf(card, 'front'),
-      id,
-      ...(typeof image?.assetId === 'string'
-        ? { image: { assetId: image.assetId } }
-        : {}),
-    };
-  });
+  return entries(doc).map(({ entry: card, id }) => readCard(card, id));
+}
+function readCard(card: Y.Map<unknown>, id: string): FlashcardContent {
+  const image = card.get('image') as { assetId?: unknown } | undefined;
+  return {
+    back: textOf(card, 'back'),
+    backFigure: figure(card, 'backFigure'),
+    front: textOf(card, 'front'),
+    frontFigure: figure(card, 'image'),
+    id,
+    ...(typeof image?.assetId === 'string'
+      ? { image: { assetId: image.assetId } }
+      : {}),
+  };
 }
 
 /** A card's face to bind a field to. */
@@ -128,9 +119,6 @@ export function setCardImage(
   }, LOCAL_EDIT);
 }
 
-export const isBlank = (card: FlashcardContent) =>
-  !(card.front.trim() || card.back.trim() || card.image);
-
 /** Seeds a set from its stored cards, as the server bootstraps a room (the
  * MSW stand-in and tests use it). */
 export function seedCards(doc: Y.Doc, cards: FlashcardContent[]) {
@@ -140,38 +128,66 @@ export function seedCards(doc: Y.Doc, cards: FlashcardContent[]) {
       order = keyBetween(order, null);
       const map = cardMap(order, card.front, card.back);
       if (card.image) map.set('image', { assetId: card.image.assetId });
+      const front = cardFigure(card.frontFigure);
+      const back = cardFigure(card.backFigure);
+      if (front) map.set('image', newFigureMap(front));
+      if (back) map.set('backFigure', newFigureMap(back));
       setScope(doc).set(card.id, map);
     }
   });
 }
 
-/** The set's cards, re-rendering when any card changes; the array keeps its
- * identity until then. */
-export function useCards(doc: Y.Doc | null | undefined): FlashcardContent[] {
-  const cache = useRef<{ doc: Y.Doc | null; cards: FlashcardContent[] }>({
-    cards: [],
-    doc: null,
+// The room, grid and dialog share a snapshot. Only changes to order or
+// membership need a sort. Nested figure edits touch just their own card.
+function cardStore(doc: Y.Doc) {
+  const root = setScope(doc);
+  let cards = readCards(doc);
+  const listeners = new Set<() => void>();
+  root.observeDeep((events) => {
+    const changed = new Set<string>();
+    for (const event of events) {
+      const [id] = event.path;
+      if (
+        typeof id !== 'string' ||
+        (event.path.length === 1 && event.keys.has('order'))
+      ) {
+        cards = readCards(doc);
+        for (const notify of listeners) notify();
+        return;
+      }
+      changed.add(id);
+    }
+    cards = cards.map((card) => {
+      const map = changed.has(card.id) && root.get(card.id);
+      return map ? readCard(map, card.id) : card;
+    });
+    for (const notify of listeners) notify();
   });
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (!doc) return () => undefined;
-      const root = setScope(doc);
-      const changed = () => {
-        cache.current = { cards: readCards(doc), doc };
-        notify();
+  return {
+    snapshot: () => cards,
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
       };
-      root.observeDeep(changed);
-      return () => root.unobserveDeep(changed);
     },
-    [doc]
-  );
-  const snapshot = () => {
-    if (!doc) return EMPTY;
-    if (cache.current.doc !== doc)
-      cache.current = { cards: readCards(doc), doc };
-    return cache.current.cards;
   };
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+const stores = new WeakMap<Y.Doc, ReturnType<typeof cardStore>>();
+export function liveCards(doc: Y.Doc) {
+  let store = stores.get(doc);
+  if (!store) {
+    store = cardStore(doc);
+    stores.set(doc, store);
+  }
+  return store;
 }
 
 const EMPTY: FlashcardContent[] = [];
+const emptyStore = { snapshot: () => EMPTY, subscribe: () => () => undefined };
+
+export function useCards(doc: Y.Doc | null | undefined): FlashcardContent[] {
+  const { subscribe, snapshot } = doc ? liveCards(doc) : emptyStore;
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}

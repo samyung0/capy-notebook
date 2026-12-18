@@ -3491,15 +3491,7 @@ seedFlashcardSets.forEach((d, i) => {
       capabilities: ownerCapabilities,
       color: d.color,
       content: createMaterialDocument([
-        flashcardsNode(
-          flashcardSetCards.map((c) => ({
-            back: c.back,
-            front: c.front,
-            id: c.id,
-            ...(c.image ? { image: c.image } : {}),
-          })),
-          d.id
-        ),
+        flashcardsNode(flashcardSetCards, d.id),
       ]),
       createdAt: days(5 + i),
       id: d.id,
@@ -4165,10 +4157,7 @@ export function cardsFromMaterial(mt: Material): Flashcard[] {
           ) as FlashcardsElement
         );
   return cards.map((c) => ({
-    back: c.back,
-    front: c.front,
-    id: c.id,
-    ...(c.image ? { image: c.image } : {}),
+    ...c,
     materialId: mt.id,
     revision: mt.revision,
   }));

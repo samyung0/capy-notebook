@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
@@ -105,7 +104,7 @@ func quizQuestions(content string) (json.RawMessage, error) {
 func writtenCards(content string) ([]materialdoc.Card, error) {
 	cards, err := materialdoc.ExtractFlashcards(content)
 	return slices.DeleteFunc(cards, func(c materialdoc.Card) bool {
-		return strings.TrimSpace(c.Front) == "" && strings.TrimSpace(c.Back) == ""
+		return c.Blank()
 	}), err
 }
 

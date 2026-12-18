@@ -179,7 +179,11 @@ test('a flashcard fetches its model only on Open 3D', async ({ page }) => {
     .filter({ hasText: 'Ribosome' })
     .click();
   const edit = page.getByRole('dialog', { name: m.flashcards_edit_card() });
-  await edit.getByRole('button', { name: m.chem_structure() }).click();
+  await edit
+    .getByRole('button', { name: m.flashcards_add_visual() })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: m.chem_structure() }).click();
   await previewModel(page);
   await expect(edit.locator('img').first()).toBeVisible();
   const open = edit.getByRole('button', { name: m.chem_view() }).first();

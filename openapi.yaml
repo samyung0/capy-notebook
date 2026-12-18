@@ -1380,8 +1380,14 @@ components:
       properties:
         back:
           type: string
+        backFigure:
+          additionalProperties: {}
+          type: object
         front:
           type: string
+        frontFigure:
+          additionalProperties: {}
+          type: object
         id:
           type: string
         image:
@@ -2350,8 +2356,14 @@ components:
       properties:
         back:
           type: string
+        backFigure:
+          additionalProperties: {}
+          type: object
         front:
           type: string
+        frontFigure:
+          additionalProperties: {}
+          type: object
         id:
           type: string
         image:
@@ -4458,8 +4470,14 @@ components:
       properties:
         back:
           type: string
+        backFigure:
+          additionalProperties: {}
+          type: object
         front:
           type: string
+        frontFigure:
+          additionalProperties: {}
+          type: object
         id:
           type: string
         image:
@@ -8017,11 +8035,17 @@ components:
           type: object
         back:
           type: string
+        backFigure:
+          additionalProperties: {}
+          type: object
         correct:
           format: double
           type: number
         front:
           type: string
+        frontFigure:
+          additionalProperties: {}
+          type: object
         image:
           $ref: "#/components/schemas/CardImage"
         itemId:
@@ -8089,8 +8113,14 @@ components:
       properties:
         back:
           type: string
+        backFigure:
+          additionalProperties: {}
+          type: object
         front:
           type: string
+        frontFigure:
+          additionalProperties: {}
+          type: object
         image:
           $ref: "#/components/schemas/CardImage"
         itemId:

@@ -1,5 +1,5 @@
 //! Flashcard set documents (live-items DESIGN.md 1.4): one root map `cards`,
-//! card id to `{order, front: Y.Text, back: Y.Text, image?: {assetId}}`. The
+//! card id to `{order, front: Y.Text, back: Y.Text, image?: {assetId} | figure, backFigure?: figure}`. The
 //! projection is today's Plate envelope (a `flashcards` block of `flashcard`
 //! elements), so Go, study state and every reader keep their JSON.
 
@@ -15,6 +15,7 @@ use yrs::{
 };
 
 use notes::edit::{DocumentCommand, EditError, EditErrorCode};
+use notes::figure_map;
 use ydoc::Incoming;
 use ydoc::steps::{Walk, step};
 
@@ -24,8 +25,7 @@ use crate::{Growth, order};
 pub const ROOT: &str = "cards";
 /// The projected `flashcards` block's id (one block per set document).
 pub const BLOCK_ID: &str = "flashcards";
-/// Card fronts and backs, in characters: the card save API's 4,000 and the
-/// decided 2,000-character back (human/frontend/plate-editor.md 2026-10-06).
+/// Card fronts and backs, in characters.
 pub const MAX_FRONT: usize = notes::catalog::CARD_FRONT_MAX;
 pub const MAX_BACK: usize = notes::catalog::CARD_BACK_MAX;
 /// Cards a set holds (Epo 2026-12-11); the room takes twice, as two people
@@ -47,6 +47,8 @@ pub struct Card {
     pub front: String,
     pub back: String,
     pub image: Option<String>,
+    pub front_figure: Option<Value>,
+    pub back_figure: Option<Value>,
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -62,6 +64,39 @@ fn text_of<T: ReadTxn>(txn: &T, card: &MapRef, field: &str) -> String {
         Some(Out::YText(text)) => text.get_string(txn),
         _ => String::new(),
     }
+}
+
+// One slot per face: a new front figure competes with legacy image writes
+// on the same key, including when two offline writers meet.
+fn figure<T: ReadTxn>(txn: &T, card: &MapRef, key: &str) -> Option<Value> {
+    let Out::YMap(map) = card.get(txn, key)? else {
+        return None;
+    };
+    let Out::Any(Any::String(kind)) = map.get(txn, "type")? else {
+        return None;
+    };
+    if !figure_map::is_figure(&kind) {
+        return None;
+    }
+    figure_map::read(map.as_ref(), &kind)
+}
+
+pub fn check_figures<T: ReadTxn>(txn: &T) -> Result<(), String> {
+    let Some(root) = txn.get_map(ROOT) else {
+        return Ok(());
+    };
+    for (_, card) in root.iter(txn) {
+        let Out::YMap(card) = card else { continue };
+        for key in ["image", "backFigure"] {
+            if let Some(Out::YMap(map)) = card.get(txn, key) {
+                figure_map::check_held(map.as_ref())?;
+                if figure(txn, &card, key).is_none() {
+                    return refuse("an incomplete card figure");
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn card_of<T: ReadTxn>(txn: &T, id: &str, card: &MapRef) -> Card {
@@ -82,6 +117,8 @@ fn card_of<T: ReadTxn>(txn: &T, id: &str, card: &MapRef) -> Card {
         front: text_of(txn, card, "front"),
         back: text_of(txn, card, "back"),
         image,
+        front_figure: figure(txn, card, "image"),
+        back_figure: figure(txn, card, "backFigure"),
     }
 }
 
@@ -109,6 +146,8 @@ fn blank(card: &Card) -> bool {
     notes::questions::js_trim(&card.front).is_empty()
         && notes::questions::js_trim(&card.back).is_empty()
         && card.image.is_none()
+        && card.front_figure.is_none()
+        && card.back_figure.is_none()
 }
 
 /// The Plate node of one card (Go `materialdoc.cardNode`).
@@ -126,6 +165,14 @@ pub fn card_node(card: &Card) -> Value {
     if let Some(asset) = &card.image {
         node.insert("image".into(), json!({ "assetId": asset }));
     }
+    for (key, figure) in [
+        ("frontFigure", &card.front_figure),
+        ("backFigure", &card.back_figure),
+    ] {
+        if let Some(block) = figure {
+            node.insert(key.into(), block.clone());
+        }
+    }
     Value::Object(node)
 }
 
@@ -142,6 +189,8 @@ pub fn value<T: ReadTxn>(txn: &T) -> Vec<Value> {
         front: String::new(),
         back: String::new(),
         image: None,
+        front_figure: None,
+        back_figure: None,
     };
     if kept.is_empty() {
         kept.push(all.first().unwrap_or(&placeholder));
@@ -223,6 +272,8 @@ pub fn card_from_node(node: &Value) -> Option<Card> {
         front: leaf_text(front),
         back: leaf_text(back),
         image,
+        front_figure: node.get("frontFigure").cloned(),
+        back_figure: node.get("backFigure").cloned(),
     })
 }
 
@@ -261,6 +312,18 @@ fn card_prelim(card: &Card, order: &str) -> MapPrelim {
     prelim
 }
 
+fn insert_card(txn: &mut TransactionMut, root: &MapRef, card: &Card, order: &str) {
+    let map = root.insert(txn, card.id.clone(), card_prelim(card, order));
+    for (key, block) in [
+        ("image", &card.front_figure),
+        ("backFigure", &card.back_figure),
+    ] {
+        if let Some(block) = block {
+            figure_map::insert(txn, &map, key, block);
+        }
+    }
+}
+
 /// A set left without a card gets one blank card, as a new set starts (Epo
 /// 2026-10-19: the canonical repair of an emptied set, on entry and at save;
 /// two writers each deleting one of the last two cards leave it so). `id` is
@@ -277,6 +340,8 @@ pub fn repair(txn: &mut TransactionMut, id: &str) -> bool {
         front: String::new(),
         back: String::new(),
         image: None,
+        front_figure: None,
+        back_figure: None,
     };
     root.insert(txn, card.id.clone(), card_prelim(&card, &card.order));
     true
@@ -295,7 +360,7 @@ pub fn state_from_value(value: &[Value], client_id: u64) -> Vec<u8> {
                 continue;
             }
             let next = order::after(key.as_deref());
-            root.insert(&mut txn, card.id.clone(), card_prelim(&card, &next));
+            insert_card(&mut txn, &root, &card, &next);
             key = Some(next);
         }
     }
@@ -367,6 +432,40 @@ pub fn admit_shapes<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Growth, 
                 ItemContent::Type(branch) if matches!(branch.type_ref(), TypeRef::Text) => {}
                 _ => return refuse("a card face that is not a text"),
             },
+            // A chart axis edit can grow every series. Measure these updates
+            // against the actual projection, keeping text edits on the fast path.
+            ([ROOT, _], Some("image" | "backFigure")) if matches!(content, ItemContent::Type(b) if matches!(b.type_ref(), TypeRef::Map)) => {
+                growth.over_cap = true
+            }
+            ([ROOT, _, "image" | "backFigure"], Some(field)) => {
+                growth.over_cap = true;
+                match content {
+                    ItemContent::Type(b)
+                        if matches!(b.type_ref(), TypeRef::Map)
+                            && figure_map::is_map_key(field) => {}
+                    ItemContent::Any(v) if v.len() == 1 => {
+                        if field == "type" {
+                            if !matches!(&v[0], Any::String(kind) if figure_map::is_figure(kind)) {
+                                return refuse("an unknown figure");
+                            }
+                        } else {
+                            figure_map::check_field(field, &v[0])?;
+                        }
+                    }
+                    _ => return refuse("an invalid figure field"),
+                }
+            }
+            ([ROOT, _, "image" | "backFigure", inner], Some(key))
+                if figure_map::is_map_key(inner) =>
+            {
+                growth.over_cap = true;
+                match content {
+                    ItemContent::Any(v) if v.len() == 1 => {
+                        figure_map::check_entry(inner, key, &v[0])?
+                    }
+                    _ => return refuse("an invalid figure entry"),
+                }
+            }
             ([ROOT, _], Some("image")) => match content {
                 ItemContent::Any(values) if values.len() == 1 => match &values[0] {
                     Any::Map(image)
@@ -490,8 +589,29 @@ fn write_card(txn: &mut TransactionMut, card: &MapRef, next: &Card) {
     edit_text(txn, &front, &next.front);
     let back = face(txn, card, "back");
     edit_text(txn, &back, &next.back);
-    let current = card_of(txn, "", card).image;
-    if current != next.image {
+    let current = card_of(txn, "", card);
+    for (key, before, after) in [
+        ("image", &current.front_figure, &next.front_figure),
+        ("backFigure", &current.back_figure, &next.back_figure),
+    ] {
+        if before == after {
+            continue;
+        }
+        if let Some(block) = after {
+            if let Some(Out::YMap(map)) = card.get(txn, key)
+                && before.as_ref().is_some_and(|b| b["type"] == block["type"])
+            {
+                if let Some(kind) = block["type"].as_str() {
+                    figure_map::sync(txn, &map, kind, block);
+                }
+            } else {
+                figure_map::insert(txn, card, key, block);
+            }
+        } else {
+            card.remove(txn, key);
+        }
+    }
+    if current.image != next.image && next.front_figure.is_none() {
         match &next.image {
             Some(asset) => {
                 card.insert(txn, "image", image_any(asset));
@@ -549,7 +669,7 @@ pub fn set_cards(txn: &mut TransactionMut, desired: &[Card]) {
                 }
             }
             None => {
-                root.insert(txn, card.id.clone(), card_prelim(card, &key));
+                insert_card(txn, &root, card, &key);
             }
         }
         previous = Some(key);
@@ -634,6 +754,12 @@ pub fn apply_commands(
                     }
                 }
                 if let Some(image) = image {
+                    if current.front_figure.is_some() && !image.is_empty() {
+                        return invalid(
+                            EditErrorCode::InvalidInput,
+                            "the front already holds a figure",
+                        );
+                    }
                     let next = (!image.is_empty()).then_some(image.as_str());
                     if current.image.as_deref() != next {
                         match next {
@@ -675,7 +801,7 @@ pub fn apply_commands(
                 let before = at.checked_sub(1).map(|i| ordered[i].order.as_str());
                 let after = ordered.get(at).map(|c| c.order.as_str());
                 let key = order::between(before, after).unwrap_or_else(|| order::after(before));
-                root.insert(txn, card.id.clone(), card_prelim(&card, &key));
+                insert_card(txn, &root, &card, &key);
             }
             DocumentCommand::RemoveChild {
                 parent_type,

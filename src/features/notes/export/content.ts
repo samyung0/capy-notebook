@@ -1,5 +1,6 @@
 import type { QuestionBlock, QuestionPart } from '@/api/types';
 import type {
+  FlashcardElement,
   MaterialElement,
   MaterialNode,
   MaterialText,
@@ -266,12 +267,19 @@ export function flattenStudyBlocks(
     }
     if (node.type === 'flashcards')
       return node.children.flatMap((card, i) => {
-        if (isText(card) || card.children.length !== 2)
+        if (
+          isText(card) ||
+          card.type !== 'flashcard' ||
+          card.children.length !== 2
+        )
           throw new Error('Invalid flashcard.');
+        const { frontFigure, backFigure } = card as FlashcardElement;
         return [
           heading(`${labels.card} ${i + 1}`),
           paragraph(`${labels.front}: ${plain(card.children[0])}`),
+          ...questionBlocks(frontFigure ? [frontFigure] : []),
           paragraph(`${labels.back}: ${plain(card.children[1])}`),
+          ...questionBlocks(backFigure ? [backFigure] : []),
         ];
       });
     return [

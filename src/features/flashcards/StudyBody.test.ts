@@ -52,3 +52,14 @@ it('resumes a kept run', () => {
   ]);
   expect(queue).toEqual(['c3', 'c4', 'c2']);
 });
+
+it('studies a visual alone on either face', () => {
+  expect(
+    studyIds([
+      { ...card('picture', ''), image: { assetId: 'a' } },
+      { ...card('chart', ''), frontFigure: { type: 'chart' } },
+      { ...card('graph', ''), backFigure: { type: 'graph' } },
+      card('blank', ''),
+    ])
+  ).toEqual(['picture', 'chart', 'graph']);
+});

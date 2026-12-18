@@ -216,6 +216,21 @@ fn validate_flashcard(node: &Node) -> Check {
     if text_chars(cards[1]) > back {
         return fail(format!("a flashcard back holds at most {back} characters"));
     }
+    for key in ["frontFigure", "backFigure"] {
+        if let Some(block) = node.get(key) {
+            if key == "frontFigure" && node.contains_key("image") {
+                return fail("a flashcard front holds one visual");
+            }
+            let kind = block
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !crate::figure_map::is_figure(kind) {
+                return fail("a flashcard figure must be a chart, plot or graph");
+            }
+            live_figure_block(kind, block)?;
+        }
+    }
     if let Some(image) = node.get("image") {
         let valid = image.as_object().is_some_and(|image| {
             image.len() == 1

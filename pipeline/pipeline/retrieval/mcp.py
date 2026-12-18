@@ -660,7 +660,7 @@ async def _fetch_block(
 
 async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
     """A quiz's questions in the stored format or a set's cards ({id, front,
-    back, image when its front shows one}) as the inspect route has them now,
+    back, optional image, frontFigure and backFigure}) as the inspect route has them now,
     read whole, with the title."""
     title, items, at = "", [], 0
     while True:
@@ -679,9 +679,9 @@ async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
                         "front": sides["front"],
                         "back": sides["back"],
                     }
-                    # The image its front shows, by asset id (Epo 2026-12-05).
-                    if child.get("image"):
-                        card["image"] = child["image"]
+                    for key in ("image", "frontFigure", "backFigure"):
+                        if child.get(key):
+                            card[key] = child[key]
                     items.append(card)
         if body.get("nextStart") is None:
             return title, items

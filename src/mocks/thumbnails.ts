@@ -193,6 +193,9 @@ export function quizPreview(questions: Question[]): MaterialPreview {
 export function flashcardsPreview(cards: Flashcard[]): MaterialPreview {
   return {
     cardCount: cards.length,
+    hasVisual: cards.some(
+      (card) => card.image || card.frontFigure || card.backFigure
+    ),
     kind: 'flashcards',
     ...(cards[0] && {
       first: { front: cards[0].front, hasImage: !!cards[0].image },

@@ -3,6 +3,8 @@ package review
 import (
 	"testing"
 	"time"
+
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
 func TestScoreRating(t *testing.T) {
@@ -144,5 +146,31 @@ func TestQuestionScoreSkipsANotMarkedPart(t *testing.T) {
 	}}
 	if _, ok := QuestionScore(q); ok {
 		t.Fatal("a Not marked part was scored")
+	}
+}
+
+func TestCardHash(t *testing.T) {
+	c := materialdoc.Card{Front: "Q", Back: "A"}
+	text := CardHash(c)
+	if text != hash([]string{"Q", "A"}) {
+		t.Fatal("text-only hash changed")
+	}
+	c.Image = &materialdoc.CardImage{AssetID: "picture"}
+	image := CardHash(c)
+	c.Image.AssetID = "new"
+	if image == text || image == CardHash(c) {
+		t.Fatal("picture identity omitted")
+	}
+	point := map[string]any{"type": "point", "coords": []any{0, 1}}
+	c.BackFigure = map[string]any{"type": "graph", "width": 320, "elements": []any{point}}
+	graph := CardHash(c)
+	c.BackFigure["width"] = 450
+	point["labelOffset"] = []any{1, 2}
+	if graph != CardHash(c) {
+		t.Fatal("presentation changed the hash")
+	}
+	point["coords"] = []any{1, 2}
+	if graph == CardHash(c) {
+		t.Fatal("coordinates omitted")
 	}
 }

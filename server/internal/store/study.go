@@ -43,8 +43,10 @@ type ReviewItem struct {
 	Front         string `json:"front,omitempty"`
 	Back          string `json:"back,omitempty"`
 	// Image is a card's image, shown under the front text as in study.
-	Image    *materialdoc.CardImage `json:"image,omitempty"`
-	Question map[string]any         `json:"question,omitempty"`
+	Image       *materialdoc.CardImage `json:"image,omitempty"`
+	FrontFigure map[string]any         `json:"frontFigure,omitempty"`
+	BackFigure  map[string]any         `json:"backFigure,omitempty"`
+	Question    map[string]any         `json:"question,omitempty"`
 	// Reason is why a workspace or topic session served the item (Practice,
 	// board F1): never rated or changed since (new), a miss among its latest
 	// answers (missed), else fading. Kept with the session's served items.
@@ -276,12 +278,13 @@ func materialItems(mt Material) ([]studyItem, error) {
 		}
 		for _, c := range cards {
 			// A card with both sides blank is a new set's placeholder.
-			if strings.TrimSpace(c.Front) == "" && strings.TrimSpace(c.Back) == "" {
+			if c.Blank() {
 				continue
 			}
 			it := base
 			it.ItemID, it.Kind, it.Front, it.Back, it.Image = c.ID, "card", c.Front, c.Back, c.Image
-			out = append(out, studyItem{it, review.CardHash(c.Front, c.Back)})
+			it.FrontFigure, it.BackFigure = c.FrontFigure, c.BackFigure
+			out = append(out, studyItem{it, review.CardHash(c)})
 		}
 	case "quiz":
 		raw, _, err := materialdoc.ExtractQuiz(mt.Content)
@@ -909,7 +912,7 @@ func recordCardTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, ca
 		}
 	}
 	if !found {
-		cards = append(cards, AttemptCard{ID: card.ItemID, Front: card.Front, Back: card.Back, Image: card.Image, Ratings: []int{rating}})
+		cards = append(cards, AttemptCard{ID: card.ItemID, Front: card.Front, Back: card.Back, Image: card.Image, FrontFigure: card.FrontFigure, BackFigure: card.BackFigure, Ratings: []int{rating}})
 	}
 	good := 0
 	for _, c := range cards {

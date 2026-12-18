@@ -98,9 +98,8 @@ impl Kind {
     /// The whole document's caps, exactly.
     pub fn check_caps<T: yrs::ReadTxn>(self, txn: &T) -> Result<(), String> {
         match self {
-            // A set's caps are `notes::material::validate_flashcard`'s, which
-            // every path runs on the document value after this.
-            Kind::Flashcards => Ok(()),
+            // Check held entries before projecting a repaired figure.
+            Kind::Flashcards => flashcards::check_figures(txn),
             Kind::Quiz => quiz::check_content_caps(txn),
             Kind::QuizKeys => quiz::check_keys_caps(txn),
         }

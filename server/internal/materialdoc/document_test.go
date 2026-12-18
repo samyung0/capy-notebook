@@ -1513,3 +1513,20 @@ func TestNoteIsBlankCountsBlocksWithoutText(t *testing.T) {
 		}
 	}
 }
+
+func TestFlashcardFaceVisuals(t *testing.T) {
+	chart := map[string]any{"type": "chart", "kind": "bar", "title": "Cells", "labels": []any{"x"}, "series": []any{map[string]any{"name": "S", "values": []any{2}}}}
+	card := Card{ID: "c", Image: &CardImage{AssetID: "asset_1"}, BackFigure: chart}
+	if _, err := FlashcardsDocument([]Card{card}); err != nil {
+		t.Fatal(err)
+	}
+	card.FrontFigure = chart
+	if _, err := FlashcardsDocument([]Card{card}); err == nil {
+		t.Fatal("accepted two front visuals")
+	}
+	card.FrontFigure = nil
+	card.BackFigure = map[string]any{"type": "text", "text": "extra"}
+	if _, err := FlashcardsDocument([]Card{card}); err == nil {
+		t.Fatal("accepted a text block as a visual")
+	}
+}

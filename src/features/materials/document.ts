@@ -1,6 +1,7 @@
 import { EMBED_CATALOG } from '@/api/embeds.generated';
 import { mergedCap } from '@/api/mergedCap';
 import type { Question, QuestionBlock } from '@/api/types';
+import { cardFigure } from '@/features/flashcards/content';
 import {
   isTableViewBlock,
   TABLE_VIEW_LIMITS,
@@ -76,7 +77,9 @@ export interface FlashcardFaceElement extends MaterialElement {
 }
 
 export interface FlashcardElement extends MaterialElement {
+  backFigure?: QuestionFigureElement['block'];
   children: [FlashcardFaceElement, FlashcardFaceElement];
+  frontFigure?: QuestionFigureElement['block'];
   id: string;
   image?: { assetId: string };
   type: 'flashcard';
@@ -410,6 +413,19 @@ function validateCustomElement(
       }
     }
     case 'flashcard':
+      if (element.image && element.frontFigure) return false;
+      for (const block of [element.frontFigure, element.backFigure]) {
+        if (block === undefined) continue;
+        const result = (
+          live ? liveFigureSchema : questionBlockSchema
+        ).safeParse(block);
+        if (
+          !result.success ||
+          !cardFigure(result.data) ||
+          !descriptionFits(result.data)
+        )
+          return false;
+      }
       return (
         hasId(element) &&
         element.children.length === 2 &&
@@ -810,6 +826,8 @@ export function flashcardsNode(
       textElement('flashcard_back', card.back) as FlashcardFaceElement,
     ],
     id: card.id || uid('card'),
+    ...(card.frontFigure && { frontFigure: cardFigure(card.frontFigure) }),
+    ...(card.backFigure && { backFigure: cardFigure(card.backFigure) }),
     ...(card.image ? { image: { assetId: card.image.assetId } } : {}),
     type: 'flashcard',
   }));
@@ -910,6 +928,8 @@ export function flashcardsElementToCards(
     back: nodeText(card.children[1] ?? { text: '' }),
     front: nodeText(card.children[0] ?? { text: '' }),
     id: card.id,
+    ...(card.frontFigure && { frontFigure: cardFigure(card.frontFigure) }),
+    ...(card.backFigure && { backFigure: cardFigure(card.backFigure) }),
     ...(card.image ? { image: { assetId: card.image.assetId } } : {}),
   }));
 }

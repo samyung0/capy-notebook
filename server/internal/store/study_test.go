@@ -659,3 +659,15 @@ func TestResetStudyTakesOwnPractice(t *testing.T) {
 		t.Fatalf("Reset left %d review states", n)
 	}
 }
+
+func TestReviewVisualOnlyCard(t *testing.T) {
+	chart := map[string]any{"type": "chart", "kind": "bar", "title": "A", "labels": []any{"x"}, "series": []any{map[string]any{"name": "S", "values": []any{2}}}}
+	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "blank"}, {ID: "c", BackFigure: chart}, {ID: "d", FrontFigure: chart}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := materialItems(Material{ID: "m", Kind: "flashcards", Content: content})
+	if err != nil || len(items) != 2 || items[0].BackFigure["title"] != "A" || items[1].FrontFigure["title"] != "A" {
+		t.Fatalf("%+v %v", items, err)
+	}
+}
