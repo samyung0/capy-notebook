@@ -468,3 +468,54 @@ func TestLearningScopeKeepsReadablePracticeOnce(t *testing.T) {
 	exec(`UPDATE workspaces SET privacy='private' WHERE id=$1`, f.ws.ID)
 	check(0, false)
 }
+
+// A learner can belong to more workspaces than they can own. Compare each
+// row across the batch boundary, including quizzes with the same question IDs.
+func TestLearningOverviewAcrossBatches(t *testing.T) {
+	ctx := context.Background()
+	s := openAccessTestStore(t)
+	learner := newBlobTestUser(t, s, "overview_learner")
+	want := map[string]int{}
+	for i := range 11 {
+		owner := newBlobTestUser(t, s, "overview_owner")
+		ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: uid("Workspace"), Tags: []TagRef{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := studyFixture{s, owner, ws}
+		quiz := f.quiz(t)
+		itemCloneMember(t, s, ws.ID, learner, "viewer")
+		if i%2 == 0 {
+			checkQuiz(t, s, learner, quiz.ID, []byte(studySnapshot), studyAnswers)
+			want[ws.ID] = 2
+		} else {
+			want[ws.ID] = 0
+		}
+	}
+	got, err := s.LearningOverview(ctx, learner, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range got.Workspaces {
+		tried, ok := want[row.WorkspaceID]
+		if !ok || row.Items != 2 || row.Tried != tried || len(row.Labels) != 1 || (row.Labels[0].Label == review.LabelNotStarted) != (tried == 0) {
+			t.Fatalf("workspace %+v, expected %d tried", row, tried)
+		}
+		delete(want, row.WorkspaceID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing workspaces: %v", want)
+	}
+}
+
+func TestLearningBatches(t *testing.T) {
+	var scope []*learningWorkspace
+	for i, size := range []int64{12, 20, 1, 33, 0, 24, 9} {
+		scope = append(scope, &learningWorkspace{id: string(rune('a' + i)), studyBytes: size << 20})
+	}
+	got := learningBatches(scope)
+	want := [][]string{{"a", "b"}, {"c"}, {"d"}, {"e", "f"}, {"g"}}
+	if !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Fatalf("batches = %v", got)
+	}
+}

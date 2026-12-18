@@ -100,6 +100,25 @@ type learningWorkspace struct {
 	lastPractised                           *time.Time
 	lastVisit                               *time.Time
 	sizes                                   map[string]int
+	studyBytes                              int64
+}
+
+// Use stored JSON bytes as in the parsed item cache. Include removed quizzes
+// because their answers can still contribute to standings. An oversized
+// workspace keeps its own batch so we never split its scoring.
+func learningBatches(scope []*learningWorkspace) [][]string {
+	var batches [][]string
+	var bytes int64
+	for _, ws := range scope {
+		if len(batches) == 0 || len(batches[len(batches)-1]) == 10 || bytes+ws.studyBytes > parsedItemsBytes {
+			batches = append(batches, nil)
+			bytes = 0
+		}
+		i := len(batches) - 1
+		batches[i] = append(batches[i], ws.id)
+		bytes += ws.studyBytes
+	}
+	return batches
 }
 
 // learningScope splits the user's workspaces: those they study in, and the
@@ -109,7 +128,10 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), COALESCE(w.cover->>'color',''), w.kind, COALESCE(wm.role,''), w.user_id=$1,
 			(SELECT max(sp.updated_at) FROM study_progress sp WHERE sp.user_id=$1 AND sp.workspace_id=w.id),
 			(SELECT v.opened_at FROM workspace_visits v WHERE v.user_id=$1 AND v.workspace_id=w.id),
-			(SELECT count(*) FROM workspace_members m WHERE m.workspace_id=w.id AND m.role='viewer')
+			(SELECT count(*) FROM workspace_members m WHERE m.workspace_id=w.id AND m.role='viewer'),
+			(SELECT COALESCE(sum(m.size_bytes),0) FROM materials m
+			 WHERE (m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$1))
+			 AND m.kind IN ('quiz','flashcards') AND m.parent_material_id IS NULL)
 		FROM workspaces w
 		JOIN users owner ON owner.id=w.user_id
 		LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=$1
@@ -135,7 +157,7 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 	for rows.Next() {
 		var r row
 		if err := rows.Scan(&r.ws.id, &r.ws.name, &r.ws.iconID, &r.ws.iconAsset, &r.ws.coverColor, &r.kind, &r.role, &r.owner,
-			&r.ws.lastPractised, &r.ws.lastVisit, &r.members); err != nil {
+			&r.ws.lastPractised, &r.ws.lastVisit, &r.members, &r.ws.studyBytes); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -200,46 +222,65 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 	ids := make([]string, 0, len(scope))
 	for _, ws := range scope {
 		ids = append(ids, ws.id)
+		byID[ws.id] = ws
 	}
 	// Every workspace's topics in one query, for its pool and its labels.
 	topicsByWs, err := s.topicsIn(ctx, ids)
 	if err != nil {
 		return out, err
 	}
-	for _, ws := range scope {
-		topics := topicsByWs[ws.id]
-		byID[ws.id] = ws
-		counts, err := s.itemCounts(ctx, userID, ws.id)
+	// Bound live material and answer history while reading large accounts.
+	for _, batchIDs := range learningBatches(scope) {
+		countsByWS, err := s.itemCountsIn(ctx, userID, batchIDs)
 		if err != nil {
 			return out, err
 		}
-		ws.sizes = make(map[string]int, len(counts))
-		items := 0
-		for _, c := range counts {
-			ws.sizes[c.MaterialID] = c.Size
-			items += c.Size
-		}
-		pool, err := s.reviewPoolIn(ctx, userID, ws.id, &topics, now)
+		pools, err := s.reviewPools(ctx, userID, batchIDs, topicsByWs, now)
 		if err != nil {
 			return out, err
 		}
-		if items > 0 {
-			row, err := s.learningWorkspaceRow(ctx, userID, ws, topics, len(pool), items, now)
+		var active []string
+		totals := make(map[string]int, len(batchIDs))
+		var practised [][]ranked
+		for _, id := range batchIDs {
+			ws := byID[id]
+			counts := countsByWS[ws.id]
+			ws.sizes = make(map[string]int, len(counts))
+			for _, c := range counts {
+				ws.sizes[c.MaterialID] = c.Size
+				totals[id] += c.Size
+			}
+			if totals[id] > 0 {
+				active = append(active, ws.id)
+			}
+			if ws.lastPractised != nil {
+				practised = append(practised, pools[ws.id])
+			}
+		}
+		if len(active) > 0 {
+			standings, err := s.standingsIn(ctx, active, []string{userID}, topicsByWs, now, nil)
 			if err != nil {
 				return out, err
 			}
-			out.Workspaces = append(out.Workspaces, row)
+			for _, id := range active {
+				ws := byID[id]
+				out.Workspaces = append(out.Workspaces, learningWorkspaceRow(ws, standings[id][userID], len(pools[id]), totals[id]))
+			}
 		}
-		if ws.lastPractised == nil {
-			continue
-		}
-		history, err := s.reviewHistory(ctx, userID, pool)
+		history, err := s.reviewHistory(ctx, userID, practised...)
 		if err != nil {
 			return out, err
 		}
-		for _, sg := range groupSuggestions(scoreItems(pool, history, prefs), history, interest(now.Sub(*ws.lastPractised))) {
-			sg.WorkspaceID, sg.WorkspaceName, sg.IconID = ws.id, ws.name, ws.iconID
-			suggestions = append(suggestions, sg)
+		for _, id := range batchIDs {
+			ws := byID[id]
+			if ws.lastPractised == nil {
+				continue
+			}
+			pool := pools[ws.id]
+			for _, sg := range groupSuggestions(scoreItems(pool, history, prefs), history, interest(now.Sub(*ws.lastPractised))) {
+				sg.WorkspaceID, sg.WorkspaceName, sg.IconID = ws.id, ws.name, ws.iconID
+				suggestions = append(suggestions, sg)
+			}
 		}
 	}
 	if err := s.learningWeek(ctx, userID, now, out.Workspaces); err != nil {
@@ -308,14 +349,9 @@ func (s *Store) learningWeek(ctx context.Context, userID string, now time.Time, 
 	return rows.Err()
 }
 
-func (s *Store) learningWorkspaceRow(ctx context.Context, userID string, ws *learningWorkspace, wsTopics workspaceTopics, tried, items int, now time.Time) (LearningWorkspace, error) {
+func learningWorkspaceRow(ws *learningWorkspace, topics []SummaryTopic, tried, items int) LearningWorkspace {
 	row := LearningWorkspace{WorkspaceID: ws.id, Name: ws.name, IconID: ws.iconID, IconAsset: ws.iconAsset, Labels: []LearningLabelCount{},
 		Tried: tried, Items: items, LastPractisedAt: ws.lastPractised, CoverColor: ws.coverColor, IsClass: ws.isClass}
-	standings, err := s.membersStandings(ctx, ws.id, []string{userID}, wsTopics, now)
-	if err != nil {
-		return row, err
-	}
-	topics := standings[userID]
 	// Weakest first, so a row reads what needs attention before what is fine.
 	for _, label := range []string{review.LabelNeedsPractice, review.LabelAttempted, review.LabelFamiliar, review.LabelProficient, review.LabelMastered, review.LabelNotStarted} {
 		n := 0
@@ -328,7 +364,7 @@ func (s *Store) learningWorkspaceRow(ctx context.Context, userID string, ws *lea
 			row.Labels = append(row.Labels, LearningLabelCount{Label: label, Count: n})
 		}
 	}
-	return row, nil
+	return row
 }
 
 // learningStart is each recently used workspace's first quiz or set the user

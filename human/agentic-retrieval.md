@@ -1020,3 +1020,4 @@
 - Developer Epo decided (2026-12-15, "Fix all") the extraction confidence score ignores `[OCR estimate]` readings, as it ignores `[figure]` and `[table]`. pipeline/pipeline/retrieval/confidence.py
 - Epo decided (2026-12-17) to remove the server chemistry renderer and Python RDKit dependency due to memory use. Keep in-app chat unchanged, including its existing LaTeX support. External MCP authors render locally and upload stills. server/internal/mcpserver/guides/uploads.md src/features/chemistry/
 - Developer Epo chose (2026-12-17) “Auto reindex” for the workspace Indexing switch. messages/en.json messages/zh.json
+- Sam approved (2026-12-18) direct binary halfvec writes for new passage embeddings to reduce encoding CPU and network bytes, accepting slight rounding changes. Keep existing vectors and query encoding. pipeline/pipeline/retrieval/indexing.py pipeline/pipeline/retrieval/store.py

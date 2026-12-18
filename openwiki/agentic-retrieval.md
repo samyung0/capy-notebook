@@ -206,6 +206,16 @@ the `halfvec` column type, so a second width needs a second table. A
 second model at the same width also needs its own table. Two geometries
 must not share an HNSW index.
 
+For new passage vectors, `indexing._embed_vectors` packs one provider batch
+at a time into pgvector's binary `halfvec` format. A 2,560-coordinate
+parameter takes 5,124 bytes. The cursor's `HalfVectorDumper` sends it
+directly to the explicit `::halfvec` cast. File and note refreshes read
+unchanged vectors with `halfvec_send` in binary mode and reuse those bytes.
+Existing rows stay in place. Search queries still use the six-significant-digit
+`store.vector_literal` text format. Direct rounding can slightly change
+new coordinates near a half-precision midpoint. See the
+[ranking comparison](../bench/rag/reports/2026-12-18-halfvec-quality.md).
+
 The lexical half of hybrid search (`text`, `indexed_text`, `search`,
 `regions`, pages) does not depend on the model and stays in `rag_chunks`.
 `store.vector_table` in Python and `vectorTable` in Go map
@@ -2247,10 +2257,10 @@ exists; the local bundle is gone once the first ingest finished.
   vectors and descriptor to steps 2 and 4, until step 5 publishes, and a
   failed re-ingest leaves it in place (parts design R5, 2026-10-15). A first
   ingest's alias points at its processing content at once.
-2. Reuse exact `indexed_text` matches under the same model pin as pgvector
-  text. Embed distinct missing inputs in provider-sized batches. Inputs use
+2. Reuse exact `indexed_text` matches under the same model pin as binary
+  `halfvec` values. Embed distinct missing inputs in provider-sized batches. Inputs use
   heading breadcrumbs and exclude the mutable file name. The worker converts
-  each batch to SQL literals and frees the floats before its next request.
+  each batch to binary parameters and frees the floats before its next request.
 3. Replace that content's `rag_chunks` and vectors in the same transaction.
   After deleting the old rows, two `executemany` calls insert chunks and
   then their vectors. Release those rows before waiting for the descriptor.

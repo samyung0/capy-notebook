@@ -1039,6 +1039,14 @@ session and result pages stay under
 workspaces the user owns, has joined, or practised in while they can still read
 them, minus a class they own or edit (Practice's own test).
 
+Overview reads item counts, review pools, topic standings and rating history
+in batches of up to ten accessible workspaces and 32 MiB of stored quiz and
+flashcard content. A larger workspace runs alone. This estimate includes
+trashed quizzes and uses the parsed item cache’s JSON byte measure. Decoded
+items and answer history can occupy more memory. Each workspace keeps its own topics,
+standings and suggestion order. Private practice items are included for their
+owner only. The workspace list continues across batches.
+
 **Last 7 days** (2026-12-15, `StudyShelf.tsx` and `studyWeek.ts`) draws one book
 per quiz attempt, flashcard run or revision in the learner's Overview workspaces.
 The Overview returns only the kind and History timestamp for each recent session

@@ -580,7 +580,7 @@ node peer.bundle.mjs verify-ink boards.ink <canvases.jsonl >boards.inkcheck
 #### Learning Overview traces
 
 The [Overview breakdown](gateway/reports/2026-12-18-overview.md) separates
-pool acquisition from query time. Use the Go overlay only for the disposable
+pool acquisition from query time. The [batch comparison](gateway/reports/2026-12-18-overview-batches.md) repeats it with bounded workspace reads. Use the Go overlay only for the disposable
 stack. From the repo root, replace the gateway build step above with
 
 ```sh

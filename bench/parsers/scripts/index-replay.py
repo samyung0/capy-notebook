@@ -7,7 +7,6 @@ import random
 import runpy
 import secrets
 import statistics
-import struct
 import sys
 import tempfile
 import time
@@ -89,28 +88,13 @@ def deltas(before, after):
     return results
 
 
-class HalfVector(bytes):
-    """Benchmark-only, checked against the stored text path byte for byte."""
-
-
-class HalfVectorDumper(psycopg.adapt.Dumper):
-    format = psycopg.pq.Format.BINARY
-
-    def dump(self, value):
-        return value
-
-
 def verify_binary(db):
     # The benchmark's regular fixture has exactly representable binary values.
-    # More precise inputs can disagree with the production six-digit text path.
+    # More precise inputs can disagree with the previous six-digit text path.
     rng = random.Random(42)
-    pack = struct.Struct(f"!HH{cfg.embedding_dim}e").pack
     results = {}
     with db.cursor() as cursor:
-        HalfVectorDumper.oid = db.execute("SELECT 'halfvec'::regtype::oid").fetchone()[
-            0
-        ]
-        cursor.adapters.register_dumper(HalfVector, HalfVectorDumper)
+        cursor.adapters.register_dumper(store.HalfVector, store.HalfVectorDumper)
         for kind in ("fixture", "high-precision"):
             changed = 0
             unequal = 0
@@ -122,7 +106,7 @@ def verify_binary(db):
                         rng.uniform(-0.03125, 0.03125) for _ in range(cfg.embedding_dim)
                     ]
                 )
-                payload = HalfVector(pack(cfg.embedding_dim, 0, *vector))
+                payload = store.pack_vector(vector)
                 text, binary = cursor.execute(
                     "SELECT halfvec_send(%s::halfvec),halfvec_send(%s::halfvec)",
                     (store.vector_literal(vector), payload),
@@ -143,17 +127,6 @@ def verify_binary(db):
     print(json.dumps(results))
 
 
-async def binary_embeddings(texts, spec):
-    pack = struct.Struct(f"!HH{cfg.embedding_dim}e").pack
-    result = []
-    for start in range(0, len(texts), cfg.embedding_batch):
-        vectors = await load["embed"](
-            texts[start : start + cfg.embedding_batch], spec=spec
-        )
-        result.extend(HalfVector(pack(cfg.embedding_dim, 0, *vec)) for vec in vectors)
-    return result
-
-
 def digest(db, uid):
     return db.execute(
         """
@@ -166,7 +139,7 @@ def digest(db, uid):
     ).fetchone()[0]
 
 
-async def replay(stats, chunks, uid, binary_oid):
+async def replay(stats, chunks, uid, text=False):
     # Both formats use the same production transaction and SQL. Batch wall time
     # includes driver overhead, transfer and the server response.
     many = psycopg.AsyncCursor.executemany
@@ -175,8 +148,6 @@ async def replay(stats, chunks, uid, binary_oid):
         table = sql.strip().split()[2]
         if table not in ("rag_chunk_vectors_2560", "rag_chunks"):
             return await many(cursor, sql, params, *args, **kwargs)
-        if binary_oid and table == "rag_chunk_vectors_2560":
-            cursor.adapters.register_dumper(HalfVector, HalfVectorDumper)
         start = time.perf_counter()
         cpu = time.process_time()
         batch = {"rows": 0, "embedding_bytes": 0}
@@ -205,17 +176,18 @@ async def replay(stats, chunks, uid, binary_oid):
         return wrapper
 
     replace = store.replace_content_chunks
-    embed = indexing._embed_literals
+    embed = indexing._embed_vectors
+    pack = store.pack_vector
     try:
-        if binary_oid:
-            HalfVectorDumper.oid = binary_oid
-            indexing._embed_literals = binary_embeddings
-        indexing._embed_literals = trace(indexing._embed_literals)
+        if text:
+            store.pack_vector = store.vector_literal
+        indexing._embed_vectors = trace(embed)
         psycopg.AsyncCursor.executemany = timed
         store.replace_content_chunks = trace(replace)
         await load["index"](uid, book, chunks, stats)
     finally:
-        indexing._embed_literals = embed
+        indexing._embed_vectors = embed
+        store.pack_vector = pack
         psycopg.AsyncCursor.executemany = many
         store.replace_content_chunks = replace
 
@@ -231,7 +203,6 @@ def run(label, count):
             "INSERT INTO users(id,name,email) VALUES ('u_bench','Benchmark','bench@capynotebook.test') ON CONFLICT(id) DO NOTHING"
         )
         load["init_worker"]()
-        binary_oid = db.execute("SELECT 'halfvec'::regtype::oid").fetchone()[0]
         expected = None
         for i in range(count):
             rtts = []
@@ -248,11 +219,11 @@ def run(label, count):
                 "rtt_max_ms": max(rtts),
             }
             uid = secrets.token_hex(10)
-            binary = label == "compare" and i % 2 == 1
-            stats["format"] = "binary" if binary else "text"
+            text = label == "compare" and i % 2 == 0
+            stats["format"] = "text" if text else "binary"
             before = snapshot(db)
             stats["started"] = time.time()
-            asyncio.run(replay(stats, chunks, uid, binary_oid if binary else None))
+            asyncio.run(replay(stats, chunks, uid, text=text))
             stats["finished"] = time.time()
             stats["sql"] = deltas(before, snapshot(db))
             stats["hash"] = digest(db, uid)

@@ -261,6 +261,42 @@ async def test_batched_vectors_keep_order_and_exact_halfvec_values_on_refresh(
     assert fake_models["embedded"] == [["A", "B"], ["C"], ["D"]]
 
 
+async def test_refresh_preserves_a_text_written_vector_and_packs_new_passages(
+    workspace, fake_models, monkeypatch
+):
+    file_id = workspace.add_file("mixed.md")
+    content_id = await _attach(workspace, file_id)
+
+    # Exactly halfway between adjacent halfs. Six-digit text rounds down,
+    # while direct binary conversion rounds to the even (higher) value.
+    async def embed(texts, *, spec):
+        fake_models["embedded"].extend(texts)
+        return [[0.500732421875] + [0.0] * (cfg.embedding_dim - 1) for _ in texts]
+
+    async def index(*texts):
+        await indexing.index_file(
+            workspace_id=workspace.id,
+            content_id=content_id,
+            file_id=file_id,
+            file_name="mixed.md",
+            chunks=[Chunk(text=t) for t in texts],
+        )
+
+    monkeypatch.setattr(indexing.models, "embed", embed)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(store, "pack_vector", store.vector_literal)
+        await index("before")
+    await index("before", "after")
+    assert fake_models["embedded"] == ["before", "after"]
+    assert _rows(
+        workspace,
+        "SELECT c.text, (v.embedding::real[])[1]::float8 FROM rag_chunk_vectors_2560 v "
+        "JOIN rag_chunks c ON c.id = v.chunk_id "
+        "WHERE c.content_id = %s ORDER BY c.chunk_idx",
+        (content_id,),
+    ) == [("before", 0.50048828125), ("after", 0.5009765625)]
+
+
 async def test_incomplete_batch_stops_before_replacing_the_published_index(
     workspace, fake_models, monkeypatch
 ):

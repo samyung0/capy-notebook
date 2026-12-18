@@ -723,44 +723,47 @@ type ranked struct {
 // embedded whose content still matches what was rated, least retained first. Only rated materials are read, in one query, and a
 // document is loaded and parsed only when the cache misses its revision.
 func (s *Store) reviewPool(ctx context.Context, userID, wsID string, now time.Time) ([]ranked, error) {
-	return s.reviewPoolIn(ctx, userID, wsID, nil, now)
+	pools, err := s.reviewPools(ctx, userID, []string{wsID}, nil, now)
+	return pools[wsID], err
 }
 
-// reviewPoolIn is reviewPool with the workspace's topics already read (nil:
-// read only when a question names one, topicsNamed).
-func (s *Store) reviewPoolIn(ctx context.Context, userID, wsID string, known *workspaceTopics, now time.Time) ([]ranked, error) {
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id), rs.item_id, rs.item_hash,
+// Overview supplies topics for all workspaces. A single review session only
+// needs a topic lookup when a question names one.
+func (s *Store) reviewPools(ctx context.Context, userID string, ids []string, known map[string]workspaceTopics, now time.Time) (map[string][]ranked, error) {
+	rows, err := s.pool.Query(ctx, `SELECT w.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id), rs.item_id, rs.item_hash,
 			rs.stability, rs.difficulty, rs.reps, rs.lapses, rs.fsrs_state, rs.last_review
-		FROM materials m
+		FROM unnest($2::text[]) w(id)
+		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$1)
 		JOIN review_states rs ON rs.material_id=m.id AND rs.user_id=$1
-		WHERE (m.workspace_id=$2 OR (m.practice_workspace_id=$2 AND m.owner_user_id=$1)) AND m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL
+		WHERE m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL
 			AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
 			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $1)
-		ORDER BY m.position, m.created_at, m.id`, userID, wsID)
+		ORDER BY m.position, m.created_at, m.id`, userID, ids)
 	if err != nil {
 		return nil, err
 	}
 	type ratedMaterial struct {
-		id, title string
-		revision  int64
-		topicID   *string
-		states    map[string]storedState
+		workspace, id, title string
+		revision             int64
+		topicID              *string
+		states               map[string]storedState
 	}
 	var order []*ratedMaterial
-	byID := map[string]*ratedMaterial{}
+	byID := map[[2]string]*ratedMaterial{}
 	for rows.Next() {
-		var id, title, itemID string
+		var wsID, id, title, itemID string
 		var revision int64
 		var topicID *string
 		var st storedState
-		if err := rows.Scan(&id, &title, &revision, &topicID, &itemID, &st.hash, &st.Stability, &st.Difficulty, &st.Reps, &st.Lapses, &st.FSRSState, &st.LastReview); err != nil {
+		if err := rows.Scan(&wsID, &id, &title, &revision, &topicID, &itemID, &st.hash, &st.Stability, &st.Difficulty, &st.Reps, &st.Lapses, &st.FSRSState, &st.LastReview); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		rm := byID[id]
+		key := [2]string{wsID, id}
+		rm := byID[key]
 		if rm == nil {
-			rm = &ratedMaterial{id: id, title: title, revision: revision, topicID: topicID, states: map[string]storedState{}}
-			byID[id] = rm
+			rm = &ratedMaterial{workspace: wsID, id: id, title: title, revision: revision, topicID: topicID, states: map[string]storedState{}}
+			byID[key] = rm
 			order = append(order, rm)
 		}
 		rm.states[itemID] = st
@@ -777,23 +780,29 @@ func (s *Store) reviewPoolIn(ctx context.Context, userID, wsID string, known *wo
 	if err != nil {
 		return nil, err
 	}
-	var topics workspaceTopics
-	if known != nil {
-		topics = *known
-	} else if topics, err = s.topicsNamed(ctx, wsID, docs); err != nil {
-		return nil, err
+	if known == nil {
+		topics, err := s.topicsNamed(ctx, ids[0], docs)
+		if err != nil {
+			return nil, err
+		}
+		known = map[string]workspaceTopics{ids[0]: topics}
 	}
-	var all []ranked
+	out := make(map[string][]ranked, len(ids))
 	for _, rm := range order {
+		topics := known[rm.workspace]
+		all := out[rm.workspace]
 		for _, it := range docs[rm.id] {
 			if st, ok := rm.states[it.ItemID]; ok && st.hash == it.hash {
 				it.MaterialTitle = rm.title
 				all = append(all, ranked{studyItem: it, r: review.Retrievability(st.State, now), lapses: st.Lapses, reps: st.Reps, lastReview: st.LastReview, topicIDs: itemTopics(it, rm.topicID, topics)})
 			}
 		}
+		out[rm.workspace] = all
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].r < all[j].r })
-	return all, nil
+	for _, all := range out {
+		sort.SliceStable(all, func(i, j int) bool { return all[i].r < all[j].r })
+	}
+	return out, nil
 }
 
 // newPool is every item of the workspace's quizzes and sets (not trashed or
@@ -1014,22 +1023,29 @@ func (s *Store) WorkspaceAttempts(ctx context.Context, userID, wsID string) ([]I
 // card count, parsing only documents whose revision
 // the item cache does not hold; hidden ones only for owners and editors.
 func (s *Store) itemCounts(ctx context.Context, userID, wsID string) ([]ItemAttempts, error) {
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.revision FROM materials m
-		WHERE (m.workspace_id=$1 OR (m.practice_workspace_id=$1 AND m.owner_user_id=$2)) AND m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)`, wsID, userID)
+	counts, err := s.itemCountsIn(ctx, userID, []string{wsID})
+	return counts[wsID], err
+}
+
+func (s *Store) itemCountsIn(ctx context.Context, userID string, wsIDs []string) (map[string][]ItemAttempts, error) {
+	rows, err := s.pool.Query(ctx, `SELECT w.id, m.id, m.revision
+		FROM unnest($1::text[]) w(id)
+		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$2)
+		WHERE m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
+			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)`, wsIDs, userID)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	ids := make(map[string][]string, len(wsIDs))
 	revisions := map[string]int64{}
 	for rows.Next() {
-		var id string
+		var wsID, id string
 		var revision int64
-		if err := rows.Scan(&id, &revision); err != nil {
+		if err := rows.Scan(&wsID, &id, &revision); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		ids = append(ids, id)
+		ids[wsID] = append(ids[wsID], id)
 		revisions[id] = revision
 	}
 	rows.Close()
@@ -1040,10 +1056,12 @@ func (s *Store) itemCounts(ctx context.Context, userID, wsID string) ([]ItemAtte
 	if err != nil {
 		return nil, err
 	}
-	var out []ItemAttempts
-	for _, id := range ids {
-		if items, ok := docs[id]; ok {
-			out = append(out, ItemAttempts{MaterialID: id, Size: len(items), questionTopics: questionTopics(items)})
+	out := make(map[string][]ItemAttempts, len(ids))
+	for wsID, ids := range ids {
+		for _, id := range ids {
+			if items, ok := docs[id]; ok {
+				out[wsID] = append(out[wsID], ItemAttempts{MaterialID: id, Size: len(items), questionTopics: questionTopics(items)})
+			}
 		}
 	}
 	return out, nil

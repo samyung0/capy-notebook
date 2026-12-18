@@ -319,14 +319,16 @@ func pickItems(items []scored, g reviewGroup, due bool, size int) []ReviewItem {
 
 // reviewHistory is each pool item's latest ratings, newest first, keyed
 // material/item.
-func (s *Store) reviewHistory(ctx context.Context, userID string, pool []ranked) (map[string][]review.Rating, error) {
+func (s *Store) reviewHistory(ctx context.Context, userID string, pools ...[]ranked) (map[string][]review.Rating, error) {
 	out := map[string][]review.Rating{}
 	ids := map[string]bool{}
 	var materials []string
-	for _, it := range pool {
-		if !ids[it.MaterialID] {
-			ids[it.MaterialID] = true
-			materials = append(materials, it.MaterialID)
+	for _, pool := range pools {
+		for _, it := range pool {
+			if !ids[it.MaterialID] {
+				ids[it.MaterialID] = true
+				materials = append(materials, it.MaterialID)
+			}
 		}
 	}
 	if len(materials) == 0 {

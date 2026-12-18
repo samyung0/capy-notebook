@@ -291,42 +291,59 @@ func (r *classReport) top(counts map[string]*ClassMiss) []ClassMiss {
 }
 
 func (s *Store) readStandings(ctx context.Context, wsID string, users []string, topics workspaceTopics, now time.Time, report *classReport) (map[string][]SummaryTopic, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id),
-			m.assignment_id IS NOT NULL OR NOT workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, u.id), m.trashed_at IS NOT NULL, COALESCE(m.workspace_id=$1,false)
-		FROM unnest($2::text[]) u(id)
-		JOIN materials m ON m.workspace_id=$1 OR (m.practice_workspace_id=$1 AND m.owner_user_id=u.id)
+	byWS, err := s.standingsIn(ctx, []string{wsID}, users, map[string]workspaceTopics{wsID: topics}, now, report)
+	return byWS[wsID], err
+}
+
+type standingQuiz struct {
+	user, id string
+	topicID  *string
+	// A graded quiz's own quiz, or one hidden from them, counts only what
+	// was answered, as itemCounts leaves it out.
+	assigned bool
+	// A trashed quiz counts only through the answers it was given.
+	trashed bool
+}
+
+type standingAnswer struct {
+	user, materialID, partID string
+	given                    []string
+	keys                     []string
+	p                        review.PartAnswer
+	// part names a deleted quiz's attempt part, whose latest row stands.
+	part string
+}
+
+// The class report reads one workspace for several members. Learning reads
+// several workspaces for a single member. Keep all scoring workspace-local.
+func (s *Store) standingsIn(ctx context.Context, wsIDs, users []string, byWS map[string]workspaceTopics, now time.Time, report *classReport) (map[string]map[string][]SummaryTopic, error) {
+	rows, err := s.pool.Query(ctx, `SELECT w.id, u.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id),
+			m.assignment_id IS NOT NULL OR NOT workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, u.id), m.trashed_at IS NOT NULL, COALESCE(m.workspace_id=w.id,false)
+		FROM unnest($1::text[]) w(id) CROSS JOIN unnest($2::text[]) u(id)
+		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=u.id)
 		WHERE m.kind='quiz' AND m.parent_material_id IS NULL AND `+standingQuizSQL("u.id")+`
-			AND (m.trashed_at IS NULL OR EXISTS (SELECT 1 FROM answer_events ae WHERE ae.material_id=m.id AND ae.user_id=u.id))`, wsID, users)
+			AND (m.trashed_at IS NULL OR EXISTS (SELECT 1 FROM answer_events ae WHERE ae.material_id=m.id AND ae.user_id=u.id))`, wsIDs, users)
 	if err != nil {
 		return nil, err
 	}
-	type quiz struct {
-		user, id string
-		// A graded quiz's own quiz, or one hidden from them, counts only what
-		// was answered, as itemCounts leaves it out.
-		assigned bool
-		// A trashed quiz counts only through the answers it was given.
-		trashed bool
-	}
-	var quizzes []quiz
 	class := map[string]string{}
 	revisions := map[string]int64{}
-	quizTopic := map[string]*string{}
+	quizzes := map[string][]standingQuiz{}
 	for rows.Next() {
-		var q quiz
+		var wsID string
+		var q standingQuiz
 		var inClass bool
 		var title string
 		var revision int64
-		var topicID *string
-		if err := rows.Scan(&q.user, &q.id, &title, &revision, &topicID, &q.assigned, &q.trashed, &inClass); err != nil {
+		if err := rows.Scan(&wsID, &q.user, &q.id, &title, &revision, &q.topicID, &q.assigned, &q.trashed, &inClass); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		quizzes = append(quizzes, q)
+		quizzes[wsID] = append(quizzes[wsID], q)
 		if report != nil && inClass && !q.assigned && !q.trashed {
 			class[q.id] = title
 		}
-		revisions[q.id], quizTopic[q.id] = revision, topicID
+		revisions[q.id] = revision
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -336,12 +353,56 @@ func (s *Store) readStandings(ctx context.Context, wsID string, users []string, 
 	if err != nil {
 		return nil, err
 	}
+	// A changed mark is a new row, and the latest for an attempt's part stands. A
+	// review's check has no attempt, so each of its rows does. A deleted quiz's
+	// rows (no material) are matched here by attempt and part instead, before
+	// those without a topic are dropped, so a later mark with none still
+	// replaces an earlier one.
+	rows, err = s.pool.Query(ctx, `SELECT ae.workspace_id, ae.user_id, CASE WHEN ae.material_id IS NULL THEN ae.topic_ids END,
+			COALESCE(ae.material_id, ''), ae.question_id, ae.part_id, COALESCE(ae.attempt_id, ''), ae.item_hash, ae.awarded, ae.marks, ae.key_seen, ae.created_at
+		FROM answer_events ae LEFT JOIN materials m ON m.id=ae.material_id
+		WHERE ae.workspace_id=ANY($1) AND ae.user_id = ANY($2)
+			AND (ae.material_id IS NULL
+				OR m.kind='quiz' AND m.parent_material_id IS NULL AND `+standingQuizSQL("ae.user_id")+`)
+			AND NOT EXISTS (SELECT 1 FROM answer_events newer WHERE newer.material_id=ae.material_id AND newer.question_id=ae.question_id
+				AND newer.attempt_id=ae.attempt_id AND newer.part_id=ae.part_id AND newer.id>ae.id)
+			AND NOT `+gradesHeldSQL+`
+		ORDER BY ae.created_at, ae.id`, wsIDs, users)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := map[string][]standingAnswer{}
+	for rows.Next() {
+		var wsID string
+		var a standingAnswer
+		if err := rows.Scan(&wsID, &a.user, &a.given, &a.materialID, &a.p.QuestionID, &a.partID, &a.p.AttemptID, &a.p.Hash, &a.p.Awarded, &a.p.Marks, &a.p.KeySeen, &a.p.At); err != nil {
+			return nil, err
+		}
+		events[wsID] = append(events[wsID], a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string][]SummaryTopic, len(wsIDs))
+	for _, wsID := range wsIDs {
+		out[wsID] = workspaceStandings(users, byWS[wsID], quizzes[wsID], events[wsID], docs, class, now, report)
+	}
+	return out, nil
+}
+
+func workspaceStandings(users []string, topics workspaceTopics, quizzes []standingQuiz, events []standingAnswer, docs map[string][]studyItem, class map[string]string, now time.Time, report *classReport) map[string][]SummaryTopic {
+	quizTopic := map[string]*string{}
+	for _, q := range quizzes {
+		quizTopic[q.id] = q.topicID
+	}
 	// Each quiz's questions per topic, and the questions counting toward
 	// topics other than their quiz's, by material/question id.
 	sizes := map[string]map[string]int{}
 	moved := map[string][]string{}
 
-	for id, items := range docs {
+	for id := range quizTopic {
+		items := docs[id]
 		sizes[id] = map[string]int{}
 		for i, it := range items {
 			if title, ok := class[id]; ok {
@@ -377,51 +438,21 @@ func (s *Store) readStandings(ctx context.Context, wsID string, users []string, 
 			}
 		}
 	}
-	// A changed mark is a new row, and the latest for an attempt's part stands. A
-	// review's check has no attempt, so each of its rows does. A deleted quiz's
-	// rows (no material) are matched here by attempt and part instead, before
-	// those without a topic are dropped, so a later mark with none still
-	// replaces an earlier one.
-	rows, err = s.pool.Query(ctx, `SELECT ae.user_id, CASE WHEN ae.material_id IS NULL THEN ae.topic_ids END,
-			COALESCE(ae.material_id, ''), ae.question_id, ae.part_id, COALESCE(ae.attempt_id, ''), ae.item_hash, ae.awarded, ae.marks, ae.key_seen, ae.created_at
-		FROM answer_events ae LEFT JOIN materials m ON m.id=ae.material_id
-		WHERE ae.workspace_id=$1 AND ae.user_id = ANY($2)
-			AND (ae.material_id IS NULL
-				OR m.kind='quiz' AND m.parent_material_id IS NULL AND `+standingQuizSQL("ae.user_id")+`)
-			AND NOT EXISTS (SELECT 1 FROM answer_events newer WHERE newer.material_id=ae.material_id AND newer.question_id=ae.question_id
-				AND newer.attempt_id=ae.attempt_id AND newer.part_id=ae.part_id AND newer.id>ae.id)
-			AND NOT `+gradesHeldSQL+`
-		ORDER BY ae.created_at, ae.id`, wsID, users)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	type answer struct {
-		user string
-		keys []string
-		p    review.PartAnswer
-		// part names a deleted quiz's attempt part, whose latest row stands.
-		part string
-	}
-	var answers []answer
+
+	answers := events[:0]
 	latest := map[string]int{}
-	for rows.Next() {
-		var a answer
-		var given []string
-		var materialID, partID string
-		if err := rows.Scan(&a.user, &given, &materialID, &a.p.QuestionID, &partID, &a.p.AttemptID, &a.p.Hash, &a.p.Awarded, &a.p.Marks, &a.p.KeySeen, &a.p.At); err != nil {
-			return nil, err
-		}
+	for _, a := range events {
+		materialID := a.materialID
 		if materialID == "" {
 			// A deleted quiz's answer with no topic of the workspace's counts
 			// nowhere.
-			for _, id := range given {
+			for _, id := range a.given {
 				if topics.has(id) {
 					a.keys = append(a.keys, id)
 				}
 			}
 			if a.p.AttemptID != "" {
-				a.part = a.p.AttemptID + "/" + a.p.QuestionID + "/" + partID
+				a.part = a.p.AttemptID + "/" + a.p.QuestionID + "/" + a.partID
 				latest[a.part] = len(answers)
 			}
 		} else if topic, ok := quizTopic[materialID]; !ok {
@@ -435,9 +466,7 @@ func (s *Store) readStandings(ctx context.Context, wsID string, users []string, 
 		a.p.QuestionID = materialID + "/" + a.p.QuestionID
 		answers = append(answers, a)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
+
 	parts := map[string]map[string][]review.PartAnswer{}
 	for i, a := range answers {
 		if a.part != "" && latest[a.part] != i {
@@ -477,7 +506,7 @@ func (s *Store) readStandings(ctx context.Context, wsID string, users []string, 
 			out[user] = append(out[user], t)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // membersMarks reads each member's standing on the class's published
