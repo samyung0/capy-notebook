@@ -35,6 +35,10 @@ export function mathTextToValue(
   text: string,
   { gaps = false }: { gaps?: boolean } = {}
 ): Value {
+  return mathTokensToValue(parseMarkedText(text), gaps);
+}
+
+export function mathTokensToValue(tokens: MarkedToken[], gaps = false): Value {
   const nodes: TElement[] = [];
   let children: TElement['children'] = [{ text: '' }];
   let blanks = 0;
@@ -65,7 +69,6 @@ export function mathTextToValue(
     }
     children.push({ text: value.slice(at), ...marks });
   };
-  const tokens = parseMarkedText(text);
   for (const [at, token] of tokens.entries()) {
     const marks = marksOf(token);
     if (token.type === 'display') {

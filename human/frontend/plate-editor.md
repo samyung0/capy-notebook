@@ -703,3 +703,5 @@
 - Sam requested (2026-12-17) click-to-preview with hover feedback like note media in place of a permanent zoom button for card figures. src/features/flashcards/{CardFilm.tsx,CardFilmDialog.tsx}
 - Sam requested (2026-12-17) responsive flashcard figures and centred front text in a note embed. src/features/flashcards/{CardFilm,CardView,CardStack,NoteCardDeck}.tsx
 - Sam approved (2026-12-17) placing sets with visuals at 400 × 500 on canvas. Keep text-only sets at 400 × 340 and existing placements at their saved size. src/features/canvas/materialCardHosts.ts src/features/blocksuite/boardTools.ts server/internal/materialdoc/preview.go
+
+- Sam requested (2026-12-18, Lamar matrices) editable formula paste from rendered math in notes, Canvas and question text. Keep display and inline intent where supported. Convert displays to editable inline math in inline-only answers. src/features/materials/formulaClipboard.ts src/features/notes/formulaPaste.ts src/features/blocksuite/boardMathPaste.ts

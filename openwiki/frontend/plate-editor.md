@@ -1343,6 +1343,24 @@ as the table. Inline
 and display equations use MathLive: the formula being edited is its field, every other one (viewing, question-editing previews) its static markup, or a read-only field when it holds an empty template slot (Q912, Q915, see MathPreview below). The math toolbar inserts formulas and common symbol templates.
 
 
+### Pasting formulas
+
+Notes, question text, long answers and Canvas share `materials/formulaClipboard.ts`.
+Read one source per rendered expression (MathJax’s `data-latex`, KaTeX’s TeX
+annotation or Capy’s `data-tex`). Ignore the repeated visual and accessibility
+layers. A MathJax display flag, block MathML or KaTeX display wrapper marks
+a display. For plain TeX, `$…$` and `\(…\)` are inline, `$$…$$` and `\[…\]`
+are displays. A copy of glyphs without source cannot reliably reconstruct
+the formula. The clipboard reader expands repeated array columns such as
+`*{20}{r}` for MathLive and KaTeX.
+
+`notes/formulaPaste.ts` inserts the existing Plate equation nodes. A long
+answer or marking point takes a display as editable inline math. An open
+MathLive field accepts a single pasted expression at the selection. A
+Canvas note uses BlockSuite’s inline LaTeX runs and a separate paragraph
+for each display (`blocksuite/boardMathPaste.ts`). Canvas snapshots retain
+their native paste path. No document format or typing shortcut changes.
+
 ### Picking an existing quiz, set or film
 
 Epo 2026-11-27 (mock A, `artifacts/2026-11-27-embed-existing-mocks.html`).

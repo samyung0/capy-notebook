@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
+import { pasteIntoMathField } from '@/features/materials/formulaClipboard';
 import {
   loadedMathLive,
   loadMathLive,
@@ -240,6 +241,7 @@ export function MathField({
           commit('enter');
         }
       };
+      element.addEventListener('paste', pasteIntoMathField, true);
       element.addEventListener('beforeinput', beforeInput);
       element.addEventListener('input', input);
       element.addEventListener('blur', blur);
@@ -334,6 +336,7 @@ export function MathField({
         );
         window.mathVirtualKeyboard.hide();
         setMathKeyboardContainer(null);
+        element.removeEventListener('paste', pasteIntoMathField, true);
         element.removeEventListener('beforeinput', beforeInput);
         element.removeEventListener('input', input);
         element.removeEventListener('blur', blur);
