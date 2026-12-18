@@ -421,6 +421,7 @@ var fileListPaths = []struct{ path, label string }{
 	{"/api/items?dir=desc&sort=size", "/api/items sort=size"},
 	{"/api/items?dir=desc&scope=all&sort=added", "/api/items scope=all"},
 	{"/api/trash", "/api/trash"},
+	{"/api/items?q=Lecture&sort=name&dir=asc", "/api/items search"},
 }
 
 // filesPage is the Files page outside any workspace: one of its tabs and
@@ -443,12 +444,10 @@ func (u *user) filesPage(ctx context.Context, sp *space) {
 		list = fileListPaths[1+u.rng.IntN(3)]
 	case n < 70:
 		list = fileListPaths[4]
-	case n < 75:
-		list = fileListPaths[5+u.rng.IntN(2)]
 	case n < 85:
-		list = fileListPaths[7]
+		list = fileListPaths[5]
 	default:
-		list = fileListPaths[8]
+		list = fileListPaths[6]
 	}
 	u.scroll(ctx, list.path, list.label, pages, look)
 	u.think(ctx, 20*time.Second)
@@ -465,6 +464,9 @@ func (u *user) openFile(ctx context.Context, sp *space) {
 	}
 	_ = u.call(ctx, http.MethodGet, "/api/files/"+id, "/api/files/{id}", nil, nil)
 	all(
+		func() {
+			_ = u.call(ctx, http.MethodPost, "/api/files/"+id+"/open", "/api/files/{id}/open", nil, nil, http.StatusNoContent)
+		},
 		func() { _ = u.get(ctx, "/api/files/"+id+"/links", "/api/files/{id}/links", false, nil) },
 		func() { _ = u.get(ctx, "/api/files/"+id+"/annotations", "/api/files/{id}/annotations", false, nil) },
 	)
@@ -557,9 +559,32 @@ func (u *user) idle(ctx context.Context) {
 	u.tab.mu.Unlock()
 }
 
+// libraryAction exercises PostgreSQL-backed views and recent-open writes
+// without a room or a grading call. Users without files still browse.
+func (u *user) libraryAction(ctx context.Context, sp *space) {
+	switch n := u.rng.IntN(100); {
+	case n < 25 && len(sp.pdfs) > 0:
+		u.openFile(ctx, sp)
+	case n < 50:
+		u.filesPage(ctx, sp)
+	case n < 65:
+		u.learning(ctx, sp)
+	case n < 75:
+		u.studyTab(ctx, sp)
+	case n < 85:
+		u.notifications(ctx)
+	default:
+		all(func() {
+			_ = u.get(ctx, "/api/workspaces/"+sp.id+"/dashboard", "/api/workspaces/{id}/dashboard", true, nil)
+		},
+			func() { _ = u.get(ctx, "/api/recent", "/api/recent", true, nil) })
+		u.think(ctx, 15*time.Second)
+	}
+}
+
 // session is the tab's life: sign-in lands on the dashboard, then the user
 // works inside workspaces, now and then refocusing the window (GET /me).
-func (u *user) session(ctx context.Context) {
+func (u *user) session(ctx context.Context, library bool) {
 	u.tab.fetched = map[string]time.Time{}
 	u.tab.pdfs = map[string][]string{}
 	defer func() {
@@ -594,8 +619,12 @@ func (u *user) session(ctx context.Context) {
 			if u.rng.IntN(10) < 3 {
 				_ = u.call(ctx, http.MethodGet, "/api/me", "/api/me", nil, nil)
 			}
+			if library {
+				u.libraryAction(ctx, sp)
+				continue
+			}
 			switch n := u.rng.IntN(100); {
-			case n < 30 || (mixedURL != "" && n >= 87):
+			case n < 30 || (mixedURL != "" && len(sp.pdfs) == 0 && n >= 87):
 				u.openNote(ctx, sp)
 			case n < 43:
 				u.takeQuiz(ctx, sp)
@@ -725,9 +754,11 @@ func (u *user) provision(ctx context.Context) error {
 const lorem = "Cells are the basic unit of life. Each one keeps its contents apart from its surroundings with a membrane, " +
 	"reads its genes to build proteins, and uses energy to keep itself in order. "
 
-func noteBody(title string) map[string]any {
+func noteBody(title string) map[string]any { return noteWithParagraphs(title, 8) }
+
+func noteWithParagraphs(title string, count int) map[string]any {
 	paragraphs := []any{map[string]any{"type": "h1", "id": "title", "children": []any{map[string]string{"text": title}}}}
-	for i := range 8 {
+	for i := range count {
 		paragraphs = append(paragraphs, map[string]any{
 			"type": "p", "id": fmt.Sprintf("p%d", i), "children": []any{map[string]string{"text": strings.Repeat(lorem, 2)}},
 		})

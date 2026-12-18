@@ -2,7 +2,9 @@
 // pnpm exec esbuild bench/gateway/scripts/peer.mjs --bundle --platform=node --format=esm --outfile=/tmp/peer.bundle.mjs
 // Run with COLLAB_ORIGIN set to an origin allowed by the isolated stack, Node 22.19+.
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { encodeStrokePoints } from '../../../src/features/blocksuite/strokePoints.ts';
 import * as Y from 'yjs';
 import {
   decodeFrame,
@@ -21,6 +23,91 @@ import {
   tokenClientIds,
   Writer,
 } from '../../../src/features/collaboration/protocol.ts';
+
+// Each stroke is one native brush record in a single update. As in the
+// compacted stroke benchmark, there is no transient cursor or pointer fanout.
+const inkVisits = [];
+const ink = { writeAttempts: 0, completedWrites: 0, edits: 0, acked: 0, ackMs: histogram() };
+const strokeCount = 6;
+
+function elements(doc) {
+  const surface = [...doc.getMap('blocks').values()].find(
+    (block) => block.get('sys:flavour') === 'affine:surface',
+  );
+  return surface.get('prop:elements').get('value');
+}
+
+function wave(i) {
+  return encodeStrokePoints(
+    Array.from({ length: 41 }, (_, j) => [2 + 2 * j, 12 + 10 * Math.sin(i + j / 4)]),
+  );
+}
+
+function draw(doc, ids) {
+  const records = elements(doc);
+  const id = randomBytes(8).toString('hex');
+  const n = records.size;
+  const stroke = new Y.Map(
+    Object.entries({
+      type: 'brush',
+      id,
+      index: 'a' + n.toString(36).padStart(4, '0') + 'V',
+      color: '#1c70a5',
+      lineWidth: 4,
+      rotate: 0,
+      seed: n,
+      xywh: JSON.stringify([(n % 10) * 88, Math.floor(n / 10) * 28, 84, 24]),
+      points: wave(ids.length),
+    }),
+  );
+  ids.push(id);
+  doc.transact(() => records.set(id, stroke), 'local');
+}
+
+// node peer.bundle.mjs verify-ink <step>.ink < canvases.jsonl
+// One JSON row per canvas with document id and its ordered Yjs updates in
+// hex, starting with the stored base. Unrelated canvases can be omitted.
+function verifyInk(path) {
+  const visits = JSON.parse(readFileSync(path, 'utf8'));
+  const pending = new Map();
+  for (const { document, ids, acked } of visits) {
+    if (acked !== strokeCount || ids.length !== acked) throw new Error('incomplete visit');
+    if (!pending.has(document)) pending.set(document, []);
+    pending.get(document).push(ids);
+  }
+  let saved = 0;
+  const seen = new Set();
+  for (const line of readFileSync(0, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    const { document, updates } = JSON.parse(line);
+    if (!pending.has(document)) continue;
+    const doc = new Y.Doc();
+    for (const update of updates) Y.applyUpdate(doc, Buffer.from(update, 'hex'));
+    const records = elements(doc);
+    for (const ids of pending.get(document)) {
+      for (const [i, id] of ids.entries()) {
+        const record = records.get(id);
+        if (
+          seen.has(id) ||
+          record?.get('type') !== 'brush' ||
+          record.get('id') !== id ||
+          !Buffer.from(wave(i)).equals(record.get('points'))
+        )
+          throw new Error('brush mismatch: ' + id);
+        seen.add(id);
+        saved++;
+      }
+    }
+    pending.delete(document);
+    doc.destroy();
+  }
+  if (pending.size || !saved) throw new Error('missing saved ink');
+  console.log(JSON.stringify({ visits: visits.length, saved }));
+}
+if (process.argv[2] === 'verify-ink') {
+  verifyInk(process.argv[3]);
+  process.exit(0);
+}
 
 const origin = process.env.COLLAB_ORIGIN;
 if (!origin) throw new Error('COLLAB_ORIGIN required');
@@ -86,11 +173,14 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
   const { room, schema } = tokenClaims(token);
   if (room !== `material:${document}:schema:${schema}`) throw new Error('wrong room');
   if (!Number.isSafeInteger(durationMs) || durationMs < 0) throw new Error('duration');
-  if (write && kind !== 'note') throw new Error('only notes accept writes');
+  const drawing = write && kind === 'canvas' && process.env.MIXED_INK === '1';
+  if (write && kind !== 'note' && !drawing) throw new Error('unsupported write');
+  const counters = drawing ? ink : stats;
   const clientId = tokenClientIds(token).clientId;
   if (
     observerToken &&
     (!write ||
+      drawing ||
       tokenClaims(observerToken).room !== room ||
       tokenClientIds(observerToken).clientId === clientId)
   )
@@ -109,8 +199,11 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
   const peers = observer ? [main, observer] : [main];
   if (observer) stats.observerAttempts++;
   if (write) {
-    stats.writeAttempts++;
-    markers.push(marker);
+    counters.writeAttempts++;
+    if (drawing) {
+      marker.ids = [];
+      inkVisits.push(marker);
+    } else markers.push(marker);
   }
   let deadline = setTimeout(() => finish('join-timeout'), 15000);
   response.on('close', () => finish('cancelled'));
@@ -124,7 +217,7 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
     if (reason) fail(reason);
     else {
       stats.completed++;
-      if (write) stats.completedWrites++;
+      if (write) counters.completedWrites++;
     }
     response.end(
       JSON.stringify({
@@ -132,6 +225,7 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
         joinMs: main.time,
         edits: sentAt.length,
         acked: marker.acked,
+        ids: marker.ids,
         observed,
         reason,
       }),
@@ -159,14 +253,22 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
     }, durationMs);
     if (!write) return;
     const { doc } = main;
-    const root = doc.get('content', Y.XmlText);
-    const note = new Y.XmlText();
     doc.on('update', (update, source) => {
       if (source !== 'local') return;
       sentAt.push(performance.now());
       main.sync(S.Update, update);
-      stats.edits++;
+      counters.edits++;
     });
+    if (drawing) {
+      draw(doc, marker.ids);
+      typing = setInterval(() => {
+        draw(doc, marker.ids);
+        if (marker.ids.length >= strokeCount) clearInterval(typing);
+      }, 200);
+      return;
+    }
+    const root = doc.get('content', Y.XmlText);
+    const note = new Y.XmlText();
     doc.transact(() => {
       root.insertEmbed(root.length, note);
       note.setAttribute('type', 'p');
@@ -280,8 +382,8 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
             if (peer.acks > (watching ? 1 : sentAt.length + 1)) return finish('unexpected-ack');
             const now = performance.now();
             while (marker.acked < peer.acks - 1) {
-              ackMs.add(now - sentAt[marker.acked++]);
-              stats.acked++;
+              (drawing ? ink.ackMs : ackMs).add(now - sentAt[marker.acked++]);
+              counters.acked++;
             }
             checkDone();
           }
@@ -297,7 +399,8 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
 createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   if (req.method === 'GET' && req.url === '/stats')
-    return res.end(JSON.stringify({ ...stats, joinMs, ackMs, peerMs }));
+    return res.end(JSON.stringify({ ...stats, joinMs, ackMs, peerMs, ink }));
+  if (req.method === 'GET' && req.url === '/ink') return res.end(JSON.stringify(inkVisits));
   if (req.method === 'GET' && req.url === '/markers') return res.end(JSON.stringify(markers));
   if (req.method !== 'POST' || req.url !== '/visit') {
     res.writeHead(404).end();

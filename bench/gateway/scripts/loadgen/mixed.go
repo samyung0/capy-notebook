@@ -37,7 +37,7 @@ func (u *user) live(ctx context.Context, id, kind string, work func()) {
 		u.sleep(ctx, time.Until(deadline))
 		return
 	}
-	write := kind == "note" && u.rng.IntN(4) != 0
+	write := (kind == "note" && u.rng.IntN(4) != 0) || (kind == "canvas" && os.Getenv("MIXED_INK") == "1")
 	token := u.ticket(ctx, id, write)
 	if token == "" {
 		if ctx.Err() == nil {
@@ -47,7 +47,7 @@ func (u *user) live(ctx context.Context, id, kind string, work func()) {
 		return
 	}
 	observer := ""
-	if write && u.rng.IntN(3) == 0 {
+	if kind == "note" && write && u.rng.IntN(3) == 0 {
 		observer = u.ticket(ctx, id, false)
 		if observer == "" && ctx.Err() == nil {
 			failedVisits.Add(1)

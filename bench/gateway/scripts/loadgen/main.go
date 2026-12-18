@@ -26,7 +26,7 @@ const keyPath = "/results/clerk-key.pem"
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: loadgen serve | setup | seed-files | seed-history | run | pages | get [flags]")
+		log.Fatal("usage: loadgen serve | setup | seed-notes | seed-library | seed-files | seed-history | run | pages | get [flags]")
 	}
 	key, err := loadKey(keyPath)
 	if err != nil {
@@ -41,6 +41,25 @@ func main() {
 		run(key, os.Args[2:])
 	case "get":
 		get(key, os.Args[2:])
+	case "seed-notes":
+		forUsers(key, "seed-notes", os.Args[2:], func(ctx context.Context, _ int, u *user) error {
+			ids, err := u.workspaceIDs(ctx)
+			if err != nil {
+				return err
+			}
+			for _, ws := range ids {
+				if err := u.call(ctx, http.MethodPost, "/api/workspaces/"+ws+"/materials", "/api/workspaces/{id}/materials",
+					noteWithParagraphs("Long reading", 256), nil, http.StatusCreated); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	case "seed-library":
+		f := loadFixtures()
+		forUsers(key, "seed-library", os.Args[2:], func(ctx context.Context, _ int, u *user) error {
+			return u.seedFiles(ctx, f, false)
+		})
 	case "seed-files":
 		seedFiles(key, os.Args[2:])
 	case "seed-history":
@@ -210,8 +229,12 @@ func run(key *rsa.PrivateKey, args []string) {
 	ramp := fs.Duration("ramp", 2*time.Minute, "time over which users start")
 	duration := fs.Duration("duration", 5*time.Minute, "measured time after the ramp")
 	name := fs.String("name", "", "result name (default users-N)")
+	library := fs.Bool("library", false, "browse files, dashboards and study records without joining live rooms")
 	idle := fs.Bool("idle", false, "tabs that open a workspace and then only hold its stream")
 	_ = fs.Parse(args)
+	if *library && (*idle || mixedURL != "") {
+		log.Fatal("-library requires an active tab without MIXED_WS")
+	}
 	if *name == "" {
 		*name = fmt.Sprintf("users-%d", cfg.users)
 	}
@@ -237,7 +260,7 @@ func run(key *rsa.PrivateKey, args []string) {
 		if *idle {
 			wg.Go(func() { u.idle(ctx) })
 		} else {
-			wg.Go(func() { u.session(ctx) })
+			wg.Go(func() { u.session(ctx, *library) })
 		}
 		select {
 		case <-time.After(gap):

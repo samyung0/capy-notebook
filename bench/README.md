@@ -523,6 +523,49 @@ temporary key, raw results and mounts outside version control.
 
    Remove test mounts, the key on both hosts and any temporary forwards.
 
+#### Browsing, ink and PostgreSQL
+
+For the [database load study](gateway/reports/2026-12-18-database-load.md),
+append `:docker-compose.statements.yml` to the mixed Compose file list before
+startup. In the disposable database enable `CREATE EXTENSION pg_stat_statements`.
+Start both sampling processes before the ramp. Use the same provisioned
+accounts and gateway as above. For the full sequence, set up 3,000 users
+and raise the disposable stack's single-address `BENCH_SOCKETS` to 4,096.
+
+```sh
+# App host, after setup. The upload fixtures must be mounted in loadgen.
+docker compose exec -T loadgen /loadgen seed-library -from 4 -users 750 -parallel 4
+docker compose exec -T db psql -U capy -XAt <database-sample.sql >db.jsonl &
+docker compose exec -T db psql -U capy -XAt <database-cost.sql >library.start
+# Generator with TARGET and ORIGIN, without MIXED_WS
+docker run --rm --network host -v "$PWD/results:/results" -v "$PWD/mixed:/mixed:ro" \
+  -e TARGET -e ORIGIN node:22-bookworm-slim /mixed run -library -users 1500 -ramp 75s -duration 80s -name library
+# App host
+docker compose exec -T db psql -U capy -XAt <database-cost.sql >library.end
+```
+
+Keep structured gateway logs throughout the step. Collect one JSON line
+per `db pool waits` event in `pool.jsonl` with `t` (Unix seconds), `waits`
+and `wait_ms`. Copy the snapshots and samples to the directory holding
+`library.json`. Run `python3 database-report.py results/library`.
+SQL costs include ramp-up. Host and database counters use the timed window.
+Keep snapshots local as they contain statement text.
+
+For the editing step, seed long notes with `docker compose exec -T loadgen
+/loadgen seed-notes -users 500 -parallel 4`. Use `MIXED_INK=1 bash mixed-step.sh
+boards 1500 70s 90s` on the generator. Repeat both SQL snapshots under the
+new step name. For the upload burst, run `docker compose exec -T loadgen
+/loadgen seed-library -from 760 -users 320 -parallel 1` on the app host
+three seconds into the timed window. After persistence, collect the note
+markers as above and run
+the additional ink check before mixed-report.py.
+
+```sh
+docker compose exec -T db psql -U capy -XAt <database-ink.sql >canvases.jsonl
+# On the analysis host, with the generator's boards.ink
+node peer.bundle.mjs verify-ink boards.ink <canvases.jsonl >boards.inkcheck
+```
+
 ### parity
 
 One checklist per Office format in `parity/fixtures/` (`docx.tsv`, `xlsx.tsv`,
@@ -572,6 +615,10 @@ and the untested claims.
 - The generator's tests: `python3 -m unittest discover -s bench/parity/scripts -p 'test_*.py'`.
 
 ### parsers
+
+See the [isolated index run](parsers/reports/2026-12-18-index.md)
+and [shared database run](parsers/reports/2026-12-18-index-shared.md)
+for parser-to-search latency, stage costs and reproduction instructions.
 
 Needs the dedicated ingest host. `scripts/accuracy_report.py` decides OCR mode
 by rendering pages with bounding boxes for side-by-side review; the `bench_*`

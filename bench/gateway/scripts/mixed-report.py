@@ -62,6 +62,14 @@ if len(samples) >= 2:
             "peak_swap_mib": round(max(row[name][2] for row in samples) / 2**20, 1),
             "oom_kills": delta(name, 3),
         }
+ink = peer.get("ink", {})
+if ink.get("writeAttempts"):
+    verified = json.loads(prefix.with_suffix(".inkcheck").read_text())
+    out["ink_verified"] = (
+        verified["visits"] == ink["writeAttempts"] == ink["completedWrites"]
+        and verified["saved"] == ink["edits"] == ink["acked"]
+        and verified["saved"] > 0
+    )
 print(json.dumps(out, indent=2))
 if (
     not run["overall"]["count"]
@@ -71,6 +79,7 @@ if (
     or out["failed_visits"]
     or run["streams"]["refused"]
     or run["streams"]["failed"]
+    or out.get("ink_verified") is False
     or peer["active"]
     or peer["errors"]
     or peer["joins"] != peer["completed"] + peer["observerAttempts"]
