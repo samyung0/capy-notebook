@@ -57,15 +57,24 @@ func (u *user) live(ctx context.Context, id, kind string, work func()) {
 	// A visit crossing the measurement boundary finishes just after it.
 	// Ending all of them a second early starts a synchronized wave of new
 	// pages in the last measured second.
-	duration := min(time.Duration(20+u.rng.IntN(46))*time.Second, time.Until(deadline)+2*time.Second)
+	tail := 2 * time.Second
+	if u.group != nil {
+		// Keep the HTTP window fixed and stagger the last live departures.
+		tail += time.Duration(u.rng.IntN(10001)) * time.Millisecond
+	}
+	duration := min(time.Duration(20+u.rng.IntN(46))*time.Second, time.Until(deadline)+tail)
 	if ctx.Err() != nil {
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"url": mixedURL, "token": token, "observerToken": observer,
 		"document": id, "kind": kind, "durationMs": duration.Milliseconds(),
 		"write": write, "seed": randomID(),
-	})
+	}
+	if u.group != nil {
+		payload["actor"] = u.id
+	}
+	raw, _ := json.Marshal(payload)
 	all(work, func() {
 		// Wait for the companion to report its last ACKs even after the HTTP window ends.
 		visitCtx, cancel := context.WithTimeout(context.Background(), duration+25*time.Second)

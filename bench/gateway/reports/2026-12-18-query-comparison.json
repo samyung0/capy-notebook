@@ -1,0 +1,1415 @@
+{
+  "before": {
+    "from": 1797572244,
+    "to": 1797572338,
+    "measured_seconds": 94,
+    "overall": {
+      "label": "overall",
+      "count": 79833,
+      "per_second": 849.2872340425532,
+      "p50_ms": 46.98172,
+      "p95_ms": 1125.1414,
+      "p99_ms": 1944.072,
+      "max_ms": 5029.532,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 0,
+      "opened": 22768,
+      "refused": 0
+    },
+    "pass": false,
+    "host": {
+      "cpu_pct": 77.05,
+      "min_available_mib": 5123,
+      "swap_pages_in_out": [
+        0,
+        168
+      ],
+      "cores": {
+        "db": 1.289,
+        "server": 0.861,
+        "redis": 0.068,
+        "collaboration": 0.003
+      }
+    },
+    "database": {
+      "tabs": 3000,
+      "req_s": 849.3,
+      "p95_ms": 1125.1,
+      "p99_ms": 1944.1,
+      "errors": {},
+      "commits_s": 3239,
+      "row_writes_s": 126,
+      "read_blocks": 25055,
+      "buffer_hit_pct": 99.7205,
+      "wal_mib_s": 0.321,
+      "temp_bytes": 0,
+      "deadlocks": 0,
+      "max_connections": 14,
+      "max_active": 4,
+      "lock_samples": 0,
+      "pool_samples": 9,
+      "pool_waits": 235939,
+      "mean_wait_ms": 89.653,
+      "max_db_mib": 1199,
+      "mean_db_cores": 1.289,
+      "sql_ms_including_ramp": 251178
+    },
+    "gateway": {
+      "ramp other": {
+        "409": 216
+      },
+      "ramp api": {
+        "200": 82896,
+        "204": 1762
+      },
+      "ramp stream": {
+        "200 canceled": 8281,
+        "503 canceled": 9,
+        "500 canceled": 4
+      },
+      "timed api": {
+        "200": 66245,
+        "204": 1846
+      },
+      "timed stream": {
+        "200 canceled": 11511,
+        "503 canceled": 50,
+        "500 canceled": 10
+      },
+      "timed other": {
+        "409": 96,
+        "202": 48
+      },
+      "drain api": {
+        "200": 464,
+        "204": 8
+      },
+      "drain stream": {
+        "200 canceled": 3090,
+        "503 canceled": 1
+      },
+      "drain other": {
+        "202": 8
+      }
+    },
+    "routes": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 906,
+        "p95_ms": 4638.83,
+        "p99_ms": 4952.15
+      },
+      {
+        "route": "GET /api/files/{id}",
+        "count": 762,
+        "p95_ms": 3199.59,
+        "p99_ms": 3515.99
+      },
+      {
+        "route": "GET /api/workspaces/{id}",
+        "count": 7221,
+        "p95_ms": 1888.16,
+        "p99_ms": 2070.93
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study",
+        "count": 896,
+        "p95_ms": 1728.14,
+        "p99_ms": 1866.41
+      },
+      {
+        "route": "GET /api/me",
+        "count": 3572,
+        "p95_ms": 1636.58,
+        "p99_ms": 1805.83
+      },
+      {
+        "route": "GET /api/files/{id}/links",
+        "count": 466,
+        "p95_ms": 1598.72,
+        "p99_ms": 1798.78
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study/attempts",
+        "count": 771,
+        "p95_ms": 1114.25,
+        "p99_ms": 1333.36
+      },
+      {
+        "route": "GET /api/workspaces/{id}/recent",
+        "count": 889,
+        "p95_ms": 1030.1,
+        "p99_ms": 1089.43
+      },
+      {
+        "route": "GET /api/workspaces",
+        "count": 296,
+        "p95_ms": 974.67,
+        "p99_ms": 1001.31
+      },
+      {
+        "route": "GET /api/workspaces/{id}/files",
+        "count": 5256,
+        "p95_ms": 966.95,
+        "p99_ms": 1075.12
+      },
+      {
+        "route": "GET /api/workspaces/{id}/dashboard",
+        "count": 1625,
+        "p95_ms": 931.65,
+        "p99_ms": 1060.77
+      },
+      {
+        "route": "POST /api/files/{id}/open",
+        "count": 761,
+        "p95_ms": 897.76,
+        "p99_ms": 1058.44
+      },
+      {
+        "route": "GET /api/items sort=workspace p1",
+        "count": 229,
+        "p95_ms": 796.38,
+        "p99_ms": 953.62
+      },
+      {
+        "route": "GET /api/workspaces/{id}/conversations",
+        "count": 866,
+        "p95_ms": 786.81,
+        "p99_ms": 818.46
+      },
+      {
+        "route": "GET /api/items sort=name p1",
+        "count": 241,
+        "p95_ms": 782.91,
+        "p99_ms": 924.17
+      },
+      {
+        "route": "GET /api/recent",
+        "count": 1624,
+        "p95_ms": 778.84,
+        "p99_ms": 956.98
+      },
+      {
+        "route": "GET /api/workspaces/{id}/members",
+        "count": 1183,
+        "p95_ms": 746.73,
+        "p99_ms": 813.83
+      },
+      {
+        "route": "GET /api/learning/continue",
+        "count": 293,
+        "p95_ms": 741.96,
+        "p99_ms": 776.88
+      },
+      {
+        "route": "GET /api/bank/progress",
+        "count": 293,
+        "p95_ms": 740.27,
+        "p99_ms": 773.35
+      },
+      {
+        "route": "GET /api/items sort=added p1",
+        "count": 1674,
+        "p95_ms": 738.94,
+        "p99_ms": 918.84
+      },
+      {
+        "route": "GET /api/workspaces/{id}/topics",
+        "count": 5247,
+        "p95_ms": 738.34,
+        "p99_ms": 812.18
+      },
+      {
+        "route": "GET /api/learning/history p1",
+        "count": 1790,
+        "p95_ms": 731.86,
+        "p99_ms": 811.54
+      },
+      {
+        "route": "GET /api/items scope=all p1",
+        "count": 928,
+        "p95_ms": 729.65,
+        "p99_ms": 899.33
+      },
+      {
+        "route": "GET /api/items sort=size p1",
+        "count": 223,
+        "p95_ms": 726.32,
+        "p99_ms": 874.8
+      },
+      {
+        "route": "GET /api/workspaces/{id}/materials",
+        "count": 11561,
+        "p95_ms": 717.44,
+        "p99_ms": 811.57
+      },
+      {
+        "route": "GET /api/items search p1",
+        "count": 672,
+        "p95_ms": 532.51,
+        "p99_ms": 714.12
+      },
+      {
+        "route": "GET /api/files?scope=member",
+        "count": 290,
+        "p95_ms": 520.83,
+        "p99_ms": 544.85
+      },
+      {
+        "route": "GET /api/materials?scope=member",
+        "count": 290,
+        "p95_ms": 512.27,
+        "p99_ms": 541.49
+      },
+      {
+        "route": "GET /api/trash p1",
+        "count": 708,
+        "p95_ms": 499.16,
+        "p99_ms": 551.98
+      },
+      {
+        "route": "GET /api/files/{id}/annotations",
+        "count": 460,
+        "p95_ms": 490.77,
+        "p99_ms": 556.95
+      },
+      {
+        "route": "GET /api/notifications/unread-count",
+        "count": 13360,
+        "p95_ms": 486.99,
+        "p99_ms": 548.14
+      },
+      {
+        "route": "POST /api/notifications/read",
+        "count": 1077,
+        "p95_ms": 481.98,
+        "p99_ms": 547.04
+      },
+      {
+        "route": "GET /api/notifications",
+        "count": 1092,
+        "p95_ms": 476.66,
+        "p99_ms": 545.73
+      },
+      {
+        "route": "GET /api/learning/history (revision) p1",
+        "count": 526,
+        "p95_ms": 472.87,
+        "p99_ms": 517.71
+      },
+      {
+        "route": "GET /api/stream (open)",
+        "count": 11769,
+        "p95_ms": 407.57,
+        "p99_ms": 525.5
+      }
+    ],
+    "sql_including_ramp": {
+      "learning": {
+        "calls": 1833,
+        "execution_ms": 62962,
+        "planning_ms": 33,
+        "mean_total_ms": 34.367
+      },
+      "files": {
+        "calls": 3000,
+        "execution_ms": 24019,
+        "planning_ms": 23427,
+        "mean_total_ms": 15.816
+      }
+    },
+    "pool_windows": [
+      {
+        "t": 1797572256.201597,
+        "waits": 36961,
+        "wait_ms": 6093419,
+        "acquired": 3
+      },
+      {
+        "t": 1797572266.201227,
+        "waits": 34722,
+        "wait_ms": 7990983,
+        "acquired": 4
+      },
+      {
+        "t": 1797572276.201239,
+        "waits": 35682,
+        "wait_ms": 5527784,
+        "acquired": 4
+      },
+      {
+        "t": 1797572286.201438,
+        "waits": 31686,
+        "wait_ms": 1249390,
+        "acquired": 4
+      },
+      {
+        "t": 1797572296.201246,
+        "waits": 19108,
+        "wait_ms": 67024,
+        "acquired": 3
+      },
+      {
+        "t": 1797572306.201286,
+        "waits": 21943,
+        "wait_ms": 62580,
+        "acquired": 1
+      },
+      {
+        "t": 1797572316.201708,
+        "waits": 20121,
+        "wait_ms": 60772,
+        "acquired": 3
+      },
+      {
+        "t": 1797572326.201308,
+        "waits": 17045,
+        "wait_ms": 46336,
+        "acquired": 4
+      },
+      {
+        "t": 1797572336.201211,
+        "waits": 18671,
+        "wait_ms": 54335,
+        "acquired": 3
+      }
+    ]
+  },
+  "after": {
+    "from": 1797572550,
+    "to": 1797572644,
+    "measured_seconds": 94,
+    "overall": {
+      "label": "overall",
+      "count": 80808,
+      "per_second": 859.6595744680851,
+      "p50_ms": 19.885975,
+      "p95_ms": 160.60533,
+      "p99_ms": 395.10257,
+      "max_ms": 1317.7587,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 0,
+      "opened": 23225,
+      "refused": 0
+    },
+    "pass": true,
+    "host": {
+      "cpu_pct": 69.38,
+      "min_available_mib": 5297,
+      "swap_pages_in_out": [
+        0,
+        0
+      ],
+      "cores": {
+        "db": 0.968,
+        "server": 0.863,
+        "redis": 0.07,
+        "collaboration": 0.003
+      }
+    },
+    "database": {
+      "tabs": 3000,
+      "req_s": 859.7,
+      "p95_ms": 160.6,
+      "p99_ms": 395.1,
+      "errors": {},
+      "commits_s": 3284,
+      "row_writes_s": 122,
+      "read_blocks": 30548,
+      "buffer_hit_pct": 99.6525,
+      "wal_mib_s": 0.41,
+      "temp_bytes": 0,
+      "deadlocks": 0,
+      "max_connections": 14,
+      "max_active": 3,
+      "lock_samples": 0,
+      "pool_samples": 8,
+      "pool_waits": 169944,
+      "mean_wait_ms": 11.428,
+      "max_db_mib": 1114,
+      "mean_db_cores": 0.968,
+      "sql_ms_including_ramp": 140995
+    },
+    "gateway": {
+      "ramp other": {
+        "202": 224
+      },
+      "ramp api": {
+        "200": 84587,
+        "204": 1806
+      },
+      "ramp stream": {
+        "200 canceled": 8562,
+        "503 canceled": 6
+      },
+      "timed api": {
+        "200": 66881,
+        "204": 1884
+      },
+      "timed stream": {
+        "200 canceled": 12105,
+        "503 canceled": 30,
+        "500 canceled": 10
+      },
+      "timed other": {
+        "202": 144
+      },
+      "drain stream": {
+        "200 canceled": 2723
+      },
+      "drain other": {
+        "202": 8
+      }
+    },
+    "routes": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 885,
+        "p95_ms": 1138.51,
+        "p99_ms": 1293.68
+      },
+      {
+        "route": "GET /api/files/{id}",
+        "count": 765,
+        "p95_ms": 500.92,
+        "p99_ms": 892.96
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study",
+        "count": 875,
+        "p95_ms": 428.99,
+        "p99_ms": 475.72
+      },
+      {
+        "route": "GET /api/workspaces/{id}",
+        "count": 7418,
+        "p95_ms": 400.79,
+        "p99_ms": 530.82
+      },
+      {
+        "route": "GET /api/me",
+        "count": 3625,
+        "p95_ms": 298.06,
+        "p99_ms": 464.73
+      },
+      {
+        "route": "GET /api/files/{id}/links",
+        "count": 459,
+        "p95_ms": 295.19,
+        "p99_ms": 472.84
+      },
+      {
+        "route": "GET /api/workspaces/{id}/recent",
+        "count": 874,
+        "p95_ms": 252.42,
+        "p99_ms": 291.53
+      },
+      {
+        "route": "GET /api/workspaces/{id}/dashboard",
+        "count": 1667,
+        "p95_ms": 232.05,
+        "p99_ms": 288.93
+      },
+      {
+        "route": "GET /api/workspaces/{id}/files",
+        "count": 5293,
+        "p95_ms": 229.55,
+        "p99_ms": 282.31
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study/attempts",
+        "count": 786,
+        "p95_ms": 201.96,
+        "p99_ms": 344.42
+      },
+      {
+        "route": "GET /api/workspaces/{id}/conversations",
+        "count": 873,
+        "p95_ms": 200.07,
+        "p99_ms": 227.65
+      },
+      {
+        "route": "GET /api/recent",
+        "count": 1666,
+        "p95_ms": 187.27,
+        "p99_ms": 255.12
+      },
+      {
+        "route": "GET /api/items sort=name p1",
+        "count": 240,
+        "p95_ms": 187.01,
+        "p99_ms": 229.8
+      },
+      {
+        "route": "GET /api/items sort=workspace p1",
+        "count": 237,
+        "p95_ms": 185.89,
+        "p99_ms": 241.24
+      },
+      {
+        "route": "GET /api/items sort=size p1",
+        "count": 227,
+        "p95_ms": 185.24,
+        "p99_ms": 230.54
+      },
+      {
+        "route": "GET /api/workspaces/{id}/members",
+        "count": 1182,
+        "p95_ms": 182.91,
+        "p99_ms": 220.8
+      },
+      {
+        "route": "GET /api/learning/history p1",
+        "count": 1771,
+        "p95_ms": 182.24,
+        "p99_ms": 221.0
+      },
+      {
+        "route": "GET /api/workspaces/{id}/topics",
+        "count": 5292,
+        "p95_ms": 173.27,
+        "p99_ms": 216.95
+      },
+      {
+        "route": "GET /api/workspaces/{id}/materials",
+        "count": 11832,
+        "p95_ms": 150.28,
+        "p99_ms": 215.73
+      },
+      {
+        "route": "GET /api/items scope=all p1",
+        "count": 949,
+        "p95_ms": 149.04,
+        "p99_ms": 226.41
+      },
+      {
+        "route": "GET /api/items sort=added p1",
+        "count": 1700,
+        "p95_ms": 134.06,
+        "p99_ms": 233.04
+      },
+      {
+        "route": "GET /api/workspaces",
+        "count": 271,
+        "p95_ms": 128.09,
+        "p99_ms": 147.07
+      },
+      {
+        "route": "GET /api/trash p1",
+        "count": 732,
+        "p95_ms": 123.87,
+        "p99_ms": 157.2
+      },
+      {
+        "route": "POST /api/files/{id}/open",
+        "count": 766,
+        "p95_ms": 123.37,
+        "p99_ms": 251.22
+      },
+      {
+        "route": "GET /api/items search p1",
+        "count": 698,
+        "p95_ms": 104.68,
+        "p99_ms": 169.29
+      },
+      {
+        "route": "GET /api/learning/continue",
+        "count": 270,
+        "p95_ms": 104.43,
+        "p99_ms": 124.42
+      },
+      {
+        "route": "GET /api/files/{id}/annotations",
+        "count": 459,
+        "p95_ms": 103.11,
+        "p99_ms": 147.23
+      },
+      {
+        "route": "GET /api/bank/progress",
+        "count": 270,
+        "p95_ms": 102.22,
+        "p99_ms": 117.77
+      },
+      {
+        "route": "GET /api/notifications",
+        "count": 1122,
+        "p95_ms": 96.37,
+        "p99_ms": 152.86
+      },
+      {
+        "route": "GET /api/learning/history (revision) p1",
+        "count": 530,
+        "p95_ms": 95.42,
+        "p99_ms": 150.56
+      },
+      {
+        "route": "GET /api/notifications/unread-count",
+        "count": 13399,
+        "p95_ms": 95.42,
+        "p99_ms": 150.26
+      },
+      {
+        "route": "POST /api/notifications/read",
+        "count": 1119,
+        "p95_ms": 92.12,
+        "p99_ms": 146.93
+      },
+      {
+        "route": "GET /api/materials?scope=member",
+        "count": 270,
+        "p95_ms": 78.74,
+        "p99_ms": 91.99
+      },
+      {
+        "route": "GET /api/stream (open)",
+        "count": 12002,
+        "p95_ms": 72.68,
+        "p99_ms": 137.21
+      },
+      {
+        "route": "GET /api/files?scope=member",
+        "count": 270,
+        "p95_ms": 72.62,
+        "p99_ms": 86.9
+      }
+    ],
+    "sql_including_ramp": {
+      "files": {
+        "calls": 3000,
+        "execution_ms": 1427,
+        "planning_ms": 254,
+        "mean_total_ms": 0.561
+      },
+      "learning": {
+        "calls": 1859,
+        "execution_ms": 336,
+        "planning_ms": 79,
+        "mean_total_ms": 0.223
+      }
+    },
+    "pool_windows": [
+      {
+        "t": 1797572568.088885,
+        "waits": 39088,
+        "wait_ms": 1212759,
+        "acquired": 4
+      },
+      {
+        "t": 1797572578.08893,
+        "waits": 31904,
+        "wait_ms": 583219,
+        "acquired": 4
+      },
+      {
+        "t": 1797572588.08879,
+        "waits": 20551,
+        "wait_ms": 33623,
+        "acquired": 1
+      },
+      {
+        "t": 1797572598.088714,
+        "waits": 12909,
+        "wait_ms": 16440,
+        "acquired": 4
+      },
+      {
+        "t": 1797572608.089125,
+        "waits": 16616,
+        "wait_ms": 25851,
+        "acquired": 4
+      },
+      {
+        "t": 1797572618.088702,
+        "waits": 19116,
+        "wait_ms": 35443,
+        "acquired": 4
+      },
+      {
+        "t": 1797572628.08876,
+        "waits": 15091,
+        "wait_ms": 17507,
+        "acquired": 2
+      },
+      {
+        "t": 1797572638.08871,
+        "waits": 14669,
+        "wait_ms": 17301,
+        "acquired": 2
+      }
+    ]
+  },
+  "groups": {
+    "from": 1797572827,
+    "to": 1797573037,
+    "measured_seconds": 210,
+    "overall": {
+      "label": "overall",
+      "count": 48917,
+      "per_second": 232.93809523809523,
+      "p50_ms": 18.278582,
+      "p95_ms": 42.62065,
+      "p99_ms": 97.5692,
+      "max_ms": 478.77582,
+      "error_rate": 0
+    },
+    "streams": {
+      "ended": 0,
+      "failed": 0,
+      "open_at_end": 0,
+      "opened": 5294,
+      "refused": 0
+    },
+    "pass": true,
+    "host": {
+      "cpu_pct": 61.92,
+      "min_available_mib": 5205,
+      "swap_pages_in_out": [
+        1,
+        0
+      ],
+      "cores": {
+        "db": 1.228,
+        "server": 0.427,
+        "redis": 0.035,
+        "collaboration": 0.123
+      }
+    },
+    "database": {
+      "tabs": 1500,
+      "req_s": 232.9,
+      "p95_ms": 42.6,
+      "p99_ms": 97.6,
+      "errors": {},
+      "commits_s": 1943,
+      "row_writes_s": 571,
+      "read_blocks": 66377,
+      "buffer_hit_pct": 99.8896,
+      "wal_mib_s": 0.921,
+      "temp_bytes": 5726208,
+      "deadlocks": 0,
+      "max_connections": 28,
+      "max_active": 10,
+      "lock_samples": 0,
+      "pool_samples": 20,
+      "pool_waits": 96662,
+      "mean_wait_ms": 1.87,
+      "max_db_mib": 1532,
+      "mean_db_cores": 1.228,
+      "sql_ms_including_ramp": 319645
+    },
+    "gateway": {
+      "ramp other": {
+        "202": 112,
+        "200": 122
+      },
+      "ramp api": {
+        "200": 30207,
+        "201": 1047,
+        "204": 765
+      },
+      "ramp stream": {
+        "200 canceled": 1410
+      },
+      "timed api": {
+        "200": 34624,
+        "204": 6431,
+        "201": 5332
+      },
+      "timed stream": {
+        "200 canceled": 2398,
+        "503 canceled": 2,
+        "500 canceled": 2
+      },
+      "timed other": {
+        "200": 1124,
+        "202": 336
+      },
+      "drain api": {
+        "200": 12
+      },
+      "drain stream": {
+        "200 canceled": 1501
+      },
+      "drain other": {
+        "200": 87,
+        "202": 24
+      }
+    },
+    "routes": [
+      {
+        "route": "GET /api/learning/overview",
+        "count": 428,
+        "p95_ms": 171.57,
+        "p99_ms": 409.76
+      },
+      {
+        "route": "GET /api/materials/{id}",
+        "count": 2320,
+        "p95_ms": 72.44,
+        "p99_ms": 158.05
+      },
+      {
+        "route": "GET /api/flashcards/{id}",
+        "count": 1511,
+        "p95_ms": 63.81,
+        "p99_ms": 220.01
+      },
+      {
+        "route": "GET /api/quizzes/{id}",
+        "count": 1451,
+        "p95_ms": 62.04,
+        "p99_ms": 165.38
+      },
+      {
+        "route": "POST /api/quizzes/{id}/check",
+        "count": 4930,
+        "p95_ms": 61.26,
+        "p99_ms": 133.41
+      },
+      {
+        "route": "GET /api/workspaces/{id}/practice",
+        "count": 783,
+        "p95_ms": 58.97,
+        "p99_ms": 110.13
+      },
+      {
+        "route": "GET /api/canvases/{id}",
+        "count": 749,
+        "p95_ms": 55.09,
+        "p99_ms": 156.23
+      },
+      {
+        "route": "POST /api/materials/{id}/collaboration-token (read)",
+        "count": 2825,
+        "p95_ms": 49.62,
+        "p99_ms": 139.2
+      },
+      {
+        "route": "POST /api/materials/{id}/collaboration-token",
+        "count": 2507,
+        "p95_ms": 49.46,
+        "p99_ms": 121.6
+      },
+      {
+        "route": "GET /api/files/{id}",
+        "count": 362,
+        "p95_ms": 47.18,
+        "p99_ms": 112.21
+      },
+      {
+        "route": "POST /api/review/ratings",
+        "count": 5581,
+        "p95_ms": 45.07,
+        "p99_ms": 80.46
+      },
+      {
+        "route": "GET /api/workspaces/{id}",
+        "count": 1382,
+        "p95_ms": 42.1,
+        "p99_ms": 90.44
+      },
+      {
+        "route": "GET /api/learning/history p1",
+        "count": 856,
+        "p95_ms": 41.02,
+        "p99_ms": 62.31
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study",
+        "count": 1113,
+        "p95_ms": 40.72,
+        "p99_ms": 65.14
+      },
+      {
+        "route": "GET /api/files/{id}/links",
+        "count": 317,
+        "p95_ms": 40.13,
+        "p99_ms": 59.69
+      },
+      {
+        "route": "GET /api/me",
+        "count": 2196,
+        "p95_ms": 38.96,
+        "p99_ms": 87.92
+      },
+      {
+        "route": "GET /api/files/{id}/annotations",
+        "count": 317,
+        "p95_ms": 32.47,
+        "p99_ms": 40.27
+      },
+      {
+        "route": "GET /api/workspaces",
+        "count": 142,
+        "p95_ms": 32.18,
+        "p99_ms": 43.53
+      },
+      {
+        "route": "GET /api/workspaces/{id}/files",
+        "count": 1591,
+        "p95_ms": 31.64,
+        "p99_ms": 47.52
+      },
+      {
+        "route": "GET /api/learning/continue",
+        "count": 142,
+        "p95_ms": 31.31,
+        "p99_ms": 42.42
+      },
+      {
+        "route": "POST /api/files/{id}/open",
+        "count": 362,
+        "p95_ms": 31.19,
+        "p99_ms": 47.18
+      },
+      {
+        "route": "GET /api/workspaces/{id}/study/attempts",
+        "count": 325,
+        "p95_ms": 30.35,
+        "p99_ms": 44.32
+      },
+      {
+        "route": "GET /api/materials?scope=member",
+        "count": 142,
+        "p95_ms": 29.98,
+        "p99_ms": 37.82
+      },
+      {
+        "route": "GET /api/workspaces/{id}/recent",
+        "count": 330,
+        "p95_ms": 29.21,
+        "p99_ms": 39.15
+      },
+      {
+        "route": "GET /api/workspaces/{id}/topics",
+        "count": 1591,
+        "p95_ms": 28.76,
+        "p99_ms": 42.28
+      },
+      {
+        "route": "GET /api/flashcards/{id}/cards",
+        "count": 1511,
+        "p95_ms": 28.61,
+        "p99_ms": 50.03
+      },
+      {
+        "route": "GET /api/workspaces/{id}/materials",
+        "count": 2643,
+        "p95_ms": 28.59,
+        "p99_ms": 49.8
+      },
+      {
+        "route": "GET /api/bank/progress",
+        "count": 142,
+        "p95_ms": 28.41,
+        "p99_ms": 40.03
+      },
+      {
+        "route": "GET /api/canvases",
+        "count": 1382,
+        "p95_ms": 27.89,
+        "p99_ms": 50.7
+      },
+      {
+        "route": "GET /api/workspaces/{id}/conversations",
+        "count": 330,
+        "p95_ms": 27.12,
+        "p99_ms": 33.47
+      },
+      {
+        "route": "GET /api/workspaces/{id}/members",
+        "count": 395,
+        "p95_ms": 26.04,
+        "p99_ms": 46.27
+      },
+      {
+        "route": "GET /api/files?scope=member",
+        "count": 142,
+        "p95_ms": 25.64,
+        "p99_ms": 30.47
+      },
+      {
+        "route": "GET /api/learning/history (revision) p1",
+        "count": 180,
+        "p95_ms": 24.37,
+        "p99_ms": 37.28
+      },
+      {
+        "route": "GET /api/materials/{id}/discussions",
+        "count": 889,
+        "p95_ms": 24.09,
+        "p99_ms": 34.71
+      },
+      {
+        "route": "GET /api/stream (open)",
+        "count": 2529,
+        "p95_ms": 23.86,
+        "p99_ms": 35.66
+      },
+      {
+        "route": "GET /api/notifications/unread-count",
+        "count": 3292,
+        "p95_ms": 23.72,
+        "p99_ms": 36.35
+      },
+      {
+        "route": "GET /api/notifications",
+        "count": 486,
+        "p95_ms": 23.31,
+        "p99_ms": 33.0
+      },
+      {
+        "route": "POST /api/notifications/read",
+        "count": 489,
+        "p95_ms": 23.11,
+        "p99_ms": 41.66
+      }
+    ],
+    "live": {
+      "host": {
+        "busy_pct": 61.92,
+        "available_min_mib": 5205,
+        "swap_in_out_pages": [
+          1,
+          0
+        ],
+        "memory_full_stall_us": 29694,
+        "rooms_peak": 200.0,
+        "connections_peak": 1150.0,
+        "collab_rss_peak_mib": 106.3,
+        "refusals_24h": 0.0,
+        "store_failures_total": 0.0
+      },
+      "peer": {
+        "continuous": false,
+        "active": 0,
+        "joins": 6379,
+        "edits": 12552,
+        "acked": 12552,
+        "errors": 0,
+        "completed": 5688,
+        "writeAttempts": 2092,
+        "completedWrites": 2092,
+        "observerAttempts": 691,
+        "observed": 4146,
+        "errorsByReason": {},
+        "joinedByKind": {
+          "note": 3440,
+          "canvas": 875,
+          "quiz": 1031,
+          "flashcards": 1033
+        },
+        "joinMs": {
+          "count": 6379,
+          "p50": 34,
+          "p95": 55,
+          "p99": 90,
+          "max": 807
+        },
+        "ackMs": {
+          "count": 12552,
+          "p50": 47,
+          "p95": 70,
+          "p99": 86,
+          "max": 724
+        },
+        "peerMs": {
+          "count": 4146,
+          "p50": 47,
+          "p95": 63,
+          "p99": 88,
+          "max": 720
+        },
+        "ink": {
+          "writeAttempts": 875,
+          "completedWrites": 875,
+          "edits": 5250,
+          "acked": 5250,
+          "ackMs": {
+            "count": 5250,
+            "p50": 46,
+            "p95": 70,
+            "p99": 83,
+            "max": 725
+          }
+        },
+        "classrooms": {
+          "note": {
+            "rooms": 50,
+            "sharedRooms": 50,
+            "peakTogether": 18,
+            "overlappingJoins": 2699,
+            "distinctPeople": 1296
+          },
+          "canvas": {
+            "rooms": 50,
+            "sharedRooms": 50,
+            "peakTogether": 9,
+            "overlappingJoins": 797,
+            "distinctPeople": 666
+          },
+          "quiz": {
+            "rooms": 50,
+            "sharedRooms": 50,
+            "peakTogether": 10,
+            "overlappingJoins": 961,
+            "distinctPeople": 816
+          },
+          "flashcards": {
+            "rooms": 50,
+            "sharedRooms": 50,
+            "peakTogether": 10,
+            "overlappingJoins": 955,
+            "distinctPeople": 803
+          }
+        }
+      },
+      "saved_once": 2092,
+      "markers": 2092,
+      "failed_visits": 0,
+      "ink_verified": true,
+      "route_errors": {}
+    },
+    "ink": {
+      "visits": 875,
+      "saved": 5250
+    },
+    "sql_including_ramp": {
+      "files": {
+        "calls": 1500,
+        "execution_ms": 1739,
+        "planning_ms": 159,
+        "mean_total_ms": 1.266
+      },
+      "learning": {
+        "calls": 532,
+        "execution_ms": 184,
+        "planning_ms": 18,
+        "mean_total_ms": 0.38
+      }
+    },
+    "pool_windows": [
+      {
+        "t": 1797572838.089488,
+        "waits": 15263,
+        "wait_ms": 17189,
+        "acquired": 3
+      },
+      {
+        "t": 1797572848.088997,
+        "waits": 8436,
+        "wait_ms": 8155,
+        "acquired": 4
+      },
+      {
+        "t": 1797572858.089241,
+        "waits": 3771,
+        "wait_ms": 1992,
+        "acquired": 1
+      },
+      {
+        "t": 1797572868.089126,
+        "waits": 4022,
+        "wait_ms": 2846,
+        "acquired": 1
+      },
+      {
+        "t": 1797572878.088757,
+        "waits": 2275,
+        "wait_ms": 1208,
+        "acquired": 2
+      },
+      {
+        "t": 1797572888.089036,
+        "waits": 3032,
+        "wait_ms": 1424,
+        "acquired": 1
+      },
+      {
+        "t": 1797572898.088972,
+        "waits": 2303,
+        "wait_ms": 1231,
+        "acquired": 3
+      },
+      {
+        "t": 1797572908.088729,
+        "waits": 2115,
+        "wait_ms": 1160,
+        "acquired": 3
+      },
+      {
+        "t": 1797572918.089313,
+        "waits": 2333,
+        "wait_ms": 834,
+        "acquired": 1
+      },
+      {
+        "t": 1797572928.088712,
+        "waits": 5825,
+        "wait_ms": 17436,
+        "acquired": 4
+      },
+      {
+        "t": 1797572938.088765,
+        "waits": 8873,
+        "wait_ms": 19792,
+        "acquired": 4
+      },
+      {
+        "t": 1797572948.088778,
+        "waits": 10647,
+        "wait_ms": 65805,
+        "acquired": 4
+      },
+      {
+        "t": 1797572958.088883,
+        "waits": 8942,
+        "wait_ms": 26574,
+        "acquired": 3
+      },
+      {
+        "t": 1797572968.088963,
+        "waits": 6134,
+        "wait_ms": 9805,
+        "acquired": 2
+      },
+      {
+        "t": 1797572978.088733,
+        "waits": 2818,
+        "wait_ms": 1442,
+        "acquired": 3
+      },
+      {
+        "t": 1797572988.088899,
+        "waits": 2006,
+        "wait_ms": 728,
+        "acquired": 1
+      },
+      {
+        "t": 1797572998.089123,
+        "waits": 1655,
+        "wait_ms": 637,
+        "acquired": 1
+      },
+      {
+        "t": 1797573008.089305,
+        "waits": 2075,
+        "wait_ms": 780,
+        "acquired": 1
+      },
+      {
+        "t": 1797573018.088732,
+        "waits": 2041,
+        "wait_ms": 715,
+        "acquired": 3
+      },
+      {
+        "t": 1797573028.088758,
+        "waits": 2096,
+        "wait_ms": 1010,
+        "acquired": 1
+      }
+    ],
+    "windows_20s": [
+      {
+        "start_utc": "05:47:16",
+        "median_1s_p95": 31.9,
+        "max_1s_p95": 43.7,
+        "db_cores": 1.32,
+        "server_cores": 0.5,
+        "wal_mb": 13.38,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:47:36",
+        "median_1s_p95": 29.5,
+        "max_1s_p95": 49.2,
+        "db_cores": 1.1,
+        "server_cores": 0.41,
+        "wal_mb": 20.14,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:47:56",
+        "median_1s_p95": 27.0,
+        "max_1s_p95": 40.6,
+        "db_cores": 1.01,
+        "server_cores": 0.42,
+        "wal_mb": 10.74,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:48:16",
+        "median_1s_p95": 26.4,
+        "max_1s_p95": 41.9,
+        "db_cores": 0.99,
+        "server_cores": 0.4,
+        "wal_mb": 8.9,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:48:36",
+        "median_1s_p95": 45.6,
+        "max_1s_p95": 168.5,
+        "db_cores": 1.97,
+        "server_cores": 0.38,
+        "wal_mb": 86.88,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:48:56",
+        "median_1s_p95": 78.3,
+        "max_1s_p95": 288.4,
+        "db_cores": 2.79,
+        "server_cores": 0.37,
+        "wal_mb": 22.58,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:49:16",
+        "median_1s_p95": 33.3,
+        "max_1s_p95": 100.9,
+        "db_cores": 1.93,
+        "server_cores": 0.41,
+        "wal_mb": 8.56,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:49:36",
+        "median_1s_p95": 24.4,
+        "max_1s_p95": 28.4,
+        "db_cores": 0.46,
+        "server_cores": 0.43,
+        "wal_mb": 4.48,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:49:56",
+        "median_1s_p95": 24.9,
+        "max_1s_p95": 29.0,
+        "db_cores": 0.45,
+        "server_cores": 0.43,
+        "wal_mb": 4.79,
+        "locks": 0
+      },
+      {
+        "start_utc": "05:50:16",
+        "median_1s_p95": 24.9,
+        "max_1s_p95": 32.2,
+        "db_cores": 0.48,
+        "server_cores": 0.41,
+        "wal_mb": 4.89,
+        "locks": 0
+      }
+    ],
+    "saved_distinct_image_references": 400
+  }
+}

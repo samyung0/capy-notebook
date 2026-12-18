@@ -1,5 +1,7 @@
 # Database, browsing and ingest load, 18 December 2026
 
+> Follow-up. The [controlled comparison](2026-12-18-query-comparison.md) tests the implemented SQL changes. The earlier indexing load below used a stale Python package in the test worker. See the [corrected ingest report](../../parsers/reports/2026-12-18-batched-index.md) for current pipeline timings.
+
 **1,500 active tabs stayed within the latency budget during uploads and during shared-database indexing.** At 3,000 browsing tabs the gateway struggled with the arrival burst. The slowest route was Learning Overview. Prioritize reducing SQL work per account before allocating more memory or raising the connection limit.
 
 ## Application measurements

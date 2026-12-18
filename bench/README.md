@@ -544,10 +544,21 @@ docker run --rm --network host -v "$PWD/results:/results" -v "$PWD/mixed:/mixed:
 docker compose exec -T db psql -U capy -XAt <database-cost.sql >library.end
 ```
 
-Keep structured gateway logs throughout the step. Collect one JSON line
-per `db pool waits` event in `pool.jsonl` with `t` (Unix seconds), `waits`
-and `wait_ms`. Copy the snapshots and samples to the directory holding
-`library.json`. Run `python3 database-report.py results/library`.
+Keep structured gateway logs throughout the step, including the ramp and
+disconnects. Set the disposable log retention large enough to hold them.
+Collect the samples and snapshots beside `library.json`. With `started`
+set to the Unix time just before the ramp and `ended` just after drain,
+run the following before recreating the gateway. The first script reads
+the timed boundaries from `library.json` and writes `library.pool`.
+
+```sh
+docker compose logs --no-log-prefix --since "$started" --until "$ended" server 2>&1 |
+  python3 database-logs.py results/library >results/library.stream
+python3 database-report.py results/library
+```
+
+A canceled status means the gateway saw a canceled request context when
+logging the response. Separate those from failures received by a client.
 SQL costs include ramp-up. Host and database counters use the timed window.
 Keep snapshots local as they contain statement text.
 
@@ -564,6 +575,46 @@ the additional ink check before mixed-report.py.
 docker compose exec -T db psql -U capy -XAt <database-ink.sql >canvases.jsonl
 # On the analysis host, with the generator's boards.ink
 node peer.bundle.mjs verify-ink boards.ink <canvases.jsonl >boards.inkcheck
+```
+
+#### Shared study groups
+
+See the [3,000-tab query comparison and shared study results](gateway/reports/2026-12-18-query-comparison.md).
+
+Use the same disposable stack and `setup` with `MIXED_WS` enabled. Create a
+sentinel table `public.bench_paths_1218(id int)` **only** in the new test
+database. Each consecutive group of 30 accounts uses the first member's
+Biology workspace. The other 29 are editors and each material type has a
+single shared target. The fixture also makes the group's private quiz visible. Personal workspace roles allow all members to use
+study actions. This does not model assessment permissions.
+
+```sh
+docker compose exec -T db psql -U capy -XqAt -v first=0 -v users=1500 <classrooms.sql >../.results/classes.json
+```
+
+To include eight small image assets per canvas, put the bundled peer at
+`/peer.mjs` in the existing Node-based loadgen container. Run a separate
+companion there during fixture creation. Start with new canvases and run
+the image seed once. It uses the existing upload flow and fake bucket.
+
+```sh
+docker compose exec -d -e COLLAB_ORIGIN=https://app.loadtest.test loadgen \
+  sh -c 'echo $$ >/peer.pid && exec node /peer.mjs'
+docker compose exec -T -e MIXED_WS=ws://collaboration:1234 -e MIXED_CLASSROOMS=/results/classes.json \
+  loadgen /loadgen seed-classroom-images -from 0 -users 1500
+docker compose exec -T loadgen sh -c 'kill "$(cat /peer.pid)"'
+```
+
+Transfer `classes.json` to the generator's `results/` with the test key.
+Use the same first account and number of users in both commands. Live
+visits at shutdown disperse across the following twelve seconds. Allow
+the documents to persist, then run the note and ink checks above.
+The companion reports overlapping primary connections and distinct
+participants by kind. Its additional observer sockets are excluded from
+these counts.
+
+```sh
+MIXED_CLASSROOMS=/results/classes.json MIXED_INK=1 bash mixed-step.sh groups 1500 65s 210s
 ```
 
 ### parity
@@ -616,8 +667,7 @@ and the untested claims.
 
 ### parsers
 
-See the [isolated index run](parsers/reports/2026-12-18-index.md)
-and [shared database run](parsers/reports/2026-12-18-index-shared.md)
+See the [corrected isolated and shared database runs](parsers/reports/2026-12-18-batched-index.md)
 for parser-to-search latency, stage costs and reproduction instructions.
 
 Needs the dedicated ingest host. `scripts/accuracy_report.py` decides OCR mode

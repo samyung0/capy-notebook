@@ -7,8 +7,8 @@ tags: [testing, vitest, go, python, playwright, e2e, perf]
 
 # Test catalog
 
-- [Gateway and database load](../bench/README.md#browsing-ink-and-postgresql) covers signed-in browsing, document uploads, saved Yjs strokes and PostgreSQL query and pool costs on disposable infrastructure.
-- [Index publication and search](../bench/parsers/reports/2026-12-18-index-shared.md) checks parsed bundles through stored vectors and first hybrid results while replaying searches against the application benchmark database.
+- [Gateway and database load](../bench/README.md#browsing-ink-and-postgresql) covers signed-in browsing, document uploads, saved Yjs strokes and PostgreSQL query and pool costs on disposable infrastructure. The [shared study benchmark](../bench/README.md#shared-study-groups) checks overlapping visits in groups of 30 and durable text and ink.
+- [Index publication and search](../bench/parsers/reports/2026-12-18-batched-index.md) checks parsed bundles through stored vectors and first hybrid results while replaying searches against the application benchmark database.
 
 **Skipped while files are view-only** (Q852 A, Q853 A; `sourceupload.FilesEditable`):
 every test that edits a file is skipped while the switch is off, with one

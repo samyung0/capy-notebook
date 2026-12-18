@@ -17,7 +17,7 @@ done
 test "$(docker inspect -f '{{.State.Running}}' "$peer")" = true
 curl -fsS http://127.0.0.1:9191/stats >/dev/null
 docker run --rm --network host -v "$PWD/results:/results" -v "$PWD/mixed:/mixed:ro" \
-    -e TARGET -e MIXED_INK -e MIXED_WS -e ORIGIN "$node_image" /mixed run \
+    -e TARGET -e MIXED_CLASSROOMS -e MIXED_INK -e MIXED_WS -e ORIGIN "$node_image" /mixed run \
     -name "$name" -users "$2" -ramp "$3" -duration "$4" -from "${5:-0}" 2>&1 | tee "results/$name.log"
 curl -fsS http://127.0.0.1:9191/stats | tee "results/$name.stats"
 curl -fsS http://127.0.0.1:9191/markers >"results/$name.markers"

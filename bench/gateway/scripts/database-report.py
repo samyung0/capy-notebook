@@ -36,7 +36,7 @@ def delta(key):
     return db[-1][key] - db[0][key]
 
 
-pool = [x for x in records(root / "pool.jsonl") if start + 10 <= x["t"] < end]
+pool = [x for x in records(step.with_suffix(".pool")) if start + 10 <= x["t"] < end]
 waits = sum(x["waits"] for x in pool)
 wait_ms = sum(x["wait_ms"] for x in pool)
 hits, reads = delta("hits"), delta("reads")

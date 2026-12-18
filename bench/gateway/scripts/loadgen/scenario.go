@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -604,12 +605,32 @@ func (u *user) session(ctx context.Context, library bool) {
 		spaces := append([]string(nil), u.tab.spaces...)
 		u.tab.mu.Unlock()
 		ws := pick(u, spaces)
+		if u.group != nil {
+			ws = u.group.Workspace
+			if !slices.Contains(spaces, ws) {
+				if ctx.Err() == nil {
+					failedVisits.Add(1)
+					u.rec.sample("classroom", fmt.Errorf("%s cannot see classroom %s", u.id, ws))
+				}
+				return
+			}
+		}
+
 		if ws == "" {
 			u.think(ctx, 30*time.Second)
 			u.dashboard(ctx)
 			continue
 		}
 		sp := u.openWorkspace(ctx, ws)
+		if u.group != nil {
+			if err := u.group.selectMaterials(sp); err != nil {
+				if ctx.Err() == nil {
+					failedVisits.Add(1)
+					u.rec.sample("classroom", err)
+				}
+				return
+			}
+		}
 		u.think(ctx, 5*time.Second)
 		// A stretch of work in this workspace before going back to the dashboard.
 		for range 4 + u.rng.IntN(8) {
@@ -634,6 +655,9 @@ func (u *user) session(ctx context.Context, library bool) {
 				u.learning(ctx, sp)
 			case n < 70:
 				u.studyTab(ctx, sp)
+			case n < 80 && u.group != nil:
+				// Classroom users revisit the shared lesson rather than create or rename it.
+				u.openNote(ctx, sp)
 			case n < 75:
 				u.createNote(ctx, sp)
 			case n < 80:

@@ -27,7 +27,13 @@ import {
 // Each stroke is one native brush record in a single update. As in the
 // compacted stroke benchmark, there is no transient cursor or pointer fanout.
 const inkVisits = [];
-const ink = { writeAttempts: 0, completedWrites: 0, edits: 0, acked: 0, ackMs: histogram() };
+const ink = {
+  writeAttempts: 0,
+  completedWrites: 0,
+  edits: 0,
+  acked: 0,
+  ackMs: histogram(),
+};
 const strokeCount = 6;
 
 function elements(doc) {
@@ -169,12 +175,58 @@ function fail(reason) {
   stats.errorsByReason[reason] = (stats.errorsByReason[reason] ?? 0) + 1;
 }
 
-function visit({ url, token, observerToken, document, kind, durationMs, write, seed }, response) {
+// Count primary classroom peers at initial sync. Exclude observer sockets,
+// which use the same account as their writer.
+const audience = new Map();
+function joinClassroom(document, kind, actor) {
+  let room = audience.get(document);
+  if (!room) {
+    room = { kind, people: new Set(), active: 0, peak: 0, overlaps: 0 };
+    audience.set(document, room);
+  }
+  room.people.add(actor);
+  if (room.active > 0) room.overlaps++;
+  room.peak = Math.max(room.peak, ++room.active);
+  return () => {
+    room.active--;
+  };
+}
+function classroomStats() {
+  if (!audience.size) return undefined;
+  const byKind = Object.create(null);
+  for (const { kind, people, peak, overlaps } of audience.values()) {
+    const counts = (byKind[kind] ??= {
+      rooms: 0,
+      sharedRooms: 0,
+      peakTogether: 0,
+      overlappingJoins: 0,
+      distinctPeople: 0,
+    });
+    counts.rooms++;
+    if (peak > 1) counts.sharedRooms++;
+    counts.peakTogether = Math.max(counts.peakTogether, peak);
+    counts.overlappingJoins += overlaps;
+    counts.distinctPeople += people.size;
+  }
+  return byKind;
+}
+
+function visit(
+  { url, token, observerToken, document, kind, durationMs, write, seed, actor, images, imageBytes },
+  response,
+) {
   const { room, schema } = tokenClaims(token);
   if (room !== `material:${document}:schema:${schema}`) throw new Error('wrong room');
   if (!Number.isSafeInteger(durationMs) || durationMs < 0) throw new Error('duration');
-  const drawing = write && kind === 'canvas' && process.env.MIXED_INK === '1';
-  if (write && kind !== 'note' && !drawing) throw new Error('unsupported write');
+  const picture =
+    write &&
+    kind === 'canvas' &&
+    Array.isArray(images) &&
+    images.length === 8 &&
+    images.every((id) => typeof id === 'string' && id) &&
+    Number.isSafeInteger(imageBytes);
+  const drawing = !picture && write && kind === 'canvas' && process.env.MIXED_INK === '1';
+  if (write && kind !== 'note' && !drawing && !picture) throw new Error('unsupported write');
   const counters = drawing ? ink : stats;
   const clientId = tokenClientIds(token).clientId;
   if (
@@ -198,7 +250,7 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
   const observer = observerToken ? connect(observerToken, true) : null;
   const peers = observer ? [main, observer] : [main];
   if (observer) stats.observerAttempts++;
-  if (write) {
+  if (write && !picture) {
     counters.writeAttempts++;
     if (drawing) {
       marker.ids = [];
@@ -217,7 +269,7 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
     if (reason) fail(reason);
     else {
       stats.completed++;
-      if (write) counters.completedWrites++;
+      if (write && !picture) counters.completedWrites++;
     }
     response.end(
       JSON.stringify({
@@ -259,6 +311,35 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
       main.sync(S.Update, update);
       counters.edits++;
     });
+    if (picture) {
+      const blocks = doc.getMap('blocks');
+      const surface = [...blocks.values()].find((b) => b.get('sys:flavour') === 'affine:surface');
+      const children = surface?.get('sys:children');
+      if (!(children instanceof Y.Array)) return finish('no-surface');
+      doc.transact(() => {
+        images.forEach((image, i) => {
+          const id = randomBytes(8).toString('hex');
+          const block = new Y.Map(
+            Object.entries({
+              'prop:height': 200,
+              'prop:index': 'a' + i,
+              'prop:rotate': 0,
+              'prop:size': imageBytes,
+              'prop:sourceId': image,
+              'prop:width': 320,
+              'prop:xywh': JSON.stringify([340 * (i % 4), 240 + 220 * Math.floor(i / 4), 320, 200]),
+              'sys:children': new Y.Array(),
+              'sys:flavour': 'affine:image',
+              'sys:id': id,
+              'sys:version': 1,
+            }),
+          );
+          blocks.set(id, block);
+          children.push([id]);
+        });
+      }, 'local');
+      return;
+    }
     if (drawing) {
       draw(doc, marker.ids);
       typing = setInterval(() => {
@@ -315,7 +396,9 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
       answered = false,
       heartbeat;
 
+    let leaveClassroom;
     function close() {
+      leaveClassroom?.();
       stats.active--;
       clearInterval(heartbeat);
       if (joined && ws.readyState === WebSocket.OPEN) {
@@ -345,6 +428,7 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
       if (step !== S.Step2 || peer.synced) return;
       if (!joined || !answered) return finish('unexpected-sync');
       peer.synced = true;
+      if (actor && !watching) leaveClassroom = joinClassroom(document, kind, actor);
       peer.time = Math.round(performance.now() - started);
       joinMs.add(peer.time);
       stats.joins++;
@@ -399,7 +483,16 @@ function visit({ url, token, observerToken, document, kind, durationMs, write, s
 createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   if (req.method === 'GET' && req.url === '/stats')
-    return res.end(JSON.stringify({ ...stats, joinMs, ackMs, peerMs, ink }));
+    return res.end(
+      JSON.stringify({
+        ...stats,
+        joinMs,
+        ackMs,
+        peerMs,
+        ink,
+        classrooms: classroomStats(),
+      }),
+    );
   if (req.method === 'GET' && req.url === '/ink') return res.end(JSON.stringify(inkVisits));
   if (req.method === 'GET' && req.url === '/markers') return res.end(JSON.stringify(markers));
   if (req.method !== 'POST' || req.url !== '/visit') {
@@ -415,8 +508,14 @@ createServer(async (req, res) => {
     visit(JSON.parse(text), res);
   } catch {
     fail('invalid-request');
-    res
-      .writeHead(400)
-      .end(JSON.stringify({ ok: false, joinMs: 0, edits: 0, acked: 0, reason: 'invalid-request' }));
+    res.writeHead(400).end(
+      JSON.stringify({
+        ok: false,
+        joinMs: 0,
+        edits: 0,
+        acked: 0,
+        reason: 'invalid-request',
+      }),
+    );
   }
 }).listen(Number(process.env.PEER_PORT ?? 9191), '127.0.0.1');

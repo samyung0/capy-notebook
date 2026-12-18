@@ -26,7 +26,7 @@ const keyPath = "/results/clerk-key.pem"
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: loadgen serve | setup | seed-notes | seed-library | seed-files | seed-history | run | pages | get [flags]")
+		log.Fatal("usage: loadgen serve | setup | seed-notes | seed-classroom-images | seed-library | seed-files | seed-history | run | pages | get [flags]")
 	}
 	key, err := loadKey(keyPath)
 	if err != nil {
@@ -35,6 +35,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		log.Fatal(serveFakes(":9000", key))
+	case "seed-classroom-images":
+		seedClassroomImages(key, os.Args[2:])
 	case "setup":
 		setup(key, os.Args[2:])
 	case "run":
@@ -235,6 +237,18 @@ func run(key *rsa.PrivateKey, args []string) {
 	if *library && (*idle || mixedURL != "") {
 		log.Fatal("-library requires an active tab without MIXED_WS")
 	}
+	var groups []classroom
+	if path := os.Getenv("MIXED_CLASSROOMS"); path != "" {
+		if *idle || *library || mixedURL == "" {
+			log.Fatal("MIXED_CLASSROOMS requires mixed live sessions")
+		}
+		var err error
+		groups, err = readClassrooms(path, cfg.from, cfg.users)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("loaded %d shared classrooms of %d", len(groups), classroomSize)
+	}
 	if *name == "" {
 		*name = fmt.Sprintf("users-%d", cfg.users)
 	}
@@ -257,6 +271,9 @@ func run(key *rsa.PrivateKey, args []string) {
 	}()
 	for i := cfg.from; i < cfg.from+cfg.users; i++ {
 		u := signIn(key, cfg, i, api, streams, rec)
+		if groups != nil {
+			u.group = &groups[(i-cfg.from)/classroomSize]
+		}
 		if *idle {
 			wg.Go(func() { u.idle(ctx) })
 		} else {
