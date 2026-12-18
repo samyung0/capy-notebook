@@ -22,15 +22,18 @@ async def run():
     elif cfg.dsn != "postgres://capy:bench@127.0.0.1:5432/capy?sslmode=disable":
         raise SystemExit("Use only index-stack.sh")
     rate, duration = map(int, sys.argv[1:3])
-    cutoff = float(sys.argv[3]) if len(sys.argv) == 4 else time.time()
+    cutoff = float(sys.argv[3]) if len(sys.argv) >= 4 else time.time()
+    # Exclude earlier single-book probes on a shared disposable DB.
+    since = float(sys.argv[4]) if len(sys.argv) == 5 else 0
     with psycopg.connect(cfg.dsn) as db:
         rows = db.execute(
             """SELECT rc.workspace_id,c.indexed_text,v.embedding::text
         FROM rag_chunks c JOIN rag_contents rc ON rc.id=c.content_id
         JOIN rag_chunk_vectors_2560 v ON v.chunk_id=c.id
         JOIN workspaces w ON w.id=rc.workspace_id WHERE w.user_id='u_bench' AND rc.status='ready' AND c.chunk_idx %% 11=0 AND rc.updated_at < to_timestamp(%s)
+        AND rc.updated_at >= to_timestamp(%s)
         ORDER BY rc.workspace_id,c.chunk_idx""",
-            (cutoff,),
+            (cutoff, since),
         ).fetchall()
     queries = [
         (ws, json.loads(v), chunking.search_query_terms(t[:80])) for ws, t, v in rows

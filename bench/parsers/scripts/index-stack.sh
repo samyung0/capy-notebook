@@ -81,7 +81,14 @@ ENV
       --memory 3072m --memory-swap 4096m --cap-drop ALL --security-opt no-new-privileges:true \
       -v "$PWD/bench/parsers/fixtures/docs:/docs:ro" -v "$PWD/index-load.py:/index-load.py:ro" \
       -v "$SPOOL":/var/lib/capy-parse --user "$worker_uid:10001" \
-      -e PYTHONPATH=/app capy-ingest-nonprod-pipeline:$SHA sleep 3600
+      capy-ingest-nonprod-pipeline:$SHA sleep 3600
+    # Use Dockerfile's pipeline sources. A PYTHONPATH override can silently
+    # load an older package cached in the image's site-packages.
+    docker exec "$p-worker" python -c '
+from pipeline.retrieval import chunking, indexing, store
+for module in (chunking, indexing, store):
+    if not module.__file__.startswith("/app/pipeline/pipeline/"):
+        raise SystemExit(f"Unexpected import path: {module.__file__}")'
     ;;
   down|down-shared)
     docker rm -fv "$p-worker" "$p-parser"

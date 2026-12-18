@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import multiprocessing
+import os
 import random
 import secrets
 import sys
@@ -22,7 +23,10 @@ from pipeline.retrieval import chunking, indexing, store
 
 
 def vector(text):
-    return random.Random(text).choices(VALUES, k=cfg.embedding_dim)
+    # A new seed simulates unseen vectors for the same parsed passages.
+    return random.Random(os.environ.get("BENCH_VECTOR_SEED", "") + text).choices(
+        VALUES, k=cfg.embedding_dim
+    )
 
 
 VALUES = [(n - 128) / 4096 for n in range(256)]

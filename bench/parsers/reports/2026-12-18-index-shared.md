@@ -1,5 +1,7 @@
 # Index publication and hybrid search during application load
 
+> **Superseded.** The first benchmark overrode the image’s Python module path. Its worker loaded an older packaged copy of the pipeline that issued each chunk and vector insert separately. The normal image uses two pipelined batches. Use the [corrected runs](2026-12-18-batched-index.md) for capacity estimates. The original results below describe the load that actually ran. The stack script now verifies its imports and reproduces the corrected path.
+
 The [isolated ingest test](2026-12-18-index.md) was repeated across the ingest and application machines on 18 December 2026. The PostgreSQL target was the same disposable database as the application load, reached via a temporary loopback SSH forward. The parser and pipeline processes ran on the ingest machine. Provider outputs remained deterministic stubs. The app benchmark and this driver had separate workspaces and users. They competed for the same database resources, with little direct contention on the same rows.
 
 ## Test windows in UTC
