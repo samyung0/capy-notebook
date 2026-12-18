@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import psycopg
@@ -24,30 +25,47 @@ probe = runpy.run_path("/tmp/index-replay.py")
 source = "postgres://capy:capy@127.0.0.1:16432/capy?sslmode=disable"
 rate = 20
 warmup = 10
-duration = 90
 documents = 4
 seed_rows = 1540
 
 
-def check(db):
+def check(db, expected=seed_rows):
     if not db.execute(
         "SELECT to_regclass('public.bench_paths_1218') IS NOT NULL"
     ).fetchone()[0]:
         raise SystemExit("Missing test sentinel")
     if (
         db.execute("SELECT count(*) FROM rag_chunk_vectors_2560").fetchone()[0]
-        != seed_rows
+        != expected
     ):
-        raise SystemExit("Expected exactly one seed book")
+        raise SystemExit("Unexpected number of seed vectors")
 
 
-def compare():
+def seed():
+    if cfg.dsn != source.replace("/capy?", "/benchseed?"):
+        raise SystemExit("Only the dedicated benchseed template is supported")
+    with psycopg.connect(cfg.dsn, autocommit=True) as db:
+        check(db, 0)
+        db.execute(
+            "INSERT INTO users(id,name,email) VALUES ('u_bench','Benchmark','bench@capynotebook.test')"
+        )
+        setup()
+        uid = secrets.token_hex(10)
+        stats = {"started": time.time(), "batches": {}}
+        asyncio.run(probe["replay"](stats, chunks, uid))
+        stats["finished"] = time.time()
+        check(db)
+        print(json.dumps(stats))
+
+
+def compare(writers=(2, 4, 4, 2), ramp=None):
     if cfg.dsn != source:
         raise SystemExit("Only the dedicated shared benchmark cluster is supported")
-    with probe["probe"]() as db:
+    template = "capy" if ramp is None else "benchseed"
+    with psycopg.connect(source.replace("/capy?", f"/{template}?")) as db:
         check(db)
     script = Path(__file__).resolve()
-    for trial, workers in enumerate((2, 4, 4, 2), 1):
+    for trial, workers in enumerate(writers, 1):
         name = "bench_idx_" + secrets.token_hex(8)
         target = source.replace("/capy?", f"/{name}?")
         with psycopg.connect(
@@ -55,13 +73,21 @@ def compare():
         ) as admin:
             # No FORCE or IF EXISTS. Only remove a database that we created ourselves.
             admin.execute(
-                sql.SQL("CREATE DATABASE {} TEMPLATE capy").format(sql.Identifier(name))
+                sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                    sql.Identifier(name), sql.Identifier(template)
+                )
             )
             try:
                 with psycopg.connect(target) as db:
                     check(db)
                 subprocess.run(
-                    [sys.executable, str(script), str(trial), str(workers)],
+                    [
+                        sys.executable,
+                        str(script),
+                        str(trial),
+                        str(workers),
+                        str(ramp or 0),
+                    ],
                     env={**os.environ, "DATABASE_URL": target},
                     check=True,
                 )
@@ -79,7 +105,7 @@ def write_book(number):
     # Same four vector sets across arms, different between books.
     os.environ["BENCH_VECTOR_SEED"] = f"writer-{number}:"
     stats = {"document": number, "batches": {}, "started": time.time()}
-    asyncio.run(probe["replay"](stats, chunks, secrets.token_hex(10), None))
+    asyncio.run(probe["replay"](stats, chunks, secrets.token_hex(10)))
     stats["finished"] = time.time()
     return stats
 
@@ -115,7 +141,8 @@ def metrics(values):
     }
 
 
-async def arm(trial, workers):
+async def arm(trial, workers, ramp):
+    duration = 130 if workers == 1 else 90
     name = cfg.dsn.split("/")[-1].split("?")[0]
     if not name.startswith("bench_idx_") or cfg.dsn != source.replace(
         "/capy?", f"/{name}?"
@@ -124,13 +151,18 @@ async def arm(trial, workers):
     ctx = multiprocessing.get_context("spawn")
     with (
         psycopg.connect(cfg.dsn, autocommit=True) as db,
-        ProcessPoolExecutor(workers, initializer=setup, mp_context=ctx) as pool,
+        (
+            ProcessPoolExecutor(workers, initializer=setup, mp_context=ctx)
+            if workers
+            else nullcontext()
+        ) as pool,
     ):
         check(db)
         queries = search_pool(db)
         before = probe["snapshot"](db)
         # Start all child processes before the first scheduled write.
-        list(pool.map(abs, range(workers)))
+        if pool:
+            list(pool.map(abs, range(workers)))
         rng = random.Random(42)
         latencies = []
         dispatch = []
@@ -145,6 +177,12 @@ async def arm(trial, workers):
                 raise ValueError("Query returned no results")
             return 1000 * (time.monotonic() - at)
 
+        # Align search warm-up with the last ten seconds of the gateway ramp.
+        if ramp:
+            delay = ramp + 134 - warmup - time.time()
+            if delay <= 0 or delay > 150:
+                raise ValueError("Expected a current gateway ramp start time")
+            await asyncio.sleep(delay)
         t0 = time.monotonic()
         wall = time.time()
         async with asyncio.TaskGroup() as group:
@@ -153,7 +191,11 @@ async def arm(trial, workers):
                 await asyncio.sleep(max(0, at - time.monotonic()))
                 if i == warmup * rate:
                     started = time.time()
-                    pending = [pool.submit(write_book, n) for n in range(documents)]
+                    pending = (
+                        [pool.submit(write_book, n) for n in range(documents)]
+                        if pool
+                        else []
+                    )
                     print(
                         f"trial {trial}, {workers} writers started {started}",
                         file=sys.stderr,
@@ -163,11 +205,11 @@ async def arm(trial, workers):
         finished = time.time()
         await store.close_pool()
         docs = [task.result() for task in pending]
-        elapsed = max(d["finished"] for d in docs) - started
+        elapsed = max(d["finished"] for d in docs) - started if docs else 0
         if elapsed > duration:
             raise ValueError("Increase duration to cover every writer")
         sql_stats = probe["deltas"](before, probe["snapshot"](db))
-        if len(sql_stats) != 2 or any(
+        if len(sql_stats) != (2 if workers else 0) or any(
             x["rows"] != documents * seed_rows for x in sql_stats.values()
         ):
             raise ValueError("Wrong number of indexed rows")
@@ -182,10 +224,13 @@ async def arm(trial, workers):
                     "started": started,
                     "finished": finished,
                     "batch_s": elapsed,
-                    "vectors_per_s": documents * seed_rows / elapsed,
+                    "vectors_per_s": documents * seed_rows / elapsed if docs else None,
                     "warmup": metrics(values[: warmup * rate]),
                     "fixed": metrics(replay),
-                    "during_batch": metrics(replay[: math.ceil(elapsed * rate)]),
+                    "first_90s": metrics(replay[: 90 * rate]),
+                    "during_batch": metrics(replay[: math.ceil(elapsed * rate)])
+                    if docs
+                    else None,
                     "dispatch": metrics(dispatch),
                     "windows_5s": [
                         metrics(replay[i : i + rate * 5])
@@ -202,5 +247,9 @@ async def arm(trial, workers):
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         compare()
+    elif sys.argv[1:] == ["seed"]:
+        seed()
+    elif sys.argv[1] == "mixed" and sys.argv[2] in ("0", "1", "2", "4"):
+        compare([int(sys.argv[2])], int(sys.argv[3]))
     else:
-        asyncio.run(arm(int(sys.argv[1]), int(sys.argv[2])))
+        asyncio.run(arm(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])))

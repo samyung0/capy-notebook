@@ -1,6 +1,6 @@
 # Two versus four concurrent book indexers
 
-**Four writers completed the batch 38% sooner and used nearly all the database host’s CPU.** Two writers finished the first book about 5 s sooner and kept search latency lower while writes were active. With a backlog and spare CPU, four writers made good use of the machine. Two writers look more suitable when the application needs CPU on the same host. A mixed test would be needed to choose a production limit.
+**Four writers completed the batch 38% sooner and used nearly all the database host’s CPU.** Two writers finished the first book about 5 s sooner and kept search latency lower while writes were active. With a backlog and spare CPU, four writers made good use of the machine. Two writers look more suitable when the application needs CPU on the same host. The [mixed test](2026-12-18-index-mixed.md) follows up with binary writes and concurrent app traffic.
 
 ## Results
 
@@ -38,7 +38,7 @@ The 18 December 2026 test paired a disposable PostgreSQL 16 + pgvector cluster o
 
 ## Reproduction
 
-1. Prepare the [shared runner and database](2026-12-18-batched-index.md#reproduction). Use a completely disposable cluster with `pg_stat_statements`, no other connections to `capy` and permission to create databases via the `postgres` maintenance database. Check that `public.bench_paths_1218` exists before starting. Keep the fixture and scripts in the shared scratch layout. The driver checks the expected test DSN, the sentinel and the starting vector count. It creates uniquely named temporary databases and drops only those clones.
+1. For the original text path use the code and runner at `b2159861b`. Prepare the [shared runner and database](2026-12-18-batched-index.md#reproduction). Use a completely disposable cluster with `pg_stat_statements`, no other connections to `capy` and permission to create databases via the `postgres` maintenance database. Check that `public.bench_paths_1218` exists before starting. Keep the fixture and scripts in the shared scratch layout. The driver checks the expected test DSN, the sentinel and the starting vector count. It creates uniquely named temporary databases and drops only those clones.
 2. With the parser ready and `worker="$BENCH_NAME-worker"`, run the following from the scratch directory. Sample the app database host separately during the reported batch intervals.
 
 ```sh
