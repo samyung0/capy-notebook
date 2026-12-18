@@ -602,6 +602,34 @@ python3 bench/gateway/scripts/overview-report.py "$out"
 The local fixture can also run alone. Optional `busy.jsonl` and `idle.jsonl`
 contain the same filtered records from the smaller setup-pressure check.
 
+#### Gateway connection pool and disk placement
+
+The [browsing phases](gateway/reports/2026-12-18-browsing-phases.md) compare
+the first requests after ramp-up with later traffic for 3,000 tabs.
+Follow the Overview trace procedure with a 134 s ramp and a 154 s hold,
+changing `POOL_MAX_CONNS` on the disposable stack before recreating the
+gateway. Restart the host sampler after each recreation. Keep a separate
+folder per run with `trace.json`, `overview.jsonl`, `samples.jsonl`, one
+`*.pool` file from `database-logs.py` and the non-stream API timing rows.
+With one full gateway log per trial, run the following from the repo root.
+
+```sh
+python3 bench/parsers/scripts/index-traffic.py <"$run/gateway.log" >"$run/traffic.jsonl"
+python3 bench/gateway/scripts/browsing-phases.py "$four" "$eight"
+```
+
+For the concurrent search comparison, also run the [search-only
+driver](parsers/reports/2026-12-18-index-hnsw.md#reproduction) on the
+same seeded template with the graph removed from each clone. Include
+`trial/results.json` under each run directory. Compare the SHA-256 digests
+of inputs and rankings within each group cloned from the same seed.
+
+For [cache disk placement](gateway/reports/2026-12-18-cache-disk.md), run
+`python3 bench/gateway/scripts/cache-disk.py "$first" "$second"` on an idle
+Linux host with two different mounted filesystems supporting direct reads.
+Use existing directories with at least 70 MiB available on each disk.
+The script writes and removes private temporary files.
+
 #### Shared study groups
 
 See the [3,000-tab query comparison and shared study results](gateway/reports/2026-12-18-query-comparison.md).

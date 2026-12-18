@@ -206,6 +206,10 @@ def render(values, environment, output, revision):
     app["DATABASE_URL"] = (
         f"postgres://capy:{quote(password, safe='')}@db:5432/capy?sslmode=disable"
     )
+    # Only pgxpool in the production gateway should see this driver option.
+    app["GATEWAY_DATABASE_URL"] = app["DATABASE_URL"]
+    if environment == "production":
+        app["GATEWAY_DATABASE_URL"] += "&pool_max_conns=8"
     # Tags the images and is checked by the host's deploy command.
     app["RELEASE_SHA"] = revision
     # Production pins the collaboration service to cores 2-3 of its 4 vCPU

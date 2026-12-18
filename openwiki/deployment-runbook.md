@@ -1214,9 +1214,9 @@ df -h /var/lib/docker
 docker system df -v | grep -E 'capy-(board-assets|collaboration-sources|pgdata)'
 ```
 
-Keep the cap well inside the free space the first command shows (at the
-source store's decision production had 50 of 75 GB free and UAT 29 of
-78 GB). To see what the cache holds after a deploy:
+Check space on the filesystem backing each volume. On production the two
+caches share a separate disk (below). On UAT both use the Docker data disk.
+To see what the cache holds after a deploy:
 
 ```bash
 c=$(docker ps -qf name=capy-server)
@@ -1227,6 +1227,70 @@ It prints `app 700` and the bytes held. First rollout, once per environment:
 set `BOARD_ASSET_CACHE_BYTES` in the GitHub environment (push
 `deploy/.env.uat` or `.env.prod` with the value) before the first deploy of a
 release that reads it, or the render refuses it.
+
+#### Gateway database pool
+
+`scripts/env/config.py render` derives `GATEWAY_DATABASE_URL` from the main
+database URL. Production adds `pool_max_conns=8` for the gateway’s main pgx
+pool. UAT retains pgx’s default. The migration job, collaboration and
+retrieval keep the original URL. No GitHub variable is needed for this
+setting. After deploying, the gateway’s `db pool waits` log lines should
+show `max=8` on production when a request waits for a connection. See the
+[browsing comparison](../bench/gateway/reports/2026-12-18-browsing-phases.md).
+
+#### Production cache disk
+
+On 2026-12-18 we provisioned the two named volumes below on the production
+host before its first deploy. PostgreSQL stays on the original disk.
+[Disk measurements](../bench/gateway/reports/2026-12-18-cache-disk.md)
+explain the placement. The board cache still needs its GitHub environment
+setting. The caps apply independently of where Docker mounts the files.
+
+The ext4 disk is mounted by ID in `/etc/fstab` with `nofail`. A boot can
+therefore succeed without it. Check the mount before deploying or investigating
+missing cache paths. The volume directories exist only on the mounted disk.
+If the mount is absent, restore it before starting the services. Creating the
+directories on the root filesystem would silently put cache traffic there.
+
+```bash
+disk=/mnt/HC_Volume_107931168
+findmnt -M "$disk" -S /dev/disk/by-id/scsi-0HC_Volume_107931168 -t ext4
+df -h "$disk" /var/lib/docker
+docker volume inspect capy-board-assets capy-collaboration-sources \
+  --format '{{.Name}} {{json .Options}}'
+stat -c '%u:%g %a %n' "$disk"/capy-{board-assets,collaboration-sources}
+```
+
+On a **fresh production host only**, mount the intended disk and provision
+both names before Compose creates ordinary local volumes. Use the actual
+device ID and mount path on a replacement host. These commands expect absent
+directories and absent Docker volume records. Keep existing volumes during
+normal updates and avoid pruning unused volumes between deploys.
+
+```bash
+set -eu
+disk=/mnt/HC_Volume_107931168
+findmnt -M "$disk" -S /dev/disk/by-id/scsi-0HC_Volume_107931168 -t ext4
+for name in capy-board-assets capy-collaboration-sources; do
+  test ! -e "$disk/$name"
+  if docker volume inspect "$name" >/dev/null 2>&1; then exit 1; fi
+done
+for name in capy-board-assets capy-collaboration-sources; do
+  case "$name" in
+    capy-board-assets) uid=10001 ;;
+    capy-collaboration-sources) uid=65534 ;;
+  esac
+  install -d -m 0700 -o "$uid" -g "$uid" "$disk/$name"
+  docker volume create --driver local --opt type=none --opt o=bind \
+    --opt device="$disk/$name" --label com.docker.compose.project=capy \
+    --label "com.docker.compose.volume=${name//-/_}" "$name"
+done
+```
+
+The labels match project `capy` and the keys in `deploy/docker-compose.prod.yml`.
+The gateway uses UID 10001 and collaboration uses UID 65534. Each volume's
+device should point to its own directory under the mount. Verify the running
+containers' mount paths after first deploy.
 
 ### 1.2 A/AAAA instead of a tunnel
 

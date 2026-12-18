@@ -180,6 +180,27 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(app["OPENAI_API_KEY"], "")
             self.assertEqual(Path(temp, "uat.queue.env").stat().st_mode & 0o777, 0o600)
 
+    def test_only_production_gateway_uses_eight_connections(self):
+        values = {
+            key: "explicit"
+            for key, rule in config.MANIFEST.items()
+            if rule.get("required_for")
+        }
+        values.update(
+            POSTGRES_PASSWORD="a@&b",
+            CAPY_PRIVATE_BIND_ADDRESS="10.77.0.3",
+            CLERK_PUBLISHABLE_KEY="pk_public",
+            DEPLOYMENT_APP_URL="https://example.com",
+        )
+        shared = "postgres://capy:a%40%26b@db:5432/capy?sslmode=disable"
+        for env, suffix in (("production", "&pool_max_conns=8"), ("uat", "")):
+            with self.subTest(env=env), tempfile.TemporaryDirectory() as temp:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    config.render(values, env, temp, "a" * 40)
+                app = config.parse_dotenv(Path(temp, "app.env").read_text())
+                self.assertEqual(app["DATABASE_URL"], shared)
+                self.assertEqual(app["GATEWAY_DATABASE_URL"], shared + suffix)
+
     def test_render_writes_the_app_env_compose_reads(self):
         """app.env becomes the host's stack.env: private, literal single-quoted
         values Compose never interpolates, the exact RELEASE_SHA line the deploy
@@ -200,6 +221,7 @@ class ConfigTest(unittest.TestCase):
         )
         derived = {
             "DATABASE_URL",
+            "GATEWAY_DATABASE_URL",
             "RELEASE_SHA",
             "COLLABORATION_CPUSET",
             "COLLABORATION_ENGINE_SAVE_PROCESSES",
