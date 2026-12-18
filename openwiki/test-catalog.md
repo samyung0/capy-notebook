@@ -9,6 +9,8 @@ tags: [testing, vitest, go, python, playwright, e2e, perf]
 
 - [Gateway and database load](../bench/README.md#browsing-ink-and-postgresql) covers signed-in browsing, document uploads, saved Yjs strokes and PostgreSQL query and pool costs on disposable infrastructure. The [shared study benchmark](../bench/README.md#shared-study-groups) checks overlapping visits in groups of 30 and durable text and ink.
 - [Index publication and search](../bench/parsers/reports/2026-12-18-batched-index.md) checks parsed bundles through stored vectors and first hybrid results while replaying searches against the application benchmark database.
+- [Learning Overview trace](../bench/README.md#learning-overview-traces) measures pool acquisition and query time under browsing load and scales the store fixture from one to ten workspaces.
+- [Indexer concurrency](../bench/parsers/reports/2026-12-18-index-concurrency.md) compares two and four book writers under search traffic. [Halfvec quality](../bench/rag/reports/2026-12-18-halfvec-quality.md) compares binary encoding with current text conversion on cached vectors.
 
 **Skipped while files are view-only** (Q852 A, Q853 A; `sourceupload.FilesEditable`):
 every test that edits a file is skipped while the switch is off, with one

@@ -577,6 +577,31 @@ docker compose exec -T db psql -U capy -XAt <database-ink.sql >canvases.jsonl
 node peer.bundle.mjs verify-ink boards.ink <canvases.jsonl >boards.inkcheck
 ```
 
+#### Learning Overview traces
+
+The [Overview breakdown](gateway/reports/2026-12-18-overview.md) separates
+pool acquisition from query time. Use the Go overlay only for the disposable
+stack. From the repo root, replace the gateway build step above with
+
+```sh
+out=$(mktemp -d)
+python3 bench/gateway/scripts/overview-overlay.py "$out"
+pnpm test:go -- -overlay="$out/overlay.json" ./internal/store -run '^TestOverviewTrace$' -v >"$out/fixture.log" 2>&1
+(cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -overlay="$out/overlay.json" -tags loadtest -o "$out/api-bin" ./cmd/api)
+```
+
+Run the browsing step above as `trace`. Retain the entire gateway log
+including stderr from just before ramp through drain. With `trace.json`
+from the generator and `fixture.log` in the same scratch directory, run
+
+```sh
+awk '/^overview-trace / {print $2}' "$out/gateway.log" >"$out/overview.jsonl"
+python3 bench/gateway/scripts/overview-report.py "$out"
+```
+
+The local fixture can also run alone. Optional `busy.jsonl` and `idle.jsonl`
+contain the same filtered records from the smaller setup-pressure check.
+
 #### Shared study groups
 
 See the [3,000-tab query comparison and shared study results](gateway/reports/2026-12-18-query-comparison.md).
@@ -669,6 +694,8 @@ and the untested claims.
 
 See the [corrected isolated and shared database runs](parsers/reports/2026-12-18-batched-index.md)
 for parser-to-search latency, stage costs and reproduction instructions.
+The [concurrency comparison](parsers/reports/2026-12-18-index-concurrency.md)
+measures four books with two and four writers alongside search.
 
 Needs the dedicated ingest host. `scripts/accuracy_report.py` decides OCR mode
 by rendering pages with bounding boxes for side-by-side review; the `bench_*`
@@ -787,6 +814,9 @@ from their page reads.
 results.
 
 ### rag
+
+The [binary halfvec study](rag/reports/2026-12-18-halfvec-quality.md)
+compares encoding cost, precision and rankings on frozen multilingual embeddings.
 
 The pending-hints eval (`rag/scripts/hints_eval_*.py`, fixtures in
 `rag/fixtures/hints-eval/`, findings in

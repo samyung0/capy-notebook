@@ -16,7 +16,9 @@ The production decision records are:
 
 The [pipelined index measurements](reports/2026-12-18-batched-index.md) cover
 the 610-page textbook with and without application load on the same database,
-28-file bursts and a benchmark-only binary vector adapter.
+28-file bursts and a benchmark-only binary vector adapter. The
+[writer comparison](reports/2026-12-18-index-concurrency.md) measures
+two and four concurrent book indexers against the same starting database.
 
 The [resource review](reports/2026-12-12-ingest-resource-review.md) profiles
 the parser, worker and scan queue. The [implementation and capacity results](reports/2026-12-12-ingest-implementation.md)
