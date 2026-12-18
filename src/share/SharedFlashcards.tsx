@@ -1,8 +1,12 @@
-import { useEffect, useRef } from 'react';
-import { anonymousFlashcardAssetUrl } from '@/api/anonymous';
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  anonymousFlashcardAssetUrl,
+  anonymousFlashcardFilm,
+} from '@/api/anonymous';
 import type { AnonymousFlashcards } from '@/api/types';
 import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
+import { PublicFilmContext } from '@/features/films/publicFilm';
 import { useKeptFlashcardRun } from '@/features/flashcards/flashcardRun';
 import { StudyBody } from '@/features/flashcards/StudyBody';
 import { AssetUrlContext } from '@/features/materials/MediaAssetView';
@@ -37,6 +41,12 @@ export function SharedFlashcards({
   const kept = useKeptFlashcardRun('share', setId, set.cards, {
     afterHydration: true,
   });
+  // Its cards' films play through the set's own link.
+  const readFilm = useMemo(
+    () => (fileId: string, signal: AbortSignal) =>
+      anonymousFlashcardFilm(token, fileId, signal),
+    [token]
+  );
 
   useEffect(() => {
     localCardStates(setId)
@@ -71,39 +81,41 @@ export function SharedFlashcards({
     <AssetUrlContext.Provider
       value={(assetId) => anonymousFlashcardAssetUrl(token, assetId)}
     >
-      <StudyBody
-        byline={
-          <PublicByline
-            author={set.author}
-            description={set.description}
-            tags={set.tags}
-            updatedAt={set.updatedAt}
-          />
-        }
-        cards={set.cards}
-        footer={
-          <p className="t-meta text-center text-fg-muted">
-            {m.flashcards_saved_in_browser()}
-          </p>
-        }
-        frame={Reader}
-        key={kept.ready && kept.resume ? 'kept' : 'server'}
-        name={set.name}
-        onFinished={(total) =>
-          track('flashcards_study_finished', {
-            cardCountBucket: cardCountBucket(total),
-            source: 'share',
-          })
-        }
-        onRate={(card, rating, _attempt, run) => {
-          kept.keep(run);
-          void save(card.id, rating);
-        }}
-        onRestart={kept.forget}
-        provenance={set.provenance}
-        resume={kept.resume}
-        trail={[]}
-      />
+      <PublicFilmContext.Provider value={readFilm}>
+        <StudyBody
+          byline={
+            <PublicByline
+              author={set.author}
+              description={set.description}
+              tags={set.tags}
+              updatedAt={set.updatedAt}
+            />
+          }
+          cards={set.cards}
+          footer={
+            <p className="t-meta text-center text-fg-muted">
+              {m.flashcards_saved_in_browser()}
+            </p>
+          }
+          frame={Reader}
+          key={kept.ready && kept.resume ? 'kept' : 'server'}
+          name={set.name}
+          onFinished={(total) =>
+            track('flashcards_study_finished', {
+              cardCountBucket: cardCountBucket(total),
+              source: 'share',
+            })
+          }
+          onRate={(card, rating, _attempt, run) => {
+            kept.keep(run);
+            void save(card.id, rating);
+          }}
+          onRestart={kept.forget}
+          provenance={set.provenance}
+          resume={kept.resume}
+          trail={[]}
+        />
+      </PublicFilmContext.Provider>
     </AssetUrlContext.Provider>
   );
 }

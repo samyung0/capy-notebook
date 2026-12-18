@@ -32,7 +32,7 @@ export function useLiveSetCards(
       void Promise.all([
         import('@/features/collaboration/itemRoom'),
         import('./liveSet'),
-      ]).then(([{ openItemRoom }, { readCards, setScope }]) => {
+      ]).then(([{ openItemRoom }, { liveCards }]) => {
         if (cancelled) return;
         // Shared with another copy of the set in the note (r6 S-2).
         const { close: leave, room } = openItemRoom(setId, {
@@ -42,17 +42,17 @@ export function useLiveSetCards(
           read: true,
         });
         joined.current = room;
+        const cards = liveCards(room.doc);
         const update = () => {
-          if (room.getSnapshot().synced) setLive(readCards(room.doc));
+          if (room.getSnapshot().synced) setLive(cards.snapshot());
         };
         const unsubscribe = room.subscribe(update);
-        const scope = setScope(room.doc);
-        scope.observeDeep(update);
+        const stop = cards.subscribe(update);
         update();
         close = () => {
           if (joined.current === room) joined.current = null;
           unsubscribe();
-          scope.unobserveDeep(update);
+          stop();
           leave();
         };
       });

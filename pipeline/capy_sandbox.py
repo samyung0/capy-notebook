@@ -176,9 +176,8 @@ def _collect(
     timeout_s: float,
     max_output: int | None,
 ) -> tuple[bytes, bytes]:
-    """The child's stdout and stderr tail once it exits. Its group is killed
-    then (whatever it left behind), before the child is reaped: until then
-    the group id is still its own."""
+    """Collect stdout and the stderr tail. With waitid, clean up the group
+    before reaping. A portable wait reaps directly and releases the PID."""
     deadline = time.monotonic() + timeout_s
     done, over = threading.Event(), threading.Event()
     out, err = bytearray(), bytearray()
@@ -196,7 +195,7 @@ def _collect(
 
     def wait() -> None:
         try:
-            if os.name == "posix":
+            if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
                 os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
             else:
                 process.wait()
@@ -243,6 +242,9 @@ def _collect(
 
 
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
+    # Portable wait() already reaped the child. Its pid may be reused.
+    if process.returncode is not None:
+        return
     if os.name != "posix":
         process.kill()
         return

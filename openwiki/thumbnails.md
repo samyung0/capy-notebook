@@ -104,7 +104,11 @@ fetch. The signature lifetime controls new requests.
   members and link/public readers alike), the workspace recent grid
   (`GET /api/workspaces/{id}/recent`, the same readers), trash rows of kind `source_file`
   (`GET /api/trash`). A live film's single-file response also carries the link for
-  embedded playback without WebGPU (Epo 2026-12-13). Other single-file
+  embedded playback without WebGPU (Epo 2026-12-13) and for a flashcard film's
+  still (Epo 2026-12-18); a shared page's film read
+  (`/api/public/{notes|flashcards}/{token}/films/{fileId}`) carries it as
+  `thumbnailUrl` under that read's own rule
+  ([access](authorization-permissions-lifecycles.md)). Other single-file
   responses and global search use a kind icon and carry no link.
 - The rule is that the link follows the file's read access. Handlers sign only
   rows their access-scoped queries already returned for the caller, so a link
@@ -216,7 +220,7 @@ already has `DATABASE_URL`).
 | ---- | ------- |
 | `note` | `{kind, blocks}`: up to 8 blocks and 600 characters of text in total. Blocks: `{t:'h', text, level}`, `{t:'p', text}`, `{t:'ul', items}` (consecutive list items of any bullet style), `{t:'todo', items:[{done, text}]}`, `{t:'table', rows}` (4 x 4 at most; a row without cells is `[]`, never null), `{t:'math', tex}`, `{t:'code', text, lang?}` (6 lines at most), `{t:'quote', text}`, `{t:'image'}` (a marker). Callouts, columns and toggles are read through; dividers, tables of contents, media, embeds, diagrams, charts and study blocks are skipped. An empty note has `blocks: []`. |
 | `quiz` | `{kind, questionCount, first?}` with `first = {type, stem, options?, prompts?, itemCount?, hasChart?}`: `type` is the first question's first part answer type; `stem` is that part's text, or the question stem when the part has none, cut to 200 characters (a gaps blank becomes `\u0001`); mcq `options` keep their stored order (they carry no key); `hasChart` when the stem or the part holds a chart or graph. Readers of a list never get quiz keys, so a matching question shows only its left-hand `prompts` (stored order) and an ordering question only its `itemCount`: the right-hand values with any pairing, and the items in any order, could be the answer. Epo approved this rule on 2026-10-11 (`TestPreviewHidesTheAnswerKey`, a security regression test). Options and prompts keep at most 4 entries of 60 characters. |
-| `flashcards` | `{kind, cardCount, first?: {front, hasImage}}`, the front whole (its cap is 200 characters) |
+| `flashcards` | `{kind, cardCount, hasVisual?, first?: {front, hasImage}}`, the front whole (its cap is 200 characters). `hasVisual` is true for a picture or film on either face of any card. New canvas placements use this flag for height. Until a content write refreshes an older preview, only the first front's image is known. |
 | `mindmap`, `diagram` | `{kind, source}`, the Mermaid source cut to 1 KB on a line boundary |
 
 Material previews do not draw editor images (an image's small copy is for
@@ -258,6 +262,10 @@ which drew only icons before. Audio gets none.
   480 px wide (narrower images are not enlarged; 200 px before 2026-12-08),
   cut at 960 px tall from the top, flattened on white, JPEG quality 70. A 2400 x 2400
   photo took about 280 ms and came out at 9.5 KB (developer PC, 2026-10-29).
+- Opaque PNGs and WebPs decoded as RGBA or NRGBA exactly 960 or 1440 px wide with a height that
+  reduces evenly to at most 960 px use a 2 × 2 or 3 × 3 block average.
+  Transparency, odd remainders and cropping use the general scaler.
+  [Local costs and visual checks](../bench/editor/reports/2026-12-17-editor-thumbnails.md).
 - A small room, after the response: at most two batches at once (an upload is
   one image, an agent write all its figures, made one after another), each
   image's put within 3 s (`assetthumb.PutWindow`). A batch that finds both

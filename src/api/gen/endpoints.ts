@@ -9478,6 +9478,58 @@ const res = await fetch(getCreateEmbeddedMaterialUrl(id),
 
 
 
+export type getMaterialFilmResponse200 = {
+  data: AnonymousFilm
+  status: 200
+}
+
+export type getMaterialFilmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getMaterialFilmResponseSuccess = (getMaterialFilmResponse200) & {
+  headers: Headers;
+};
+export type getMaterialFilmResponseError = (getMaterialFilmResponseDefault) & {
+  headers: Headers;
+};
+
+export type getMaterialFilmResponse = (getMaterialFilmResponseSuccess | getMaterialFilmResponseError)
+
+export const getGetMaterialFilmUrl = (id: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/materials/${id}/films/${fileId}`
+}
+
+/**
+ * @summary Get a film a shared note or set links, for a signed-in reader who may view it
+ */
+export const getMaterialFilm = async (id: string,
+    fileId: string, options?: RequestInit): Promise<getMaterialFilmResponse> => {
+
+  const res = await fetch(getGetMaterialFilmUrl(id,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getMaterialFilmResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getMaterialFilmResponse
+}
+
+
+
 export type setMaterialHiddenResponse200 = {
   data: HiddenBody
   status: 200
@@ -10985,6 +11037,58 @@ export const getAnonymousFlashcardAsset = async (token: string,
 
   const data: getAnonymousFlashcardAssetResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getAnonymousFlashcardAssetResponse
+}
+
+
+
+export type getAnonymousFlashcardFilmResponse200 = {
+  data: AnonymousFilm
+  status: 200
+}
+
+export type getAnonymousFlashcardFilmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getAnonymousFlashcardFilmResponseSuccess = (getAnonymousFlashcardFilmResponse200) & {
+  headers: Headers;
+};
+export type getAnonymousFlashcardFilmResponseError = (getAnonymousFlashcardFilmResponseDefault) & {
+  headers: Headers;
+};
+
+export type getAnonymousFlashcardFilmResponse = (getAnonymousFlashcardFilmResponseSuccess | getAnonymousFlashcardFilmResponseError)
+
+export const getGetAnonymousFlashcardFilmUrl = (token: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/public/flashcards/${token}/films/${fileId}`
+}
+
+/**
+ * @summary Get a film a shared set’s card links, owned by the set’s owner
+ */
+export const getAnonymousFlashcardFilm = async (token: string,
+    fileId: string, options?: RequestInit): Promise<getAnonymousFlashcardFilmResponse> => {
+
+  const res = await fetch(getGetAnonymousFlashcardFilmUrl(token,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAnonymousFlashcardFilmResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getAnonymousFlashcardFilmResponse
 }
 
 

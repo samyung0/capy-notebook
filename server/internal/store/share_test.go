@@ -631,8 +631,9 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 			[]string{sourceUserID, targetUserID})
 	})
 
+	// A set clone keeps a card's film link: the reader's access decides.
 	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{
-		ID: "source-card", Front: "front", Back: "back",
+		ID: "source-card", Front: "front", Back: "back", BackFilm: &materialdoc.CardFilm{FileID: "f_film"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -654,6 +655,9 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 	}
 	if len(clonedCards) != 1 || clonedCards[0].ID == "source-card" {
 		t.Fatalf("clone current content card IDs were not rewritten: %#v", clonedCards)
+	}
+	if film := clonedCards[0].BackFilm; film == nil || film.FileID != "f_film" {
+		t.Fatalf("set clone dropped its card film: %+v", clonedCards[0])
 	}
 }
 
@@ -820,5 +824,89 @@ func TestCloneCarriesProvenanceThroughBothPaths(t *testing.T) {
 		files[0].Provenance.Books[0].ID != "ahss" ||
 		files[0].Provenance.License != "CC BY-SA 4.0" {
 		t.Fatalf("workspace clone file provenance = %+v", files)
+	}
+}
+
+// A workspace clone points a card face's film at the film file's copy, and
+// drops a film it did not copy, along with the visual in its set's preview.
+func TestWorkspaceCloneMovesCardFilms(t *testing.T) {
+	s := openMaterialTestStore(t)
+	ctx := context.Background()
+	ownerID := newBlobTestUser(t, s, "u_card_film_source")
+	targetID := newBlobTestUser(t, s, "u_card_film_target")
+	workspace, err := s.CreateWorkspace(ctx, ownerID, WorkspaceCreate{Name: "Films", Tags: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx,
+		`UPDATE workspaces SET privacy='public', share_role='editor' WHERE id=$1`, workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	filmID := uid("f")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO files
+		(id, workspace_id, user_id, created_by, name, kind, status, size_bytes, blob_path)
+		VALUES ($1,$2,$3,$3,'wave.cmv','film','ready',10,'films/' || $1)`,
+		filmID, workspace.ID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	// A trashed film is not copied: the card that held it keeps its text.
+	trashedID := uid("f")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO files
+		(id, workspace_id, user_id, created_by, name, kind, status, size_bytes, blob_path,
+			trashed_at, trash_episode_id, purge_after)
+		VALUES ($1,$2,$3,$3,'gone.cmv','film','ready',10,'films/' || $1,
+			now(), 'ep_gone', now() + interval '30 days')`,
+		trashedID, workspace.ID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	for title, film := range map[string]string{"Waves": filmID, "Gone": trashedID} {
+		content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{
+			{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: film}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateMaterial(ctx, Material{
+			CreatedBy: ownerID, WorkspaceID: workspace.ID, WorkspaceName: workspace.Name,
+			Kind: "flashcards", Title: title, Content: content,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clone, err := s.CloneWorkspace(ctx, targetID, workspace.ID, WorkspaceCreate{Name: "Clone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.ListFiles(ctx, "", clone.ID)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("cloned files = %+v, %v", files, err)
+	}
+	refs, err := s.ListMaterialRefs(ctx, "", clone.ID)
+	if err != nil || len(refs) != 2 {
+		t.Fatalf("cloned materials = %+v, %v", refs, err)
+	}
+	for _, ref := range refs {
+		set, err := s.GetMaterial(ctx, ref.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cards, err := materialdoc.ExtractFlashcards(set.Content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var preview struct{ HasVisual bool }
+		if err := s.pool.QueryRow(ctx, `SELECT preview FROM materials WHERE id=$1`, ref.ID).Scan(&preview); err != nil {
+			t.Fatal(err)
+		}
+		if ref.Title == "Gone" {
+			// Its only visual was the dropped film, so its preview shows none.
+			if cards[0].Film != nil || cards[0].Front != "Wave" || preview.HasVisual {
+				t.Fatalf("set without its film = %+v, preview %+v", cards, preview)
+			}
+			continue
+		}
+		if cards[0].Film == nil || cards[0].Film.FileID != files[0].ID || files[0].ID == filmID || !preview.HasVisual {
+			t.Fatalf("cloned card = %+v, preview %+v; want the film's copy %s", cards, preview, files[0].ID)
+		}
 	}
 }

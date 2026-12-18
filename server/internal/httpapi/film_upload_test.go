@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -55,27 +56,59 @@ func TestFilmUploadsAreCheckedAndStoredReady(t *testing.T) {
 	}
 }
 
-func TestSharedNoteFilms(t *testing.T) {
-	ctx := t.Context()
-	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+// uploadFilm uploads the test film to a new workspace of user's and returns
+// its file id.
+func uploadFilm(t *testing.T, th thumbnailHarness, user string) string {
+	t.Helper()
 	film, err := os.ReadFile("../cmvfile/testdata/drawn.cmv")
 	if err != nil {
 		t.Fatal(err)
 	}
-	upload := func(user string) string {
-		const octet = "application/octet-stream"
-		meta := sourceMeta("circle.cmv", octet, len(film))
-		meta["filmDisplay"] = store.FilmDisplay{Transparent: true}
-		rec := postUpload(t, th.h, sourceUploads(userWorkspace(t, th, user)), user, meta, octet, film)
-		expectStatus(t, rec, http.StatusCreated, "upload a film")
-		var file store.File
-		if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil {
-			t.Fatal(err)
-		}
-		return file.ID
+	const octet = "application/octet-stream"
+	meta := sourceMeta("circle.cmv", octet, len(film))
+	meta["filmDisplay"] = store.FilmDisplay{Transparent: true}
+	rec := postUpload(t, th.h, sourceUploads(userWorkspace(t, th, user)), user, meta, octet, film)
+	expectStatus(t, rec, http.StatusCreated, "upload a film")
+	var file store.File
+	if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil {
+		t.Fatal(err)
 	}
-	own, other := upload("u_owner"), upload("u_other")
-	value := []map[string]any{}
+	return file.ID
+}
+
+// readSharedFilm reads a film through a share token's film route.
+func readSharedFilm(t *testing.T, th thumbnailHarness, path string, status int) []byte {
+	t.Helper()
+	rec := doReq(t, th.h, http.MethodGet, path, "", nil)
+	expectStatus(t, rec, status, "read shared film")
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("film link could be cached")
+	}
+	return rec.Body.Bytes()
+}
+
+func TestSharedNoteFilms(t *testing.T) {
+	ctx := t.Context()
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	own, other, carded := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other"), uploadFilm(t, th, "u_owner")
+	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "note", Title: "Films", Content: noteTestContent(t, "# Films")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1", note.ID) })
+	// The note's embedded set links a third film from a card's back.
+	set, err := th.st.CreateEmbeddedMaterial(ctx, "u_owner", note.ID, store.EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"Wave", ""}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", BackFilm: &materialdoc.CardFilm{FileID: carded}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, set.ID, store.MaterialPatch{Content: &cards, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	value := []map[string]any{materialdoc.MaterialRefNode(set.ID, "flashcards")}
 	for _, id := range []string{own, other} {
 		value = append(value, map[string]any{"id": "block_" + id, "type": "film", "fileId": id, "children": []any{map[string]any{"text": ""}}})
 	}
@@ -83,20 +116,13 @@ func TestSharedNoteFilms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "note", Title: "Films", Content: content})
-	if err != nil {
+	if _, err := th.st.UpdateMaterial(ctx, note.ID, store.MaterialPatch{Content: &content, UpdatedBy: "u_owner"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1", note.ID) })
 	token := store.ShareToken(nil, note.ID)
 	read := func(id string, status int) []byte {
 		t.Helper()
-		rec := doReq(t, th.h, http.MethodGet, "/api/public/notes/"+token+"/films/"+id, "", nil)
-		expectStatus(t, rec, status, "read shared film")
-		if rec.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("film link could be cached")
-		}
-		return rec.Body.Bytes()
+		return readSharedFilm(t, th, "/api/public/notes/"+token+"/films/"+id, status)
 	}
 	read(own, http.StatusNotFound)
 	if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", note.ID, "", store.PrivacyLink); err != nil {
@@ -110,6 +136,7 @@ func TestSharedNoteFilms(t *testing.T) {
 	if err := json.Unmarshal(raw, &link); err != nil || link.URL == "" || !link.FilmDisplay.Transparent {
 		t.Fatalf("film link: %s (%v)", raw, err)
 	}
+	read(carded, http.StatusOK)
 	read(other, http.StatusNotFound)
 	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=now(), trash_episode_id='test', purge_after=now()+interval '1 day' WHERE id=$1", own); err != nil {
 		t.Fatal(err)
@@ -123,4 +150,150 @@ func TestSharedNoteFilms(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(own, http.StatusNotFound)
+	read(carded, http.StatusNotFound)
+}
+
+// A shared set's visitor plays a film one of its cards links, owned by the
+// set's owner, with the film's first frame for the card's still.
+func TestSharedSetFilms(t *testing.T) {
+	ctx := t.Context()
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	own, other, unlinked := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other"), uploadFilm(t, th, "u_owner")
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET thumbnail_key='thumbs/' || id || '/first.webp' WHERE id=$1", own); err != nil {
+		t.Fatal(err)
+	}
+	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{
+		{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: own}},
+		{ID: "d", BackFilm: &materialdoc.CardFilm{FileID: other}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "flashcards", Title: "Waves", Content: content, Privacy: store.PrivacyLink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1", set.ID) })
+	token := store.ShareToken(nil, set.ID)
+	raw := readSharedFilm(t, th, "/api/public/flashcards/"+token+"/films/"+own, http.StatusOK)
+	var link httpapi.AnonymousFilm
+	if err := json.Unmarshal(raw, &link); err != nil || link.URL == "" || link.ThumbnailURL == nil || *link.ThumbnailURL == "" {
+		t.Fatalf("film link: %s (%v)", raw, err)
+	}
+	readSharedFilm(t, th, "/api/public/flashcards/"+token+"/films/"+unlinked, http.StatusNotFound)
+	readSharedFilm(t, th, "/api/public/flashcards/"+token+"/films/"+other, http.StatusNotFound)
+}
+
+// A signed-in reader who may view a shared note or set, with no access to its
+// films' files, plays the films it links through the item, under the
+// signed-out checks (Epo 2026-12-18).
+func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
+	ctx := t.Context()
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	own, carded, unlinked, other := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other")
+	note, embedded := filmNote(t, th, "", carded, own, other)
+	setCards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: own}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "flashcards", Title: "Waves", Content: setCards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1", set.ID) })
+	for _, id := range []string{note, set.ID} {
+		if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", id, "", store.PrivacyLink); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := th.st.RedeemShareToken(ctx, "u_viewer", store.ShareToken(nil, id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(user, material, film string, status int) {
+		t.Helper()
+		rec := sendJSON(t, th.h, http.MethodGet, "/api/materials/"+material+"/films/"+film, user, nil)
+		expectStatus(t, rec, status, "read "+film+" through "+material)
+		var link httpapi.AnonymousFilm
+		if status == http.StatusOK && (json.Unmarshal(rec.Body.Bytes(), &link) != nil || link.URL == "" || rec.Header().Get("Cache-Control") != "no-store") {
+			t.Fatalf("film link: %s", rec.Body)
+		}
+	}
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+own, "u_viewer", nil), http.StatusNotFound, "the reader's own read of the film")
+	read("u_viewer", note, own, http.StatusOK)
+	read("u_viewer", note, carded, http.StatusOK)
+	read("u_viewer", embedded, carded, http.StatusOK)
+	// Through the embedded set, only its own cards' films.
+	read("u_viewer", embedded, own, http.StatusNotFound)
+	read("u_viewer", set.ID, own, http.StatusOK)
+	read("u_viewer", note, other, http.StatusNotFound)
+	read("u_viewer", note, unlinked, http.StatusNotFound)
+	read("u_viewer", set.ID, carded, http.StatusNotFound)
+	read("u_editor", note, own, http.StatusNotFound)
+
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=now(), trash_episode_id='test', purge_after=now()+interval '1 day' WHERE id=$1", own); err != nil {
+		t.Fatal(err)
+	}
+	read("u_viewer", set.ID, own, http.StatusNotFound)
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=NULL, trash_episode_id=NULL, purge_after=NULL WHERE id=$1", own); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", note, "", store.PrivacyPrivate); err != nil {
+		t.Fatal(err)
+	}
+	read("u_viewer", note, own, http.StatusNotFound)
+	read("u_viewer", embedded, carded, http.StatusNotFound)
+
+	// A workspace note keeps the workspace's file visibility (Epo 2026-12-18,
+	// "Keep it out"): a member asking for a film hidden from members, through
+	// the note or a set embedded in it, is refused.
+	var ws string
+	if err := th.st.Pool().QueryRow(ctx, "UPDATE files SET hidden=true WHERE id=$1 RETURNING workspace_id", unlinked).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.Pool().Exec(ctx, "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, 'u_viewer', 'viewer')", ws); err != nil {
+		t.Fatal(err)
+	}
+	wsNote, wsSet := filmNote(t, th, ws, unlinked, unlinked)
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/materials/"+wsNote, "u_viewer", nil), http.StatusOK, "the member's read of the workspace note")
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+unlinked, "u_viewer", nil), http.StatusNotFound, "the member's own read of the hidden film")
+	read("u_viewer", wsNote, unlinked, http.StatusNotFound)
+	read("u_viewer", wsSet, unlinked, http.StatusNotFound)
+}
+
+// filmNote makes a note of u_owner's, in ws or standalone when ws is "", with
+// a film block for each of blocks and an embedded set whose card's back links
+// carded, and returns the note's and the set's ids.
+func filmNote(t *testing.T, th thumbnailHarness, ws, carded string, blocks ...string) (string, string) {
+	t.Helper()
+	ctx := t.Context()
+	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", WorkspaceID: ws, Kind: "note", Title: "Films", Content: noteTestContent(t, "# Films")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1 OR parent_material_id=$1", note.ID)
+	})
+	set, err := th.st.CreateEmbeddedMaterial(ctx, "u_owner", note.ID, store.EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"Wave", ""}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", BackFilm: &materialdoc.CardFilm{FileID: carded}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, set.ID, store.MaterialPatch{Content: &cards, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	value := []map[string]any{materialdoc.MaterialRefNode(set.ID, "flashcards")}
+	for _, id := range blocks {
+		value = append(value, map[string]any{"id": "block_" + id, "type": "film", "fileId": id, "children": []any{map[string]any{"text": ""}}})
+	}
+	content, err := materialdoc.Marshal(materialdoc.Envelope{SchemaVersion: materialdoc.SchemaVersion, Value: value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, note.ID, store.MaterialPatch{Content: &content, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	return note.ID, set.ID
 }

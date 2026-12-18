@@ -92,11 +92,27 @@ fn values() -> Vec<Any> {
             "assetId".to_owned(),
             Any::from(""),
         )])),
+        Any::from(std::collections::HashMap::from([(
+            "fileId".to_owned(),
+            Any::from("file_1"),
+        )])),
+        Any::from(std::collections::HashMap::from([
+            ("assetId".to_owned(), Any::from("asset_2")),
+            ("fileId".to_owned(), Any::from("file_1")),
+        ])),
     ]
 }
 
-const CARD_KEYS: [&str; 8] = [
-    "order", "front", "back", "image", "id", "answer", "type", "children",
+const CARD_KEYS: [&str; 9] = [
+    "order",
+    "front",
+    "back",
+    "image",
+    "backImage",
+    "id",
+    "answer",
+    "type",
+    "children",
 ];
 
 type Write = Box<dyn Fn(&Doc)>;

@@ -48,6 +48,7 @@ import type {
 } from '@/api/types';
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import { legacyOfficeTarget } from '@/features/files/fileUtils';
+import { isBlank } from '@/features/flashcards/content';
 import { parseFlashcardsBlock } from '@/features/materials/blocks';
 import {
   createMaterialDocument,
@@ -1035,6 +1036,45 @@ const mockTakesCapture = (f: { kind: string; name: string }) =>
  * reads as not found. */
 const viewOnlyAnswer = () => new HttpResponse(null, { status: 404 });
 
+/** A shared page's film: the owner's ready film, when the page links it. */
+function anonymousFilm(fileId: string, linked: boolean) {
+  const file = db.files.find(
+    (row) =>
+      row.id === fileId &&
+      row.kind === 'film' &&
+      !row.trash &&
+      row.status === 'ready'
+  );
+  const owned = file?.workspaceId
+    ? db.workspaces.some(
+        (ws) => ws.id === file.workspaceId && ws.role === 'owner'
+      )
+    : file?.isPayer;
+  const link = file && db.fileLinks[file.id];
+  if (!file || !owned || !link || !linked)
+    return HttpResponse.json({ message: 'not found' }, { status: 404 });
+  return HttpResponse.json(
+    {
+      filmDisplay: file.filmDisplay,
+      thumbnailUrl: file.thumbnailUrl,
+      url: link.url,
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+/** Whether a set's written cards (as a share page reads them) link a film. */
+const cardsLinkFilm = (sets: Material[], fileId: string) =>
+  sets.some((set) =>
+    db
+      .cardsFromMaterial(set)
+      .some(
+        (card) =>
+          !isBlank(card) &&
+          (card.film?.fileId === fileId || card.backFilm?.fileId === fileId)
+      )
+  );
+
 export const handlers = [
   ...(db.FILES_EDITABLE
     ? []
@@ -1369,8 +1409,8 @@ export const handlers = [
       author: db.mockAuthor,
       cards: db
         .cardsFromMaterial(mt)
-        .filter(({ back, front }) => front.trim() || back.trim())
-        .map(({ back, front, id, image }) => ({ back, front, id, image })),
+        .filter((c) => !isBlank(c))
+        .map(({ materialId, revision, ...card }) => card),
       color: set.color,
       description: mt.description,
       id: set.id,
@@ -1380,33 +1420,27 @@ export const handlers = [
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/flashcards/:token/films/:fileId', ({ params }) => {
+    const set = anonymousMaterial(String(params.token), 'flashcards');
+    return anonymousFilm(
+      String(params.fileId),
+      !!set && cardsLinkFilm([set], String(params.fileId))
+    );
+  }),
   http.get('/api/public/notes/:token/films/:fileId', ({ params }) => {
     const note = anonymousMaterial(String(params.token), 'note');
-    const file = db.files.find(
-      (row) =>
-        row.id === params.fileId &&
-        row.kind === 'film' &&
-        !row.trash &&
-        row.status === 'ready'
-    );
-    const owned = file?.workspaceId
-      ? db.workspaces.some(
-          (ws) => ws.id === file.workspaceId && ws.role === 'owner'
-        )
-      : file?.isPayer;
-    const link = file && db.fileLinks[file.id];
-    if (
-      !file ||
-      !owned ||
-      !link ||
-      !note?.content.value.some(
-        (node) => node.type === 'film' && node.fileId === file.id
-      )
-    )
-      return HttpResponse.json({ message: 'not found' }, { status: 404 });
-    return HttpResponse.json(
-      { filmDisplay: file.filmDisplay, url: link.url },
-      { headers: { 'Cache-Control': 'no-store' } }
+    const fileId = String(params.fileId);
+    // Its own film blocks, or a film on its embedded sets' written cards.
+    return anonymousFilm(
+      fileId,
+      !!note &&
+        (note.content.value.some(
+          (node) => node.type === 'film' && node.fileId === fileId
+        ) ||
+          cardsLinkFilm(
+            noteEmbeds(note).filter((child) => child.kind === 'flashcards'),
+            fileId
+          ))
     );
   }),
   http.get('/api/public/notes/:token', ({ params }) => {
@@ -1427,13 +1461,8 @@ export const handlers = [
           : {
               cards: db
                 .cardsFromMaterial(child)
-                .filter(({ back, front }) => front.trim() || back.trim())
-                .map(({ back, front, id, image }) => ({
-                  back,
-                  front,
-                  id,
-                  image,
-                })),
+                .filter((c) => !isBlank(c))
+                .map(({ materialId, revision, ...card }) => card),
               id: child.id,
               kind: 'flashcards',
             }

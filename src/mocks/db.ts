@@ -440,7 +440,7 @@ export const workspaces: Workspace[] = [
     name: 'Spanish A2',
     privacy: 'private',
     role: 'owner',
-    sharePath: '/w/ws_demo_spanish2.mswSignature0000',
+    sharePath: '/w/ws_demo_spanish2.8498dOUHc8s4wG71',
     shareRole: 'viewer',
     tags: [],
     topicCount: 0,
@@ -2539,14 +2539,26 @@ const seedCards: Flashcard[] = [
     image: { assetId: 'asset_mock_cell_diagram' },
   },
   seedCard('c_3', 'dk_1', 'Ribosome', 'Site of protein synthesis.'),
-  seedCard('c_4', 'dk_1', 'Golgi apparatus', 'Packages and ships proteins.'),
+  // A picture on the back, and a film (one of Biology 101's) on a front.
+  {
+    ...seedCard(
+      'c_4',
+      'dk_1',
+      'Golgi apparatus',
+      'Packages and ships proteins.'
+    ),
+    backImage: { assetId: 'asset_mock_cell_diagram' },
+  },
   seedCard('c_7', 'dk_1', 'Lysosome', 'Digests waste with hydrolytic enzymes.'),
-  seedCard(
-    'c_8',
-    'dk_1',
-    'Endoplasmic reticulum',
-    'Rough ER makes proteins; smooth ER makes lipids.'
-  ),
+  {
+    ...seedCard(
+      'c_8',
+      'dk_1',
+      'Endoplasmic reticulum',
+      'Rough ER makes proteins; smooth ER makes lipids.'
+    ),
+    film: { fileId: 'f_bio_film_circle' },
+  },
   seedCard('c_5', 'dk_2', '∫ eˣ dx', 'eˣ + C'),
   seedCard('c_6', 'dk_2', '∫ 1/x dx', 'ln|x| + C'),
   seedCard('c_9', 'dk_2', '∫ cos x dx', 'sin x + C'),
@@ -3658,15 +3670,7 @@ seedFlashcardSets.forEach((d, i) => {
       capabilities: ownerCapabilities,
       color: d.color,
       content: createMaterialDocument([
-        flashcardsNode(
-          flashcardSetCards.map((c) => ({
-            back: c.back,
-            front: c.front,
-            id: c.id,
-            ...(c.image ? { image: c.image } : {}),
-          })),
-          d.id
-        ),
+        flashcardsNode(flashcardSetCards, d.id),
       ]),
       createdAt: days(5 + i),
       id: d.id,
@@ -3734,7 +3738,11 @@ materials.push(
       ...structuredClone(
         seedNotes
           .find((note) => note.id === 'mat_note_bio_feature_matrix')!
-          .value.filter((node) => ['img', 'chart', 'graph'].includes(node.type))
+          .value.filter(
+            (node) =>
+              !('assetId' in node && node.assetId === 'asset_model_glycine') &&
+              ['img', 'chart', 'graph'].includes(node.type)
+          )
       ),
       figure('plot_shared_growth', {
         series: [
@@ -4340,10 +4348,7 @@ export function cardsFromMaterial(mt: Material): Flashcard[] {
           ) as FlashcardsElement
         );
   return cards.map((c) => ({
-    back: c.back,
-    front: c.front,
-    id: c.id,
-    ...(c.image ? { image: c.image } : {}),
+    ...c,
     materialId: mt.id,
     revision: mt.revision,
   }));

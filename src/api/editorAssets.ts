@@ -3,6 +3,7 @@ import type { BoardJson } from '@/features/blocksuite/boardJson';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/errors';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
+import { hasModel } from '@/lib/modelPicture';
 import { api } from './client';
 import { uploadDirect } from './directUpload';
 import { materialQuery } from './hooks';
@@ -30,6 +31,7 @@ export interface ResolvedEditorAsset {
   expiresAt: string;
   /** The material the asset belongs to; a note's own images name it. */
   materialId?: string;
+  modelUrl?: string;
   name: string;
   purpose: EditorAssetPurpose;
   sizeBytes: number;
@@ -178,6 +180,7 @@ async function uploadAsset(
       m.editor_import_too_large({ mb: Math.round(maxBytes / 1024 / 1024) })
     );
   const metadata = {
+    ...(purpose === 'image' && (await hasModel(file)) && { model3d: true }),
     contentType: file.type,
     name: file.name,
     purpose,
@@ -227,9 +230,13 @@ export function checkEditorAssets(ids: string[], signal?: AbortSignal) {
 
 // One asset's link, for opening the original in a tab; the views load through
 // `checkEditorAssets` (assetLoader.ts).
-export function resolveEditorAsset(assetId: string, signal?: AbortSignal) {
+export function resolveEditorAsset(
+  assetId: string,
+  signal?: AbortSignal,
+  model = false
+) {
   return api.get<ResolvedEditorAsset>(
-    `/editor-assets/${encodeURIComponent(assetId)}/resolve`,
+    `/editor-assets/${encodeURIComponent(assetId)}/resolve${model ? '?model=1' : ''}`,
     {
       signal,
     }

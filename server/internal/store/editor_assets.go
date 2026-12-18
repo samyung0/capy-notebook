@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -682,7 +683,7 @@ func (s *Store) AdoptEditorAssets(
 		return nil, false, err
 	}
 	for _, asset := range copies {
-		newID := uid("asset")
+		newID := copiedAssetID(asset.ID)
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
 			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes, board)
@@ -1117,4 +1118,11 @@ func (s *Store) MissingEditorAssetIDs(ctx context.Context, ids []string) ([]stri
 		return nil, err
 	}
 	return scanIDs(rows)
+}
+
+func copiedAssetID(id string) string {
+	if strings.HasPrefix(id, "asset_model_") {
+		return uid("asset_model")
+	}
+	return uid("asset")
 }

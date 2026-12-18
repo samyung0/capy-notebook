@@ -608,6 +608,10 @@ test('a note browses and edits one embedded card at a time on a phone', async ({
   const action = (name: string) =>
     deck.getByRole('button', { exact: true, name });
   await expect(action(m.flashcards_edit_card())).toHaveText('Nucleus');
+  await expect(deck.getByText('Nucleus', { exact: true })).toHaveCSS(
+    'text-align',
+    'center'
+  );
   await expect(action(m.flashcards_edit_card())).toHaveCount(1);
   await action(m.action_next()).click();
   await expect(deck).toContainText('Mitochondria');
@@ -629,6 +633,7 @@ test('a note browses and edits one embedded card at a time on a phone', async ({
   await action(m.flashcards_add_card()).click();
   await front.fill('Lysosome');
   await dialog.locator('#card-back').fill('Digests cell waste');
+  await dialog.getByRole('tab', { name: m.editor_embed_preview() }).click();
   const previewFront = dialog.getByRole('button', {
     name: m.flashcards_show_answer(),
   });

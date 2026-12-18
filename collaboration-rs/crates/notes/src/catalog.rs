@@ -876,7 +876,7 @@ pub const ELEMENTS: &[Element] = &[
         shared_text: &[],
         shared_map: &[],
         shared_lists: &[],
-        assets: &["image.assetId"],
+        assets: &["image.assetId", "backImage.assetId"],
         resizable: false,
         children: &["flashcard_front", "flashcard_back"],
         materials: &["flashcards"],

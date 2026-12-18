@@ -2447,6 +2447,9 @@ test("a placed set fills its card, and its toolbar's Edit opens the set's own pa
   await misc.getByRole('button', { name: /Cell organelles/ }).click();
   const card = page.locator('capy-material-card');
   await expect(card).toContainText('Card 1 of 6');
+  // The second card holds a picture, even though the first is text only.
+  // Placement is in screen pixels, including the board's zoom.
+  expect((await card.boundingBox())?.height).toBeCloseTo(500, 0);
   // Its face takes the card's height: nothing to scroll (Epo 2026-11-13).
   const body = card.locator('.capy-card-body');
   await expect
@@ -3114,9 +3117,9 @@ test("the Canvas page's Misc lists every quiz with its workspace, and New opens 
       .locator('.card', { hasText: 'Shared cell biology quiz' })
       .locator('.ws')
   ).toHaveCount(0);
-  // The filter matches the workspace's name too.
+  // The filter matches the workspace's name too: Calculus II's two quizzes.
   await misc.getByRole('searchbox').fill('calc');
-  await expect(misc.locator('.card:not(.new)')).toHaveCount(1);
+  await expect(misc.locator('.card:not(.new)')).toHaveCount(2);
   await misc.getByRole('searchbox').fill('');
   // New makes one in no workspace (W1), places it and opens its editor in a dialog.
   await misc.getByRole('button', { name: 'New quiz' }).click();

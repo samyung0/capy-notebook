@@ -3,6 +3,7 @@ import { api, isApiError } from '@/api/client';
 import type { StoredDrawingLinks } from '@/api/types';
 import { toBase64 } from '@/features/blocksuite/base64';
 import type { BoardJson } from '@/features/blocksuite/boardJson';
+import { modelPicture } from '@/lib/modelPicture';
 import type { Answer } from '../grade';
 import { isDrawingValue, storedDrawingId } from './drawingValue';
 
@@ -42,12 +43,13 @@ function fetchLinks(id: string, again = false) {
  * again, once. */
 async function openLink(
   id: string,
-  pick: (links: StoredDrawingLinks) => string | undefined
+  pick: (links: StoredDrawingLinks) => string | undefined,
+  signal?: AbortSignal
 ) {
   const read = async (again: boolean) => {
     const links = await fetchLinks(id, again);
     const url = links === DRAWING_DELETED ? undefined : pick(links);
-    return url ? fetch(url) : null;
+    return url ? (signal ? fetch(url, { signal }) : fetch(url)) : null;
   };
   let response = await read(false);
   if (response && !response.ok) response = await read(true);
@@ -89,7 +91,33 @@ export async function fetchDrawingPicture(id: string, sourceId: string) {
     (links) =>
       links.pictures.find((picture) => picture.sourceId === sourceId)?.url
   );
-  return response ? response.blob() : null;
+  if (!response) return null;
+  const blob = await response.blob();
+  const links = await fetchLinks(id);
+  const pic =
+    links === DRAWING_DELETED
+      ? undefined
+      : links.pictures.find((p) => p.sourceId === sourceId);
+  return pic?.modelUrl
+    ? modelPicture(
+        blob,
+        JSON.stringify({ drawingId: id, sourceId }),
+        pic.sizeBytes
+      )
+    : blob;
+}
+export async function fetchDrawingModel(
+  id: string,
+  sourceId: string,
+  signal: AbortSignal
+) {
+  const response = await openLink(
+    id,
+    (links) => links.pictures.find((p) => p.sourceId === sourceId)?.modelUrl,
+    signal
+  );
+  if (!response) throw new Error('Missing model');
+  return response.text();
 }
 
 /** A stored drawing's own picture, the marking image its Done made, as a

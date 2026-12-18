@@ -1,0 +1,20 @@
+2026.03.3 molecule 720 bytes 19864 cold_ms 294.2 median_ms 7.57 p95_ms 8.35 cpu_ms 7.43 first_peak_KiB 77244 maxRSS_KiB 77244
+2026.03.3 molecule 1080 bytes 32824 cold_ms 279.15 median_ms 14.56 p95_ms 17.27 cpu_ms 14.76 first_peak_KiB 77872 maxRSS_KiB 77872
+2026.03.3 molecule 1440 bytes 46598 cold_ms 346.23 median_ms 24.47 p95_ms 28.19 cpu_ms 24.92 first_peak_KiB 79832 maxRSS_KiB 79832
+2026.03.3 reaction 1440 bytes 24318 cold_ms 302.23 median_ms 23.07 p95_ms 24.36 cpu_ms 23.11 first_peak_KiB 80104 maxRSS_KiB 80104
+molecule1080.png 32824 bytes
+check n=5000 median=0.002 p95=0.022 cpu=0.0048 ms alloc=65.18 KiB/op
+thumbnail n=40 median=18.150 p95=21.159 cpu=18.3061 ms alloc=11064.25 KiB/op
+approx n=40 median=7.046 p95=8.613 cpu=7.3646 ms alloc=2816.94 KiB/op
+molecule1440.png 46598 bytes
+check n=5000 median=0.002 p95=0.021 cpu=0.0047 ms alloc=65.18 KiB/op
+thumbnail n=40 median=24.529 p95=27.889 cpu=24.5559 ms alloc=15570.86 KiB/op
+approx n=40 median=9.279 p95=10.463 cpu=9.5425 ms alloc=4603.55 KiB/op
+molecule720.png 19864 bytes
+check n=5000 median=0.002 p95=0.020 cpu=0.0043 ms alloc=65.18 KiB/op
+thumbnail n=40 median=9.965 p95=11.584 cpu=9.9759 ms alloc=7053.63 KiB/op
+approx n=40 median=5.264 p95=5.567 cpu=5.2842 ms alloc=1547.69 KiB/op
+reaction1440.png 24318 bytes
+check n=5000 median=0.002 p95=0.021 cpu=0.0047 ms alloc=65.18 KiB/op
+thumbnail n=40 median=24.710 p95=28.495 cpu=24.8141 ms alloc=15569.58 KiB/op
+approx n=40 median=8.936 p95=10.374 cpu=9.1703 ms alloc=4602.27 KiB/op

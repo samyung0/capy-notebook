@@ -1,7 +1,9 @@
 //! Flashcard set documents (live-items DESIGN.md 1.4): one root map `cards`,
-//! card id to `{order, front: Y.Text, back: Y.Text, image?: {assetId}}`. The
-//! projection is today's Plate envelope (a `flashcards` block of `flashcard`
-//! elements), so Go, study state and every reader keep their JSON.
+//! card id to `{order, front: Y.Text, back: Y.Text, image?, backImage?}`, each
+//! face's one visual slot a picture `{assetId}` or a film `{fileId}` (Epo
+//! 2026-12-18). The projection is today's Plate envelope (a `flashcards` block
+//! of `flashcard` elements, visuals typed as `image`|`film` and
+//! `backImage`|`backFilm`), so Go, study state and every reader keep their JSON.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -36,8 +38,17 @@ const MAX_ID: usize = 128;
 /// `{"type":"flashcard","id":"","children":[{"type":"flashcard_front","children":[{"text":""}]},…back…]},`
 const CARD_BYTES: u64 = 150;
 const CARD_NODES: u64 = 5;
-/// `,"image":{"assetId":""}` besides the id.
-const IMAGE_BYTES: u64 = 24;
+/// The longest visual, `,"backImage":{"assetId":""}`, besides the id.
+const VISUAL_BYTES: u64 = 28;
+
+/// A face's one fixed visual (Epo 2026-12-18): a picture, an editor asset of
+/// the set, or a Manim film, a file linked by id. A face has one slot, so two
+/// writers adding different visuals to it keep the last, never both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Visual {
+    Picture(String),
+    Film(String),
+}
 
 /// A card as the projection and the server writes read it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +57,19 @@ pub struct Card {
     pub order: String,
     pub front: String,
     pub back: String,
-    pub image: Option<String>,
+    pub front_visual: Option<Visual>,
+    pub back_visual: Option<Visual>,
+}
+
+impl Card {
+    /// Each face's slot (the live key, also the projected picture's), its
+    /// projected film key and its visual.
+    fn faces(&self) -> [(&'static str, &'static str, &Option<Visual>); 2] {
+        [
+            ("image", "film", &self.front_visual),
+            ("backImage", "backFilm", &self.back_visual),
+        ]
+    }
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -64,16 +87,31 @@ fn text_of<T: ReadTxn>(txn: &T, card: &MapRef, field: &str) -> String {
     }
 }
 
+/// A slot's visual: exactly one key, `assetId` or `fileId`, holding an id
+/// that is not blank (Go trims it) and at most 128 bytes.
+fn slot_visual(slot: &HashMap<String, Any>) -> Option<Visual> {
+    if slot.len() != 1 {
+        return None;
+    }
+    match slot.iter().next()? {
+        (key, Any::String(id)) if !id.trim().is_empty() && id.len() <= MAX_ID => {
+            match key.as_str() {
+                "assetId" => Some(Visual::Picture(id.to_string())),
+                "fileId" => Some(Visual::Film(id.to_string())),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 fn card_of<T: ReadTxn>(txn: &T, id: &str, card: &MapRef) -> Card {
     let order = match card.get(txn, "order") {
         Some(Out::Any(Any::String(order))) => order.to_string(),
         _ => String::new(),
     };
-    let image = match card.get(txn, "image") {
-        Some(Out::Any(Any::Map(image))) => match image.get("assetId") {
-            Some(Any::String(asset)) => Some(asset.to_string()),
-            _ => None,
-        },
+    let visual = |slot: &str| match card.get(txn, slot) {
+        Some(Out::Any(Any::Map(slot))) => slot_visual(&slot),
         _ => None,
     };
     Card {
@@ -81,7 +119,8 @@ fn card_of<T: ReadTxn>(txn: &T, id: &str, card: &MapRef) -> Card {
         order,
         front: text_of(txn, card, "front"),
         back: text_of(txn, card, "back"),
-        image,
+        front_visual: visual("image"),
+        back_visual: visual("backImage"),
     }
 }
 
@@ -108,7 +147,8 @@ pub fn cards<T: ReadTxn>(txn: &T) -> Vec<Card> {
 fn blank(card: &Card) -> bool {
     notes::questions::js_trim(&card.front).is_empty()
         && notes::questions::js_trim(&card.back).is_empty()
-        && card.image.is_none()
+        && card.front_visual.is_none()
+        && card.back_visual.is_none()
 }
 
 /// The Plate node of one card (Go `materialdoc.cardNode`).
@@ -123,8 +163,14 @@ pub fn card_node(card: &Card) -> Value {
             { "type": "flashcard_back", "children": [{ "text": card.back }] },
         ]),
     );
-    if let Some(asset) = &card.image {
-        node.insert("image".into(), json!({ "assetId": asset }));
+    for (picture, film, visual) in card.faces() {
+        match visual {
+            Some(Visual::Picture(asset)) => {
+                node.insert(picture.into(), json!({ "assetId": asset }))
+            }
+            Some(Visual::Film(file)) => node.insert(film.into(), json!({ "fileId": file })),
+            None => None,
+        };
     }
     Value::Object(node)
 }
@@ -141,7 +187,8 @@ pub fn value<T: ReadTxn>(txn: &T) -> Vec<Value> {
         order: String::new(),
         front: String::new(),
         back: String::new(),
-        image: None,
+        front_visual: None,
+        back_visual: None,
     };
     if kept.is_empty() {
         kept.push(all.first().unwrap_or(&placeholder));
@@ -208,11 +255,17 @@ pub fn card_from_node(node: &Value) -> Option<Card> {
     let back = children
         .iter()
         .find(|c| c.get("type").and_then(Value::as_str) == Some("flashcard_back"))?;
-    let image = node
-        .get("image")
-        .and_then(|image| image.get("assetId"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let id = |key: &str, field: &str| {
+        node.get(key)
+            .and_then(|slot| slot.get(field))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let visual = |picture: &str, film: &str| {
+        id(picture, "assetId")
+            .map(Visual::Picture)
+            .or_else(|| id(film, "fileId").map(Visual::Film))
+    };
     Some(Card {
         id: node
             .get("id")
@@ -222,7 +275,8 @@ pub fn card_from_node(node: &Value) -> Option<Card> {
         order: String::new(),
         front: leaf_text(front),
         back: leaf_text(back),
-        image,
+        front_visual: visual("image", "film"),
+        back_visual: visual("backImage", "backFilm"),
     })
 }
 
@@ -242,11 +296,26 @@ pub fn cards_from_value(value: &[Value]) -> Vec<Card> {
         .collect()
 }
 
-fn image_any(asset: &str) -> Any {
+fn visual_any(visual: &Visual) -> Any {
+    let (key, id) = match visual {
+        Visual::Picture(asset) => ("assetId", asset),
+        Visual::Film(file) => ("fileId", file),
+    };
     Any::Map(Arc::new(HashMap::from([(
-        "assetId".to_owned(),
-        Any::String(Arc::from(asset)),
+        key.to_owned(),
+        Any::String(Arc::from(id.as_str())),
     )])))
+}
+
+fn set_slot(txn: &mut TransactionMut, card: &MapRef, slot: &str, visual: Option<&Visual>) {
+    match visual {
+        Some(visual) => {
+            card.insert(txn, slot, visual_any(visual));
+        }
+        None => {
+            card.remove(txn, slot);
+        }
+    }
 }
 
 fn card_prelim(card: &Card, order: &str) -> MapPrelim {
@@ -255,8 +324,10 @@ fn card_prelim(card: &Card, order: &str) -> MapPrelim {
         ("front", yrs::In::from(TextPrelim::new(card.front.clone()))),
         ("back", yrs::In::from(TextPrelim::new(card.back.clone()))),
     ]);
-    if let Some(asset) = &card.image {
-        prelim.insert(Arc::from("image"), yrs::In::Any(image_any(asset)));
+    for (slot, _, visual) in card.faces() {
+        if let Some(visual) = visual {
+            prelim.insert(Arc::from(slot), yrs::In::Any(visual_any(visual)));
+        }
     }
     prelim
 }
@@ -276,7 +347,8 @@ pub fn repair(txn: &mut TransactionMut, id: &str) -> bool {
         order: order::after(None),
         front: String::new(),
         back: String::new(),
-        image: None,
+        front_visual: None,
+        back_visual: None,
     };
     root.insert(txn, card.id.clone(), card_prelim(&card, &card.order));
     true
@@ -367,19 +439,15 @@ pub fn admit_shapes<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Growth, 
                 ItemContent::Type(branch) if matches!(branch.type_ref(), TypeRef::Text) => {}
                 _ => return refuse("a card face that is not a text"),
             },
-            ([ROOT, _], Some("image")) => match content {
+            ([ROOT, _], Some("image" | "backImage")) => match content {
                 ItemContent::Any(values) if values.len() == 1 => match &values[0] {
-                    Any::Map(image)
-                        if image.len() == 1
-                            && matches!(image.get("assetId"),
-                                Some(Any::String(asset)) if !asset.trim().is_empty() && asset.len() <= MAX_ID) =>
-                    {
-                        growth.bytes += IMAGE_BYTES + MAX_ID as u64;
+                    Any::Map(slot) if slot_visual(slot).is_some() => {
+                        growth.bytes += VISUAL_BYTES + MAX_ID as u64;
                     }
                     Any::Null => {}
-                    _ => return refuse("an image that is not {assetId}"),
+                    _ => return refuse("a visual that is not {assetId} or {fileId}"),
                 },
-                _ => return refuse("an image that is not {assetId}"),
+                _ => return refuse("a visual that is not {assetId} or {fileId}"),
             },
             ([ROOT, card, field @ ("front" | "back")], None) => match content {
                 ItemContent::String(text) => {
@@ -484,21 +552,16 @@ fn face(txn: &mut TransactionMut, card: &MapRef, field: &str) -> TextRef {
     }
 }
 
-/// Writes a card's faces and image into an existing card map, minimally.
+/// Writes a card's faces and visuals into an existing card map, minimally.
 fn write_card(txn: &mut TransactionMut, card: &MapRef, next: &Card) {
     let front = face(txn, card, "front");
     edit_text(txn, &front, &next.front);
     let back = face(txn, card, "back");
     edit_text(txn, &back, &next.back);
-    let current = card_of(txn, "", card).image;
-    if current != next.image {
-        match &next.image {
-            Some(asset) => {
-                card.insert(txn, "image", image_any(asset));
-            }
-            None => {
-                card.remove(txn, "image");
-            }
+    let current = card_of(txn, "", card);
+    for ((slot, _, before), (_, _, after)) in current.faces().into_iter().zip(next.faces()) {
+        if before != after {
+            set_slot(txn, card, slot, after.as_ref());
         }
     }
 }
@@ -602,6 +665,7 @@ pub fn apply_commands(
                 expected_front,
                 expected_back,
                 image,
+                back_image,
             } => {
                 let (Some(current), Some(map)) = (
                     ordered.iter().find(|c| &c.id == card_id),
@@ -627,24 +691,38 @@ pub fn apply_commands(
                         } })),
                     });
                 }
+                // A picture by asset id, "" for none. Agents never add or
+                // remove a film (Epo 2026-12-18): a film's face refuses a
+                // picture, before anything is written, and keeps it on "".
+                let mut pictures = Vec::new();
+                for ((slot, _, live), (side, picture)) in current
+                    .faces()
+                    .into_iter()
+                    .zip([("front", image), ("back", back_image)])
+                {
+                    let Some(picture) = picture else { continue };
+                    if matches!(live, Some(Visual::Film(_))) {
+                        if picture.is_empty() {
+                            continue;
+                        }
+                        return invalid(
+                            EditErrorCode::InvalidInput,
+                            format!("the {side} of card {card_id} holds a film"),
+                        );
+                    }
+                    let next = (!picture.is_empty()).then(|| Visual::Picture(picture.clone()));
+                    if *live != next {
+                        pictures.push((slot, next));
+                    }
+                }
                 for (field, side) in [("front", front), ("back", back)] {
                     if let Some(side) = side {
                         let text = face(txn, &map, field);
                         edit_text(txn, &text, side);
                     }
                 }
-                if let Some(image) = image {
-                    let next = (!image.is_empty()).then_some(image.as_str());
-                    if current.image.as_deref() != next {
-                        match next {
-                            Some(asset) => {
-                                map.insert(txn, "image", image_any(asset));
-                            }
-                            None => {
-                                map.remove(txn, "image");
-                            }
-                        }
-                    }
+                for (slot, next) in pictures {
+                    set_slot(txn, &map, slot, next.as_ref());
                 }
             }
             DocumentCommand::InsertChild {
@@ -658,6 +736,13 @@ pub fn apply_commands(
                 }
                 if !valid_id(&card.id) {
                     return invalid(EditErrorCode::InvalidInput, "invalid card id");
+                }
+                if card
+                    .faces()
+                    .iter()
+                    .any(|(_, _, visual)| matches!(visual, Some(Visual::Film(_))))
+                {
+                    return invalid(EditErrorCode::InvalidInput, "an agent's card holds no film");
                 }
                 if ordered.iter().any(|c| c.id == card.id) {
                     return invalid(

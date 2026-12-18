@@ -1,3 +1,5 @@
+import type { MaterialPreview } from '@/api/types';
+
 /** The hosts the workspace canvas lends the page for its placed quizzes and sets
  * (Epo 2026-11-09): a placed card is the runner itself, rendered by the page into
  * the element its block adopts. Kept apart from the board's own code so the page
@@ -67,14 +69,25 @@ export const releaseMaterialHost = (blockId: string) => {
   });
 };
 
-/** A placed card's size in screen pixels: a quiz shows a question with its options,
- * a set one card with its count and steps, unscrolled (Epo 2026-11-13). */
-export const MATERIAL_CARD_SIZE: Record<CardMaterialKind, [number, number]> = {
-  // Its header, then the film at 16:9.
-  film: [480, 308],
-  flashcards: [400, 340],
-  quiz: [440, 500],
-};
+/** Screen pixels at placement only. Existing blocks keep their saved bounds.
+ * Older previews only recorded the first front's image. */
+export function materialCardSize(
+  kind: CardMaterialKind,
+  preview?: MaterialPreview
+): [number, number] {
+  switch (kind) {
+    case 'film':
+      return [480, 308]; // Header above a 16:9 film.
+    case 'quiz':
+      return [440, 500];
+    case 'flashcards': {
+      const visual =
+        preview?.kind === 'flashcards' &&
+        (preview.hasVisual ?? preview.first?.hasImage);
+      return [400, visual ? 500 : 340];
+    }
+  }
+}
 
 /** The cards whose material the person may edit, as the page reads it (Epo
  * 2026-11-13): the board's toolbar offers Edit from them. */

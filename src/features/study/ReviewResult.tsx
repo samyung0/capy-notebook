@@ -12,7 +12,7 @@ import { QuestionRunner } from '@/features/quizzes/QuestionRunner';
 import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { SRS_RATINGS, type SrsRating } from '@/lib/srs';
-import { RATING_LABEL } from './ratings';
+import { RATING_LABEL, reviewCard } from './ratings';
 
 /* A review session's result (human/study-progress.md, 2026-10-19): questions
    and flashcards side by side, each with one bar from best to worst, then
@@ -192,7 +192,7 @@ export function ReviewResultBody({
               <CardGrid>
                 {shown.map(({ item, n }) => (
                   <ResultCardTile
-                    card={{ back: item.back ?? '', front: item.front ?? '' }}
+                    card={reviewCard(item)}
                     key={`${item.materialId}/${item.itemId}`}
                     n={n}
                     ratings={[item.rating]}

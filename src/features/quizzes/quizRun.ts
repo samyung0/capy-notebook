@@ -29,8 +29,13 @@ export type QuizRun = {
  * run the page shows. */
 export type QuizRunControl = {
   run: QuizRun;
-  /** Grades one question and adds it to the run. */
-  check: (questionId: string, answers: Answers) => Promise<void>;
+  /** Grades one question and adds it to the run. `keySeen`: the learner
+   * showed its answer first, so an account check logs it as aided. */
+  check: (
+    questionId: string,
+    answers: Answers,
+    keySeen?: boolean
+  ) => Promise<void>;
   /** Starts a new try. */
   redo: () => void;
   /** Takes one checked question out of the try, its answers with it, so it is
@@ -118,12 +123,13 @@ export function useQuizRun(
         }
       : fresh;
   return {
-    async check(questionId, answers) {
+    async check(questionId, answers, keySeen) {
       await beforeCheck?.();
       try {
         const attempt = await mutateAsync({
           answers,
           attemptId: attemptId || undefined,
+          keySeen: keySeen || undefined,
           questionId,
           quizId,
           startedAt: run.startedAt ?? undefined,

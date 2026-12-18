@@ -30,17 +30,18 @@ type questionAnswerOutput struct {
 }
 
 // Both reads select exactly one practice question under the quiz's access
-// rules. Neither runs a check or writes study progress.
-func registerQuestionReads[I any](api huma.API, path, name, tag string, read func(context.Context, *I) (map[string]any, error)) {
+// rules. Neither runs a check or writes study progress. inputs serves the
+// coding inputs, answer Show answer: the app's refuses a graded quiz.
+func registerQuestionReads[I any](api huma.API, path, name, tag string, inputs, answer func(context.Context, *I) (map[string]any, error)) {
 	reg(api, http.MethodGet, path+"/coding-inputs", name+"CodingInputs", tag, codingSummary, http.StatusOK, func(ctx context.Context, in *I) (*codingInputsOutput, error) {
-		q, err := read(ctx, in)
+		q, err := inputs(ctx, in)
 		if err != nil {
 			return nil, err
 		}
 		return codingInputs(q)
 	})
 	reg(api, http.MethodGet, path+"/answer", name+"QuestionAnswer", tag, "Show one practice answer without checking it", http.StatusOK, func(ctx context.Context, in *I) (*questionAnswerOutput, error) {
-		q, err := read(ctx, in)
+		q, err := answer(ctx, in)
 		if err != nil {
 			return nil, err
 		}
@@ -61,19 +62,24 @@ func practiceAnswer(stored json.RawMessage, id string) (map[string]any, error) {
 	return q, nil
 }
 
-func (a *api) practiceQuestion(ctx context.Context, in *quizQuestionInput) (map[string]any, error) {
-	if _, err := a.materialRead(ctx, in.ID); err != nil {
-		return nil, hErr(err)
+// quizQuestionRead reads one question of a quiz its reader may open. Only Show
+// answer (practice) refuses a graded quiz's: its coding inputs stay readable,
+// so staff Practice on a graded quiz still checks (Epo 2026-12-17).
+func (a *api) quizQuestionRead(practice bool) func(context.Context, *quizQuestionInput) (map[string]any, error) {
+	return func(ctx context.Context, in *quizQuestionInput) (map[string]any, error) {
+		if _, err := a.materialRead(ctx, in.ID); err != nil {
+			return nil, hErr(err)
+		}
+		a.projectLive(ctx, in.ID)
+		quiz, err := a.s.GetQuiz(ctx, in.ID)
+		if err != nil {
+			return nil, storedContentError(ctx, in.ID, err)
+		}
+		if practice && quiz.Graded {
+			return nil, hErr(store.ErrNotFound)
+		}
+		return practiceAnswer(quiz.Questions, in.QuestionID)
 	}
-	a.projectLive(ctx, in.ID)
-	quiz, err := a.s.GetQuiz(ctx, in.ID)
-	if err != nil {
-		return nil, storedContentError(ctx, in.ID, err)
-	}
-	if quiz.Graded {
-		return nil, hErr(store.ErrNotFound)
-	}
-	return practiceAnswer(quiz.Questions, in.QuestionID)
 }
 
 func (a *api) sharedQuestion(ctx context.Context, in *sharedQuestionInput) (map[string]any, error) {

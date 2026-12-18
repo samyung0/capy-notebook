@@ -728,7 +728,7 @@ func snapshotStandaloneCloneAssets(
 		); err != nil {
 			return nil, nil, 0, err
 		}
-		asset.newID = uid("asset")
+		asset.newID = copiedAssetID(asset.oldID)
 		asset.materialID = referencedBy[asset.oldID]
 		assetMap[asset.oldID] = asset.newID
 		bytes += asset.sizeBytes + asset.thumbnailBytes
@@ -1077,7 +1077,7 @@ func (s *Store) snapshotWorkspaceForClone(
 			rows.Close()
 			return workspaceCloneSnapshot{}, err
 		}
-		asset.newID = uid("asset")
+		asset.newID = copiedAssetID(asset.oldID)
 		snapshot.bytes += asset.sizeBytes + asset.thumbnailBytes
 		snapshot.assets = append(snapshot.assets, asset)
 	}
@@ -1603,10 +1603,22 @@ func (s *Store) cloneWorkspaceOnce(
 				}
 			}
 			content := materialSnapshot.content
-			if mt.Kind == "note" {
-				// A film follows its file's copy (file ids are all one length).
+			metrics, preview := materialSnapshot.metrics, materialSnapshot.preview
+			if mt.Kind == "note" || mt.Kind == "flashcards" {
+				// A film, a note's or a card face's, follows its file's copy
+				// (file ids are all one length).
 				if content, err = materialdoc.RewriteFilmFileIDs(content, fileMap); err != nil {
 					return "", nil, 0, err
+				}
+				// Counted again: a film not copied is dropped, and it may
+				// have been a set's only visual or one of a note's blocks.
+				if content != materialSnapshot.content {
+					if metrics, err = materialdoc.Metrics(content); err != nil {
+						return "", nil, 0, err
+					}
+					if preview, err = materialdoc.Preview(string(mt.Kind), content); err != nil {
+						return "", nil, 0, err
+					}
 				}
 			}
 			if mt.Kind == "quiz" {
@@ -1616,7 +1628,6 @@ func (s *Store) cloneWorkspaceOnce(
 					return "", nil, 0, err
 				}
 			}
-			metrics := materialSnapshot.metrics
 			createdAt := time.Now().UTC()
 			// The attribution footer travels with the copy: dropping it would
 			// strip the source books' licence credit.
@@ -1634,7 +1645,7 @@ func (s *Store) cloneWorkspaceOnce(
 				VALUES ($1,$2,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'private',$12,$13,$14,$15,$16,$2,$17,$18,$19,$20,$21)`,
 				nid, userID, newID, input.Name, mt.Kind, title, json.RawMessage(content), topicID,
 				mt.Position, mt.ScopeTopics, mt.ScopeFileNames, mt.Color, metrics.NodeCount,
-				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, materialSnapshot.preview, mt.Hidden, mt.NoteFont); err != nil {
+				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, preview, mt.Hidden, mt.NoteFont); err != nil {
 				return "", nil, 0, err
 			}
 			if err := s.cloneMaterialCoverTx(ctx, tx, mt, coverOwner{workspaceID: newID, materialID: nid}, userID); err != nil {

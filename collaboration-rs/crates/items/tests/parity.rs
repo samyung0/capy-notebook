@@ -7,6 +7,7 @@
 //! here). Each side regenerates its own file with `PARITY_WRITE=1` and fails
 //! when the committed one is stale.
 
+use items::flashcards::Visual;
 use serde_json::{Value, json};
 use yrs::types::ToJson;
 use yrs::updates::decoder::Decode;
@@ -228,8 +229,16 @@ fn the_server_reads_what_the_browser_writes() {
         .into_iter()
         .map(|card| {
             let mut value = json!({ "id": card.id, "front": card.front, "back": card.back });
-            if let Some(asset) = card.image {
-                value["image"] = json!({ "assetId": asset });
+            let faces = [
+                (card.front_visual, "image", "film"),
+                (card.back_visual, "backImage", "backFilm"),
+            ];
+            for (visual, picture, film) in faces {
+                match visual {
+                    Some(Visual::Picture(asset)) => value[picture] = json!({ "assetId": asset }),
+                    Some(Visual::Film(file)) => value[film] = json!({ "fileId": file }),
+                    None => {}
+                }
             }
             value
         })

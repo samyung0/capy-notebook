@@ -32,6 +32,11 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   the boolean overrides `transparent` and `hideControls`. It is a live link
   the reader's access decides, never written by the agent
   ([films](films.md#in-notes-and-on-the-canvas)).
+  Each face of a `flashcard` holds at most one fixed visual and no chart,
+  plot or graph (Epo 2026-12-18): a picture (`image` on the front,
+  `backImage` on the back, `{assetId}`, the element's `assets`) or a film
+  (`film`, `backFilm`, `{fileId}`, a live link like a note's film), never
+  both ([films](films.md#in-notes-and-on-the-canvas)).
   Markdown footnotes are not
   elements: the import turns them into text (see the note imports section of
   `frontend/plate-editor.md`). For each: `void` (it holds exactly one
@@ -539,3 +544,9 @@ replaced whole. Every layer follows one spec; the browser's shared model is
    `CLIENT_PROTOCOL` and `MIN_MATERIAL`; optional data older editors carry
    through untouched needs none
    ([plate-editor "When to bump"](frontend/plate-editor.md#when-to-bump)).
+
+## Chemical equations, structures and models
+
+The editor translates short reaction notation with mhchemparser into the existing editable LaTeX formula, including arrows and annotations. It does no balancing. The shared dialog starts with a file picker. Drawing also offers Paste SMILES. On phones the model preview is square for gestures. Saving draws the chosen camera into a landscape image. For a 2D picture the author previews a single SMILES, reaction SMILES, MOL or single-record SDF in a disposable RDKit.js worker. A source may occupy up to 128 KiB. The 100-atom drawing limit covers all sides and agents of a reaction. The browser captures one 1440 × 720 still on white. It passes a temporary lossless PNG through the destination's normal image compressor once. This prefers WebP at quality 85 and can keep a smaller original. Only the chosen file is uploaded. No search ingest job runs. External MCP authors [render locally and upload a still](../server/internal/mcpserver/guides/uploads.md#chemical-drawings). In-app chat can write LaTeX equations and has no molecule renderer.
+
+The 3D mode accepts a single PDB model or V2000 MOL/SDF with depth coordinates, up to 2,000 atoms and 128 KiB of source. The [browser](../src/features/chemistry/panel.tsx) makes one still and stores the [normalised model](../src/features/chemistry/source.ts) and camera as its companion. The document holds only its picture reference. Reading a page fetches the still. Open 3D fetches the model and loads 3Dmol.js on demand. Anyone who can view the model can inspect its coordinates and bonds, including students and visitors to a shared item. Printing, exporting, marking and flattened previews use only the still. The upload, compression and copy paths recognise a picture with a model by [its 12-byte footer](../src/lib/modelPicture.ts), which a paste or rewrapped file keeps. Only the board's synchronous Open 3D label goes by the file name. The share page's server render stubs `chemistry/panel` ([`BROWSER_ONLY`](../vite.config.ts)), so 3Dmol.js, mhchemparser and RDKit.js stay out of the site Worker.

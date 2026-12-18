@@ -190,6 +190,13 @@ export function AttemptBody({
   // Questions a check found with no answers (Epo 2026-11-05): they say so, and
   // neither finish nor score counts them.
   const [noAnswers, setNoAnswers] = useState<ReadonlySet<string>>(new Set());
+  // Questions whose answer this page showed: their check counts as aided
+  // (Epo 2026-12-17).
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
+  const onReveal = useCallback(
+    (id: string) => setRevealed((current) => new Set(current).add(id)),
+    []
+  );
   // Confetti greets a try finished here, not one reopened finished.
   const [celebrate, setCelebrate] = useState(false);
   const setAnswer = useCallback(
@@ -319,7 +326,7 @@ export function AttemptBody({
     try {
       finishedByCheck.current =
         !checkedById.has(question.id) && checkedCount === answerable.length - 1;
-      await check(question.id, answers);
+      await check(question.id, answers, revealed.has(question.id));
     } catch (err) {
       if (isNoAnswersError(err)) {
         setNoAnswers((current) => new Set(current).add(question.id));
@@ -475,6 +482,7 @@ export function AttemptBody({
               <PracticeActions
                 disabled={checking !== null}
                 loadAnswer={!left && !checked ? loadAnswer : undefined}
+                onReveal={onReveal}
                 previous={
                   index > 0 && (
                     <Button
@@ -642,6 +650,7 @@ export function AttemptBody({
                 loadAnswer={
                   checkedById.has(question.id) ? undefined : loadAnswer
                 }
+                onReveal={onReveal}
                 question={question}
               >
                 {resetButton(question)}

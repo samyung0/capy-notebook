@@ -19,6 +19,7 @@ import {
  * visitor's IP, which the rate limit keys on.
  *
  *   GET /p/{quizzes|flashcards|notes}/{token}/assets/{assetId} → image bytes
+ *   GET /p/{quizzes|flashcards|notes}/{token}/models/{assetId} → model JSON on demand
  *   GET /p/notes/{token}/assets/{assetId} → 302 to the audio's link
  *   GET /p/{kind}/{token}/images/cover → current uploaded banner
  *   GET /p/workspaces/{token}/thumbnails/{ref} → a small WebP
@@ -28,7 +29,7 @@ import {
 const COVER_ROUTE =
   /^\/p\/(workspaces|quizzes|flashcards|notes)\/([^/]+)\/(images)\/(cover)$/;
 const ROUTE =
-  /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards)\/(asset_[A-Za-z0-9_-]{1,64})$/;
+  /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards|models)\/(asset_[A-Za-z0-9_-]{1,64})$/;
 const THUMBNAIL_ROUTE =
   /^\/p\/(workspaces)\/(ws_[\w-]+\.[\w-]+)\/(thumbnails)\/([a-f0-9]{32})$/;
 /** Workers Cache (wrangler.jsonc) keeps a shared render for five minutes and
@@ -114,11 +115,14 @@ async function bounded(
   return bytes;
 }
 
+/** `production`: the production app on its own origin, whose share banners
+ * search engines may index (Epo 2026-12-17). */
 export async function handlePublicRequest(
   request: Request,
   apiOrigin: string,
   secret: string,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  production: boolean
 ): Promise<Response> {
   const url = new URL(request.url);
   const match =
@@ -136,7 +140,7 @@ export async function handlePublicRequest(
     return respond(null, 405, { Allow: 'GET, HEAD' });
   const head = (response: Response) =>
     request.method === 'HEAD' ? new Response(null, response) : response;
-  const path = `/api/public/${kind}/${token}/${route}/${assetId}`;
+  const path = `/api/public/${kind}/${token}/${route === 'models' ? 'assets' : route}/${assetId}`;
   const upstream = await fetcher(
     new Request(`${apiOrigin}${path}`, {
       headers: {
@@ -175,7 +179,23 @@ export async function handlePublicRequest(
     );
   const asset = JSON.parse(
     new TextDecoder().decode(await bounded(upstream.body, JSON_LIMIT))
-  ) as { contentType?: unknown; url?: unknown };
+  ) as { contentType?: unknown; url?: unknown; modelUrl?: unknown };
+  if (route === 'models') {
+    if (typeof asset.modelUrl !== 'string') return error(404);
+    const model = await fetcher(asset.modelUrl, {
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!model.ok) {
+      await model.body?.cancel();
+      return error(503);
+    }
+    return head(
+      respond(await bounded(model.body, 256 * 1024), 200, {
+        'Cache-Control': 'no-store',
+        'Content-Type': 'application/json',
+      })
+    );
+  }
   if (typeof asset.url !== 'string' || typeof asset.contentType !== 'string')
     return error(503);
   if (
@@ -206,5 +226,6 @@ export async function handlePublicRequest(
       'Content-Type': asset.contentType,
     }
   );
+  if (production && route === 'images') response.headers.delete('X-Robots-Tag');
   return head(response);
 }

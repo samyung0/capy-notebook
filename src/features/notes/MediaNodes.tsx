@@ -103,7 +103,7 @@ export const MediaPlaceholderElement = withHOC(
 
     const replaceCurrentPlaceholder = useCallback(
       async (file: File) => {
-        if (!canCreateAssets) return;
+        if (!canCreateAssets || !editor.api.findPath(element)) return;
         const refusal = isVideoFile(file)
           ? m.editor_video_disabled()
           : !acceptsPurpose(file, purpose) &&
@@ -131,7 +131,10 @@ export const MediaPlaceholderElement = withHOC(
           });
           const path = editor.api.findPath(element);
           if (!path) return;
-          const node = { ...mediaNodeFromAsset(asset), placeholderId: id };
+          const node = {
+            ...mediaNodeFromAsset(asset),
+            placeholderId: id,
+          };
           editor.tf.withoutSaving(() => {
             editor.tf.removeNodes({ at: path });
             editor.tf.insertNodes(node, { at: path });
@@ -300,6 +303,22 @@ export const MediaPlaceholderElement = withHOC(
             <EditorIcon className="size-4 text-fg-muted" name="upload" />
           ) : null}
         </div>
+        {purpose === 'image' && canCreateAssets && (
+          <button
+            className="mt-2 rounded-button border border-line px-3 py-1.5 text-sm"
+            contentEditable={false}
+            onClick={async () => {
+              const { importChemical } = await import(
+                '@/features/chemistry/panel'
+              );
+              const result = await importChemical();
+              if (result) await replaceCurrentPlaceholder(result.file);
+            }}
+            type="button"
+          >
+            {m.chem_title()}
+          </button>
+        )}
         {props.children}
       </PlateElement>
     );
@@ -431,8 +450,9 @@ function ReplaceImageButton({
       // Keep the node id, width and caption; only the picture changes. The
       // block may have been deleted while the upload ran.
       const at = editor.api.findPath(node);
-      if (at)
+      if (at) {
         editor.tf.setNodes({ assetId, contentType, name, sizeBytes }, { at });
+      }
     } catch (cause) {
       if (controller.signal.aborted || deferStorageRefusal(cause)) return;
       userToast({

@@ -221,7 +221,9 @@ If the domain is **already** on Cloudflare, skip nameserver migration.
    pages stay `no-store`. UAT routes `/robots.txt` through the Worker to disallow all crawling.
    Production serves `public/robots.txt`, which excludes only `/api/` and advertises
    `https://app.capynotebook.com/sitemap.xml`. The Worker serves the sitemap from
-   `/api/public/sitemap.xml` with the same five-minute cache as share pages.
+   `/api/public/sitemap.xml` with the same five-minute cache as share pages,
+   a missing page's 404 included. Each read signs the visitor's address, so the
+   gateway's anonymous limit counts each crawler on its own.
    The index links to numbered pages of up to 10,000 signed URLs for public
    workspaces and standalone notes, quizzes and sets. Both hosts check the
    configured production app origin. Switching to link-only removes the listing
@@ -2891,7 +2893,10 @@ content. Never point the ordinary app migrator at `bank`.
    `concat("/file/capy-notebook-question-bank-public", http.request.uri.path)`
    and preserves the query. A Configuration Rule for the same hostname sets
    origin SSL to Full (strict). Stored asset URLs use the hostname root plus
-   the content-hash filename. Verify a published object in a browser: HTTP 200,
+   the content-hash filename. For public 3D bank figures allow cross-origin
+   GET of the public JSON companion from the app and shared page origins.
+   Check Open 3D on a published figure from each origin. The image can load
+   even when CORS blocks the JSON. Verify a published object in a browser: HTTP 200,
    the expected image content type, immutable cache headers and a Cloudflare
    cache hit after warming.
 4. Production comments require `BANK_COMMENT_EMAIL` and the existing email

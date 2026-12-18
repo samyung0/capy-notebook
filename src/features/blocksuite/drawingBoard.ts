@@ -1,3 +1,4 @@
+import { hasModel, modelFile, pictureModel } from '@/lib/modelPicture';
 import '@toeverything/theme/style.css';
 import './chrome.css';
 import { toastText } from './chromeLabels';
@@ -809,6 +810,29 @@ export function mountDrawingBoard(
   // (the menu, the page's presence layer) is removed by whoever put it there.
   const board = document.createElement('div');
   board.className = 'affine-edgeless-viewport capy-board';
+  // The resolved file owns the model. A pasted or replaced block has no
+  // independent flag that could drift from its source.
+  Object.assign(board, {
+    modelLabel: (source: string) =>
+      modelFile(blobs.held(source)) ? m.chem_view() : undefined,
+  });
+  board.addEventListener('capy-model-view', async (event) => {
+    const { id, still } = (event as CustomEvent<{ id: string; still: string }>)
+      .detail;
+    const image = store.getModelById(id) as ImageBlockModel | null;
+    const source = image?.props.sourceId;
+    const file = source && blobs.held(source);
+    if (
+      !file ||
+      !(await hasModel(file)) ||
+      typeof still !== 'string' ||
+      !still.startsWith('blob:')
+    )
+      return;
+    const { openModel } = await import('@/features/chemistry/panel');
+    if (board.isConnected && image.props.sourceId === source)
+      await openModel(pictureModel(file), still);
+  });
   const drawnEnd = board.appendChild(document.createComment(''));
   container.prepend(board);
   render(std.render(), board, { renderBefore: drawnEnd });

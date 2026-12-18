@@ -17,6 +17,7 @@ import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { WorkspaceError } from '@/components/app/WorkspaceError';
 import { Skeleton } from '@/components/ui/feedback';
 import { userToast } from '@/components/ui/userToast';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { useKeptFlashcardRun } from '@/features/flashcards/flashcardRun';
 import { useLiveSetCards } from '@/features/flashcards/liveReads';
 import { StudyBody } from '@/features/flashcards/StudyBody';
@@ -34,11 +35,16 @@ import { SRS_RATINGS } from '@/lib/srs';
 const NO_CARDS: FlashcardContent[] = [];
 
 /** `/flashcards/$flashcardSetId`, inside the app. Shared links open the public
- * page instead (src/share/SharedFlashcards.tsx). */
+ * page instead (src/share/SharedFlashcards.tsx). A card film the reader's own
+ * access refuses plays through the set (ItemFilms). */
 export default function FlashcardStudy() {
   const params = useParams({ strict: false });
   const setId = (params as { flashcardSetId: string }).flashcardSetId;
-  return <Study key={setId} setId={setId} />;
+  return (
+    <ItemFilms materialId={setId}>
+      <Study key={setId} setId={setId} />
+    </ItemFilms>
+  );
 }
 
 function Study({ setId }: { setId: string }) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { PREF_KEYS, readPref, writePref } from '@/lib/localPrefs';
+import { visualsOf } from './content';
 import type { FlashcardRun } from './StudyBody';
 
 /** A run as this browser keeps it: the attempt and each card's ratings in the
@@ -79,8 +80,8 @@ export function useKeptFlashcardRun(
                   back: card.back,
                   front: card.front,
                   id,
-                  image: card.image,
                   ratings,
+                  ...visualsOf(card),
                 },
               ]
             : [];

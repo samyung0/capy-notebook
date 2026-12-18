@@ -59,7 +59,7 @@ const onSurface = {
 /** The card kinds and their placed sizes come from the host registry. */
 export {
   type CardMaterialKind,
-  MATERIAL_CARD_SIZE,
+  materialCardSize,
   type StudyCardKind,
 } from '@/features/canvas/materialCardHosts';
 

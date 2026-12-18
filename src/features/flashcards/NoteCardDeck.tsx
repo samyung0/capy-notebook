@@ -10,7 +10,8 @@ import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
-import { CardImage } from './CardView';
+import { CardFilm } from './CardFilm';
+import { CardImage, CardModel } from './CardView';
 
 /** A note shows one card front at a time. The picker mounts its list only
  * while open, and selecting by id keeps the same card through peer edits. */
@@ -112,7 +113,7 @@ export function NoteCardDeck({
         <button
           aria-describedby={description}
           aria-label={m.flashcards_edit_card()}
-          className="flex w-full cursor-pointer items-center gap-3 border-divider border-t px-4 py-3.5 text-left hover:bg-surface-hover-bg focus-visible:outline-2 focus-visible:outline-action focus-visible:-outline-offset-2"
+          className="relative flex min-h-12 w-full cursor-pointer items-center border-divider border-t px-4 py-3.5 text-center hover:bg-surface-hover-bg focus-visible:outline-2 focus-visible:outline-action focus-visible:-outline-offset-2"
           data-content-surface="flashcards"
           onClick={() => onEdit(card.id)}
           type="button"
@@ -121,25 +122,32 @@ export function NoteCardDeck({
             className="flex min-w-0 flex-1 flex-col gap-2 break-words"
             id={description}
           >
-            {(card.front.trim() || !card.image) && (
-              <span className="line-clamp-2 font-content-strong text-base leading-snug">
+            {(card.front.trim() || !(card.image || card.film)) && (
+              <span className="line-clamp-2 px-7 font-content-strong text-base leading-snug">
                 {card.front.trim() || m.flashcards_no_text()}
               </span>
             )}
             {card.image && (
               <CardImage
                 assetId={card.image.assetId}
-                className="max-h-36 w-full object-left"
+                className="max-h-36 w-full"
               />
             )}
           </span>
           <Icon
-            className="mt-0.5 shrink-0 text-fg-muted"
+            className="absolute top-4 right-4 text-fg-muted"
             name="pencil"
             size={16}
           />
         </button>
       )}
+      {/* Outside the edit button: its play button cannot nest there. */}
+      {card?.film && (
+        <div className="flex justify-center px-4 pb-3.5">
+          <CardFilm className="max-h-36 w-full" fileId={card.film.fileId} />
+        </div>
+      )}
+      <CardModel assetId={card?.image?.assetId} />
     </div>
   );
 }
@@ -156,7 +164,11 @@ function CardChoices({
   return cards.map((card, index) => {
     const label =
       card.front.trim() ||
-      (card.image ? m.editor_image() : m.flashcards_no_text());
+      (card.image
+        ? m.editor_image()
+        : card.film
+          ? m.editor_film()
+          : m.flashcards_no_text());
     return (
       <DropdownMenuItem
         aria-current={card.id === current}

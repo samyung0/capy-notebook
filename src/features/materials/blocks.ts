@@ -17,18 +17,22 @@
    the UI expects; writing them is blocks/shared.ts's.
    ============================================================ */
 import YAML from 'yaml';
-import type { Question } from '@/api/types';
+import type { CardFilm, CardImage, Question } from '@/api/types';
 import { validateQuestions } from '@/features/questions/validation';
 
 export interface QuizBlock {
   questions: Question[];
 }
+/** Each face holds at most one visual, shown under its text: a picture (the
+ * set's editor asset) or a film (a live link to a file), never both. */
 export interface FlashcardContent {
   back: string;
+  backFilm?: CardFilm;
+  backImage?: CardImage;
+  film?: CardFilm;
   front: string;
   id: string;
-  /** Shown on the front under the text. */
-  image?: { assetId: string };
+  image?: CardImage;
 }
 export interface FlashcardsBlock {
   cards: FlashcardContent[];

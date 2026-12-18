@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 )
 
 // The bucket is reconciled with the database by a durable outbox rather than by
@@ -337,6 +340,17 @@ func (s *Store) KnownObjectPaths(ctx context.Context, paths []string) (map[strin
 	if len(paths) == 0 {
 		return known, nil
 	}
+	// A model lives under its picture's blob claim. A listing page can
+	// contain the JSON without its parent.
+	queryPaths := paths
+	for _, key := range paths {
+		if parent, ok := strings.CutSuffix(key, ".json"); ok && imagecheck.ModelKey(parent) == key {
+			if len(queryPaths) == len(paths) {
+				queryPaths = append([]string(nil), paths...)
+			}
+			queryPaths = append(queryPaths, parent)
+		}
+	}
 	// The in-flight upload paths matter as much as the blobs table: a session
 	// that has not completed yet holds no blob reference, but its object is
 	// legitimately in the bucket and must not be reported as an orphan.
@@ -345,7 +359,7 @@ func (s *Store) KnownObjectPaths(ctx context.Context, paths []string) (map[strin
 		UNION
 		SELECT object_path FROM upload_sessions WHERE object_path = ANY($1)
 		UNION
-		SELECT final_path FROM upload_sessions WHERE final_path = ANY($1)`, paths)
+		SELECT final_path FROM upload_sessions WHERE final_path = ANY($1)`, queryPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -356,6 +370,9 @@ func (s *Store) KnownObjectPaths(ctx context.Context, paths []string) (map[strin
 			return nil, err
 		}
 		known[path] = true
+		if key := imagecheck.ModelKey(path); key != "" {
+			known[key] = true
+		}
 	}
 	return known, rows.Err()
 }

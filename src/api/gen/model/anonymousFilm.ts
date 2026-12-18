@@ -10,5 +10,7 @@ export interface AnonymousFilm {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   filmDisplay?: FilmDisplay;
+  /** Hour-stable presigned GET of the film's first frame; absent when it has none */
+  thumbnailUrl?: string;
   url: string;
 }

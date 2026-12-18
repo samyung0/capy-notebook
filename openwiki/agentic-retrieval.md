@@ -4969,13 +4969,16 @@ supported: remove_question, (add or replace questions with add_questions)"
 replaces, each with what it expects there (`expected_front` with `front`,
 `expected_back` with `back`, else `invalid_input` from Go); the items crate
 reads the card from the set as the live room holds it, so a side left out and
-the card's image keep typing made since the inspection, and a side it replaces
+the card's pictures and films keep typing made since the inspection, and a side it replaces
 whose text moved on refuses as `stale_target` with the card's sides as they
 read now; the sides are separate targets, so only a replaced side is held to
 its expected text and typing on the other side never makes the edit stale
 (Epo 2026-10-22)
 (`DocumentCommand::ReplaceCard`, `items::flashcards::apply_commands`; Epo
 2026-10-21, the stored set the gateway filled sides from lagged typing).
+Agents never add or remove a card's film (Epo 2026-12-18): a card an
+`insert_child` adds may hold none, and a picture sent for a face holding a
+film is refused ([MCP](mcp.md) `save_flashcards`).
 The pipeline keeps a blank `expected_front` or `expected_back` beside a sent
 side (`contract.drop_blanks`): an empty side is an expectation. `insert_markdown` after block
 `"end"` appends after the note's last block: no block holds that id, so the

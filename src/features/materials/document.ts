@@ -1,6 +1,7 @@
 import { EMBED_CATALOG } from '@/api/embeds.generated';
 import { mergedCap } from '@/api/mergedCap';
-import type { Question, QuestionBlock } from '@/api/types';
+import type { CardFilm, CardImage, Question, QuestionBlock } from '@/api/types';
+import { visualsOf } from '@/features/flashcards/content';
 import {
   isTableViewBlock,
   TABLE_VIEW_LIMITS,
@@ -75,10 +76,14 @@ export interface FlashcardFaceElement extends MaterialElement {
   type: 'flashcard_front' | 'flashcard_back';
 }
 
+/** A card: its two faces, and each face's one visual (FlashcardContent). */
 export interface FlashcardElement extends MaterialElement {
+  backFilm?: CardFilm;
+  backImage?: CardImage;
   children: [FlashcardFaceElement, FlashcardFaceElement];
+  film?: CardFilm;
   id: string;
-  image?: { assetId: string };
+  image?: CardImage;
   type: 'flashcard';
 }
 
@@ -411,6 +416,7 @@ function validateCustomElement(
     }
     case 'flashcard':
       return (
+        cardVisualsFit(element) &&
         hasId(element) &&
         element.children.length === 2 &&
         isElementNode(element.children[0]) &&
@@ -502,6 +508,32 @@ function validateCustomElement(
     default:
       return true;
   }
+}
+
+/** Each face holds at most one visual, a picture or a film, each exactly
+ * `{assetId}` or `{fileId}` naming 1-128 characters (Go's cardVisual). */
+function cardVisualsFit(card: MaterialElement) {
+  const fits = (key: string, idKey: string) => {
+    const value = card[key];
+    if (value === undefined) return true;
+    if (!value || typeof value !== 'object') return false;
+    const id = (value as Record<string, unknown>)[idKey];
+    return (
+      Object.keys(value).length === 1 &&
+      typeof id === 'string' &&
+      id.trim() !== '' &&
+      id.length <= 128
+    );
+  };
+  return [
+    ['image', 'film'],
+    ['backImage', 'backFilm'],
+  ].every(
+    ([picture, film]) =>
+      !(card[picture] && card[film]) &&
+      fits(picture, 'assetId') &&
+      fits(film, 'fileId')
+  );
 }
 
 /** A YouTube video names its video; an image or audio block (an element whose
@@ -810,7 +842,7 @@ export function flashcardsNode(
       textElement('flashcard_back', card.back) as FlashcardFaceElement,
     ],
     id: card.id || uid('card'),
-    ...(card.image ? { image: { assetId: card.image.assetId } } : {}),
+    ...visualsOf(card),
     type: 'flashcard',
   }));
   if (!cardNodes.length) {
@@ -910,6 +942,6 @@ export function flashcardsElementToCards(
     back: nodeText(card.children[1] ?? { text: '' }),
     front: nodeText(card.children[0] ?? { text: '' }),
     id: card.id,
-    ...(card.image ? { image: { assetId: card.image.assetId } } : {}),
+    ...visualsOf(card),
   }));
 }

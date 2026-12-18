@@ -197,7 +197,9 @@ func mcpPipelineWriteDefinitions() []Definition {
 			"back":  text("", fieldlimits.CardBack),
 			"image": nullable(str("The one image shown on the card's front under its text: the asset id " +
 				"create_upload_link answered for an image uploaded to this set. null removes a replaced " +
-				"card's image; left out, a replaced card keeps its image.")),
+				"card's image; left out, a replaced card keeps its image. Refused while the front shows a film.")),
+			"backImage": nullable(str("The one image shown on the card's back under its text, as image is " +
+				"for the front. Refused while the back shows a film.")),
 		}, "front", "back"),
 	}
 	return []Definition{
@@ -271,10 +273,13 @@ func mcpPipelineWriteDefinitions() []Definition {
 				`creates a set titled title in a workspace the user edits (filed in topic_id when given) or ` +
 				`outside workspaces with workspace_id "none". With set_id, a card whose id is one of the ` +
 				"set's replaces that card's front and back in place, and every other card is added at the " +
-				"end. A card may show one image on its front (image): a new set has none, so create it, " +
-				"upload each image with create_upload_link and the set's id, then add or replace the " +
-				"cards. edit_document removes cards. Returns the set's id, and with set_id each card's id " +
-				"in the order sent; fetch lists every card with its id and image.",
+				"end. Each face may show one image (image on the front, backImage on the back): a new set " +
+				"has none, so create it, upload each image with create_upload_link and the set's id, then " +
+				"add or replace the cards. A face may instead show a film, which only the app adds or " +
+				"removes: an image is refused on a face showing a film, and a replaced card keeps its films. " +
+				"edit_document removes cards. Returns the set's id, and with set_id each card's id in the " +
+				"order sent; fetch lists every card with its id, its images (image, backImage) and its " +
+				"films' file ids (film, backFilm).",
 			InputSchema:        obj(cardProps, "cards"),
 			Mutates:            true,
 			Concurrency:        "mutate",

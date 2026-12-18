@@ -15,11 +15,10 @@ export const SETTINGS_TABS = [
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const settingsTab = tabSearch(SETTINGS_TABS);
-/** Older links to the LLM tab lead to Note AI in Chat & editor. */
 export const parseSettingsSearch = (
   search: Record<string, unknown>
 ): { tab?: SettingsTab; q?: string } => ({
-  ...settingsTab(search.tab === 'llm' ? { tab: 'editor' } : search),
+  ...settingsTab(search),
   ...(typeof search.q === 'string' && search.q ? { q: search.q } : {}),
 });
 

@@ -181,6 +181,7 @@ import {
   TextSubscriptIcon,
   TextSuperscriptIcon,
   TextUnderlineIcon,
+  ThreeDViewIcon,
   Tick02Icon,
   TickDouble01Icon,
   ToggleOnIcon,
@@ -495,6 +496,7 @@ const HugeIcons = {
   userAdd: UserAdd01Icon,
   userGroup: UserGroupIcon,
   view: ViewIcon,
+  view3d: ThreeDViewIcon,
   viewOff: ViewOffIcon,
   // Hidden from members (X2): the eye struck through.
   viewOffSlash: ViewOffSlashIcon,

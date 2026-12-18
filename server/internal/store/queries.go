@@ -2458,6 +2458,10 @@ type QuizCheck struct {
 	// Remarked, on a check again of a question with parts left Not marked: the
 	// parts marked this time, the only ones to log.
 	Remarked map[string]bool
+	// KeySeen: the learner showed this question's answer before checking it
+	// (Epo 2026-12-17). The check logs as key seen and leaves the review
+	// schedule unrated.
+	KeySeen bool
 	// Order is the quiz's question ids, which order the attempt's snapshot,
 	// and Marks each one's marks now: unchecked questions score 0 of them.
 	Order []string
@@ -2581,10 +2585,10 @@ func (s *Store) CheckQuizQuestion(ctx context.Context, userID, materialID string
 		}
 	}
 	// Before the rating, which would count as the key seen.
-	if err := logAnswerPartsTx(ctx, tx, userID, mt, c.Question, c.Answers, answerSourceQuiz, d.ID, now, c.Remarked); err != nil {
+	if err := logAnswerPartsTx(ctx, tx, userID, mt, c.Question, c.Answers, answerSourceQuiz, d.ID, now, c.Remarked, c.KeySeen); err != nil {
 		return AttemptDetail{}, err
 	}
-	if err := rateQuestionTx(ctx, tx, userID, mt, c.Question, c.Answers, now); err != nil {
+	if err := rateQuestionTx(ctx, tx, userID, mt, c.Question, c.Answers, now, c.KeySeen); err != nil {
 		return AttemptDetail{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -2836,7 +2840,8 @@ func (s *Store) ListCards(ctx context.Context, flashcardSetID string) ([]Flashca
 	}
 	out := make([]Flashcard, 0, len(cards))
 	for _, c := range cards {
-		out = append(out, Flashcard{ID: c.ID, MaterialID: flashcardSetID, Revision: mt.Revision, Front: c.Front, Back: c.Back, Image: c.Image})
+		out = append(out, Flashcard{ID: c.ID, MaterialID: flashcardSetID, Revision: mt.Revision, Front: c.Front, Back: c.Back,
+			Image: c.Image, Film: c.Film, BackImage: c.BackImage, BackFilm: c.BackFilm})
 	}
 	return out, nil
 }

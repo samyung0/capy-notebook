@@ -277,6 +277,9 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
   override renderGfxBlock() {
     const blobUrl = this.blobUrl;
     const { rotate, size: rawSize, caption = 'Image' } = this.model.props;
+    const modelLabel = this.model.props.sourceId && this.std.host
+      .closest<HTMLElement & { modelLabel?: (source: string) => string | undefined }>('.capy-board')
+      ?.modelLabel?.(this.model.props.sourceId);
     const size = rawSize ?? 0;
     this._resetLodSource(blobUrl);
 
@@ -324,6 +327,29 @@ export class ImageEdgelessBlockComponent extends GfxBlockComponent<ImageBlockMod
                 @error=${this._handleError}
               />
             </div>
+            ${when(
+              modelLabel,
+              () =>
+                html`<button
+                  type="button"
+                  class="capy-model-view"
+                  data-model-id=${this.model.id}
+                  @pointerdown=${(event: Event) => event.stopPropagation()}
+                  @mousedown=${(event: Event) => event.stopPropagation()}
+                  @click=${(event: Event) => {
+               event.stopPropagation();
+               this.dispatchEvent(
+                 new CustomEvent('capy-model-view', {
+                   detail: { id: this.model.id, still: blobUrl },
+                   bubbles: true,
+                   composed: true,
+                 })
+               );
+             }}
+                >
+                  ${modelLabel}
+                </button>`
+            )}
             ${when(loading, () => html`<div class="loading">${icon}</div>`)}
             ${when(
               Boolean(error && description),

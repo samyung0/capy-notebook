@@ -12,6 +12,7 @@ import (
 
 	fsrs "github.com/open-spaced-repetition/go-fsrs/v3"
 
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
@@ -88,9 +89,14 @@ func ScoreRating(score float64) Rating {
 	}
 }
 
-// CardHash identifies a card's content; an edit to either side makes it new.
-func CardHash(front, back string) string {
-	return hash([]string{front, back})
+// CardHash identifies a card's content; an edit to either side, or replacing
+// either face's picture or film, makes it new. A text-only card keeps the
+// hash it had before cards held visuals (Sam 2026-12-17).
+func CardHash(c materialdoc.Card) string {
+	if !c.HasVisual() {
+		return hash([]string{c.Front, c.Back})
+	}
+	return hash([]any{c.Front, c.Back, c.Image, c.BackImage, c.Film, c.BackFilm})
 }
 
 // QuestionHash identifies what a quiz question asks: the text of its stem, of

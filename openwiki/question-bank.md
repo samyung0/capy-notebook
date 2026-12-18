@@ -2428,7 +2428,11 @@ checks access just like the quiz or note and excludes staff code and hidden
 test cases. A graded assignment's own quiz is ineligible. The learner can
 hide the answer and continue editing the same draft. Revealing creates no
 attempt, grading call, answer event or mastery update. Check still grades
-the learner's own submission.
+the learner's own submission, but a Check after Show answer on the same page
+sends `keySeen`: its answer events log `key_seen` and it leaves the review
+schedule unrated (Epo 2026-12-17). Only the answer route refuses a graded
+quiz's own quiz; its `coding-inputs` stay readable, so staff Practice on a
+graded quiz still checks coding parts.
 Grading happens only on the server, and retakes and Try again are unlimited.
 Answer-free questions are `questions.LearnerView` (`server/internal/questions/questions.go`):
 part ids, blocks and marks, mcq options in stored order (with `multiple: true`
@@ -2870,3 +2874,9 @@ verification. Email
 delivery and the CI editor performance gate remain to verify. The final responsive recheck covers the approved desktop and phone
 layouts, dedicated quiz edit routing and MathLive touch/physical entry; a focused
 browser regression test verifies formula input survives commit and reopening.
+
+Chemical structures use the ordinary question picture path. Browser imports save one still and, for a 3D view, a linked model and camera. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.
+
+## Molecular figures
+
+A [public figure](../server/internal/bank/assets.go) with a model hashes the complete upload. Its immutable `.model.webp` (or PNG/JPEG) still and adjacent `.json` model are public. The question stores the still URL. In a private item bank or quiz the figure uses a normal editor asset with the same access and storage policy as other pictures. The interactive viewer exposes coordinates and bonds to the reader. Printed papers and flattened drawings show the captured view.

@@ -108,7 +108,10 @@ export function MathField({
           callbacks.current.onCommit?.(element.value, reason);
         }
       };
-      const blur = () => commit('blur');
+      let insertingEquation = false;
+      const blur = () => {
+        if (!insertingEquation) commit('blur');
+      };
       // Menu keys belong to MathLive, not to these handlers.
       const inMenu = (event: Event) =>
         event
@@ -251,6 +254,33 @@ export function MathField({
           'id' in item ? (item.id ?? '') : ''
         )
       );
+      element.menuItems = [
+        {
+          id: 'chemistry',
+          label: m.chem_equation(),
+          onMenuSelect: async () => {
+            insertingEquation = true;
+            try {
+              const { insertEquation } = await import(
+                '@/features/chemistry/panel'
+              );
+              const tex = await insertEquation();
+              if (cancelled || finished || !element.isConnected) return;
+              element.focus();
+              if (tex) {
+                element.insert(tex, {
+                  format: 'latex',
+                  selectionMode: 'after',
+                });
+                callbacks.current.onChange(element.value);
+              }
+            } finally {
+              insertingEquation = false;
+            }
+          },
+        },
+        ...element.menuItems,
+      ];
       const styles = document.createElement('style');
       styles.textContent = mathFieldStyles;
       element.shadowRoot?.append(styles);

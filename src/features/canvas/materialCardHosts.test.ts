@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import {
   adoptMaterialHost,
   cardEditable,
+  materialCardSize,
   onCardState,
   onMaterialHosts,
   releaseMaterialHost,
@@ -83,4 +84,18 @@ it('tells the board which cards may be edited', () => {
   expect(cardEditable('block-4')).toBe(false);
   expect(told).toBe(2);
   stop();
+});
+
+it('reserves extra height for visual sets, including older previews with a picture', () => {
+  const set = { cardCount: 2, kind: 'flashcards' } as const;
+  expect(materialCardSize('flashcards', set)).toEqual([400, 340]);
+  expect(materialCardSize('flashcards', { ...set, hasVisual: true })).toEqual([
+    400, 500,
+  ]);
+  expect(
+    materialCardSize('flashcards', {
+      ...set,
+      first: { front: '', hasImage: true },
+    })
+  ).toEqual([400, 500]);
 });

@@ -3,6 +3,8 @@ package review
 import (
 	"testing"
 	"time"
+
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
 func TestScoreRating(t *testing.T) {
@@ -144,5 +146,21 @@ func TestQuestionScoreSkipsANotMarkedPart(t *testing.T) {
 	}}
 	if _, ok := QuestionScore(q); ok {
 		t.Fatal("a Not marked part was scored")
+	}
+}
+
+// A text-only card keeps its hash; a visual joins it, and swapping a face's
+// picture makes the card new.
+func TestCardHash(t *testing.T) {
+	c := materialdoc.Card{Front: "Q", Back: "A"}
+	text := CardHash(c)
+	if text != hash([]string{"Q", "A"}) {
+		t.Fatal("text-only hash changed")
+	}
+	c.BackImage = &materialdoc.CardImage{AssetID: "picture"}
+	picture := CardHash(c)
+	c.BackImage = &materialdoc.CardImage{AssetID: "swapped"}
+	if picture == text || picture == CardHash(c) {
+		t.Fatal("picture identity omitted")
 	}
 }

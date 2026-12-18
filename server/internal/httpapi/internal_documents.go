@@ -354,7 +354,7 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if req.Assets && mt.Kind == store.MaterialFlashcards {
-			if err := a.cardImages(ctx, req.Target.ID, blocks); err != nil {
+			if err := a.cardVisuals(ctx, req.Target.ID, blocks); err != nil {
 				a.fail(w, err)
 				return
 			}
@@ -954,10 +954,12 @@ func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store
 	return nil
 }
 
-// cardImages adds to each card of a set's inspected page the image asset its
-// front shows (image), which the inspection leaves out, for MCP's fetch (Epo
-// 2026-12-05, card images): read from the set as its live room projects it.
-func (a *api) cardImages(ctx context.Context, id string, blocks []store.InspectedBlock) error {
+// cardVisuals adds to each card of a set's inspected page its visuals, which
+// the inspection leaves out, for MCP's fetch (Epo 2026-12-05, card images;
+// 2026-12-18, both faces and films): image and backImage name picture assets,
+// film and backFilm film files, read from the set as its live room projects
+// it.
+func (a *api) cardVisuals(ctx context.Context, id string, blocks []store.InspectedBlock) error {
 	a.projectLive(ctx, id)
 	mt, err := a.s.GetMaterial(ctx, id)
 	if err != nil {
@@ -967,13 +969,27 @@ func (a *api) cardImages(ctx context.Context, id string, blocks []store.Inspecte
 	if err != nil {
 		return err
 	}
-	images := map[string]string{}
+	visuals := map[string]map[string]string{}
 	for _, card := range cards {
-		if card.Image != nil {
-			images[card.ID] = card.Image.AssetID
+		if !card.HasVisual() {
+			continue
 		}
+		v := map[string]string{}
+		if card.Image != nil {
+			v["image"] = card.Image.AssetID
+		}
+		if card.BackImage != nil {
+			v["backImage"] = card.BackImage.AssetID
+		}
+		if card.Film != nil {
+			v["film"] = card.Film.FileID
+		}
+		if card.BackFilm != nil {
+			v["backFilm"] = card.BackFilm.FileID
+		}
+		visuals[card.ID] = v
 	}
-	if len(images) == 0 {
+	if len(visuals) == 0 {
 		return nil
 	}
 	for i := range blocks {
@@ -983,11 +999,13 @@ func (a *api) cardImages(ctx context.Context, id string, blocks []store.Inspecte
 				return err
 			}
 			cardID, _ := child["id"].(string)
-			asset, ok := images[cardID]
+			v, ok := visuals[cardID]
 			if child["type"] != "flashcard" || !ok {
 				continue
 			}
-			child["image"] = asset
+			for key, value := range v {
+				child[key] = value
+			}
 			if blocks[i].Children[j], err = json.Marshal(child); err != nil {
 				return err
 			}
@@ -1126,11 +1144,12 @@ type rawCommand struct {
 	AfterQuestionID *string        `json:"after_question_id"`
 	ExpectedFront   *string        `json:"expected_front"`
 	ExpectedBack    *string        `json:"expected_back"`
-	// Image is a card's image asset id from MCP's save_flashcards: on
-	// add_card the new card's, on replace_card the one to set, null removing
-	// it and absent keeping it (Epo 2026-12-05). The pipeline has checked it
-	// is the set's own image.
-	Image json.RawMessage `json:"image"`
+	// Image and BackImage are a card's front and back picture asset ids from
+	// MCP's save_flashcards: on add_card the new card's, on replace_card the
+	// one to set, null removing it and absent keeping it (Epo 2026-12-05,
+	// 2026-12-18). The pipeline has checked each is the set's own image.
+	Image     json.RawMessage `json:"image"`
+	BackImage json.RawMessage `json:"back_image"`
 	// Block and Remove are MCP's update_block (Epo 2026-12-05): the fields
 	// to change of a chart, plot, graph or table view, and the entries to
 	// remove by list. The collaboration server merges them into the block.
@@ -1139,17 +1158,17 @@ type rawCommand struct {
 	raw    json.RawMessage     `json:"-"`
 }
 
-// cardImage reads a card command's image: set says it was sent, asset is ""
-// for null.
-func (c rawCommand) cardImage() (asset string, set bool, err error) {
-	if len(c.Image) == 0 {
+// cardImage reads a card command's picture field (image or back_image): set
+// says it was sent, asset is "" for null.
+func (c rawCommand) cardImage(name string, raw json.RawMessage) (asset string, set bool, err error) {
+	if len(raw) == 0 {
 		return "", false, nil
 	}
-	if string(c.Image) == "null" {
+	if string(raw) == "null" {
 		return "", true, nil
 	}
-	if err := json.Unmarshal(c.Image, &asset); err != nil || strings.TrimSpace(asset) == "" {
-		return "", false, refusal(agenttools.ErrInvalidInput, "%s: image is an asset id or null", c.Type)
+	if err := json.Unmarshal(raw, &asset); err != nil || strings.TrimSpace(asset) == "" {
+		return "", false, refusal(agenttools.ErrInvalidInput, "%s: %s is an asset id or null", c.Type, name)
 	}
 	return asset, true, nil
 }
@@ -1258,14 +1277,18 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 			if err := check(deref(c.Front), deref(c.Back)); err != nil {
 				return nil, refusal(agenttools.ErrInvalidInput, "%s: %v", c.Type, err)
 			}
-			image, imageSet, err := c.cardImage()
+			image, imageSet, err := c.cardImage("image", c.Image)
+			if err != nil {
+				return nil, err
+			}
+			backImage, backImageSet, err := c.cardImage("back_image", c.BackImage)
 			if err != nil {
 				return nil, err
 			}
 			switch c.Type {
 			case "replace_card":
 				// A side it replaces names what it expects there; a side left out
-				// and the card's image stay as the live set holds them (Epo
+				// and the card's visuals stay as the live set holds them (Epo
 				// 2026-10-21), so typing since the inspection is kept.
 				if c.Front != nil && c.ExpectedFront == nil {
 					return nil, refusal(agenttools.ErrInvalidInput, "replace_card: send expected_front with front")
@@ -1275,9 +1298,13 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				}
 				replace := map[string]any{"type": "replace_card", "cardId": c.CardID, "front": c.Front, "back": c.Back,
 					"expectedFront": c.ExpectedFront, "expectedBack": c.ExpectedBack}
-				// The room takes "" for no image.
+				// The room takes "" for no picture, and refuses one on a face
+				// holding a film.
 				if imageSet {
 					replace["image"] = image
+				}
+				if backImageSet {
+					replace["backImage"] = backImage
 				}
 				normalized = replace
 			case "add_card":
@@ -1287,6 +1314,9 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				card := materialdoc.Card{ID: c.CardID, Front: deref(c.Front), Back: deref(c.Back)}
 				if image != "" {
 					card.Image = &materialdoc.CardImage{AssetID: image}
+				}
+				if backImage != "" {
+					card.BackImage = &materialdoc.CardImage{AssetID: backImage}
 				}
 				normalized = map[string]any{"type": "insert_child", "parentType": "flashcards", "afterNodeId": c.AfterCardID,
 					"node": materialdoc.CardNode(card)}
