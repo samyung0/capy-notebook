@@ -5922,6 +5922,14 @@ pending submenu work. Closing before commit also finishes menu focus restoration
 before React replaces the editor with its preview.
 MathLive 0.110 does not perform that cleanup itself; leaving it open makes the
 next field's menu call `showPopover()` on a disconnected element.
+The MathLive 0.111.1 pnpm patch backports [#3175](https://github.com/arnog/mathlive/pull/3175).
+An `array` inside visible `\left` and `\right` delimiters centers on the math axis.
+A bare inline array keeps its first row on the text baseline. The patch supplies
+the rule for the development module. Vite applies that same rule to the minified
+browser and share bundles at build time (`vite-mathlive.ts`). Remove the patch,
+the transform and the local SSR `noExternal` entry together when upgrading to
+a release that includes the fix.
+
 The formula being edited is a MathLive field (MathField). Every other one
 (note equations in the editor and View, question and quiz views, question-editor
 previews, a shared page's islands) is MathPreview: apart from one with an empty

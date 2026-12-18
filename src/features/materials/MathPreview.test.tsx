@@ -96,3 +96,18 @@ it('draws a formula with an empty template slot in a read-only field', async () 
   expect(field?.getAttribute('value')).toBe(tex);
   expect(host?.getAttribute('aria-label')).toBe('field speech');
 });
+
+it('centers fenced arrays like matrices and keeps a bare array on its first baseline', async () => {
+  const rows = String.raw`1\\2\\3`;
+  const array = String.raw`\begin{array}{r}${rows}\end{array}`;
+  const strut = async (tex: string) => {
+    const { host } = await render(tex);
+    return host?.shadowRoot?.querySelector('.ML__strut')?.getAttribute('style');
+  };
+  const matrix = await strut(String.raw`\begin{pmatrix}${rows}\end{pmatrix}`);
+  expect(matrix).toBeTruthy();
+  expect(await strut(String.raw`\left({${array}}\right)`)).toBe(matrix);
+  expect(await strut(array)).toBe(
+    await strut(String.raw`\begin{array}{r}1\end{array}`)
+  );
+});

@@ -71,6 +71,9 @@ patchedDependencies:
   # KaTeX's version moves only with katex-rs's (todo-canvas-picture-renderer.md
   # §5).
   "katex@0.19.1": patches/katex@0.19.1.patch
+  # Center fenced arrays in MathLive. Remove with the minified bundle
+  # transform in vite-mathlive.ts once arnog/mathlive#3175 ships.
+  "mathlive@0.111.1": patches/mathlive@0.111.1.patch
 
 # Security overrides, only where no parent release carries the fix:
 # - geopattern 1.2.3 (its last release) pins extend ~1.2.1, which allows
