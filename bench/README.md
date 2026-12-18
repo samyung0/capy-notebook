@@ -445,6 +445,84 @@ cannot show, and `compact.mjs` and `pages-md.mjs` the tables. The
 [2026-12-01 run](gateway/reports/2026-12-01-browser-request-rates.md) set the
 general limit at 180 a minute.
 
+#### Combined gateway and collaboration
+
+Use the [mixed stack](gateway/scripts/mixed.yml) on an empty test host and
+a separate Linux generator. The two share a private link or a pair of
+loopback SSH forwards. No public ports, deployment secrets, real Clerk,
+external bucket, provider calls or ingest workers are needed. Keep the
+temporary key, raw results and mounts outside version control.
+
+1. From the repo root build Linux binaries for the hosts. Place `api-bin`
+   and `loadgen-bin` beside the compose files in a scratch copy of the
+   benchmark layout on the app host. Put a second copy of `loadgen-bin`
+   named `mixed`, the bundled peer and `mixed-step.sh` on the generator.
+
+   ```sh
+   out=$(mktemp -d)
+   (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags loadtest -o "$out/api-bin" ./cmd/api)
+   (cd bench/gateway/scripts/loadgen && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$out/loadgen-bin" .)
+   pnpm exec esbuild bench/gateway/scripts/peer.mjs --bundle --platform=node --format=esm --outfile="$out/peer.bundle.mjs"
+   ```
+
+2. On the app host, in `bench/gateway/scripts`, set `BENCH_IP` to the
+   loopback or private bind address and `BENCH_COLLAB_IMAGE` to a matching
+   local collaboration image including the picture fonts. Use a fresh
+   Compose project. These CPU and pool settings are for the four-core host.
+   The overlay uses production's collaboration memory settings as of
+   2026-12-18. Record any override of `BENCH_SOCKETS` for a single generator
+   above 500 simultaneous sockets. Leave per-user limits on.
+
+   ```sh
+   export COMPOSE_PROJECT_NAME=capy-mixed-bench COMPOSE_FILE=docker-compose.yml:mixed.yml
+   export DB_CPUSET=0-3 LOADGEN_CPUSET=0-3 SERVER_CPUSET=0-3 POOL_MAX_CONNS=4
+   export TEST_SIGNING_KEY=$(openssl rand -hex 32)
+   export TEST_METRICS_KEY=$(openssl rand -hex 32)
+   bash tls.sh
+   docker compose up -d
+   python3 mixed-sample.py >samples.jsonl &
+   sampler=$!
+   ```
+
+3. Copy only the bench-created `../.results/clerk-key.pem` over SSH into
+   the generator's private `results/`. Set `TARGET` and `MIXED_WS` to the
+   private HTTP and WebSocket endpoints (ports 18088 and 11234). Provision
+   once, check for zero setup errors and let the quiz burst allowance
+   replenish before timing a run. Checking two six-part quizzes draws 12
+   tokens from the slower bucket, which refills at one token per 18 seconds. Each tab has its own deterministic random
+   choices, workspace stream and query cache. The companion fetches initial
+   room state, checks ACKs and observes a subset of edits from a second
+   connection. `MIXED_TYPING=continuous` sustains five updates per second
+   per writer. Otherwise each writer sends six updates. Keep individual
+   visits below token expiry. No cursor or token refresh traffic is modeled.
+
+   ```sh
+   export ORIGIN=https://app.loadtest.test
+   docker run --rm --network host -v "$PWD/results:/results" -v "$PWD/mixed:/mixed:ro" \
+     -e TARGET -e MIXED_WS -e ORIGIN node:22-bookworm-slim /mixed setup -users 500 -parallel 16
+   sleep 220
+   bash mixed-step.sh run500 500 30s 90s
+   ```
+
+4. Check that the application host's room count drains, then collect
+   projected paragraphs from its disposable database. Copy `saved` and
+   `samples.jsonl` beside the generator results. `mixed-report.py` expects the
+   run name without an extension. It checks the stricter 0.1% HTTP error
+   budget, latency, live results, sample coverage and saved markers. Inspect
+   the generator log too, including ramp and transport failures. The older
+   gateway-only PASS line does not check the collaboration side.
+
+   ```sh
+   docker compose exec -T db psql -U capy -Atc "SELECT id, regexp_matches(content::text, '[[]load-([a-f0-9-]+)[]]([.]*)', 'g') FROM materials WHERE kind='note' AND content::text LIKE '%[load-%'" >saved
+   # After gathering all steps on the app host
+   kill "$sampler"
+   docker compose down -v
+   # On the analysis host
+   python3 bench/gateway/scripts/mixed-report.py results/run500
+   ```
+
+   Remove test mounts, the key on both hosts and any temporary forwards.
+
 ### parity
 
 One checklist per Office format in `parity/fixtures/` (`docx.tsv`, `xlsx.tsv`,

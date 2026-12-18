@@ -98,7 +98,8 @@ type labelSummary struct {
 }
 
 type summary struct {
-	Users int `json:"users"`
+	FailedVisits int64 `json:"failed_visits,omitempty"`
+	Users        int   `json:"users"`
 	// The measured window, in Unix seconds.
 	From       int64            `json:"from"`
 	To         int64            `json:"to"`

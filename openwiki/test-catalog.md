@@ -83,6 +83,7 @@ sits in the dialog header and archived rows show icon buttons.
 | Certified model cassette replay  | `pnpm test:pipeline:replay`                                      |
 | Playwright sharing/API e2e       | `pnpm e2e` / serialized: `pnpm e2e:slow`                         |
 | Playwright editor (MSW)          | `pnpm e2e:msw:editor`                                            |
+| Gateway and live rooms | [Mixed load benchmark](../bench/README.md#combined-gateway-and-collaboration) checks HTTP sessions, room joins, Yjs acknowledgements, peer visibility and saved edits on two isolated hosts. |
 | Playwright editor perf           | `pnpm bench:editor`                                              |
 | Playwright authorized UAT        | `pnpm e2e:uat`                                                   |
 | Office opens on UAT              | [`bench/app-load/scripts/office-open.cjs`](../bench/app-load/README.md#office-open) measures signed-in file delivery, cold and warm opens, file switches and paired prefetch experiments. |

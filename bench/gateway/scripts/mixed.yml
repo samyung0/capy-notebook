@@ -1,0 +1,54 @@
+# Overlay for the two-host mixed benchmark. Bind only on the private link.
+services:
+  loadgen:
+    build: !reset null
+    image: node:22-alpine
+    entrypoint: /loadgen
+    volumes:
+      - ./loadgen-bin:/loadgen:ro
+  server:
+    build: !reset null
+    image: node:22-alpine
+    entrypoint: /api
+    environment:
+      COLLABORATION_SECRET: ${TEST_SIGNING_KEY:?}
+      COLLABORATION_METRICS_SECRET: ${TEST_METRICS_KEY:?}
+    ports:
+      - "${BENCH_IP:?}:18088:8080"
+    volumes:
+      - ./api-bin:/api:ro
+  collaboration:
+    image: ${BENCH_COLLAB_IMAGE:?}
+    mem_limit: 2048m
+    memswap_limit: 6758m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      nofile: {soft: 524288, hard: 524288}
+    ports:
+      - "${BENCH_IP:?}:11234:1234"
+    environment:
+      API_URL: http://server:8080
+      PORT: "1234"
+      APP_ENV: e2e
+      COLLABORATION_SECRET: ${TEST_SIGNING_KEY:?}
+      COLLABORATION_METRICS_SECRET: ${TEST_METRICS_KEY:?}
+      COLLABORATION_ALLOWED_ORIGINS: https://app.loadtest.test
+      DATABASE_URL: postgres://capy:capy@db:5432/capy?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      COLLABORATION_ENGINE_SAVE_PROCESSES: "0"
+      COLLABORATION_ENGINE_BACKGROUND_PROCESSES: "0"
+      COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES: "4294967296"
+      COLLABORATION_MARKDOWN_PROCESSES: "15"
+      COLLABORATION_MARKDOWN_WAIT_MS: "5000"
+      COLLABORATION_MARKDOWN_DEADLINE_MS: "10000"
+      COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES: "33554432"
+      COLLABORATION_SOURCE_DISK_BYTES: "10737418240"
+      COLLABORATION_MEMORY_SHARE_BYTES: "6442450944"
+      COLLABORATION_MEMORY_RESERVE_BYTES: "1501560832"
+      COLLABORATION_SOCKETS_PER_ADDRESS: ${BENCH_SOCKETS:-500}
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_TRIM_THRESHOLD_: "131072"
+      MALLOC_MMAP_THRESHOLD_: "131072"
+    depends_on:
+      server: {condition: service_healthy}

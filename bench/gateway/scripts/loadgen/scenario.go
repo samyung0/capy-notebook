@@ -25,13 +25,13 @@ const staleAfter = 5 * time.Minute
 
 type material struct {
 	ID    string `json:"id"`
-	Kind  string `json:"type"`
+	Kind  string `json:"kind"`
 	Title string `json:"title"`
 }
 
 type space struct {
-	id                          string
-	notes, quizzes, decks, pdfs []string
+	id                                    string
+	notes, quizzes, decks, pdfs, canvases []string
 }
 
 // tab is the per-session state the browser would hold: its query cache's
@@ -107,7 +107,7 @@ func (u *user) dashboard(ctx context.Context) {
 		},
 		func() { _ = u.get(ctx, "/api/files?scope=member", "/api/files?scope=member", false, nil) },
 		func() { _ = u.get(ctx, dashboardMaterials, "/api/materials?scope=member", false, nil) },
-		func() { _ = u.get(ctx, "/api/thinking", "/api/thinking", false, nil) },
+		func() { _ = u.get(ctx, "/api/learning/continue", "/api/learning/continue", false, nil) },
 	)
 	u.openStream(ctx, "")
 }
@@ -143,6 +143,16 @@ func (u *user) openWorkspace(ctx context.Context, ws string) *space {
 	sp := &space{id: ws}
 	var items []material
 	all(
+		func() {
+			if mixedURL == "" {
+				return
+			}
+			var page struct{ Items []material }
+			_ = u.get(ctx, "/api/canvases?workspaceId="+ws, "/api/canvases", true, &page)
+			for _, c := range page.Items {
+				sp.canvases = append(sp.canvases, c.ID)
+			}
+		},
 		func() { _ = u.get(ctx, "/api/workspaces/"+ws, "/api/workspaces/{id}", true, nil) },
 		func() { _ = u.get(ctx, "/api/workspaces/"+ws+"/topics", "/api/workspaces/{id}/topics", false, nil) },
 		func() { u.workspaceFileList(ctx, ws, false) },
@@ -159,6 +169,8 @@ func (u *user) openWorkspace(ctx context.Context, ws string) *space {
 	u.tab.mu.Unlock()
 	for _, m := range items {
 		switch m.Kind {
+		case "canvas":
+			sp.canvases = append(sp.canvases, m.ID)
 		case "note":
 			sp.notes = append(sp.notes, m.ID)
 		case "quiz":
@@ -216,11 +228,24 @@ func pick(u *user, ids []string) string {
 }
 
 func (u *user) openNote(ctx context.Context, sp *space) {
+	if mixedURL != "" && len(sp.canvases) > 0 && u.rng.IntN(4) == 0 {
+		id := pick(u, sp.canvases)
+		_ = u.call(ctx, http.MethodGet, "/api/canvases/"+id, "/api/canvases/{id}", nil, nil)
+		u.live(ctx, id, "canvas", func() {})
+		return
+	}
 	id := pick(u, sp.notes)
 	if id == "" {
 		return
 	}
 	_ = u.call(ctx, http.MethodGet, "/api/materials/"+id, "/api/materials/{id}", nil, nil)
+	if mixedURL != "" {
+		u.live(ctx, id, "note", func() {
+			_ = u.get(ctx, "/api/materials/"+id+"/discussions", "/api/materials/{id}/discussions", false, nil)
+		})
+		return
+	}
+
 	all(
 		func() {
 			_ = u.get(ctx, "/api/materials/"+id+"/discussions", "/api/materials/{id}/discussions", false, nil)
@@ -247,20 +272,27 @@ func (u *user) takeQuiz(ctx context.Context, sp *space) {
 	_ = u.get(ctx, "/api/quizzes/"+id, "/api/quizzes/{id}", false, nil)
 	var quiz quizBody
 	_ = u.get(ctx, "/api/quizzes/"+id, "/api/quizzes/{id}", true, &quiz)
-	u.readToken(ctx, id)
-	started := time.Now().UTC()
-	// The minute spent answering is spread over the questions, each checked
-	// as it is answered.
-	per := 60 * time.Second / time.Duration(max(1, len(quiz.Questions)))
-	if quiz.check(ctx, u, id, started, func() { u.think(ctx, per) }) == nil {
-		all(
-			func() {
-				_ = u.get(ctx, "/api/workspaces/"+sp.id+"/practice", "/api/workspaces/{id}/practice", true, nil)
-			},
-			func() { _ = u.get(ctx, "/api/workspaces/"+sp.id+"/study", "/api/workspaces/{id}/study", true, nil) },
-		)
+	work := func() {
+		started := time.Now().UTC()
+		// The minute spent answering is spread over the questions, each checked
+		// as it is answered.
+		per := 60 * time.Second / time.Duration(max(1, len(quiz.Questions)))
+		if quiz.check(ctx, u, id, started, func() { u.think(ctx, per) }) == nil {
+			all(
+				func() {
+					_ = u.get(ctx, "/api/workspaces/"+sp.id+"/practice", "/api/workspaces/{id}/practice", true, nil)
+				},
+				func() { _ = u.get(ctx, "/api/workspaces/"+sp.id+"/study", "/api/workspaces/{id}/study", true, nil) },
+			)
+		}
+		u.think(ctx, 20*time.Second)
 	}
-	u.think(ctx, 20*time.Second)
+	if mixedURL != "" {
+		u.live(ctx, id, "quiz", work)
+		return
+	}
+	u.readToken(ctx, id)
+	work()
 }
 
 func (u *user) studyCards(ctx context.Context, sp *space) {
@@ -279,18 +311,25 @@ func (u *user) studyCards(ctx context.Context, sp *space) {
 		func() { _ = u.get(ctx, "/api/flashcards/"+id, "/api/flashcards/{id}", true, nil) },
 		func() { _ = u.get(ctx, "/api/flashcards/"+id+"/cards", "/api/flashcards/{id}/cards", true, &cards) },
 	)
-	u.readToken(ctx, id)
-	attempt := map[string]string{"id": randomID(), "startedAt": time.Now().UTC().Format(time.RFC3339)}
-	for _, card := range cards[:min(len(cards), 3+u.rng.IntN(8))] {
-		u.think(ctx, 6*time.Second)
-		if ctx.Err() != nil {
-			return
+	work := func() {
+		attempt := map[string]string{"id": randomID(), "startedAt": time.Now().UTC().Format(time.RFC3339)}
+		for _, card := range cards[:min(len(cards), 3+u.rng.IntN(8))] {
+			u.think(ctx, 6*time.Second)
+			if ctx.Err() != nil {
+				return
+			}
+			_ = u.call(ctx, http.MethodPost, "/api/review/ratings", "/api/review/ratings", map[string]any{
+				"itemId": card.ID, "materialId": id, "rating": 1 + u.rng.IntN(4), "attempt": attempt,
+			}, nil, http.StatusNoContent)
 		}
-		_ = u.call(ctx, http.MethodPost, "/api/review/ratings", "/api/review/ratings", map[string]any{
-			"itemId": card.ID, "materialId": id, "rating": 1 + u.rng.IntN(4), "attempt": attempt,
-		}, nil, http.StatusNoContent)
+		u.think(ctx, 10*time.Second)
 	}
-	u.think(ctx, 10*time.Second)
+	if mixedURL != "" {
+		u.live(ctx, id, "flashcards", work)
+		return
+	}
+	u.readToken(ctx, id)
+	work()
 }
 
 // learning is a page outside the workspace: the stream reconnects without
@@ -299,20 +338,20 @@ func (u *user) studyCards(ctx context.Context, sp *space) {
 func (u *user) learning(ctx context.Context, sp *space) {
 	u.openStream(ctx, "")
 	all(
-		func() { _ = u.get(ctx, "/api/attempts?limit=30", "/api/attempts p1", false, nil) },
-		func() { _ = u.get(ctx, "/api/review/overview", "/api/review/overview", false, nil) },
+		func() { _ = u.get(ctx, "/api/learning/history?limit=30", "/api/learning/history p1", false, nil) },
+		func() { _ = u.get(ctx, "/api/learning/overview", "/api/learning/overview", false, nil) },
 	)
 	// The Results tab's list under a second cache key.
-	_ = u.get(ctx, "/api/attempts?limit=30&kinds=", "/api/attempts p1", false, nil)
+	_ = u.get(ctx, "/api/learning/history?limit=30&kind=quiz,flashcards", "/api/learning/history p1", false, nil)
 	if u.heavy {
-		u.scrollOffset(ctx, "/api/attempts?limit=30", "/api/attempts", 2, 0, 4*time.Second)
+		u.scrollOffset(ctx, "/api/learning/history?limit=30", "/api/learning/history", 2, 0, 4*time.Second)
 	}
 	if u.rng.IntN(3) == 0 {
 		pages := 1
 		if u.heavy {
 			pages = 0
 		}
-		u.scrollOffset(ctx, "/api/review/sessions?limit=30", "/api/review/sessions", 1, pages, 4*time.Second)
+		u.scrollOffset(ctx, "/api/learning/history?kind=revision&limit=30", "/api/learning/history (revision)", 1, pages, 4*time.Second)
 	}
 	u.think(ctx, 30*time.Second)
 	u.openWorkspace(ctx, sp.id)
@@ -449,6 +488,12 @@ func (u *user) createNote(ctx context.Context, sp *space) {
 		return
 	}
 	sp.notes = append(sp.notes, created.ID)
+	if mixedURL != "" {
+		u.live(ctx, created.ID, "note", func() {
+			_ = u.get(ctx, "/api/workspaces/"+sp.id+"/materials", "/api/workspaces/{id}/materials", true, nil)
+		})
+		return
+	}
 	// The mutation's own refetch; the stream's tree event brings another.
 	all(
 		func() {
@@ -550,7 +595,7 @@ func (u *user) session(ctx context.Context) {
 				_ = u.call(ctx, http.MethodGet, "/api/me", "/api/me", nil, nil)
 			}
 			switch n := u.rng.IntN(100); {
-			case n < 30:
+			case n < 30 || (mixedURL != "" && n >= 87):
 				u.openNote(ctx, sp)
 			case n < 43:
 				u.takeQuiz(ctx, sp)
@@ -645,6 +690,11 @@ func (u *user) provision(ctx context.Context) error {
 		return err
 	}
 	for _, w := range list {
+		if mixedURL != "" {
+			if err := u.call(ctx, http.MethodPost, "/api/canvases", "/api/canvases", map[string]string{"title": "Cell diagram", "workspaceId": w.ID}, nil, http.StatusCreated); err != nil {
+				return err
+			}
+		}
 		path := "/api/workspaces/" + w.ID + "/materials"
 		bodies := []any{noteBody("Cell structure"), noteBody("Photosynthesis"), noteBody("Genetics"), quizMaterial(), deckMaterial("Cell terms")}
 		for _, body := range bodies {

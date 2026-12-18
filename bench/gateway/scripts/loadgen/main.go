@@ -248,6 +248,13 @@ func run(key *rsa.PrivateKey, args []string) {
 	measured := *duration
 	s := rec.finish(cfg.users, measured)
 	wg.Wait()
+	if mixedURL != "" {
+		s.FailedVisits = failedVisits.Load()
+		if s.FailedVisits > 0 {
+			s.Pass = false
+			s.FailReason = fmt.Sprintf("%d failed live visits", s.FailedVisits)
+		}
+	}
 	if err := writeSummary(filepath.Join("/results", *name+".json"), s, os.Stdout); err != nil {
 		log.Fatal(err)
 	}
