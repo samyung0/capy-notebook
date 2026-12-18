@@ -475,7 +475,8 @@ func (s *Store) AnonymousFlashcardFilm(ctx context.Context, setID, fileID string
 // MaterialFilm is AnonymousNoteFilm or AnonymousFlashcardFilm by the item's
 // kind, for a signed-in reader the caller checked may view materialID (Epo
 // 2026-12-18): the same checks, view access in place of the share token. A set
-// embedded in a note goes by its note, as its access does.
+// embedded in a note plays only its own written cards' films, while its
+// visible note references it (Epo 2026-12-18, "Tighten embedded sets").
 func (s *Store) MaterialFilm(ctx context.Context, materialID, fileID string) (AnonymousFilmFile, error) {
 	var kind, parentID string
 	err := s.pool.QueryRow(ctx, `SELECT kind, COALESCE(parent_material_id,'') FROM materials WHERE id=$1`, materialID).Scan(&kind, &parentID)
@@ -485,13 +486,30 @@ func (s *Store) MaterialFilm(ctx context.Context, materialID, fileID string) (An
 	case err != nil:
 		return AnonymousFilmFile{}, err
 	case parentID != "":
-		return s.AnonymousNoteFilm(ctx, parentID, fileID)
+		return s.embeddedSetFilm(ctx, parentID, materialID, fileID)
 	case kind == "note":
 		return s.AnonymousNoteFilm(ctx, materialID, fileID)
 	case kind == "flashcards":
 		return s.AnonymousFlashcardFilm(ctx, materialID, fileID)
 	}
 	return AnonymousFilmFile{}, ErrNotFound
+}
+
+// embeddedSetFilm is a film on a written card of setID, a set the visible
+// note noteID embeds and references now.
+func (s *Store) embeddedSetFilm(ctx context.Context, noteID, setID, fileID string) (AnonymousFilmFile, error) {
+	mt, err := s.anonymousMaterial(ctx, noteID, "note")
+	if err != nil {
+		return AnonymousFilmFile{}, err
+	}
+	embeds, err := s.anonymousEmbeds(ctx, mt.ID, mt.Content)
+	if err != nil {
+		return AnonymousFilmFile{}, err
+	}
+	if !slices.ContainsFunc(embeds, func(e AnonymousEmbed) bool { return e.ID == setID && cardsShowFilm(e.Cards, fileID) }) {
+		return AnonymousFilmFile{}, ErrNotFound
+	}
+	return s.anonymousFilm(ctx, noteID, "note", fileID)
 }
 
 func cardsShowFilm(cards []materialdoc.Card, fileID string) bool {

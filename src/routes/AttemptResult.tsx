@@ -11,6 +11,7 @@ import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { TabContent } from '@/components/app/tabPanel';
 import { Button, ErrorAction } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { FlashcardResult } from '@/features/flashcards/FlashcardResult';
 import { SourcesLine } from '@/features/materials/MaterialAttributionFooter';
 import type { Answer } from '@/features/quizzes/grade';
@@ -168,11 +169,15 @@ export default function AttemptResult() {
           </div>
         )}
         {cards ? (
-          <FlashcardResult
-            cards={attempt.cards}
-            minutes={attempt.startedAt ? attemptMinutes(attempt) : undefined}
-            previous={attempt.previous}
-          />
+          // A card film the reader's own access refuses plays through the set
+          // (Epo 2026-12-18, "Result pages too").
+          <ItemFilms materialId={attempt.materialId}>
+            <FlashcardResult
+              cards={attempt.cards}
+              minutes={attempt.startedAt ? attemptMinutes(attempt) : undefined}
+              previous={attempt.previous}
+            />
+          </ItemFilms>
         ) : hasBreakdown ? (
           <>
             <QuizScore

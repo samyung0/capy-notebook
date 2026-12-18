@@ -34,11 +34,14 @@ const { createRoot } = await import('react-dom/client');
 const { PublicFilmContext } = await import('@/features/films/publicFilm');
 const { CardPreview } = await import('./CardStack');
 
-/** Lets the film's read and the dialog's lazy modules resolve. */
-const settle = () =>
-  act(async () => {
-    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-  });
+/** Waits until `ready` holds: the film's read and the dialog's lazy modules
+ * resolve in their own time on a busy runner. */
+const until = async (ready: () => unknown) => {
+  // Each tick is its own act: React renders what resolved when an act ends.
+  const end = Date.now() + 4000;
+  while (!ready() && Date.now() < end)
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+};
 
 it('shows a film still and plays it in a dialog without flipping the card', async () => {
   const read = vi.fn(async () => ({
@@ -62,11 +65,11 @@ it('shows a film still and plays it in a dialog without flipping the card', asyn
       </PublicFilmContext.Provider>
     )
   );
-  await settle();
   const play = () =>
     host.querySelector<HTMLButtonElement>(
       `button[aria-label="${m.flashcards_play_film()}"]`
     );
+  await until(() => play()?.querySelector('img'));
   expect(read).toHaveBeenCalledWith('f_area', expect.anything());
   expect(play()?.querySelector('img')?.getAttribute('src')).toBe(
     'https://still.test/area.webp'
@@ -74,21 +77,23 @@ it('shows a film still and plays it in a dialog without flipping the card', asyn
 
   // A click on the face outside the play button flips it; each flip mounts
   // the front's film again, and its still is not read again.
-  const flip = async (text: string) => {
+  const flip = async (text: string, ready: () => unknown) => {
     const face = [...host.querySelectorAll('p')].find(
       (p) => p.textContent === text
     );
     await act(async () => face?.click());
-    await settle();
+    await until(ready);
   };
-  await flip('Area of a circle');
+  await flip('Area of a circle', () =>
+    host.textContent?.includes('Pi r squared')
+  );
   expect(host.textContent).toContain('Pi r squared');
-  await flip('Pi r squared');
+  await flip('Pi r squared', () => play()?.querySelector('img'));
   expect(read).toHaveBeenCalledTimes(1);
 
   await act(async () => play()?.click());
   // The dialog, its player and the film view each load lazily.
-  for (let i = 0; i < 4; i++) await settle();
+  await until(() => host.querySelector('[data-film-url]'));
   expect(host.querySelector('[data-film-dialog]')).not.toBeNull();
   expect(
     host.querySelector('[data-film-url]')?.getAttribute('data-film-url')

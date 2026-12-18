@@ -39,8 +39,10 @@ reader's own access decides: a film they can't read, or one in the Trash,
 says "This film can't be shown" and comes back when restored. On shared notes, a visitor can play a linked film owned by the note owner.
 So can a signed-in reader who may view a shared note or set but not the
 film's file (Epo 2026-12-18): the note's or set's page in the app
-(`MaterialContent`, the set's study page) provides the item's read
-(`ItemFilms`), and a film block whose own read is refused plays through
+(`MaterialContent`, the set's study page and its run's result) and a set's
+attempt result page provide the item's read (`ItemFilms`; an embedded set's
+read plays only its own cards' films), and a film block whose own read is
+refused plays through
 `GET /api/materials/{id}/films/{fileId}` in `PublicFilmPlayer` instead.
 Members keep their own access; the route applies the signed-out checks
 ([access rules](authorization-permissions-lifecycles.md)).

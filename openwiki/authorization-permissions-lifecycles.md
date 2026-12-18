@@ -332,11 +332,14 @@ redeemed link, a public item) but cannot read the film's file or workspace
 gets the same answer from `GET /api/materials/{id}/films/{fileId}`
 (`getMaterialFilm`, `store.MaterialFilm`). The view check takes the place of
 the token; every check above still applies, so the item must be a standalone
-link or public note or set. A set embedded in a note goes by its note, as its
-access does. A workspace item's films follow the workspace's access only:
-the route answers 404 for them, and a file hidden from members stays hidden.
-The app asks it only after the reader's own read of the file is refused
-(`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)).
+link or public note or set. Through a set embedded in a note, only films on
+that set's own written cards play, while its visible note references it
+("Tighten embedded sets"). A workspace item's films follow the workspace's
+access only: the route answers 404 for them, and a file hidden from members
+stays hidden. The app asks it only after the reader's own read of the file is
+refused (`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)), on the
+item's page and on a set's attempt result page ("Result pages too"; attempts
+are kept only for workspace sets, so there it answers 404 today).
 
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.

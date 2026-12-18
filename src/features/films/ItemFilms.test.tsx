@@ -5,7 +5,8 @@ import { getLocale, m } from '@/i18n';
 
 /* A signed-in reader who may view a shared note or set but not its films'
    files plays them through the item (Epo 2026-12-18): a note's film block in
-   place, a card's film from its still in the dialog. */
+   place, a card's film from its still in the dialog, and a card's film on the
+   set's result page ("Result pages too"). */
 
 getLocale();
 const { document, window } = parseHTML(
@@ -45,6 +46,9 @@ const { createRoot } = await import('react-dom/client');
 const { ItemFilms } = await import('./ItemFilms');
 const { FilmEmbed } = await import('./FilmEmbed');
 const { CardPreview } = await import('@/features/flashcards/CardStack');
+const { FlashcardResult } = await import(
+  '@/features/flashcards/FlashcardResult'
+);
 
 /** Waits for `check` while the reads and the lazy modules resolve. */
 const until = (check: () => void) =>
@@ -100,6 +104,46 @@ it('plays a note film and a card film through the note the reader views', async 
     )
   );
   expect(host.querySelector('[data-film-dialog]')).not.toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it("shows a result card's film through the set it was studied in", async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ItemFilms materialId="m_set">
+        <FlashcardResult
+          cards={[
+            {
+              back: '',
+              backFilm: { fileId: 'f_wave' },
+              front: 'Wave',
+              id: 'c',
+              ratings: [3],
+            },
+          ]}
+        />
+      </ItemFilms>
+    )
+  );
+  const play = () =>
+    host.querySelector<HTMLButtonElement>(
+      `button[aria-label="${m.flashcards_play_film()}"]`
+    );
+  await until(() =>
+    expect(play()?.querySelector('img')?.getAttribute('src')).toBe(
+      'https://still.test/materials/m_set/films/f_wave.webp'
+    )
+  );
+  await act(async () => play()?.click());
+  await until(() =>
+    expect(
+      host.querySelector('[data-film-url]')?.getAttribute('data-film-url')
+    ).toBe('https://film.test/materials/m_set/films/f_wave.cmv')
+  );
   await act(async () => root.unmount());
   host.remove();
 });

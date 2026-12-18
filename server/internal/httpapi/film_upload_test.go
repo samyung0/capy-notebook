@@ -249,6 +249,8 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 	read("u_viewer", note.ID, own, http.StatusOK)
 	read("u_viewer", note.ID, carded, http.StatusOK)
 	read("u_viewer", embedded.ID, carded, http.StatusOK)
+	// Through the embedded set, only its own cards' films.
+	read("u_viewer", embedded.ID, own, http.StatusNotFound)
 	read("u_viewer", set.ID, own, http.StatusOK)
 	read("u_viewer", note.ID, other, http.StatusNotFound)
 	read("u_viewer", note.ID, unlinked, http.StatusNotFound)
