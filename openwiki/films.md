@@ -42,10 +42,12 @@ film's file (Epo 2026-12-18): the note's or set's page in the app
 (`MaterialContent`, the set's study page and its run's result) and a set's
 attempt result page provide the item's read (`ItemFilms`; an embedded set's
 read plays only its own cards' films), and a film block whose own read is
-refused plays through
+refused (403/404; not a 429, a server error or being offline) plays through
 `GET /api/materials/{id}/films/{fileId}` in `PublicFilmPlayer` instead.
-Members keep their own access; the route applies the signed-out checks
-([access rules](authorization-permissions-lifecycles.md)).
+The refusal is kept per film while the item is open (`useItemFilmRead`), so
+neither a refetch of the own read nor another block or card of the same film
+restarts it. Members keep their own access; the route applies the signed-out
+checks ([access rules](authorization-permissions-lifecycles.md)).
 The player requests a short-lived URL only when the block comes into view
 ([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
 drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
@@ -64,7 +66,8 @@ dialog without flipping the card (`CardFilm`, `CardFilmDialog`: `FilmEmbed`
 `contain`, or `PublicFilmPlayer` on a shared page). It is a live link with the
 same access and "can't be shown" rules; signed in, a refused own read takes
 the still and the film from the viewed item's read, as a film block does
-(`AppFilmFile`, `useFilmStill`). Signed out, a shared set reads it
+(`AppFilmFile`, `useItemFilmStill`, which forgets a failed read so the next
+mount reads it again). Signed out, a shared set reads it
 through `GET /api/public/flashcards/{token}/films/{fileId}` and a shared
 note's embedded set through the note's film route; both answer with the still
 (`thumbnailUrl`, hour-stable), which the page reads once per film for its life

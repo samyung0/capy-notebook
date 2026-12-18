@@ -1,21 +1,11 @@
 import { useNavigate } from '@tanstack/react-router';
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useContext,
-  useRef,
-  useState,
-} from 'react';
+import { lazy, type ReactNode, Suspense, useRef, useState } from 'react';
 import { useFile, useFileLinks } from '@/api/hooks';
 import type { FilmDisplay } from '@/api/types';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
 import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
 import { PublicFilmPlayer } from '@/features/films/PublicFilmPlayer';
-import {
-  ItemFilmContext,
-  PublicFilmContext,
-} from '@/features/films/publicFilm';
+import { PublicFilmContext } from '@/features/films/publicFilm';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { mediaWidth } from '@/features/materials/document';
 import { MediaFrame } from '@/features/materials/MediaFrame';
@@ -23,6 +13,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { FilmForm } from './cmv';
 import { originalDisplay } from './FilmSettings';
+import { useItemFilmRead } from './ItemFilms';
 
 const FilmView = lazy(() => import('./FilmView'));
 
@@ -30,7 +21,7 @@ const FilmView = lazy(() => import('./FilmView'));
  * 2026-11-27). A live link to its file, read with the reader's own access: a
  * film they cannot open, or one in the Trash, says it can't be shown, and its
  * restore brings it back. One their access refuses in a note or set they view
- * plays through the item (`ItemFilmContext`, Epo 2026-12-18). The player and
+ * plays through the item (`useItemFilmRead`, Epo 2026-12-18). The player and
  * its file load only while it is on screen. */
 export function FilmEmbed({
   contain = false,
@@ -53,7 +44,6 @@ export function FilmEmbed({
   fileId: string;
 }) {
   const navigate = useNavigate();
-  const viewedItem = useContext(ItemFilmContext);
   const [form, setForm] = useState<FilmForm>();
   const box = useRef<HTMLDivElement>(null);
   // Only on screen: each drawn film's player holds hundreds of MB, and the
@@ -62,9 +52,12 @@ export function FilmEmbed({
   const { near } = useNearScreen(box, { lingerMs: 3000, margin: '0px' });
   const {
     data: file,
+    error,
     isError: unreadable,
     isPending: reading,
   } = useFile(near ? fileId : null, { errorBoundary: false });
+  // Kept once refused, also while off screen, where it shows the placeholder.
+  const throughItem = useItemFilmRead(fileId, error);
   const readable = !!file && !file.trash && file.kind === 'film';
   const {
     data: links,
@@ -87,15 +80,19 @@ export function FilmEmbed({
       data-film-id={fileId}
       ref={box}
     >
-      {unreadable && viewedItem ? (
-        <PublicFilmContext.Provider value={viewedItem}>
-          <PublicFilmPlayer
-            contain={contain}
-            fileId={fileId}
-            hideControls={hideControls}
-            transparent={transparent}
-          />
-        </PublicFilmContext.Provider>
+      {throughItem ? (
+        near ? (
+          <PublicFilmContext.Provider value={throughItem}>
+            <PublicFilmPlayer
+              contain={contain}
+              fileId={fileId}
+              hideControls={hideControls}
+              transparent={transparent}
+            />
+          </PublicFilmContext.Provider>
+        ) : (
+          loading
+        )
       ) : gone ? (
         <CannotShow label={m.film_cannot_show()} />
       ) : near && !reading && links ? (

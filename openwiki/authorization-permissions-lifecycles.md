@@ -337,7 +337,8 @@ that set's own written cards play, while its visible note references it
 ("Tighten embedded sets"). A workspace item's films follow the workspace's
 access only: the route answers 404 for them, and a file hidden from members
 stays hidden. The app asks it only after the reader's own read of the file is
-refused (`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)), on the
+refused with 403 or 404, and remembers that per film while the item is open
+(`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)), on the
 item's page and on a set's attempt result page ("Result pages too"; attempts
 are kept only for workspace sets, so there it answers 404 today).
 

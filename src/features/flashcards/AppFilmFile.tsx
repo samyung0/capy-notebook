@@ -1,6 +1,7 @@
-import { type ReactNode, useContext } from 'react';
+import type { ReactNode } from 'react';
 import { useFile } from '@/api/hooks';
-import { ItemFilmContext, useFilmStill } from '@/features/films/publicFilm';
+import { useItemFilmRead } from '@/features/films/ItemFilms';
+import { useItemFilmStill } from '@/features/films/publicFilm';
 import type { FilmStillRead } from './CardFilm';
 
 /** A card film's file, read with the reader's own access (a live link, like
@@ -14,10 +15,13 @@ export default function AppFilmFile({
   children: (read: FilmStillRead) => ReactNode;
   fileId: string;
 }) {
-  const { data: file, isError } = useFile(fileId, { errorBoundary: false });
-  const viewedItem = useContext(ItemFilmContext);
-  const throughItem = isError ? viewedItem : null;
-  const film = useFilmStill(throughItem, fileId);
+  const {
+    data: file,
+    error,
+    isError,
+  } = useFile(fileId, { errorBoundary: false });
+  const throughItem = useItemFilmRead(fileId, error);
+  const film = useItemFilmStill(throughItem, fileId);
   if (throughItem)
     return children({ gone: film === null, still: film?.thumbnailUrl });
   const gone = isError || (!!file && (!!file.trash || file.kind !== 'film'));

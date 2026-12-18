@@ -1,6 +1,6 @@
 import { parseHTML } from 'linkedom';
 import { act, type ReactNode } from 'react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { getLocale, m } from '@/i18n';
 
 /* A signed-in reader who may view a shared note or set but not its films'
@@ -19,19 +19,30 @@ Object.assign(globalThis, {
   window,
 });
 
-// The reader's own read of every film is refused.
-vi.mock('@/api/hooks', () => ({
-  useFile: () => ({ data: undefined, isError: true, isPending: false }),
-  useFileLinks: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
-}));
-// The item's read answers with the path it was asked.
-const { get } = vi.hoisted(() => ({
-  get: async (path: string) => ({
+// The item's read answers with the path it was asked. The reader's own read
+// of every film is refused (404), or fetching again.
+const { get, own } = vi.hoisted(() => ({
+  get: vi.fn(async (path: string) => ({
     thumbnailUrl: `https://still.test${path}.webp`,
     url: `https://film.test${path}.cmv`,
-  }),
+  })),
+  own: { refetching: false },
 }));
-vi.mock('@/api/client', () => ({ api: { get } }));
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  api: { get },
+}));
+vi.mock('@/api/hooks', async () => {
+  const { ApiError } = await import('@/api/client');
+  const refused = new ApiError(404, 'Not Found');
+  return {
+    useFile: () =>
+      own.refetching
+        ? { data: undefined, error: null, isError: false, isPending: true }
+        : { data: undefined, error: refused, isError: true, isPending: false },
+    useFileLinks: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
+  };
+});
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@/components/ui/Dialog', () => ({
   SimpleDialog: ({ children }: { children: ReactNode }) => (
@@ -41,6 +52,10 @@ vi.mock('@/components/ui/Dialog', () => ({
 vi.mock('@/features/films/FilmView', () => ({
   default: ({ url }: { url: string }) => <div data-film-url={url} />,
 }));
+
+beforeEach(() => {
+  own.refetching = false;
+});
 
 const { createRoot } = await import('react-dom/client');
 const { ItemFilms } = await import('./ItemFilms');
@@ -57,28 +72,28 @@ const until = (check: () => void) =>
       await act(() => new Promise((r) => setTimeout(r, 10)));
       check();
     },
-    { timeout: 10_000 }
+    { timeout: 4000 }
   );
 
 it('plays a note film and a card film through the note the reader views', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <ItemFilms materialId="m_note">
-        <FilmEmbed fileId="f_wave" />
-        <CardPreview
-          card={{
-            back: '',
-            film: { fileId: 'f_area' },
-            front: 'Area',
-            id: 'c',
-          }}
-        />
-      </ItemFilms>
-    )
+  // A new tree of the same shape each time: rendering it again re-renders.
+  const note = () => (
+    <ItemFilms materialId="m_note">
+      <FilmEmbed fileId="f_wave" />
+      <CardPreview
+        card={{
+          back: '',
+          film: { fileId: 'f_area' },
+          front: 'Area',
+          id: 'c',
+        }}
+      />
+    </ItemFilms>
   );
+  await act(async () => root.render(note()));
   const urls = () =>
     [...host.querySelectorAll('[data-film-url]')].map((film) =>
       film.getAttribute('data-film-url')
@@ -96,6 +111,22 @@ it('plays a note film and a card film through the note the reader views', async 
     );
   });
   expect(host.textContent).not.toContain(m.film_cannot_show());
+
+  // The own read fetching again (another mount of the film, a reconnect)
+  // leaves the film playing through the note, read once.
+  own.refetching = true;
+  await act(async () => root.render(note()));
+  expect(urls()).toEqual([
+    'https://film.test/materials/m_note/films/f_wave.cmv',
+  ]);
+  expect(get).toHaveBeenCalledWith(
+    '/materials/m_note/films/f_wave',
+    expect.anything()
+  );
+  expect(
+    get.mock.calls.filter(([path]) => path.endsWith('/f_wave'))
+  ).toHaveLength(1);
+  own.refetching = false;
 
   await act(async () => play()?.click());
   await until(() =>

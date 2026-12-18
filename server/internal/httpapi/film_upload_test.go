@@ -191,32 +191,7 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 	ctx := t.Context()
 	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
 	own, carded, unlinked, other := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other")
-	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "note", Title: "Films", Content: noteTestContent(t, "# Films")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	embedded, err := th.st.CreateEmbeddedMaterial(ctx, "u_owner", note.ID, store.EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"Wave", ""}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", BackFilm: &materialdoc.CardFilm{FileID: carded}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := th.st.UpdateMaterial(ctx, embedded.ID, store.MaterialPatch{Content: &cards, UpdatedBy: "u_owner"}); err != nil {
-		t.Fatal(err)
-	}
-	value := []map[string]any{materialdoc.MaterialRefNode(embedded.ID, "flashcards")}
-	for _, id := range []string{own, other} {
-		value = append(value, map[string]any{"id": "block_" + id, "type": "film", "fileId": id, "children": []any{map[string]any{"text": ""}}})
-	}
-	content, err := materialdoc.Marshal(materialdoc.Envelope{SchemaVersion: materialdoc.SchemaVersion, Value: value})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := th.st.UpdateMaterial(ctx, note.ID, store.MaterialPatch{Content: &content, UpdatedBy: "u_owner"}); err != nil {
-		t.Fatal(err)
-	}
+	note, embedded := filmNote(t, th, "", carded, own, other)
 	setCards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: own}}})
 	if err != nil {
 		t.Fatal(err)
@@ -225,10 +200,8 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id = ANY($1)", []string{embedded.ID, note.ID, set.ID})
-	})
-	for _, id := range []string{note.ID, set.ID} {
+	t.Cleanup(func() { _, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1", set.ID) })
+	for _, id := range []string{note, set.ID} {
 		if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", id, "", store.PrivacyLink); err != nil {
 			t.Fatal(err)
 		}
@@ -246,16 +219,16 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 		}
 	}
 	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+own, "u_viewer", nil), http.StatusNotFound, "the reader's own read of the film")
-	read("u_viewer", note.ID, own, http.StatusOK)
-	read("u_viewer", note.ID, carded, http.StatusOK)
-	read("u_viewer", embedded.ID, carded, http.StatusOK)
+	read("u_viewer", note, own, http.StatusOK)
+	read("u_viewer", note, carded, http.StatusOK)
+	read("u_viewer", embedded, carded, http.StatusOK)
 	// Through the embedded set, only its own cards' films.
-	read("u_viewer", embedded.ID, own, http.StatusNotFound)
+	read("u_viewer", embedded, own, http.StatusNotFound)
 	read("u_viewer", set.ID, own, http.StatusOK)
-	read("u_viewer", note.ID, other, http.StatusNotFound)
-	read("u_viewer", note.ID, unlinked, http.StatusNotFound)
+	read("u_viewer", note, other, http.StatusNotFound)
+	read("u_viewer", note, unlinked, http.StatusNotFound)
 	read("u_viewer", set.ID, carded, http.StatusNotFound)
-	read("u_editor", note.ID, own, http.StatusNotFound)
+	read("u_editor", note, own, http.StatusNotFound)
 
 	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=now(), trash_episode_id='test', purge_after=now()+interval '1 day' WHERE id=$1", own); err != nil {
 		t.Fatal(err)
@@ -264,9 +237,63 @@ func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
 	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=NULL, trash_episode_id=NULL, purge_after=NULL WHERE id=$1", own); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", note.ID, "", store.PrivacyPrivate); err != nil {
+	if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", note, "", store.PrivacyPrivate); err != nil {
 		t.Fatal(err)
 	}
-	read("u_viewer", note.ID, own, http.StatusNotFound)
-	read("u_viewer", embedded.ID, carded, http.StatusNotFound)
+	read("u_viewer", note, own, http.StatusNotFound)
+	read("u_viewer", embedded, carded, http.StatusNotFound)
+
+	// A workspace note keeps the workspace's file visibility (Epo 2026-12-18,
+	// "Keep it out"): a member asking for a film hidden from members, through
+	// the note or a set embedded in it, is refused.
+	var ws string
+	if err := th.st.Pool().QueryRow(ctx, "UPDATE files SET hidden=true WHERE id=$1 RETURNING workspace_id", unlinked).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.Pool().Exec(ctx, "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, 'u_viewer', 'viewer')", ws); err != nil {
+		t.Fatal(err)
+	}
+	wsNote, wsSet := filmNote(t, th, ws, unlinked, unlinked)
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/materials/"+wsNote, "u_viewer", nil), http.StatusOK, "the member's read of the workspace note")
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+unlinked, "u_viewer", nil), http.StatusNotFound, "the member's own read of the hidden film")
+	read("u_viewer", wsNote, unlinked, http.StatusNotFound)
+	read("u_viewer", wsSet, unlinked, http.StatusNotFound)
+}
+
+// filmNote makes a note of u_owner's, in ws or standalone when ws is "", with
+// a film block for each of blocks and an embedded set whose card's back links
+// carded, and returns the note's and the set's ids.
+func filmNote(t *testing.T, th thumbnailHarness, ws, carded string, blocks ...string) (string, string) {
+	t.Helper()
+	ctx := t.Context()
+	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", WorkspaceID: ws, Kind: "note", Title: "Films", Content: noteTestContent(t, "# Films")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id=$1 OR parent_material_id=$1", note.ID)
+	})
+	set, err := th.st.CreateEmbeddedMaterial(ctx, "u_owner", note.ID, store.EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"Wave", ""}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", BackFilm: &materialdoc.CardFilm{FileID: carded}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, set.ID, store.MaterialPatch{Content: &cards, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	value := []map[string]any{materialdoc.MaterialRefNode(set.ID, "flashcards")}
+	for _, id := range blocks {
+		value = append(value, map[string]any{"id": "block_" + id, "type": "film", "fileId": id, "children": []any{map[string]any{"text": ""}}})
+	}
+	content, err := materialdoc.Marshal(materialdoc.Envelope{SchemaVersion: materialdoc.SchemaVersion, Value: value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, note.ID, store.MaterialPatch{Content: &content, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	return note.ID, set.ID
 }
