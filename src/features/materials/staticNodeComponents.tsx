@@ -329,6 +329,8 @@ function Equation({ displayMode, tex }: { displayMode: boolean; tex: string }) {
   return (
     <span
       dangerouslySetInnerHTML={{ __html: toMarkup(tex, displayMode) }}
+      data-display={displayMode || undefined}
+      data-tex={tex}
       role="math"
     />
   );

@@ -30,6 +30,7 @@ import {
 } from '@/features/notes/equationPlugins';
 import { FormulaButton } from '@/features/notes/FormulaButton';
 import { FormulaCaretPlugin } from '@/features/notes/formulaCaret';
+import { formulaPastePlugin } from '@/features/notes/formulaPaste';
 import {
   EDITOR_SHORTCUTS,
   MarkToolbarButton,
@@ -353,6 +354,7 @@ export function TextEditor({
       EquationPlugin.withComponent(Equation),
       VoidBlockBreakPlugin,
       FormulaJoinPlugin,
+      formulaPastePlugin(answer || !display ? 'inline' : 'question'),
       FormulaCaretPlugin,
       GapPlugin,
     ],

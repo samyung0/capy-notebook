@@ -23,6 +23,7 @@ import {
 } from '@blocksuite/affine/std/gfx';
 import { html, render } from 'lit';
 import { SYMBOLS, symbolLabel } from '@/features/graph/tools';
+import { pasteIntoMathField } from '@/features/materials/formulaClipboard';
 import { inertTex } from '@/features/materials/inertTex';
 import mathFieldStyles from '@/features/questions/mathField.css?inline';
 import { getLocale, m } from '@/i18n';
@@ -228,6 +229,7 @@ export async function openFormulaCard(
   const styles = document.createElement('style');
   styles.textContent = mathFieldStyles;
   field.shadowRoot?.append(styles);
+  field.addEventListener('paste', pasteIntoMathField, true);
   field.mathVirtualKeyboardPolicy = 'auto';
   const card = document.createElement('div');
   card.className = 'capy-formula';

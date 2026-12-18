@@ -124,6 +124,7 @@ import {
   inlineEquationRule,
 } from './equationPlugins';
 import { FormulaCaretPlugin } from './formulaCaret';
+import { formulaPastePlugin } from './formulaPaste';
 import { LinkFloatingToolbar } from './LinkFloatingToolbar';
 import { MediaPlaceholderElement, YouTubeEmbedElement } from './MediaNodes';
 import { MentionInputElement } from './MentionInput';
@@ -618,6 +619,7 @@ export const MaterialKit: AnyPlugin[] = [
   CodeLinePlugin,
   CodeSyntaxPlugin,
   CodeBlockListCleanupPlugin,
+  formulaPastePlugin('note'),
   VscodeMarkdownPastePlugin,
   ChatAnswerPastePlugin,
   VoidBlockBreakPlugin,

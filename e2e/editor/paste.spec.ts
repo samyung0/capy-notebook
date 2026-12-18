@@ -371,3 +371,90 @@ test.describe('paste', () => {
       .toHaveLength(3);
   });
 });
+
+const MATRIX = {
+  'text/html': String.raw`<mjx-container class="MathJax" display="true"><mjx-math data-latex="\begin{array}{*{20}{r}}1&amp;2\\3&amp;4\end{array}"><mjx-mn data-latex="1">1</mjx-mn></mjx-math></mjx-container><br class="Apple-interchange-newline">`,
+  'text/plain': '1 2 3 4',
+};
+
+test('a MathJax matrix pastes as an editable note display', async ({
+  page,
+}) => {
+  const editor = await openEmptyLine(page);
+  await paste(editor, MATRIX);
+  const field = editor.locator('math-field:not([read-only])');
+  await expect(field).toBeVisible({ timeout: 15_000 });
+  await field.press('ControlOrMeta+A');
+  await paste(field, {
+    'text/html':
+      '<span class="katex"><math><annotation encoding="application/x-tex">x^2</annotation></math></span>',
+    'text/plain': 'x2',
+  });
+  await expect(field).toHaveJSProperty('value', 'x^2');
+  await field.press('ControlOrMeta+A');
+  await paste(field, MATRIX);
+  await field.press('Enter');
+  await expect(
+    editor
+      .locator('[data-math-preview][data-display][data-tex*="array"] .ML__base')
+      .first()
+  ).toBeVisible({ timeout: 15_000 });
+});
+
+test('a MathJax matrix pastes inline at an answer caret', async ({ page }) => {
+  await page.goto('/share/quizzes/qz_shared.mswSignature0000');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', '', {
+    timeout: 30_000,
+  });
+  const editor = page
+    .locator('[data-question-id="q14"]')
+    .getByRole('textbox', { name: m.question_ui_text_and_formulas() });
+  await editor.click();
+  await page.keyboard.type('Here: ');
+  await paste(editor, MATRIX);
+  await page.keyboard.type(' done');
+  await expect(
+    editor
+      .locator(
+        '[data-math-preview][data-tex*="array"]:not([data-display]) .ML__base'
+      )
+      .first()
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(editor).toContainText('done');
+});
+
+test('a MathJax matrix pastes on the canvas', async ({ page }) => {
+  await page.goto('/dev/drawing');
+  const host = page.locator('.capy-board editor-host');
+  await expect(host).toBeVisible({ timeout: 30_000 });
+  await host.click({ position: { x: 120, y: 120 } });
+  await paste(host, MATRIX);
+  await expect(page.locator('affine-latex-node .katex').first()).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+test('a MathJax matrix pastes in a question editor', async ({ page }) => {
+  await page.goto('/qb/mensuration/bank-quadratic?mode=edit');
+  await expect(
+    page.locator('[data-math-preview] .ML__base').first()
+  ).toBeVisible({ timeout: 30_000 });
+  await page
+    .getByRole('button', { exact: true, name: m.question_ui_edit_question() })
+    .press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^A rectangle has area/ }).click();
+  const editor = dialog.getByRole('textbox', {
+    name: m.question_ui_text_and_formulas(),
+  });
+  await editor.press('ControlOrMeta+End');
+  await paste(editor, MATRIX);
+  const field = editor.locator('math-field:not([read-only])');
+  await expect(field).toBeVisible({ timeout: 15_000 });
+  await field.press('Enter');
+  await expect(
+    editor
+      .locator('[data-math-preview][data-display][data-tex*="array"] .ML__base')
+      .first()
+  ).toBeVisible({ timeout: 15_000 });
+});
