@@ -37,6 +37,13 @@ go 3 s after leaving it (a drawn film's player holds hundreds of MB); scrolled
 back, it opens where it was, paused (`resumeAt` in `FilmView`). The
 reader's own access decides: a film they can't read, or one in the Trash,
 says "This film can't be shown" and comes back when restored. On shared notes, a visitor can play a linked film owned by the note owner.
+So can a signed-in reader who may view a shared note or set but not the
+film's file (Epo 2026-12-18): the note's or set's page in the app
+(`MaterialContent`, the set's study page) provides the item's read
+(`ItemFilms`), and a film block whose own read is refused plays through
+`GET /api/materials/{id}/films/{fileId}` in `PublicFilmPlayer` instead.
+Members keep their own access; the route applies the signed-out checks
+([access rules](authorization-permissions-lifecycles.md)).
 The player requests a short-lived URL only when the block comes into view
 ([access rules](authorization-permissions-lifecycles.md)). A workspace clone points the note's films at the copied files and
 drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
@@ -53,7 +60,9 @@ canvas cards, share pages, results) shows the film's still, its file
 thumbnail, under a play button, and the button opens the film enlarged in a
 dialog without flipping the card (`CardFilm`, `CardFilmDialog`: `FilmEmbed`
 `contain`, or `PublicFilmPlayer` on a shared page). It is a live link with the
-same access and "can't be shown" rules. Signed out, a shared set reads it
+same access and "can't be shown" rules; signed in, a refused own read takes
+the still and the film from the viewed item's read, as a film block does
+(`AppFilmFile`, `useFilmStill`). Signed out, a shared set reads it
 through `GET /api/public/flashcards/{token}/films/{fileId}` and a shared
 note's embedded set through the note's film route; both answer with the still
 (`thumbnailUrl`, hour-stable), which the page reads once per film for its life

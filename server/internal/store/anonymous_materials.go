@@ -472,6 +472,28 @@ func (s *Store) AnonymousFlashcardFilm(ctx context.Context, setID, fileID string
 	return s.anonymousFilm(ctx, setID, "flashcards", fileID)
 }
 
+// MaterialFilm is AnonymousNoteFilm or AnonymousFlashcardFilm by the item's
+// kind, for a signed-in reader the caller checked may view materialID (Epo
+// 2026-12-18): the same checks, view access in place of the share token. A set
+// embedded in a note goes by its note, as its access does.
+func (s *Store) MaterialFilm(ctx context.Context, materialID, fileID string) (AnonymousFilmFile, error) {
+	var kind, parentID string
+	err := s.pool.QueryRow(ctx, `SELECT kind, COALESCE(parent_material_id,'') FROM materials WHERE id=$1`, materialID).Scan(&kind, &parentID)
+	switch {
+	case isNoRows(err):
+		return AnonymousFilmFile{}, ErrNotFound
+	case err != nil:
+		return AnonymousFilmFile{}, err
+	case parentID != "":
+		return s.AnonymousNoteFilm(ctx, parentID, fileID)
+	case kind == "note":
+		return s.AnonymousNoteFilm(ctx, materialID, fileID)
+	case kind == "flashcards":
+		return s.AnonymousFlashcardFilm(ctx, materialID, fileID)
+	}
+	return AnonymousFilmFile{}, ErrNotFound
+}
+
 func cardsShowFilm(cards []materialdoc.Card, fileID string) bool {
 	return slices.ContainsFunc(cards, func(c materialdoc.Card) bool { return c.ShowsFilm(fileID) })
 }

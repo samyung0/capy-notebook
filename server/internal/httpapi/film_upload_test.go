@@ -183,3 +183,88 @@ func TestSharedSetFilms(t *testing.T) {
 	readSharedFilm(t, th, "/api/public/flashcards/"+token+"/films/"+unlinked, http.StatusNotFound)
 	readSharedFilm(t, th, "/api/public/flashcards/"+token+"/films/"+other, http.StatusNotFound)
 }
+
+// A signed-in reader who may view a shared note or set, with no access to its
+// films' files, plays the films it links through the item, under the
+// signed-out checks (Epo 2026-12-18).
+func TestSignedInReaderPlaysSharedFilms(t *testing.T) {
+	ctx := t.Context()
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
+	own, carded, unlinked, other := uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_owner"), uploadFilm(t, th, "u_other")
+	note, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "note", Title: "Films", Content: noteTestContent(t, "# Films")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded, err := th.st.CreateEmbeddedMaterial(ctx, "u_owner", note.ID, store.EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"Wave", ""}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", BackFilm: &materialdoc.CardFilm{FileID: carded}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, embedded.ID, store.MaterialPatch{Content: &cards, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	value := []map[string]any{materialdoc.MaterialRefNode(embedded.ID, "flashcards")}
+	for _, id := range []string{own, other} {
+		value = append(value, map[string]any{"id": "block_" + id, "type": "film", "fileId": id, "children": []any{map[string]any{"text": ""}}})
+	}
+	content, err := materialdoc.Marshal(materialdoc.Envelope{SchemaVersion: materialdoc.SchemaVersion, Value: value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateMaterial(ctx, note.ID, store.MaterialPatch{Content: &content, UpdatedBy: "u_owner"}); err != nil {
+		t.Fatal(err)
+	}
+	setCards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: own}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := th.st.CreateMaterial(ctx, store.Material{CreatedBy: "u_owner", Kind: "flashcards", Title: "Waves", Content: setCards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = th.st.Pool().Exec(context.Background(), "DELETE FROM materials WHERE id = ANY($1)", []string{embedded.ID, note.ID, set.ID})
+	})
+	for _, id := range []string{note.ID, set.ID} {
+		if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", id, "", store.PrivacyLink); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := th.st.RedeemShareToken(ctx, "u_viewer", store.ShareToken(nil, id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(user, material, film string, status int) {
+		t.Helper()
+		rec := sendJSON(t, th.h, http.MethodGet, "/api/materials/"+material+"/films/"+film, user, nil)
+		expectStatus(t, rec, status, "read "+film+" through "+material)
+		var link httpapi.AnonymousFilm
+		if status == http.StatusOK && (json.Unmarshal(rec.Body.Bytes(), &link) != nil || link.URL == "" || rec.Header().Get("Cache-Control") != "no-store") {
+			t.Fatalf("film link: %s", rec.Body)
+		}
+	}
+	expectStatus(t, sendJSON(t, th.h, http.MethodGet, "/api/files/"+own, "u_viewer", nil), http.StatusNotFound, "the reader's own read of the film")
+	read("u_viewer", note.ID, own, http.StatusOK)
+	read("u_viewer", note.ID, carded, http.StatusOK)
+	read("u_viewer", embedded.ID, carded, http.StatusOK)
+	read("u_viewer", set.ID, own, http.StatusOK)
+	read("u_viewer", note.ID, other, http.StatusNotFound)
+	read("u_viewer", note.ID, unlinked, http.StatusNotFound)
+	read("u_viewer", set.ID, carded, http.StatusNotFound)
+	read("u_editor", note.ID, own, http.StatusNotFound)
+
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=now(), trash_episode_id='test', purge_after=now()+interval '1 day' WHERE id=$1", own); err != nil {
+		t.Fatal(err)
+	}
+	read("u_viewer", set.ID, own, http.StatusNotFound)
+	if _, err := th.st.Pool().Exec(ctx, "UPDATE files SET trashed_at=NULL, trash_episode_id=NULL, purge_after=NULL WHERE id=$1", own); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.st.UpdateStandaloneMaterialPrivacy(ctx, "u_owner", note.ID, "", store.PrivacyPrivate); err != nil {
+		t.Fatal(err)
+	}
+	read("u_viewer", note.ID, own, http.StatusNotFound)
+	read("u_viewer", embedded.ID, carded, http.StatusNotFound)
+}

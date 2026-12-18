@@ -16175,6 +16175,40 @@ paths:
       summary: Create a quiz or flashcard set embedded in a note
       tags:
         - Materials
+  /api/materials/{id}/films/{fileId}:
+    get:
+      operationId: getMaterialFilm
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film a shared note or set links, for a signed-in reader who may view it
+      tags:
+        - Sharing
   /api/materials/{id}/hidden:
     put:
       operationId: setMaterialHidden

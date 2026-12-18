@@ -1,0 +1,105 @@
+import { parseHTML } from 'linkedom';
+import { act, type ReactNode } from 'react';
+import { expect, it, vi } from 'vitest';
+import { getLocale, m } from '@/i18n';
+
+/* A signed-in reader who may view a shared note or set but not its films'
+   files plays them through the item (Epo 2026-12-18): a note's film block in
+   place, a card's film from its still in the dialog. */
+
+getLocale();
+const { document, window } = parseHTML(
+  '<!doctype html><html><body></body></html>'
+);
+Object.assign(globalThis, {
+  document,
+  IS_REACT_ACT_ENVIRONMENT: true,
+  MutationObserver: window.MutationObserver,
+  window,
+});
+
+// The reader's own read of every film is refused.
+vi.mock('@/api/hooks', () => ({
+  useFile: () => ({ data: undefined, isError: true, isPending: false }),
+  useFileLinks: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
+}));
+// The item's read answers with the path it was asked.
+const { get } = vi.hoisted(() => ({
+  get: async (path: string) => ({
+    thumbnailUrl: `https://still.test${path}.webp`,
+    url: `https://film.test${path}.cmv`,
+  }),
+}));
+vi.mock('@/api/client', () => ({ api: { get } }));
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('@/components/ui/Dialog', () => ({
+  SimpleDialog: ({ children }: { children: ReactNode }) => (
+    <div data-film-dialog>{children}</div>
+  ),
+}));
+vi.mock('@/features/films/FilmView', () => ({
+  default: ({ url }: { url: string }) => <div data-film-url={url} />,
+}));
+
+const { createRoot } = await import('react-dom/client');
+const { ItemFilms } = await import('./ItemFilms');
+const { FilmEmbed } = await import('./FilmEmbed');
+const { CardPreview } = await import('@/features/flashcards/CardStack');
+
+/** Waits for `check` while the reads and the lazy modules resolve. */
+const until = (check: () => void) =>
+  vi.waitFor(
+    async () => {
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      check();
+    },
+    { timeout: 10_000 }
+  );
+
+it('plays a note film and a card film through the note the reader views', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ItemFilms materialId="m_note">
+        <FilmEmbed fileId="f_wave" />
+        <CardPreview
+          card={{
+            back: '',
+            film: { fileId: 'f_area' },
+            front: 'Area',
+            id: 'c',
+          }}
+        />
+      </ItemFilms>
+    )
+  );
+  const urls = () =>
+    [...host.querySelectorAll('[data-film-url]')].map((film) =>
+      film.getAttribute('data-film-url')
+    );
+  const play = () =>
+    host.querySelector<HTMLButtonElement>(
+      `button[aria-label="${m.flashcards_play_film()}"]`
+    );
+  await until(() => {
+    expect(urls()).toEqual([
+      'https://film.test/materials/m_note/films/f_wave.cmv',
+    ]);
+    expect(play()?.querySelector('img')?.getAttribute('src')).toBe(
+      'https://still.test/materials/m_note/films/f_area.webp'
+    );
+  });
+  expect(host.textContent).not.toContain(m.film_cannot_show());
+
+  await act(async () => play()?.click());
+  await until(() =>
+    expect(urls()).toContain(
+      'https://film.test/materials/m_note/films/f_area.cmv'
+    )
+  );
+  expect(host.querySelector('[data-film-dialog]')).not.toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
+});

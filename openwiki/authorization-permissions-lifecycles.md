@@ -326,6 +326,18 @@ Unlinking the film or making the item private prevents new links even while
 the HTML is cached. A previously issued URL lasts until it expires. Only
 notes and sets allow the same-origin film engine frame.
 
+Signed in, the same films play (Epo 2026-12-18, "both should allow playing"):
+a reader who may view the note or set (`MaterialEffectiveRole`: its owner, a
+redeemed link, a public item) but cannot read the film's file or workspace
+gets the same answer from `GET /api/materials/{id}/films/{fileId}`
+(`getMaterialFilm`, `store.MaterialFilm`). The view check takes the place of
+the token; every check above still applies, so the item must be a standalone
+link or public note or set. A set embedded in a note goes by its note, as its
+access does. A workspace item's films follow the workspace's access only:
+the route answers 404 for them, and a file hidden from members stays hidden.
+The app asks it only after the reader's own read of the file is refused
+(`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)).
+
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.
 

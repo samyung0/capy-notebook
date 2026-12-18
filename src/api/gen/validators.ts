@@ -7932,6 +7932,25 @@ export const CreateEmbeddedMaterialResponse = zod.object({
 
 
 /**
+ * @summary Get a film a shared note or set links, for a signed-in reader who may view it
+ */
+export const GetMaterialFilmParams = zod.object({
+  "id": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetMaterialFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
+  "url": zod.string()
+})
+
+
+/**
  * @summary Hide a workspace material from members, or show it again
  */
 export const SetMaterialHiddenParams = zod.object({
