@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/review"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -239,14 +240,17 @@ func (a *api) getWorkspaceReview(ctx context.Context, in *workspaceReviewInput) 
 }
 
 // reviewOutput is a session to study: answer keys hidden (learnerSession) and
-// the images of the items still to answer that no longer exist named: deleted
-// by their uploader, or with the uploader's account (M16). Answered items are
-// graded copies, whose missing images keep the plain empty box (Q270).
+// the images of the items still to answer (on either face of a card) that no
+// longer exist named: deleted by their uploader, or with the uploader's
+// account (M16). Answered items are graded copies, whose missing images keep
+// the plain empty box (Q270).
 func (a *api) reviewOutput(ctx context.Context, res store.ReviewSession) (*reviewOutput, error) {
 	var ids []string
 	for _, it := range res.Items {
-		if it.Image != nil {
-			ids = append(ids, it.Image.AssetID)
+		for _, image := range []*materialdoc.CardImage{it.Image, it.BackImage} {
+			if image != nil {
+				ids = append(ids, image.AssetID)
+			}
 		}
 		if it.Question != nil {
 			ids = append(ids, questions.AssetIDs(it.Question)...)

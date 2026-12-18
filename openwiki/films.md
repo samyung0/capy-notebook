@@ -56,7 +56,10 @@ dialog without flipping the card (`CardFilm`, `CardFilmDialog`: `FilmEmbed`
 same access and "can't be shown" rules. Signed out, a shared set reads it
 through `GET /api/public/flashcards/{token}/films/{fileId}` and a shared
 note's embedded set through the note's film route; both answer with the still
-(`thumbnailUrl`). A workspace clone moves card films as it moves a note's; a
+(`thumbnailUrl`, hour-stable), which the page reads once per film for its life
+(`usePublicFilmStill`: a flip remounts the face, and the edge limits public
+reads per IP), while Play reads the film afresh for its short-lived link. A
+workspace clone moves card films as it moves a note's; a
 single set's clone keeps the link. Agents never add or remove one. Question,
 sample and student boards still take no film. Details:
 [plate-editor](frontend/plate-editor.md) ("Flashcard sets edit live").

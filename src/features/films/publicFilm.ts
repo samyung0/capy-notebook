@@ -12,10 +12,44 @@ export type PublicFilmRead = (
 /** Set on shared pages; the app reads films with the reader's own access. */
 export const PublicFilmContext = createContext<PublicFilmRead | null>(null);
 
-/** The film as the page's link reads it: undefined while read, null when the
- * page may not show it. */
-export function usePublicFilm(
-  fileId: string
+/** Still reads per page (the provider's read lives as long as its page), one
+ * per film: a card remounts its face on every flip, and each public read
+ * counts against the edge's per-IP limit. */
+const stills = new WeakMap<
+  PublicFilmRead,
+  Map<string, Promise<AnonymousFilm>>
+>();
+
+function readStill(read: PublicFilmRead, fileId: string) {
+  let films = stills.get(read);
+  if (!films) {
+    films = new Map();
+    stills.set(read, films);
+  }
+  let film = films.get(fileId);
+  if (!film) {
+    // Shared by every mount, so no one mount's unmount aborts it.
+    film = read(fileId, new AbortController().signal);
+    films.set(fileId, film);
+  }
+  return film;
+}
+
+/** The film as the page's link reads it, read afresh: its play link is
+ * short-lived. Undefined while read, null when the page may not show it. */
+export function usePublicFilm(fileId: string) {
+  return useFilmRead(fileId, false);
+}
+
+/** A card film's still (`thumbnailUrl`, an hour-stable link): read once per
+ * film for the page's life. Play reads the film afresh (`usePublicFilm`). */
+export function usePublicFilmStill(fileId: string) {
+  return useFilmRead(fileId, true);
+}
+
+function useFilmRead(
+  fileId: string,
+  still: boolean
 ): AnonymousFilm | null | undefined {
   const read = useContext(PublicFilmContext);
   const [link, setLink] = useState<{
@@ -25,14 +59,16 @@ export function usePublicFilm(
   useEffect(() => {
     if (!read) return;
     const controller = new AbortController();
-    read(fileId, controller.signal).then(
-      (film) => setLink({ fileId, film }),
+    (still ? readStill(read, fileId) : read(fileId, controller.signal)).then(
+      (film) => {
+        if (!controller.signal.aborted) setLink({ fileId, film });
+      },
       () => {
         if (!controller.signal.aborted) setLink({ fileId, film: null });
       }
     );
     return () => controller.abort();
-  }, [read, fileId]);
+  }, [read, fileId, still]);
   if (!read) return null;
   return link?.fileId === fileId ? link.film : undefined;
 }

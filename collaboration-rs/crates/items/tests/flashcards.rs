@@ -910,3 +910,41 @@ fn replace_card_sets_and_removes_pictures_and_keeps_films() {
         (&None, &Some(Visual::Film("file_1".into())))
     );
 }
+
+/// An agent's add_card never carries a film (Go builds its node from pictures
+/// only): an insert_child whose card holds one, on either face, is refused
+/// and the set is left as it was.
+#[test]
+fn an_agent_card_holding_a_film_is_refused() {
+    let (doc, _client) = room(&set_value(&[("c1", "Osmosis", "Water moves")]));
+    for (front_visual, back_visual) in [
+        (Some(Visual::Film("file_1".into())), None),
+        (None, Some(Visual::Film("file_1".into()))),
+    ] {
+        let node = flashcards::card_node(&Card {
+            id: "c2".into(),
+            order: String::new(),
+            front: "Wave".into(),
+            back: "Crest".into(),
+            front_visual,
+            back_visual,
+        });
+        match Kind::Flashcards.apply_commands(
+            &mut doc.transact_mut(),
+            &[DocumentCommand::InsertChild {
+                parent_type: "flashcards".into(),
+                after_node_id: Some("c1".into()),
+                node,
+            }],
+        ) {
+            Err(EditError::Edit {
+                code: EditErrorCode::InvalidInput,
+                message,
+                ..
+            }) => assert_eq!(message, "an agent's card holds no film"),
+            other => panic!("expected the film's refusal, got {other:?}"),
+        }
+        let ids: Vec<String> = cards(&doc).into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, ["c1"]);
+    }
+}

@@ -1,7 +1,10 @@
 import { lazy, type ReactNode, Suspense, useContext, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
-import { PublicFilmContext, usePublicFilm } from '@/features/films/publicFilm';
+import {
+  PublicFilmContext,
+  usePublicFilmStill,
+} from '@/features/films/publicFilm';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -63,7 +66,7 @@ function PublicFilmFile({
   children: (read: FilmStillRead) => ReactNode;
   fileId: string;
 }) {
-  const link = usePublicFilm(fileId);
+  const link = usePublicFilmStill(fileId);
   return children({ gone: link === null, still: link?.thumbnailUrl });
 }
 

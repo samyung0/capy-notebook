@@ -346,16 +346,21 @@ export function CardGrid({ children }: { children: ReactNode }) {
 /** A small card showing only its front, drawn as Quick review's cards are;
  * the account canvas dialog lists its cards this way and a click opens the
  * card's dialog (Epo 2026-10-25). A long front is cut at the padding; a
- * front with only a picture or a film shows its mark. */
+ * front without text shows the mark of its picture or film, else of the
+ * back's. */
 export function CompactCardTile({
   card,
   label,
   onOpen,
 }: {
-  card: Pick<FlashcardContent, 'front' | 'image' | 'film'>;
+  card: Pick<
+    FlashcardContent,
+    'front' | 'image' | 'film' | 'backImage' | 'backFilm'
+  >;
   label?: string;
   onOpen: () => void;
 }) {
+  const visual = faceVisual(card, 'front') ?? faceVisual(card, 'back');
   return (
     <li>
       <button
@@ -369,10 +374,10 @@ export function CompactCardTile({
             {card.front}
           </span>
         ) : (
-          (card.image || card.film) && (
+          visual && (
             <Icon
               className="text-fg-muted"
-              name={card.image ? 'image' : 'film'}
+              name={isFilm(visual) ? 'film' : 'image'}
             />
           )
         )}
