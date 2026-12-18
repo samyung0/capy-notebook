@@ -75,6 +75,27 @@ func TestMigrateIsApplyOnce(t *testing.T) {
 	}
 }
 
+func TestWorkspaceVectorIndexes(t *testing.T) {
+	s := openMigrateTestStore(t)
+	ctx := context.Background()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var scoped, graph bool
+	if err := s.pool.QueryRow(ctx, `SELECT
+		bool_or(i.indexrelid='rag_chunk_vectors_2560_content_idx'::regclass AND i.indisvalid),
+		bool_or(am.amname='hnsw')
+		FROM pg_index i
+		JOIN pg_class c ON c.oid=i.indexrelid
+		JOIN pg_am am ON am.oid=c.relam
+		WHERE i.indrelid='rag_chunk_vectors_2560'::regclass`).Scan(&scoped, &graph); err != nil {
+		t.Fatal(err)
+	}
+	if !scoped || graph {
+		t.Fatalf("content lookup = %t, global HNSW = %t", scoped, graph)
+	}
+}
+
 func TestApplyDevSeedMatchesSchemaInvariants(t *testing.T) {
 	s := openMigrateTestStore(t)
 	ctx := context.Background()

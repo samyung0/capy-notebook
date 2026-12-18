@@ -203,8 +203,8 @@ column default, which is kept equal to the seeded `qwen-embed` row.
 `rag_chunks` holds the passage. The vector lives beside it in that pin's
 table (`rag_chunk_vectors_2560` for `qwen-embed` v1). The width is part of
 the `halfvec` column type, so a second width needs a second table. A
-second model at the same width also needs its own table. Two geometries
-must not share an HNSW index.
+second model at the same width also needs its own table so that searches
+compare only embeddings from the same space.
 
 For new passage vectors, `indexing._embed_vectors` packs one provider batch
 at a time into pgvector's binary `halfvec` format. A 2,560-coordinate
@@ -2472,13 +2472,14 @@ always point at document passages.
    `Instruct: …\nQuery:…`; documents stay raw. Lexical terms use the
    unprefixed query. Other embedding pins get the query unchanged.
 2. One SQL statement runs vector (cosine) and lexical (`tsvector`)
-   candidates, fused with reciprocal rank fusion (RRF). The vector leg is an
-   exact scan: its ordering ends on the chunk id, which the HNSW index cannot
-   serve, so Postgres reads the scope's vectors by content id and sorts them.
+   candidates, fused with reciprocal rank fusion (RRF). The vector leg is a
+   scoped exact scan. Postgres reads the allowed vectors by content ID and
+   sorts by cosine distance, breaking ties by chunk ID. Migration 0226
+   drops the unused global HNSW graph, retaining the vectors and their
+   content ID index. This saves disk space and graph updates on each write.
    A workspace's results are exact and time grows with the scope (the
    knowledge library ranks a shortlist when a search has no subject or
-   role, see its section below); no search reads
-   `rag_chunk_vectors_2560_embedding_idx`. A workspace's vector leg reads the
+   role, see its section below). A workspace's vector leg reads the
    vector table alone, neither of its legs joins `scoped_files`, and `q` is
    `MATERIALIZED` so each language's query is parsed once instead of once per
    matched passage (2026-11-10: the whole statement fell from about 170-250 ms

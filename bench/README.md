@@ -699,6 +699,8 @@ measures four books with two and four writers alongside search.
 The [mixed index test](parsers/reports/2026-12-18-index-mixed.md) repeats
 with 3,000 browsing tabs and 20 hybrid searches per second. It includes
 a single-writer trial and a search-only control.
+The [HNSW comparison](parsers/reports/2026-12-18-index-hnsw.md) measures disk growth,
+search rankings and browsing latency with and without the global workspace vector index.
 
 Needs the dedicated ingest host. `scripts/accuracy_report.py` decides OCR mode
 by rendering pages with bounding boxes for side-by-side review; the `bench_*`

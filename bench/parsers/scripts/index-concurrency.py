@@ -1,6 +1,7 @@
 """ABBA comparison on fresh clones of the same disposable, seeded index."""
 
 import asyncio
+import hashlib
 import json
 import math
 import multiprocessing
@@ -13,6 +14,7 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
+from dataclasses import asdict
 from pathlib import Path
 
 import psycopg
@@ -125,6 +127,69 @@ def search_pool(db):
     ]
 
 
+def disk_bytes(db):
+    # pg_table_size includes TOAST (including its own index) and auxiliary forks.
+    rows = db.execute("""
+        SELECT c.relname, pg_total_relation_size(c.oid),
+               pg_table_size(c.oid) - pg_total_relation_size(c.reltoastrelid),
+               pg_total_relation_size(c.reltoastrelid), pg_indexes_size(c.oid),
+               (SELECT json_object_agg(i.indexrelid::regclass::text, pg_total_relation_size(i.indexrelid))
+                FROM pg_index i WHERE i.indrelid=c.oid)
+          FROM pg_class c WHERE c.oid IN
+          ('rag_chunks'::regclass, 'rag_chunk_vectors_2560'::regclass)
+    """).fetchall()
+    result = {}
+    for name, total, heap, toast, indexes, sizes in rows:
+        if total != heap + toast + indexes or indexes != sum(sizes.values()):
+            raise ValueError("Inconsistent relation sizes")
+        result[name] = {
+            "total": total,
+            "table": heap,
+            "toast": toast,
+            "indexes": indexes,
+            "by_index": sizes,
+        }
+    return result
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+
+
+async def ranked(query):
+    ws, vector, terms = query
+    hits = await store.hybrid_search(
+        workspace_id=ws, vector=vector, terms=terms, file_ids=None, candidates=10
+    )
+    if not hits:
+        raise ValueError("Query returned no results")
+    # Each seed workspace contains just one file. Its chunk indexes survive UUID changes.
+    return [hit["chunk_idx"] for hit in hits]
+
+
+async def verify(queries, samples):
+    # Run once per distinct input after completion. Keep timing separate from load.
+    latencies, rankings = [], []
+    for query in queries:
+        start = time.monotonic()
+        rankings.append(await ranked(query))
+        latencies.append((time.monotonic() - start) * 1000)
+    return {
+        "inputs_sha256": fingerprint(
+            [(store.vector_literal(v), asdict(terms)) for _, v, terms in queries]
+        ),
+        "scheduled_sha256": fingerprint(samples),
+        "scheduled_short_results": sum(len(hits) < 10 for _, hits in samples),
+        "final_short_results": sum(len(hits) < 10 for hits in rankings),
+        "scheduled_distinct_queries": len({i for i, _ in samples}),
+        "scheduled_replays_differing_from_final": sum(
+            hits != rankings[i] for i, hits in samples
+        ),
+        "final_top10_sha256": fingerprint(rankings),
+        "final_latency": metrics(latencies),
+    }
+
+
 def metrics(values):
     data = sorted(values)
 
@@ -158,6 +223,20 @@ async def arm(trial, workers, ramp):
         ) as pool,
     ):
         check(db)
+        mode = os.environ.get("BENCH_VECTOR_INDEX")
+        if mode:
+            if mode not in ("with", "without") or not ramp:
+                raise ValueError("Use with or without on a mixed benchmark clone")
+            exists = (
+                "SELECT to_regclass('rag_chunk_vectors_2560_embedding_idx') IS NOT NULL"
+            )
+            if not db.execute(exists).fetchone()[0]:
+                raise ValueError("The seed needs the original HNSW index")
+            if mode == "without":
+                db.execute("DROP INDEX IF EXISTS rag_chunk_vectors_2560_embedding_idx")
+            if db.execute(exists).fetchone()[0] != (mode == "with"):
+                raise ValueError("Unexpected HNSW state")
+            initial = disk_bytes(db)
         queries = search_pool(db)
         before = probe["snapshot"](db)
         # Start all child processes before the first scheduled write.
@@ -167,15 +246,10 @@ async def arm(trial, workers, ramp):
         latencies = []
         dispatch = []
 
-        async def search(at, query):
-            ws, v, terms = query
+        async def search(at, number):
             dispatch.append(1000 * (time.monotonic() - at))
-            hits = await store.hybrid_search(
-                workspace_id=ws, vector=v, terms=terms, file_ids=None, candidates=10
-            )
-            if not hits:
-                raise ValueError("Query returned no results")
-            return 1000 * (time.monotonic() - at)
+            hits = await ranked(queries[number])
+            return 1000 * (time.monotonic() - at), (number, hits)
 
         # Align search warm-up with the last ten seconds of the gateway ramp.
         if ramp:
@@ -201,9 +275,10 @@ async def arm(trial, workers, ramp):
                         file=sys.stderr,
                         flush=True,
                     )
-                latencies.append(group.create_task(search(at, rng.choice(queries))))
+                latencies.append(
+                    group.create_task(search(at, rng.randrange(len(queries))))
+                )
         finished = time.time()
-        await store.close_pool()
         docs = [task.result() for task in pending]
         elapsed = max(d["finished"] for d in docs) - started if docs else 0
         if elapsed > duration:
@@ -213,11 +288,25 @@ async def arm(trial, workers, ramp):
             x["rows"] != documents * seed_rows for x in sql_stats.values()
         ):
             raise ValueError("Wrong number of indexed rows")
-        values = [task.result() for task in latencies]
+        values, samples = zip(*(task.result() for task in latencies), strict=True)
+        details = {}
+        if mode:
+            check(db, seed_rows * (1 + len(docs)))
+            # Keep the verification sweep outside the measured browsing hold.
+            hold = 150 if workers == 1 else 94
+            await asyncio.sleep(max(0, ramp + 134 + hold + 5 - time.time()))
+            details = {
+                "hnsw": mode,
+                "initial_bytes": initial,
+                "final_bytes": disk_bytes(db),
+                "verification": await verify(queries, samples),
+            }
+        await store.close_pool()
         replay = values[warmup * rate :]
         print(
             json.dumps(
                 {
+                    **details,
                     "trial": trial,
                     "writers": workers,
                     "search_started": wall,
