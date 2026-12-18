@@ -18,6 +18,7 @@ import type {
   StudySummary,
   SummaryTopic,
 } from '@/api/types';
+import { visualsOf } from '@/features/flashcards/content';
 import { parseFlashcardsBlock } from '@/features/materials/blocks';
 import {
   type FlashcardsElement,
@@ -120,12 +121,10 @@ function recordCard(
     const face = db.cardsFromMaterial(mt).find((c) => c.id === cardId);
     attempt.cards.push({
       back: face?.back ?? '',
-      backFigure: face?.backFigure,
       front: face?.front ?? '',
-      frontFigure: face?.frontFigure,
       id: cardId,
-      image: face?.image,
       ratings: [rating],
+      ...(face && visualsOf(face)),
     });
   }
   attempt.total = attempt.cards.length;
@@ -205,10 +204,8 @@ function pool(wsId: string): ReviewItem[] {
         if (rank)
           out.push({
             back: card.back,
-            backFigure: card.backFigure,
             front: card.front,
-            frontFigure: card.frontFigure,
-            ...(card.image ? { image: card.image } : {}),
+            ...visualsOf(card),
             itemId: card.id,
             kind: 'card',
             materialId: id,
@@ -959,9 +956,8 @@ function showcaseResultItems(): ReviewAnswer[] {
         ? [
             {
               back: card.back,
-              backFigure: card.backFigure,
               front: card.front,
-              frontFigure: card.frontFigure,
+              ...visualsOf(card),
               itemId: card.id,
               kind: 'card' as const,
               materialId: 'dk_1',

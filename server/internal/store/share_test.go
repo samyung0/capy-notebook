@@ -565,10 +565,9 @@ func TestSuspendedOwnerHidesCloneSources(t *testing.T) {
 }
 
 func TestRewriteCardIDs(t *testing.T) {
-	chart := map[string]any{"type": "chart", "kind": "bar", "title": "Cells", "labels": []any{"x"}, "series": []any{map[string]any{"name": "S", "values": []any{2}}}}
 	source, err := materialdoc.FlashcardsDocument([]materialdoc.Card{
-		{ID: "c_old_1", Front: "A", Back: "B", FrontFigure: chart},
-		{ID: "c_old_2", Front: "C", Back: "D", BackFigure: chart},
+		{ID: "c_old_1", Front: "A", Back: "B"},
+		{ID: "c_old_2", Front: "C", Back: "D"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -596,9 +595,6 @@ func TestRewriteCardIDs(t *testing.T) {
 	cards, err := materialdoc.ExtractFlashcards(cloned)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if cards[0].FrontFigure["title"] != "Cells" || cards[1].BackFigure["title"] != "Cells" {
-		t.Fatalf("cloned figures: %#v", cards)
 	}
 	if cards[0].ID != ids[0] || cards[0].Front != "A" || cards[0].Back != "B" {
 		t.Fatalf("cloned card content changed: %#v", cards[0])
@@ -635,8 +631,9 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 			[]string{sourceUserID, targetUserID})
 	})
 
+	// A set clone keeps a card's film link: the reader's access decides.
 	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{
-		ID: "source-card", Front: "front", Back: "back",
+		ID: "source-card", Front: "front", Back: "back", BackFilm: &materialdoc.CardFilm{FileID: "f_film"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -658,6 +655,9 @@ func TestCloneMaterialRewritesFlashcardIDs(t *testing.T) {
 	}
 	if len(clonedCards) != 1 || clonedCards[0].ID == "source-card" {
 		t.Fatalf("clone current content card IDs were not rewritten: %#v", clonedCards)
+	}
+	if film := clonedCards[0].BackFilm; film == nil || film.FileID != "f_film" {
+		t.Fatalf("set clone dropped its card film: %+v", clonedCards[0])
 	}
 }
 
@@ -824,5 +824,60 @@ func TestCloneCarriesProvenanceThroughBothPaths(t *testing.T) {
 		files[0].Provenance.Books[0].ID != "ahss" ||
 		files[0].Provenance.License != "CC BY-SA 4.0" {
 		t.Fatalf("workspace clone file provenance = %+v", files)
+	}
+}
+
+// A workspace clone points a card face's film at the film file's copy.
+func TestWorkspaceCloneMovesCardFilms(t *testing.T) {
+	s := openMaterialTestStore(t)
+	ctx := context.Background()
+	ownerID := newBlobTestUser(t, s, "u_card_film_source")
+	targetID := newBlobTestUser(t, s, "u_card_film_target")
+	workspace, err := s.CreateWorkspace(ctx, ownerID, WorkspaceCreate{Name: "Films", Tags: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx,
+		`UPDATE workspaces SET privacy='public', share_role='editor' WHERE id=$1`, workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	filmID := uid("f")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO files
+		(id, workspace_id, user_id, created_by, name, kind, status, size_bytes, blob_path)
+		VALUES ($1,$2,$3,$3,'wave.cmv','film','ready',10,'films/' || $1)`,
+		filmID, workspace.ID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{
+		{ID: "c", Front: "Wave", Film: &materialdoc.CardFilm{FileID: filmID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateMaterial(ctx, Material{
+		CreatedBy: ownerID, WorkspaceID: workspace.ID, WorkspaceName: workspace.Name,
+		Kind: "flashcards", Title: "Waves", Content: content,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clone, err := s.CloneWorkspace(ctx, targetID, workspace.ID, WorkspaceCreate{Name: "Clone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.ListFiles(ctx, "", clone.ID)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("cloned files = %+v, %v", files, err)
+	}
+	refs, err := s.ListMaterialRefs(ctx, "", clone.ID)
+	if err != nil || len(refs) != 1 {
+		t.Fatalf("cloned materials = %+v, %v", refs, err)
+	}
+	set, err := s.GetMaterial(ctx, refs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := materialdoc.ExtractFlashcards(set.Content)
+	if err != nil || cards[0].Film == nil || cards[0].Film.FileID != files[0].ID || files[0].ID == filmID {
+		t.Fatalf("cloned card = %+v (%v); want the film's copy %s", cards, err, files[0].ID)
 	}
 }

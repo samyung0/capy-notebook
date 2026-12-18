@@ -578,17 +578,17 @@ func TestQuizImageEditorAssetsAreFoundAndRewrittenOnClone(t *testing.T) {
 
 func TestFlashcardImagesAreFoundRewrittenAndChecked(t *testing.T) {
 	raw, err := FlashcardsDocument([]Card{
-		{ID: "kept", Front: "Mitochondria", Back: "ATP", Image: &CardImage{AssetID: "asset-ready"}},
-		{ID: "lost", Front: "Nucleus", Back: "DNA", Image: &CardImage{AssetID: "asset-gone"}},
+		{ID: "kept", Front: "Mitochondria", Back: "ATP", Image: &CardImage{AssetID: "asset-ready"}, BackImage: &CardImage{AssetID: "asset-back"}},
+		{ID: "lost", Front: "Nucleus", Back: "DNA", BackImage: &CardImage{AssetID: "asset-gone"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ids, err := EditorAssetIDs(raw)
-	if err != nil || len(ids) != 2 {
-		t.Fatalf("asset ids = %#v, %v; want both card images", ids, err)
+	if err != nil || len(ids) != 3 {
+		t.Fatalf("asset ids = %#v, %v; want every card picture", ids, err)
 	}
-	rewritten, err := RewriteClonedEditorAssetIDs(raw, map[string]string{"asset-ready": "asset-clone"})
+	rewritten, err := RewriteClonedEditorAssetIDs(raw, map[string]string{"asset-ready": "asset-clone", "asset-back": "asset-back-clone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,8 +596,9 @@ func TestFlashcardImagesAreFoundRewrittenAndChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An uncopied image leaves its card in place, without the image.
-	if len(cards) != 2 || cards[0].Image == nil || cards[0].Image.AssetID != "asset-clone" || cards[1].Image != nil {
+	// An uncopied picture leaves its card in place, without the picture.
+	if len(cards) != 2 || cards[0].Image == nil || cards[0].Image.AssetID != "asset-clone" ||
+		cards[0].BackImage == nil || cards[0].BackImage.AssetID != "asset-back-clone" || cards[1].BackImage != nil {
 		t.Fatalf("cloned cards = %+v", cards)
 	}
 	if err := ValidateKind(rewritten, "flashcards"); err != nil {
@@ -1514,19 +1515,32 @@ func TestNoteIsBlankCountsBlocksWithoutText(t *testing.T) {
 	}
 }
 
+// Each face holds one picture or one film; the films follow a workspace
+// clone's file copies, and one whose file was not copied leaves its card.
 func TestFlashcardFaceVisuals(t *testing.T) {
-	chart := map[string]any{"type": "chart", "kind": "bar", "title": "Cells", "labels": []any{"x"}, "series": []any{map[string]any{"name": "S", "values": []any{2}}}}
-	card := Card{ID: "c", Image: &CardImage{AssetID: "asset_1"}, BackFigure: chart}
-	if _, err := FlashcardsDocument([]Card{card}); err != nil {
+	card := Card{ID: "c", Film: &CardFilm{FileID: "f_front"}, BackImage: &CardImage{AssetID: "asset_1"}}
+	raw, err := FlashcardsDocument([]Card{card, {ID: "d", Front: "Wave", BackFilm: &CardFilm{FileID: "f_back"}}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	card.FrontFigure = chart
-	if _, err := FlashcardsDocument([]Card{card}); err == nil {
-		t.Fatal("accepted two front visuals")
+	cards, err := ExtractFlashcards(raw)
+	if err != nil || !reflect.DeepEqual(cards[0], card) || cards[1].BackFilm.FileID != "f_back" {
+		t.Fatalf("extracted %+v, %v", cards, err)
 	}
-	card.FrontFigure = nil
-	card.BackFigure = map[string]any{"type": "text", "text": "extra"}
-	if _, err := FlashcardsDocument([]Card{card}); err == nil {
-		t.Fatal("accepted a text block as a visual")
+	for _, both := range []Card{
+		{ID: "c", Image: &CardImage{AssetID: "a"}, Film: &CardFilm{FileID: "f"}},
+		{ID: "c", BackImage: &CardImage{AssetID: "a"}, BackFilm: &CardFilm{FileID: "f"}},
+	} {
+		if _, err := FlashcardsDocument([]Card{both}); err == nil {
+			t.Fatalf("accepted a picture and a film on one face: %+v", both)
+		}
+	}
+	moved, err := RewriteFilmFileIDs(raw, map[string]string{"f_front": "f_copy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cards, err = ExtractFlashcards(moved); err != nil || cards[0].Film.FileID != "f_copy" ||
+		len(cards) != 2 || cards[1].BackFilm != nil || cards[1].Front != "Wave" {
+		t.Fatalf("cloned cards = %+v, %v", cards, err)
 	}
 }

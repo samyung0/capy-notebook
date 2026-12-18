@@ -122,7 +122,7 @@ pub enum DocumentCommand {
     },
     /// A flashcard set's card (the items crate applies it): each side sent
     /// replaces that side, which must still read as its expected text; a
-    /// side left out and the image stay as the live set holds them (Epo
+    /// side left out and the pictures stay as the live set holds them (Epo
     /// 2026-10-21).
     ReplaceCard {
         card_id: String,
@@ -134,11 +134,16 @@ pub enum DocumentCommand {
         expected_front: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_back: Option<String>,
-        /// The card's image: an asset id sets it, "" removes it, and left
+        /// The front's picture: an asset id sets it, "" removes it, and left
         /// out it stays as the live set holds it (MCP's save_flashcards, Epo
-        /// 2026-12-05). Go has checked the asset is the set's own image.
+        /// 2026-12-05). Go has checked the asset is the set's own image. A
+        /// face holding a film refuses a picture and keeps the film on ""
+        /// (agents never add or remove films, Epo 2026-12-18).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         image: Option<String>,
+        /// The back's picture, as `image` is the front's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        back_image: Option<String>,
     },
 }
 
@@ -1159,22 +1164,20 @@ pub fn apply_text_commands(
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InspectedChild {
-    #[serde(
-        rename = "frontFigure",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub front_figure: Option<Value>,
-    #[serde(
-        rename = "backFigure",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub back_figure: Option<Value>,
     pub id: String,
     pub text: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// A card's visuals (Epo 2026-12-18): each face's picture asset id or
+    /// film file id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(rename = "backImage", default, skip_serializing_if = "Option::is_none")]
+    pub back_image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub film: Option<String>,
+    #[serde(rename = "backFilm", default, skip_serializing_if = "Option::is_none")]
+    pub back_film: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1224,9 +1227,18 @@ pub fn inspect_material<T: ReadTxn>(txn: &T) -> Result<Vec<InspectedBlock>, Edit
                                     .find(|node| js_string(node.get("type")) == side)
                                     .map_or(Ok(String::new()), node_string)
                             };
+                            let visual = |key: &str, field: &str| {
+                                child
+                                    .get(key)
+                                    .and_then(|slot| slot.get(field))
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned)
+                            };
                             Ok(InspectedChild {
-                                front_figure: child.get("frontFigure").cloned(),
-                                back_figure: child.get("backFigure").cloned(),
+                                image: visual("image", "assetId"),
+                                back_image: visual("backImage", "assetId"),
+                                film: visual("film", "fileId"),
+                                back_film: visual("backFilm", "fileId"),
                                 id: stable_id(child),
                                 text: match child_kind.as_str() {
                                     "quiz_question" => child

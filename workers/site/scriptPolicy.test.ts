@@ -166,7 +166,7 @@ describe('enforced script policy', () => {
     expect(posthog('')).toEqual([]);
   });
 
-  it('allows the same-origin film engine document on shared notes', async () => {
+  it('allows the same-origin film engine document on shared notes and sets', async () => {
     const note = {
       ...quiz,
       content: {
@@ -175,18 +175,28 @@ describe('enforced script policy', () => {
       },
       embeds: [],
     };
-    const response = await handleSiteRequest(
-      request(QUIZ_PAGE.replace('/quizzes/', '/notes/')),
-      env(),
-      answer(note)
-    );
-    expect(response.status).toBe(200);
-    const policy = response.headers.get('Content-Security-Policy');
-    expect(directives(policy)['frame-src']).toEqual([
-      'https://app.example.test/films/engine-frame.html',
-      ...directives(PAGE_POLICY)['frame-src'],
-    ]);
-    expect(locked(policy)).toEqual(LOCKED);
+    // A card's film plays in a dialog on the set's page.
+    const set = {
+      ...quiz,
+      cards: [{ back: '', film: { fileId: 'f1' }, front: 'Film', id: 'c1' }],
+    };
+    for (const [kind, data] of [
+      ['notes', note],
+      ['flashcards', set],
+    ] as const) {
+      const response = await handleSiteRequest(
+        request(QUIZ_PAGE.replace('/quizzes/', `/${kind}/`)),
+        env(),
+        answer(data)
+      );
+      expect(response.status).toBe(200);
+      const policy = response.headers.get('Content-Security-Policy');
+      expect(directives(policy)['frame-src']).toEqual([
+        'https://app.example.test/films/engine-frame.html',
+        ...directives(PAGE_POLICY)['frame-src'],
+      ]);
+      expect(locked(policy)).toEqual(LOCKED);
+    }
   });
 
   it('is sent with every page the Worker renders, error pages and HEAD included', async () => {

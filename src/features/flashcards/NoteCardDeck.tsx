@@ -10,7 +10,7 @@ import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
-import { CardFigure } from './CardFigure';
+import { CardFilm } from './CardFilm';
 import { CardImage, CardModel } from './CardView';
 
 /** A note shows one card front at a time. The picker mounts its list only
@@ -122,7 +122,7 @@ export function NoteCardDeck({
             className="flex min-w-0 flex-1 flex-col gap-2 break-words"
             id={description}
           >
-            {(card.front.trim() || (!card.image && !card.frontFigure)) && (
+            {(card.front.trim() || !(card.image || card.film)) && (
               <span className="line-clamp-2 px-7 font-content-strong text-base leading-snug">
                 {card.front.trim() || m.flashcards_no_text()}
               </span>
@@ -141,9 +141,10 @@ export function NoteCardDeck({
           />
         </button>
       )}
-      {card?.frontFigure && (
-        <div className="px-4 pb-4">
-          <CardFigure size="note" value={card.frontFigure} />
+      {/* Outside the edit button: its play button cannot nest there. */}
+      {card?.film && (
+        <div className="flex justify-center px-4 pb-3.5">
+          <CardFilm className="max-h-36 w-full" fileId={card.film.fileId} />
         </div>
       )}
       <CardModel assetId={card?.image?.assetId} />
@@ -163,13 +164,10 @@ function CardChoices({
   return cards.map((card, index) => {
     const label =
       card.front.trim() ||
-      (card.frontFigure
-        ? m.flashcards_card_of_total({
-            position: index + 1,
-            total: cards.length,
-          })
-        : card.image
-          ? m.editor_image()
+      (card.image
+        ? m.editor_image()
+        : card.film
+          ? m.editor_film()
           : m.flashcards_no_text());
     return (
       <DropdownMenuItem

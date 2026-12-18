@@ -447,9 +447,10 @@ export async function handleSiteRequest(
       responseHeaders.set('Cache-Control', SHARED_CACHE);
       responseHeaders.set(IMAGE_POLICY_HEADER, IMAGE_POLICY);
       // Drawn films run in their own same-origin frame. Allow only the
-      // engine document on notes, keeping script restrictions unchanged.
+      // engine document on notes and sets (a card's film), keeping script
+      // restrictions unchanged.
       const policy =
-        kind === 'notes'
+        kind === 'notes' || kind === 'flashcards'
           ? PAGE_POLICY.replace(
               'frame-src ',
               `frame-src ${appOrigin}/films/engine-frame.html `

@@ -194,7 +194,7 @@ export function flashcardsPreview(cards: Flashcard[]): MaterialPreview {
   return {
     cardCount: cards.length,
     hasVisual: cards.some(
-      (card) => card.image || card.frontFigure || card.backFigure
+      (card) => card.image || card.film || card.backImage || card.backFilm
     ),
     kind: 'flashcards',
     ...(cards[0] && {

@@ -103,7 +103,7 @@ func TestPreview(t *testing.T) {
 	}
 	visualSet, err := FlashcardsDocument([]Card{
 		{ID: "c1", Front: "ATP"},
-		{ID: "c2", BackFigure: map[string]any{"type": "chart", "kind": "bar", "title": "Answer", "labels": []any{"A"}, "series": []any{map[string]any{"name": "Count", "values": []any{2}}}}},
+		{ID: "c2", BackFilm: &CardFilm{FileID: "f_answer"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +273,7 @@ func TestPreview(t *testing.T) {
 			want:    `{"kind":"flashcards","cardCount":2,"hasVisual":true,"first":{"front":"Mitosis","hasImage":true}}`,
 		},
 		{
-			name:    "a figure on a later back marks the set without exposing its answer",
+			name:    "a film on a later back marks the set without exposing its answer",
 			kind:    "flashcards",
 			content: visualSet,
 			want:    `{"kind":"flashcards","cardCount":2,"hasVisual":true,"first":{"front":"ATP","hasImage":false}}`,

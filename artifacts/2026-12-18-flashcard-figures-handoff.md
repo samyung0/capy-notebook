@@ -1,5 +1,7 @@
 # Flashcard figures review and landing handoff
 
+> **Landing note (coordinator, 2026-12-18).** This branch did not land as written below. Epo decided cards hold only fixed visuals, so the charts, plots and graphs on card faces were removed on `claude/flashcard-figures-land` and replaced by one picture or one Manim film per face: pictures on both faces (a chemistry structure keeps Open 3D), films shown as a still that opens a dialog to play, `backImage` in MCP's `save_flashcards`, and client protocol and material minimum 59. The decisions are the 2026-12-18 lines in `human/frontend/plate-editor.md`, `human/study-progress.md`, `human/backend-storage-quota.md`, `human/authorization-permissions-lifecycles.md`, `human/question-bank.md` and `human/mcp.md`; the built behaviour is in `openwiki/films.md` ("In notes and on the canvas") and `openwiki/frontend/plate-editor.md`. The review priorities and commands below describe the figures version and are kept as its record (`flashcard-figures.spec.ts` is now `flashcard-visuals.spec.ts`).
+
 **18 December 2026 · Local branch `codex/flashcard-figures`.** Work in `/Users/sam/.codex/worktrees/896e/capy-notebook`. The implementation is `21631f3b4`, based on the specialist embeds head `5f0f743bd`. Merge `5f5a1dd82` brings in `origin/main` at `9bac9c81a`, including the chemistry review fixes. The following commit adds this handoff. No push, PR, deployment or change to main.
 
 ## Pick up the branch

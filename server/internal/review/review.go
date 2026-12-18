@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"maps"
 	"math"
 	"time"
 
@@ -90,44 +89,14 @@ func ScoreRating(score float64) Rating {
 	}
 }
 
-// Keep the original hash for text-only cards. Face order and image identity matter.
+// CardHash identifies a card's content; an edit to either side, or replacing
+// either face's picture or film, makes it new. A text-only card keeps the
+// hash it had before cards held visuals (Sam 2026-12-17).
 func CardHash(c materialdoc.Card) string {
-	if c.Image == nil && c.FrontFigure == nil && c.BackFigure == nil {
+	if !c.HasVisual() {
 		return hash([]string{c.Front, c.Back})
 	}
-	return hash([]any{c.Front, c.Back, c.Image, figureContent(c.FrontFigure), figureContent(c.BackFigure)})
-}
-
-// Ignore presentation without changing the snapshot stored with a rating.
-// Keep mathematical markings (equal lengths, arrows, shading) and visibility.
-func figureContent(block map[string]any) map[string]any {
-	if block == nil {
-		return nil
-	}
-	out := maps.Clone(block)
-	for _, k := range []string{"width", "height", "gridlines"} {
-		delete(out, k)
-	}
-	if block["type"] == "graph" {
-		board, _ := block["board"].(map[string]any)
-		b := maps.Clone(board)
-		for _, k := range []string{"grid", "borderless", "darkHatch", "denseHatch", "thickHatch", "outsideTicks", "axisArrows"} {
-			delete(b, k)
-		}
-		out["board"] = b
-		elements, _ := block["elements"].([]any)
-		rows := make([]map[string]any, len(elements))
-		for i, v := range elements {
-			element, _ := v.(map[string]any)
-			row := maps.Clone(element)
-			for _, k := range []string{"weight", "dash", "size", "labelOffset", "labelDistance", "arcScale", "leader", "dotless"} {
-				delete(row, k)
-			}
-			rows[i] = row
-		}
-		out["elements"] = rows
-	}
-	return out
+	return hash([]any{c.Front, c.Back, c.Image, c.BackImage, c.Film, c.BackFilm})
 }
 
 // QuestionHash identifies what a quiz question asks: the text of its stem, of

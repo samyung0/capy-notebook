@@ -399,7 +399,8 @@ async def test_fetch_gives_a_sets_cards(monkeypatch):
     card = {
         "id": "c1",
         "type": "flashcard",
-        "backFigure": {"type": "chart", "title": "Cells"},
+        "backImage": "ea_back",
+        "film": "f_front",
         "text": json.dumps({"front": "Cell", "back": "Unit"}),
     }
     _gateway(
@@ -415,8 +416,15 @@ async def test_fetch_gives_a_sets_cards(monkeypatch):
         ),
     )
     out = await mcp._fetch({"id": "m_s"}, _mcp_call())
+    # Each face's picture and film ids.
     assert json.loads(out["text"]) == [
-        {"id": "c1", "front": "Cell", "back": "Unit", "backFigure": card["backFigure"]}
+        {
+            "id": "c1",
+            "front": "Cell",
+            "back": "Unit",
+            "backImage": "ea_back",
+            "film": "f_front",
+        }
     ]
     assert out["kind"] == "flashcards" and out["metadata"]["format"] == "cards"
 

@@ -102,10 +102,14 @@ func TestAnonymousMaterialsVisibilityAndAssets(t *testing.T) {
 				c[i].Image = &materialdoc.CardImage{AssetID: shown.ID}
 			}
 		}
-		return append(c, materialdoc.Card{ID: "onlyPicture", Image: &materialdoc.CardImage{AssetID: picture.ID}})
+		return append(c, materialdoc.Card{ID: "onlyPicture", BackImage: &materialdoc.CardImage{AssetID: picture.ID}})
 	})
+	// A card showing only a back picture is studied, its picture read.
+	if set, err := s.AnonymousFlashcards(ctx, cards.ID); err != nil || len(set.Cards) != 2 || set.Cards[1].ID != "onlyPicture" {
+		t.Fatalf("public flashcards = %+v, %v", set, err)
+	}
 	if path, _, err := s.AnonymousFlashcardAssetPath(ctx, cards.ID, picture.ID); err != nil || path != picture.ObjectPath {
-		t.Fatalf("picture-only card = %q, %v", path, err)
+		t.Fatalf("back picture-only card = %q, %v", path, err)
 	}
 	if path, _, err := s.AnonymousFlashcardAssetPath(ctx, cards.ID, shown.ID); err != nil || path != shown.ObjectPath {
 		t.Fatalf("studied card image = %q, %v", path, err)
@@ -192,7 +196,7 @@ func TestAnonymousNoteEmbeds(t *testing.T) {
 	cards := embed(EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"front", "back"}, {"", ""}}})
 	cardImage := f.ready(ownerID, "", cards.ID)
 	setCards(t, s, ownerID, cards.ID, func(c []materialdoc.Card) []materialdoc.Card {
-		c[0].Image = &materialdoc.CardImage{AssetID: cardImage.ID}
+		c[0].BackImage = &materialdoc.CardImage{AssetID: cardImage.ID}
 		return c
 	})
 	trashed := embed(EmbeddedDraft{Kind: "flashcards", Cards: [][2]string{{"gone", "gone"}}})

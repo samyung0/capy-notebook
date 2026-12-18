@@ -311,13 +311,20 @@ Every visitor checks an embedded quiz one question at a time (`questionId` in, t
 `POST /api/public/notes/{token}/quizzes/{quizId}/grade`, which marks as the quiz's check does, stores nothing, and
 returns 404 for any quiz the note does not embed and reference.
 A film block on a shared note requests `GET /api/public/notes/{token}/films/{fileId}`
-when it comes into view. The note must currently be shared and reference that
-ready, untrashed film in a top-level film block. The note owner must own the
-file (workspace owner for a workspace file). Submission files are excluded.
-The response is `no-store` and contains display settings and a five-minute
-signed read URL. Unlinking the film or making the note private prevents new
-links even while the HTML is cached. A previously issued URL lasts until it
-expires. Only notes allow the same-origin film engine frame.
+when it comes into view. A card's film (Epo 2026-12-18) is read when its card
+shows, for its still: through the note's route in a shared note's embedded
+set, through `GET /api/public/flashcards/{token}/films/{fileId}` on a shared
+set (`getAnonymousFlashcardFilm`). The note or set must currently be shared
+and reference that ready, untrashed film: the note in a top-level film block
+or on a face of a written card of a set it embeds (`AnonymousNoteFilm`), the
+set on a face of one of its written cards (`AnonymousFlashcardFilm`). The
+material's owner must own the file (workspace owner for a workspace file).
+Submission files are excluded. The response is `no-store` and contains
+display settings, a five-minute signed read URL and, when the film has one,
+the hour-stable link to its first frame (`thumbnailUrl`, a card's still).
+Unlinking the film or making the item private prevents new links even while
+the HTML is cached. A previously issued URL lasts until it expires. Only
+notes and sets allow the same-origin film engine frame.
 
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { readCards, seedCards } from '@/features/flashcards/liveSet';
+import type { FlashcardContent } from '@/features/materials/blocks';
 import type { Question } from '@/features/questions/types';
 import { readQuestions, writeQuestion } from './liveQuiz';
 
@@ -23,16 +24,30 @@ const read = (name: string) =>
   readFileSync(resolve(dir, name), 'utf8').replaceAll('\r\n', '\n');
 
 interface Corpus {
-  cards: {
-    back: string;
-    front: string;
-    id: string;
-    image?: { assetId: string };
-  }[];
+  cards: FlashcardContent[];
   questions: { content: string; keys: string; question: Question }[];
   set: string;
 }
 const server = JSON.parse(read('rust.json')) as Corpus;
+// The browser also writes a back picture and films in either slot.
+const cards: FlashcardContent[] = [
+  ...server.cards,
+  { back: 'Mitosis', backImage: { assetId: 'asset_2' }, front: '', id: 'c4' },
+  {
+    back: '',
+    backFilm: { fileId: 'file_2' },
+    film: { fileId: 'file_1' },
+    front: 'Films',
+    id: 'c5',
+  },
+  {
+    back: 'Both kinds',
+    backFilm: { fileId: 'file_1' },
+    front: '',
+    id: 'c6',
+    image: { assetId: 'asset_1' },
+  },
+];
 
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -70,9 +85,10 @@ it('keeps the browser corpus the server reads current', () => {
     };
   });
   const set = doc(3);
-  seedCards(set, server.cards);
+  seedCards(set, cards);
+  expect(readCards(set)).toEqual(cards);
   const written = `${JSON.stringify(
-    { cards: server.cards, questions, set: hex(Y.encodeStateAsUpdate(set)) },
+    { cards, questions, set: hex(Y.encodeStateAsUpdate(set)) },
     null,
     2
   )}\n`;

@@ -57,9 +57,10 @@ it('studies a visual alone on either face', () => {
   expect(
     studyIds([
       { ...card('picture', ''), image: { assetId: 'a' } },
-      { ...card('chart', ''), frontFigure: { type: 'chart' } },
-      { ...card('graph', ''), backFigure: { type: 'graph' } },
+      { ...card('film', ''), film: { fileId: 'f' } },
+      { ...card('back picture', ''), backImage: { assetId: 'b' } },
+      { ...card('back film', ''), backFilm: { fileId: 'g' } },
       card('blank', ''),
     ])
-  ).toEqual(['picture', 'chart', 'graph']);
+  ).toEqual(['picture', 'film', 'back picture', 'back film']);
 });

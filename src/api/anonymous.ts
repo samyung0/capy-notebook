@@ -34,7 +34,8 @@ async function publicJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** Read on demand. Short-lived film links must stay out of cached page HTML. */
+/** Read on demand. Short-lived film links must stay out of cached page HTML.
+ * A note's link reads its film blocks and its embedded sets' card films. */
 export const anonymousNoteFilm = (
   token: string,
   fileId: string,
@@ -42,6 +43,17 @@ export const anonymousNoteFilm = (
 ) =>
   publicJson<AnonymousFilm>(
     `/api/public/notes/${encodeURIComponent(token)}/films/${encodeURIComponent(fileId)}`,
+    { signal }
+  );
+
+/** The same for a film on a shared set's card. */
+export const anonymousFlashcardFilm = (
+  token: string,
+  fileId: string,
+  signal: AbortSignal
+) =>
+  publicJson<AnonymousFilm>(
+    `/api/public/flashcards/${encodeURIComponent(token)}/films/${encodeURIComponent(fileId)}`,
     { signal }
   );
 

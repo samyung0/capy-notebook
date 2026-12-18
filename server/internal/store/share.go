@@ -1603,8 +1603,9 @@ func (s *Store) cloneWorkspaceOnce(
 				}
 			}
 			content := materialSnapshot.content
-			if mt.Kind == "note" {
-				// A film follows its file's copy (file ids are all one length).
+			if mt.Kind == "note" || mt.Kind == "flashcards" {
+				// A film, a note's or a card face's, follows its file's copy
+				// (file ids are all one length).
 				if content, err = materialdoc.RewriteFilmFileIDs(content, fileMap); err != nil {
 					return "", nil, 0, err
 				}

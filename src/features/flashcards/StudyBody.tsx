@@ -20,7 +20,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { SRS_RATINGS, type SrsRating } from '@/lib/srs';
 import { CardStack, useCardStack } from './CardStack';
-import { isBlank } from './content';
+import { isBlank, visualsOf } from './content';
 import { FlashcardResult } from './FlashcardResult';
 
 /** One study run, which the server records as a flashcard attempt from its
@@ -166,12 +166,10 @@ export function StudyBody({
           ...rated,
           {
             back: card.back,
-            backFigure: card.backFigure,
             front: card.front,
-            frontFigure: card.frontFigure,
             id: card.id,
-            image: card.image,
             ratings: [n],
+            ...visualsOf(card),
           },
         ];
     const now = new Date().toISOString();

@@ -1168,7 +1168,10 @@ Quizzes and flashcard sets edit live (Epo
 2026-10-10, D6): a picked image is shrunk and uploads at once, and the block
 or card takes its asset id (`quizImageUpload` in
 `src/features/quizzes/QuizForm.tsx`, `src/features/flashcards/CardDialog.tsx`;
-a card's image is `image: {assetId}` on its `flashcard` node, with native figures charged as document JSON); an image the
+a card face's picture is `image` (front) or `backImage` (back) `{assetId}` on its
+`flashcard` node, and a face holds a picture or a film, never both (Epo
+2026-12-18): a film, `film` or `backFilm` `{fileId}`, only links a film file,
+charged as that file is); an image the
 user abandons is trashed, hidden, by the next projection, as below. Bank figures have a flat 4 MiB
 cap ([question-bank.md](question-bank.md)). Every material content
 write (the PATCH and the collaboration projection behind live editing, agent
@@ -1244,7 +1247,7 @@ pending, processing, and other failed files are omitted. A file past the cloner'
 cap (`Limits.FileBytes`, the upload cap: the plan's, or a text file's flat cap) is left out of
 the copy and counted in the answer's `skippedMaterials`, as is a material
 whose stored content the current rules refuse or that is over the material
-size caps (Epo 2026-10-20); the clone's other limits still refuse it whole. Material nodes (and quiz image blocks; a card keeps its text and loses only its image) referring to a pending,
+size caps (Epo 2026-10-20); the clone's other limits still refuse it whole. Material nodes (and quiz image blocks; a card keeps its text and loses only that face's picture) referring to a pending,
 failed, missing, or otherwise uncopied editor asset are removed from the cloned
 document instead of retaining an unrenderable source id. The material's
 current content and cloned logical assets are the storage-accounted payload.

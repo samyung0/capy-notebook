@@ -93,6 +93,8 @@ export type {
   CanvasBody,
   CanvasListItem,
   CanvasSnapshotBody,
+  CardFilm,
+  CardImage,
   CloneFileReq,
   CloneMaterialReq,
   CloneWorkspaceResp as CloneWorkspaceResult,

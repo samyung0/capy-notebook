@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
-import { anonymousNoteAssetUrl } from '@/api/anonymous';
+import { type ReactNode, useMemo } from 'react';
+import { anonymousNoteAssetUrl, anonymousNoteFilm } from '@/api/anonymous';
 import type { AnonymousNote } from '@/api/types';
 import { PublicByline } from '@/components/app/PublicHeader';
+import { PublicFilmContext } from '@/features/films/publicFilm';
 import {
   type MaterialDocument,
   type MaterialValue,
@@ -92,6 +93,12 @@ function NoteContexts({
   toc,
   token,
 }: NoteProps & { children: ReactNode }) {
+  // Film blocks and the embedded sets' card films alike.
+  const readFilm = useMemo(
+    () => (fileId: string, signal: AbortSignal) =>
+      anonymousNoteFilm(token, fileId, signal),
+    [token]
+  );
   return (
     <PublicPageContext.Provider value>
       <AssetUrlContext.Provider
@@ -103,15 +110,17 @@ function NoteContexts({
             token,
           }}
         >
-          <EmbedViewContext.Provider value={PublicEmbed}>
-            <StaticMathContext.Provider value={mathMarkup}>
-              <TocSourceContext.Provider value={toc}>
-                <HeadingAnchorContext.Provider value={outline.anchors}>
-                  {children}
-                </HeadingAnchorContext.Provider>
-              </TocSourceContext.Provider>
-            </StaticMathContext.Provider>
-          </EmbedViewContext.Provider>
+          <PublicFilmContext.Provider value={readFilm}>
+            <EmbedViewContext.Provider value={PublicEmbed}>
+              <StaticMathContext.Provider value={mathMarkup}>
+                <TocSourceContext.Provider value={toc}>
+                  <HeadingAnchorContext.Provider value={outline.anchors}>
+                    {children}
+                  </HeadingAnchorContext.Provider>
+                </TocSourceContext.Provider>
+              </StaticMathContext.Provider>
+            </EmbedViewContext.Provider>
+          </PublicFilmContext.Provider>
         </PublicEmbedsContext.Provider>
       </AssetUrlContext.Provider>
     </PublicPageContext.Provider>

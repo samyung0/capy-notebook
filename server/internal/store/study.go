@@ -42,11 +42,12 @@ type ReviewItem struct {
 	Kind          string `json:"kind" enum:"card,question"`
 	Front         string `json:"front,omitempty"`
 	Back          string `json:"back,omitempty"`
-	// Image is a card's image, shown under the front text as in study.
-	Image       *materialdoc.CardImage `json:"image,omitempty"`
-	FrontFigure map[string]any         `json:"frontFigure,omitempty"`
-	BackFigure  map[string]any         `json:"backFigure,omitempty"`
-	Question    map[string]any         `json:"question,omitempty"`
+	// A card's visuals, at most one per face, shown as in study.
+	Image     *materialdoc.CardImage `json:"image,omitempty"`
+	Film      *materialdoc.CardFilm  `json:"film,omitempty"`
+	BackImage *materialdoc.CardImage `json:"backImage,omitempty"`
+	BackFilm  *materialdoc.CardFilm  `json:"backFilm,omitempty"`
+	Question  map[string]any         `json:"question,omitempty"`
 	// Reason is why a workspace or topic session served the item (Practice,
 	// board F1): never rated or changed since (new), a miss among its latest
 	// answers (missed), else fading. Kept with the session's served items.
@@ -277,13 +278,13 @@ func materialItems(mt Material) ([]studyItem, error) {
 			return nil, err
 		}
 		for _, c := range cards {
-			// A card with both sides blank is a new set's placeholder.
+			// A card with no text and no visual is a new set's placeholder.
 			if c.Blank() {
 				continue
 			}
 			it := base
-			it.ItemID, it.Kind, it.Front, it.Back, it.Image = c.ID, "card", c.Front, c.Back, c.Image
-			it.FrontFigure, it.BackFigure = c.FrontFigure, c.BackFigure
+			it.ItemID, it.Kind, it.Front, it.Back = c.ID, "card", c.Front, c.Back
+			it.Image, it.Film, it.BackImage, it.BackFilm = c.Image, c.Film, c.BackImage, c.BackFilm
 			out = append(out, studyItem{it, review.CardHash(c)})
 		}
 	case "quiz":
@@ -912,7 +913,8 @@ func recordCardTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, ca
 		}
 	}
 	if !found {
-		cards = append(cards, AttemptCard{ID: card.ItemID, Front: card.Front, Back: card.Back, Image: card.Image, FrontFigure: card.FrontFigure, BackFigure: card.BackFigure, Ratings: []int{rating}})
+		cards = append(cards, AttemptCard{ID: card.ItemID, Front: card.Front, Back: card.Back, Image: card.Image, Film: card.Film,
+			BackImage: card.BackImage, BackFilm: card.BackFilm, Ratings: []int{rating}})
 	}
 	good := 0
 	for _, c := range cards {

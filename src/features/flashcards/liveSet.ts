@@ -3,23 +3,21 @@ import * as Y from 'yjs';
 import { EMBED_CATALOG } from '@/api/embeds.generated';
 import { passesCap } from '@/api/mergedCap';
 import { LOCAL_EDIT } from '@/features/collaboration/yText';
-import {
-  isFigureType,
-  newFigureMap,
-  readFigure,
-} from '@/features/figures/figureMap';
-import { mapAt, ordered } from '@/features/figures/yMaps';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
 import { uid } from '@/lib/id';
 import { keyBetween } from '@/lib/orderKey';
-import { cardFigure } from './content';
+import { type CardVisual, type Face, faceVisual, visualKeys } from './content';
 
 /* A flashcard set's live document (live-items DESIGN.md 1.4): the root map
- * `cards`, card id -> {order, front: Y.Text, back: Y.Text, image?: asset or figure map, backFigure?: figure map}. The
- * collaboration server checks every update against this shape
+ * `cards`, card id -> {order, front: Y.Text, back: Y.Text, image?, backImage?}.
+ * `image` (the front's) and `backImage` (the back's) each hold one plain
+ * visual, `{assetId}` (a picture) or `{fileId}` (a film): one slot per face,
+ * so two editors adding different visuals to a face keep the last, never
+ * both. The collaboration server checks every update against this shape
  * (collaboration-rs/crates/items/src/flashcards.rs) and projects it to the
- * set's Plate content, so reads elsewhere keep their JSON. */
+ * set's Plate content (`image`/`film`, `backImage`/`backFilm`), so reads
+ * elsewhere keep their JSON. */
 
 export const CARDS_ROOT = 'cards';
 /** The server's caps (characters; maxLength counts UTF-16 units, stricter). */
@@ -31,13 +29,43 @@ export const MAX_CARDS = EMBED_CATALOG.limits.CARD_COUNT_MAX;
 
 export const setScope = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>(CARDS_ROOT);
 
-function entries(doc: Y.Doc) {
-  return ordered(doc.getMap<unknown>(CARDS_ROOT));
+interface Entry {
+  card: Y.Map<unknown>;
+  id: string;
+  order: string;
 }
-function figure(card: Y.Map<unknown>, key: string) {
-  const map = mapAt(card, key);
-  const type = map?.get('type');
-  return map && isFigureType(type) ? readFigure(map, type)?.block : undefined;
+
+function entries(doc: Y.Doc): Entry[] {
+  const out: Entry[] = [];
+  setScope(doc).forEach((card, id) => {
+    if (!(card instanceof Y.Map)) return;
+    const order = card.get('order');
+    out.push({ card, id, order: typeof order === 'string' ? order : '' });
+  });
+  // Two writers who inserted at the same place hold the same key; the id
+  // breaks the tie the same way everywhere (the server sorts alike).
+  return out.sort((a, b) =>
+    a.order < b.order
+      ? -1
+      : a.order > b.order
+        ? 1
+        : a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : 0
+  );
+}
+
+const SLOT: Record<Face, string> = { back: 'backImage', front: 'image' };
+
+function slot(card: Y.Map<unknown>, face: Face): CardVisual | undefined {
+  const value = card.get(SLOT[face]) as
+    | { assetId?: unknown; fileId?: unknown }
+    | null
+    | undefined;
+  if (typeof value?.assetId === 'string') return { assetId: value.assetId };
+  if (typeof value?.fileId === 'string') return { fileId: value.fileId };
 }
 
 const textOf = (card: Y.Map<unknown>, field: 'front' | 'back') => {
@@ -47,19 +75,15 @@ const textOf = (card: Y.Map<unknown>, field: 'front' | 'back') => {
 
 /** Every card, in order, as plain content. */
 export function readCards(doc: Y.Doc): FlashcardContent[] {
-  return entries(doc).map(({ entry: card, id }) => readCard(card, id));
+  return entries(doc).map(({ card, id }) => readCard(card, id));
 }
 function readCard(card: Y.Map<unknown>, id: string): FlashcardContent {
-  const image = card.get('image') as { assetId?: unknown } | undefined;
   return {
     back: textOf(card, 'back'),
-    backFigure: figure(card, 'backFigure'),
     front: textOf(card, 'front'),
-    frontFigure: figure(card, 'image'),
     id,
-    ...(typeof image?.assetId === 'string'
-      ? { image: { assetId: image.assetId } }
-      : {}),
+    ...visualKeys('front', slot(card, 'front')),
+    ...visualKeys('back', slot(card, 'back')),
   };
 }
 
@@ -106,16 +130,22 @@ export function removeCard(doc: Y.Doc, id: string) {
   doc.transact(() => setScope(doc).delete(id), LOCAL_EDIT);
 }
 
-export function setCardImage(
+const plainVisual = (visual: CardVisual) =>
+  'fileId' in visual ? { fileId: visual.fileId } : { assetId: visual.assetId };
+
+/** Puts a picture or a film on a face, replacing what it held; null
+ * removes it. */
+export function setCardVisual(
   doc: Y.Doc,
   id: string,
-  image: { assetId: string } | undefined
+  face: Face,
+  visual: CardVisual | null
 ) {
   const card = setScope(doc).get(id);
   if (!(card instanceof Y.Map)) return;
   doc.transact(() => {
-    if (image) card.set('image', { assetId: image.assetId });
-    else card.delete('image');
+    if (visual) card.set(SLOT[face], plainVisual(visual));
+    else card.delete(SLOT[face]);
   }, LOCAL_EDIT);
 }
 
@@ -127,18 +157,17 @@ export function seedCards(doc: Y.Doc, cards: FlashcardContent[]) {
     for (const card of cards) {
       order = keyBetween(order, null);
       const map = cardMap(order, card.front, card.back);
-      if (card.image) map.set('image', { assetId: card.image.assetId });
-      const front = cardFigure(card.frontFigure);
-      const back = cardFigure(card.backFigure);
-      if (front) map.set('image', newFigureMap(front));
-      if (back) map.set('backFigure', newFigureMap(back));
+      for (const face of ['front', 'back'] as const) {
+        const visual = faceVisual(card, face);
+        if (visual) map.set(SLOT[face], plainVisual(visual));
+      }
       setScope(doc).set(card.id, map);
     }
   });
 }
 
 // The room, grid and dialog share a snapshot. Only changes to order or
-// membership need a sort. Nested figure edits touch just their own card.
+// membership need a sort; a card's own edits reread just that card.
 function cardStore(doc: Y.Doc) {
   const root = setScope(doc);
   let cards = readCards(doc);

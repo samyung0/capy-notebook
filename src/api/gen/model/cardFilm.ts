@@ -5,4 +5,6 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type ReviewItemFrontFigure = {[key: string]: unknown};
+export interface CardFilm {
+  fileId: string;
+}

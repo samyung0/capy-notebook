@@ -5,8 +5,14 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SrsRating } from '@/lib/srs';
 import { useHydrated } from '@/lib/useHydrated';
-import { FaceAction } from './CardFigure';
-import { CardBackFace, CardFront, CardModel } from './CardView';
+import {
+  CardBackFace,
+  CardFront,
+  CardModel,
+  FaceAction,
+  holdsFilm,
+} from './CardView';
+import { faceVisual } from './content';
 
 /* The study card, shared by flashcard study (study page, shared page, note
    embed), the review session and the card dialog's preview. Its front reads
@@ -146,7 +152,8 @@ function StudyCard({
   onRate?: (rating: SrsRating) => void;
 }) {
   const hydrated = useHydrated();
-  const figure = flipped ? card.backFigure : card.frontFigure;
+  // A face with a visual may grow taller before its answer scrolls.
+  const visual = faceVisual(card, flipped ? 'back' : 'front');
   // Flips since this card mounted; the face before the latest one leaves.
   const [flip, setFlip] = useState({ flipped, n: 0 });
   const [leaving, setLeaving] = useState<boolean | null>(null);
@@ -160,19 +167,9 @@ function StudyCard({
     back ? (
       <CardBackFace card={card} className="flex-1" size="compact" />
     ) : (
-      <div
-        className={cn(
-          'flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center text-fg-muted text-sm',
-          card.frontFigure && 'justify-center-safe min-h-0 py-3',
-          fill && card.frontFigure && 'gap-1 py-2'
-        )}
-      >
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center text-fg-muted text-sm">
         {label && <span className="line-clamp-1">{label}</span>}
-        <CardFront
-          card={card}
-          className={cn('text-fg', card.frontFigure && 'contents')}
-          size="compact"
-        />
+        <CardFront card={card} className="text-fg" size="compact" />
         {ratings && <span>{m.flashcards_click_to_flip()}</span>}
       </div>
     );
@@ -185,7 +182,7 @@ function StudyCard({
         // the front; filling its box, the answer scrolls there.
         fill ? 'min-h-0' : 'min-h-[clamp(220px,30vh,260px)]',
         !fill &&
-          (figure
+          (visual
             ? 'max-h-[clamp(360px,60vh,500px)]'
             : 'max-h-[clamp(320px,50vh,440px)]'),
         className
@@ -206,14 +203,15 @@ function StudyCard({
         )}
         disabled={!hydrated}
         label={flipped ? m.flashcards_answer() : m.flashcards_show_answer()}
+        // Either face's film: the flip keeps one element, and its focus.
+        nested={holdsFilm(card)}
         onClick={onFlip}
-        withFigure={!!(card.frontFigure || card.backFigure)}
       >
         <div
           className={cn(
             'flex w-full flex-1 flex-col',
             // The back scrolls its answer under the pinned front.
-            (flipped || card.frontFigure) && 'min-h-0',
+            flipped && 'min-h-0',
             flip.n > 0 && 'motion-safe:motion-card-face-in'
           )}
           key={flip.n}
@@ -221,7 +219,9 @@ function StudyCard({
           {face(flipped)}
         </div>
       </FaceAction>
-      {!flipped && !inert && <CardModel assetId={card.image?.assetId} />}
+      {!inert && (
+        <CardModel assetId={(flipped ? card.backImage : card.image)?.assetId} />
+      )}
       {flipped && ratings && (
         <div className="px-3 pt-2 pb-3">
           <RatingTiles chosen={rated} onRate={(rating) => onRate?.(rating)} />

@@ -334,7 +334,7 @@ func flashcardsPreviewOf(nodes []map[string]any) flashcardsPreview {
 	cards := childrenOfType(deck, "flashcard")
 	out.CardCount = len(cards)
 	for _, card := range cards {
-		if card["image"] != nil || card["frontFigure"] != nil || card["backFigure"] != nil {
+		if cardHasVisual(card) {
 			out.HasVisual = true
 			break
 		}
@@ -343,7 +343,7 @@ func flashcardsPreviewOf(nodes []map[string]any) flashcardsPreview {
 		front := strings.TrimSpace(nodeText(firstChild(cards[0], "flashcard_front")))
 		out.First = &cardPreview{
 			Front:    front,
-			HasImage: cardImage(cards[0]) != nil,
+			HasImage: cardImage(cards[0], "image") != nil,
 		}
 	}
 	return out

@@ -104,7 +104,11 @@ fetch. The signature lifetime controls new requests.
   members and link/public readers alike), the workspace recent grid
   (`GET /api/workspaces/{id}/recent`, the same readers), trash rows of kind `source_file`
   (`GET /api/trash`). A live film's single-file response also carries the link for
-  embedded playback without WebGPU (Epo 2026-12-13). Other single-file
+  embedded playback without WebGPU (Epo 2026-12-13) and for a flashcard film's
+  still (Epo 2026-12-18); a shared page's film read
+  (`/api/public/{notes|flashcards}/{token}/films/{fileId}`) carries it as
+  `thumbnailUrl` under that read's own rule
+  ([access](authorization-permissions-lifecycles.md)). Other single-file
   responses and global search use a kind icon and carry no link.
 - The rule is that the link follows the file's read access. Handlers sign only
   rows their access-scoped queries already returned for the caller, so a link
@@ -216,7 +220,7 @@ already has `DATABASE_URL`).
 | ---- | ------- |
 | `note` | `{kind, blocks}`: up to 8 blocks and 600 characters of text in total. Blocks: `{t:'h', text, level}`, `{t:'p', text}`, `{t:'ul', items}` (consecutive list items of any bullet style), `{t:'todo', items:[{done, text}]}`, `{t:'table', rows}` (4 x 4 at most; a row without cells is `[]`, never null), `{t:'math', tex}`, `{t:'code', text, lang?}` (6 lines at most), `{t:'quote', text}`, `{t:'image'}` (a marker). Callouts, columns and toggles are read through; dividers, tables of contents, media, embeds, diagrams, charts and study blocks are skipped. An empty note has `blocks: []`. |
 | `quiz` | `{kind, questionCount, first?}` with `first = {type, stem, options?, prompts?, itemCount?, hasChart?}`: `type` is the first question's first part answer type; `stem` is that part's text, or the question stem when the part has none, cut to 200 characters (a gaps blank becomes `\u0001`); mcq `options` keep their stored order (they carry no key); `hasChart` when the stem or the part holds a chart or graph. Readers of a list never get quiz keys, so a matching question shows only its left-hand `prompts` (stored order) and an ordering question only its `itemCount`: the right-hand values with any pairing, and the items in any order, could be the answer. Epo approved this rule on 2026-10-11 (`TestPreviewHidesTheAnswerKey`, a security regression test). Options and prompts keep at most 4 entries of 60 characters. |
-| `flashcards` | `{kind, cardCount, hasVisual?, first?: {front, hasImage}}`, the front whole (its cap is 200 characters). `hasVisual` is true for a picture or figure on either face of any card. New canvas placements use this flag for height. Until a content write refreshes an older preview, only the first front's image is known. |
+| `flashcards` | `{kind, cardCount, hasVisual?, first?: {front, hasImage}}`, the front whole (its cap is 200 characters). `hasVisual` is true for a picture or film on either face of any card. New canvas placements use this flag for height. Until a content write refreshes an older preview, only the first front's image is known. |
 | `mindmap`, `diagram` | `{kind, source}`, the Mermaid source cut to 1 KB on a line boundary |
 
 Material previews do not draw editor images (an image's small copy is for

@@ -216,31 +216,28 @@ fn validate_flashcard(node: &Node) -> Check {
     if text_chars(cards[1]) > back {
         return fail(format!("a flashcard back holds at most {back} characters"));
     }
-    for key in ["frontFigure", "backFigure"] {
-        if let Some(block) = node.get(key) {
-            if key == "frontFigure" && node.contains_key("image") {
-                return fail("a flashcard front holds one visual");
-            }
-            let kind = block
-                .get("type")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if !crate::figure_map::is_figure(kind) {
-                return fail("a flashcard figure must be a chart, plot or graph");
-            }
-            live_figure_block(kind, block)?;
-        }
-    }
-    if let Some(image) = node.get("image") {
-        let valid = image.as_object().is_some_and(|image| {
-            image.len() == 1
-                && image
-                    .get("assetId")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| !id.trim().is_empty() && id.len() <= 128)
-        });
-        if !valid {
-            return fail("flashcard image must be {assetId}");
+    // Each face's one visual (Epo 2026-12-18): a picture `{assetId}` or a
+    // film `{fileId}`, never both.
+    let slot = |key: &str, field: &str| {
+        node.get(key).map(|slot| {
+            slot.as_object().is_some_and(|slot| {
+                slot.len() == 1
+                    && slot
+                        .get(field)
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| !id.trim().is_empty() && id.len() <= 128)
+            })
+        })
+    };
+    for (face, picture, film) in [
+        ("front", "image", "film"),
+        ("back", "backImage", "backFilm"),
+    ] {
+        match (slot(picture, "assetId"), slot(film, "fileId")) {
+            (Some(_), Some(_)) => return fail(format!("a flashcard {face} holds one visual")),
+            (Some(false), None) => return fail(format!("flashcard {picture} must be {{assetId}}")),
+            (None, Some(false)) => return fail(format!("flashcard {film} must be {{fileId}}")),
+            _ => {}
         }
     }
     Ok(())

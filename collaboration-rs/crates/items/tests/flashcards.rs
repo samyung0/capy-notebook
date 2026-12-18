@@ -6,9 +6,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use items::flashcards::{self, Card};
+use items::flashcards::{self, Card, Visual};
 use items::{Admission, Kind, Refusal, Validator};
-use notes::edit::DocumentCommand;
+use notes::edit::{DocumentCommand, EditError, EditErrorCode};
 use serde_json::{Value, json};
 use yrs::updates::decoder::Decode;
 use yrs::{
@@ -106,6 +106,21 @@ fn admit(validator: &mut Validator, doc: &Doc, update: &[u8]) -> (Result<Admissi
 
 fn cards(doc: &Doc) -> Vec<Card> {
     flashcards::cards(&doc.transact())
+}
+
+/// A face's visual slot as the editor writes it.
+fn slot(key: &str, id: &str) -> Any {
+    Any::Map(Arc::new(HashMap::from([(
+        key.to_owned(),
+        Any::String(id.into()),
+    )])))
+}
+
+fn visual_slot(visual: &Visual) -> Any {
+    match visual {
+        Visual::Picture(asset) => slot("assetId", asset),
+        Visual::Film(file) => slot("fileId", file),
+    }
 }
 
 #[test]
@@ -260,7 +275,7 @@ fn shapes_no_editor_writes_are_refused() {
                 )]))),
             );
         },
-        "an image that is not {assetId}",
+        "a visual that is not {assetId} or {fileId}",
     );
     // Go reads a blank asset id as none and refuses the projection
     // (`materialdoc` trims it), so the room refuses it first.
@@ -275,7 +290,31 @@ fn shapes_no_editor_writes_are_refused() {
                 )]))),
             );
         },
-        "an image that is not {assetId}",
+        "a visual that is not {assetId} or {fileId}",
+    );
+    // One key per slot, holding an id of at most 128 bytes.
+    refused(
+        |doc| {
+            card(doc, "c1").insert(
+                &mut doc.transact_mut(),
+                "backImage",
+                Any::Map(Arc::new(HashMap::from([
+                    ("assetId".to_owned(), Any::String("asset_1".into())),
+                    ("fileId".to_owned(), Any::String("file_1".into())),
+                ]))),
+            );
+        },
+        "a visual that is not {assetId} or {fileId}",
+    );
+    refused(
+        |doc| {
+            card(doc, "c1").insert(
+                &mut doc.transact_mut(),
+                "image",
+                slot("fileId", &"f".repeat(129)),
+            );
+        },
+        "a visual that is not {assetId} or {fileId}",
     );
     refused(
         |doc| {
@@ -389,9 +428,8 @@ fn node(id: &str, front: &str, back: &str) -> Value {
         order: String::new(),
         front: front.into(),
         back: back.into(),
-        image: None,
-        front_figure: None,
-        back_figure: None,
+        front_visual: None,
+        back_visual: None,
     })
 }
 
@@ -408,6 +446,7 @@ fn agent_card_commands_apply_and_undo_in_the_room() {
             expected_front: Some("A".into()),
             expected_back: Some("a".into()),
             image: None,
+            back_image: None,
         },
         DocumentCommand::InsertChild {
             parent_type: "flashcards".into(),
@@ -510,6 +549,7 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
         expected_front: Some("Osmosis".into()),
         expected_back: None,
         image: None,
+        back_image: None,
     };
     Kind::Flashcards
         .apply_commands(&mut doc.transact_mut(), &[replace("Osmosis (cells)")])
@@ -519,7 +559,7 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
         (after[0].front.as_str(), after[0].back.as_str()),
         ("Osmosis (cells)", "Water moves in")
     );
-    assert_eq!(after[0].image.as_deref(), Some("a1"));
+    assert_eq!(after[0].front_visual, Some(Visual::Picture("a1".into())));
 
     let stale = Kind::Flashcards.apply_commands(
         &mut doc.transact_mut(),
@@ -530,6 +570,7 @@ fn replace_card_keeps_typing_in_the_side_it_leaves_out() {
             expected_front: None,
             expected_back: Some("Water moves".into()),
             image: None,
+            back_image: None,
         }],
     );
     match stale {
@@ -584,6 +625,7 @@ fn typing_on_the_front_never_makes_a_back_only_replace_card_stale() {
                 expected_front: Some("Osmosis".into()),
                 expected_back: Some("Water moves".into()),
                 image: None,
+                back_image: None,
             }],
         )
         .unwrap();
@@ -626,6 +668,7 @@ fn a_card_with_a_quote_and_a_line_break_round_trips_through_inspect() {
                 expected_front: sides["front"].as_str().map(Into::into),
                 expected_back: sides["back"].as_str().map(Into::into),
                 image: None,
+                back_image: None,
             }],
         )
         .unwrap();
@@ -708,73 +751,162 @@ fn an_emptied_set_gets_a_blank_card() {
     assert!(!flashcards::repair(&mut room.transact_mut(), "card_other"));
 }
 
-/// MCP's save_flashcards sets a card's image by asset id and removes it with
-/// "" (Epo 2026-12-05), leaving its sides as they are.
+/// A visual alone keeps a card in the projection (Epo 2026-12-18). Each
+/// face's picture or film projects under its typed key (`image`|`film`,
+/// `backImage`|`backFilm`), inspect reports it under the same keys, and the
+/// set reopens from its projection unchanged.
 #[test]
-fn replace_card_sets_and_removes_the_image() {
-    let (doc, _client) = room(&set_value(&[("c1", "Osmosis", "Water moves")]));
-    let image = |image: &str| DocumentCommand::ReplaceCard {
-        card_id: "c1".into(),
-        front: None,
-        back: None,
-        expected_front: None,
-        expected_back: None,
-        image: Some(image.into()),
+fn visuals_on_either_face_project_inspect_and_reopen() {
+    let cases = [
+        (
+            None,
+            Some(Visual::Picture("asset_b".into())),
+            json!({ "backImage": { "assetId": "asset_b" } }),
+            json!({ "backImage": "asset_b" }),
+        ),
+        (
+            Some(Visual::Film("file_f".into())),
+            Some(Visual::Film("file_b".into())),
+            json!({ "film": { "fileId": "file_f" }, "backFilm": { "fileId": "file_b" } }),
+            json!({ "film": "file_f", "backFilm": "file_b" }),
+        ),
+    ];
+    let visuals = |node: &Value| -> Value {
+        node.as_object()
+            .unwrap()
+            .iter()
+            .filter(|(key, _)| ["image", "backImage", "film", "backFilm"].contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
     };
-    Kind::Flashcards
-        .apply_commands(&mut doc.transact_mut(), &[image("a1")])
-        .unwrap();
-    let after = cards(&doc);
-    assert_eq!(after[0].image.as_deref(), Some("a1"));
-    assert_eq!(after[0].front, "Osmosis");
-    Kind::Flashcards
-        .apply_commands(&mut doc.transact_mut(), &[image("")])
-        .unwrap();
-    assert_eq!(cards(&doc)[0].image, None);
+    for (front, back, projected, inspected) in cases {
+        let (doc, client) = room(&set_value(&[("c1", "", ""), ("c2", "Front", "")]));
+        {
+            let map = card(&client, "c1");
+            let mut txn = client.transact_mut();
+            for (key, visual) in [("image", &front), ("backImage", &back)] {
+                if let Some(visual) = visual {
+                    map.insert(&mut txn, key, visual_slot(visual));
+                }
+            }
+        }
+        let mut check = validator(&doc);
+        let (result, _) = admit(&mut check, &doc, &diff(&client, &doc));
+        assert_eq!(result.unwrap(), Admission::Accepted);
+        let value = Kind::Flashcards.value(&doc.transact());
+        notes::material::assert_canonical(&value, "flashcards").unwrap();
+        let first = &value[0]["children"][0];
+        assert_eq!(first["id"], "c1");
+        assert_eq!(visuals(first), projected);
+
+        let plate = Doc::with_options(ydoc::doc_options(5));
+        plate
+            .transact_mut()
+            .apply_update(
+                Update::decode_v1(&notes::slate_yjs::state_from_value(&value, 0)).unwrap(),
+            )
+            .unwrap();
+        let blocks = notes::edit::inspect_material(&plate.transact()).unwrap();
+        let child = serde_json::to_value(&blocks[0].children.as_ref().unwrap()[0]).unwrap();
+        assert_eq!(visuals(&child), inspected);
+
+        let (reopened, _) = room(&value);
+        assert_eq!(Kind::Flashcards.value(&reopened.transact()), value);
+        let card = &cards(&reopened)[0];
+        assert_eq!((&card.front_visual, &card.back_visual), (&front, &back));
+    }
 }
 
+/// Two writers adding a picture and a film to one face at once converge on
+/// one of them: a face has one slot, never both (Epo 2026-12-18), and the
+/// store refuses a face holding both.
 #[test]
-fn card_figures_survive_projection_and_reopening() {
-    let (doc, client) = room(&set_value(&[("c1", "", "")]));
-    let front = json!({"type":"chart","kind":"bar","title":"T","series":[{"name":"S","values":[1]}],"labels":["A"]});
-    let back = json!({"type":"graph","width":320,"height":190,"board":{"bbox":[-5,5,5,-5],"axis":true,"grid":true},"elements":[{"type":"point","id":"p","coords":[0,1]}]});
-    let map = card(&client, "c1");
-    {
-        let mut txn = client.transact_mut();
-        notes::figure_map::insert(&mut txn, &map, "image", &front);
-        notes::figure_map::insert(&mut txn, &map, "backFigure", &back);
-    }
+fn a_picture_and_a_film_added_to_one_face_at_once_converge_to_one() {
+    let (doc, a) = room(&set_value(&[("c1", "Osmosis", "")]));
+    let b = copy_of(&doc, 3);
+    card(&a, "c1").insert(
+        &mut a.transact_mut(),
+        "backImage",
+        slot("assetId", "asset_1"),
+    );
+    card(&b, "c1").insert(&mut b.transact_mut(), "backImage", slot("fileId", "file_1"));
+    let updates = [diff(&a, &doc), diff(&b, &doc)];
     let mut check = validator(&doc);
-    admit(&mut check, &doc, &diff(&client, &doc)).0.unwrap();
-    let value = flashcards::value(&doc.transact());
-    let first = &value[0]["children"][0];
-    assert_eq!(first["frontFigure"], front);
-    assert_eq!(first["backFigure"], back);
-    let plate = Doc::with_options(ydoc::doc_options(5));
-    plate
-        .transact_mut()
-        .apply_update(Update::decode_v1(&notes::slate_yjs::state_from_value(&value, 0)).unwrap())
-        .unwrap();
-    let inspected = notes::edit::inspect_material(&plate.transact()).unwrap();
-    let item = &inspected[0].children.as_ref().unwrap()[0];
-    assert_eq!(item.front_figure.as_ref(), Some(&front));
-    assert_eq!(item.back_figure.as_ref(), Some(&back));
-    let (reopened, _) = room(&value);
-    assert_eq!(flashcards::value(&reopened.transact()), value);
+    for update in &updates {
+        let (result, _) = admit(&mut check, &doc, update);
+        assert_eq!(result.unwrap(), Admission::Accepted);
+    }
+    for peer in [&a, &b] {
+        let update = diff(&doc, peer);
+        peer.transact_mut()
+            .apply_update(Update::decode_v1(&update).unwrap())
+            .unwrap();
+    }
+    assert_eq!(cards(&a), cards(&b));
+    assert_eq!(cards(&a), cards(&doc));
+    assert!(cards(&doc)[0].back_visual.is_some());
+    let mut value = Kind::Flashcards.value(&doc.transact());
+    notes::material::assert_canonical(&value, "flashcards").unwrap();
+    let node = &mut value[0]["children"][0];
+    node["backImage"] = json!({ "assetId": "asset_1" });
+    node["backFilm"] = json!({ "fileId": "file_1" });
+    assert!(notes::material::assert_canonical(&value, "flashcards").is_err());
+}
 
-    let replace = DocumentCommand::ReplaceCard {
-        card_id: "c1".into(),
-        front: Some("What does the chart show?".into()),
-        back: None,
-        expected_front: Some(String::new()),
-        expected_back: None,
-        image: None,
+/// MCP's save_flashcards sets a picture on either face by asset id and
+/// removes it with "" (Epo 2026-12-05; the back's since 2026-12-18), leaving
+/// the sides as they are. A face holding a film refuses a picture, naming the
+/// face, and keeps its film on "": agents never add or remove films.
+#[test]
+fn replace_card_sets_and_removes_pictures_and_keeps_films() {
+    let (doc, _client) = room(&set_value(&[("c1", "Osmosis", "Water moves")]));
+    let pictures = |image: Option<&str>, back_image: Option<&str>| {
+        Kind::Flashcards.apply_commands(
+            &mut doc.transact_mut(),
+            &[DocumentCommand::ReplaceCard {
+                card_id: "c1".into(),
+                front: None,
+                back: None,
+                expected_front: None,
+                expected_back: None,
+                image: image.map(Into::into),
+                back_image: back_image.map(Into::into),
+            }],
+        )
     };
-    Kind::Flashcards
-        .apply_commands(&mut reopened.transact_mut(), &[replace])
-        .unwrap();
-    let after = cards(&reopened);
-    assert_eq!(after[0].front, "What does the chart show?");
-    assert_eq!(after[0].front_figure.as_ref(), Some(&front));
-    assert_eq!(after[0].back_figure.as_ref(), Some(&back));
+    let picture = |asset: &str| Some(Visual::Picture(asset.into()));
+    pictures(Some("a1"), Some("b1")).unwrap();
+    let after = cards(&doc);
+    assert_eq!(
+        (&after[0].front_visual, &after[0].back_visual),
+        (&picture("a1"), &picture("b1"))
+    );
+    assert_eq!(after[0].front, "Osmosis");
+    pictures(None, Some("")).unwrap();
+    let after = cards(&doc);
+    assert_eq!(
+        (&after[0].front_visual, &after[0].back_visual),
+        (&picture("a1"), &None)
+    );
+
+    // A person puts a film on the back.
+    card(&doc, "c1").insert(
+        &mut doc.transact_mut(),
+        "backImage",
+        slot("fileId", "file_1"),
+    );
+    match pictures(None, Some("b2")) {
+        Err(EditError::Edit {
+            code: EditErrorCode::InvalidInput,
+            message,
+            ..
+        }) => assert_eq!(message, "the back of card c1 holds a film"),
+        other => panic!("expected the film face's refusal, got {other:?}"),
+    }
+    pictures(Some(""), Some("")).unwrap();
+    let after = cards(&doc);
+    assert_eq!(
+        (&after[0].front_visual, &after[0].back_visual),
+        (&None, &Some(Visual::Film("file_1".into())))
+    );
 }

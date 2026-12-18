@@ -43,6 +43,24 @@ drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
 note's clone keeps the link. The agent writes no film. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
 
+A flashcard face is the third place (Epo 2026-12-18, "Pictures both faces +
+films", "Always open to play"): `film` on the front or `backFilm` on the back,
+`{fileId}`, in place of that face's picture (the live slot `image` or
+`backImage` holding `{fileId}`). The card dialog's Add visual › Manim film
+picks it from the set's workspace films, or the person's own films for a set
+in no workspace. A card never plays it: every card (study, grids, note decks,
+canvas cards, share pages, results) shows the film's still, its file
+thumbnail, under a play button, and the button opens the film enlarged in a
+dialog without flipping the card (`CardFilm`, `CardFilmDialog`: `FilmEmbed`
+`contain`, or `PublicFilmPlayer` on a shared page). It is a live link with the
+same access and "can't be shown" rules. Signed out, a shared set reads it
+through `GET /api/public/flashcards/{token}/films/{fileId}` and a shared
+note's embedded set through the note's film route; both answer with the still
+(`thumbnailUrl`). A workspace clone moves card films as it moves a note's; a
+single set's clone keeps the link. Agents never add or remove one. Question,
+sample and student boards still take no film. Details:
+[plate-editor](frontend/plate-editor.md) ("Flashcard sets edit live").
+
 ### Embed settings
 
 Editors choose **Transparent background** and **Hide playback controls** per

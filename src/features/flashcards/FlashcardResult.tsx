@@ -132,7 +132,7 @@ export function ResultCardTile({
   n,
   ratings,
 }: {
-  card: Pick<AttemptCard, 'back' | 'front' | 'frontFigure' | 'backFigure'>;
+  card: Pick<AttemptCard, 'back' | 'backFilm' | 'backImage' | 'front'>;
   n: number;
   ratings: number[];
 }) {

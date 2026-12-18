@@ -12268,9 +12268,8 @@ async fn flashcard_set(
                 order: String::new(),
                 front: (*front).into(),
                 back: (*back).into(),
-                image: None,
-                front_figure: None,
-                back_figure: None,
+                front_visual: None,
+                back_visual: None,
             })
         })
         .collect();
@@ -13643,9 +13642,8 @@ async fn a_removal_only_change_of_a_flashcard_set_is_stored_and_reaches_the_room
             order: String::new(),
             front: front.into(),
             back: String::new(),
-            image: None,
-            front_figure: None,
-            back_figure: None,
+            front_visual: None,
+            back_visual: None,
         })
     };
     let rows = update_rows(&env, "material_yjs_updates", &set).await;

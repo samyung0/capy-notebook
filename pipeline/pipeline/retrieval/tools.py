@@ -3314,12 +3314,6 @@ def _render_inspection(
             lines.append(
                 f"    [{child.get('id')}] ({child.get('type')}) {child.get('text') or ''}"
             )
-            if child.get("type") == "flashcard":
-                for key in ("frontFigure", "backFigure"):
-                    if child.get(key):
-                        lines.append(
-                            f"      {key}: {_figure_view(json.dumps(child[key]))}"
-                        )
         if props.get("block") is not None:
             lines.append(f"    block: {_figure_view(str(props['block']))}")
         if props.get("caption"):

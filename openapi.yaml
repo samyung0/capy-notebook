@@ -275,6 +275,9 @@ components:
           type: string
         filmDisplay:
           $ref: "#/components/schemas/FilmDisplay"
+        thumbnailUrl:
+          description: Hour-stable presigned GET of the film's first frame; absent when it has none
+          type: string
         url:
           type: string
       required:
@@ -1412,14 +1415,14 @@ components:
       properties:
         back:
           type: string
-        backFigure:
-          additionalProperties: {}
-          type: object
+        backFilm:
+          $ref: "#/components/schemas/CardFilm"
+        backImage:
+          $ref: "#/components/schemas/CardImage"
+        film:
+          $ref: "#/components/schemas/CardFilm"
         front:
           type: string
-        frontFigure:
-          additionalProperties: {}
-          type: object
         id:
           type: string
         image:
@@ -2398,18 +2401,22 @@ components:
       properties:
         back:
           type: string
-        backFigure:
-          additionalProperties: {}
-          type: object
+        backFilm:
+          $ref: "#/components/schemas/CardFilm"
+          description: The back's film; never with backImage
+        backImage:
+          $ref: "#/components/schemas/CardImage"
+          description: The back's picture; never with backFilm
+        film:
+          $ref: "#/components/schemas/CardFilm"
+          description: The front's film; never with image
         front:
           type: string
-        frontFigure:
-          additionalProperties: {}
-          type: object
         id:
           type: string
         image:
           $ref: "#/components/schemas/CardImage"
+          description: The front's picture; never with film
       required:
         - id
         - front
@@ -2425,6 +2432,14 @@ components:
       required:
         - front
         - back
+      type: object
+    CardFilm:
+      additionalProperties: false
+      properties:
+        fileId:
+          type: string
+      required:
+        - fileId
       type: object
     CardImage:
       additionalProperties: false
@@ -4543,14 +4558,14 @@ components:
       properties:
         back:
           type: string
-        backFigure:
-          additionalProperties: {}
-          type: object
+        backFilm:
+          $ref: "#/components/schemas/CardFilm"
+        backImage:
+          $ref: "#/components/schemas/CardImage"
+        film:
+          $ref: "#/components/schemas/CardFilm"
         front:
           type: string
-        frontFigure:
-          additionalProperties: {}
-          type: object
         id:
           type: string
         image:
@@ -8180,17 +8195,17 @@ components:
           type: object
         back:
           type: string
-        backFigure:
-          additionalProperties: {}
-          type: object
+        backFilm:
+          $ref: "#/components/schemas/CardFilm"
+        backImage:
+          $ref: "#/components/schemas/CardImage"
         correct:
           format: double
           type: number
+        film:
+          $ref: "#/components/schemas/CardFilm"
         front:
           type: string
-        frontFigure:
-          additionalProperties: {}
-          type: object
         image:
           $ref: "#/components/schemas/CardImage"
         itemId:
@@ -8258,14 +8273,14 @@ components:
       properties:
         back:
           type: string
-        backFigure:
-          additionalProperties: {}
-          type: object
+        backFilm:
+          $ref: "#/components/schemas/CardFilm"
+        backImage:
+          $ref: "#/components/schemas/CardImage"
+        film:
+          $ref: "#/components/schemas/CardFilm"
         front:
           type: string
-        frontFigure:
-          additionalProperties: {}
-          type: object
         image:
           $ref: "#/components/schemas/CardImage"
         itemId:
@@ -16809,6 +16824,40 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a shared flashcard image URL
+      tags:
+        - Sharing
+  /api/public/flashcards/{token}/films/{fileId}:
+    get:
+      operationId: getAnonymousFlashcardFilm
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousFilm"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a film a shared set’s card links, owned by the set’s owner
       tags:
         - Sharing
   /api/public/notes/{token}:

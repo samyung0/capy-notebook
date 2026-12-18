@@ -4,10 +4,9 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { CardFilm } from './cardFilm.ts';
 import type { CardImage } from './cardImage.ts';
 import type { ReviewAnswerAnswers } from './reviewAnswerAnswers.ts';
-import type { ReviewAnswerBackFigure } from './reviewAnswerBackFigure.ts';
-import type { ReviewAnswerFrontFigure } from './reviewAnswerFrontFigure.ts';
 import type { ReviewAnswerKind } from './reviewAnswerKind.ts';
 import type { ReviewAnswerQuestion } from './reviewAnswerQuestion.ts';
 import type { ReviewAnswerReason } from './reviewAnswerReason.ts';
@@ -15,10 +14,11 @@ import type { ReviewAnswerReason } from './reviewAnswerReason.ts';
 export interface ReviewAnswer {
   answers?: ReviewAnswerAnswers;
   back?: string;
-  backFigure?: ReviewAnswerBackFigure;
+  backFilm?: CardFilm;
+  backImage?: CardImage;
   correct?: number;
+  film?: CardFilm;
   front?: string;
-  frontFigure?: ReviewAnswerFrontFigure;
   image?: CardImage;
   itemId: string;
   kind: ReviewAnswerKind;

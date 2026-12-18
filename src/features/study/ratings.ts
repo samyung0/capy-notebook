@@ -1,4 +1,5 @@
 import type { RateReviewItemReq, ReviewItem } from '@/api/types';
+import { visualsOf } from '@/features/flashcards/content';
 import type { FlashcardContent } from '@/features/materials/blocks';
 import { m } from '@/i18n';
 import type { SrsRating } from '@/lib/srs';
@@ -14,16 +15,14 @@ export const RATING_LABEL: Record<SrsRating, () => string> = {
 export function reviewCard(
   item: Pick<
     ReviewItem,
-    'back' | 'front' | 'image' | 'itemId' | 'frontFigure' | 'backFigure'
+    'back' | 'backFilm' | 'backImage' | 'film' | 'front' | 'image' | 'itemId'
   >
 ): FlashcardContent {
   return {
     back: item.back ?? '',
-    backFigure: item.backFigure,
     front: item.front ?? '',
-    frontFigure: item.frontFigure,
     id: item.itemId,
-    ...(item.image ? { image: item.image } : {}),
+    ...visualsOf(item),
   };
 }
 

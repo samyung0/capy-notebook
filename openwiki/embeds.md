@@ -32,6 +32,11 @@ lists to cover are in the central todo list). Decisions: `human/frontend/plate-e
   the boolean overrides `transparent` and `hideControls`. It is a live link
   the reader's access decides, never written by the agent
   ([films](films.md#in-notes-and-on-the-canvas)).
+  Each face of a `flashcard` holds at most one fixed visual and no chart,
+  plot or graph (Epo 2026-12-18): a picture (`image` on the front,
+  `backImage` on the back, `{assetId}`, the element's `assets`) or a film
+  (`film`, `backFilm`, `{fileId}`, a live link like a note's film), never
+  both ([films](films.md#in-notes-and-on-the-canvas)).
   Markdown footnotes are not
   elements: the import turns them into text (see the note imports section of
   `frontend/plate-editor.md`). For each: `void` (it holds exactly one
@@ -304,13 +309,6 @@ every element a probe carrying a marker wherever a rule reads and check it
 shows unless the rule is `none`.
 
 ## Live figures
-
-A flashcard can carry one chart, plot or graph per face (Sam, 2026-12-17).
-Each plain block lives on the card as `frontFigure` or `backFigure`. A
-front picture and a front figure are mutually exclusive. In the room
-the front slot retains the key `image`, the back uses `backFigure`.
-Figure writes take the exact document check, since one axis edit can
-grow every series. Plain text edits retain their incremental check.
 
 A chart, plot or graph is one figure map wherever a room holds it (Epo
 2026-10-17; one layout for notes and quizzes, Epo 2026-11-16, D9, D15): a

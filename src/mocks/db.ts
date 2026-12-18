@@ -2539,14 +2539,26 @@ const seedCards: Flashcard[] = [
     image: { assetId: 'asset_mock_cell_diagram' },
   },
   seedCard('c_3', 'dk_1', 'Ribosome', 'Site of protein synthesis.'),
-  seedCard('c_4', 'dk_1', 'Golgi apparatus', 'Packages and ships proteins.'),
+  // A picture on the back, and a film (one of Biology 101's) on a front.
+  {
+    ...seedCard(
+      'c_4',
+      'dk_1',
+      'Golgi apparatus',
+      'Packages and ships proteins.'
+    ),
+    backImage: { assetId: 'asset_mock_cell_diagram' },
+  },
   seedCard('c_7', 'dk_1', 'Lysosome', 'Digests waste with hydrolytic enzymes.'),
-  seedCard(
-    'c_8',
-    'dk_1',
-    'Endoplasmic reticulum',
-    'Rough ER makes proteins; smooth ER makes lipids.'
-  ),
+  {
+    ...seedCard(
+      'c_8',
+      'dk_1',
+      'Endoplasmic reticulum',
+      'Rough ER makes proteins; smooth ER makes lipids.'
+    ),
+    film: { fileId: 'f_bio_film_circle' },
+  },
   seedCard('c_5', 'dk_2', '∫ eˣ dx', 'eˣ + C'),
   seedCard('c_6', 'dk_2', '∫ 1/x dx', 'ln|x| + C'),
   seedCard('c_9', 'dk_2', '∫ cos x dx', 'sin x + C'),
