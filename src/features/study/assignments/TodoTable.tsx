@@ -7,17 +7,20 @@ import {
 } from 'react';
 import { useHideTodoDone, useTodoTick } from '@/api/hooks';
 import type { Assignment } from '@/api/types';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import type { ColumnSort } from '@/components/app/SortHeader';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { useIsPhone } from '@/components/ui/Dialog';
 import { FileIcon } from '@/components/ui/FileIcon';
 import { Icon } from '@/components/ui/Icon';
+import {
+  TableCheckbox,
+  useTableSelection,
+} from '@/components/ui/shadcn-table/TableSelection';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { workspaceIconUrl } from '@/lib/icon-catalog';
 import type { TodoSort } from '@/lib/listSearch';
 import { useMediaQuery } from '@/lib/useMediaQuery';
-import { Th } from '../practice/studyPage';
 import { dateLabel, dueText } from './assignmentText';
 import {
   handedInText,
@@ -168,7 +171,7 @@ export function useTodoTicks(
   /** Deleted off Done: gone at once, held until To do has reread. */
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [removeAsking, setRemoveAsking] = useState<TodoRow[] | null>(null);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<TodoRow[] | null>(null);
   const tickedOf = (row: TodoRow) => pending[keyOf(row)] ?? row.ticked;
   /** Marked one way and on its way to the other tab: it leaves at once. */
@@ -178,14 +181,18 @@ export function useTodoTicks(
       keyOf(row) in pending &&
       pending[keyOf(row)] !== row.ticked);
   // What the tab shows: rows on their way out are gone already.
-  const rows = sections.flatMap((s) => s.rows).filter((row) => !moving(row));
-  const leaving = sections.flatMap((s) => s.rows).length - rows.length;
-  const picked = rows.filter((row) => selected.has(keyOf(row)));
+  const all = sections.flatMap((s) => s.rows);
+  const rows = all.filter((row) => !moving(row));
+  const leaving = all.length - rows.length;
+  const { clear, isSelected, picked, selectAll, toggle } = useTableSelection(
+    rows,
+    keyOf,
+    (row) => !folded.has(row.a.workspaceId)
+  );
   const toDone = picked.filter(
     (row) => !tickedOf(row) && canTick(row, doneTab)
   );
   const toUndo = picked.filter((row) => tickedOf(row) && canTick(row, doneTab));
-  const clear = () => setSelected(new Set());
 
   /** Sends the rows' ticks as one call. They leave at once and hold until To
    * do has reread; each call clears its own rows, since a second mutate()
@@ -235,7 +242,8 @@ export function useTodoTicks(
     },
     count: picked.length,
     dismiss: () => setAsking(null),
-    isSelected: (row: TodoRow) => selected.has(keyOf(row)),
+    folded,
+    isSelected,
     /** Rows leaving this tab, for counts that shouldn't wait for the reread. */
     leaving,
     markDone,
@@ -263,15 +271,11 @@ export function useTodoTicks(
       clear();
     },
     removeDismiss: () => setRemoveAsking(null),
-    selectAll: () => setSelected(new Set(rows.map(keyOf))),
+    selectAll,
+    setFolded,
     tickedOf,
     toDone,
-    toggle: (row: TodoRow) =>
-      setSelected((current) => {
-        const next = new Set(current);
-        if (!next.delete(keyOf(row))) next.add(keyOf(row));
-        return next;
-      }),
+    toggle,
     toUndo,
   };
 }
@@ -319,14 +323,13 @@ export function TodoTable({
   // rendered column, not a hidden one, so the group rows' span matches.
   const wide = useMediaQuery('(min-width: 1280px)');
   const columns = wide ? 6 : 5;
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | null>(null);
   const rows = sections.flatMap((s) =>
     s.rows.map((row) => ({ row, workspace: s.workspace }))
   );
   const find = (key: string | null) =>
     key ? rows.find(({ row }) => keyOf(row) === key) : undefined;
-  const { tickedOf } = ticks;
+  const { folded, setFolded, tickedOf } = ticks;
   const visible = (section: TodoTableSection) =>
     section.rows.filter((row) => !ticks.moving(row));
   // Empty the moment its last rows are marked, not after the reread.
@@ -340,11 +343,10 @@ export function TodoTable({
     });
 
   const tick = (row: TodoRow) => (
-    <Checkbox
+    <TableCheckbox
       aria-label={rowHeading(row)}
       checked={ticks.isSelected(row)}
-      onChange={() => ticks.toggle(row)}
-      size={18}
+      onChange={(checked, event) => ticks.toggle(row, checked, event)}
     />
   );
   const title = (row: TodoRow) => (
@@ -453,12 +455,15 @@ export function TodoTable({
                 {!folded.has(section.workspace.workspaceId) &&
                   visible(section).map((row) => (
                     <li
-                      className="flex cursor-pointer items-start gap-2.5 border-divider border-b px-0.5 py-2.5"
+                      className={cn(
+                        'flex cursor-pointer items-start gap-2.5 border-divider border-b px-0.5 py-2.5',
+                        ticks.isSelected(row) && 'bg-action-accent/5'
+                      )}
                       key={keyOf(row)}
                       onClick={() => setOpened(keyOf(row))}
                     >
                       <span
-                        className="mt-0.5 shrink-0"
+                        className="mt-0.5 flex shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {tick(row)}
@@ -499,111 +504,113 @@ export function TodoTable({
 
   return (
     <div ref={box}>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px] table-fixed text-left text-sm">
-          <thead>
-            {/* The Study pages' header cells (Epo 2026-11-20: no icons,
+      <ListTable
+        className="min-w-[680px] table-fixed"
+        key={columns}
+        tableId={wide ? 'todoWide' : 'todo'}
+      >
+        <thead>
+          {/* The Study pages' header cells (Epo 2026-11-20: no icons,
                 styled as Assignments'), in by the cells' own padding. */}
-            <tr>
-              <th className="w-9 border-divider border-b py-1.5 pr-2 pl-1">
-                <span className="flex">
-                  <Checkbox
-                    aria-label={m.files_select_all()}
-                    checked={ticks.allSelected}
-                    onChange={() =>
-                      ticks.allSelected ? ticks.clear() : ticks.selectAll()
-                    }
-                    size={18}
-                  />
-                </span>
-              </th>
-              <Th
-                className="pr-4 pl-0"
-                sort={doneTab ? undefined : { sorting, value: 'title' }}
-              >
-                {m.todo_col_todo()}
-              </Th>
-              {wide && (
-                <Th className="w-40 pr-4 pl-0">{m.todo_fact_posted()}</Th>
-              )}
-              <Th className="w-44 pr-4 pl-0">{m.todo_col_details()}</Th>
-              {/* When it went out (Epo 2026-11-20), the To do tab's first
+          <tr>
+            <th className="w-8 border-divider border-b py-1.5 pr-2 pl-1.25">
+              <span className="flex">
+                <TableCheckbox
+                  aria-label={m.files_select_all()}
+                  checked={ticks.allSelected}
+                  indeterminate={ticks.count > 0 && !ticks.allSelected}
+                  onChange={() =>
+                    ticks.allSelected ? ticks.clear() : ticks.selectAll()
+                  }
+                />
+              </span>
+            </th>
+            <Th
+              className="pl-0"
+              sort={doneTab ? undefined : { sorting, value: 'title' }}
+            >
+              {m.todo_col_todo()}
+            </Th>
+            {wide && <Th className="w-40">{m.todo_fact_posted()}</Th>}
+            <Th className="w-44">{m.todo_col_details()}</Th>
+            {/* When it went out (Epo 2026-11-20), the To do tab's first
                   sort, newest first. */}
-              <Th
-                className="w-32 pr-4 pl-0"
-                sort={doneTab ? undefined : { sorting, value: 'posted' }}
-              >
-                {m.assignment_col_posted()}
-              </Th>
-              <Th
-                className="w-36 pr-1 pl-0"
-                sort={{ sorting, value: doneTab ? 'done' : 'due' }}
-              >
-                {doneTab ? m.todo_col_done_on() : m.todo_col_due()}
-              </Th>
-            </tr>
-          </thead>
-          <tbody>
-            {sections
-              .filter((s) => visible(s).length > 0)
-              .map((section) => (
-                <Fragment key={section.workspace.workspaceId}>
-                  {!single && (
-                    <tr>
-                      <td
-                        // In by the row boxes' 4px, so the button's focus ring isn't
-                        // clipped and its chevron lines up with the boxes.
-                        className="border-divider border-b pt-5 pb-2 pl-1"
-                        colSpan={columns}
+            <Th
+              className="w-32"
+              sort={doneTab ? undefined : { sorting, value: 'posted' }}
+            >
+              {m.assignment_col_posted()}
+            </Th>
+            <Th
+              className="w-36"
+              sort={{ sorting, value: doneTab ? 'done' : 'due' }}
+            >
+              {doneTab ? m.todo_col_done_on() : m.todo_col_due()}
+            </Th>
+          </tr>
+        </thead>
+        <tbody>
+          {sections
+            .filter((s) => visible(s).length > 0)
+            .map((section) => (
+              <Fragment key={section.workspace.workspaceId}>
+                {!single && (
+                  <tr>
+                    <td
+                      // In by the row boxes' 4px, so the button's focus ring isn't
+                      // clipped and its chevron lines up with the boxes.
+                      className="border-divider border-b pt-5 pb-2 pl-1"
+                      colSpan={columns}
+                    >
+                      {group(section)}
+                    </td>
+                  </tr>
+                )}
+                {!folded.has(section.workspace.workspaceId) &&
+                  visible(section).map((row) => (
+                    <tr
+                      className={cn(
+                        'cursor-pointer hover:bg-surface-hover-bg',
+                        ticks.isSelected(row) &&
+                          'bg-action-accent/5 hover:bg-action-accent/10',
+                        // Done reads as finished: the row is muted past its
+                        // box (Epo 2026-11-10: no strike line).
+                        // Closed reads apart too (Epo 2026-11-13).
+                        (doneTab || tickedOf(row) || row.a.closed) &&
+                          '[&>td:not(:first-child)]:opacity-55'
+                      )}
+                      key={keyOf(row)}
+                      onClick={() => setOpened(keyOf(row))}
+                    >
+                      <Td
+                        className="overflow-visible pr-2 first:pl-1.25"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {group(section)}
-                      </td>
+                        <span className="flex">{tick(row)}</span>
+                      </Td>
+                      <Td className="pl-0">{title(row)}</Td>
+                      {wide && (
+                        <Td>
+                          <span className="t-meta">{row.a.postedBy}</span>
+                        </Td>
+                      )}
+                      <Td>
+                        <Details doneTab={doneTab} row={row} />
+                      </Td>
+                      <Td>
+                        <span className="t-meta">
+                          {dateLabel(row.a.postedAt)}
+                        </span>
+                      </Td>
+                      <Td className="last:pr-1">
+                        <DueCell a={row.a} doneTab={doneTab} />
+                      </Td>
                     </tr>
-                  )}
-                  {!folded.has(section.workspace.workspaceId) &&
-                    visible(section).map((row) => (
-                      <tr
-                        className={cn(
-                          'cursor-pointer border-divider border-b hover:bg-surface-hover-bg',
-                          // Done reads as finished: the row is muted past its
-                          // box (Epo 2026-11-10: no strike line).
-                          // Closed reads apart too (Epo 2026-11-13).
-                          (doneTab || tickedOf(row) || row.a.closed) &&
-                            '[&>td:not(:first-child)]:opacity-55'
-                        )}
-                        key={keyOf(row)}
-                        onClick={() => setOpened(keyOf(row))}
-                      >
-                        <td
-                          className="py-2 pr-2 pl-1"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <span className="flex">{tick(row)}</span>
-                        </td>
-                        <td className="py-2 pr-4">{title(row)}</td>
-                        {wide && (
-                          <td className="truncate py-2 pr-4">
-                            <span className="t-meta">{row.a.postedBy}</span>
-                          </td>
-                        )}
-                        <td className="py-2 pr-4">
-                          <Details doneTab={doneTab} row={row} />
-                        </td>
-                        <td className="whitespace-nowrap py-2 pr-4">
-                          <span className="t-meta">
-                            {dateLabel(row.a.postedAt)}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap py-2 pr-1">
-                          <DueCell a={row.a} doneTab={doneTab} />
-                        </td>
-                      </tr>
-                    ))}
-                </Fragment>
-              ))}
-          </tbody>
-        </table>
-      </div>
+                  ))}
+              </Fragment>
+            ))}
+        </tbody>
+      </ListTable>
       {dialogs}
     </div>
   );

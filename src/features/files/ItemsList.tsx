@@ -383,6 +383,7 @@ export function ItemsList({
                   { label: m.files_sort_added(), sort: 'added' },
                 ]}
                 sorting={sorting}
+                tableId="files"
                 view={view}
               >
                 {items.map((item) => {
@@ -479,7 +480,7 @@ export function ItemsList({
               params: { workspaceId: adding.workspaceId },
               search:
                 item.kind === 'file'
-                  ? { file: item.id }
+                  ? { file: item.id, office: item.office }
                   : { material: item.id },
               to: '/workspaces/$workspaceId',
             });

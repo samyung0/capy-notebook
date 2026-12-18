@@ -16,10 +16,7 @@ import { type WorkspaceSection, workspaceSections } from './WorkspaceRail';
 /** How many recent files the home lists (board A1). */
 const RECENT = 3;
 
-const ROW =
-  'flex h-12 w-full items-center gap-3.5 px-4 text-left font-medium text-base outline-none hover:bg-fg/4 focus-visible:bg-fg/6';
-
-function SectionRow({
+function SectionButton({
   count,
   icon,
   label,
@@ -34,16 +31,16 @@ function SectionRow({
 }) {
   return (
     <button
-      className={ROW}
+      className="nav-row-spacing flex w-full shrink-0 items-center rounded-button text-left font-semibold text-sm leading-(--body-line-height) outline-none hover:bg-page-hover focus-visible:ring-2 focus-visible:ring-action"
       onClick={onClick}
       onFocus={onPreload}
       onPointerEnter={onPreload}
       type="button"
     >
-      <Icon className="shrink-0" name={icon} size={20} />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <Icon className="shrink-0" name={icon} size={19} />
+      <span className="min-w-0 flex-1 translate-y-px truncate">{label}</span>
       {!!count && (
-        <span className="min-w-5 rounded-full bg-solid-error px-1.5 text-center font-bold text-white text-xs leading-5">
+        <span className="min-w-4.5 shrink-0 rounded-full bg-solid-error px-1 text-center font-bold text-white text-xs leading-4.5">
           {count}
         </span>
       )}
@@ -51,11 +48,7 @@ function SectionRow({
   );
 }
 
-/**
- * A phone's workspace landing (Epo 2026-12-08, board A1): with no rail, the
- * rail's pages are a list, then the recent files and Workspace settings. A row
- * opens its page, whose Back returns here; the Dashboard is one of the rows.
- */
+/** Phones open here in place of the rail. Each page's Back returns here. */
 export function WorkspaceHome({
   onPreload,
   onSelect,
@@ -87,13 +80,16 @@ export function WorkspaceHome({
   return (
     // Room under the list for the floating chat button.
     <div className="flex min-h-0 flex-1 flex-col overflow-auto pb-24">
-      <header className="flex flex-col gap-1 px-4 pt-5 pb-3">
-        <h1 className="t-page-title truncate">{workspace.name}</h1>
+      <header className="flex flex-col gap-0.5 px-4 pt-4 pb-2">
+        <h1 className="t-large-card-title truncate">{workspace.name}</h1>
         <span className="t-meta min-h-[1lh] text-fg-muted">{meta}</span>
       </header>
-      <nav aria-label={m.workspace_rail_label()} className="flex flex-col py-1">
+      <nav
+        aria-label={m.workspace_rail_label()}
+        className="nav-row-gap flex flex-col flat:px-2 px-1"
+      >
         {workspaceSections(workspace).map((section) => (
-          <SectionRow
+          <SectionButton
             count={section.value === 'todo' ? assignmentCount : undefined}
             icon={section.icon}
             key={section.value}
@@ -104,20 +100,23 @@ export function WorkspaceHome({
         ))}
       </nav>
       {items.length > 0 && (
-        <section className="mt-2 flex flex-col border-divider border-t pt-3">
-          <h2 className="t-meta px-4 pb-1 font-semibold text-fg-muted">
+        <section className="nav-row-gap mt-3 flex flex-col border-divider border-t flat:px-2 px-1 pt-3">
+          <h2 className="t-meta flat:px-2 px-3 font-semibold text-fg-muted">
             {m.dashboard_recent_files()}
           </h2>
           {items.map((item) => (
             <Link
-              className="flex h-11 items-center gap-3 px-4 text-base outline-none hover:bg-fg/4 focus-visible:bg-fg/6"
+              className="nav-row-spacing flex items-center rounded-button text-sm outline-none hover:bg-page-hover focus-visible:ring-2 focus-visible:ring-action"
               key={`${item.kind}-${item.id}`}
               params={{ workspaceId: workspace.id }}
               preload="intent"
               search={recentSearch(item)}
               to="/workspaces/$workspaceId"
             >
-              <FileIcon className="size-4.5 shrink-0" name={recentIcon(item)} />
+              <FileIcon
+                className="size-[19px] shrink-0"
+                name={recentIcon(item)}
+              />
               <span className="min-w-0 flex-1 truncate">{item.title}</span>
               <span className="t-meta shrink-0 text-fg-muted">
                 {shortTime(item.createdAt)}
@@ -127,8 +126,8 @@ export function WorkspaceHome({
         </section>
       )}
       {onSettings && (
-        <div className="mt-auto border-divider border-t pt-1">
-          <SectionRow
+        <div className="mt-auto border-divider border-t flat:px-2 px-1 pt-1">
+          <SectionButton
             icon="settings"
             label={m.workspace_settings()}
             onClick={onSettings}

@@ -49,7 +49,7 @@ type Step = {
 type Box = { x: number; y: number; w: number; h: number };
 
 const find = (selector: string) => document.querySelector(selector);
-// The page panel of a page with the sidebar: Learning, Settings.
+// The page panel on the Learning pages.
 const pagePanel = () => find('main [data-slot="card"]');
 const centrePanel = () => find('#viewer [data-slot="card"]');
 const leftPanel = () =>
@@ -245,15 +245,14 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     {
       at: (path) => path === '/settings',
       body: m.tour_settings_body,
-      go: () =>
-        navigate({ search: { tab: 'customizations' }, to: '/settings' }),
+      go: () => navigate({ search: { tab: 'editor' }, to: '/settings' }),
       // Brings the Chat rows into view.
       prepare: () => {
         const send = find(`[aria-label="${m.settings_chat_send_key()}"]`);
         send?.scrollIntoView({ block: 'center' });
         return !!send;
       },
-      spot: pagePanel,
+      spot: () => find('[role="dialog"]'),
       title: m.tour_settings_title,
     },
     {

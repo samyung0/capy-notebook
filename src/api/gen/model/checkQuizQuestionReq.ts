@@ -16,6 +16,8 @@ export interface CheckQuizQuestionReq {
      * @maxLength 64
      */
   attemptId?: string;
+  /** The learner showed this question's answer on this page before checking it */
+  keySeen?: boolean;
   /**
      * @minLength 1
      * @maxLength 128

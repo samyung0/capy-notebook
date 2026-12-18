@@ -4,11 +4,16 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { ClassMiss } from './classMiss.ts';
 import type { MembersTopicGroup } from './membersTopicGroup.ts';
 
 export interface MembersTopic {
   group: MembersTopicGroup;
+  /** @nullable */
+  missed?: ClassMiss[] | null;
   name?: string;
+  /** @nullable */
+  practiceMissed?: ClassMiss[] | null;
   questions: number;
   topicId?: string;
 }

@@ -3,7 +3,7 @@ import type { BoardJson } from '@/features/blocksuite/boardJson';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/errors';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
-import { modelFile } from '@/lib/modelPicture';
+import { hasModel } from '@/lib/modelPicture';
 import { api } from './client';
 import { uploadDirect } from './directUpload';
 import { materialQuery } from './hooks';
@@ -180,7 +180,7 @@ async function uploadAsset(
       m.editor_import_too_large({ mb: Math.round(maxBytes / 1024 / 1024) })
     );
   const metadata = {
-    ...(purpose === 'image' && modelFile(file) && { model3d: true }),
+    ...(purpose === 'image' && (await hasModel(file)) && { model3d: true }),
     contentType: file.type,
     name: file.name,
     purpose,

@@ -145,8 +145,8 @@ workspace; writes need read access plus an account that can sign in
 
 | Endpoint | Effect |
 | --- | --- |
-| `GET /api/workspaces/{id}/study` | `StudySummary`: `recentAttempts` (the last 5 on the workspace's untrashed, non-embedded quizzes), `reviewable` (size of the review pool), `quickReview` and `unfinished` (the latest whole-workspace session left before its end, for Continue review). No page reads it since the workspace Study page (2026-11-03) and Hide study progress (2026-11-09) went; `quickReview`, `unfinished`, `recentAttempts` and `/study/attempts` stay for now. |
-| `GET /api/workspaces/{id}/study/attempts` | `WorkspaceAttempts`: every untrashed, non-embedded quiz and set of the workspace with its `size` (questions or cards, from `itemsOf`), the user's attempt `count` and its latest three attempts, for the Study progress page. |
+| `GET /api/workspaces/{id}/study` | `StudySummary`: `recentAttempts` (the last 5 on the workspace's untrashed, non-embedded quizzes), `reviewable` (size of the review pool), `quickReview` and `unfinished` (the latest whole-workspace session left before its end, for Continue review). No page currently reads this summary. |
+| `GET /api/workspaces/{id}/study/attempts` | `WorkspaceAttempts`: every untrashed, non-embedded quiz and set of the workspace with its `size` (questions or cards, from `itemsOf`), the user's attempt `count` and its latest three attempts including per-item outcomes. Includes their own practice quizzes. |
 | `GET /api/workspaces/{id}/dashboard` | `WorkspaceDashboard` (`dashboard.go`), the workspace Dashboard for any reader: the owner's name, `members` (owner included) and `activity`, the five newest of the workspace's untrashed files (`uploaded`) and top-level materials (`added`), newest first, each with its actor's name and avatar for a caller with a membership (a link or public visitor gets the rows without them). A material the chat agent made (an `agent_operations` row of kind `create_material` naming it) reads `agent` when the caller asked for it, else `added` under the asker's name. There is no activity log: joins, edits and deletions do not show, and notifications (personal: invites, role changes, removals) are not used. |
 | `POST /api/workspaces/{id}/study/reset` | Deletes the user's `study_progress` rows in the workspace and `review_states` of every material in it and of their own practice quizzes linked to it. Attempts and the review log stay. |
 | `GET /api/workspaces/{id}/review?group=&topicId=&mode=&items=&count=&order=` | A new session: a suggestion's items (mode set) or the group's (no mode: a topic, Other files or the whole workspace, new items mixed in), each with its content (card faces, or the answer-free question, `questions.LearnerView`), material title and `reason` (`new` from the new pool, `missed` with an Again among its latest answers, else `fading`), plus the group, mode and evidence to send back with each answer. `items=quiz` serves questions only whatever the review items preference, and 10 of them unless the learner picked a session size (Practice's topic sessions). A topic not in the workspace is 404. |
@@ -162,12 +162,12 @@ each as removed by its uploader, as flashcard study does from the set read's
 own list and a quiz attempt from the quiz's. Answered items and the result are
 graded copies: a missing image there keeps the plain empty box (Q270), the
 result body resetting the session's list.
-| `GET /api/learning/history?sort=&dir=&kind=&status=&workspaceId=&offset=&limit=` | Learning → History: revisions and quiz and flashcard attempts with their score and status (below). |
+| `GET /api/learning/history?sort=&dir=&kind=&status=&workspaceId=&materialId=&offset=&limit=` | Learning → History: revisions and quiz and flashcard attempts with their score and status (below). |
 | `GET /api/learning/overview` | `LearningOverview`, Learning's Overview tab, below. |
 | `GET /api/learning/continue?workspaceId=` | Continue: History's rows that can go on, left within the week and not removed, at most 6 (3 shown, 3 spares; Overview, below). |
 | `DELETE /api/learning/continue/{kind}/{id}` | Removes the caller's revision (`kind` revision) or try (`quiz`, `flashcards`) from Continue; History keeps it. Another user's is 404. |
 | `GET /api/workspaces/{id}/study/topics` | `StudyTopics`, Study → Overview's Topics: each topic's standing. Refused (403) to a class's owner and editors. |
-| `GET /api/workspaces/{id}/study/members` | `MembersProgress`, Study → Members: each viewer member's marks, practice this week, full storage and topic standings, and the topic columns, read for the whole class in a fixed number of queries. A class's owner and editor members only: everyone else (its viewer members, a link editor, a nonmember) and a personal workspace 404; the store refuses a member with `ErrForbidden`, which the API answers as 404 too. |
+| `GET /api/workspaces/{id}/study/members` | `MembersProgress`, Study → Members: each viewer member's marks, weekly and daily practice counts, topic standings and the most missed shared questions by topic, read for the whole class in a fixed number of queries. A class's owner and editor members only: everyone else (its viewer members, a link editor, a nonmember) and a personal workspace 404; the store refuses a member with `ErrForbidden`, which the API answers as 404 too. |
 | `GET /api/workspaces/{id}/study/members/{memberId}` | `MemberProfile`, a member's profile: assignments, topics, questions still missed, recent work. The same rule; a `memberId` who isn't this class's viewer member (staff, removed, another class's) 404. |
 | `GET /api/workspaces/{id}/study/questions?list=&topicId=` | `StudyQuestion`s, a [topic questions](#topic-questions) page: `list` topic (with `topicId`), others or wrong, each question with the caller's latest result and, where they may practise it, its answer-free content. Refused to a class's owner and editors as Summary is; a topic not in the workspace 404. |
 | `GET /api/workspaces/{id}/study/members/{memberId}/questions?list=&topicId=` | The same list for a member, read only (no content, no own practice quizzes), for a class's owner and teaching assistants; refused as the profile is. |
@@ -255,8 +255,10 @@ keeps partial credit, which `review_log`'s ratings drop.
 - **`key_seen`** says an earlier check returned this question's key to the
   user: a `review_log` rating of it, or another quiz attempt holding it,
   blank checks included. It is read before the check is rated and leaves the
-  check's own attempt out. It serves the plan's same-day repeat rule. Seeing
-  the key in the editor does not count.
+  check's own attempt out. A check sent with `keySeen` (the learner used Show
+  answer first) is key seen too, and is not rated in the review schedule
+  (Epo 2026-12-17). It serves the plan's same-day repeat rule. Seeing the key
+  in the editor does not count.
 - **Indexes:** (workspace, user, created_at) for member views and a
   workspace's replay; (material, question) for per-question statistics.
 - **Lifecycle:** a deleted quiz leaves its events with no material (Epo,
@@ -395,9 +397,9 @@ that listed them went): Assignments, Members and Study for a class's members,
 staff and others alike (members' Assignments since Epo 2026-11-25), and Members
 and Study in a personal workspace. Study has tabs (Epo 2026-11-13, `StudyTabs`). Whoever
 practises gets **Overview** (`study/summary`, or `study/practice`: the same
-page) and **History** (`study/history`, `HistoryPage.tsx`: the account
+page), **Analysis** (`study/analysis`) and **History** (`study/history`, `HistoryPage.tsx`: the account
 History's table, `StudyHistory` with `workspaceId`, so without the Workspace
-filter and column). A class's staff get Overview and Topics (every member's
+filter and column). A class's staff get Overview, Mastery and Details (every member's
 marks, Members' tabs until then), Practice (`study/practice`) and the class's
 **Question bank** (`study/bank`, the banks shared with the class, Epo
 2026-12-03; see [question-bank.md](question-bank.md#item-banks)). The account's
@@ -427,17 +429,12 @@ Data: `GET /api/workspaces/{id}/practice` (`qk.practice`, under the
 workspace's `study` key, so `invalidateStudy` refreshes it) and the topics.
 
 - **Whoever practises** (P2: a class's members, and everyone in a personal
-  workspace): their Overview. Study's title with the workspace's name and
-  its tabs, then **Suggested**: up to three suggestions, each its topic, the
-  mode's label and today's reason in words (`reviewReason`),
-  and Practise, which starts the suggestion's session (its mode, so due
-  practised questions only). Then **Topics** (`TopicsSection.tsx`, the
-  former Summary): one row per topic with its marks squares, the row opening
-  its questions, then **Frequently wrong** ([Topic questions](#topic-questions)).
-  Then **All practice** with the list pages' toolbar (`ListToolbar` with
+  workspace) sees **Topics** (`TopicsSection.tsx`) and **All practice**.
+  Each topic opens its full trail, practice files and result grids.
+  **All practice** comes with the list pages' toolbar (`ListToolbar` with
   `inPage`, the section's title in its `before` slot for members; Epo
   2026-11-16, Filter since Epo 2026-11-13: the topics the rows hold, any number picked, no Other files)
-  and column sorts from its header (Name, Topics, Size, Your best; a class's
+  and column sorts from its header (Name, Topics, Items, Your best; a class's
   staff Tried by and Group average), reading order until one is picked, a row
   without the value last: first their own
   topic reviews (a circular arrow, "<topic> review", a lock and "Only you"),
@@ -447,7 +444,7 @@ workspace's `study` key, so `invalidateStudy` refreshes it) and the topics.
   the workspace's other topics its questions name as their own, in topic
   order), the first named and "+N" for the rest as in the Assignments table
   (`TopicsCell` in `studyPage.tsx`); "–" with none. The Topic filter keeps a row
-  covering any topic picked, Size (questions or cards; on phones "10 questions" or "18
+  covering any topic picked, Items (questions or cards, on phones "10 questions" or "18
   cards") and the best ("7 / 10", half marks kept; "14 / 18" for a set; "–"
   before any attempt). The first column,
   Name, starts at the section's edge, and the whole row is the action (Epo
@@ -459,7 +456,13 @@ workspace's `study` key, so `invalidateStudy` refreshes it) and the topics.
   filter and the quizzes with Tried by ("5 of 6") and Group average ("74%",
   "–" under five tries). No Suggested and no own reviews: their own study
   waits for Summary. A row opens the quiz in the workspace.
-- Add practice (whoever may edit: a class's staff, a personal workspace's owner
+- **Start practice** offers a whole-workspace session and topics covered by
+  available quizzes. Manual choices start a [topic session](#topic-sessions)
+  without a suggestion mode. The menu also lists up to three suggested
+  sessions with their reasons (`reviewReason`), each retaining its own review
+  mode. Creation moves to All practice when this
+  menu is present. With no quiz questions, creation stays in the header.
+- Make a quiz (whoever may edit: a class's staff, a personal workspace's owner
   and editors, whose quiz rows also open the quiz; off in a frozen workspace)
   opens New quiz (Add quiz until Epo 2026-11-20), one dialog with four ways (Epo 2026-11-11, `AddPractice.tsx`,
   at `study/practice?make=files`, so Study stays behind it and Cancel
@@ -525,31 +528,55 @@ workspace's `study` key, so `invalidateStudy` refreshes it) and the topics.
 - Below md the table becomes one row per item with its facts under the
   title (topic, questions, tried), the score and Practise on the right.
 
+Below All practice, Recent activity (`RecentActivity.tsx`) shows five
+entries from the latest 30 workspace History rows. Resumable attempts and
+reviews come first, newest first within each group. View history opens the
+workspace History tab.
+
 The Dashboard has no suggestions since Epo 2026-11-13 (What to practise
 next and its Workspace review went): whoever practises gets Continue there,
-and Suggested lives on Study's Overview.
+and suggested sessions are in Start practice on Study's Overview.
 
 ### Topics
 
-`TopicsSection.tsx` on the Overview (boards G5, M1; `SummaryPage` until Epo
-2026-11-13), for whoever practises: one row per topic holding a quiz the caller can see, in reading order with Other files
-last: its label, "9 of 10 right" (each question's latest check, full marks),
-squares for every question (right, partly, wrong by its latest answer, grey when
-not attempted, a quiz left partway included; above 10 they scale to 10 and any
-unattempted question keeps at least 1 grey; `topicSquares`). The whole row
-opens the topic's questions (Epo 2026-11-22: the row is the practise button;
-it had a Practise button starting a topic session, which Suggested and the
-learner's own topic reviews still start).
-Assignments' overall joins it once they exist. Make my own practice sits at
-the Overview's top right and preselects the weakest topic (`weakestTopicId`).
+The learner's Overview (`TopicsSection.tsx`) starts with six topic cards
+in reading order, with Other files last. Load more reveals the rest.
+`TopicTrail.tsx` picks a landscape and landmarks from the topic ID. The
+card shows the standing and item count (checked plus unattempted quiz
+questions) and follows the marker along the road, with the distant scenery moving
+more slowly. The marker tracks questions with full marks out of all
+questions in the standing (`right / (asked + unattempted)`). Flashcards
+have their own results and do not change the trail.
+
+Opening a card (`study/summary?topic=<id>`, or `topic=others`) shows the
+whole road from start to flag in `TopicPage.tsx`. The page reuses the
+standings and practice list. It shows quizzes and flashcard sets whose
+`covers` includes this topic, or unfiled items for Other files, with best
+scores when available. Each file opens its own practice. Start practice
+opens a topic session when a nonempty quiz is available. Make my own
+practice still preselects the weakest topic (`weakestTopicId`).
+
+Files in the topic come first. A quiz listed because its questions
+reference the topic shows where it is filed. The scores cover the whole
+quiz. Start practice draws only the questions that count under the topic.
+
+Each file shows its two newest attempts indented below its name. Their
+result squares wrap in the available width. See all expands that file's
+attempts in place with `materialId` on History (30 per page). Both reads
+project `outcomes` from stored attempts without sending question content.
+Each checked question gets a square in quiz order, green for full marks,
+amber for partial and red for none. For cards the first rating counts,
+in study order (Good or Easy is green). Gray fills the difference from the
+current file size. Each grid uses one square per item and shows the actual marks or card score.
+Opening a grid goes to that attempt's result.
 
 ### Topic questions
 
-Epo 2026-11-22 (mock Artifact KYKXRU5LGiSMGfAZrYvCUq, round 2):
-`TopicQuestions.tsx` over `GET …/study/questions`. A topic row on the
-Overview opens its page (`study/summary?topic=<id>`, `topic=others` for Other
-files) and Frequently wrong's See all opens every wrong question
-(`?wrong=true`); beside `member` they are a member's, from the profile.
+Staff open a member's topic questions or Frequently wrong from their
+profile with `member` and `topic` or `wrong` (`TopicQuestions.tsx`).
+Learners practise individual missed questions in Analysis. Older learner
+links with `?wrong=true` still work. The learner's trail page does not
+request question content.
 
 - **Which questions** (`studyQuestions` in `store/study_questions.go`): those
   the standings count, in reading order. Every question of a quiz the person
@@ -561,7 +588,7 @@ files) and Frequently wrong's See all opens every wrong question
   and an assignment's answers wait for released grades (`gradesHeldSQL`).
   The wrong list keeps the answered ones not right, most missed then latest
   first; the profile's Frequently wrong is its first five.
-- **Page:** back to Study (or the member's profile), the topic's name with
+- **Staff page** with a link back to the member's profile, the topic's name with
   its label, "10 questions · 3 of 8 right · 2 not tried" counted from the
   rows (the member's name first for staff), with no button. The list
   toolbar's Sort (Most missed: wrong,
@@ -570,11 +597,16 @@ files) and Frequently wrong's See all opens every wrong question
   A row has one square in its latest result's colour (grey before any
   answer), as a topic row's squares are its questions (board H1: a square per
   part wrapped into a block nobody could read), the prompt on up to two
-  lines, its quiz and the day of the latest answer; Frequently wrong adds the
-  topic chip. No result word and no miss count: the square shows it (Epo
-  2026-11-22). No Practise topic or Practise all: the
-  rows are the practice.
-- **Practising one question** (the mock's P1): a practisable row opens a
+  lines, a thumbnail of the first figure, the source quiz and question
+  number and the day of the latest answer. Frequently wrong adds the topic chip.
+  The chevron expands the full prompt in place. Clicking the row still
+  opens practice or the member's marked answer where available.
+  `QuestionPrompt.tsx` reads the stem, groups and parts in order. A diagram
+  alone is enough. Staff rows use a separate `preview` projection of the
+  visible class quiz's blocks, without answers, rubrics or explanations.
+  Held, hidden and trashed quiz rows keep their text summaries only. No result word and no miss count: the square shows it (Epo
+  2026-11-22).
+- **Practising one question in Analysis** follows a row into a
   dialog (720px, full screen on phones) with the topic's name and "2 of 10",
   "Question 2 · Ordering" and the session's runner (`QuestionItem`) with Skip
   and Check. Check goes to `POST /api/review/check` with no session, so it
@@ -585,9 +617,16 @@ files) and Frequently wrong's See all opens every wrong question
   "Open in <quiz>", underlined with no arrow, in place of the runner's quiz
   name, opens the quiz at that question (`?material=…&item=…`) and closes the
   dialog (Epo 2026-11-22).
-- **Overview:** under Topics, Frequently wrong's three most missed with an
-  underlined See all (no arrow); each row practises in the same dialog. Not
-  drawn while there are none.
+- **Analysis** (`AnalysisPage.tsx`) reads the learner's missed questions
+  when this tab opens. Overview no longer requests them. It renders 20 at a
+  time from the full response. When the misses span several topics,
+  interactive bars show each topic's share of the missed questions. Each
+  question counts once under its first topic. The breakdown starts collapsed
+  on phones. The shared Filter popover sets a minimum of one to five
+  missed checks, including partial credit. It updates the bars and list while
+  keeping the topic selection. Reset restores one miss. A row opens the same
+  practice dialog in filtered order.
+  The learner response carries no submitted answers or AI diagnoses.
 - **Staff** (a member's page): the same rows without content, and no Assign
   quiz (Epo 2026-11-22; the profile keeps its own). An answered row opens the
   same dialog on the member's latest answer, marked, as a member's graded quiz
@@ -625,9 +664,9 @@ and G2 on the study-tracking canvas, Epo 2026-11-02/03; built 2026-11-08), for a
 class's owner and teaching assistants (editor members) only: every other member
 gets the people without marks (above), a visitor is sent to Practice, and the
 routes refuse both. Since Epo 2026-11-13 they are Study's tabs for staff,
-beside Practice: **Overview** (`study/summary`), the Overview below, and
-**Topics** (`study/topics`), the By topic grid below; a member's profile is
-`member` on either. Members (`members`) is then the roster page alone, no tabs:
+beside Practice. **Overview** (`study/summary`) and **Mastery** (`study/topics`)
+open a profile with `member`. **Details** (`study/details`) groups the class's
+topics and practice (Epo 2026-12-17). Members (`members`) is then the roster page alone, no tabs:
 link sharing, the invite row and each person's role and Remove, where a
 class's roles read Member and Teaching assistant and on phones a row's
 dropdown and button go under the name. The heading has no New assignment (Epo
@@ -636,40 +675,50 @@ class's viewer members; `GET /api/workspaces/{id}/study/members`
 (`WorkspaceMembersProgress` in `store/members_progress.go`, `qk.membersProgress`,
 under the workspace's `study` key).
 
-- **Overview** (Main): one 52px line per member: Assignments ("76% · 3 of
-  4 done", then "2 missing"), Practice this week (questions checked in quizzes
-  and reviews over the last seven days, never assignments; "–" for none) and
-  Needs practice (the topics labelled so, as amber chips on one line: the two
-  most missed, the share of latest answers wrong with a partial counting half,
-  more answers then the workspace's order breaking ties, each chip cut with "…"
-  only by what doesn't fit, then "+n" whose hover or tap lists the rest, Epo
-  2026-11-19, mock A; else Not started
-  before any answer, Nothing flagged otherwise: Attempted shows only on
-  Topics, Epo 2026-11-12). Overall is the counted submission's mark after any late
-  penalty (`countedAttemptOrder`, `attemptMarkSQL`) over the marks decided so
-  far, summed across submitted marked assignments; "x of y" counts published
-  assignments given to them, submitted or ticked; missing is marked ones past
-  due with nothing submitted. Columns sort from their headers (Epo 2026-11-13,
-  `sortMembers`, not kept in the URL): Member A to Z first, Assignments by
-  overall, Practice this week, Needs practice by how many topics; a member
-  without the value sorts last. The list pages' toolbar (`ListToolbar`
-  `inPage`, as Practice's, Epo 2026-11-16: 16px under the tabs, the Filter
-  icon on the gutter, Topics' "Labels need…" note in its `after` slot) has a
-  Filter with Needs attention
-  (`needsAttention`: work missing or a topic needing practice), on Topics too,
-  whose topic headers sort the members by their standing there (weakest Not
-  started to Mastered, then share right). A line opens the profile; there is
-  no accordion.
+- **Overview** shows each member's assignment grade, completion and missing
+  counts, practice checks in the last seven days and a strip of topic levels.
+  A row opens the member's profile. Overall divides the counted submission marks
+  after any late penalty (`countedAttemptOrder`, `attemptMarkSQL`) by decided marks.
+  Completion counts published assignments submitted or ticked. Missing counts
+  past-due marked assignments without a submission. The table starts in name
+  order. Sorting by Mastery counts proficient and mastered topics together.
+  The same level legend sits above both Overview and Mastery.
+- **Details** starts with topics ordered by how many members need practice.
+  Each topic shows how many have started, the distribution of levels and up to
+  three questions with the most students missing them. The same pass that
+  computes standings counts each student's latest check once per question,
+  including partial marks as misses. Only current matching hashes of shared
+  workspace quizzes qualify. Personal practice, assignment copies, trashed
+  quizzes and held grades stay out of this list. Expanding a question shows
+  names. View mastery selects the column using `topic`.
+  Assignments has its own page on the workspace rail.
+  **Practice** (`section=practice`) shows Questions done and splits
+  `practiceWeek` into seven rolling 24-hour buckets, oldest first. A quiz
+  question counts once per attempt and a review question once per check.
+  Assignment submissions do not count toward that week.
+  Below the week, all-time totals count distinct graded questions and total
+  checks (including retries) from the same evidence as the mastery grid.
+  Each material/question pair counts once across topics for a member.
+  Released graded assignments contribute. Multipart answers are one check
+  per attempt and a content change resets evidence when the new version is answered.
 - **No storage flag** (Epo 2026-12-07; a red Storage full chip and the
   rail's Members dot from 2026-11-08 until then): a member's full storage is
   not shown on Members, the profile or the rail, since assignment uploads go
   on the maker's storage
   ([backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
-- **Topics** (G4, `show=topics`): members × topics, by name, at every width (a
-  phone scrolls it sideways), 64px rows, each cell
-  the member's label as a pill with "9 of 10 right" (or "–" and Not started),
-  under a pinned All members row: how many need practice when any do, else the
-  commonest label, a tie to the stronger (`topicCount`). Columns are the
+- **Mastery** (`study/topics`) scrolls names and topic columns together. Both tables use the shared sortable, resizable list table.
+  Each topic header sorts by standing, then share right. Its practice count
+  opens a dialog listing only members at Needs practice for that topic, with
+  distinct questions attempted and the percentage whose latest graded answer
+  received full marks. Hovering a row reveals right, partial, wrong and total
+  attempt counts including retries. The grid shows the same ratio as a fraction. The level uses weighted evidence over time.
+  The dialog ranks the top three misses within that group separately from the
+  class ranking, with the same shared-quiz restrictions. Each row shows its
+  quiz, question number and first figure inline. Expanding it reveals the
+  full prompt and the group members who missed it. Zero counts are inactive.
+  Selecting a member there or a score in the grid goes
+  straight to that member’s topic questions. The back link returns to that
+  column when `fromMastery` is set. Columns are the
   topics any member has standing in, in topic order with Other files last, each
   with its size, the most questions any member can answer in it. A member's
   labels are exactly their own Summary's (`topicStandings` read as them), so a
@@ -695,8 +744,9 @@ under the workspace's `study` key).
   Epo 2026-11-11)
   (up to five questions whose latest check was not right, most missed first,
   each its prompt and topic chip with no miss count, Epo 2026-11-22,
-  from the class's own quizzes Summary counts, the prompt from
-  `questions.PromptText`; a member's own practice quiz is private and stays
+  from the class's own quizzes Summary counts, using the same preview
+  as the member's topic list and `questions.PromptText` for restricted rows.
+  A member's own practice quiz is private and stays
   out, and an assignment's answers wait for released grades as labels do,
   `gradesHeldSQL`; Q723 findings 2 and 7; the first five of
   `studyQuestions`' wrong list, whose underlined See all, no arrow, opens the
@@ -835,7 +885,7 @@ session.
   then the rest by score) or Answered incorrectly first (latest answer Again or
   Hard by score, then practised, then never answered), sent as `count` and `order`.
   Timer: off, or 10, 20, 30 or 60 minutes. Under them, a scrolling list of the
-  questions those choices draw, each with its reason chip: every change fetches a
+  questions those choices draw, each with an expandable prompt and reason chip. Every change fetches a
   new batch (counting toward the `Review` rate limit), and Start runs the batch on
   screen. Closing returns to Practice. Questions only: flashcards stay out.
 - **Session (F1b):** in the page's place, a header row with the title, "3 of
@@ -852,7 +902,7 @@ session.
   `GET /api/review/sessions/{id}/result`: the title with Done, "n of m right"
   (full marks among the answered questions), QUESTIONS with each number, a
   result square and word (Right, Partly, Wrong; the square alone on phones),
-  the first line and its reason chip; then ← Practice and Practise again (a
+  an expandable prompt with a thumbnail and its reason chip, then ← Practice and Practise again (a
   new session on the same topic). The topic label change on the board (Needs
   practice → Familiar) waits for mastery.
 - The session is kept in Practice as the learner's own review ("Only you").
@@ -993,20 +1043,35 @@ session and result pages stay under
 (`server/internal/store/learning_overview.go`). Scope (`learningScope`): the
 workspaces the user owns, has joined, or practised in while they can still read
 them, minus a class they own or edit (Practice's own test).
-A row is the link: it hovers whole and square and has no action at its end.
+
+**Last 7 days** (2026-12-15, `StudyShelf.tsx` and `studyWeek.ts`) draws one book
+per quiz attempt, flashcard run or revision in the learner's Overview workspaces.
+The Overview returns only the kind and History timestamp for each recent session
+(`attempts.taken_at` or `review_sessions.last_answer_at`). It reads eight days
+so the browser can choose seven local calendar dates, including today, across clock
+changes. Resuming a session moves the book to its latest date. A stack shows up
+to five books and a count for the rest. Selecting a date shows the full counts
+by workspace and kind, with links to each workspace's History.
+
+Book colours come from the workspace cover (the stored average for an image)
+or its generated default, without loading any cover images. Similar colours get
+different shades and spine details. Selecting a workspace in the key filters the
+shelf, Continue and Suggested practice. The workspace list below stays complete.
 
 **Continue** (Epo 2026-11-13, canvas Artifact VbcRu6HCgwGiz15UHZ7bPN board B),
-first and only when it holds something: `ContinueCards.tsx` over
+appears alongside the shelf or below it on phones when there is work to resume.
+`ContinueCards.tsx` uses
 `GET /api/learning/continue` (`store.ContinueRows`; `continueQuery`, stored
 with the Overview's and prefetched beside it by the `/learning` and workspace
 routes; the Overview tab draws once both are in, so Continue never shifts the
 page). History's In progress rows
 (an unfinished revision; the newest try of a quiz or set the user can still open,
 answered partway), left within the week (`continueWindow`, 7 days) and not
-removed, outside classes the user owns or edits: the newest 3, one card each, in
-a grid (one column on phones, two from `sm`, three from `lg`). The server sends
+removed, outside classes the user owns or edits. The account Overview shows up
+to three compact rows with progress rings in the theme accent. The workspace Dashboard keeps its
+card grid (one column on phones, two from `sm`, three from `lg`). The server sends
 up to 6, so a removed card's place fills at once from the spares instead of
-after the refetch (Epo 2026-11-13). See all (top right, an underline link without an arrow) opens History filtered
+after the refetch (Epo 2026-11-13). See all (top right) opens History filtered
 to In progress: the account's (`?tab=history&status=open`) from Learning, the
 workspace Study's History tab (`study/history?status=open`) from a Dashboard, Continue's removed and older rows included. A card shows the
 kind's icon and name ("Limits revision", a quiz or set's title), its workspace,
@@ -1023,7 +1088,7 @@ topic session for a revision (none when its topic is gone), a new quiz attempt
 Dashboard shows its own Continue above To do (`?workspaceId=`), without the
 workspace name, for whoever practises there.
 
-**What to do next**, at most 4 rows, led by what each is (the quiz or set's file
+**Suggested practice**, at most 4 rows, led by what each is (the quiz or set's file
 icon, the workspace icon for a suggestion). Assignments stay off it, and what was
 left partway is Continue's.
 
@@ -1033,7 +1098,9 @@ left partway is Continue's.
 2. Suggestions fill what is left: the engine above over questions only, at most 2
    per workspace, past a topic Continue holds a revision of. A row opens the topic
    session's start dialog over that workspace's Practice, as the Dashboard's do, so
-   closing it stays there. Sets are not suggested anywhere for now (Epo 2026-11-04).
+   Cancel stays on Practice. Browser Back from the dialog returns to the previous
+   page. The URL controls the dialog, so it skips the shared dialog's automatic
+   close callback on navigation. Sets are not suggested anywhere for now (Epo 2026-11-04).
 
 **Workspaces**, newest practice first, each workspace holding a quiz or set: counts
 per topic label, weakest first, "38 of 120 items tried" (rated items with current
@@ -1050,7 +1117,7 @@ yet" and an outline Go to Workspaces. An empty section is not shown.
 One tab for revisions and practices (Epo 2026-11-13; it replaced Past reviews
 and All results, which split the same work by an internal difference):
 `src/features/study/StudyHistory.tsx` over
-`GET /api/learning/history?sort=&dir=&kind=&status=&workspaceId=&offset=&limit=`
+`GET /api/learning/history?sort=&dir=&kind=&status=&workspaceId=&materialId=&offset=&limit=`
 (`StudyHistory`, `server/internal/store/study_history.go`), one `UNION ALL`
 over the user's review sessions and quiz and flashcard attempts (never
 assignment attempts, which live in To do), sorted, filtered and paged in SQL,
@@ -1060,8 +1127,24 @@ reads a hundred rows at a time in the page's order and pages what matches.
 Laid out as Files' list: the list toolbar's
 filters (`ListToolbar`: Kind (Revision, Quiz, Flashcards), Status (In progress,
 Partly answered, Done) and Workspace, the
-user's workspaces as Files lists them) right under the tabs, then Billing's
-plain table (`BillingTable`, 44 px rows, scrolls sideways on phones): Date
+user's workspaces as Files lists them) right under the tabs, then the shared
+`DataTable`. It scrolls sideways on phones. Single-line rows are 36 px tall.
+Names and topics can wrap to two lines. History, Practice, Assignments, To do
+and Billing share `components/app/ListTable.tsx`. The Files, Canvas, Trash and
+Question banks lists use it from 768 px up, keeping their two-line phone rows.
+The resize handle and scroll container in `components/ui/shadcn-table` adapt Shadcn Table's Radix registry
+to the app's theme, using TanStack Table for column sizing. On small screens
+an edge fades where more columns are available. Drag a header divider or
+use the left and right arrow keys to resize one column. The other columns
+keep their widths and the table scrolls sideways when it outgrows the panel.
+The browser remembers pixel widths per table layout. Double-click a divider
+or press Enter on it to clear the saved widths.
+The header stays at the top of the scrolling panel, including while scrolling
+sideways. History and Done keep loading as you scroll. Detailed usage and
+coding cases use the shared `TablePagination` footer. Its numbered buttons
+jump to known pages, which for usage means pages already fetched.
+
+History columns are Date
 (the day only), Workspace (`WorkspaceCell`), Name, Topic, Score, Status. The
 headers sort (`SortHeader`: date, workspace, name, topic, score; text A to Z
 first, the rest newest or largest first); Status does not sort. Sort and
@@ -2271,10 +2354,13 @@ inside the workspace). A class with nothing to show is left out. Due reads
 "Today, 15:40" and "Tomorrow, 09:00" for the next two days, and Overdue past it
 until ticked.
 
-Every row has a checkbox that selects it, and the header's selects them all
-(Epo 2026-11-10); the toolbar then
-turns into the Files page's selection bar with Mark as done and Mark as not done
-(`useTodoTicks`). A plain task's tick is its
+Every row has a checkbox. Shift-click selects or clears the range from the last
+toggled checkbox in display order, skipping folded classes. The header checkbox
+shows a dash for a partial selection and selects all loaded rows, including
+folded classes. The To do page and the class Dashboard share TanStack's range
+selection through `components/ui/shadcn-table/TableSelection.tsx`. The account
+toolbar switches in place to the Files selection bar with Mark as done and Mark
+as not done (`useTodoTicks`). A plain task's tick is its
 done (`PUT /api/assignments/{id}/done`). A quiz or one handed in with files ticks
 itself once submitted or handed in, and marking one done by hand asks first
 (`TodoCheckDialog`, once for several), then only takes it off To do: `PUT
@@ -2480,7 +2566,7 @@ Sources: [store](../server/internal/store/assignments.go),
 - `src/features/workspace/workspaceContent.test.ts`: reading order.
 - `src/features/study/ratings.test.ts`: the review session's rating queue and
   question scoring; `src/features/study/practice/PracticePage.test.tsx`:
-  Study's Overview for a member (Suggested, Only you, best scores) and Practice
+  Study's Overview for a member (topic trails, Only you, best scores) and Practice
   for an owner
   (members, tried by, group average), and the rail's rows by role.
 - `server/internal/store/practice_test.go`: Learning's Overview for a learner and

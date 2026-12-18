@@ -25,7 +25,7 @@ import { SkeletonCardGrid } from '@/components/ui/feedback';
 import { Menu } from '@/components/ui/Menu';
 import { Tabs } from '@/components/ui/Tabs';
 import { CanvasTab } from '@/features/files/CanvasTab';
-import { formatFileSize } from '@/features/files/fileUtils';
+import { formatFileSize, officeLinkHint } from '@/features/files/fileUtils';
 import { useHeaderAction } from '@/features/files/headerAction';
 import { ItemsList } from '@/features/files/ItemsList';
 import { toastLostAccess } from '@/features/files/lostAccess';
@@ -128,6 +128,7 @@ function trashLink(item: TrashItem) {
   if (item.kind === 'source_file')
     return linkOptions({
       params: { fileId: item.id },
+      search: officeLinkHint({ name: item.title }),
       to: '/files/$fileId',
     });
   if (item.materialKind === 'canvas')
@@ -396,6 +397,7 @@ function TrashTab({
                     m.list_col_details(),
                     m.list_col_expires(),
                   ]}
+                  tableId="trash"
                   view={view}
                 >
                   {items.map((item) => (

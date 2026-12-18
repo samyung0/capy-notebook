@@ -112,7 +112,7 @@ export function ListToolbar<V extends string>({
           className
         )}
       >
-        <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 sm:min-h-11.5 sm:py-2">
+        <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 sm:min-h-11.5 sm:py-1.5">
           {before}
           {/* -ml-1 with the buttons' -mx-1 puts the first icon on the
               gutter, over the list's first column. */}

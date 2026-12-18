@@ -94,3 +94,52 @@ test('the note toolbar opens as this browser last left it', async ({
   ).toBeVisible();
   await expect(toolbar).toBeHidden();
 });
+
+test('Note font follows the note into Preview and a phone reopen', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('capy.noteFont', 'system')
+  );
+  await page.setViewportSize({ height: 900, width: 1280 });
+  const editor = await openEditorNote(
+    page,
+    EDITOR_NOTE.id,
+    EDITOR_NOTE.firstParagraph
+  );
+  await expect(editor).toHaveCSS('font-family', /Google Sans Flex/);
+  await page
+    .getByRole('button', { exact: true, name: m.editor_prefs_settings() })
+    .click();
+  const dialog = page.getByRole('dialog', { name: m.editor_prefs_title() });
+  await dialog
+    .getByRole('combobox', { name: m.editor_prefs_note_font() })
+    .click();
+  await page
+    .getByRole('option', { exact: true, name: m.editor_prefs_font_fustat() })
+    .click();
+  const saved = page.waitForRequest(
+    (request) =>
+      request.method() === 'PATCH' &&
+      request.url().endsWith(`/api/materials/${EDITOR_NOTE.id}/metadata`)
+  );
+  await dialog
+    .getByRole('button', { exact: true, name: m.action_apply() })
+    .click();
+  expect((await saved).postDataJSON()).toEqual({ noteFont: 'fustat' });
+  await expect(editor).toHaveCSS('font-family', /Fustat/);
+  await page
+    .getByRole('button', { exact: true, name: m.editor_embed_preview() })
+    .click();
+  await expect(
+    page.getByTestId('material-preview').locator('.note-editor').first()
+  ).toHaveCSS('font-family', /Fustat/);
+  await page.setViewportSize({ height: 800, width: 360 });
+  await page.reload();
+  await expectEditorLive(page);
+  await expect(editor).toHaveCSS('font-family', /Fustat/);
+  await expect(page.locator('[data-note-heading] textarea').first()).toHaveCSS(
+    'font-family',
+    /Fustat/
+  );
+});

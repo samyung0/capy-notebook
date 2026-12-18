@@ -807,7 +807,7 @@ at that row's default thinking (Muse Ember 1.1 at mid since `0221`). The
 `{providerSlug, modelSlug, modelVersion, modelDisplayName}` tuple
 is written onto the **assistant message**, so an Ops change of the default
 applies from the next message in an existing thread. Generate resolves the
-same default per request. Settings → LLM holds only the note AI switch
+same default per request. Settings → Chat & editor holds the note AI switch
 (`PATCH /api/me/note-ai`, `users.note_ai_enabled`, off by default). Note ghost text
 (`/ai/copilot`) has no per-user model (Epo 2026-10-28): it always runs on the
 editor slot's default pin, `deepseek/deepseek-v4.1-flash-1017`, with reasoning

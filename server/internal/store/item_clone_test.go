@@ -249,13 +249,17 @@ func TestMaterialCloneDestinationsMentionsAndTitles(t *testing.T) {
 	if content, err = materialdoc.Marshal(doc); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateMaterial(ctx, note.ID, MaterialPatch{Content: &content, UpdatedBy: owner}); err != nil {
+	font := NoteFont("system")
+	if _, err := s.UpdateMaterial(ctx, note.ID, MaterialPatch{NoteFont: &font, Content: &content, UpdatedBy: owner}); err != nil {
 		t.Fatal(err)
 	}
 
 	clone, err := s.CloneMaterial(ctx, actor, note.ID, CloneTarget{WorkspaceID: target.ID, TopicID: &topic.ID, Name: "Lecture copy"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if clone.NoteFont == nil || *clone.NoteFont != font {
+		t.Fatal("workspace copy lost the note font")
 	}
 	if clone.WorkspaceID != target.ID || clone.TopicID == nil || *clone.TopicID != topic.ID ||
 		clone.OwnerUserID != actor || clone.CreatedBy != actor || len(clone.ScopeTopics) != 0 {

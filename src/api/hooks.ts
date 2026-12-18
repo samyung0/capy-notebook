@@ -123,6 +123,7 @@ import type {
   InvitePreview,
   InvoiceList,
   Item,
+  ItemAttempts,
   ItemListParams,
   ItemPage,
   Label,
@@ -1400,6 +1401,7 @@ export function useUpdateWorkspace() {
         qc.invalidateQueries({ queryKey: qk.workspace(v.id) }),
         qc.invalidateQueries({ queryKey: qk.todo }),
         qc.invalidateQueries({ queryKey: ['tags'] }),
+        qc.invalidateQueries({ queryKey: qk.learningOverview }),
         // A public workspace's card on Explore shows its name and cover.
         qc.invalidateQueries({ queryKey: qk.exploreAll }),
       ]);
@@ -3095,6 +3097,12 @@ export function useUpdateMaterial(wsId: string) {
           ? {
               ...current,
               ...(patch.title === undefined ? {} : { title: patch.title }),
+              ...(patch.description === undefined
+                ? {}
+                : { description: patch.description.trim() }),
+              ...(patch.noteFont === undefined
+                ? {}
+                : { noteFont: patch.noteFont }),
               ...(patch.scopeTopics === undefined
                 ? {}
                 : { scopeTopics: patch.scopeTopics }),
@@ -3115,19 +3123,31 @@ export function useUpdateMaterial(wsId: string) {
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
-      // New tags and a rename change the page's tags and "Last edited by";
-      // a new tag joins the editor's tag list.
-      if (artwork || patch.tags !== undefined || patch.title !== undefined) {
+      // Refresh the page's metadata and "Last edited by" line.
+      if (
+        artwork ||
+        patch.description !== undefined ||
+        patch.tags !== undefined ||
+        patch.title !== undefined ||
+        patch.noteFont !== undefined
+      ) {
         qc.invalidateQueries({ queryKey: qk.material(id) });
       }
       if (patch.tags !== undefined) {
         qc.invalidateQueries({ queryKey: qk.tags('material') });
       }
+      if (
+        artwork ||
+        patch.title !== undefined ||
+        patch.description !== undefined ||
+        patch.tags !== undefined
+      ) {
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+      }
       if (artwork || patch.title !== undefined) {
         qc.invalidateQueries({ queryKey: qk.quiz(id) });
         qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
         if (wsId) qc.invalidateQueries({ queryKey: qk.filesRecent(wsId) });
-        qc.invalidateQueries({ queryKey: qk.exploreAll });
       }
     },
   });
@@ -3566,6 +3586,12 @@ export function useDeleteQuiz() {
     },
   });
 }
+export function loadQuizAnswer(quizId: string, questionId: string) {
+  return api.get<Question>(
+    `/quizzes/${quizId}/answer?questionId=${encodeURIComponent(questionId)}`
+  );
+}
+
 /** Checks one question of a quiz attempt: the server grades it, adds it to
  * the attempt (a new one when `attemptId` is missing or unknown) and returns
  * the attempt so far, with the key for each checked question. */
@@ -3666,6 +3692,21 @@ export const usePractice = (
     enabled: options?.enabled,
     meta: queryMeta(options),
   });
+
+/** A single batch of score summaries for all the topic's files. */
+export const useWorkspaceAttempts = (workspaceId: string) =>
+  useQuery({
+    meta: queryMeta({ errorBoundary: false }),
+    queryFn: () =>
+      api.get<{ items: ItemAttempts[] }>(
+        `/workspaces/${workspaceId}/study/attempts`
+      ),
+    queryKey: [...qk.study(workspaceId), 'attempts'],
+    select: indexAttempts,
+  });
+
+const indexAttempts = ({ items }: { items: ItemAttempts[] }) =>
+  new Map(items.map((item) => [item.materialId, item]));
 
 /** The columns the assignments list sorts by on the server. */
 export type AssignmentSort = 'title' | 'kind' | 'topic' | 'posted' | 'due';
@@ -4702,6 +4743,7 @@ export const historyQuery = (params: HistoryParams = {}) => ({
           dir: params.dir,
           kind: params.kinds,
           limit: String(HISTORY_PAGE),
+          materialId: params.materialId,
           offset: pageParam ? String(pageParam) : undefined,
           sort: params.sort,
           status: params.statuses,
@@ -4712,9 +4754,13 @@ export const historyQuery = (params: HistoryParams = {}) => ({
     ),
   queryKey: qk.history(params),
 });
-export const useStudyHistory = (params: HistoryParams = {}) =>
+export const useStudyHistory = (
+  params: HistoryParams = {},
+  options?: QueryUiOptions
+) =>
   useInfiniteQuery({
     ...historyQuery(params),
+    meta: queryMeta(options),
     placeholderData: keepPreviousData,
   });
 

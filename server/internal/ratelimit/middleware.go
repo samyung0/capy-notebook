@@ -275,6 +275,14 @@ func Middleware(l *Limiter, userFunc func(*http.Request) string) func(http.Handl
 				return
 			}
 			subject, scope := "ip:"+obs.ClientAddress(r), "ip"
+			// The site Worker's sitemap reads count by the visitor address
+			// they sign (Epo 2026-12-17); unsigned, every crawler would share
+			// the Worker's one bucket.
+			if r.URL.Path == "/api/public/sitemap.xml" {
+				if address, signed := signedVisitor(r, l.cfg.ShareReadSecret, l.clock().Now()); signed {
+					subject = "ip:" + obs.FoldAddress(address)
+				}
+			}
 			rule := l.cfg.Anonymous
 			if userID != "" {
 				subject, scope = "user:"+userID, "user"

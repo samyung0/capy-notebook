@@ -18,6 +18,17 @@ const HOST_WIDE = /\/\*$/;
 const IMMUTABLE_ASSETS =
   /^\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable$/m;
 
+it('overrides the static production robots.txt only on UAT', () => {
+  const { uat, production } = jsonc('wrangler.jsonc').env;
+  for (const env of [uat, production])
+    expect(env.assets.run_worker_first).toContain('/sitemap.xml');
+  expect(uat.assets.run_worker_first).toContain('/robots.txt');
+  expect(production.assets.run_worker_first).not.toContain('/robots.txt');
+  expect(readFileSync('public/robots.txt', 'utf8')).toBe(
+    'User-agent: *\nDisallow: /api/\n\nSitemap: https://app.capynotebook.com/sitemap.xml\n'
+  );
+});
+
 describe('app /assets/* route', () => {
   it('answers a name no file matches with an uncached 404, never the SPA page', async () => {
     const response = assets.fetch();

@@ -30,3 +30,32 @@ test('account Settings shows the tabs first and each tab as a page', async ({
   await expect(page.getByRole('tab')).toHaveCount(1);
   await expect(page).toHaveURL(/q=/);
 });
+
+test('Back returns to the filtered settings list and then the underlying page', async ({
+  page,
+}) => {
+  await page.goto('/?q=Bio');
+  const menu = page.getByRole('button', { name: m.a11y_open_navigation() });
+  await menu.click();
+  await page
+    .getByRole('link', { exact: true, name: m.profile_menu_settings() })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    exact: true,
+    name: m.profile_menu_settings(),
+  });
+  const field = dialog.getByRole('textbox', {
+    name: m.workspace_settings_search(),
+  });
+  await field.fill('AI');
+  await expect(page).toHaveURL(/settings\?q=AI/);
+  await dialog.getByRole('tab', { name: m.settings_tab_editor() }).click();
+  await expect(
+    page.getByRole('switch', { name: m.settings_llm_note_ai() })
+  ).toBeVisible();
+  await page.goBack();
+  await expect(field).toHaveValue('AI');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/\?q=Bio$/);
+  await expect(menu).toBeVisible();
+});

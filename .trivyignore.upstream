@@ -17,6 +17,11 @@ CVE-2026-85091 exp:2026-12-20
 CVE-2026-53613 exp:2026-12-25
 CVE-2026-136270 exp:2026-12-25
 
+# pgvector/pgvector:0.8.7-pg16 (same build, none newer; Epo 2026-12-17):
+# shadow-utils login/passwd (LPE via AccountsService, prefix symlink race).
+# Postgres runs no logins and its container has no AccountsService.
+CVE-2026-150246 exp:2026-12-31
+
 # redis:7.4.12-alpine (alpine 3.21.10, upstream build 2026-11-12, none newer;
 # Epo 2026-12-06): busybox and ssl_client. Redis binds the private address only.
 CVE-2026-140044 exp:2026-12-20

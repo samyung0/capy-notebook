@@ -66,7 +66,14 @@ const { ApproveTab } = await import('./ApproveTab');
 
 const question = {
   id: 'q1',
-  parts: [{ answer: { accepted: [], type: 'open' }, id: 'p1', marks: 3 }],
+  parts: [
+    {
+      answer: { accepted: [], type: 'open' },
+      blocks: [{ text: 'Explain diffusion.', type: 'text' }],
+      id: 'p1',
+      marks: 3,
+    },
+  ],
   stem: [],
 };
 const mixed = {
@@ -190,7 +197,14 @@ it('lists a member twice by attempt and opens the one picked', async () => {
 it('lists a paper waiting to be read on a question with no open part', async () => {
   const closed = {
     id: 'q2',
-    parts: [{ answer: { type: 'mcq' }, id: 'p2', marks: 1 }],
+    parts: [
+      {
+        answer: { type: 'mcq' },
+        blocks: [{ text: 'Pick a cell.', type: 'text' }],
+        id: 'p2',
+        marks: 1,
+      },
+    ],
     stem: [],
   };
   const root = createRoot(document.getElementById('root') as never);
@@ -358,7 +372,14 @@ it('steps from a question to its members and on to an answer', async () => {
 it('lists questions marked by rule too, AI marked on the written ones', async () => {
   const closed = {
     id: 'q2',
-    parts: [{ answer: { type: 'mcq' }, id: 'p2', marks: 1 }],
+    parts: [
+      {
+        answer: { type: 'mcq' },
+        blocks: [{ text: 'Pick a cell.', type: 'text' }],
+        id: 'p2',
+        marks: 1,
+      },
+    ],
     stem: [],
   };
   const root = createRoot(document.getElementById('root') as never);

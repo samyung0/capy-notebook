@@ -347,6 +347,7 @@ function DialogFooter({
  */
 function SimpleDialog({
   open,
+  closeOnNavigate = true,
   onClose,
   title,
   children,
@@ -372,6 +373,8 @@ function SimpleDialog({
   compactFooter,
 }: {
   open: boolean;
+  /** Disable when the URL owns this dialog and onClose itself navigates. */
+  closeOnNavigate?: boolean;
   onClose: () => void;
   title?: React.ReactNode;
   children?: React.ReactNode;
@@ -426,7 +429,7 @@ function SimpleDialog({
     typeof useRouter
   > | null;
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !closeOnNavigate) return;
     // Before the first load resolves there is no path to have left, though the
     // router reports one: a page labelling its URL then stays open.
     return router?.subscribe(
@@ -435,7 +438,7 @@ function SimpleDialog({
         if (fromLocation && pathChanged) onClose();
       }
     );
-  }, [router, onClose, open]);
+  }, [router, onClose, open, closeOnNavigate]);
 
   const phone = useIsPhone();
   const footerRow =

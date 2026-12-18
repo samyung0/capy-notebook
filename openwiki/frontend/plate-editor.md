@@ -455,7 +455,7 @@ instead of a search of the note per mark (review P1, 2026-10-28: on the 2 MB
 load-test note at CPU x4 a co-editor's caret move cost the marks about 46 ms
 and a pointer move about 70 ms before, nothing and about 38 ms after).
 
-One switch, "Show others' cursors" in Settings › Customizations › Editor
+One switch, "Show others' cursors" in Settings › Chat & editor
 (`EditorSection`, below Chat; `showOthers` in `noteEditorPrefs.ts`, a device
 setting, on by default; Epo 2026-10-28, Q542), decides only what this device
 draws, in every document type: off, notes draw no co-editor carets,
@@ -5596,15 +5596,18 @@ note's column at 912px (720px of text between 96px margins); Full width keeps
 the margins and drops the cap. In a box of 640px or less both fill the width
 with the note's gutters. Note previews use the same preference.
 
-General also holds Note font. Both styles default to Google Sans Flex Soft
-(`gsf`, `ROND 40`, weight 400). Readers can pick Fustat (weight 500) or
-System (weight 400). The choice affects notes only and keeps the same block
-spacing. The head scripts in `index.html` and `share.html` read the browser's
-`capy.noteFont` (`noteFont.ts`) and set `<html data-note-font>` before paint.
-The editor, View and shared notes use the same `.note-editor` rules in
-`tailwind.css`. Applying an unchanged font stores nothing. The shared note
-header's Aa button toggles Google Sans Flex Soft and System in `src/share/main.tsx`.
-The edge-cached HTML stays the same for everyone.
+General also holds Note font. An editor's Apply saves a changed font to
+`materials.note_font` through `PATCH /api/materials/{id}/metadata` as
+`noteFont`. Both styles use Google Sans Flex Soft (`gsf`, `ROND 40`, weight
+400) for notes without a choice. Fustat (`fustat`, weight 500) and System
+(`system`, weight 400) keep the same block spacing. A change updates the
+last editor and timestamp. The Yjs document and its revision stay untouched.
+
+The editor, View and Preview scope `data-note-font` to the note. Device copies
+keep the font with the title for first paint. The signed-out read carries the
+same choice into the shared page's server-rendered title and body. Readers
+have no font switch. The former browser-wide choice is ignored. Width and
+toolbar preferences remain local.
 
 The width pick also has a shortcut in the quiet row above the note's title, in
 View and Edit alike (`NoteActions` in `NoteHeading.tsx`, Epo 2026-12-08, board
@@ -5655,7 +5658,7 @@ shown from `sm` up. The request, the context window, the trigger rule and the
 credits pause live in `ghostText.ts`, which has no Plate code so the coming
 BlockSuite note can reuse them.
 
-- **On.** Each user turns it on in Settings → LLM ("Note AI suggestions",
+- **On.** Each user turns it on in Settings → Chat & editor ("Note AI suggestions",
   `users.note_ai_enabled`, off by default; there is no build flag). The plugin
   is registered wherever the editor may call the server
   (`allowExternalAssets`); `GhostTextSync` hands it the switch and the note
@@ -6122,9 +6125,8 @@ that branch.
   headings 30, 24 and 20px at 600 with 32, 22 and 16px above. Sizes above 16px
   shrink on narrow screens as `note-fs` does. Code blocks take the dim fill. The
   margins follow the note's own box (a container query), so a note in a narrow
-  pane takes the gutter as a phone does. The note's font setting
-  (`<html data-note-font>`, `noteFont.ts`) applies to the body and the title
-  through `.blocks-note`.
+  pane takes the gutter as a phone does. Plate's per-note font belongs to the material.
+  It does not change the font of a canvas board.
 - **Callouts** keep the app's own look (`calloutLook.ts`, local change 39): the
   five kinds of `richBlockConfig.ts` with their tint, border and icon, from the
   block's `variant` (none reads as info). A selected callout's bar switches its

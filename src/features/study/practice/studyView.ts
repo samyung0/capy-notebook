@@ -10,6 +10,7 @@ export type StudyPage =
   | 'assignments'
   | 'practice'
   | 'summary'
+  | 'analysis'
   | 'bank'
   | 'history';
 
@@ -34,6 +35,7 @@ export function studyView(
         'practice',
         ...(workspace?.role ? (['members'] as const) : []),
         'summary',
+        'analysis',
         'history',
       ];
   return { canEdit, manages, pages };

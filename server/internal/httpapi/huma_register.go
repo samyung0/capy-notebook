@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 
@@ -63,6 +64,11 @@ func (e *handlerError) GetStatus() int { return e.error.(huma.StatusError).GetSt
 func hErr(err error) error {
 	if err == nil {
 		return nil
+	}
+	// Already answered (a huma error, or hErr's own): its status stands. A
+	// drawing's refused model picture stays a 4xx (Epo 2026-12-17).
+	if _, ok := err.(huma.StatusError); ok {
+		return err
 	}
 	return &handlerError{error: mapHTTPError(err), cause: err}
 }
@@ -547,7 +553,13 @@ func init() {
 		if status < http.StatusInternalServerError || ok && typedServerError(model.Errors) {
 			return built
 		}
-		if cause := errors.Join(errs...); cause != nil {
+		cause := errors.Join(errs...)
+		// A body that broke off is the client's: a browser that left mid-upload
+		// (Epo 2026-12-17). A 400, kept out of Sentry.
+		if errors.Is(cause, io.ErrUnexpectedEOF) {
+			return huma.NewError(http.StatusBadRequest, "the request body ended early")
+		}
+		if cause != nil {
 			obs.RecordHTTPError(ctx.Context(), fmt.Errorf("%s: %w", msg, cause))
 		}
 		return newUnexpectedError(status, obs.TraceID(ctx.Context()))

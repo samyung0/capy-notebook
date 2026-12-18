@@ -109,7 +109,7 @@ export function assetImages(
       }
       if (asset.purpose !== 'image' || !asset.blob) return null;
       return {
-        file: linkedPicture(asset.blob, id, asset.sizeBytes),
+        file: await linkedPicture(asset.blob, id, asset.sizeBytes),
         foreign: asset.materialId !== materialId,
       };
     },

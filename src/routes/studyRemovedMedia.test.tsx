@@ -14,6 +14,8 @@ const { document, window } = parseHTML(
   '<!doctype html><html><body><div id="root"></div></body></html>'
 );
 Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
+// Pictures draw only near the screen; linkedom has no IntersectionObserver.
+vi.mock('@/lib/useNear', () => ({ useNear: () => true }));
 
 // Study screens show an image its uploader deleted as removed, from their own
 // payload's removedAssetIds (Epo 2026-10-24, M16): a quiz attempt, flashcard

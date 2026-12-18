@@ -19,6 +19,8 @@ export interface Quiz {
   /** The card's cover art; absent means none */
   cover?: Cover;
   createdAt: string;
+  /** Owned by a graded assignment */
+  graded?: boolean;
   id: string;
   isOwner: boolean;
   name: string;

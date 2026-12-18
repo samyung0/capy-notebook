@@ -1895,13 +1895,16 @@ https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
   `BankQuestions.tsx` is Files' toolbar: Sort Newest or Oldest added (hidden
   from md in the list, whose Added header sorts), Filter by tag, Search, New
   question for editors, grid or list (`capy.bankQuestions.view`). The grid's
-  cards draw the question whole with its keys on a 400px page scaled to the
+  cards draw the prompt without the key on a 400px page scaled to the
   card, as a note's preview, once near the screen (`QuestionPreview` in
   `BankQuestionItems.tsx`), titled by the answer type's icon and its first
   words, then tags · marks (marks alone on phones). The list (no Type column)
-  draws the question whole up to 240px, once its row comes near the screen,
+  draws the prompt up to 240px, once its row comes near the screen,
   with a fade and Show all, then Marks,
-  Tags and Added; phones put the facts under it. Items pick as Files' do
+  Tags and Added. Phones put the facts under it. The picker reuses the
+  prompt in a bordered tile with tags, part count for multipart questions
+  and marks. Image-only questions show their figure, with keys and worked
+  solutions reserved for the opened question. Items pick as Files' do
   (`useFileSelection`, `ItemPick`): the selection bar copies picks to a bank
   (`BankTargetMenu`: the caller's banks, then those shared with them to edit,
   then New bank), and for editors moves or deletes them. A question opens in
@@ -2412,10 +2415,24 @@ entry points retain left alignment.
 
 ## Answer keys and server grading
 
-One rule for quizzes and the bank in every situation (Epo, 2026-10-06):
-reading to view or study never sends answer keys, accepted answers, marking
-schemes or worked solutions; editing sends them to whoever may edit; checking
-an answer or submitting an attempt returns the key for what was just checked.
+Initial quiz and bank reads for viewing or study omit answer keys, accepted
+answers, marking schemes and worked solutions. Editing sends them to whoever
+may edit. Checking or submitting returns the key for what was just checked.
+
+On ungraded quizzes **Show answer** sits left of Check. The app, shared
+quizzes and note embeds fetch a single question with its key on demand
+(`GET /api/quizzes/{id}/answer?questionId=…` or the corresponding
+`/api/public/quizzes/{token}/answer` and
+`/api/public/notes/{token}/quizzes/{quizId}/answer` routes). The read
+checks access just like the quiz or note and excludes staff code and hidden
+test cases. A graded assignment's own quiz is ineligible. The learner can
+hide the answer and continue editing the same draft. Revealing creates no
+attempt, grading call, answer event or mastery update. Check still grades
+the learner's own submission, but a Check after Show answer on the same page
+sends `keySeen`: its answer events log `key_seen` and it leaves the review
+schedule unrated (Epo 2026-12-17). Only the answer route refuses a graded
+quiz's own quiz; its `coding-inputs` stay readable, so staff Practice on a
+graded quiz still checks coding parts.
 Grading happens only on the server, and retakes and Try again are unlimited.
 Answer-free questions are `questions.LearnerView` (`server/internal/questions/questions.go`):
 part ids, blocks and marks, mcq options in stored order (with `multiple: true`
@@ -2858,7 +2875,7 @@ delivery and the CI editor performance gate remain to verify. The final responsi
 layouts, dedicated quiz edit routing and MathLive touch/physical entry; a focused
 browser regression test verifies formula input survives commit and reopening.
 
-Chemical structures use the ordinary question picture path. The file and 3D preview stay in the author’s browser. Only the flattened image is placed. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.
+Chemical structures use the ordinary question picture path. Browser imports save one still and, for a 3D view, a linked model and camera. Formula entry keeps [chemical equations](embeds.md#chemical-equations-structures-and-models) editable.
 
 ## Molecular figures
 

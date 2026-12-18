@@ -1805,6 +1805,7 @@ export const GetAttemptResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "previous": zod.object({
   "correct": zod.number(),
@@ -3590,7 +3591,7 @@ export const ExploreResponse = zod.object({
   "y": zod.number().min(exploreResponseItemsItemCoverYMin).max(exploreResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art, any kind; absent means none, the kind\'s default look'),
   "createdAt": zod.iso.datetime({"offset":true}),
-  "description": zod.string().optional().describe('Banks'),
+  "description": zod.string().optional(),
   "fileCount": zod.int().optional().describe('Workspaces: the files a visitor sees'),
   "iconId": zod.string().optional().describe('Workspaces'),
   "id": zod.string(),
@@ -3600,6 +3601,7 @@ export const ExploreResponse = zod.object({
   "preview": zod.record(zod.string(), zod.unknown()).optional().describe('Quizzes and flashcard sets: the stored card preview Files draws'),
   "question": zod.record(zod.string(), zod.unknown()).optional().describe('Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank'),
   "questionCount": zod.int().optional().describe('Banks and quizzes (a quiz\'s from its stored preview)'),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or what it holds last changed: a workspace\'s newest file added or material changed, a bank\'s newest question change'),
   "workspaceId": zod.string().optional().describe('Quizzes and flashcard sets in a public workspace')
 })),
@@ -6116,6 +6118,7 @@ export const CreateBankQuizResponse = zod.object({
   "y": zod.number().min(createBankQuizResponseCoverYMin).max(createBankQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
@@ -6174,6 +6177,7 @@ export const CreateBankQuizResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -6545,6 +6549,7 @@ export const ListItemsResponse = zod.object({
   "y": zod.number().min(listItemsResponseItemsItemMaterialCoverYMin).max(listItemsResponseItemsItemMaterialCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -6650,6 +6655,7 @@ export const ListContinueResponse = zod.object({
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
   "name": zod.string(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "status": zod.enum(['done', 'partial', 'open']),
   "topicId": zod.string().optional(),
   "topics": zod.array(zod.string()),
@@ -6684,6 +6690,7 @@ export const listStudyHistoryQueryLimitMax = 100;
 
 
 export const ListStudyHistoryQueryParams = zod.object({
+  "materialId": zod.string().optional().describe('Attempts of one quiz or flashcard set'),
   "sort": zod.enum(['date', 'workspace', 'name', 'topic', 'score']).default(listStudyHistoryQuerySortDefault),
   "dir": zod.enum(['asc', 'desc']).default(listStudyHistoryQueryDirDefault),
   "workspaceId": zod.string().optional().describe('Comma-separated workspace ids; an attempt\'s quiz or set\'s current workspace'),
@@ -6707,6 +6714,7 @@ export const ListStudyHistoryResponse = zod.object({
   "kind": zod.enum(['revision', 'quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
   "name": zod.string(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "status": zod.enum(['done', 'partial', 'open']),
   "topicId": zod.string().optional(),
   "topics": zod.array(zod.string()),
@@ -6759,8 +6767,10 @@ export const GetLearningOverviewResponse = zod.object({
   "workspaceId": zod.string()
 })),
   "workspaces": zod.array(zod.object({
+  "coverColor": zod.string().optional().describe('Base colour of the chosen cover. Omitted for default artwork.'),
   "iconId": zod.string(),
   "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
+  "isClass": zod.boolean().optional(),
   "items": zod.int(),
   "labels": zod.array(zod.object({
   "count": zod.int(),
@@ -6768,6 +6778,10 @@ export const GetLearningOverviewResponse = zod.object({
 })),
   "lastPractisedAt": zod.iso.datetime({"offset":true}).optional(),
   "name": zod.string(),
+  "recentSessions": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "kind": zod.enum(['revision', 'quiz', 'flashcards'])
+})).nullish().describe('Recent workspace practice, one per History row, newest first.'),
   "tried": zod.int(),
   "workspaceId": zod.string()
 }))
@@ -6854,6 +6868,7 @@ export const ListOwnedMaterialsResponse = zod.object({
   "y": zod.number().min(listOwnedMaterialsResponseItemsItemCoverYMin).max(listOwnedMaterialsResponseItemsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -6988,6 +7003,7 @@ export const CreateStandaloneMaterialResponse = zod.object({
   "y": zod.number().min(createStandaloneMaterialResponseCoverYMin).max(createStandaloneMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7042,6 +7058,7 @@ export const CreateStandaloneMaterialResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -7209,6 +7226,7 @@ export const GetMaterialResponse = zod.object({
   "y": zod.number().min(getMaterialResponseCoverYMin).max(getMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7263,6 +7281,7 @@ export const GetMaterialResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -7422,6 +7441,7 @@ export const CloneMaterialResponse = zod.object({
   "y": zod.number().min(cloneMaterialResponseCoverYMin).max(cloneMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7476,6 +7496,7 @@ export const CloneMaterialResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -7767,6 +7788,7 @@ export const CreateEmbeddedMaterialResponse = zod.object({
   "y": zod.number().min(createEmbeddedMaterialResponseCoverYMin).max(createEmbeddedMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7821,6 +7843,7 @@ export const CreateEmbeddedMaterialResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -7933,6 +7956,8 @@ export const updateMaterialBodyCoverXMax = 1;
 export const updateMaterialBodyCoverYMin = 0;
 export const updateMaterialBodyCoverYMax = 1;
 
+export const updateMaterialBodyDescriptionMax = 500;
+
 export const updateMaterialBodyTagsItemValueMax = 35;
 
 export const updateMaterialBodyTagsMax = 5;
@@ -7955,6 +7980,8 @@ export const UpdateMaterialBody = zod.object({
   "x": zod.number().min(updateMaterialBodyCoverXMin).max(updateMaterialBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
   "y": zod.number().min(updateMaterialBodyCoverYMin).max(updateMaterialBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('Replaces the card\'s cover art'),
+  "description": zod.string().max(updateMaterialBodyDescriptionMax).optional().describe('Shown on Explore and shared pages. Empty clears it.'),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "scopeFileNames": zod.array(zod.string()).optional(),
   "scopeTopics": zod.array(zod.string()).optional(),
   "tags": zod.array(zod.object({
@@ -8055,6 +8082,7 @@ export const UpdateMaterialSharingResponse = zod.object({
   "y": zod.number().min(updateMaterialSharingResponseCoverYMin).max(updateMaterialSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -8109,6 +8137,7 @@ export const UpdateMaterialSharingResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -8702,6 +8731,8 @@ export const GetAnonymousFlashcardsResponse = zod.object({
 }).optional()
 })),
   "color": zod.enum(['green', 'purple', 'blue', 'amber', 'coral', 'graphite', 'transparent']),
+  "description": zod.string().optional(),
+  "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -8751,6 +8782,7 @@ export const GetAnonymousFlashcardsResponse = zod.object({
   "url": zod.string()
 })).nullish()
 }).optional(),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
 
@@ -8786,6 +8818,7 @@ export const GetAnonymousNoteResponse = zod.object({
   "name": zod.string()
 }),
   "content": zod.unknown(),
+  "description": zod.string().optional(),
   "embeds": zod.array(zod.object({
   "cards": zod.array(zod.object({
   "back": zod.string(),
@@ -8847,8 +8880,10 @@ export const GetAnonymousNoteResponse = zod.object({
 }).optional(),
   "questions": zod.unknown().optional()
 })),
+  "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "privacy": zod.enum(['private', 'public', 'link']),
   "provenance": zod.object({
   "books": zod.array(zod.object({
@@ -8896,6 +8931,7 @@ export const GetAnonymousNoteResponse = zod.object({
   "url": zod.string()
 })).nullish()
 }).optional(),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
 
@@ -8944,6 +8980,21 @@ export const GetAnonymousNoteFilmResponse = zod.object({
 }).optional(),
   "url": zod.string()
 })
+
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const EmbeddedQuestionAnswerParams = zod.object({
+  "token": zod.string(),
+  "quizId": zod.string()
+})
+
+export const EmbeddedQuestionAnswerQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const EmbeddedQuestionAnswerResponse = zod.record(zod.string(), zod.unknown())
 
 
 /**
@@ -9006,6 +9057,8 @@ export const GetAnonymousQuizResponse = zod.object({
   "avatarUrl": zod.string().optional(),
   "name": zod.string()
 }),
+  "description": zod.string().optional(),
+  "hasCoverImage": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -9056,8 +9109,23 @@ export const GetAnonymousQuizResponse = zod.object({
 })).nullish()
 }).optional(),
   "questions": zod.unknown(),
+  "tags": zod.array(zod.string()).optional(),
   "updatedAt": zod.iso.datetime({"offset":true})
 })
+
+
+/**
+ * @summary Show one practice answer without checking it
+ */
+export const SharedQuestionAnswerParams = zod.object({
+  "token": zod.string()
+})
+
+export const SharedQuestionAnswerQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const SharedQuestionAnswerResponse = zod.record(zod.string(), zod.unknown())
 
 
 /**
@@ -9144,26 +9212,65 @@ export const GetPublicWorkspaceSummaryParams = zod.object({
   "token": zod.string().max(getPublicWorkspaceSummaryPathTokenMax).describe('The summary link\'s {id}.{signature}')
 })
 
+export const getPublicWorkspaceSummaryResponseCoverAssetMax = 64;
+
+export const getPublicWorkspaceSummaryResponseCoverColorRegExp = new RegExp('^#[0-9a-f]{6}$');
+export const getPublicWorkspaceSummaryResponseCoverLineMax = 40;
+
+export const getPublicWorkspaceSummaryResponseCoverSeedMax = 16;
+
+
+export const getPublicWorkspaceSummaryResponseCoverSeedRegExp = new RegExp('^[a-z0-9]*$');
+export const getPublicWorkspaceSummaryResponseCoverXMin = 0;
+export const getPublicWorkspaceSummaryResponseCoverXMax = 1;
+
+export const getPublicWorkspaceSummaryResponseCoverYMin = 0;
+export const getPublicWorkspaceSummaryResponseCoverYMax = 1;
+
+export const getPublicWorkspaceSummaryResponseFilesItemThumbnailRegExp = new RegExp('^[a-f0-9]{32}$');
+export const getPublicWorkspaceSummaryResponseTopicsItemFilesItemThumbnailRegExp = new RegExp('^[a-f0-9]{32}$');
+
+
 export const GetPublicWorkspaceSummaryResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "author": zod.string(),
   "authorAvatarUrl": zod.string().optional(),
+  "cover": zod.object({
+  "asset": zod.string().max(getPublicWorkspaceSummaryResponseCoverAssetMax).optional().describe('An image cover\'s image: the editor asset id its cover upload answered'),
+  "color": zod.string().regex(getPublicWorkspaceSummaryResponseCoverColorRegExp).describe('The art\'s colour; an image cover\'s shows while its image loads'),
+  "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
+  "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
+  "line": zod.string().max(getPublicWorkspaceSummaryResponseCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
+  "pattern": zod.string().optional().describe('Arches, sunburst, fan, orbit, waves, petals, steps, ribbons or tiles (lowercase) for abstract, a GeoPattern generator for geo, or a Hero Patterns name for hero'),
+  "seed": zod.string().max(getPublicWorkspaceSummaryResponseCoverSeedMax).regex(getPublicWorkspaceSummaryResponseCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'abstract', 'flat', 'image']),
+  "x": zod.number().min(getPublicWorkspaceSummaryResponseCoverXMin).max(getPublicWorkspaceSummaryResponseCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
+  "y": zod.number().min(getPublicWorkspaceSummaryResponseCoverYMin).max(getPublicWorkspaceSummaryResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
+}).optional(),
   "description": zod.string(),
   "files": zod.array(zod.object({
   "addedAt": zod.iso.datetime({"offset":true}),
+  "materialKind": zod.enum(['note', 'diagram', 'mindmap']).optional().describe('For workspace documents, the kind to display alongside the title'),
   "name": zod.string(),
-  "sizeBytes": zod.int()
+  "sizeBytes": zod.int(),
+  "thumbnail": zod.string().regex(getPublicWorkspaceSummaryResponseFilesItemThumbnailRegExp).optional().describe('Opaque reference to a shared thumbnail, scoped to this workspace')
 })).describe('Unfiled files'),
   "iconId": zod.string(),
   "iconImageUrl": zod.string().optional().describe('A custom icon\'s image, an hour-stable link; absent for a catalog icon'),
+  "materials": zod.array(zod.object({
+  "kind": zod.enum(['quiz', 'flashcards']),
+  "title": zod.string()
+})),
   "name": zod.string(),
   "privacy": zod.enum(['private', 'public', 'link']),
   "tags": zod.array(zod.string()),
   "topics": zod.array(zod.object({
   "files": zod.array(zod.object({
   "addedAt": zod.iso.datetime({"offset":true}),
+  "materialKind": zod.enum(['note', 'diagram', 'mindmap']).optional().describe('For workspace documents, the kind to display alongside the title'),
   "name": zod.string(),
-  "sizeBytes": zod.int()
+  "sizeBytes": zod.int(),
+  "thumbnail": zod.string().regex(getPublicWorkspaceSummaryResponseTopicsItemFilesItemThumbnailRegExp).optional().describe('Opaque reference to a shared thumbnail, scoped to this workspace')
 })),
   "name": zod.string()
 }))
@@ -9182,6 +9289,49 @@ export const HeadPublicWorkspaceSummaryParams = zod.object({
 })
 
 export const HeadPublicWorkspaceSummaryResponse = zod.unknown()
+
+
+/**
+ * @summary Get a shared file thumbnail URL
+ */
+export const getPublicWorkspaceThumbnailPathTokenMax = 128;
+
+export const getPublicWorkspaceThumbnailPathRefRegExp = new RegExp('^[a-f0-9]{32}$');
+
+
+export const GetPublicWorkspaceThumbnailParams = zod.object({
+  "token": zod.string().max(getPublicWorkspaceThumbnailPathTokenMax),
+  "ref": zod.string().regex(getPublicWorkspaceThumbnailPathRefRegExp)
+})
+
+export const GetPublicWorkspaceThumbnailResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "contentType": zod.string(),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
+  "url": zod.string()
+})
+
+
+/**
+ * @summary Get a shared page’s current banner image URL
+ */
+export const getPublicCoverPathTokenMax = 128;
+
+
+
+export const GetPublicCoverParams = zod.object({
+  "kind": zod.enum(['workspaces', 'notes', 'quizzes', 'flashcards']),
+  "token": zod.string().max(getPublicCoverPathTokenMax)
+})
+
+export const GetPublicCoverResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "contentType": zod.string(),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "modelUrl": zod.string().optional(),
+  "url": zod.string()
+})
 
 
 /**
@@ -9237,6 +9387,7 @@ export const CreateQuizResponse = zod.object({
   "y": zod.number().min(createQuizResponseCoverYMin).max(createQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9362,6 +9513,7 @@ export const GetQuizResponse = zod.object({
   "y": zod.number().min(getQuizResponseCoverYMin).max(getQuizResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9425,6 +9577,20 @@ export const GetQuizResponse = zod.object({
 
 
 /**
+ * @summary Show one practice answer without checking it
+ */
+export const QuizQuestionAnswerParams = zod.object({
+  "id": zod.string()
+})
+
+export const QuizQuestionAnswerQueryParams = zod.object({
+  "questionId": zod.string()
+})
+
+export const QuizQuestionAnswerResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
  * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself, or with insert they are added to its end
  */
 export const copyBankQuestionsToQuizPathIdMax = 64;
@@ -9473,6 +9639,7 @@ export const checkQuizQuestionBodyQuestionIdMax = 128;
 export const CheckQuizQuestionBody = zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).describe('The learner\'s answers to the question\'s parts, by part id'),
   "attemptId": zod.string().max(checkQuizQuestionBodyAttemptIdMax).optional().describe('The attempt the browser continues; empty or unknown starts a new one, whose id the response carries'),
+  "keySeen": zod.boolean().optional().describe('The learner showed this question\'s answer on this page before checking it'),
   "questionId": zod.string().min(1).max(checkQuizQuestionBodyQuestionIdMax),
   "startedAt": zod.iso.datetime({"offset":true}).optional().describe('When the learner began the attempt, for the minutes taken')
 })
@@ -9496,6 +9663,7 @@ export const CheckQuizQuestionResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "previous": zod.object({
   "correct": zod.number(),
@@ -9579,6 +9747,7 @@ export const GetQuizForEditResponse = zod.object({
   "y": zod.number().min(getQuizForEditResponseCoverYMin).max(getQuizForEditResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9880,6 +10049,7 @@ export const UpdateQuizMetadataResponse = zod.object({
   "y": zod.number().min(updateQuizMetadataResponseCoverYMin).max(updateQuizMetadataResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -9991,6 +10161,7 @@ export const UpdateQuizSharingResponse = zod.object({
   "y": zod.number().min(updateQuizSharingResponseCoverYMin).max(updateQuizSharingResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "graded": zod.boolean().optional().describe('Owned by a graded assignment'),
   "id": zod.string(),
   "isOwner": zod.boolean(),
   "name": zod.string(),
@@ -10188,6 +10359,7 @@ export const ListRecentResponse = zod.object({
   "y": zod.number().min(listRecentResponseItemsItemMaterialCoverYMin).max(listRecentResponseItemsItemMaterialCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -12947,6 +13119,7 @@ export const CreateMaterialResponse = zod.object({
   "y": zod.number().min(createMaterialResponseCoverYMin).max(createMaterialResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -13001,6 +13174,7 @@ export const CreateMaterialResponse = zod.object({
   "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
+  "noteFont": zod.enum(['gsf', 'fustat', 'system']).optional(),
   "parentMaterialId": zod.string().optional(),
   "position": zod.int(),
   "privacy": zod.enum(['private', 'public', 'link']),
@@ -13376,6 +13550,7 @@ export const ListWorkspaceRecentResponse = zod.object({
   "y": zod.number().min(listWorkspaceRecentResponseMaterialsItemCoverYMin).max(listWorkspaceRecentResponseMaterialsItemCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('A quiz\'s or flashcard set\'s cover art, which its card shows instead of its preview; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "description": zod.string().optional(),
   "hidden": zod.boolean().optional(),
   "id": zod.string(),
   "isOwner": zod.boolean().optional(),
@@ -13729,6 +13904,7 @@ export const GetWorkspaceStudyResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "quizName": zod.string(),
   "startedAt": zod.iso.datetime({"offset":true}).nullable(),
@@ -13771,6 +13947,7 @@ export const GetWorkspaceAttemptsResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
   "materialId": zod.string().nullable(),
+  "outcomes": zod.array(zod.string()).nullish().describe('Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.'),
   "pct": zod.int(),
   "quizName": zod.string(),
   "startedAt": zod.iso.datetime({"offset":true}).nullable(),
@@ -13801,9 +13978,13 @@ export const GetWorkspaceMembersProgressResponse = zod.object({
   "missing": zod.int(),
   "name": zod.string(),
   "overall": zod.number().optional(),
+  "practiceDays": zod.array(zod.int()).nullish(),
   "practiceWeek": zod.int(),
+  "questionAttempts": zod.int(),
+  "questionsAttempted": zod.int(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
+  "attempts": zod.int().optional(),
   "group": zod.enum(['topic', 'others']),
   "label": zod.enum(['not_started', 'attempted', 'needs_practice', 'familiar', 'proficient', 'mastered']),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),
@@ -13818,7 +13999,23 @@ export const GetWorkspaceMembersProgressResponse = zod.object({
 })),
   "topics": zod.array(zod.object({
   "group": zod.enum(['topic', 'others']),
+  "missed": zod.array(zod.object({
+  "asked": zod.int(),
+  "materialTitle": zod.string().optional(),
+  "missedBy": zod.array(zod.string()),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
+  "text": zod.string()
+})).nullish(),
   "name": zod.string().optional(),
+  "practiceMissed": zod.array(zod.object({
+  "asked": zod.int(),
+  "materialTitle": zod.string().optional(),
+  "missedBy": zod.array(zod.string()),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
+  "text": zod.string()
+})).nullish(),
   "questions": zod.int(),
   "topicId": zod.string().optional()
 }))
@@ -13867,6 +14064,8 @@ export const GetWorkspaceMemberProfileResponse = zod.object({
   "materialId": zod.string(),
   "materialTitle": zod.string(),
   "misses": zod.int(),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
   "question": zod.record(zod.string(), zod.unknown()).optional(),
   "questionId": zod.string(),
   "result": zod.enum(['right', 'partial', 'wrong', 'unattempted']),
@@ -13879,6 +14078,7 @@ export const GetWorkspaceMemberProfileResponse = zod.object({
   "overall": zod.number().optional(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
+  "attempts": zod.int().optional(),
   "group": zod.enum(['topic', 'others']),
   "label": zod.enum(['not_started', 'attempted', 'needs_practice', 'familiar', 'proficient', 'mastered']),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),
@@ -13932,6 +14132,8 @@ export const GetWorkspaceMemberQuestionsResponse = zod.object({
   "materialId": zod.string(),
   "materialTitle": zod.string(),
   "misses": zod.int(),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
   "question": zod.record(zod.string(), zod.unknown()).optional(),
   "questionId": zod.string(),
   "result": zod.enum(['right', 'partial', 'wrong', 'unattempted']),
@@ -13982,6 +14184,8 @@ export const GetWorkspaceStudyQuestionsResponse = zod.object({
   "materialId": zod.string(),
   "materialTitle": zod.string(),
   "misses": zod.int(),
+  "number": zod.int().optional(),
+  "preview": zod.record(zod.string(), zod.unknown()).optional(),
   "question": zod.record(zod.string(), zod.unknown()).optional(),
   "questionId": zod.string(),
   "result": zod.enum(['right', 'partial', 'wrong', 'unattempted']),
@@ -14013,6 +14217,7 @@ export const GetWorkspaceStudyTopicsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
+  "attempts": zod.int().optional(),
   "group": zod.enum(['topic', 'others']),
   "label": zod.enum(['not_started', 'attempted', 'needs_practice', 'familiar', 'proficient', 'mastered']),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),

@@ -28,6 +28,11 @@ for (const { screen, width } of SCREENS) {
     });
 
     const closed = page.locator('[data-question-id="q2"]');
+    await closed.getByRole('button', { name: m.quiz_show_answer() }).click();
+    await expect(
+      closed.getByRole('region', { name: m.question_ui_correct_answer() })
+    ).toBeVisible();
+    await closed.getByRole('button', { name: m.quiz_hide_answer() }).click();
     await closed.getByText(m.question_ui_true(), { exact: true }).click();
     await closed.getByRole('button', CHECK).click();
     await expect(
@@ -142,6 +147,11 @@ for (const { screen, width } of SCREENS) {
     const question = page.locator('[data-question-id]', {
       hasText: 'Bacteria are eukaryotes',
     });
+    await question.getByRole('button', { name: m.quiz_show_answer() }).click();
+    await expect(
+      question.getByRole('region', { name: m.question_ui_correct_answer() })
+    ).toBeVisible();
+    await question.getByRole('button', { name: m.quiz_hide_answer() }).click();
     await question.getByText(m.question_ui_false(), { exact: true }).click();
     await question.getByRole('button', CHECK).click();
     await expect(

@@ -176,6 +176,29 @@ func gradedParts(t *testing.T, questions []map[string]any) map[string]map[string
 	return out
 }
 
+func TestPracticeQuestionAnswer(t *testing.T) {
+	h, st, calls := openGradingAPI(t, "full")
+	id := gradingQuiz(t, h, "private")
+	path := "/api/quizzes/" + id + "/answer?questionId=q1"
+	if rec := doReq(t, h, http.MethodGet, path, "u_other", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("private answer: %d", rec.Code)
+	}
+	assertKey := func(path, user string) {
+		t.Helper()
+		rec := doReq(t, h, http.MethodGet, path, user, nil)
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), "Because.") || !strings.Contains(rec.Body.String(), "Worked solution.") || strings.Contains(rec.Body.String(), `"awarded"`) {
+			t.Fatalf("practice answer: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	assertKey(path, "u_owner")
+	shared := gradingQuiz(t, h, "link")
+	assertKey("/api/public/quizzes/"+store.ShareToken(nil, shared)+"/answer?questionId=q1", "")
+	var n int
+	if err := st.Pool().QueryRow(context.Background(), `SELECT count(*) FROM attempts WHERE material_id=$1`, id).Scan(&n); err != nil || n != 0 || calls.Load() != 0 {
+		t.Fatalf("reveal: attempts=%d model calls=%d err=%v", n, calls.Load(), err)
+	}
+}
+
 // Checking a question grades every part on the server, stores what it graded
 // and returns the keys: the model's per-item marks on the open part, the boolean key
 // and a matching share rounded down to a half mark.
@@ -514,10 +537,19 @@ func TestAnonymousNoteEmbedsAndGrading(t *testing.T) {
 		t.Fatalf("note read → %d %s", rec.Code, rec.Body.String())
 	}
 
+	answer := func(id string) *httptest.ResponseRecorder {
+		return doReq(t, h, http.MethodGet, "/api/public/notes/"+token+"/quizzes/"+id+"/answer?questionId=q1", "", nil)
+	}
+	if rec := answer(quiz.ID); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"correct":true`) {
+		t.Fatalf("embedded answer: %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := grade(quiz.ID); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"correct":1`) {
 		t.Fatalf("embedded quiz grade → %d %s", rec.Code, rec.Body.String())
 	}
 	for _, id := range []string{unreferenced.ID, standalone} {
+		if rec := answer(id); rec.Code != http.StatusNotFound {
+			t.Fatalf("answer %s through note: %d", id, rec.Code)
+		}
 		if rec := grade(id); rec.Code != http.StatusNotFound {
 			t.Fatalf("grade %s through the note → %d", id, rec.Code)
 		}

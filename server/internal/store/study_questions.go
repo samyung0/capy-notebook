@@ -16,8 +16,11 @@ type StudyQuestion struct {
 	MaterialID    string `json:"materialId"`
 	MaterialTitle string `json:"materialTitle"`
 	QuestionID    string `json:"questionId"`
-	Text          string `json:"text"`
-	Group         string `json:"group" enum:"topic,others"`
+	Number        int    `json:"number,omitempty"`
+	// Preview is the read-only prompt for staff on a currently visible quiz.
+	Preview map[string]any `json:"preview,omitempty"`
+	Text    string         `json:"text"`
+	Group   string         `json:"group" enum:"topic,others"`
 	// TopicID is its first topic (itemTopics); TopicName names every one,
 	// joined with commas.
 	TopicID   *string `json:"topicId,omitempty"`
@@ -31,6 +34,26 @@ type StudyQuestion struct {
 	// answer-free); absent on a staff read and where it can't be practised: a
 	// graded quiz's own, one hidden from them, or trashed.
 	Question map[string]any `json:"question,omitempty"`
+}
+
+// Only prompt blocks cross into the staff lists. A stored part also holds
+// the key, its worked solution and grading notes, none of which belong here.
+func questionPreview(q map[string]any) map[string]any {
+	parts, _ := q["parts"].([]any)
+	prompts := make([]map[string]any, 0, len(parts))
+	for _, raw := range parts {
+		p, _ := raw.(map[string]any)
+		part := map[string]any{"id": p["id"], "blocks": p["blocks"]}
+		if group, ok := p["group"].(string); ok {
+			part["group"] = group
+		}
+		prompts = append(prompts, part)
+	}
+	preview := map[string]any{"stem": q["stem"], "labels": q["labels"], "parts": prompts}
+	if groups, ok := q["groups"]; ok {
+		preview["groups"] = groups
+	}
+	return preview
 }
 
 // QuestionsFilter picks a topic's questions (TopicID, or Others for Other
@@ -175,7 +198,7 @@ func (s *Store) studyQuestions(ctx context.Context, wsID, userID string, f Quest
 	}
 	out := []StudyQuestion{}
 	for _, q := range quizzes {
-		for _, it := range docs[q.id] {
+		for i, it := range docs[q.id] {
 			if it.Question == nil {
 				continue
 			}
@@ -183,7 +206,7 @@ func (s *Store) studyQuestions(ctx context.Context, wsID, userID string, f Quest
 			if !f.Wrong && !f.All && !slices.Contains(topicKeys(topicIDs), topicKey(&f.TopicID)) {
 				continue
 			}
-			sq := StudyQuestion{MaterialID: q.id, MaterialTitle: q.title, QuestionID: it.ItemID,
+			sq := StudyQuestion{Number: i + 1, MaterialID: q.id, MaterialTitle: q.title, QuestionID: it.ItemID,
 				Group: GroupOthers, Result: resultUnattempted}
 			if c := checks[q.id+"/"+it.ItemID]; c != nil {
 				sq.Result, sq.Misses, sq.At = c.result, c.misses, &c.at
@@ -205,6 +228,8 @@ func (s *Store) studyQuestions(ctx context.Context, wsID, userID string, f Quest
 			sq.TopicName = strings.Join(names, ", ")
 			if own && !q.held {
 				sq.Question = it.Question
+			} else if !q.held {
+				sq.Preview = questionPreview(it.Question)
 			}
 			out = append(out, sq)
 		}

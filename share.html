@@ -54,15 +54,6 @@
         if (DARKTHEMES.includes(root.dataset.theme)) {
           root.classList.add('dark');
         }
-        // The note font pick (src/features/notes/noteFont.ts).
-        const noteFont = localStorage.getItem('capy.noteFont');
-        if (
-          noteFont === 'fustat' ||
-          noteFont === 'gsf' ||
-          noteFont === 'system'
-        ) {
-          root.dataset.noteFont = noteFont;
-        }
         // The page frame's resolved paint (src/theme/pageFrame.ts), so it
         // shows with the first frame; shared pages read nothing else.
         const frame = JSON.parse(

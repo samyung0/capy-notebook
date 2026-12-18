@@ -153,6 +153,7 @@ type SourceUploadPolicy struct {
 }
 
 type Material struct {
+	Description    string                   `json:"description,omitempty"`
 	ID             string                   `json:"id"`
 	WorkspaceID    string                   `json:"workspaceId"`
 	WorkspaceName  string                   `json:"workspaceName"`
@@ -167,6 +168,7 @@ type Material struct {
 	ScopeTopics    []string                 `json:"scopeTopics" nullable:"false"`
 	ScopeFileNames []string                 `json:"scopeFileNames" nullable:"false"`
 	Privacy        store.Privacy            `json:"privacy"`
+	NoteFont       *store.NoteFont          `json:"noteFont,omitempty"`
 	Color          store.UserColor          `json:"color,omitempty"`
 	CreatedAt      time.Time                `json:"createdAt"`
 	UpdatedAt      time.Time                `json:"updatedAt"`
@@ -252,7 +254,7 @@ func FromMaterial(m store.Material) (Material, error) {
 		Revision: m.Revision,
 		IsOwner:  m.IsOwner, Role: m.Role, Capabilities: m.Capabilities,
 		Provenance: m.Provenance, ParentMaterialID: m.ParentMaterialID, Hidden: m.Hidden,
-		AssignmentID: m.AssignmentID, Trash: m.Trash, Cover: m.Cover,
+		AssignmentID: m.AssignmentID, Trash: m.Trash, Cover: m.Cover, NoteFont: m.NoteFont,
 	}, nil
 }
 
@@ -356,6 +358,7 @@ func FromWorkspaces(ws []store.Workspace) []Workspace {
 // Quiz is the response contract. Questions stay opaque (the frontend owns the
 // polymorphic Question union) so we surface them as a free-form array.
 type Quiz struct {
+	Graded        bool             `json:"graded,omitempty" doc:"Owned by a graded assignment"`
 	Revision      int64            `json:"revision"`
 	ID            string           `json:"id"`
 	Name          string           `json:"name"`
@@ -387,6 +390,7 @@ type Quiz struct {
 
 func FromQuiz(q store.Quiz) Quiz {
 	out := Quiz{
+		Graded:   q.Graded,
 		Revision: q.Revision,
 		ID:       q.ID, Name: q.Name, WorkspaceID: q.WorkspaceID, WorkspaceName: q.WorkspaceName,
 		Topics: q.Topics, Questions: decodeQuestions(q.Questions), CreatedAt: q.CreatedAt,

@@ -18,6 +18,7 @@ const summary = {
   description: 'Lecture files',
   files: [file('Reading.pdf')],
   iconId: 'waves-03',
+  materials: [],
   name: 'Biology',
   privacy: 'public',
   tags: ['Term 1'],
@@ -32,6 +33,8 @@ const env = {
 const SHARED = await sharePath(DEV_SHARE_LINK_SECRET, 'ws_0123456789');
 const request = (path = SHARED, init?: RequestInit) =>
   new Request(`https://app.example.test${path}`, init);
+const SUMMARY_ICON = /<img [^>]*class="summary-icon"[^>]*>/;
+const SUMMARY_AVATAR = /<img [^>]*class="summary-avatar"[^>]*>/;
 const PRIVATE_CONTENT = /PRIVATE BODY|u_secret|capy-summary-body/;
 const IMAGE_SOURCES = /^img-src 'self' data: blob: /;
 
@@ -40,7 +43,7 @@ const upstream = (data: unknown = summary) =>
 const SHARED_CACHE = 'public, s-maxage=300, max-age=0, must-revalidate';
 
 describe('public workspace SSR', () => {
-  it('renders the selected single-column outline, trusted canonical and built entry without exposing other backend fields', async () => {
+  it('renders the workspace preview and canonical without exposing other backend fields', async () => {
     const fetcher = upstream({
       ...summary,
       material: 'PRIVATE BODY',
@@ -57,6 +60,10 @@ describe('public workspace SSR', () => {
       IMAGE_POLICY
     );
     expect(html).toContain('<h1>Biology</h1>');
+    expect(html).toContain(
+      '<title>Biology – Study Workspace | Capy Notebook</title>'
+    );
+    expect(html).toContain('"keywords":["Term 1"]');
     expect(html).toContain('src="/icons/waves-03.svg"');
     expect(html).toContain('<p class="summary-byline">Mia</p>');
     // One header for every visitor, rendered here: no session is read, so
@@ -70,7 +77,7 @@ describe('public workspace SSR', () => {
     expect(html).toContain('Cells.pdf');
     expect(html).toContain('Reading.pdf');
     expect(html).toContain('data-file-icon="pdf"');
-    expect(html).toContain('data-file-icon="_folder_open"');
+    expect(html).toContain('Expand all topics');
     expect(html).toContain(`https://app.example.test${SHARED}`);
     // Open carries the token once; the app presents it, then opens by id.
     expect(html).toContain(`href="/open/${SHARED.slice('/w/'.length)}"`);
@@ -84,6 +91,124 @@ describe('public workspace SSR', () => {
     expect(sent.headers.has('Authorization')).toBe(false);
     // The first render imports the share renderer bundle.
   }, 20_000);
+  it.each(['uat', 'app'])(
+    'shares the uploaded workspace banner on %s',
+    async (host) => {
+      const origin = `https://${host}.capynotebook.com`;
+      const bindings = { ...env, APP_ORIGIN: origin };
+      const response = await handleSiteRequest(
+        new Request(origin + SHARED),
+        bindings,
+        upstream({
+          ...summary,
+          cover: {
+            color: '#7866cf',
+            imageUrl: 'https://bucket.example.test/signed',
+            style: 'image',
+          },
+        })
+      );
+      const html = await response.text();
+      const robots = host === 'uat' ? 'noindex, nofollow' : 'index, follow';
+      expect(response.headers.get('X-Robots-Tag')).toBe(
+        host === 'uat' ? robots : null
+      );
+      expect(html).toContain(`<meta name="robots" content="${robots}">`);
+      const path = `/p/workspaces/${SHARED.slice(3)}/images/cover`;
+      expect(html).toContain(
+        `<meta property="og:image" content="${origin}${path}">`
+      );
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          Response.json({
+            contentType: 'image/jpeg',
+            url: 'https://bucket.example.test/signed',
+          })
+        )
+        .mockResolvedValueOnce(new Response('banner'));
+      const image = await handleSiteRequest(
+        new Request(origin + path),
+        bindings,
+        fetcher
+      );
+      expect((fetcher.mock.calls[0][0] as Request).url).toBe(
+        `${env.API_ORIGIN}/api/public${path.slice(2)}`
+      );
+      expect(image.headers.get('Content-Type')).toBe('image/jpeg');
+      expect(image.headers.get('Cache-Control')).toBe(SHARED_CACHE);
+      expect(await image.text()).toBe('banner');
+    }
+  );
+
+  it('shows a cover, lazy thumbnail and material titles with the workspace sign-in path', async () => {
+    const ref = 'b'.repeat(32);
+    const response = await handleSiteRequest(
+      request(),
+      env,
+      upstream({
+        ...summary,
+        cover: { color: '#7866cf', style: 'flat' },
+        files: [{ ...file('Slides.pdf'), thumbnail: ref }],
+        materials: [
+          { content: 'PRIVATE BODY', kind: 'quiz', title: 'Transport quiz' },
+          { kind: 'flashcards', title: 'Cell definitions' },
+          { kind: 'quiz', title: 'Quiz 2' },
+          { kind: 'quiz', title: 'Quiz 3' },
+          { kind: 'quiz', title: 'Quiz 4' },
+        ],
+        topics: [
+          {
+            files: [{ ...file('Osmosis'), materialKind: 'note' }],
+            name: 'Membranes',
+          },
+        ],
+      })
+    );
+    const html = await response.text();
+    expect(html).toContain('background-color:#7866cf');
+    expect(html).not.toContain('og:image');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain(
+      `/p/workspaces/${SHARED.slice(3)}/thumbnails/${ref}`
+    );
+    expect(html).toContain('Osmosis');
+    expect(html).toContain('data-file-icon="java-enum"');
+    expect(html).toContain('Quizzes <span>4</span>');
+    expect(html).toContain('Transport quiz');
+    expect(html).toContain('Show all');
+    expect(html).toContain('Quiz 4');
+    expect(html).toContain('Flashcards <span>1</span>');
+    expect(html).toContain('Cell definitions');
+    expect(html).not.toMatch(PRIVATE_CONTENT);
+    expect(html).toContain('title="Sign in to open files and study materials"');
+  });
+  it('caches small workspace thumbnails behind the signed link', async () => {
+    const path = `/p/workspaces/${SHARED.slice(3)}/thumbnails/${'c'.repeat(32)}`;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          contentType: 'image/webp',
+          url: 'https://b2.example.test/preview',
+        })
+      )
+      .mockResolvedValueOnce(new Response('preview'));
+    expect(
+      (
+        await handleSiteRequest(
+          request(path.replace('ws_', 'ws_other')),
+          env,
+          fetcher
+        )
+      ).status
+    ).toBe(404);
+    expect(fetcher).not.toHaveBeenCalled();
+    const response = await handleSiteRequest(request(path), env, fetcher);
+    expect(response.headers.get('Cache-Control')).toBe(SHARED_CACHE);
+    expect(response.headers.get('Content-Type')).toBe('image/webp');
+    expect(await response.text()).toBe('preview');
+  });
   it('draws a custom workspace icon from its signed link (Epo 2026-12-14)', async () => {
     const response = await handleSiteRequest(
       request(),
@@ -93,8 +218,8 @@ describe('public workspace SSR', () => {
         iconImageUrl: 'https://bucket.example.test/thumbs/icon.webp?a=1&b=2',
       })
     );
-    expect(await response.text()).toContain(
-      'class="summary-icon" src="https://bucket.example.test/thumbs/icon.webp?a=1&amp;b=2"'
+    expect((await response.text()).match(SUMMARY_ICON)?.[0]).toContain(
+      'src="https://bucket.example.test/thumbs/icon.webp?a=1&amp;b=2"'
     );
   });
   it('escapes text, attributes and JSON-LD without executing source HTML', async () => {
@@ -114,8 +239,8 @@ describe('public workspace SSR', () => {
     );
     const html = await response.text();
     expect(html).not.toContain(attack);
-    expect(html).toContain(
-      '<img class="summary-avatar" src="/icons/a.svg&quot; onerror=&quot;alert(1)"'
+    expect(html.match(SUMMARY_AVATAR)?.[0]).toContain(
+      'src="/icons/a.svg&quot; onerror=&quot;alert(1)"'
     );
     expect(html).toContain('&lt;/script&gt;');
     expect(html).toContain('\\u003c/script\\u003e');

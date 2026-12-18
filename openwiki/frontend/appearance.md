@@ -11,7 +11,8 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   Its header and body scroll together at every width.
 - There is no top bar. From `lg`, the app sidebar (`Sidebar account`, 208px
   on a 6px padding, Epo 2026-12-06) carries Search and Notifications under
-  the app name, and Explore under them while `features.explore` is on. Its foot is your profile row,
+  the app name. When `features.explore` is on, Explore has a static rainbow
+  edge above the footer in both the sidebar and phone drawer. Its foot is your profile row,
   which opens the profile menu upwards: Settings, Billing & usage, Theme and
   Log out (`ProfileMenu trigger="row"`).
 - After onboarding, the browser that ran it shows a "Get started n/3" row
@@ -136,9 +137,11 @@ The header's ⋮ carries Workspace settings and the add actions, no page links
 A phone (below md, no rail) lands on the **workspace home** (Epo 2026-12-08,
 canvas RGtN4HoTfr9U3CBFSFPKpZ board A1, `WorkspaceHome.tsx`) in place of the
 Dashboard: the workspace's name and "owner · N members", the rail's pages as
-48px rows (the Assignments count beside its row), the three newest recent
-files with their times, and Workspace settings; Search sits in its header
-before ⋮. A row opens its page, the Dashboard at `view=dashboard`. Each page's
+a single list with the Assignments count, the three most recent files with
+their times, then Workspace settings. The list shares the app drawer’s row
+spacing (`nav-row-spacing` and `nav-row-gap`), 36px rows with 4px gaps below
+`sm`. Search sits in the header before ⋮. Dashboard opens at
+`view=dashboard`. Each page's
 back arrow (named after the workspace) returns to the home, a file's to Files,
 and the home's to Workspaces.
 
@@ -414,9 +417,9 @@ How it is drawn:
 - Anything that paints its own fill across a panel hides the frost, so it
   drops it there: the workspace viewer's wrapper fills only in fullscreen,
   the note toolbar and source editor go transparent, and the Members Topics
-  grid's All members row turns a light wash. The sticky header in CSVs and
-  the sticky title column in a note's table view blur the content scrolling
-  beneath them. The table shares that treatment in Edit and Preview: its
+  grid's All members row turns a light wash. Shared list headers stay transparent and clip rows scrolling
+  underneath. CSV headers and the sticky title column in a note's table
+  view blur the content beneath them. The table shares that treatment in Edit and Preview: its
   title cells go clear over one frost for the whole column (`TableFrame` in
   `src/features/notes/tableView/cells.tsx`), not a blur per cell, since a
   table holds up to 500 rows (Epo 2026-12-14).

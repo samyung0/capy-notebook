@@ -179,10 +179,12 @@ type CardContent struct {
 // empty-string sentinel is needed because JSON null is indistinguishable from
 // an omitted field with a single pointer.
 type UpdateMaterialReq struct {
-	Title          *MaterialTitle `json:"title,omitempty" minLength:"1"`
-	TopicID        *string        `json:"topicId,omitempty" doc:"Topic to file under; empty string unfiles; omit to leave unchanged"`
-	ScopeTopics    *[]string      `json:"scopeTopics,omitempty"`
-	ScopeFileNames *[]string      `json:"scopeFileNames,omitempty"`
+	Description    *MaterialDescription `json:"description,omitempty" doc:"Shown on Explore and shared pages. Empty clears it."`
+	NoteFont       *store.NoteFont      `json:"noteFont,omitempty"`
+	Title          *MaterialTitle       `json:"title,omitempty" minLength:"1"`
+	TopicID        *string              `json:"topicId,omitempty" doc:"Topic to file under; empty string unfiles; omit to leave unchanged"`
+	ScopeTopics    *[]string            `json:"scopeTopics,omitempty"`
+	ScopeFileNames *[]string            `json:"scopeFileNames,omitempty"`
 	// A note's, quiz's or set's banner (Epo 2026-12-08).
 	CoverPatch
 	// Tags shown on Explore and the public page; they play no part in study.
@@ -275,6 +277,7 @@ type CheckQuizQuestionReq struct {
 	Answers    Answers    `json:"answers" nullable:"false" doc:"The learner's answers to the question's parts, by part id"`
 	AttemptID  string     `json:"attemptId,omitempty" maxLength:"64" doc:"The attempt the browser continues; empty or unknown starts a new one, whose id the response carries"`
 	StartedAt  *time.Time `json:"startedAt,omitempty" doc:"When the learner began the attempt, for the minutes taken"`
+	KeySeen    bool       `json:"keySeen,omitempty" doc:"The learner showed this question's answer on this page before checking it"`
 }
 
 // FlashcardAttemptRef is the flashcard attempt a card's rating belongs to.

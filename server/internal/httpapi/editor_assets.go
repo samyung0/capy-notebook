@@ -486,6 +486,13 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 		}
 	}
 	asset, err = a.s.FinalizeEditorAssetUpload(ctx, upload.ID, etag)
+	if err == nil && model != nil {
+		// The combined body stays in incoming/ uncharged: drop it now rather
+		// than at the bucket's one-day rule. A failure leaves it to that rule.
+		if err := a.blob.Delete(context.WithoutCancel(ctx), upload.ObjectPath); err != nil {
+			log.Printf("delete combined model upload %s: %v", upload.ID, err)
+		}
+	}
 	return asset, image, err
 }
 

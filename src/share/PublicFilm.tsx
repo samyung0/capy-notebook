@@ -8,14 +8,14 @@ import {
 } from 'react';
 import { anonymousNoteFilm } from '@/api/anonymous';
 import type { AnonymousFilm, FilmDisplay } from '@/api/types';
-import { Skeleton } from '@/components/ui/feedback';
+import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { StaticFilm } from '@/features/materials/staticViews';
 import { m } from '@/i18n';
 import { PublicEmbedsContext } from './publicEmbeds';
 
 const FilmView = lazy(() => import('@/features/films/FilmView'));
-const loading = <Skeleton className="aspect-video w-full rounded-none" />;
+
 function watchTheme(update: () => void) {
   const observer = new MutationObserver(update);
   observer.observe(document.documentElement, { attributeFilter: ['class'] });
@@ -40,13 +40,14 @@ function Player({ fileId, hideControls, transparent }: Props) {
   }, [token, fileId]);
   if (!token || link === null)
     return <CannotShow label={m.film_cannot_show()} />;
-  if (!link) return loading;
+  if (!link) return <FilmPlaceholder hideControls={hideControls} />;
+  const hidden = hideControls ?? link.filmDisplay?.hideControls ?? false;
   return (
-    <Suspense fallback={loading}>
+    <Suspense fallback={<FilmPlaceholder hideControls={hidden} />}>
       <FilmView
         dark={dark}
         display={{
-          hideControls: hideControls ?? link.filmDisplay?.hideControls ?? false,
+          hideControls: hidden,
           transparent: transparent ?? link.filmDisplay?.transparent ?? false,
         }}
         embedded
@@ -60,7 +61,11 @@ function Player({ fileId, hideControls, transparent }: Props) {
 
 export function PublicFilm(props: Props) {
   return (
-    <StaticFilm fileId={props.fileId} width={props.width}>
+    <StaticFilm
+      fileId={props.fileId}
+      hideControls={props.hideControls}
+      width={props.width}
+    >
       <Player {...props} />
     </StaticFilm>
   );

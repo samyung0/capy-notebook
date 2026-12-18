@@ -283,6 +283,29 @@
   }
 }
 
+/* The app drawer and the phone workspace menu share row spacing. */
+@utility nav-row-spacing {
+  @apply h-9 gap-3 px-3 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7;
+}
+
+/* A static edge for the sidebar. A rotating layer drops frames as the
+   phone drawer slides in, even when the drawer is kept mounted. */
+@utility rainbow-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(#8c7bd9, #e88fb8, #f2b880, #6fc7c0, #7aa7f0, #8c7bd9);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+@utility nav-row-gap {
+  @apply gap-1 sm:gap-0.5 flat:sm:gap-1;
+}
+
 /* 16px on phones, 24px from sm, 36px in Capy from lg: account pages and the
  * workspace's Study and Dashboard pages alike (Epo 2026-11-11). */
 @utility page-px {
@@ -362,18 +385,16 @@
   line-height: var(--subtitle-line-height);
 }
 
-/* The Plate settings font picker shows each option in its own font. */
+/* Note titles and the Plate settings picker share these font families. */
 @utility font-note-fustat {
   font-family: var(--font-fustat);
 }
 @utility font-note-gsf {
   font-family: var(--note-font-gsf);
   font-variation-settings: "ROND" 40;
-  font-weight: 400;
 }
 @utility font-note-system {
   font-family: var(--note-font-system);
-  font-weight: 400;
 }
 
 @utility t-body {
@@ -600,7 +621,7 @@ math-field {
 @layer components {
   /* Content reading font and font-aware weight tokens:
      - Both styles use Google Sans Flex Soft on notes, chat answers, quizzes,
-       flashcards and CSV previews. Only notes honour a browser font pick.
+       flashcards and CSV previews. Each note can specify its own reading font.
      - Content weight tokens step ~100 units lighter where Google Sans Flex Soft
        draws, floored at 550 where Capy CJK draws Semibold, while defaulting to
        Fustat's weights everywhere else. */
@@ -629,7 +650,7 @@ math-field {
     --note-leading: 1.5;
   }
 
-  :root:not([data-note-font="fustat"], [data-note-font="system"]) .note-editor,
+  .note-editor:not([data-note-font="fustat"] *, [data-note-font="system"] *),
   :root .streamdown-body,
   :root [data-content-surface] {
     --font-sans: var(--note-font-gsf);
@@ -648,13 +669,13 @@ math-field {
     --content-weight-mark: 700;
   }
 
-  :root[data-note-font="fustat"] .note-editor {
+  [data-note-font="fustat"] .note-editor {
     --font-sans: var(--font-fustat);
     font-family: var(--font-fustat);
     font-variation-settings: normal;
   }
 
-  :root[data-note-font="system"] .note-editor {
+  [data-note-font="system"] .note-editor {
     --font-sans: var(--note-font-system);
     font-family: var(--note-font-system);
     font-variation-settings: normal;

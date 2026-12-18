@@ -12,6 +12,7 @@ import type {
   PaperFile,
   SourceFile,
 } from '@/api/types';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { FileIcon } from '@/components/ui/FileIcon';
@@ -22,7 +23,6 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
 import { fileIconName } from '@/lib/fileIcons';
-import { Td, Th } from '../practice/studyPage';
 import { type FileCard, FileCards } from './AssignmentFiles';
 import { dayLabel } from './assignmentText';
 import { LateBadge } from './LateBadge';
@@ -324,7 +324,7 @@ export function DoneMembers({ members }: { members: AssignmentMemberRow[] }) {
     );
   return (
     <>
-      <table className="mt-2 hidden w-full table-fixed border-separate border-spacing-0 md:table">
+      <ListTable className="mt-2 hidden table-fixed md:table" tableId="handIns">
         <thead>
           <tr>
             <Th className="w-[34%]">{m.assignment_col_member()}</Th>
@@ -341,7 +341,7 @@ export function DoneMembers({ members }: { members: AssignmentMemberRow[] }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </ListTable>
       <ul className="mt-1 md:hidden">
         {members.map((member) => (
           <li

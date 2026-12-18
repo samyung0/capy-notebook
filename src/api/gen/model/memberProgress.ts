@@ -13,7 +13,11 @@ export interface MemberProgress {
   missing: number;
   name: string;
   overall?: number;
+  /** @nullable */
+  practiceDays?: number[] | null;
   practiceWeek: number;
+  questionAttempts: number;
+  questionsAttempted: number;
   topics: SummaryTopic[];
   userId: string;
 }

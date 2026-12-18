@@ -3,8 +3,17 @@
 const footer = new TextEncoder().encode('CAPY3D01');
 const modelName = /\.model\.(webp|png|jpe?g)$/i;
 export const modelAsset = (id?: string) => !!id?.startsWith('asset_model_');
+/** By name, for a board's synchronous Open 3D label only: anything that keeps
+ * or uploads the picture asks hasModel. */
 export const modelFile = (file?: Blob | null): boolean =>
   file instanceof File && file.lastModified === 0 && modelName.test(file.name);
+/** A picture carrying a model, by its footer: a rewrap (a paste, a new Blob)
+ * keeps the bytes where it drops the name (Epo 2026-12-17). */
+export async function hasModel(file?: Blob | null) {
+  if (!file || file.size <= 12) return false;
+  const tail = new Uint8Array(await file.slice(-footer.length).arrayBuffer());
+  return footer.every((b, i) => tail[i] === b);
+}
 export type ModelLoader = (signal: AbortSignal) => Promise<string>;
 type Reference = { assetId: string } | { drawingId: string; sourceId: string };
 
@@ -34,8 +43,12 @@ export function modelPicture(still: Blob, model: string, size?: number) {
     { lastModified: 0, type: still.type }
   );
 }
-export function linkedPicture(still: Blob, assetId: string, size: number) {
-  return modelAsset(assetId) && !modelFile(still)
+export async function linkedPicture(
+  still: Blob,
+  assetId: string,
+  size: number
+) {
+  return modelAsset(assetId) && !(await hasModel(still))
     ? modelPicture(still, JSON.stringify({ assetId }), size)
     : still;
 }

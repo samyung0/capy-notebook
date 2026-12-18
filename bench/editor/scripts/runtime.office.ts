@@ -856,7 +856,7 @@ async function openWorkspace(page: Page) {
  * paint is its `painted`, before every page is in. */
 async function openFile(page: Page, fixture: { format: string; id: string }) {
   const link = page.locator(
-    `[data-workspace-file-tree] a[href$="file=${fixture.id}"]`
+    `[data-workspace-file-tree] a:is([href$="file=${fixture.id}"], [href*="file=${fixture.id}&"])`
   );
   await expect(link).toBeVisible({ timeout: 60_000 });
   const [painted, ready = painted] = await clickUntil(

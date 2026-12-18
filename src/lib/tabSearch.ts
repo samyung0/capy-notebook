@@ -10,12 +10,11 @@ export const SETTINGS_TABS = [
   'customizations',
   'study',
   'notifications',
-  'llm',
+  'editor',
   'connected-apps',
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const settingsTab = tabSearch(SETTINGS_TABS);
-/** `q` is what the phone list's search holds. */
 export const parseSettingsSearch = (
   search: Record<string, unknown>
 ): { tab?: SettingsTab; q?: string } => ({

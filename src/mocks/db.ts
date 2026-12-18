@@ -420,6 +420,31 @@ export const workspaces: Workspace[] = [
     tags: [],
     topicCount: 0,
   },
+  {
+    autoProcess: true,
+    canClone: true,
+    capabilities: {
+      canEdit: true,
+      canEditContent: true,
+      canManageMembers: true,
+      canView: true,
+    },
+    createdAt: days(10),
+    description: '',
+    fileCount: 0,
+    filesLimit: PLAN_LIMITS.pro.filesPerWorkspace,
+    iconId: 'waves-07',
+    id: 'ws_demo_spanish2',
+    isOwner: true,
+    kind: 'personal',
+    name: 'Spanish A2',
+    privacy: 'private',
+    role: 'owner',
+    sharePath: '/w/ws_demo_spanish2.8498dOUHc8s4wG71',
+    shareRole: 'viewer',
+    tags: [],
+    topicCount: 0,
+  },
 ];
 
 export const topics: Topic[] = [
@@ -462,6 +487,22 @@ export const topics: Topic[] = [
     name: 'Sequences & series',
     order: 1,
     workspaceId: 'ws_calc',
+  },
+  {
+    description: '',
+    fileIds: [],
+    id: 'tp_demo_mechanisms',
+    name: 'Reaction mechanisms',
+    order: 0,
+    workspaceId: 'ws_chem',
+  },
+  {
+    description: '',
+    fileIds: [],
+    id: 'tp_demo_preterite',
+    name: 'Preterite and imperfect',
+    order: 0,
+    workspaceId: 'ws_demo_spanish2',
   },
 ];
 
@@ -963,7 +1004,7 @@ export const files: SourceFile[] = [
     indexed: true,
     isPayer: true,
     kind: 'md',
-    name: 'Taylor series.md',
+    name: 'TaylorSeries_MaclaurinExpansionsAndLagrangeRemainders_WorkedExamples_2026_FinalRevision.md',
     position: 0,
     revision: 1,
     sizeBytes: 11 * 1024,
@@ -1326,6 +1367,25 @@ for (const workspace of workspaces) {
   workspace.fileCount = files.filter(
     (file) => file.workspaceId === workspace.id
   ).length;
+}
+
+function trueFalseQuestions(items: [string, boolean][]): Question[] {
+  return items.map(([text, correct], index) => ({
+    id: `tf_${index}`,
+    labels: 'letters',
+    layout: 'paper',
+    level: 'recall',
+    parts: [
+      {
+        answer: { correct, type: 'boolean' },
+        blocks: [{ text, type: 'text' }],
+        id: `tf_${index}:part`,
+        marks: 1,
+        solution: [],
+      },
+    ],
+    stem: [],
+  }));
 }
 
 const seedQuizzes: EditableQuiz[] = [
@@ -1991,6 +2051,71 @@ const seedQuizzes: EditableQuiz[] = [
     workspaceId: 'ws_calc',
     workspaceName: 'Calculus II',
   },
+  {
+    canEdit: true,
+    canEditContent: true,
+    createdAt: days(9),
+    id: 'qz_series',
+    isOwner: true,
+    name: 'Series tests',
+    privacy: 'private',
+    questions: trueFalseQuestions([
+      ['The harmonic series converges.', false],
+      ['Every absolutely convergent series converges.', true],
+      ['If a series converges, its terms approach zero.', true],
+      ['A geometric series with ratio 1/2 converges.', true],
+      ['The ratio test proves convergence when its limit is one.', false],
+      [
+        'The integral test proves that the series of reciprocal squares converges.',
+        true,
+      ],
+      ['Every bounded sequence converges.', false],
+      ['A convergent sequence has a unique limit.', true],
+    ]).map((q, i) => (i === 5 ? { ...q, topicIds: ['ch_c2', 'ch_c1'] } : q)),
+    revision: 1,
+    topics: ['Sequences & series'],
+    workspaceId: 'ws_calc',
+    workspaceName: 'Calculus II',
+  },
+  {
+    canEdit: true,
+    canEditContent: true,
+    createdAt: days(8),
+    id: 'qz_spanish',
+    isOwner: true,
+    name: 'Talking about the past',
+    privacy: 'private',
+    questions: trueFalseQuestions([
+      ['“Llegué” in “Ayer llegué tarde” is in the preterite.', true],
+      ['“Leía” in “De niño leía mucho” is in the preterite.', false],
+      ['“Llovía” describes the background in “Llovía cuando salí”.', true],
+    ]),
+    revision: 1,
+    topics: ['Preterite and imperfect'],
+    workspaceId: 'ws_demo_spanish2',
+    workspaceName: 'Spanish A2',
+  },
+  {
+    canEdit: true,
+    canEditContent: true,
+    createdAt: days(7),
+    id: 'qz_chem',
+    isOwner: true,
+    name: 'Substitution reactions',
+    privacy: 'private',
+    questions: trueFalseQuestions([
+      ['A nucleophile donates an electron pair.', true],
+      ['An SN2 reaction proceeds through a carbocation intermediate.', false],
+      [
+        'An SN2 reaction inverts the configuration at the reacting carbon.',
+        true,
+      ],
+    ]),
+    revision: 1,
+    topics: ['Reaction mechanisms'],
+    workspaceId: 'ws_chem',
+    workspaceName: 'Organic Chemistry',
+  },
 ];
 
 /** Calculus II's questions that open with something other than their text. */
@@ -2239,11 +2364,16 @@ export const attempts: SeedAttempt[] = [
       'q14:increase': '4',
     },
     {
+      // Historical titles exercise wrapping in the study tables.
       id: 'at_1',
-      quizName: 'Cell biology basics',
+      quizName:
+        'Cell biology basics — identifying organelles in electron micrographs and comparing cell types',
       takenAt: days(2),
-      topics: ['Cell structure'],
-      workspaceName: 'Biology 101',
+      topics: [
+        'Cell structure and function in prokaryotic and eukaryotic organisms',
+      ],
+      workspaceName:
+        'Biology 101 — Molecular and Cellular Biology Laboratory, Autumn Semester',
     },
     // Full, half and none of the open part's first three items' marks.
     Object.fromEntries(
@@ -2292,6 +2422,40 @@ export const attempts: SeedAttempt[] = [
     }
   ),
   seedAttempt(
+    seedQuizzes[2],
+    byPart({ q9: [1], q10: true, q23: [0], q24: true, q25: 'C' }),
+    {
+      id: 'at_integration_6',
+      quizName: 'Integration techniques',
+      takenAt: days(6),
+      topics: ['Techniques of integration'],
+      workspaceName: 'Calculus II',
+    }
+  ),
+  // Recent activity can resume these snapshots and result tiles can open them.
+  seedAttempt(
+    { ...seedQuizzes[2], questions: seedQuizzes[2].questions.slice(0, 3) },
+    byPart({ q9: [0], q10: false, q23: [0] }),
+    {
+      id: 'at_open_quiz',
+      quizName: 'Integration techniques',
+      takenAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+      topics: ['Techniques of integration'],
+      workspaceName: 'Calculus II',
+    }
+  ),
+  seedAttempt(
+    { ...seedQuizzes[3], questions: seedQuizzes[3].questions.slice(0, 2) },
+    byPart({ tf_0: false, tf_1: false }),
+    {
+      id: 'at_open_series',
+      quizName: 'Series tests',
+      takenAt: days(4),
+      topics: ['Sequences & series'],
+      workspaceName: 'Calculus II',
+    }
+  ),
+  seedAttempt(
     seedQuizzes[1],
     byPart({
       q7: [0],
@@ -2307,7 +2471,8 @@ export const attempts: SeedAttempt[] = [
     }),
     {
       id: 'at_3',
-      quizName: 'Genetics check-in',
+      quizName:
+        'GeneticsCheckIn_MendelianInheritanceAndPedigreeAnalysis_SecondSemesterRevisionSet_Biology101',
       takenAt: days(5),
       topics: ['Genetics'],
       workspaceName: 'Biology 101',
@@ -3455,12 +3620,14 @@ export const editIncidents: ReportEditIncidentReq[] = [];
 export const flashcardCards: Record<string, { materialId: string }> = {};
 for (const c of seedCards) flashcardCards[c.id] = { materialId: c.materialId };
 
-// Biology's quizzes sit in its topics, so Practice can filter and practise
-// by topic.
+// Link the quizzes to the same topics that Practice uses.
 const QUIZ_TOPICS: Record<string, string> = {
   qz_1: 'ch_2',
   qz_2: 'ch_3',
   qz_3: 'ch_c1',
+  qz_chem: 'tp_demo_mechanisms',
+  qz_series: 'ch_c2',
+  qz_spanish: 'tp_demo_preterite',
 };
 seedQuizzes.forEach((q) => {
   materials.push(
@@ -3501,7 +3668,7 @@ seedFlashcardSets.forEach((d, i) => {
       scopeFileNames: [],
       scopeTopics: [],
       title: d.name,
-      topicId: null,
+      topicId: d.id === 'dk_2' ? 'ch_c1' : null,
       workspaceId: d.workspaceId,
       workspaceName: d.workspaceName,
     })
@@ -3621,7 +3788,12 @@ function addPublicMaterial(
     Material,
     'content' | 'createdAt' | 'id' | 'kind' | 'title' | 'updatedAt'
   > &
-    Partial<Pick<Material, 'color' | 'workspaceId' | 'workspaceName'>>
+    Partial<
+      Pick<
+        Material,
+        'color' | 'workspaceId' | 'workspaceName' | 'description' | 'tags'
+      >
+    >
 ) {
   publicMaterialAuthors[draft.id] = author;
   materials.push(
@@ -3666,8 +3838,14 @@ const workspaceNameOf = (id: string) =>
 addPublicMaterial(exploreAuthors.chan, {
   content: publicQuiz('pub_qz_1', quadraticQuestions),
   createdAt: hours(9),
+  description:
+    'Practice sketching parabolas and finding roots by completing the square.',
   id: 'pub_qz_1',
   kind: 'quiz',
+  tags: [
+    { id: 'tag_quadratics', value: 'algebra' },
+    { id: 'tag_parabolas', value: 'graphs' },
+  ],
   title: 'Quadratic functions mock test',
   updatedAt: hours(9),
 });
@@ -4109,6 +4287,7 @@ export function quizFromMaterial(mt: Material): EditableQuiz {
     sharePath: mockSharePath(mt),
     ...(ownPractice.has(mt.id) ? { onlyYou: true } : {}),
     ...materialCover(mt.id),
+    graded: !!mt.assignmentId,
     workspaceId: mt.workspaceId,
     workspaceName: mt.workspaceName,
   };
@@ -4191,6 +4370,7 @@ export function materialListItem(mt: Material): MaterialListItem {
     mt.kind === 'flashcards' ? flashcardSetFromMaterial(mt) : undefined;
   return {
     createdAt: mt.createdAt,
+    description: mt.description,
     id: mt.id,
     // The mock user owns every mock material.
     isOwner: true,

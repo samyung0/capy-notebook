@@ -1,49 +1,73 @@
 import { createElement } from 'react';
-import { renderToString } from 'react-dom/server';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { z } from 'zod';
 import type { WorkspaceSummary } from '@/api/types';
 import { PublicNav } from '@/components/app/PublicHeader';
-import { Button } from '@/components/ui/Button';
 import { m } from '@/i18n';
-import { fileIconName } from '@/lib/fileIcons';
 import { escapeHTML } from '@/lib/html';
-import { workspaceIconUrl } from '@/lib/icon-catalog';
-import { seoHead } from '@/lib/seoHead';
+import { seoHead, snippet } from '@/lib/seoHead';
 import type { ShareKind } from '@/share/state';
 import { failureCopy, SummaryFailure } from './SummaryFailure';
+import { WorkspacePreview } from './WorkspacePreview';
 
 /* The site Worker's renderer for `/w/{id}` workspace summaries and the error
    pages (workers/site/handler.ts). It ships inside the share renderer's build
    (src/share/server.tsx sets the locale), so both share one React and one
    copy of the app code the Worker loads only when a page renders. */
 
+// Keep the Worker's cold start independent of the app's generated validators.
 const file = z.object({
   addedAt: z.iso.datetime({ offset: true }),
+  materialKind: z.enum(['note', 'diagram', 'mindmap']).optional(),
   name: z.string(),
   sizeBytes: z.number(),
+  thumbnail: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
 });
 export const summarySchema = z.object({
   author: z.string(),
   authorAvatarUrl: z.string().optional(),
+  cover: z
+    .object({
+      color: z.string().regex(/^#[0-9a-f]{6}$/),
+      imageUrl: z.string().optional(),
+      kind: z.enum(['math', 'latin', 'kana']).optional(),
+      line: z.string().optional(),
+      pattern: z.string().optional(),
+      seed: z.string().optional(),
+      style: z.enum([
+        'symbols',
+        'doodles',
+        'shelf',
+        'paper',
+        'type',
+        'geo',
+        'hero',
+        'abstract',
+        'flat',
+        'image',
+      ]),
+      x: z.number().optional(),
+      y: z.number().optional(),
+    })
+    .optional(),
   description: z.string(),
   files: z.array(file),
   iconId: z.string().regex(/^[a-z]+-[0-9]+$/),
-  // A custom icon's hour-stable link (httpapi signIcons).
   iconImageUrl: z.string().optional(),
+  materials: z.array(
+    z.object({
+      kind: z.enum(['quiz', 'flashcards']),
+      title: z.string(),
+    })
+  ),
   name: z.string(),
   privacy: z.enum(['public', 'link']),
   tags: z.array(z.string()),
   topics: z.array(z.object({ files: z.array(file), name: z.string() })),
 });
-
-const fileIcon = (name: string) =>
-  `<svg viewBox="0 0 16 16" aria-hidden="true" stroke-width="1.3"><use data-file-icon="${escapeHTML(name)}"></use></svg>`;
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** The theme switch and Sign in work without React (publicChrome.ts). */
 const publicNav = () => renderToString(createElement(PublicNav));
@@ -63,13 +87,6 @@ export function renderSummary(
   const fileCount =
     summary.files.length +
     summary.topics.reduce((count, topic) => count + topic.files.length, 0);
-  const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
-  const fileMeta = (entry: WorkspaceSummary['files'][number]) =>
-    `${formatBytes(entry.sizeBytes)} · ${dateFormat.format(new Date(entry.addedAt))}`;
-  const files = (entries: WorkspaceSummary['files']) =>
-    `<ul class="summary-files">${entries.map((entry) => `<li>${fileIcon(fileIconName({ kind: 'unknown', name: entry.name }))}<span>${escapeHTML(entry.name)}</span><small>${escapeHTML(fileMeta(entry))}</small></li>`).join('')}</ul>`;
-  const section = (name: string, entries: WorkspaceSummary['files']) =>
-    `<section class="summary-topic"><h2>${fileIcon('_folder_open')}<span>${escapeHTML(name)}</span></h2>${files(entries)}</section>`;
   const counts = m.workspace_card_meta({
     files: String(fileCount),
     topics: String(summary.topics.length),
@@ -78,25 +95,28 @@ export function renderSummary(
     author: summary.author || undefined,
     canonical,
     description:
-      summary.description ||
-      m.share_seo_workspace({ author: summary.author, meta: counts }),
-    indexable: summary.privacy === 'public',
+      snippet(summary.description) ||
+      snippet(
+        m.share_seo_workspace({ meta: counts, name: summary.name }) +
+          ' ' +
+          summary.topics
+            .slice(0, 3)
+            .map((topic) => topic.name)
+            .join(', ')
+      ),
+    imagePath:
+      summary.cover?.style === 'image' && summary.cover.imageUrl
+        ? `/p/workspaces/${token}/images/cover`
+        : undefined,
     jsonLd: { '@type': 'CreativeWork' },
+    kind: 'workspace',
     name: summary.name,
+    privacy: summary.privacy,
+    tags: summary.tags,
   });
-  const openButton = renderToString(
-    createElement(
-      Button,
-      {
-        asChild: true,
-        className: 'summary-open',
-        iconRight: 'navigationForward',
-        size: 'lg',
-      },
-      createElement('a', { href: openURL }, m.summary_open())
-    )
+  const body = renderToStaticMarkup(
+    createElement(WorkspacePreview, { fileCount, id, openURL, summary, token })
   );
-  const body = `<div class="summary-shell" data-workspace-id="${escapeHTML(id)}"><header class="summary-header"><a class="summary-brand" href="/">Capy Notebook</a>${publicNav()}</header><main class="summary-panel"><div class="summary-meta"><img class="summary-icon" src="${escapeHTML(workspaceIconUrl(summary))}" alt="" width="60" height="60"><h1>${escapeHTML(summary.name)}</h1>${summary.author ? `<p class="summary-byline">${summary.authorAvatarUrl ? `<img class="summary-avatar" src="${escapeHTML(summary.authorAvatarUrl)}" alt="" width="24" height="24">` : ''}${escapeHTML(summary.author)}</p>` : ''}${summary.description ? `<p class="summary-description">${escapeHTML(summary.description)}</p>` : ''}<ul class="summary-tags">${summary.tags.map((tag) => `<li># ${escapeHTML(tag)}</li>`).join('')}</ul>${openButton}</div><p class="summary-counts">${escapeHTML(counts)}</p><div class="summary-outline">${summary.topics.map((topic) => section(topic.name, topic.files)).join('')}${summary.files.length ? `<div class="summary-topic">${files(summary.files)}</div>` : ''}${!summary.topics.length && !fileCount ? `<p class="summary-empty">${escapeHTML(m.summary_empty())}</p>` : ''}</div></main><footer class="summary-footer">Capy Notebook</footer></div>`;
   return template
     .replace('<!--capy-summary-head-->', () => header)
     .replace('<!--capy-summary-body-->', () => body);

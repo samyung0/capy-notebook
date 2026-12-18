@@ -10,7 +10,14 @@ import { type HistorySearch, parseHistorySearch } from './reviewSearch';
  * parser leaves out. */
 
 /** Study's tabs, each `study/<tab>`. */
-export type StudyTab = 'summary' | 'topics' | 'practice' | 'bank' | 'history';
+export type StudyTab =
+  | 'summary'
+  | 'topics'
+  | 'details'
+  | 'practice'
+  | 'bank'
+  | 'analysis'
+  | 'history';
 
 /** A report's tab in the URL: a graded quiz's Questions, Responses, Grading
  * (grading and approving its answers) and Settings; an Assignment's Content,
@@ -61,8 +68,10 @@ export type PracticeSearch = {
 const STUDY_TABS = [
   'summary',
   'topics',
+  'details',
   'practice',
   'bank',
+  'analysis',
   'history',
 ] as const satisfies readonly StudyTab[];
 
@@ -73,7 +82,7 @@ export function isStudyTab(value: string): value is StudyTab {
 /** The page a Study tab is: Topics is the staff's Overview on members ×
  * topics. */
 export const studyTabPage = (tab: StudyTab): StudyPage =>
-  tab === 'topics' ? 'summary' : tab;
+  tab === 'topics' || tab === 'details' ? 'summary' : tab;
 
 const text = (value: unknown) =>
   typeof value === 'string' && value ? value : undefined;
@@ -180,6 +189,8 @@ function parsePracticeSearch(search: Record<string, unknown>): PracticeSearch {
  * wrong's, beside `member` for a class's staff (Epo 2026-11-22). */
 export type StudySearch = PracticeSearch &
   HistorySearch & {
+    fromMastery?: true;
+    section?: 'practice';
     member?: string;
     topic?: string;
     wrong?: true;
@@ -194,7 +205,12 @@ export function parseStudySearch(search: Record<string, unknown>): StudySearch {
     workspace: undefined,
     ...parseHistorySearch(search),
     ...parsePracticeSearch(search),
+    fromMastery:
+      search.fromMastery === true || search.fromMastery === 'true'
+        ? true
+        : undefined,
     member: text(search.member),
+    section: search.section === 'practice' ? search.section : undefined,
     topic: text(search.topic),
     wrong: search.wrong === true || search.wrong === 'true' ? true : undefined,
   };

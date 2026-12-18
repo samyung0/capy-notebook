@@ -28,6 +28,46 @@ test('To do groups each class, and a row opens its details', async ({
   );
 });
 
+test('To do selects and clears visible ranges without shifting the table', async ({
+  page,
+}) => {
+  await page.goto('/todo');
+  const table = page.getByRole('table');
+  const all = table.getByRole('checkbox', { name: m.files_select_all() });
+  const checked = table
+    .locator('tbody')
+    .getByRole('checkbox', { checked: true });
+  const box = (name: string | RegExp) => table.getByRole('checkbox', { name });
+  await expect(all).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const top = () => table.evaluate((el) => el.getBoundingClientRect().top);
+  const initial = await top();
+  await box('Return the lab coats').click();
+  await expect(all).toHaveAttribute('aria-checked', 'mixed');
+  await expect(
+    page.getByRole('button', { name: m.files_clear_selection() })
+  ).toBeVisible();
+  expect(await top()).toBe(initial);
+  await box('Photosynthesis quiz').click({ modifiers: ['Shift'] });
+  await expect(checked).toHaveCount(4);
+  await box('Enzymes quick check').click({ modifiers: ['Shift'] });
+  await expect(checked).toHaveCount(1);
+  await expect(box('Return the lab coats')).toBeChecked();
+  await all.click();
+  await expect(all).toBeChecked();
+  await all.click();
+  await expect(checked).toHaveCount(0);
+  expect(await top()).toBe(initial);
+
+  const physics = table.getByRole('button', { name: /Physics 11/ });
+  await physics.click();
+  await box('Tidy the shared notes').click();
+  await box(/Essay: the long-term/).click({ modifiers: ['Shift'] });
+  await physics.click();
+  await expect(checked).toHaveCount(2);
+  await expect(box(/Essay: the long-term/)).toBeChecked();
+});
+
 // Epo 2026-11-10: a row's box selects it, and the selection bar marks it done;
 // a quiz is done by handing it in, so marking one by hand asks first.
 test('a quiz marked done by hand asks first', async ({ page }) => {

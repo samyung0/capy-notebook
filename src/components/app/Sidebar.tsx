@@ -8,6 +8,7 @@ import { PendingDot } from '@/components/ui/PendingDot';
 import { GettingStartedRow } from '@/features/guide/GettingStartedRow';
 import { todoCount } from '@/features/study/assignments/todoRows';
 import { m } from '@/i18n';
+import { settingsLink } from '@/lib/accountSettings';
 import { cn } from '@/lib/cn';
 import { features } from '@/lib/features';
 import { swallowPressClick } from '@/lib/swallowPressClick';
@@ -82,12 +83,6 @@ function general(): NavItem[] {
   ];
 }
 
-/** Explore sits under Notifications, above the Study section (Epo
- * 2026-12-06). */
-function explore(): NavItem {
-  return { icon: 'globe', label: m.nav_explore(), to: '/explore' };
-}
-
 function tools(): NavItem[] {
   return [
     // Chat across all the user's files (Epo 2026-10-27).
@@ -133,10 +128,9 @@ function useNavPath() {
 // The phone drawer keeps the taller row for touch. A touch tints a row without the
 // buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
-  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8 flat:gap-2 flat:px-2 flat:lg:h-7';
+  'nav-row-spacing flex w-full justify-start overflow-hidden whitespace-nowrap leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100';
 
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
-const ROW_GAP = 'gap-1 sm:gap-0.5 flat:sm:gap-1';
 
 function Row({
   item,
@@ -166,7 +160,7 @@ function Row({
       data-unread-count={unreadCount}
       onClick={onNavigate}
       preload="intent"
-      to={item.to}
+      {...(item.to === '/settings' ? settingsLink() : { to: item.to })}
     >
       <span className="relative shrink-0">
         <Icon name={item.icon} size={19} />
@@ -230,7 +224,6 @@ export function Sidebar({
         }
       : {};
   const nav = items();
-  const exploreItem = features.explore ? explore() : undefined;
   const frosted = useFrosted('left');
 
   const body = (
@@ -255,7 +248,7 @@ export function Sidebar({
       </div>
 
       {account && (
-        <div className={cn('mb-4 flex flex-col', ROW_GAP)}>
+        <div className="nav-row-gap mb-4 flex flex-col">
           <SearchRow />
           <Row
             active={pathname === NOTIFICATIONS}
@@ -268,13 +261,6 @@ export function Sidebar({
             onNavigate={onNavigate}
             unreadCount={unread?.count ?? 0}
           />
-          {exploreItem && (
-            <Row
-              active={isActive(pathname, exploreItem)}
-              item={exploreItem}
-              onNavigate={onNavigate}
-            />
-          )}
         </div>
       )}
 
@@ -288,7 +274,7 @@ export function Sidebar({
           >
             {section.label}
           </div>
-          <div className={cn('flex flex-col', ROW_GAP)}>
+          <div className="nav-row-gap flex flex-col">
             {section.items.map((i) => (
               <Row
                 active={isActive(pathname, i)}
@@ -302,17 +288,28 @@ export function Sidebar({
         </div>
       ))}
 
-      {/* The voice card (VoiceCard) is hidden for now (Epo 2026-12-04): its
-          turning ring re-composited every frame and made the phone menu's
-          slide miss 7-12 of its frames. */}
       <div className="mt-auto" />
-      <div
-        className={cn(
-          // `line`, a shade over `divider`, shows on the page colour.
-          'mt-3 flex flex-col border-line border-t pt-2',
-          ROW_GAP
-        )}
-      >
+      {account && features.explore && (
+        <Link
+          aria-current={pathname === '/explore' ? 'page' : undefined}
+          className={cn(
+            BASE_BUTTON_STYLE,
+            'mt-4 h-11 w-full shrink-0 justify-start flat:gap-2 gap-3 rounded-button-lg flat:px-2 px-3',
+            pathname === '/explore'
+              ? 'bg-action text-action-fg'
+              : 'bg-surface frosted:bg-(--frost-fill) text-fg frosted:hover:bg-(--frost-fill-hover) hover:bg-surface-hover-bg'
+          )}
+          onClick={onNavigate}
+          preload="intent"
+          to="/explore"
+        >
+          <span aria-hidden className="rainbow-edge" />
+          <Icon name="globe" size={19} />
+          <span className="translate-y-px font-bold">{m.nav_explore()}</span>
+          <Icon className="ml-auto" name="navigationForward" size={17} />
+        </Link>
+      )}
+      <div className="nav-row-gap mt-3 flex flex-col border-line border-t pt-2">
         {account && (
           <GettingStartedRow
             className={cn(BASE_BUTTON_STYLE, ROW_CLASS, ROW_IDLE)}

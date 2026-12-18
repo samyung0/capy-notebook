@@ -56,21 +56,7 @@ export function LabelChip({
   );
 }
 
-/** By topic's cell (board G4): the label filling its column, 26px tall. */
-export function LabelPill({ label }: { label: TopicLabel }) {
-  const { className, name } = LABEL[label];
-  return (
-    <span
-      className={cn(
-        't-meta flex h-6.5 w-full items-center justify-center rounded-md font-bold',
-        className,
-        label === 'not_started' && 'px-0'
-      )}
-    >
-      {label === 'not_started' ? '–' : name()}
-    </span>
-  );
-}
+export const topicLabelName = (label: TopicLabel) => LABEL[label].name();
 
 const MAX_SQUARES = 10;
 export type SquareResult = 'right' | 'partial' | 'wrong' | 'unattempted';
@@ -114,6 +100,30 @@ export function topicSquares(t: {
   ];
 }
 
+// Preserve quiz order or first-rating order, then pad to the current file size.
+export function attemptGrid(outcomes: string[], size: number) {
+  const counts = {
+    partial: 0,
+    right: 0,
+    unattempted: Math.max(size - outcomes.length, 0),
+    wrong: 0,
+  };
+  const squares: SquareResult[] = [];
+  for (const value of outcomes) {
+    if (
+      value === 'right' ||
+      value === 'wrong' ||
+      value === 'partial' ||
+      value === 'unattempted'
+    ) {
+      counts[value]++;
+      squares.push(value);
+    }
+  }
+  while (squares.length < size) squares.push('unattempted');
+  return { counts, squares };
+}
+
 const SQUARE: Record<SquareResult, string> = {
   partial: 'bg-solid-warning',
   right: 'bg-solid-success',
@@ -130,10 +140,38 @@ export function TopicSquares({
   topic: Parameters<typeof topicSquares>[0];
 }) {
   return (
-    <span aria-hidden className={cn('gap-[3px]', className)}>
-      {topicSquares(topic).map((result, i) => (
+    <ResultSquares
+      className={cn('gap-[3px]', className)}
+      results={topicSquares(topic)}
+    />
+  );
+}
+
+export function ResultSquares({
+  results,
+  grid = false,
+  className,
+}: {
+  results: SquareResult[];
+  grid?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        grid && 'flex min-w-0 flex-wrap @[500px]:gap-[3px] gap-0.5',
+        className
+      )}
+    >
+      {results.map((result, i) => (
         <span
-          className={cn('size-2 shrink-0 rounded-[1px]', SQUARE[result])}
+          className={cn(
+            grid
+              ? '@[500px]:size-2.5 size-[9px] shrink-0 rounded-[2px]'
+              : 'size-2 shrink-0 rounded-[1px]',
+            SQUARE[result]
+          )}
           key={`${i}-${result}`}
         />
       ))}

@@ -11,7 +11,6 @@ import type {
   AssignmentFormReq,
   CloneFileReq,
   CloneMaterialReq,
-  CoverConfig,
   CreateBlankFileReq,
   CreateWorkspaceReq,
   CreditSettings,
@@ -40,6 +39,7 @@ import type {
   TrashItem,
   UpdateConversationReq,
   UpdateFlashcardSetReq,
+  UpdateMaterialReq,
   UpdateQuizMetadataReq,
   Workspace,
   WorkspaceActivity,
@@ -73,6 +73,7 @@ import {
   gradeQuestions,
   isSentDrawing,
   learnerView,
+  reviewPart,
 } from './answerKeys';
 import {
   addHandInFile,
@@ -794,6 +795,24 @@ const mockCreditSettings: CreditSettings = {
 
 type GradeOneBody = { questionId: string; answers: Answers };
 
+function quizAnswer(material: Material | undefined, request: Request) {
+  if (material?.kind !== 'quiz' || material.assignmentId)
+    return new HttpResponse(null, { status: 404 });
+  const id = new URL(request.url).searchParams.get('questionId');
+  const question = db
+    .quizFromMaterial(material)
+    .questions.find((q) => q.id === id);
+  if (!question || questionIssues(question).length > 0)
+    return HttpResponse.json(
+      { errors: [{ message: 'question_no_answers' }] },
+      { status: 404 }
+    );
+  return HttpResponse.json({
+    ...question,
+    parts: question.parts.map(reviewPart),
+  });
+}
+
 function quizInputs(material: Material | undefined, questionId: string | null) {
   const question =
     material?.kind === 'quiz'
@@ -1317,13 +1336,18 @@ export const handlers = [
     const { id, name, privacy, questions } = db.quizFromMaterial(mt);
     return HttpResponse.json({
       author: db.mockAuthor,
+      description: mt.description,
       id,
       name,
       privacy,
       questions: questions.map(learnerView),
+      tags: mt.tags?.map((tag) => tag.value),
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get('/api/public/quizzes/:token/answer', ({ params, request }) =>
+    quizAnswer(anonymousMaterial(String(params.token), 'quiz'), request)
+  ),
   http.get('/api/public/quizzes/:token/coding-inputs', ({ params, request }) =>
     quizInputs(
       anonymousMaterial(String(params.token), 'quiz'),
@@ -1349,9 +1373,11 @@ export const handlers = [
         .filter((c) => !isBlank(c))
         .map(({ materialId, revision, ...card }) => card),
       color: set.color,
+      description: mt.description,
       id: set.id,
       name: set.name,
       privacy: set.privacy,
+      tags: mt.tags?.map((tag) => tag.value),
       updatedAt: mt.updatedAt,
     });
   }),
@@ -1391,6 +1417,7 @@ export const handlers = [
     return HttpResponse.json({
       author: db.mockAuthor,
       content: mt.content,
+      description: mt.description,
       embeds: noteEmbeds(mt).map((child) =>
         child.kind === 'quiz'
           ? {
@@ -1409,10 +1436,22 @@ export const handlers = [
       ),
       id: mt.id,
       name: mt.title,
+      noteFont: mt.noteFont,
       privacy: mt.privacy,
+      tags: mt.tags?.map((tag) => tag.value),
       updatedAt: mt.updatedAt,
     });
   }),
+  http.get(
+    '/api/public/notes/:token/quizzes/:quizId/answer',
+    ({ params, request }) => {
+      const note = anonymousMaterial(String(params.token), 'note');
+      return quizAnswer(
+        note && noteEmbeds(note).find((child) => child.id === params.quizId),
+        request
+      );
+    }
+  ),
   http.get(
     '/api/public/notes/:token/quizzes/:quizId/coding-inputs',
     ({ params, request }) => {
@@ -3070,19 +3109,22 @@ export const handlers = [
   http.patch('/api/materials/:id/metadata', async ({ params, request }) => {
     const mt = db.materials.find((x) => x.id === params.id);
     if (!mt) return new HttpResponse(null, { status: 404 });
-    const body = (await request.json().catch(() => ({}))) as {
-      title?: string;
-      topicId?: string;
-      scopeTopics?: string[];
-      scopeFileNames?: string[];
-      clearCover?: boolean;
-      cover?: CoverConfig;
-      tags?: TagInput[];
-    };
+    const body = (await request.json()) as UpdateMaterialReq;
+    if (body.noteFont !== undefined) {
+      if (mt.kind !== 'note') return new HttpResponse(null, { status: 400 });
+      mt.noteFont = body.noteFont;
+    }
     if (body.title != null) mt.title = body.title;
+    if (body.description !== undefined)
+      mt.description = body.description.trim();
     // Tags from the editor's own list; a rename or new tags is their edit.
     if (body.tags !== undefined) mt.tags = resolveTags('material', body.tags);
-    if (body.title != null || body.tags !== undefined)
+    if (
+      body.title != null ||
+      body.description !== undefined ||
+      body.tags !== undefined ||
+      body.noteFont !== undefined
+    )
       mt.lastEditedBy = 'Kate Malone';
     // A note's, quiz's or set's banner (Edit details).
     if (body.cover || body.clearCover) writeMaterialCover(mt.id, body);
@@ -3587,6 +3629,12 @@ export const handlers = [
       questions: quiz.questions.map(learnerView),
     });
   }),
+  http.get('/api/quizzes/:id/answer', ({ params, request }) =>
+    quizAnswer(
+      db.materials.find((mt) => mt.id === params.id),
+      request
+    )
+  ),
   http.get('/api/quizzes/:id/coding-inputs', ({ params, request }) =>
     quizInputs(
       db.materials.find((mt) => mt.id === params.id && !mt.assignmentId),

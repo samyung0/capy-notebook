@@ -158,37 +158,48 @@ base64url-encoded ([Go](../server/internal/store/share_link.go),
 forged path with the same 404 page before any API call, so guessed IDs never
 reach Go or Postgres. The signature only proves the link came from us; the
 summary query still decides visibility, so unsharing works as before, and
-rotating the secret replaces every link at once. The response contains the workspace
-name, stored `iconId`, description, tags, privacy, owner display name, topic names and,
-for every file including unfiled ones, its name, `sizeBytes` and `addedAt`. It
-contains no material content, extracted text, internal content IDs, blob keys,
-download URLs, member details or account email. This is a metadata projection, not an AI-generated content summary.
+rotating the secret replaces every link at once. The response includes the workspace name, icon, cover, description,
+tags, privacy, owner display name and avatar, and topic names. The topic tree combines visible uploads, notes, diagrams and mindmaps
+in workspace order. Each row carries a name, size and date. Uploads may have
+a workspace-scoped thumbnail reference. Documents include their kind.
+Visible quizzes and flashcard sets contribute only a title and kind. Hidden, trashed, assignment and embedded materials stay out.
+Readers can see a file's small preview, which can include page-one content.
+Original downloads, full materials, films and chat still require sign-in and
+workspace access. The summary omits file and material IDs, raw blob keys,
+extracted text, member details and account email.
 
 The query reads visibility, owner lifecycle and metadata in one SQL snapshot.
 Private, missing or malformed IDs and suspended, deletion-pending or deleted
 owners return `404`; an authenticated owner does not bypass private-summary
 exclusion. Over-quota owners retain summary reads under the existing read policy.
-Success and failure responses use `Cache-Control: no-store`; no summary cache,
-queue, R2 or KV invalidation is involved. More than 1000 topics or a projection
-larger than 256 KiB returns `422` rather than a truncated outline.
+The API answers with `Cache-Control: no-store`. The site Worker caches
+the rendered page and individual thumbnails for five minutes. More than 1000
+topics or a projection larger than 256 KiB returns `422`.
 
-The summary uses one full-width panel with a centered reading column, including
-its 404 and loading-error states. The header sits inside the panel with text-only branding on the left and a sun/moon theme
+The preview shows the workspace cover and description above a collapsible file
+outline and separate Quizzes and Flashcards lists. The first nonempty topic
+starts open. The topic control expands or collapses all nonempty topics.
+Each practice list shows up to three titles before Show all. On narrow
+screens the lists stack. Opening an item follows the
+same signed `/open/{token}` path as Open workspace. The header has text-only
+branding on the left and a sun/moon theme
 toggle and Sign in on the right at every width. The same header serves everyone without a session lookup,
 so the edge copy stays shared. Sign in opens /sign-in without a return path. Signed-in visitors land on the
 dashboard and new visitors can register from the sign-in page. The Worker renders the header. CSS picks
 the theme icon and publicChrome.ts switches between Light (Latte) and Dark (Mocha) after the head script
 applies the stored theme before first paint. The summary script wires the switch, points the file icons at
 the sprite and loads analytics after the page (public pages carry no Sentry). Every public page's head comes
-from `src/lib/seoHead.ts`: title, description (the workspace description, or for an item a generated line such as
-"A quiz by {author}: N questions · M marks", or the first 160 characters of a note's paragraphs), canonical, robots (`index` only for
-public items), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
-card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes); no
-`og:image` until file thumbnails exist. The workspace uses its stored icon and
+from `src/lib/seoHead.ts`. The title names the kind unless the name already does.
+The snippet uses up to 160 characters of the written description. With none, the renderer
+uses note text, a quiz or set count and sample prompt, or workspace counts and topic names.
+Tag names supply JSON-LD `keywords`. The head also includes a canonical URL, robots (`index` only for
+public items on the production app), Open Graph with `og:locale` `en_US` and `article:modified_time` when the item has one, a Twitter summary
+card and schema.org JSON-LD (`CreativeWork`, `Quiz`, `LearningResource` for flashcards, `Article` for notes). A live uploaded banner supplies `og:image`, `twitter:image` (large card) and JSON-LD `image`.
+The stable `/p/{kind}/{token}/images/cover` URL serves the current banner under the page's
+share checks and five-minute cache; on the production app it carries no `X-Robots-Tag`, so search engines may index it, while other hosts keep `noindex, nofollow`. Public links stay the same when narrowed to link-only (the Public hint says search engines may list them); Private takes a page down. Generated covers, icons and deleted uploads leave the card text-only. The workspace uses its stored icon and
 shows the owner's avatar (`authorAvatarUrl`, 1px high) beside their name in its byline. Topic and file rows use the file panel's
-Catppuccin sprite and filename icon mapping, with file icons shifted up 1px;
-the client supplies the hashed sprite URL. Files outside topics remain visible
-without an “Unfiled files” heading. Workspace Share and Settings → Sharing put
+Catppuccin sprite and filename icon mapping. The client supplies the hashed
+sprite URL. Files outside topics appear in Other files. Workspace Share and Settings → Sharing put
 Preview beside Copy for link/public workspaces; it opens the summary in a new
 tab. Private workspaces still have no anonymous or owner-bypass summary.
 
@@ -243,9 +254,13 @@ board is board JSON read from its row through
 the asset route's rule; Epo 2026-12-12), cached the same way; a flashcard set's is 404. A check posts
 straight to `/api/public/.../grade`, because a Worker subrequest reaches the API without the visitor's IP, which
 the rate limit keys on. Go verifies the token again on `/api/public/...` because the API hostname is public, and
-reads visibility and the owner's lifecycle in the same statement as the content. Quiz reads are answer-free
-(`questions.LearnerView`), like every read for viewing; grading returns the keys for the attempt just graded and
-stores nothing on the server. Flashcard reads include cards with any text or visual, including pictures alone, and omit empty placeholders, never the owner's study state. An image is served only when it belongs to the item and appears in its
+reads visibility and the owner's lifecycle in the same statement as the content. Initial quiz reads are answer-free
+(`questions.LearnerView`). Show answer requests the key for one practice question
+through the quiz or embedding note's current share token. Grading returns the
+keys for the attempt just graded and stores nothing on the server. Flashcard
+reads include cards with text or a visual on either face. They omit empty
+placeholders and the owner's study state. An image is served only when it
+belongs to the item and appears in its
 current content, checked against the full content so a worked solution's images resolve after grading.
 Unsharing takes up to five minutes to clear the edge. A forged link, unknown kind, or private, unshared or
 missing item gets the summary's not-found page (404), any other failure its unavailable variant (503); owners
@@ -622,12 +637,14 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   the list, wider screens the first tab) and `settingsQuery=<text>`. Moving
   between them replaces the URL entry, so the browser's Back leaves settings.
   Opened from a workspace card the dialog keeps both to itself.
-- **Account Settings** (`/settings`, Epo 2026-11-04) keeps its top tabs from
-  `sm`. Phones use the same list (`SettingsNav`) as a page: one card of rows with
-  icons and an inset divider under the search, each tab a page with an arrow
-  back. No `tab` in the URL means the list on a phone and Account on wider
-  screens; `q=<text>` holds the search. A tab pushes a history entry on phones,
-  so the browser's Back returns to the list.
+- **Account Settings** (`/settings`, Epo 2026-12-17) shares the workspace
+  settings dialog. In-app links mask the current route so the page stays
+  mounted behind it. A direct link opens the dialog in the app shell and
+  closing it leads to Workspaces. The searchable list sits on the left
+  from `sm`. Phones show the list first and push a tab onto history so Back
+  returns to the list. The URL keeps `q` and `tab`. Chat & editor
+  (`tab=editor`, also reached by older `tab=llm` links) holds chat steps,
+  send key, co-editor cursors and the opt-in Note AI suggestions switch.
 - **A setting row** (`SettingRow`, Epo 2026-11-04) on a phone keeps its label and
   control on one line with the hint on its own line under both, in both settings
   surfaces; wider screens keep the hint under the label. A phone's tab page titles
@@ -644,7 +661,7 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   sends no removal notification. The owner's Danger tab shows Transfer and
   Delete; an owner hands the workspace over with a transfer instead.
 - **Owner only** can invite a member, change a member's role, remove a member,
-  delete the workspace, and switch Auto process edits (Epo 2026-10-21): a
+  delete the workspace, and switch Auto reindex (Epo 2026-10-21): a
   workspace update carrying `autoProcess` from anyone else is refused whole
   with the non-disclosing `404` (`ErrForbidden`), and the Indexing tab shows
   editors the switch disabled. Editors keep every other field of that update.
@@ -1379,8 +1396,11 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
 - A material's own tags (`PATCH /api/materials/{id}/metadata` `tags`, at most
   5) are set by whoever may change its metadata, from that editor's own
   `material` tag catalog, and shown under the title, on Explore and public
-  pages only: study and search ignore them. A clone or copy does not carry
-  them.
+  pages. Explore matches quiz and set tags as well as workspace tags.
+  Study and the separate Search feature ignore material tags. A clone or copy
+  does not carry them. Edit details also accepts an optional description of
+  up to 500 characters for notes, quizzes and sets. Shared pages and Explore
+  cards show the written description. Changing it keeps the content revision.
 - A material whose stored content the current rules refuse (a later rule
   tightening, e.g. a void element holding text), or that is over the
   material size caps, is not copied (Epo 2026-10-20): a single material clone
@@ -1916,9 +1936,8 @@ Sources: [drawing routes](../server/internal/httpapi/drawings.go) and
   one of their own by id (`GET /api/conversations/{id}`, 404 to anyone else), and
   unarchives or deletes all of them per workspace
   (`POST …/conversations/unarchive`, `DELETE …/conversations/archived`); none
-  of these count as activity, so `updated_at` keeps the list order. Chat and generate
-  model choice is an account preference (**Settings → LLM**), snapshotted onto
-  new conversations; the browser cannot pick a model per request. Note ghost
+  of these count as activity, so `updated_at` keeps the list order. Chat and Generate
+  use the chat slot's default model and thinking level for each request. Note ghost
   text runs on the editor slot's default pin while the user's note AI switch
   is on (`users.note_ai_enabled`; off answers 403 `note_ai_disabled` before
   any spend) and needs workspace editor access.
@@ -2335,10 +2354,10 @@ when it happens in this browser: an upload finishes, a chat message is sent, a
 topic session's first answer is checked. The starter workspace counts as made, so there is no create
 step.
 
-Start tour runs the guided tour app-wide (`Tour`, mounted by `AppShell` while
+Start tour is hidden while the guide is out of date (2026-12-17). When enabled, it runs the guided tour app-wide (`Tour`, mounted by `AppShell` while
 one runs): ten steps across the workspace (Files panel, Chats panel with its
 view menu open, the editor, editing a question, Study), a review, its
-result, Settings → Customizations and the mic, on the dashboard. Each step opens its
+result, Settings → Chat & editor and a closing step on the dashboard. Each step opens its
 page, waits for it, lights a panel, a dialog or the whole page and outlines the
 buttons it names; the question step's Undo and Redo also get a held
 "Undo · Redo" label. The card sits beside the lit part or, without room, in
@@ -2363,7 +2382,7 @@ the id reads as unavailable). The workspace page lends its panels through
 `registerTourPanels`, and the panel preferences the tour changes (each
 panel open or closed, and its view) are put back when it stops, so a panel
 kept closed stays closed. The parts are found by `data-save-state`,
-`data-undo-buttons`, `data-question-edit` and `data-voice-mic`. It is built on
+`data-undo-buttons` and `data-question-edit`. It is built on
 the app's Radix Popover with a virtual anchor, no tour library.
 
 The starter workspace comes with sample content (Epo 2026-10-29, replacing
@@ -2498,8 +2517,8 @@ Sources: [upload reservation and finalization](../server/internal/store/uploads.
 List rows carry a file's thumbnail as `thumbnailUrl`, an hour-stable presigned
 link that follows the file's read access: handlers sign only rows their
 access-scoped queries returned, so members, link and public readers get links
-for the files they can open and nobody else does; the anonymous summary carries
-none ([thumbnails.md](thumbnails.md)).
+for the files they can open. The signed-out summary uses a separate cached
+thumbnail route ([thumbnails.md](thumbnails.md)).
 
 Workspace file status describes processing after upload finalization:
 `pending` is queued, `processing` is parsing or indexing, `ready` is finished

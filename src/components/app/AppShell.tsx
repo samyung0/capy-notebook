@@ -1,9 +1,9 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { api } from '@/api/client';
 import { useEventStream, useMe } from '@/api/hooks';
 import { prefetchCanvas } from '@/features/canvas/canvasPrefetch';
-import { Tour } from '@/features/guide/Tour';
+import { afterOfficeEntry } from '@/features/files/officeStartup';
 import { useRunningTour } from '@/features/guide/tourStore';
 import { useFinishToasts } from '@/features/questions/finishToasts';
 import { scheduleAutoScroll } from '@/features/schedule/scrollState';
@@ -17,7 +17,15 @@ import { Sidebar } from './Sidebar';
 import { ThemeDrawer } from './ThemeDrawer';
 import { useThemeDrawer } from './themeDrawerSearch';
 
+const Tour = lazy(() =>
+  import('@/features/guide/Tour').then(({ Tour }) => ({ default: Tour }))
+);
+const Settings = lazy(() => import('@/routes/Settings'));
+
 export function AppShell() {
+  const settingsOpen = useRouterState({
+    select: (s) => !!s.location.state.accountSettings,
+  });
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Its pages (Assignments, Members, Study) are child routes: the stream keeps
   // its workspace across them.
@@ -58,7 +66,7 @@ export function AppShell() {
         .catch(() => undefined);
       // The board's and the canvas pages' code for a first canvas open (Epo
       // 2026-11-30).
-      prefetchCanvas();
+      afterOfficeEntry(prefetchCanvas);
     });
   }, [actorId, filesEditable]);
   useFinishToasts();
@@ -83,9 +91,18 @@ export function AppShell() {
           </div>
         </InShellMain.Provider>
       </main>
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <Settings />
+        </Suspense>
+      )}
       <ThemeDrawer onOpenChange={themeDrawer.setOpen} open={themeDrawer.open} />
       <AccountVoiceOverlay />
-      {tour && <Tour key={tour.workspaceId} workspaceId={tour.workspaceId} />}
+      {tour && (
+        <Suspense fallback={null}>
+          <Tour key={tour.workspaceId} workspaceId={tour.workspaceId} />
+        </Suspense>
+      )}
     </div>
   );
 }

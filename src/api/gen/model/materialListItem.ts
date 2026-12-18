@@ -15,6 +15,7 @@ export interface MaterialListItem {
   /** A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none */
   cover?: Cover;
   createdAt: string;
+  description?: string;
   hidden?: boolean;
   id: string;
   isOwner?: boolean;

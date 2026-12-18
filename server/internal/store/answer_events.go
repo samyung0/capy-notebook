@@ -28,15 +28,15 @@ const (
 // the check is rated; attemptID is the check's own attempt, empty for a
 // review.
 func logAnswerTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, graded, given map[string]any, source, attemptID string, now time.Time) error {
-	return logAnswerPartsTx(ctx, tx, userID, mt, graded, given, source, attemptID, now, nil)
+	return logAnswerPartsTx(ctx, tx, userID, mt, graded, given, source, attemptID, now, nil, false)
 }
 
 // logAnswerPartsTx is logAnswerTx for the parts named in only, or all when nil;
 // a part still waiting for the owner logs when it is marked. mt.ID is empty once
 // an assignment's quiz is deleted. The question's answer, marked, is kept as
 // its latest (question_answers); a marking (only) replaces only its own
-// attempt's.
-func logAnswerPartsTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, graded, given map[string]any, source, attemptID string, now time.Time, only map[string]bool) error {
+// attempt's. keySeen marks a check after the learner showed the answer.
+func logAnswerPartsTx(ctx context.Context, tx pgx.Tx, userID string, mt Material, graded, given map[string]any, source, attemptID string, now time.Time, only map[string]bool, keySeen bool) error {
 	if questions.Blank(graded, given) {
 		return nil
 	}
@@ -82,7 +82,7 @@ func logAnswerPartsTx(ctx context.Context, tx pgx.Tx, userID string, mt Material
 	_, err := tx.Exec(ctx, `INSERT INTO answer_events (user_id, workspace_id, material_id, question_id, item_hash,
 			source, attempt_id, key_seen, created_at, part_id, answer_type, awarded, marks, grader, topic_ids)
 		SELECT $1::text, NULLIF($2::text, ''), NULLIF($3::text, ''), $4::text, $5::text, $6::text, NULLIF($7::text, ''),
-			EXISTS (SELECT 1 FROM review_log WHERE user_id=$1 AND material_id=$3 AND item_id=$4)
+			$15::bool OR EXISTS (SELECT 1 FROM review_log WHERE user_id=$1 AND material_id=$3 AND item_id=$4)
 				OR EXISTS (SELECT 1 FROM attempts WHERE user_id=$1 AND material_id=$3 AND kind='quiz' AND id <> $7
 					AND questions @> jsonb_build_array(jsonb_build_object('id', $4::text))),
 			$8::timestamptz, p.id, p.type, p.awarded, p.marks, p.grader,
@@ -92,7 +92,7 @@ func logAnswerPartsTx(ctx context.Context, tx pgx.Tx, userID string, mt Material
 					WHERE m.id=NULLIF($3::text, '') AND t.workspace_id=NULLIF($2::text, '')))
 		FROM unnest($9::text[], $10::text[], $11::float8[], $12::float8[], $13::text[]) AS p(id, type, awarded, marks, grader)`,
 		userID, mt.StudyWorkspaceID(), mt.ID, questionID, review.QuestionHash(graded), source, attemptID, now,
-		ids, types, awarded, marks, graders, ownTopics(graded))
+		ids, types, awarded, marks, graders, ownTopics(graded), keySeen)
 	if err != nil || mt.ID == "" {
 		return err
 	}

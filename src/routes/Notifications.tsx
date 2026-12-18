@@ -19,6 +19,7 @@ import {
   type NotificationSelf,
 } from '@/features/notification/NotificationItem';
 import { getLocale, m } from '@/i18n';
+import { settingsLink } from '@/lib/accountSettings';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
 
 function dayLabel(date: Date): string {
@@ -132,7 +133,7 @@ export default function Notifications() {
             tooltip
             variant="ghost-hover"
           >
-            <Link search={{ tab: 'notifications' }} to="/settings" />
+            <Link {...settingsLink('notifications')} />
           </IconButton>
         </div>
         <div className="flex max-w-7xl flex-col" ref={revealRef}>

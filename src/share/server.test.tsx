@@ -111,17 +111,71 @@ const note: AnonymousNote = {
 
 describe('renderSharePage', () => {
   const html = renderSharePage({
-    canonical: 'https://app.example.test/share/notes/mat_note.sig',
+    canonical: 'https://app.capynotebook.com/share/notes/mat_note.sig',
     page: { kind: 'notes', note, token: 'mat_note.sig' },
     template: TEMPLATE,
   });
 
   it('renders a note to HTML with math as static markup and its stylesheet', () => {
-    expect(html).toContain('<title>Cells | Capy Notebook</title>');
+    expect(html).toContain(
+      '<title>Cells – Study Notes | Capy Notebook</title>'
+    );
     // The first heading repeats the title, so only the page title remains.
     expect(html.match(/>Cells</g)).toHaveLength(1);
     expect(html).toContain('class="ML__latex"');
     expect(html).toContain('href="/mathlive/mathlive-static.css"');
+  });
+
+  it('uses the saved note font in the shared title and body before scripts load', () => {
+    for (const font of ['system', 'fustat', 'gsf'] as const) {
+      const page = renderSharePage({
+        canonical: 'https://app.example.test/share/notes/mat_note.sig',
+        page: {
+          kind: 'notes',
+          note: { ...note, noteFont: font },
+          token: 'mat_note.sig',
+        },
+        template: TEMPLATE,
+      });
+      expect(page).toContain(`data-note-font="${font}"`);
+      expect(page).toContain(`class="font-note-${font}">Cells</span>`);
+    }
+    expect(html).toContain('data-note-font="gsf"');
+  });
+
+  it('reserves the saved film width and the playback bar unless hidden', () => {
+    const film = (hideControls: boolean) =>
+      renderSharePage({
+        canonical: 'https://app.example.test/share/notes/mat_note.sig',
+        page: {
+          kind: 'notes',
+          note: {
+            ...note,
+            content: {
+              schemaVersion: MATERIAL_SCHEMA_VERSION,
+              value: [
+                {
+                  children: [text('')],
+                  fileId: 'f_shared',
+                  hideControls,
+                  id: 'film',
+                  type: 'film',
+                  width: '50%',
+                },
+              ],
+            },
+          },
+          token: 'mat_note.sig',
+        },
+        template: TEMPLATE,
+      });
+    const visible = film(false);
+    expect(visible).toContain('width:50%');
+    expect(visible).toContain('min-width:min(100%, 288px)');
+    expect(visible).toContain('aspect-video');
+    expect(visible).toContain('h-13.5');
+    expect(visible).toContain('@max-[230px]/film:h-22');
+    expect(film(true)).not.toContain('h-13.5');
   });
 
   it('leaves video players, images and embeds to the browser', () => {
@@ -144,6 +198,31 @@ describe('renderSharePage', () => {
 
   it('holds a graph at its size for the browser to draw into', () => {
     expect(html).toMatch(GRAPH_BOX);
+  });
+
+  it('uses the author description and visible tag names for previews', () => {
+    const page = renderSharePage({
+      canonical: 'https://app.capynotebook.com/share/notes/mat_note.sig',
+      page: {
+        kind: 'notes',
+        note: {
+          ...note,
+          description: 'How cells store & release energy.',
+          tags: ['Biology', 'ATP'],
+        },
+        token: 'mat_note.sig',
+      },
+      template: TEMPLATE,
+    });
+    expect(page).toContain(
+      'property="og:description" content="How cells store &amp; release energy."'
+    );
+    expect(page).toContain('>How cells store &amp; release energy.</p>');
+    expect(page.replaceAll('<!-- -->', '')).toContain('# Biology');
+    expect(JSON.parse(page.match(JSON_LD)?.[1] ?? 'null').keywords).toEqual([
+      'Biology',
+      'ATP',
+    ]);
   });
 
   it('describes the note for search and link previews, without an image', () => {

@@ -13,7 +13,7 @@ import {
 import './voice.css';
 
 /**
- * The sidebar's voice card, above Settings, inside a slowly turning rainbow
+ * The sidebar's voice card, above Settings, inside a static rainbow
  * ring: it opens the account voice overlay (`onOpen` closes the phone
  * drawer). The mic sits where the rows' icons do, so the 62px rail shows only
  * the mic in its ring. Hidden where the browser cannot record. Its hover is
@@ -33,15 +33,13 @@ export function VoiceCard({
   return (
     <button
       className="relative mb-2 flex w-full items-center gap-2.5 overflow-hidden whitespace-nowrap rounded-[14px] bg-surface frosted:bg-(--frost-fill) py-[7.5px] pr-3 pl-[7px] text-fg transition-all duration-150 ease-out hover:shadow-[inset_0_0_0_100px_rgb(0_0_0/0.035)] active:scale-[0.98] dark:hover:shadow-[inset_0_0_0_100px_rgb(255_255_255/0.05)]"
-      // The tour's last step lights it.
-      data-voice-mic
       onClick={() => {
         onOpen?.();
         setAccountVoiceOpen(true);
       }}
       type="button"
     >
-      <span aria-hidden className="voice-edge" />
+      <span aria-hidden className="rainbow-edge" />
       {/* As tall as the two lines beside it, so the ring keeps its height
           on the rail. */}
       <span className="flex size-7 shrink-0 items-center justify-center">
@@ -52,10 +50,7 @@ export function VoiceCard({
         className="flex min-w-0 flex-col text-left leading-tight"
         data-label
       >
-        {/* A light sweeps across it on hover. */}
-        <span className="voice-shimmer-text truncate font-semibold">
-          {m.voice_card_title()}
-        </span>
+        <span className="truncate font-semibold">{m.voice_card_title()}</span>
         <span className="t-meta truncate text-fg-muted">
           {m.voice_card_hint()}
         </span>

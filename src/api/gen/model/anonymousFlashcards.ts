@@ -16,9 +16,12 @@ export interface AnonymousFlashcards {
   author: MaterialAuthor;
   cards: Card[];
   color: UserColor;
+  description?: string;
+  hasCoverImage?: boolean;
   id: string;
   name: string;
   privacy: Privacy;
   provenance?: Provenance;
+  tags?: string[];
   updatedAt: string;
 }

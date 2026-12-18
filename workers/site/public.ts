@@ -21,11 +21,17 @@ import {
  *   GET /p/{quizzes|flashcards|notes}/{token}/assets/{assetId} → image bytes
  *   GET /p/{quizzes|flashcards|notes}/{token}/models/{assetId} → model JSON on demand
  *   GET /p/notes/{token}/assets/{assetId} → 302 to the audio's link
+ *   GET /p/{kind}/{token}/images/cover → current uploaded banner
+ *   GET /p/workspaces/{token}/thumbnails/{ref} → a small WebP
  *   GET /p/{quizzes|notes}/{token}/boards/{assetId} → a board's board JSON
  */
 
+const COVER_ROUTE =
+  /^\/p\/(workspaces|quizzes|flashcards|notes)\/([^/]+)\/(images)\/(cover)$/;
 const ROUTE =
   /^\/p\/(quizzes|flashcards|notes)\/([^/]+)\/(assets|boards|models)\/(asset_[A-Za-z0-9_-]{1,64})$/;
+const THUMBNAIL_ROUTE =
+  /^\/p\/(workspaces)\/(ws_[\w-]+\.[\w-]+)\/(thumbnails)\/([a-f0-9]{32})$/;
 /** Workers Cache (wrangler.jsonc) keeps a shared render for five minutes and
  * answers repeats without running the Worker; browsers revalidate every time,
  * so an unshared item disappears once the cached copy expires. */
@@ -109,14 +115,20 @@ async function bounded(
   return bytes;
 }
 
+/** `production`: the production app on its own origin, whose share banners
+ * search engines may index (Epo 2026-12-17). */
 export async function handlePublicRequest(
   request: Request,
   apiOrigin: string,
   secret: string,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  production: boolean
 ): Promise<Response> {
   const url = new URL(request.url);
-  const match = url.pathname.match(ROUTE);
+  const match =
+    url.pathname.match(ROUTE) ??
+    url.pathname.match(THUMBNAIL_ROUTE) ??
+    url.pathname.match(COVER_ROUTE);
   if (!match) return error(404);
   const [, kind, token, route, assetId] = match;
   // A drawn canvas's or sample answer's board, a quiz's (boardAsset.ts).
@@ -186,9 +198,19 @@ export async function handlePublicRequest(
   }
   if (typeof asset.url !== 'string' || typeof asset.contentType !== 'string')
     return error(503);
-  if (kind === 'notes' && AUDIO_TYPES.has(asset.contentType))
+  if (
+    route === 'assets' &&
+    kind === 'notes' &&
+    AUDIO_TYPES.has(asset.contentType)
+  )
     return respond(null, 302, { Location: asset.url });
-  if (!IMAGE_TYPES.has(asset.contentType)) return error(503);
+  const thumbnail = route === 'thumbnails';
+  if (
+    thumbnail
+      ? asset.contentType !== 'image/webp'
+      : !IMAGE_TYPES.has(asset.contentType)
+  )
+    return error(503);
   const image = await fetcher(asset.url, {
     signal: AbortSignal.timeout(20_000),
   });
@@ -196,9 +218,14 @@ export async function handlePublicRequest(
     await image.body?.cancel();
     return error(503);
   }
-  const response = respond(await bounded(image.body, ASSET_LIMIT), 200, {
-    'Cache-Control': SHARED_CACHE,
-    'Content-Type': asset.contentType,
-  });
+  const response = respond(
+    await bounded(image.body, thumbnail ? 128 * 1024 : ASSET_LIMIT),
+    200,
+    {
+      'Cache-Control': SHARED_CACHE,
+      'Content-Type': asset.contentType,
+    }
+  );
+  if (production && route === 'images') response.headers.delete('X-Robots-Tag');
   return head(response);
 }

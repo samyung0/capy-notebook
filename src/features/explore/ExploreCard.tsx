@@ -145,6 +145,16 @@ export const ExploreCard = memo(function ExploreCard({
       className="@container block rounded-card transition-[translate,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2"
     >
       <ExploreCardFace face={face} match={match} />
+      {item.description && (
+        <p className="wrap-anywhere mt-2 line-clamp-2 px-0.5 text-fg-secondary text-sm">
+          {item.description}
+        </p>
+      )}
+      {!!item.tags?.length && (
+        <p className="t-meta mt-1.5 truncate px-0.5 text-fg-muted">
+          {item.tags.map((tag) => '#' + tag).join('  ')}
+        </p>
+      )}
     </Link>
   );
 });

@@ -2940,7 +2940,7 @@ func (s *Store) rateAttemptTx(ctx context.Context, tx pgx.Tx, userID, quizID str
 		if questionWaiting(q) {
 			continue
 		}
-		if err := rateQuestionTx(ctx, tx, userID, mt, q, given, now); err != nil {
+		if err := rateQuestionTx(ctx, tx, userID, mt, q, given, now, false); err != nil {
 			return err
 		}
 	}
@@ -3436,7 +3436,7 @@ func (s *Store) storeGradedQuestionTx(ctx context.Context, tx pgx.Tx, r attemptR
 		return err
 	}
 	mt := r.quiz()
-	if err := logAnswerPartsTx(ctx, tx, r.userID, mt, question, given, answerSourceAssignment, r.id, now, changed); err != nil {
+	if err := logAnswerPartsTx(ctx, tx, r.userID, mt, question, given, answerSourceAssignment, r.id, now, changed, false); err != nil {
 		return err
 	}
 	if r.released == nil || !waited || questionWaiting(question) {

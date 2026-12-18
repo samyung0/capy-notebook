@@ -58,15 +58,19 @@ export const keepsCopyOf = ({
 /** What a copy's row says beyond its room. */
 export type CopyLabel = Pick<
   DeviceCopyRow,
-  'canEditContent' | 'kind' | 'owner' | 'standalone' | 'title'
+  'canEditContent' | 'kind' | 'noteFont' | 'owner' | 'standalone' | 'title'
 >;
 
 export const copyLabel = (
-  material: Pick<Material, 'capabilities' | 'kind' | 'title' | 'workspaceId'>,
+  material: Pick<
+    Material,
+    'capabilities' | 'kind' | 'noteFont' | 'title' | 'workspaceId'
+  >,
   owner: string
 ): CopyLabel => ({
   canEditContent: material.capabilities.canEditContent,
   kind: material.kind,
+  noteFont: material.noteFont,
   owner,
   standalone: !material.workspaceId,
   title: material.title,

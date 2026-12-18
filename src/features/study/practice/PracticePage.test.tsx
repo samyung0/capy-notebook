@@ -18,8 +18,24 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/api/hooks', () => ({
   usePractice: () => ({ data: page.data, isError: false, isPending: false }),
-  useStudyQuestions: () => ({ data: undefined }),
-  useStudyTopics: () => ({ data: undefined }),
+  useStudyHistory: () => ({ data: { pages: [{ items: [] }] } }),
+  useStudyTopics: () => ({
+    data: {
+      topics: [
+        {
+          asked: 10,
+          group: 'topic',
+          label: 'familiar',
+          name: 'Osmosis',
+          partial: 1,
+          right: 6,
+          topicId: 't1',
+          unattempted: 2,
+          wrong: 3,
+        },
+      ],
+    },
+  }),
   useTopics: () => ({
     data: [
       { description: '', fileIds: [], id: 't1', name: 'Osmosis', order: 0 },
@@ -90,13 +106,15 @@ const render = () =>
     </QueryClientProvider>
   );
 
-it('shows a member Suggested, their own review and every quiz with their best', () => {
+it('shows a member topic progress, their own review and every quiz with their best', () => {
   page.kind = 'class';
   page.role = 'viewer';
   page.data = practice();
   const html = render();
-  expect(html).toContain(m.practice_suggested());
-  expect(html).toContain(m.review_reason_tricky_missed({ missed: 3 }));
+  expect(html).toContain(m.topic_label_familiar());
+  expect(html).toContain(m.review_items({ count: 12 }));
+  expect(html).toContain(m.practice_col_size());
+  expect(html).toContain('viewBox="0 0 810 336"');
   expect(html).toContain(m.practice_review_name({ topic: 'Osmosis' }));
   expect(html).toContain(m.practice_only_you());
   expect(html).toContain('Osmosis check');
@@ -122,7 +140,7 @@ it("shows a class's owner how members use each quiz", () => {
   expect(html).not.toContain(m.workspace_members_count({ count: 6 }));
   expect(html).toContain(m.practice_tried_of({ members: 6, tried: 5 }));
   expect(html).toContain('62%');
-  expect(html).not.toContain(m.practice_suggested());
+  expect(html).not.toContain(m.topic_label_familiar());
   expect(html).not.toContain(m.practice_only_you());
 });
 
@@ -131,9 +149,9 @@ it('lets the owner of a personal workspace practise, add and edit', () => {
   page.role = 'owner';
   page.data = practice();
   const html = render();
-  expect(html).toContain(m.practice_suggested());
-  expect(html).toContain(m.practice_practise());
-  expect(html).toContain(m.practice_add());
+  expect(html).toContain(m.practice_start());
+  expect(html).toContain(m.dashboard_make_quiz());
+  expect(html).toContain(m.study_analysis());
   expect(html).not.toContain(m.practice_col_average());
 });
 

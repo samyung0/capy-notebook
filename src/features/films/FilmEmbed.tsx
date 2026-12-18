@@ -2,8 +2,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense, useRef, useState } from 'react';
 import { useFile, useFileLinks } from '@/api/hooks';
 import type { FilmDisplay } from '@/api/types';
-import { Skeleton } from '@/components/ui/feedback';
 import { useNearScreen } from '@/features/collaboration/useNearScreen';
+import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { mediaWidth } from '@/features/materials/document';
 import { MediaFrame } from '@/features/materials/MediaFrame';
@@ -13,8 +13,6 @@ import type { FilmForm } from './cmv';
 import { originalDisplay } from './FilmSettings';
 
 const FilmView = lazy(() => import('./FilmView'));
-
-const loading = <Skeleton className="aspect-video w-full rounded-none" />;
 
 /** A film shown in place, view-only: a note's film block, a canvas card (Epo
  * 2026-11-27). A live link to its file, read with the reader's own access: a
@@ -65,6 +63,9 @@ export function FilmEmbed({
     hideControls: hideControls ?? defaults.hideControls,
     transparent: transparent ?? defaults.transparent,
   };
+  const loading = (
+    <FilmPlaceholder hideControls={contain || display.hideControls} />
+  );
   const player = (
     <div
       className={cn(contain && 'size-full')}

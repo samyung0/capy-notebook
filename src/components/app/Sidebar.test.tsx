@@ -4,7 +4,6 @@ import { expect, it, vi } from 'vitest';
 import { m } from '@/i18n';
 
 const route = vi.hoisted(() => ({ pathname: '/' }));
-const recording = vi.hoisted(() => ({ type: null as string | null }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     'aria-label': label,
@@ -53,9 +52,6 @@ vi.mock('@/features/guide/GettingStartedRow', () => ({
   GettingStartedRow: () => null,
 }));
 vi.mock('./SearchDialog', () => ({ SearchDialog: () => null }));
-vi.mock('@/features/workspace/chat/voiceRecording', () => ({
-  recordingType: () => recording.type,
-}));
 vi.mock('./ProfileMenu', () => ({
   ProfileMenu: () => null,
   ProfileRow: () => null,
@@ -101,16 +97,25 @@ it('marks Explore, not Question banks, on a bank reached because it is public', 
   );
   publicBank.id = 'bk_pub';
   route.pathname = '/question-banks/bk_pub';
-  // Explore sits with Search and Notifications (Epo 2026-12-06).
   const html = renderToStaticMarkup(<Sidebar account />);
   expect(row(html, '/question-banks')).not.toContain('bg-action');
   expect(row(html, '/explore')).toContain('bg-action');
-  expect(html.indexOf('href="/explore"')).toBeGreaterThan(
-    html.indexOf('href="/notifications"')
-  );
-  expect(html.indexOf('href="/explore"')).toBeLessThan(
-    html.indexOf('href="/"')
-  );
+});
+
+it('features Explore between the tools and account footer on desktop and in the drawer', () => {
+  route.pathname = '/';
+  for (const onNavigate of [undefined, vi.fn()]) {
+    const html = renderToStaticMarkup(
+      <Sidebar account onNavigate={onNavigate} />
+    );
+    expect(row(html, '/explore')).toContain('rainbow-edge');
+    expect(html.indexOf('href="/explore"')).toBeGreaterThan(
+      html.indexOf('href="/question-banks"')
+    );
+    expect(html.indexOf('href="/explore"')).toBeLessThan(
+      html.indexOf(m.profile_menu_settings())
+    );
+  }
 });
 
 it('marks Question banks on a public bank while Explore is off, and on a path that does not decode', () => {

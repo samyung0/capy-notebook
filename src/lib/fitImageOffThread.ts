@@ -2,7 +2,7 @@ import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import { ImageUnreadableError, imageLimit } from '@/lib/fitImage';
 import { pngFromSvg } from '@/lib/svgImage';
-import { modelFile } from './modelPicture';
+import { hasModel } from './modelPicture';
 
 export interface FitRequest {
   file: File;
@@ -33,7 +33,7 @@ export async function fitImageOffThread(
     signal,
   }: { maxSide?: number; quality?: number; signal?: AbortSignal } = {}
 ) {
-  if (modelFile(picked)) {
+  if (await hasModel(picked)) {
     signal?.throwIfAborted();
     if (picked.size > maxBytes)
       throw new CopyError(

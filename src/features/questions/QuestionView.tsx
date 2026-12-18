@@ -186,7 +186,13 @@ function Figure({
 }
 export const BlockView = QuestionBlockView;
 
-export function AnswerView({ part }: { part: QuestionPart }) {
+export function AnswerView({
+  part,
+  order,
+}: {
+  part: QuestionPart;
+  order?: number[];
+}) {
   const answer = part.answer;
   if (answer.type === 'coding')
     return part.itemResults
@@ -204,16 +210,17 @@ export function AnswerView({ part }: { part: QuestionPart }) {
   if (answer.type === 'mcq')
     return (
       <ol className="grid gap-1">
-        {[...answer.correct]
-          .sort((a, b) => a - b)
-          .map((i) => (
-            <li className="flex gap-3" key={i}>
-              <span className="text-fg-muted">
-                {String.fromCharCode(65 + i)}.
-              </span>
-              <TextView text={answer.options[i] ?? ''} />
-            </li>
-          ))}
+        {shownOptions({ ...answer, order }).map(
+          ({ index, text }, i) =>
+            answer.correct.includes(index) && (
+              <li className="flex gap-3" key={i}>
+                <span className="text-fg-muted">
+                  {String.fromCharCode(65 + i)}.
+                </span>
+                <TextView text={text} />
+              </li>
+            )
+        )}
       </ol>
     );
   if (answer.type === 'short' || answer.type === 'open') {
@@ -269,6 +276,68 @@ export function AnswerView({ part }: { part: QuestionPart }) {
         ))}
       </ul>
     );
+}
+
+/** The authored answer, without scoring or changing the learner's inputs. */
+export function PartAnswerKey({
+  part,
+  order,
+  solution,
+}: {
+  part: QuestionPart;
+  order?: number[];
+  solution: ReactNode;
+}) {
+  return (
+    <div className="min-w-0 space-y-1 text-fg-secondary text-sm">
+      {/* Long answers and drawings have a marking scheme and optional sample. */}
+      {!modelMarked(part.answer.type) && (
+        <>
+          <h4 className="font-content-heading text-fg-muted text-xs">
+            {m.question_ui_answer()}
+          </h4>
+          <div>
+            <AnswerView order={order} part={part} />
+          </div>
+        </>
+      )}
+      {part.markscheme && (
+        <>
+          <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
+            {m.question_ui_marking_scheme()}
+          </h4>
+          <ul className="space-y-1">
+            {part.markscheme.map((item, i) => (
+              <li className="flex items-baseline gap-4" key={i}>
+                <TextView className="min-w-0 flex-1" marks text={item.text} />
+                <span className="shrink-0 text-fg-muted text-sm">
+                  [{item.marks}]
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hasSample(part) && (
+        <>
+          <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
+            {m.question_ui_sample_answer_heading()}
+          </h4>
+          <div>
+            <SampleView part={part} />
+          </div>
+        </>
+      )}
+      {part.solution.length > 0 && (
+        <details open>
+          <summary className="cursor-pointer pt-2 font-content-heading">
+            {m.question_ui_worked_solution()}
+          </summary>
+          <div className="mt-2 space-y-3">{solution}</div>
+        </details>
+      )}
+    </div>
+  );
 }
 
 export const optionLetter = (index: number) => String.fromCharCode(65 + index);
@@ -564,65 +633,14 @@ export function QuestionView({
     <>
       {renderKey?.(part)}
       {review && isAuthoredPart(part) && (
-        <div className="col-start-2 min-w-0 space-y-1 text-fg-secondary text-sm">
-          {/* A long or canvas part's key is its marking scheme; its sample
-              answer opens the Solution. */}
-          {!modelMarked(part.answer.type) && (
-            <>
-              <h4 className="font-content-heading text-fg-muted text-xs">
-                {m.question_ui_answer()}
-              </h4>
-              <div>
-                <AnswerView part={part} />
-              </div>
-            </>
-          )}
-          {part.markscheme && (
-            <>
-              <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
-                {m.question_ui_marking_scheme()}
-              </h4>
-              <ul className="space-y-1">
-                {part.markscheme.map((item, i) => (
-                  <li className="flex items-baseline gap-4" key={i}>
-                    <TextView
-                      className="min-w-0 flex-1"
-                      marks
-                      text={item.text}
-                    />
-                    <span className="shrink-0 text-fg-muted text-sm">
-                      [{item.marks}]
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {hasSample(part) && (
-            <>
-              <h4 className="pt-2 font-content-heading text-fg-muted text-xs">
-                {m.question_ui_sample_answer_heading()}
-              </h4>
-              <div>
-                <SampleView part={part} />
-              </div>
-            </>
-          )}
-          {part.solution.length > 0 && (
-            // Editors check solutions, so they start open here;
-            // learners' after-submit review keeps them collapsed.
-            <details open>
-              <summary className="cursor-pointer pt-2 font-content-heading">
-                {m.question_ui_worked_solution()}
-              </summary>
-              <div className="mt-2 space-y-3">
-                {blocks(part.solution, {
-                  partId: part.id,
-                  solution: true,
-                })}
-              </div>
-            </details>
-          )}
+        <div className="col-start-2 min-w-0">
+          <PartAnswerKey
+            part={part}
+            solution={blocks(part.solution, {
+              partId: part.id,
+              solution: true,
+            })}
+          />
         </div>
       )}
     </>

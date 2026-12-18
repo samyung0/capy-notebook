@@ -35,8 +35,15 @@ func TestModelPictureUploadAndCopy(t *testing.T) {
 		rec, start := createUpload(t, h, uploads, "u_editor", map[string]any{"name": "structure.model.png", "purpose": "image", "sizeBytes": len(raw), "contentType": "image/png", "model3d": true})
 		expectStatus(t, rec, 201, "model upload")
 		putMemory(t, mem, start, "image/png", raw)
+		pending, err := st.GetEditorAssetUpload(ctx, start.UploadID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		rec = completeUpload(t, h, uploads, "u_editor", start.UploadID)
 		expectStatus(t, rec, 201, "complete")
+		if _, _, ok := mem.Object(pending.ObjectPath); ok {
+			t.Fatal("the combined upload stayed in incoming/")
+		}
 		var asset struct{ AssetID string }
 		if err := json.Unmarshal(rec.Body.Bytes(), &asset); err != nil {
 			t.Fatal(err)
@@ -66,6 +73,9 @@ func TestModelPictureUploadAndCopy(t *testing.T) {
 	}
 	id := upload(modelData)
 	upload(fmt.Sprintf(`{"assetId":%q}`, id))
+	rec, early := createUpload(t, h, uploads, "u_editor", map[string]any{"name": "structure.model.png", "purpose": "image", "sizeBytes": 400, "contentType": "image/png", "model3d": true})
+	expectStatus(t, rec, 201, "model upload")
+	expectStatus(t, completeUpload(t, h, uploads, "u_editor", early.UploadID), 409, "complete before the bytes")
 }
 
 func TestSubmittedModelPictureSurvivesAnotherDone(t *testing.T) {
@@ -102,4 +112,56 @@ func TestSubmittedModelPictureSurvivesAnotherDone(t *testing.T) {
 	}
 	id := save(modelData)
 	save(fmt.Sprintf(`{"drawingId":%q,"sourceId":"hashA"}`, id))
+}
+
+// A board points to its question canvas's pictures (Epo 2026-12-10). A 3D one
+// pasted onto the board again is copied by reference, as the board's own are.
+func TestADrawingCopiesItsQuestionsModelPicture(t *testing.T) {
+	h, st, _, mem := openGradingAPIWithBlob(t, "full")
+	ctx := context.Background()
+	assignment := drawingAssignment(t, h, "ai_approve")
+	attempt := startDrawingAttempt(t, h, assignment, "u_viewer")
+	var material string
+	if err := st.Pool().QueryRow(ctx, `SELECT id FROM materials WHERE assignment_id=$1`, assignment).Scan(&material); err != nil {
+		t.Fatal(err)
+	}
+	still, model := testPNG(108), fmt.Sprintf("%-256s", modelData)
+	key := "editor-assets/" + material + "/teacher.model.png"
+	for k, body := range map[string][]byte{key: still, key + ".json": []byte(model)} {
+		if _, err := mem.PutObjectOnce(ctx, k, bytes.NewReader(body), "application/octet-stream", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asset := "asset_model_teacher_" + attempt
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO editor_assets
+		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
+		VALUES ($1,$2,'u_owner','u_owner','picture','image',$3,'image/png',$4,'ready',now())`,
+		asset, material, key, len(still)+len(model)+12); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE assignments SET questions =
+		jsonb_set(questions, '{0,parts,0,blocks,1,pictures}', jsonb_build_object('hashQ', $2::text)) WHERE id=$1`,
+		assignment, asset); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/assignment-attempts/" + attempt + "/drawings/draw-a"
+	rec := doReq(t, h, http.MethodPut, path, "u_viewer", drawingDone(t))
+	expectStatus(t, rec, 200, "Done")
+	var saved struct{ ID string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	done := drawingDone(t)
+	done["pictures"] = []map[string]any{{"sourceId": "hashB", "data": modelUpload(still, fmt.Sprintf(`{"drawingId":%q,"sourceId":"hashQ"}`, saved.ID))}}
+	expectStatus(t, doReq(t, h, http.MethodPut, path, "u_viewer", done), 200, "Done with the question's picture pasted")
+	stale := drawingDone(t)
+	stale["pictures"] = []map[string]any{{"sourceId": "hashC", "data": modelUpload(still, fmt.Sprintf(`{"drawingId":%q,"sourceId":"gone"}`, saved.ID))}}
+	expectStatus(t, doReq(t, h, http.MethodPut, path, "u_viewer", stale), 404, "Done with a picture its source no longer holds")
+	pics, err := st.DrawingPictures(ctx, saved.ID)
+	if err != nil || len(pics) != 1 {
+		t.Fatalf("pictures %v %v", pics, err)
+	}
+	if content, _, ok := mem.Object(pics[0].Object.Key + ".json"); !ok || string(content) != model {
+		t.Fatal("wrong model")
+	}
 }

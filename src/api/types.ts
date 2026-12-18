@@ -140,6 +140,7 @@ export type {
   MicrosoftDriveHost,
   MoveFilesReq,
   NoteChange,
+  NoteFont,
   Notification as AppNotification,
   NotificationCountOutputBody as NotificationCount,
   NotificationPage,
@@ -411,6 +412,7 @@ export type {
   Cover as CoverConfig,
   LearningOverview,
   LearningRow,
+  LearningSession,
   LearningWorkspace,
   MemberActivity,
   MemberAssignment,
@@ -499,6 +501,7 @@ export type HistoryStatus = HistoryRow['status'];
 export interface HistoryParams {
   dir?: 'asc';
   kinds?: HistoryKind[];
+  materialId?: string;
   sort?: HistorySort;
   statuses?: HistoryStatus[];
   workspaceIds?: string[];

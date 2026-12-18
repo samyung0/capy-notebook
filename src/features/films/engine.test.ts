@@ -43,3 +43,36 @@ describe('webGpuReady', () => {
     expect(navigator.gpu.requestAdapter).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('drawn films in a note', () => {
+  it('yields between engines, skips unmounted films and continues after failure', async () => {
+    const { loadNoteEngine } = await page();
+    const idle: (() => void)[] = [];
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => idle.push(run));
+    const frames: EventTarget[] = [];
+    vi.stubGlobal('document', {
+      body: { append: (frame: EventTarget) => frames.push(frame) },
+      createElement: () =>
+        Object.assign(new EventTarget(), {
+          contentWindow: { engine: Promise.resolve({}) },
+          remove: vi.fn(),
+        }),
+    });
+    const first = loadNoteEngine(() => false);
+    const skipped = loadNoteEngine(() => true);
+    const last = loadNoteEngine(() => false);
+    await Promise.resolve();
+    expect(frames).toHaveLength(1);
+    frames[0].dispatchEvent(new Event('error'));
+    await expect(first).rejects.toBeInstanceOf(Event);
+    idle.shift()!();
+    await expect(skipped).resolves.toBeUndefined();
+    expect(frames).toHaveLength(1);
+    idle.shift()!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(frames).toHaveLength(2);
+    frames[1].dispatchEvent(new Event('load'));
+    await expect(last).resolves.toMatchObject({ engine: {} });
+  });
+});

@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { finishOfficeEntry, keepOfficeEntry } from './officeStartup';
 
 /** Whether a route asked for the open's code (before then nothing started). */
 let requested = false;
@@ -17,7 +18,9 @@ export function prefetchOffice(
   requested = true;
   import('./prefetchOfficeFile')
     .then(({ prefetchOfficeFile }) => prefetchOfficeFile(qc, fileId, load))
-    .catch(() => undefined);
+    .catch(() => {
+      if (!load.preload) finishOfficeEntry(fileId);
+    });
 }
 
 /**
@@ -28,6 +31,7 @@ export function prefetchOffice(
  * now, if any) tell the open instead.
  */
 export function leaveOfficeFile(fileId: string | undefined) {
+  if (fileId) finishOfficeEntry(fileId);
   if (!(requested && fileId)) return;
   import('./prefetchOfficeFile')
     .then(({ leaveSourceOpen }) => leaveSourceOpen(fileId))
@@ -35,6 +39,7 @@ export function leaveOfficeFile(fileId: string | undefined) {
 }
 
 export function stayOnOfficeFile(fileId: string | undefined) {
+  keepOfficeEntry(fileId);
   if (!requested) return;
   import('./prefetchOfficeFile')
     .then(({ keepSourceOpen }) => keepSourceOpen(fileId))

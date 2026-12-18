@@ -1,4 +1,9 @@
-import { verifiedShareID, verifiedShareToken } from '../../src/lib/shareLink';
+import {
+  indexableShare,
+  PRODUCTION_APP,
+  verifiedShareID,
+  verifiedShareToken,
+} from '../../src/lib/shareLink';
 import type { ShareKind } from '../../src/share/state';
 import { handlePublicRequest, SHARED_CACHE } from './public';
 import {
@@ -18,6 +23,7 @@ type SiteBindings = Pick<
 > & {
   ASSETS: Pick<Cloudflare.Env['ASSETS'], 'fetch'>;
 };
+const SITEMAP_PAGE = /^\?page=[1-9]\d{0,4}$/;
 const SHARE_PAGE = /^\/share\/(quizzes|flashcards|notes)\/([^/]+)$/;
 
 export function trustedOrigin(value: string): string {
@@ -224,6 +230,65 @@ export async function handleSiteRequest(
 ): Promise<Response> {
   const start = Date.now();
   const url = new URL(request.url);
+  // Only UAT routes robots.txt through the Worker. Production serves public/robots.txt.
+  if (url.pathname === '/robots.txt')
+    return new Response(
+      request.method === 'HEAD' ? null : 'User-agent: *\nDisallow: /\n',
+      {
+        headers: headers({ 'Content-Type': 'text/plain; charset=utf-8' }),
+      }
+    );
+  if (url.pathname === '/sitemap.xml') {
+    if (
+      url.origin !== PRODUCTION_APP ||
+      trustedOrigin(env.APP_ORIGIN) !== PRODUCTION_APP ||
+      (url.search && !SITEMAP_PAGE.test(url.search))
+    )
+      return new Response(null, { headers: headers(), status: 404 });
+    if (request.method !== 'GET' && request.method !== 'HEAD')
+      return new Response(null, {
+        headers: headers({ Allow: 'GET, HEAD' }),
+        status: 405,
+      });
+    try {
+      // Signed per visitor, so the gateway counts each crawler on its own
+      // (Epo 2026-12-17), not every read in the Worker's one bucket.
+      const path = '/api/public/sitemap.xml';
+      const response = await fetcher(
+        `${trustedOrigin(env.API_ORIGIN)}${path}${url.search}`,
+        {
+          headers: {
+            [SHARE_READ_HEADER]: await shareReadHeader(
+              env.SHARE_LINK_SECRET,
+              visitorAddress(request),
+              path
+            ),
+          },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+      if (!response.ok || request.method === 'HEAD')
+        await response.body?.cancel();
+      // A missing page is cached like a page, so repeats never reach Go.
+      if (response.status === 404) {
+        const missing = headers();
+        missing.set('Cache-Control', SHARED_CACHE);
+        return new Response(null, { headers: missing, status: 404 });
+      }
+      if (!response.ok)
+        return new Response(null, { headers: headers(), status: 503 });
+      return new Response(request.method === 'HEAD' ? null : response.body, {
+        headers: {
+          'Cache-Control': SHARED_CACHE,
+          'Content-Type': 'application/xml; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch {
+      return new Response(null, { headers: headers(), status: 503 });
+    }
+  }
   const failure = async (status: number, kind?: ShareKind) => {
     let template: string | undefined;
     if (request.method !== 'HEAD') {
@@ -296,7 +361,9 @@ export async function handleSiteRequest(
         request,
         trustedOrigin(env.API_ORIGIN),
         env.SHARE_LINK_SECRET,
-        fetcher
+        fetcher,
+        url.origin === PRODUCTION_APP &&
+          trustedOrigin(env.APP_ORIGIN) === PRODUCTION_APP
       );
     const isShare = url.pathname.startsWith('/share/');
     if (!(isSummary || isShare)) return await env.ASSETS.fetch(request);
@@ -392,7 +459,7 @@ export async function handleSiteRequest(
         PAGE_POLICY_HEADER,
         await allowTemplateScripts(policy, template)
       );
-      if (data.privacy === 'link')
+      if (!indexableShare(appOrigin, data.privacy))
         responseHeaders.set('X-Robots-Tag', 'noindex, nofollow');
       const pieces = renderSharePagePieces({
         canonical: `${appOrigin}${url.pathname}`,
@@ -456,7 +523,7 @@ export async function handleSiteRequest(
     // pages stay no-store so publishing takes effect at once.
     responseHeaders.set('Cache-Control', SHARED_CACHE);
     responseHeaders.set(IMAGE_POLICY_HEADER, IMAGE_POLICY);
-    if (summary.privacy === 'link')
+    if (!indexableShare(appOrigin, summary.privacy))
       responseHeaders.set('X-Robots-Tag', 'noindex, nofollow');
     const asset = await env.ASSETS.fetch(
       new Request(`${appOrigin}/summary.html`)

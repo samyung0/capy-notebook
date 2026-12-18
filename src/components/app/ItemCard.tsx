@@ -7,6 +7,7 @@ import {
   useContext,
   useRef,
 } from 'react';
+import { useMediaQuery } from 'usehooks-ts';
 import { Card } from '@/components/ui/Card';
 import { CardActions } from '@/components/ui/CardActions';
 import { FileIcon, type FileIconName } from '@/components/ui/FileIcon';
@@ -16,13 +17,9 @@ import { Icon } from '@/components/ui/Icon';
 import type { PickContext } from '@/features/files/useFileSelection';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { ListTable, Td, Th } from './ListTable';
 import type { ListView } from './ListToolbar';
-import {
-  ariaSort,
-  type ColumnSort,
-  SortHeader,
-  sortDirection,
-} from './SortHeader';
+import type { ColumnSort } from './SortHeader';
 import { type Thumbnail, ThumbnailPanel } from './ThumbnailPanel';
 import { WorkspaceCell } from './WorkspaceCell';
 
@@ -218,72 +215,58 @@ export function ItemCard({
   const titleLink = pickable ? undefined : link;
   const titleOpen = pickable ? undefined : onOpen;
   if (view === 'list') {
-    // A dot between the phone line's parts; desktop columns need none.
-    const dot = (
-      <span aria-hidden className="md:hidden">
-        ·
-      </span>
-    );
-    // From md the header's five columns; below it two lines, as To do's phone
-    // rows (Epo 2026-11-26): the title, then workspace · details · time, the
-    // time left out of a row too narrow for it, and the ⋮ beside both. The
-    // phone groups are `md:contents`, so the desktop grid keeps the cells.
+    const location =
+      place ||
+      (workspaceLabel && (
+        <WorkspaceCell
+          className="max-md:gap-1.5 max-md:[&>img]:size-4 max-md:[&>span]:line-clamp-1"
+          iconSrc={workspaceIconSrc}
+          lost={workspaceLost}
+          name={workspaceLabel}
+        />
+      ));
+    const dot = <span aria-hidden>·</span>;
     return (
-      <div
-        className={cn(
-          '@container/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-divider border-b py-2.5 text-sm hover:bg-surface-hover-bg md:gap-3 md:py-2',
-          ITEM_LIST_COLUMNS,
-          selected &&
-            'bg-tint-accent-1/60 frosted:bg-solid-accent-1/25 frosted:hover:bg-solid-accent-1/25 hover:bg-tint-accent-1/60'
-        )}
-        data-item
-        data-item-workspace={workspaceLabel || undefined}
-      >
-        {overlay}
-        <div className="flex min-w-0 flex-col gap-1 md:contents">
-          <div className="flex min-w-0 items-center gap-3.5">
-            {typeof icon === 'string' ? (
-              <FileIcon className="size-4 -translate-y-px" name={icon} />
-            ) : (
-              icon
-            )}
-            <Title
-              className="truncate focus-visible:after:ring-inset"
-              link={titleLink}
-              onOpen={titleOpen}
-            >
-              {title}
-            </Title>
-            {titleNote && (
-              <span className="t-meta -ml-2 min-w-0 shrink-[3] truncate text-fg-muted">
-                · {titleNote}
-              </span>
-            )}
-          </div>
-          <div className="max-md:t-meta flex min-w-0 items-center gap-1.5 whitespace-nowrap max-md:pl-7.5 max-md:text-fg-muted md:contents">
-            <div className="min-w-0 max-md:empty:hidden">
-              {place}
-              {!place && workspaceLabel && (
-                <WorkspaceCell
-                  className="max-md:gap-1.5 max-md:[&>img]:size-4 max-md:[&>span]:line-clamp-1"
-                  iconSrc={workspaceIconSrc}
-                  lost={workspaceLost}
-                  name={workspaceLabel}
-                />
-              )}
-            </div>
-            {(place || workspaceLabel) && details && dot}
+      <ItemRow
+        actions={actions}
+        details={details}
+        meta={meta}
+        overlay={overlay}
+        phoneDetails={
+          <div className="t-meta flex min-w-0 items-center gap-1.5 whitespace-nowrap pl-7.5 text-fg-muted">
+            <div className="min-w-0 empty:hidden">{location}</div>
+            {location && details && dot}
             <p className="shrink-0">{details}</p>
-            <div className="contents max-md:@max-[340px]/row:hidden">
-              {(place || workspaceLabel || details) && meta && dot}
+            <div className="contents @max-[340px]/row:hidden">
+              {(location || details) && meta && dot}
               <p className="shrink-0">{meta}</p>
             </div>
           </div>
+        }
+        place={location}
+        selected={selected}
+        workspace={workspaceLabel}
+      >
+        <div className="flex min-w-0 items-center gap-3.5">
+          {typeof icon === 'string' ? (
+            <FileIcon className="size-4 -translate-y-px" name={icon} />
+          ) : (
+            icon
+          )}
+          <Title
+            className="truncate focus-visible:after:ring-inset"
+            link={titleLink}
+            onOpen={titleOpen}
+          >
+            {title}
+          </Title>
+          {titleNote && (
+            <span className="t-meta -ml-2 min-w-0 shrink-[3] truncate text-fg-muted">
+              · {titleNote}
+            </span>
+          )}
         </div>
-        <div className="relative z-10 -my-2 flex justify-self-end">
-          {actions}
-        </div>
-      </div>
+      </ItemRow>
     );
   }
   // Borderless card: the thumbnail with its ⋮ over the top right corner,
@@ -442,65 +425,121 @@ function Title({
   return <p className={className}>{children}</p>;
 }
 
-/** The list's five columns from md, its header's and every row's: name,
- * workspace, details, date, actions. A row is 36px there, as the Study
- * tables' (Epo 2026-11-13, 2026-11-26). */
-export const ITEM_LIST_COLUMNS =
-  'md:grid-cols-[minmax(200px,2.4fr)_minmax(160px,2fr)_1.5fr_1fr_40px]';
+const InItemTable = createContext(false);
+
+/** A wide list uses native table cells. On phones the title and its
+ * second line share the space beside the menu. */
+export function ItemRow({
+  actions,
+  children,
+  details,
+  meta,
+  overlay,
+  phoneDetails,
+  place,
+  selected,
+  workspace,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+  details?: ReactNode;
+  meta: ReactNode;
+  overlay?: ReactNode;
+  phoneDetails?: ReactNode;
+  place?: ReactNode;
+  selected?: boolean;
+  workspace?: string;
+}) {
+  const table = useContext(InItemTable);
+  const row = {
+    className: cn(
+      'relative hover:bg-surface-hover-bg',
+      !table &&
+        '@container/row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-divider border-b py-2.5 text-sm',
+      selected &&
+        'bg-tint-accent-1/60 frosted:bg-solid-accent-1/25 frosted:hover:bg-solid-accent-1/25 hover:bg-tint-accent-1/60'
+    ),
+    'data-item': true,
+    'data-item-workspace': workspace || undefined,
+  };
+  const menu = (
+    <div className="relative z-10 -my-2 flex justify-end">{actions}</div>
+  );
+  if (!table)
+    return (
+      <div {...row}>
+        {overlay}
+        <div className="flex min-w-0 flex-col gap-1">
+          {children}
+          {phoneDetails}
+        </div>
+        {menu}
+      </div>
+    );
+  return (
+    <tr {...row}>
+      <Td className="overflow-visible">
+        {overlay}
+        {children}
+      </Td>
+      <Td className="whitespace-normal">{place}</Td>
+      <Td>{details}</Td>
+      <Td>{meta}</Td>
+      <Td className="px-0">{menu}</Td>
+    </tr>
+  );
+}
 
 /** A list column's label, or a label that sorts the list by `sort`. */
 export type ItemColumn<S extends string> = string | { label: string; sort: S };
 
-/** Grid, or a list in Billing's table design (muted header, divider rows,
- * full width) with a header row for the four text columns; the fifth column
- * holds the actions. With `sorting` the columns that name a sort order the
- * list from the header (only from md, where it shows). */
 export function ItemList<S extends string = string>({
   view,
   columns,
   sorting,
+  tableId,
   children,
 }: {
   view: ListView;
   columns: [ItemColumn<S>, ItemColumn<S>, ItemColumn<S>, ItemColumn<S>];
   sorting?: ColumnSort<S>;
+  tableId: string;
   children: ReactNode;
 }) {
+  const wide = useMediaQuery('(min-width: 768px)');
   if (view === 'grid') return <ItemGrid>{children}</ItemGrid>;
+  if (!wide) return <div>{children}</div>;
   return (
-    <div>
-      <div
-        className={cn(
-          // The Study tables' header (`Th`): muted semibold, 6px above and
-          // below (Epo 2026-11-26).
-          't-meta hidden border-divider border-b py-1.5 font-semibold text-fg-muted md:grid md:items-center md:gap-3',
-          ITEM_LIST_COLUMNS
-        )}
-      >
-        {columns.map((column) =>
-          typeof column === 'string' || !sorting ? (
-            <div key={typeof column === 'string' ? column : column.label}>
-              {typeof column === 'string' ? column : column.label}
-            </div>
-          ) : (
-            <div
-              aria-sort={ariaSort(sortDirection(sorting, column.sort))}
-              className="min-w-0"
-              key={column.label}
-              role="columnheader"
-            >
-              <SortHeader
-                label={column.label}
-                sorting={sorting}
-                value={column.sort}
-              />
-            </div>
-          )
-        )}
-        <div />
-      </div>
-      {children}
-    </div>
+    <ListTable className="min-w-[640px] table-fixed" tableId={tableId}>
+      <thead>
+        <tr>
+          {columns.map((column, i) => {
+            const label = typeof column === 'string' ? column : column.label;
+            return (
+              <Th
+                className={cn(
+                  i === 0 && 'w-[33%]',
+                  i === 1 && 'w-[27%]',
+                  i === 2 && 'w-[19%]'
+                )}
+                key={label}
+                sort={
+                  sorting && typeof column !== 'string'
+                    ? { sorting, value: column.sort }
+                    : undefined
+                }
+              >
+                {label}
+              </Th>
+            );
+          })}
+          <Th className="w-10 px-0" />
+        </tr>
+      </thead>
+      <tbody>
+        <InItemTable.Provider value>{children}</InItemTable.Provider>
+      </tbody>
+    </ListTable>
   );
 }
 

@@ -18,6 +18,9 @@ CI.
 | `scripts/serve-local.mjs` | Serves a local build on HTTPS/HTTP/2 with brotli and the app's cache headers, forwarding `/api/*` to UAT, for `probe.cjs --resolve`. |
 | `scripts/pptx-open.cjs` | Cold PPTX opens in View on UAT, by a click in the Files page or a deep link: both realms' `capy:office:*` marks and requests, each change of what the loaders show, and a screencast of every painted frame (`--frames`). `--extra-fetch <url>` adds a file to the deck's prefetch, to replay an older list on the same connection. The file must be one the probe account can open. |
 | `scripts/pptx-stages.mjs` | From those results: each open's stages (loaders, the frame's boot, the engine, the first slide painted) and their medians. |
+| `scripts/office-open.cjs` | Measures signed-in DOCX, XLSX and PPTX opens, including file delivery and frame timing. Runs Chromium on this machine or inside a temporary container on the UAT app host. |
+| `scripts/office-paths.cjs` | Runs Mac diagnostics on UAT, including signed-link timing, DOCX page reuse, a minimal viewer and startup scheduling experiments. |
+| `scripts/office-gateway.py` | Matches the browser run to UAT gateway access times over SSH by truncated SHA-256 of the request ID. |
 
 ## Running
 
@@ -55,6 +58,74 @@ node bench/app-load/scripts/pptx-stages.mjs click.json
 The probes read `CLERK_SECRET_KEY` and `UAT_OWNER_EMAIL` from the main
 checkout's `deploy/.env.uat` and prints neither. Never route requests through
 Playwright (`context.route`): it turns the HTTP cache off and changes timing.
+
+### Office open
+
+From the main checkout with authorized UAT credentials, run one browser at a
+time across all machines. The account's API rate limit is shared. On a 429
+stop the batch and let the account recover before further measurements.
+The script creates a private workspace, uploads the three repo fixtures with
+parsing off and moves the workspace to Trash on exit. Check for the final
+`workspaceTrashed` entry. The optional remote arguments are the trusted
+`UAT_APP_HOST` SSH destination used by `scripts/uat/apply-ops-roles.sh` and
+the name of a running, disposable `capy-office-bench-*` container there.
+It needs Chromium and a matching `playwright-core` in its working directory.
+The runner pipes the fixtures and a single-use 60-second ticket through SSH.
+Stop the temporary container after the measurement.
+
+```bash
+node bench/app-load/scripts/office-open.cjs baseline 3 > baseline.jsonl
+node bench/app-load/scripts/office-open.cjs links 1 > links.jsonl
+node bench/app-load/scripts/office-open.cjs experiment 4 > early.jsonl
+node bench/app-load/scripts/office-open.cjs skip-deck 4 > selective.jsonl
+node bench/app-load/scripts/office-open.cjs docx-row 4 > row.jsonl
+```
+
+`baseline` measures isolated workbook delivery, the first click on each file,
+repeated switches and then cold and warm deep links. `links` runs only
+the cold and warm deep links. The three experiments
+alternate cold control and treatment order each round. `experiment` starts
+Office boot and format downloads from HTML using a known fixture type.
+`skip-deck` removes the speculative PPTX list on DOCX and XLSX opens.
+`docx-row` requests only the DOCX engine as the file metadata response ends.
+All three changes live only in the test browser.
+
+Each JSON line records setup, a delivery sample or an open. Open times are
+milliseconds since navigation or click. Request tuples give start, end and
+visible transfer bytes. Cross-origin zeroes can reflect unavailable sizes.
+`first` uses the DOCX painted mark and otherwise viewer ready.
+See [the Dec 17 measurements](reports/2026-12-17-office-open.md) for the
+test environment and limitations.
+
+### Office startup experiments
+
+Use the same authorized checkout and run each batch separately. Always save
+each batch to a fresh directory. The `trace` mode keeps the normal HTTP cache
+and UAT document. On the Mac it measures cold versus settled link requests
+and checks the Word layout record before and after reopening.
+
+```bash
+node bench/app-load/scripts/office-paths.cjs trace 3 > office-paths.jsonl
+python3 bench/app-load/scripts/office-gateway.py office-paths.jsonl > gateway.jsonl
+```
+
+The optional second command needs Python 3.11+, SSH access to the UAT app
+host and the run's access logs. Only matching timing records leave the host.
+Use the same command with any completed `office-paths` batch.
+
+- `entry 1` tests the viewer variants over the normal connection.
+- `controlled 3` rotates the full app, delayed idle callbacks and two minimal
+  read-only viewers. One has a known format hint and the other waits for
+  authorized metadata. Chromium receives an 80 ms latency setting and
+  12 Mbps down, 4 Mbps up. Live network variability remains.
+- `focus 3` uses the same profile, delays canvas prefetch alone or sets
+  high priority on the XLSX link, and checks DOCX reopens after packing.
+
+The experiments use CDP on the top-level document response in every arm
+to keep the public UAT HTML and its security headers while selectively
+removing the SPA module and its preload tags in the minimal viewers.
+Each cold sample uses a fresh context. Keep the desktop viewport fixed.
+See [Office startup on the Mac](reports/2026-12-17-office-paths.md).
 
 ## Reports
 

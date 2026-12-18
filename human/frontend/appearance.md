@@ -1,0 +1,1 @@
+- Developer Epo chose (2026-12-17) to highlight Explore in the former mic slot above the main sidebar footer with a static rainbow border to avoid dropped frames. src/components/app/Sidebar.tsx src/styles/tailwind.css

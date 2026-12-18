@@ -31,8 +31,9 @@ const (
 // HistoryRow is one row of Study → History (Epo 2026-11-13): a revision (a
 // review session) or a quiz or flashcard attempt.
 type HistoryRow struct {
-	ID   string      `json:"id"`
-	Kind HistoryKind `json:"kind" enum:"revision,quiz,flashcards"`
+	Outcomes []string    `json:"outcomes,omitempty" doc:"Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."`
+	ID       string      `json:"id"`
+	Kind     HistoryKind `json:"kind" enum:"revision,quiz,flashcards"`
 	// At is a revision's latest answer, or an attempt's latest check or rating.
 	At            time.Time `json:"at"`
 	WorkspaceID   *string   `json:"workspaceId"`
@@ -61,6 +62,7 @@ type HistoryRow struct {
 }
 
 type HistoryParams struct {
+	MaterialID string
 	Sort       string // date, workspace, name, topic, score
 	Ascending  bool
 	Kinds      []string
@@ -138,6 +140,10 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 	attemptWS := "COALESCE(m.workspace_id, m.practice_workspace_id)"
 	args := []any{userID}
 	var where []string
+	if p.MaterialID != "" {
+		args = append(args, p.MaterialID)
+		where = append(where, "h.material_id = $"+strconv.Itoa(len(args)))
+	}
 	if len(p.Kinds) > 0 {
 		args = append(args, p.Kinds)
 		where = append(where, "h.kind = ANY($"+strconv.Itoa(len(args))+")")
@@ -156,6 +162,11 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 			`NOT EXISTS (SELECT 1 FROM workspaces cw WHERE cw.id = h.workspace_id AND cw.kind = 'class'
 				AND (cw.user_id = $1 OR EXISTS (SELECT 1 FROM workspace_members cm
 					WHERE cm.workspace_id = cw.id AND cm.user_id = $1 AND cm.role = 'editor')))`)
+	}
+	// Only the expanded result grid needs the individual outcomes.
+	outcomes := "NULL::text[]"
+	if p.MaterialID != "" {
+		outcomes = "(SELECT " + attemptOutcomesSQL + " FROM attempts a WHERE a.user_id=$1 AND a.id=h.id)"
 	}
 	q := `WITH h AS (
 		SELECT 'revision' AS kind, rs.id::text AS id, rs.last_answer_at AS at, rs.workspace_id,
@@ -182,7 +193,7 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 		FROM attempts a LEFT JOIN materials m ON m.id = a.material_id LEFT JOIN workspaces w ON w.id = ` + attemptWS + `
 		WHERE a.user_id = $1 AND a.kind IN ('quiz', 'flashcards'))
 	SELECT h.kind, h.id, h.at, h.workspace_id, h.workspace_name, h.icon_id, h.icon_asset, h.name, h.material_id, h.group_kind,
-		h.topic_id, h.topics, h.correct, h.total, h.answered, h.served, h.unfinished, h.latest
+		h.topic_id, h.topics, h.correct, h.total, h.answered, h.served, h.unfinished, h.latest, ` + outcomes + `
 	FROM h`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -205,7 +216,7 @@ func (s *Store) historyRows(ctx context.Context, userID string, p HistoryParams,
 		var r HistoryRow
 		var e extra
 		if err := rows.Scan(&r.Kind, &r.ID, &r.At, &r.WorkspaceID, &r.WorkspaceName, &r.IconID, &r.IconAsset, &r.Name, &r.MaterialID, &r.Group,
-			&r.TopicID, &r.Topics, &r.Correct, &r.Total, &r.Answered, &e.served, &e.unfinished, &e.latest); err != nil {
+			&r.TopicID, &r.Topics, &r.Correct, &r.Total, &r.Answered, &e.served, &e.unfinished, &e.latest, &r.Outcomes); err != nil {
 			return nil, err
 		}
 		if r.Topics == nil {

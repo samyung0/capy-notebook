@@ -9,6 +9,7 @@ import type { SummaryTopicLabel } from './summaryTopicLabel.ts';
 
 export interface SummaryTopic {
   asked: number;
+  attempts?: number;
   group: SummaryTopicGroup;
   label: SummaryTopicLabel;
   lastAt?: string;

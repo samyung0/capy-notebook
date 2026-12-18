@@ -13,9 +13,9 @@ import { pagedRows } from '@/api/paged';
 import type { MarkedDrawing } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
 import {
-  ITEM_LIST_COLUMNS,
   ItemCard,
   ItemList,
+  ItemRow,
   ItemSkeletonGrid,
 } from '@/components/app/ItemCard';
 import { ListEnd } from '@/components/app/ListEnd';
@@ -38,7 +38,6 @@ import {
   useDrawingBoard,
 } from '@/features/quizzes/drawing/drawingBoards';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/errors';
 import { materialIconName } from '@/lib/fileIcons';
 import { findWorkspaceIcon, workspaceIconUrl } from '@/lib/icon-catalog';
@@ -199,6 +198,7 @@ export function CanvasTab({
                 m.common_size(),
                 m.note_info_updated(),
               ]}
+              tableId="canvas"
               view={view}
             >
               {canvasItems.map((canvas) => (
@@ -424,15 +424,18 @@ const CanvasRow = memo(function CanvasRow({
 }: CanvasItemProps) {
   const size = formatFileSize(item.bytes);
   return (
-    <div
-      className={cn(
-        'relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-divider border-b py-2 text-sm hover:bg-surface-hover-bg md:gap-3',
-        ITEM_LIST_COLUMNS
-      )}
-      data-item
+    <ItemRow
+      actions={<CanvasMenu item={item} onDelete={onDelete} />}
+      details={size}
+      meta={relativeTime(item.createdAt)}
+      place={
+        item.workspaceName && (
+          <WorkspaceCell iconSrc={workspaceIconSrc} name={item.workspaceName} />
+        )
+      }
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="grid h-12 w-18 shrink-0 place-items-center">
+      <div className="flex min-w-0 items-center gap-3 md:py-2">
+        <div className="grid h-12 w-18 max-w-full shrink-0 place-items-center">
           {item.imageUrl && (
             <img
               alt={m.drawing_answer_image()}
@@ -464,16 +467,6 @@ const CanvasRow = memo(function CanvasRow({
           </span>
         </div>
       </div>
-      <div className="hidden min-w-0 md:block">
-        {item.workspaceName && (
-          <WorkspaceCell iconSrc={workspaceIconSrc} name={item.workspaceName} />
-        )}
-      </div>
-      <p className="hidden md:block">{size}</p>
-      <p className="hidden md:block">{relativeTime(item.createdAt)}</p>
-      <div className="relative z-10 -my-2 flex justify-self-end">
-        <CanvasMenu item={item} onDelete={onDelete} />
-      </div>
-    </div>
+    </ItemRow>
   );
 });

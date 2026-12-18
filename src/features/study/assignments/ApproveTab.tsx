@@ -23,6 +23,11 @@ import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { userToast } from '@/components/ui/userToast';
 import { stripMarks } from '@/features/questions/parseMarkedText';
+import {
+  FullPrompt,
+  PromptSummary,
+  questionLine,
+} from '@/features/questions/QuestionPrompt';
 import { marksText, TextView } from '@/features/questions/QuestionView';
 import {
   hasCoding,
@@ -36,7 +41,6 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy } from '@/lib/errors';
 import { useMediaQuery } from '@/lib/useMediaQuery';
-import { questionLine } from '../practice/practiceText';
 import type { AssignmentsSearch } from '../studyRoutes';
 import {
   ClosedPart,
@@ -243,14 +247,11 @@ export function ApproveTab({
                 </span>
               )}
             </span>
-            <TextView
-              className={cn(
-                'truncate whitespace-nowrap',
-                count === 0 && 'text-fg-muted'
-              )}
-              marks
-              text={questionLine(q.question)}
-            />
+            <span
+              className={cn('flex min-w-0', count === 0 && 'text-fg-muted')}
+            >
+              <PromptSummary question={q.question} />
+            </span>
           </span>
           {count > 0 ? (
             <span className={COUNT}>{count}</span>
@@ -475,11 +476,7 @@ export function ApproveTab({
                   <p className="t-meta text-fg-secondary">
                     {`Q${numberOf(question)} · ${marksText(questionMarks(questionOf(question) as Question))}`}
                   </p>
-                  <TextView
-                    className="font-semibold"
-                    marks
-                    text={questionLine(questionOf(question))}
-                  />
+                  <PromptSummary question={questionOf(question)} />
                 </div>
               )}
             </div>
@@ -1029,6 +1026,7 @@ function MarkForm({
               part={part}
               question={question}
               showKeys
+              whole
             />
           ) : (
             <OpenPart
@@ -1159,10 +1157,13 @@ function AnswerHead({
   name: string;
   question: AssignmentGradedQuestion;
 }) {
+  // Rule-graded answers draw the remaining blocks alongside the answers in ResultBody.
+  const full = question.parts.some((p) => modelMarked(p.answer.type));
   return (
     <>
+      {full && <FullPrompt question={question} />}
       <h2 className="font-semibold leading-snug">
-        <TextView marks text={questionLine(question as Question)} />{' '}
+        {!full && <TextView marks text={questionLine(question)} />}{' '}
         <span className="font-semibold text-fg-muted">
           {`(${marksText(marks)})`}
         </span>

@@ -21,6 +21,14 @@ test('study takes one question at a time and marks it in the list', async ({
   await expect(page.locator('[data-question-id]')).toHaveCount(1);
   await expect(button(page, m.action_previous())).toHaveCount(0);
   await page.getByText('Mitochondria', { exact: true }).click();
+  await button(page, m.quiz_show_answer()).click();
+  const key = page.getByRole('region', {
+    name: m.question_ui_correct_answer(),
+  });
+  await expect(key).toContainText('Mitochondria');
+  await button(page, m.quiz_hide_answer()).click();
+  await expect(key).toBeHidden();
+  // The selected option still scores when the learner explicitly checks.
   await button(page, m.question_ui_check()).click();
   await expect(rows(page).first().locator('svg')).toBeVisible();
   await expect(
@@ -111,6 +119,7 @@ test.describe('taking an assignment', () => {
       name: m.assignment_questions_nav(),
     });
     await expect(strip).toBeVisible({ timeout: 30_000 });
+    await expect(button(page, m.quiz_show_answer())).toHaveCount(0);
     await expect(page.locator('[data-center-header]')).toBeHidden();
     await expect(page.locator('[data-chat-dock]')).toBeHidden();
     await expect(

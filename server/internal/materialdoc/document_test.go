@@ -1057,7 +1057,7 @@ func TestResizableBlocksTakeOnlyTheResizeWidth(t *testing.T) {
 				t.Fatalf("%s width %q: %v", kind, width, err)
 			}
 		}
-		for _, width := range []any{"19%", "101%", float64(50), "50px", "50.5%", "050%", nil} {
+		for _, width := range []any{"19%", "101%", float64(50), "50px", "50.5%", "050%", "1e99%", 1e99, nil} {
 			node := block()
 			node["width"] = width
 			if err := validate(node); err == nil || !strings.Contains(err.Error(), "width must be a whole percentage from 20 to 100") {

@@ -23,8 +23,8 @@ import {
   useContext,
 } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Skeleton } from '@/components/ui/feedback';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
+import { FilmPlaceholder } from '@/features/films/FilmPlaceholder';
 import { CalloutIcon } from '@/features/notes/CalloutIcon';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import {
@@ -474,11 +474,19 @@ function FilmElement(props: SlateElementProps) {
             name="film"
             props={{ fileId, hideControls, transparent, width }}
           >
-            <StaticFilm fileId={fileId} width={width} />
+            <StaticFilm
+              fileId={fileId}
+              hideControls={hideControls}
+              width={width}
+            />
           </Island>
         ) : (
           <Suspense
-            fallback={<Skeleton className="aspect-video w-full rounded-none" />}
+            fallback={
+              <MediaFrame fill interactive width={mediaWidth(width)}>
+                <FilmPlaceholder hideControls={hideControls} />
+              </MediaFrame>
+            }
           >
             <FilmEmbed
               fileId={fileId}

@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Cover } from './cover.ts';
+import type { NoteFont } from './noteFont.ts';
 import type { TagInput } from './tagInput.ts';
 
 export interface UpdateMaterialReq {
@@ -14,6 +15,12 @@ export interface UpdateMaterialReq {
   clearCover?: boolean;
   /** Replaces the card's cover art */
   cover?: Cover;
+  /**
+     * Shown on Explore and shared pages. Empty clears it.
+     * @maxLength 500
+     */
+  description?: string;
+  noteFont?: NoteFont;
   scopeFileNames?: string[];
   scopeTopics?: string[];
   /**

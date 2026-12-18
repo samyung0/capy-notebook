@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { anonymousNoteAssetUrl } from '@/api/anonymous';
 import type { AnonymousNote } from '@/api/types';
 import { PublicByline } from '@/components/app/PublicHeader';
-import { IconButton } from '@/components/ui/IconButton';
 import {
   type MaterialDocument,
   type MaterialValue,
@@ -20,8 +19,9 @@ import {
   HeadingAnchorContext,
   TocSourceContext,
 } from '@/features/materials/staticNodeComponents';
+import { DEFAULT_NOTE_FONT } from '@/features/notes/noteFont';
 import { QuizPageHeader } from '@/features/quizzes/QuizPageHeader';
-import { m } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { PublicEmbed } from './PublicEmbed';
 import { PublicEmbedsContext } from './publicEmbeds';
 import { Reader } from './Reader';
@@ -141,23 +141,6 @@ export function NoteBlocks({
   );
 }
 
-/** Swaps the note between Google Sans Flex Soft and the system font for
- * this browser; main.tsx handles the click, so the server renders it for every
- * visitor. */
-function NoteFontButton() {
-  return (
-    <IconButton
-      className="p-1.5 sm:p-2"
-      data-note-font-toggle=""
-      icon="text"
-      label={m.public_note_font()}
-      size="md"
-      type="button"
-      variant="ghost-hover"
-    />
-  );
-}
-
 /** `/share/notes/{token}`, rendered only by the Worker: everyone gets the same
  * edge-cached HTML, and the browser hydrates just its islands (Island.tsx). */
 export function SharedNote({
@@ -165,22 +148,37 @@ export function SharedNote({
   ...props
 }: NoteProps & { document: MaterialDocument }) {
   const { note } = props;
+  const font = note.noteFont ?? DEFAULT_NOTE_FONT;
   return (
     <Reader
       header={
         <QuizPageHeader
-          actions={<NoteFontButton />}
           byline={
-            <PublicByline author={note.author} updatedAt={note.updatedAt} />
+            <PublicByline
+              author={note.author}
+              description={note.description}
+              tags={note.tags}
+              updatedAt={note.updatedAt}
+            />
           }
           className="px-4 pt-4 sm:px-6 sm:pt-2"
-          title={note.name}
+          title={
+            <span
+              className={cn(
+                font === 'fustat' && 'font-note-fustat',
+                font === 'gsf' && 'font-note-gsf',
+                font === 'system' && 'font-note-system'
+              )}
+            >
+              {note.name}
+            </span>
+          }
           trail={[]}
         />
       }
       sections={props.outline.sections}
     >
-      <div className="px-4 pt-4 pb-8 sm:px-6 sm:pt-6">
+      <div className="px-4 pt-4 pb-8 sm:px-6 sm:pt-6" data-note-font={font}>
         <NoteBlocks document={document} {...props} />
         <MaterialAttributionFooter provenance={note.provenance} />
       </div>

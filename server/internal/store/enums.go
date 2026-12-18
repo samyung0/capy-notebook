@@ -138,6 +138,13 @@ func (MaterialKind) Schema(r huma.Registry) *huma.Schema {
 	return enumRef(r, "MaterialKind", "mindmap", "diagram", "quiz", "flashcards", "note", "canvas")
 }
 
+// NoteFont is a note's reading font in the editor and on its shared page.
+type NoteFont string
+
+func (NoteFont) Schema(r huma.Registry) *huma.Schema {
+	return enumRef(r, "NoteFont", "gsf", "fustat", "system")
+}
+
 // CognitiveLevel is the Depth-of-Knowledge tag on generated quiz questions.
 type CognitiveLevel string
 

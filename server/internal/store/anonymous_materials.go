@@ -25,25 +25,31 @@ const anonymousMaterialFrom = `
 // AnonymousQuiz holds the full questions, keys included: the share handler
 // sends learner views and grades against the keys on the server.
 type AnonymousQuiz struct {
-	ID         string          `json:"id"`
-	Name       string          `json:"name"`
-	Privacy    Privacy         `json:"privacy"`
-	Questions  json.RawMessage `json:"questions"`
-	UpdatedAt  time.Time       `json:"updatedAt"`
-	Provenance *Provenance     `json:"provenance,omitempty"`
-	Author     MaterialAuthor  `json:"author"`
+	Description   string          `json:"description,omitempty"`
+	Tags          []string        `json:"tags,omitempty" nullable:"false"`
+	HasCoverImage bool            `json:"hasCoverImage,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Privacy       Privacy         `json:"privacy"`
+	Questions     json.RawMessage `json:"questions"`
+	UpdatedAt     time.Time       `json:"updatedAt"`
+	Provenance    *Provenance     `json:"provenance,omitempty"`
+	Author        MaterialAuthor  `json:"author"`
 }
 
 // AnonymousFlashcards carries card text only, never the owner's study state.
 type AnonymousFlashcards struct {
-	ID         string             `json:"id"`
-	Name       string             `json:"name"`
-	Privacy    Privacy            `json:"privacy"`
-	Color      UserColor          `json:"color"`
-	Cards      []materialdoc.Card `json:"cards" nullable:"false"`
-	UpdatedAt  time.Time          `json:"updatedAt"`
-	Provenance *Provenance        `json:"provenance,omitempty"`
-	Author     MaterialAuthor     `json:"author"`
+	Description   string             `json:"description,omitempty"`
+	Tags          []string           `json:"tags,omitempty" nullable:"false"`
+	HasCoverImage bool               `json:"hasCoverImage,omitempty"`
+	ID            string             `json:"id"`
+	Name          string             `json:"name"`
+	Privacy       Privacy            `json:"privacy"`
+	Color         UserColor          `json:"color"`
+	Cards         []materialdoc.Card `json:"cards" nullable:"false"`
+	UpdatedAt     time.Time          `json:"updatedAt"`
+	Provenance    *Provenance        `json:"provenance,omitempty"`
+	Author        MaterialAuthor     `json:"author"`
 }
 
 // MaterialAuthor is the owner public pages show next to a shared item.
@@ -70,7 +76,38 @@ func (s *Store) MaterialAuthorOf(ctx context.Context, materialID string) (Materi
 	return author, err
 }
 
+const materialTagNames = `ARRAY(SELECT DISTINCT t.name FROM entity_tags et JOIN tags t ON t.id=et.tag_id
+ WHERE et.material_id=m.id ORDER BY t.name)`
+
+const liveCover = `a.purpose='cover' AND a.status='ready' AND a.trashed_at IS NULL`
+const materialCover = `a.material_id=m.id AND m.cover->>'style'='image' AND a.id=m.cover->>'asset' AND ` + liveCover
+
+// PublicCover rechecks the share when a preview bot fetches the banner.
+// Only the current image qualifies, even if the item also has a custom icon.
+func (s *Store) PublicCover(ctx context.Context, id, kind string) (path, contentType string, err error) {
+	if kind == "workspaces" {
+		err = s.pool.QueryRow(ctx, `SELECT a.object_path, a.content_type
+            FROM workspaces w JOIN users owner ON owner.id=w.user_id
+            JOIN editor_assets a ON a.workspace_id=w.id AND a.material_id IS NULL AND a.id=w.cover->>'asset'
+            WHERE `+summaryAccess+` AND w.cover->>'style'='image' AND `+liveCover, id).Scan(&path, &contentType)
+	} else {
+		materialKind := map[string]string{"notes": "note", "quizzes": "quiz", "flashcards": "flashcards"}[kind]
+		if materialKind == "" {
+			return "", "", ErrNotFound
+		}
+		err = s.pool.QueryRow(ctx, `SELECT a.object_path, a.content_type FROM editor_assets a
+            WHERE EXISTS (SELECT 1 `+anonymousMaterialFrom+` AND `+materialCover+`)`, id, materialKind).Scan(&path, &contentType)
+	}
+	if isNoRows(err) {
+		return "", "", ErrNotFound
+	}
+	return path, contentType, err
+}
+
 type anonymousRow struct {
+	Description   string
+	Tags          []string
+	HasCoverImage bool
 	Material
 	Author MaterialAuthor
 }
@@ -78,8 +115,9 @@ type anonymousRow struct {
 func (s *Store) anonymousMaterial(ctx context.Context, id, kind string) (anonymousRow, error) {
 	var row anonymousRow
 	var provenance []byte
-	err := s.pool.QueryRow(ctx, `SELECT m.id, m.title, m.privacy, m.color, m.content, m.provenance, m.updated_at, `+authorCols+anonymousMaterialFrom, id, kind).
-		Scan(&row.ID, &row.Title, &row.Privacy, &row.Color, &row.Content, &provenance, &row.UpdatedAt, &row.Author.Name, &row.Author.AvatarURL)
+	err := s.pool.QueryRow(ctx, `SELECT m.id, m.title, m.privacy, m.color, m.note_font, m.content, m.provenance, m.updated_at, m.description, `+materialTagNames+`,
+        EXISTS (SELECT 1 FROM editor_assets a WHERE `+materialCover+`), `+authorCols+anonymousMaterialFrom, id, kind).
+		Scan(&row.ID, &row.Title, &row.Privacy, &row.Color, &row.NoteFont, &row.Content, &provenance, &row.UpdatedAt, &row.Description, &row.Tags, &row.HasCoverImage, &row.Author.Name, &row.Author.AvatarURL)
 	if isNoRows(err) {
 		return row, ErrNotFound
 	}
@@ -117,7 +155,7 @@ func (s *Store) AnonymousQuiz(ctx context.Context, id string) (AnonymousQuiz, er
 	if err != nil {
 		return AnonymousQuiz{}, err
 	}
-	return AnonymousQuiz{ID: mt.ID, Name: mt.Title, Privacy: mt.Privacy, Questions: qs, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
+	return AnonymousQuiz{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Description: mt.Description, Tags: mt.Tags, Name: mt.Title, Privacy: mt.Privacy, Questions: qs, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
 }
 
 func (s *Store) AnonymousFlashcards(ctx context.Context, id string) (AnonymousFlashcards, error) {
@@ -129,21 +167,25 @@ func (s *Store) AnonymousFlashcards(ctx context.Context, id string) (AnonymousFl
 	if err != nil {
 		return AnonymousFlashcards{}, err
 	}
-	return AnonymousFlashcards{ID: mt.ID, Name: mt.Title, Privacy: mt.Privacy, Color: mt.Color, Cards: cards, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
+	return AnonymousFlashcards{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Description: mt.Description, Tags: mt.Tags, Name: mt.Title, Privacy: mt.Privacy, Color: mt.Color, Cards: cards, UpdatedAt: mt.UpdatedAt, Provenance: mt.Provenance, Author: mt.Author}, nil
 }
 
 // AnonymousNote is a standalone note's read projection (Plate JSON), which the
 // page renders with the static renderer, and the quizzes and flashcard sets
 // embedded in it.
 type AnonymousNote struct {
-	ID         string           `json:"id"`
-	Name       string           `json:"name"`
-	Privacy    Privacy          `json:"privacy"`
-	Content    json.RawMessage  `json:"content"`
-	UpdatedAt  time.Time        `json:"updatedAt"`
-	Author     MaterialAuthor   `json:"author"`
-	Provenance *Provenance      `json:"provenance,omitempty"`
-	Embeds     []AnonymousEmbed `json:"embeds" nullable:"false"`
+	Description   string           `json:"description,omitempty"`
+	Tags          []string         `json:"tags,omitempty" nullable:"false"`
+	HasCoverImage bool             `json:"hasCoverImage,omitempty"`
+	ID            string           `json:"id"`
+	Name          string           `json:"name"`
+	Privacy       Privacy          `json:"privacy"`
+	Content       json.RawMessage  `json:"content"`
+	UpdatedAt     time.Time        `json:"updatedAt"`
+	Author        MaterialAuthor   `json:"author"`
+	Provenance    *Provenance      `json:"provenance,omitempty"`
+	NoteFont      *NoteFont        `json:"noteFont,omitempty"`
+	Embeds        []AnonymousEmbed `json:"embeds" nullable:"false"`
 }
 
 // AnonymousEmbed is a quiz or flashcard set embedded in a visible note, in the
@@ -173,7 +215,7 @@ func (s *Store) AnonymousNote(ctx context.Context, id string) (AnonymousNote, er
 			sources = append(sources, embed.Provenance)
 		}
 	}
-	return AnonymousNote{ID: mt.ID, Name: mt.Title, Privacy: mt.Privacy, Content: json.RawMessage(mt.Content), UpdatedAt: mt.UpdatedAt, Author: mt.Author,
+	return AnonymousNote{ID: mt.ID, HasCoverImage: mt.HasCoverImage, Description: mt.Description, Tags: mt.Tags, NoteFont: mt.NoteFont, Name: mt.Title, Privacy: mt.Privacy, Content: json.RawMessage(mt.Content), UpdatedAt: mt.UpdatedAt, Author: mt.Author,
 		Provenance: WithEmbedSources(mt.Provenance, sources), Embeds: embeds}, nil
 }
 

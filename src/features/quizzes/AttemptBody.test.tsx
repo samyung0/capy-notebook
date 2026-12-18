@@ -270,3 +270,43 @@ it('an embedded quiz has Reset where a checked question’s Check was, and no co
   await act(async () => root.unmount());
   host.remove();
 });
+
+// A check after Show answer counts as aided (Epo 2026-12-17).
+it('checks a question whose answer was shown as key seen', async () => {
+  // linkedom draws no layout; the shown answer scrolls into view.
+  Object.defineProperty(window.HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: () => {},
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const check = vi.fn(async () => {});
+  await act(async () =>
+    root.render(
+      <AttemptBody
+        control={
+          {
+            check,
+            redo: vi.fn(),
+            run: { answers: {}, checked: [] },
+          } as never
+        }
+        inApp
+        loadAnswer={async () => answered}
+        name="Quiz"
+        questions={[answered]}
+        trail={[]}
+      />
+    )
+  );
+  const button = (text: string) =>
+    [...host.querySelectorAll('button')].find((b) => b.textContent === text) as
+      | HTMLButtonElement
+      | undefined;
+  await act(async () => button(m.quiz_show_answer())?.click());
+  await act(async () => button(m.question_ui_check())?.click());
+  expect(check).toHaveBeenCalledWith('q1', expect.anything(), true);
+  await act(async () => root.unmount());
+  host.remove();
+});

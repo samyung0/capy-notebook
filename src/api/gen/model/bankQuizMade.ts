@@ -10,6 +10,7 @@ import type { Cover } from './cover.ts';
 import type { DroppedAsset } from './droppedAsset.ts';
 import type { Envelope } from './envelope.ts';
 import type { MaterialKind } from './materialKind.ts';
+import type { NoteFont } from './noteFont.ts';
 import type { Privacy } from './privacy.ts';
 import type { Provenance } from './provenance.ts';
 import type { StorageFullBy } from './storageFullBy.ts';
@@ -30,6 +31,7 @@ export interface BankQuizMade {
   contentBytes: number;
   cover?: Cover;
   createdAt: string;
+  description?: string;
   /** Images the copies left out, by the bank question copied: not ready, or no longer there */
   droppedAssets: DroppedAsset[];
   embedCredits?: BankQuizMadeEmbedCredits;
@@ -41,6 +43,7 @@ export interface BankQuizMade {
   lastEditedBy?: string;
   maxDepth: number;
   nodeCount: number;
+  noteFont?: NoteFont;
   parentMaterialId?: string;
   position: number;
   privacy: Privacy;

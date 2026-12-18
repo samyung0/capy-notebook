@@ -230,7 +230,7 @@ test("co-editors' carets, pointers and block selections show until the show-othe
   if (!(block && pointer)) throw new Error('the pointer or its block is gone');
   expect(pointer.x + 2.4).toBeCloseTo(block.x + 0.4 * block.width, 0);
   expect(pointer.y + 2.4).toBeCloseTo(block.y + 0.5 * block.height, 0);
-  await page.goto('/settings?tab=customizations');
+  await page.goto('/settings?tab=editor');
   const shown = page.getByRole('switch', { name: m.settings_show_others() });
   await expect(shown).toBeChecked();
   await shown.click();

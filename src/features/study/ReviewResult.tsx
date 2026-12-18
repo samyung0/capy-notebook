@@ -6,8 +6,7 @@ import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { CardGrid } from '@/features/flashcards/CardView';
 import { ResultCardTile } from '@/features/flashcards/FlashcardResult';
 import { RemovedAssetsContext } from '@/features/materials/MediaAssetView';
-import { TextView } from '@/features/questions/TextView';
-import type { QuestionBlock, TextBlock } from '@/features/questions/types';
+import { PromptSummary } from '@/features/questions/QuestionPrompt';
 import { formatPoints } from '@/features/quizzes/grade';
 import { QuestionRunner } from '@/features/quizzes/QuestionRunner';
 import { getLocale, m } from '@/i18n';
@@ -68,23 +67,6 @@ const ratingOf = (a: ReviewAnswer) => SRS_RATINGS[a.rating - 1];
 /** How well it went, 0 to 1, for the hardest and easiest orders. */
 const scoreOf = (a: ReviewAnswer) =>
   a.kind === 'card' ? (a.rating - 1) / 3 : (a.correct ?? 0) / (a.total || 1);
-
-const blockText = (blocks: QuestionBlock[] = []) =>
-  blocks.find((b): b is TextBlock => b.type === 'text' && b.text.trim() !== '')
-    ?.text;
-
-/** A question's first line of text, from its stem, its groups or else its
- * first part. */
-function questionText(a: ReviewAnswer) {
-  const q = a.question;
-  if (!q) return '';
-  return (
-    blockText(q.stem) ??
-    q.groups?.map((g) => blockText(g.blocks)).find(Boolean) ??
-    q.parts.map((p) => blockText(p.blocks)).find(Boolean) ??
-    ''
-  );
-}
 
 /** "Oct 18, 2026, 4:12 PM · Biology 101 · 11 min". */
 export function reviewResultMeta(s: PastReview) {
@@ -341,10 +323,7 @@ function QuestionRow({ item, n }: { item: ReviewAnswer; n: number }) {
             />
           ))}
         </span>
-        <span className="min-w-0">
-          <span className="line-clamp-2 font-semibold sm:line-clamp-1">
-            {n}. <TextView marks text={questionText(item)} />
-          </span>
+        <PromptSummary prefix={n + '. '} question={item.question}>
           <span className="block text-fg-muted text-xs">
             {item.materialTitle}
             {' · '}
@@ -359,7 +338,7 @@ function QuestionRow({ item, n }: { item: ReviewAnswer; n: number }) {
                   })}
             </span>
           </span>
-        </span>
+        </PromptSummary>
         <span className={cn('font-semibold text-sm', TEXT[tone])}>
           {OUTCOME_LABEL[outcomeOf(item)]()}
         </span>

@@ -79,7 +79,7 @@ export function SortHeader<S extends string>({
   return (
     <button
       className={cn(
-        '-mx-1 -my-1 inline-flex cursor-pointer items-center gap-4 rounded-button px-1 py-1 [text-transform:inherit] hover:text-fg focus-visible:outline-2 focus-visible:outline-action',
+        '-mx-1 -my-1 inline-flex cursor-pointer items-center gap-4 rounded-button px-1 py-1 [text-transform:inherit] hover:text-fg focus-visible:outline-2 focus-visible:outline-action group-data-sized/table:max-w-full',
         !fit && 'max-w-full',
         direction && 'text-fg'
       )}
@@ -93,7 +93,14 @@ export function SortHeader<S extends string>({
       }
       type="button"
     >
-      <span className={cn(!fit && 'min-w-0 truncate')}>{label}</span>
+      <span
+        className={cn(
+          'group-data-sized/table:truncate',
+          !fit && 'min-w-0 truncate'
+        )}
+      >
+        {label}
+      </span>
       <SortChevrons direction={direction} />
     </button>
   );

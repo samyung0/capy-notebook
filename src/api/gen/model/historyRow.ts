@@ -22,6 +22,11 @@ export interface HistoryRow {
   /** @nullable */
   materialId: string | null;
   name: string;
+  /**
+     * Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids.
+     * @nullable
+     */
+  outcomes?: string[] | null;
   status: HistoryRowStatus;
   topicId?: string;
   topics: string[];

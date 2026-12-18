@@ -8,8 +8,18 @@ import {
 
 it("names Study's tabs, Topics being the staff's Overview", () => {
   expect(
-    ['summary', 'topics', 'practice', 'bank', 'history'].every(isStudyTab)
+    [
+      'summary',
+      'topics',
+      'details',
+      'practice',
+      'bank',
+      'analysis',
+      'history',
+    ].every(isStudyTab)
   ).toBe(true);
+  expect(studyTabPage('details')).toBe('summary');
+  expect(parseStudySearch({ section: 'practice' }).section).toBe('practice');
   expect(studyTabPage('topics')).toBe('summary');
   expect(studyTabPage('practice')).toBe('practice');
   expect(studyLink('ws1', 'history', { status: 'open' })).toEqual({

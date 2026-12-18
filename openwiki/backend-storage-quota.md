@@ -1795,6 +1795,7 @@ direction.
 | Field | Runes |
 | --- | ---: |
 | Workspace name / description | 80 / 500 |
+| Material description | 500 |
 | Topic name (add, update, upload, import) | 60 |
 | Topic description (add, update, chat's `create_topic`) | 200 |
 | File name (upload, import, rename, editor asset) | 120 |

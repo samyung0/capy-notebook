@@ -2,6 +2,7 @@ import { parseHTML } from 'linkedom';
 import { act, type ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { StudyQuestion, SummaryTopic } from '@/api/types';
+import type { FilterSection } from '@/components/app/ListToolbar';
 import { getLocale, m } from '@/i18n';
 
 getLocale();
@@ -24,6 +25,7 @@ const topic: SummaryTopic = {
   unattempted: 1,
   wrong: 1,
 };
+vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => false }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 const kept = {
   answers: { p: 'osmosis' },
@@ -63,6 +65,28 @@ vi.mock('@/components/ui/Dialog', () => ({
   ),
 }));
 vi.mock('@/components/app/ListToolbar', () => ({
+  FilterPopover: ({
+    filters: [filter],
+    onResetFilters,
+  }: {
+    filters: FilterSection[];
+    onResetFilters: () => void;
+  }) => (
+    <div data-filter>
+      {filter.options.map(({ value, label }) => (
+        <button
+          key={value}
+          onClick={() => filter.onToggle(value)}
+          type="button"
+        >
+          {label}
+        </button>
+      ))}
+      <button onClick={onResetFilters} type="button">
+        {m.workspaces_filter_reset()}
+      </button>
+    </div>
+  ),
   ListToolbar: () => null,
   toggleValue: vi.fn(),
 }));
@@ -97,11 +121,18 @@ const question = (
   misses,
   question: {
     id: questionId,
-    labels: {},
-    layout: 'stack',
-    parts: [],
-    stem: [],
-  } as never,
+    labels: 'letters',
+    layout: 'paper',
+    parts: [
+      {
+        answer: { type: 'short' },
+        blocks: [{ text: 'Explain your reasoning.', type: 'text' }],
+        id: 'p',
+        marks: 1,
+      },
+    ],
+    stem: [{ text: `Question ${questionId}`, type: 'text' }],
+  },
   questionId,
   result,
   text: `Question ${questionId}`,
@@ -112,7 +143,7 @@ const question = (
 
 const host = document.createElement('div');
 document.body.append(host);
-const show = async (memberId?: string) => {
+const show = async (memberId: string) => {
   const root = createRoot(host);
   await act(async () =>
     root.render(
@@ -135,28 +166,8 @@ beforeEach(() => {
   ];
 });
 
-it('lists the most missed first and practises a row in place in the list', async () => {
-  const root = await show();
-  expect(host.querySelector('h1')?.textContent).toBe('Osmosis');
-  expect(rowTexts()).toEqual([
-    'Question q3',
-    'Question q4',
-    'Question q2',
-    'Question q1',
-  ]);
-  const rows = host.querySelectorAll<HTMLButtonElement>('li button');
-  await act(async () => rows[1].click());
-  expect(host.querySelector('[data-item]')?.getAttribute('data-item')).toBe(
-    'q4'
-  );
-  expect(host.querySelector('[data-dialog]')?.textContent).toContain(
-    m.practice_position({ position: 2, total: 4 })
-  );
-  act(() => root.unmount());
-});
-
 it("opens a member's answered question for staff with their latest answer", async () => {
-  // The member read comes without question content.
+  // A restricted row has no preview or practice payload.
   state.questions = state.questions.map(({ question: _, ...q }) => q);
   const root = await show('u1');
   expect(host.textContent).toContain('Cara Moss');
@@ -171,5 +182,50 @@ it("opens a member's answered question for staff with their latest answer", asyn
   expect(host.querySelector('[data-dialog]')?.textContent).toContain(
     m.topic_questions_open_quiz({ title: 'Osmosis check' })
   );
+  act(() => root.unmount());
+});
+
+it('renders a long missed list in batches and scopes repeat misses to selected topics', async () => {
+  const { AnalysisPage } = await import('./AnalysisPage');
+  state.questions = Array.from({ length: 25 }, (_, i) => ({
+    ...question(String(i), 'wrong', i % 10 === 0 ? 3 : 1),
+    topicId: i < 10 ? 't1' : 't2',
+    topicName: i < 10 ? 'Osmosis' : 'Diffusion',
+  }));
+  const root = createRoot(host);
+  await act(async () => root.render(<AnalysisPage workspaceId="ws" />));
+  expect(rowTexts()).toHaveLength(20);
+  const more = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent === m.list_load_more()
+  );
+  await act(async () => more?.click());
+  expect(rowTexts()).toHaveLength(25);
+  const topicButton = [
+    ...host.querySelectorAll<HTMLButtonElement>('aside button'),
+  ].find((b) => b.textContent?.includes('Osmosis'));
+  await act(async () => topicButton?.click());
+  expect(rowTexts()).toHaveLength(10);
+  const filter = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('[data-filter] button')].find(
+      (b) => b.textContent === label
+    );
+  await act(async () => filter(m.analysis_wrong_min({ count: 3 }))?.click());
+  expect(rowTexts()).toEqual(['Question 0']);
+  const preview = host.querySelector<HTMLButtonElement>(
+    'li button[aria-expanded]'
+  );
+  await act(async () => preview?.click());
+  expect(host.querySelector('li')?.textContent).toContain(
+    'Explain your reasoning.'
+  );
+  expect(host.querySelector('[data-item]')).toBeNull();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('li button')?.click()
+  );
+  expect(host.querySelector('[data-item]')?.getAttribute('data-item')).toBe(
+    '0'
+  );
+  await act(async () => filter(m.workspaces_filter_reset())?.click());
+  expect(rowTexts()).toHaveLength(10);
   act(() => root.unmount());
 });

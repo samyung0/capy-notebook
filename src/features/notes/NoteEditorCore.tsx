@@ -1963,6 +1963,15 @@ export function NoteEditorCore({
   const editorRef = useRef(editor);
   editorRef.current = editor;
 
+  // Font changes are metadata. They produce no Yjs update to refresh the copy.
+  const copyKeeper = useRef<ReturnType<typeof keepDeviceCopy> | null>(null);
+  const copyMaterial = useRef(material);
+  useEffect(() => {
+    if (copyMaterial.current.noteFont !== material.noteFont)
+      copyKeeper.current?.relabel();
+    copyMaterial.current = material;
+  }, [material]);
+
   // A member's device copy (Epo 2026-11-04): what the room confirmed, written
   // when nothing is unsent, on hide and as the mount goes. Before the recorder's
   // effect: its cleanup, which runs first, still reads what is unsent.
@@ -1980,15 +1989,19 @@ export function NoteEditorCore({
         !roomUnsynced(editorRef.current),
       owner: currentUserId,
       row: () => ({
-        ...copyLabel(material, currentUserId),
+        ...copyLabel(copyMaterial.current, currentUserId),
         document: 'content',
         materialId: material.id,
         room: collaborationToken.room,
         version: capyRoom(editorRef.current)?.reportedVersion ?? 0,
       }),
-      seeded: !!seed,
+      seeded: !!seed && seed.row.noteFont === material.noteFont,
     });
-    return () => keeper.close();
+    copyKeeper.current = keeper;
+    return () => {
+      keeper.close();
+      copyKeeper.current = null;
+    };
   }, [ydoc]);
 
   // Unsaved work is written to this device as it happens and deleted by the
@@ -2690,7 +2703,7 @@ export function NoteEditorCore({
                     inert={locked}
                   >
                     <CollaborationHold className="contents">
-                      <NoteToolbar />
+                      <NoteToolbar noteFont={material.noteFont} />
                     </CollaborationHold>
                   </div>
                   <div

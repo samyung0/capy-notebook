@@ -9,6 +9,8 @@ import { BlockToolbar } from '@/components/ui/BlockToolbar';
 import { cn } from '@/lib/cn';
 
 const MIN_WIDTH_PERCENT = 20;
+// A film's seek bar, slide buttons and speed menu fit in one row at this width.
+const MIN_FILM_PX = 288;
 /** Tallest an image gets; Mermaid caps its SVG at the same height. */
 const MAX_HEIGHT = 'min(70vh, 48rem)';
 
@@ -62,7 +64,13 @@ export function MediaFrame({
     // Both edges move, so the width changes by twice the pointer travel.
     const percent =
       ((startWidth + 2 * direction * (clientX - startX)) / parentWidth) * 100;
-    return `${Math.round(Math.min(100, Math.max(MIN_WIDTH_PERCENT, percent)))}%`;
+    const min = interactive
+      ? Math.max(
+          MIN_WIDTH_PERCENT,
+          Math.ceil((MIN_FILM_PX * 100) / parentWidth)
+        )
+      : MIN_WIDTH_PERCENT;
+    return `${Math.min(100, Math.max(min, Math.round(percent)))}%`;
   };
 
   const handle = (side: 'left' | 'right') => (
@@ -119,8 +127,6 @@ export function MediaFrame({
       className={cn(
         'group/media relative mx-auto max-w-[min(100%,var(--container-3xl))]',
         current === undefined && (fill ? 'w-full' : 'w-fit'),
-        // Leave enough space for the slider labels and controls on phones.
-        interactive && 'min-w-[min(100%,11rem)]',
         dragWidth &&
           'rounded-card outline-2 outline-solid-accent-1 outline-offset-2'
       )}
@@ -129,6 +135,7 @@ export function MediaFrame({
         maxWidth: aspectRatio
           ? `min(100%, var(--container-3xl), calc(${MAX_HEIGHT} * ${aspectRatio}))`
           : undefined,
+        minWidth: interactive ? `min(100%, ${MIN_FILM_PX}px)` : undefined,
         width: current,
       }}
     >

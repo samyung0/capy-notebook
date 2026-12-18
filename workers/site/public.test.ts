@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { MATERIAL_SCHEMA_VERSION } from '../../src/lib/const';
 import { DEV_SHARE_LINK_SECRET, shareToken } from '../../src/lib/shareLink';
 import { handleSiteRequest } from './handler';
+import { SHARED_CACHE } from './public';
+import { SHARE_READ_HEADER } from './shareRead';
 
 const SHARE_TEMPLATE =
   '<html lang="en"><head><link rel="stylesheet" crossorigin href="/assets/app-1.css"><!--capy-share-head--></head><body><!--capy-share-body--></body></html>';
@@ -37,6 +39,7 @@ describe('anonymous material routes', () => {
     for (const path of [
       `/p/quizzes/${TOKEN.slice(0, -1)}x/assets/asset_1`,
       '/p/quizzes/mat_0123456789/assets/asset_1',
+      '/p/notes/mat_0123456789/images/cover',
       // Pages render in the Worker now; there is no JSON read.
       `/p/quizzes/${TOKEN}`,
       `/p/notes/${TOKEN}`,
@@ -65,6 +68,140 @@ describe('anonymous material routes', () => {
       for (const path of ['/share.html', '/summary.html', '/summary'])
         expect(list).toContain(`"${path}"`);
     }
+  });
+
+  it('serves the sitemap index and pages only on the production app', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('<urlset/>'));
+    for (const host of ['uat', 'app']) {
+      const origin = `https://${host}.capynotebook.com`;
+      for (const query of ['', '?page=1']) {
+        const response = await handleSiteRequest(
+          new Request(origin + '/sitemap.xml' + query),
+          { ...env, APP_ORIGIN: origin },
+          fetcher
+        );
+        if (host === 'uat') {
+          expect(response.status).toBe(404);
+          expect(fetcher).not.toHaveBeenCalled();
+        } else {
+          expect(response.headers.get('Content-Type')).toContain(
+            'application/xml'
+          );
+          expect(await response.text()).toBe('<urlset/>');
+          expect(fetcher.mock.lastCall?.[0]).toBe(
+            env.API_ORIGIN + '/api/public/sitemap.xml' + query
+          );
+        }
+      }
+    }
+  });
+
+  // Each read signs its visitor, so Go counts crawlers apart; a missing page
+  // is cached like a page (Epo 2026-12-17).
+  it('signs sitemap reads per visitor and caches a missing page', async () => {
+    const origin = 'https://app.capynotebook.com';
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 404 })
+    );
+    const response = await handleSiteRequest(
+      new Request(origin + '/sitemap.xml?page=9', {
+        headers: { 'CF-Connecting-IP': '198.51.100.7' },
+      }),
+      { ...env, APP_ORIGIN: origin },
+      fetcher
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get('Cache-Control')).toBe(SHARED_CACHE);
+    const sent = new Headers(fetcher.mock.lastCall?.[1]?.headers);
+    expect(sent.get(SHARE_READ_HEADER)).toContain('.198.51.100.7.');
+  });
+
+  // Production banners may be indexed; UAT's stay noindex (Epo 2026-12-17).
+  it.each([
+    ['app', null],
+    ['uat', 'noindex, nofollow'],
+  ])('serves the %s banner with robots %s', async (host, robots) => {
+    const origin = `https://${host}.capynotebook.com`;
+    const fetcher = vi.fn<typeof fetch>(async (input) =>
+      String(input instanceof Request ? input.url : input).startsWith(
+        env.API_ORIGIN
+      )
+        ? Response.json({
+            contentType: 'image/png',
+            url: 'https://bucket.example.test/cover.png',
+          })
+        : new Response(new Uint8Array([137, 80, 78, 71]))
+    );
+    const response = await handleSiteRequest(
+      new Request(`${origin}/p/quizzes/${TOKEN}/images/cover`),
+      { ...env, APP_ORIGIN: origin },
+      fetcher
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Robots-Tag')).toBe(robots);
+  });
+
+  it('disallows all UAT crawling', async () => {
+    const origin = 'https://uat.capynotebook.com';
+    const response = await handleSiteRequest(
+      new Request(origin + '/robots.txt'),
+      { ...env, APP_ORIGIN: origin }
+    );
+    expect(await response.text()).toBe('User-agent: *\nDisallow: /\n');
+  });
+
+  it.each([
+    ['uat', 'public', 'noindex, nofollow'],
+    ['app', 'public', 'index, follow'],
+    ['app', 'link', 'noindex, nofollow'],
+  ])(
+    'renders %s %s quiz robots and banner metadata',
+    async (host, privacy, robots) => {
+      const origin = `https://${host}.capynotebook.com`;
+      const canonical = `${origin}/share/quizzes/${TOKEN}`;
+      const response = await handleSiteRequest(
+        new Request(canonical + '?lang=zh'),
+        { ...env, APP_ORIGIN: origin },
+        async () => Response.json({ ...quiz, hasCoverImage: true, privacy })
+      );
+      expect(response.headers.get('X-Robots-Tag')).toBe(
+        robots === 'index, follow' ? null : robots
+      );
+      const html = await response.text();
+      expect(html).toContain(`<meta name="robots" content="${robots}">`);
+      expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
+      const image = `${origin}/p/quizzes/${TOKEN}/images/cover`;
+      expect(html).toContain(`<meta property="og:image" content="${image}">`);
+      expect(html).toContain(`<meta name="twitter:image" content="${image}">`);
+      expect(html).toContain(
+        '<meta name="twitter:card" content="summary_large_image">'
+      );
+      expect(html).toContain(`"image":"${image}"`);
+    },
+    20_000
+  );
+
+  it('describes flashcards with the first prompt and the card count', async () => {
+    const page = await handleSiteRequest(
+      request(`/share/flashcards/${TOKEN}`),
+      env,
+      async () =>
+        Response.json({
+          ...quiz,
+          cards: [
+            { back: 'Adenosine triphosphate', front: 'What is ATP?', id: 'c1' },
+          ],
+          color: 'blue',
+          name: 'Cell biology',
+        })
+    );
+    const html = await page.text();
+    expect(html).toContain(
+      '<title>Cell biology – Flashcards | Capy Notebook</title>'
+    );
+    expect(html).toContain(
+      'name="description" content="Review Cell biology with one flashcard. What is ATP?"'
+    );
   });
 
   it('renders a shared page from one API read', async () => {
@@ -120,6 +257,7 @@ describe('anonymous material routes', () => {
         ],
       },
       embeds: [],
+      hasCoverImage: true,
       id: 'mat_0123456789',
       name: 'Long note',
       privacy: 'link',
@@ -135,6 +273,9 @@ describe('anonymous material routes', () => {
       'public, s-maxage=300, max-age=0, must-revalidate'
     );
     const html = await response.text();
+    expect(html).toContain(
+      `property="og:image" content="${env.APP_ORIGIN}/p/notes/${TOKEN}/images/cover"`
+    );
     const at = (text: string) => html.indexOf(text);
     expect(at('Paragraph 0 ')).toBeGreaterThan(
       at('<style>body{color:red}</style>')

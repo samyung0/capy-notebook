@@ -3,6 +3,7 @@ import { useDeleteSubmission, useSubmissionFiles } from '@/api/hooks';
 import type { PaperFile, Submission } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
 import { ListEnd } from '@/components/app/ListEnd';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { FilterPopover, toggleValue } from '@/components/app/ListToolbar';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { FileIcon } from '@/components/ui/FileIcon';
@@ -14,7 +15,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
-import { ListRow, Td, Th } from '../practice/studyPage';
+import { ListRow } from '../practice/studyPage';
 import { dayLabel } from './assignmentText';
 import { iconOf } from './HandIns';
 import { SubmissionFileDialog } from './SubmissionFilePane';
@@ -185,7 +186,10 @@ export function SubmissionFiles({
         </p>
       ) : (
         <div ref={revealRef}>
-          <table className="@4xl:table hidden w-full border-separate border-spacing-0">
+          <ListTable
+            className="@4xl:table hidden"
+            tableId={manages ? 'submissionsStaff' : 'submissions'}
+          >
             <thead>
               <tr>
                 <Th>
@@ -286,7 +290,7 @@ export function SubmissionFiles({
                 </Fragment>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           {/* Phones and narrow panes: two lines per submission. */}
           <ul className="@4xl:hidden">
             {groups.map(({ first, rows: group }) => (

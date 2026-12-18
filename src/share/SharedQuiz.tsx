@@ -6,7 +6,11 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { anonymousAssetUrl, gradeAnonymousQuiz } from '@/api/anonymous';
+import {
+  anonymousAssetUrl,
+  gradeAnonymousQuiz,
+  loadAnonymousQuizAnswer,
+} from '@/api/anonymous';
 import type { AnonymousQuiz } from '@/api/types';
 import { PublicByline } from '@/components/app/PublicHeader';
 import { userToast } from '@/components/ui/userToast';
@@ -84,7 +88,12 @@ export function SharedQuiz({
       <QuizSections.Provider value={sections}>
         <AttemptBody
           byline={
-            <PublicByline author={quiz.author} updatedAt={quiz.updatedAt} />
+            <PublicByline
+              author={quiz.author}
+              description={quiz.description}
+              tags={quiz.tags}
+              updatedAt={quiz.updatedAt}
+            />
           }
           control={control}
           footer={
@@ -108,6 +117,7 @@ export function SharedQuiz({
             </div>
           }
           frame={Frame}
+          loadAnswer={(id) => loadAnonymousQuizAnswer(token, id)}
           name={quiz.name}
           neverMarks
           provenance={quiz.provenance}

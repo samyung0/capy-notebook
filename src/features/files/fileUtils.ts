@@ -73,6 +73,11 @@ export function officeFormatOf(
   return ext === 'docx' || ext === 'xlsx' || ext === 'pptx' ? ext : null;
 }
 
+export function officeLinkHint(file: Pick<SourceFile, 'name'>) {
+  const office = officeFormatOf(file);
+  return office ? { office } : {};
+}
+
 /** The legacy Office formats and what the server converts an upload of each
  * to (`legacyConvertTo` in sourceupload/rules.go). */
 const LEGACY_OFFICE_TARGETS = {

@@ -11,20 +11,16 @@ import {
 } from '@/api/hooks';
 import type { Workspace } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
-import { SettingsNav, type SettingsNavTab } from '@/components/app/SettingsNav';
+import { SettingsDialog } from '@/components/app/SettingsDialog';
+import type { SettingsNavTab } from '@/components/app/SettingsNav';
 import { DangerZone, SettingRow } from '@/components/app/tabPanel';
 import { Button } from '@/components/ui/Button';
-import {
-  ConfirmDialog,
-  SimpleDialog,
-  useIsPhone,
-} from '@/components/ui/Dialog';
+import { ConfirmDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { Skeleton } from '@/components/ui/feedback';
 import { NumberPopIn } from '@/components/ui/NumberPopIn';
 import { AgentActivityTab } from '@/features/mcp/AgentActivityTab';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
 import { canManageWorkspaceSettings, hasWorkspaceSettings } from './access';
 import { CloneWorkspaceDialog } from './CloneWorkspaceDialog';
@@ -84,7 +80,6 @@ export function WorkspaceSettingsDialog({
   const tab = picked ?? first;
   const setTab = (value: SettingsView) =>
     onTabChange ? onTabChange(value) : setOwnTab(value);
-  const phone = useIsPhone();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [transferring, setTransferring] = useState(false);
@@ -332,113 +327,72 @@ export function WorkspaceSettingsDialog({
     </>
   );
   if (!hasWorkspaceSettings(workspace)) return null;
-  // A lone tab needs no list, and a phone's list is the whole page until a tab
-  // is picked.
-  const nav = tabs.length > 1;
-  const page = phone && nav && picked;
   return (
-    // A manager's tabs share one tall frame, so switching never resizes it;
-    // anyone else's few rows fit their content.
-    <SimpleDialog
-      cardClassName={cn(manage && 'h-full')}
-      cardScrollContainerClassName={cn(
-        'sm:overflow-hidden',
-        nav && 'sm:pl-3.5'
-      )}
-      className={cn('flex flex-col gap-0', manage && 'h-[88dvh]')}
-      onBack={page ? () => setTab('menu') : undefined}
-      onClose={onClose}
-      // The dialog takes focus, not the search: a tablet's keyboard stays down.
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        (event.currentTarget as HTMLElement).focus();
-      }}
-      open={open}
-      title={
-        page
-          ? tabs.find((item) => item.value === picked)?.label
-          : m.workspace_settings()
-      }
-      width={nav ? 880 : undefined}
-    >
-      <div className="flex min-h-0 flex-1 flex-col sm:mt-2 sm:flex-row">
-        {nav && (
-          <SettingsNav
-            className={cn(
-              // Left into the card's padding, so the tabs' text sits nearer
-              // the title while their highlight keeps off the card's edge.
-              'sm:-mb-6.5 sm:-ml-2 sm:w-48 sm:border-divider sm:border-r sm:pr-4 sm:pb-6.5',
-              page && 'hidden'
-            )}
-            label={m.workspace_settings()}
-            onChange={(value) => setTab(value)}
-            onQueryChange={onQueryChange}
-            query={query}
-            tabs={tabs}
-            value={picked ?? (phone ? '' : first)}
-          />
-        )}
-        {(!phone || !nav || picked) && (
-          // To the card's edges from sm: its scrollbar and the General footer's
-          // padding are the dialog's own. Agent activity's list scrolls by
-          // itself, so on phones too the tab keeps to the page's height.
-          <div
-            className={cn(
-              'min-w-0 flex-1 pt-2 sm:-mr-5.5 sm:-mb-6.5 sm:overflow-y-auto sm:pt-0.5 sm:pr-5.5 sm:pb-6.5',
-              nav && 'sm:pl-4',
-              tab === 'agent-activity' && 'min-h-0'
-            )}
+    <SettingsDialog
+      contentClassName={tab === 'agent-activity' ? 'min-h-0' : undefined}
+      dialogs={
+        <>
+          {transferring && (
+            <WorkspaceTransferDialog
+              onClose={() => setTransferring(false)}
+              workspaceId={workspace.id}
+            />
+          )}
+          <ConfirmDialog
+            body={m.workspace_delete_confirm_body()}
+            closeOnConfirm={false}
+            confirmLabel={m.trash_delete_forever()}
+            isSubmitting={deleting}
+            onClose={() => {
+              setConfirmDelete(false);
+              resetDelete();
+            }}
+            onConfirm={() => {
+              deleteWorkspace(workspace.id, { onSuccess: leavePage });
+            }}
+            open={confirmDelete}
+            title={m.workspace_delete_confirm_title({ name: workspace.name })}
           >
-            {content}
-          </div>
-        )}
-      </div>
-      {transferring && (
-        <WorkspaceTransferDialog
-          onClose={() => setTransferring(false)}
-          workspaceId={workspace.id}
-        />
-      )}
-      <ConfirmDialog
-        body={m.workspace_delete_confirm_body()}
-        closeOnConfirm={false}
-        confirmLabel={m.trash_delete_forever()}
-        isSubmitting={deleting}
-        onClose={() => {
-          setConfirmDelete(false);
-          resetDelete();
-        }}
-        onConfirm={() => {
-          deleteWorkspace(workspace.id, { onSuccess: leavePage });
-        }}
-        open={confirmDelete}
-        title={m.workspace_delete_confirm_title({ name: workspace.name })}
-      >
-        <FormAlert
-          errorId={unexpectedErrorId(deleteError)}
-          message={deleteError && describeError(deleteError).description}
-        />
-      </ConfirmDialog>
-      <ConfirmDialog
-        body={m.workspace_leave_confirm_body()}
-        closeOnConfirm={false}
-        confirmLabel={m.action_leave()}
-        isSubmitting={leaving}
-        onClose={() => {
-          setConfirmLeave(false);
-          resetLeave();
-        }}
-        onConfirm={() => {
-          if (me) leaveWorkspace(me.id, { onSuccess: leavePage });
-        }}
-        open={confirmLeave}
-        title={m.workspace_leave_confirm_title({ name: workspace.name })}
-      >
-        <FormAlert
-          errorId={unexpectedErrorId(leaveError)}
-          message={leaveError && describeError(leaveError).description}
-        />
-      </ConfirmDialog>
-    </SimpleDialog>
+            <FormAlert
+              errorId={unexpectedErrorId(deleteError)}
+              message={deleteError && describeError(deleteError).description}
+            />
+          </ConfirmDialog>
+          <ConfirmDialog
+            body={m.workspace_leave_confirm_body()}
+            closeOnConfirm={false}
+            confirmLabel={m.action_leave()}
+            isSubmitting={leaving}
+            onClose={() => {
+              setConfirmLeave(false);
+              resetLeave();
+            }}
+            onConfirm={() => {
+              if (me) leaveWorkspace(me.id, { onSuccess: leavePage });
+            }}
+            open={confirmLeave}
+            title={m.workspace_leave_confirm_title({ name: workspace.name })}
+          >
+            <FormAlert
+              errorId={unexpectedErrorId(leaveError)}
+              message={leaveError && describeError(leaveError).description}
+            />
+          </ConfirmDialog>
+        </>
+      }
+      first={first}
+      onBack={() => setTab('menu')}
+      onChange={setTab}
+      onClose={onClose}
+      onQueryChange={onQueryChange}
+      open={open}
+      picked={picked}
+      query={query}
+      tabs={tabs}
+      tall={manage}
+      title={m.workspace_settings()}
+    >
+      {content}
+    </SettingsDialog>
   );
 }

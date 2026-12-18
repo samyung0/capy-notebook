@@ -77,7 +77,7 @@ export function TopicSummary({
             >
               <ResultNumber result={result} />
               <span className="line-clamp-2 min-w-0 font-semibold sm:truncate">
-                {byId.get(result.id)?.preview}
+                {byId.get(result.id)?.preview || m.quiz_row_figure()}
               </span>
               <span className="text-fg-secondary text-sm">
                 {m.result_points({

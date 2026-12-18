@@ -35,7 +35,8 @@ import {
   useRemovedAssets,
 } from '@/features/materials/MediaAssetView';
 import { answerLabels } from '@/features/questions/editorFields';
-import { TextView } from '@/features/questions/TextView';
+import { ExpandablePrompt } from '@/features/questions/QuestionPrompt';
+
 import type { Question } from '@/features/questions/types';
 import type { Answers } from '@/features/quizzes/grade';
 import { m } from '@/i18n';
@@ -47,7 +48,6 @@ import {
   defaultCount,
   groupLabel,
   minutesLabel,
-  questionLine,
   questionsLabel,
   REASON,
   TIMER_MINUTES,
@@ -148,11 +148,13 @@ export function TopicPractice({
   workspaceId: string;
 }) {
   const { data: topics } = useTopics(workspaceId);
-  const { data: held, isPending: counting } = useStudyQuestionCount(
-    workspaceId,
-    start.group,
-    start.topicId
-  );
+  const {
+    data: held,
+    isPending: counting,
+    isError: countFailed,
+    error: countError,
+    refetch: recount,
+  } = useStudyQuestionCount(workspaceId, start.group, start.topicId);
   const total = held?.total ?? 0;
   const [picked, setPicked] = useState<number | null>(null);
   const [order, setOrder] = useState<Order>('recommended');
@@ -231,6 +233,7 @@ export function TopicPractice({
       {behind}
       <SimpleDialog
         action={startButton}
+        closeOnNavigate={false}
         onClose={onClose}
         open
         title={title}
@@ -241,7 +244,17 @@ export function TopicPractice({
             {`${questionsLabel(count)} · ${minutesLabel(count)}`}
           </p>
         )}
-        {!counting && total === 0 ? (
+        {counting ? (
+          <SkeletonList className="mt-4" count={5} rowHeight={38} />
+        ) : countFailed ? (
+          <ErrorState
+            className="h-auto py-8"
+            errorId={unexpectedErrorId(countError)}
+            onRetry={() => void recount()}
+            title={m.practice_session_failed()}
+            variant="panel"
+          />
+        ) : total === 0 ? (
           <p className="t-meta my-8 text-fg-muted">{m.practice_nothing()}</p>
         ) : (
           <>
@@ -297,20 +310,18 @@ export function TopicPractice({
               >
                 {data.items.map((item, i) => (
                   <li
-                    className="flex h-9.5 items-center gap-3 border-divider border-b last:border-b-0"
+                    className="border-divider border-b last:border-b-0"
                     key={keyOf(item)}
                   >
-                    <span className="t-meta w-5 shrink-0 font-bold text-fg-muted">
-                      {i + 1}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      <TextView
-                        className="whitespace-nowrap"
-                        marks
-                        text={questionLine(item.question)}
-                      />
-                    </span>
-                    <ReasonChip reason={item.reason} />
+                    <ExpandablePrompt
+                      leading={
+                        <span className="t-meta w-5 shrink-0 font-bold text-fg-muted">
+                          {i + 1}
+                        </span>
+                      }
+                      question={item.question}
+                      trailing={<ReasonChip reason={item.reason} />}
+                    />
                   </li>
                 ))}
               </ol>
@@ -530,31 +541,30 @@ export function PracticeResult({
           {questions.map((a, i) => {
             const outcome = outcomeOf(a);
             return (
-              <li
-                className="grid min-h-9 grid-cols-[16px_10px_minmax(0,1fr)_auto] items-center gap-2.5 border-divider border-b sm:grid-cols-[24px_72px_minmax(0,1fr)_auto] sm:gap-3"
-                key={keyOf(a)}
-              >
-                <span className="t-meta font-bold text-fg-muted">{i + 1}</span>
-                <span className="t-meta flex items-center gap-1.75 font-semibold text-fg-secondary">
-                  <span
-                    className={cn(
-                      'size-2.5 shrink-0 rounded-xs',
-                      OUTCOME[outcome].fill
-                    )}
-                  />
-                  {/* Phones keep the square; the word goes to screen readers. */}
-                  <span className="max-sm:sr-only">
-                    {OUTCOME[outcome].label()}
-                  </span>
-                </span>
-                <span className="truncate">
-                  <TextView
-                    className="whitespace-nowrap"
-                    marks
-                    text={questionLine(a.question)}
-                  />
-                </span>
-                <ReasonChip reason={a.reason} />
+              <li className="border-divider border-b" key={keyOf(a)}>
+                <ExpandablePrompt
+                  leading={
+                    <>
+                      <span className="t-meta font-bold text-fg-muted">
+                        {i + 1}
+                      </span>
+                      <span className="t-meta flex items-center gap-1.75 font-semibold text-fg-secondary">
+                        <span
+                          className={cn(
+                            'size-2.5 shrink-0 rounded-xs',
+                            OUTCOME[outcome].fill
+                          )}
+                        />
+                        {/* Phones keep the square; the word goes to screen readers. */}
+                        <span className="max-sm:sr-only">
+                          {OUTCOME[outcome].label()}
+                        </span>
+                      </span>
+                    </>
+                  }
+                  question={a.question}
+                  trailing={<ReasonChip reason={a.reason} />}
+                />
               </li>
             );
           })}

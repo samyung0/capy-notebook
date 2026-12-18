@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import {
   usePractice,
   useStudyTopics,
@@ -14,29 +14,31 @@ import type {
   Topic,
 } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
+import { ListTable, Td, Th } from '@/components/app/ListTable';
 import { ListToolbar, toggleValue } from '@/components/app/ListToolbar';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { PageButton } from '@/components/ui/Button';
 import { FileIcon } from '@/components/ui/FileIcon';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { Menu } from '@/components/ui/Menu';
 import { isWorkspaceReadOnly } from '@/features/workspace/access';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
 import { materialIconName } from '@/lib/fileIcons';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
+import { REVIEW_MODE, reviewReason } from '../reviewText';
 import { type PracticeSearch, studyLink } from '../studyRoutes';
 import { MakePractice } from './MakePractice';
-import { scoreText, sizeLabel } from './practiceText';
-import { SuggestedList } from './SuggestedList';
+import { groupLabel, scoreText, sizeLabel } from './practiceText';
+import { ReadingCapy } from './ReadingCapy';
+import { RecentActivity } from './RecentActivity';
 import {
   ListRow,
   PracticeFrame,
   RowScore,
   StudyTabs,
-  Td,
-  Th,
   TopicsCell,
 } from './studyPage';
 import { studyView } from './studyView';
@@ -45,12 +47,11 @@ import {
   type PracticeStart,
   TopicPractice,
 } from './TopicPractice';
-import { FrequentlyWrongSection } from './TopicQuestions';
 import { TopicsSection, weakestTopicId } from './TopicsSection';
 
 /** Practice (Epo 2026-11-03, boards P1 and P2; who sees what, board U3; its own
  * page on the rail since Epo 2026-11-11), the workspace's centre page at
- * `study/practice` (Overview's too, for whoever practises). Whoever practises gets Suggested, Topics and
+ * `study/practice` (Overview's too, for whoever practises). Whoever practises gets Topics and
  * every quiz and set with their best score, the row starting it; a class's owner and teaching
  * assistants the same list with how members use it. A topic session (F1, F1b)
  * and its result (F4) keep the page's place: the rail shows Practice. */
@@ -120,43 +121,76 @@ function PracticeList({
   const revealRef = useLoadingReveal(loading);
   const [making, setMaking] = useState(false);
   const navigate = useNavigate();
-  const suggested = !staff && !!data?.suggestions.length;
   const topicName = (id?: string | null) =>
     id ? topics?.find((t) => t.id === id)?.name : undefined;
 
+  const quizzes =
+    data?.items.filter((item) => item.kind === 'quiz' && item.size > 0) ?? [];
+  const hasQuestions = !staff && quizzes.length > 0;
+  // Standings also include past work from removed and graded quizzes.
+  const covered = new Set(quizzes.flatMap((item) => item.covers));
+  const reviewTopics = studyTopics?.topics.filter((t) =>
+    t.topicId ? covered.has(t.topicId) : quizzes.some((item) => !item.topicId)
+  );
+  const create = (
+    <PageButton
+      disabled={canEdit && isWorkspaceReadOnly(ws?.capabilities)}
+      iconLeft="plus"
+      onClick={() =>
+        canEdit
+          ? void navigate(studyLink(workspaceId, 'practice', { make: 'files' }))
+          : setMaking(true)
+      }
+      variant={hasQuestions ? 'outline' : 'dark'}
+    >
+      {canEdit ? m.dashboard_make_quiz() : m.practice_make_own()}
+    </PageButton>
+  );
   return (
     <PracticeFrame>
-      {/* Spread apart on one line; wrapped, the action starts its own line
-          at the left, 16px from the text above and whatever follows. Suggested
-          has more over it (its top margin), which the action's negative margins
-          take back; on one line the title's height decides, so they cancel
-          out. */}
-      <div
-        className={cn(
-          'flex flex-wrap items-center justify-between gap-x-3',
-          suggested ? 'gap-y-4.75' : 'gap-y-2.25'
-        )}
-      >
-        {/* The title alone: no hint text beside it (Epo 2026-11-13). */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="t-page-title">{m.workspace_tab_study()}</h1>
-        {/* Whoever may edit adds a quiz for everyone (Add practice's dialog,
-            Make a quiz's address); anyone else makes their own. */}
-        <span className={cn(suggested && '-my-2.5')}>
-          <PageButton
-            disabled={canEdit && isWorkspaceReadOnly(ws?.capabilities)}
-            iconLeft="plus"
-            onClick={() =>
-              canEdit
-                ? void navigate(
-                    // Make a quiz over Practice, which closing returns to.
-                    studyLink(workspaceId, 'practice', { make: 'files' })
-                  )
-                : setMaking(true)
-            }
-          >
-            {canEdit ? m.practice_add() : m.practice_make_own()}
-          </PageButton>
-        </span>
+        {!loading &&
+          (hasQuestions ? (
+            <Menu
+              className="wrap-anywhere max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] max-w-[min(20rem,90vw)] overflow-y-auto"
+              items={[
+                {
+                  icon: 'book',
+                  label: m.practice_whole_workspace(),
+                  onClick: () => onStart({ group: 'workspace' }),
+                },
+                ...(data?.suggestions ?? []).map((s, index) => ({
+                  description: reviewReason(s),
+                  heading: index === 0 ? m.learning_suggested() : undefined,
+                  icon: REVIEW_MODE[s.mode].icon,
+                  id: `suggestion:${s.topicId ?? s.group}`,
+                  label: groupLabel(s.group, s.topicName),
+                  onClick: () =>
+                    onStart({
+                      group: s.group,
+                      reviewMode: s.mode,
+                      topicId: s.topicId,
+                    }),
+                })),
+                ...(reviewTopics ?? []).map(
+                  ({ topicId, group, name }, index) => ({
+                    heading: index === 0 ? m.summary_topics() : undefined,
+                    id: topicId ?? 'others',
+                    label: groupLabel(group, name),
+                    onClick: () => onStart({ group, topicId }),
+                  })
+                ),
+              ]}
+              trigger={
+                <PageButton iconLeft="play" iconRight="chevronDown">
+                  {m.practice_start()}
+                </PageButton>
+              }
+            />
+          ) : (
+            create
+          ))}
       </div>
       <StudyTabs
         staff={staff}
@@ -174,42 +208,22 @@ function PracticeList({
           variant="panel"
         />
       ) : (
-        // Sections 26px apart, the Dashboard's gap (Epo 2026-11-13). Staff
-        // start with the toolbar, whose Filter sits 8px into its row: 16px
-        // under the tabs, as on Files.
-        <div
-          className={cn('flex flex-col gap-6.5', staff ? 'mt-2' : 'mt-5.5')}
-          ref={revealRef}
-        >
-          {suggested && (
-            <section>
-              <h2 className="t-subtitle">{m.practice_suggested()}</h2>
-              <SuggestedList
-                list={data.suggestions}
-                onStart={(s) =>
-                  onStart({
-                    group: s.group,
-                    reviewMode: s.mode,
-                    topicId: s.topicId,
-                  })
-                }
-              />
-            </section>
-          )}
-          {/* Whoever practises: their own standing per topic, then the
-              questions they miss most (Epo 2026-11-22). */}
-          {!staff && <TopicsSection workspaceId={workspaceId} />}
-          {!staff && <FrequentlyWrongSection workspaceId={workspaceId} />}
-          <AllPractice
-            canEdit={canEdit}
-            data={data}
-            onStart={onStart}
-            staff={staff}
-            title={!staff}
-            topicName={topicName}
-            topics={topics ?? []}
-            workspaceId={workspaceId}
-          />
+        <div className="@container" ref={revealRef}>
+          <div className={cn('flex flex-col gap-6', staff ? 'mt-2' : 'mt-6')}>
+            {!staff && <TopicsSection workspaceId={workspaceId} />}
+            <AllPractice
+              action={hasQuestions && create}
+              canEdit={canEdit}
+              data={data}
+              onStart={onStart}
+              staff={staff}
+              title={!staff}
+              topicName={topicName}
+              topics={topics ?? []}
+              workspaceId={workspaceId}
+            />
+            {!staff && <RecentActivity workspaceId={workspaceId} />}
+          </div>
         </div>
       )}
       {making && (
@@ -250,6 +264,7 @@ type Row =
  * ("Only you"), in reading order until a column sorts them. The shared Filter
  * keeps the rows on the topics picked (Epo 2026-11-13). */
 function AllPractice({
+  action,
   canEdit,
   data,
   onStart,
@@ -259,6 +274,7 @@ function AllPractice({
   topics,
   workspaceId,
 }: {
+  action: ReactNode;
   /** A class's staff open a quiz or set from its row, to edit it. */
   canEdit: boolean;
   data: Practice;
@@ -331,15 +347,7 @@ function AllPractice({
             to: '/workspaces/$workspaceId',
           })
         : undefined;
-    return row.item.kind === 'quiz'
-      ? navigate({
-          params: { quizId: row.item.id },
-          to: '/quizzes/$quizId/attempt',
-        })
-      : navigate({
-          params: { flashcardSetId: row.item.id },
-          to: '/flashcards/$flashcardSetId',
-        });
+    return openPracticeItem(navigate, row.item);
   };
   const nameOf = (row: Row) =>
     row.kind === 'review' ? reviewTitle(row.review) : row.item.title;
@@ -393,51 +401,75 @@ function AllPractice({
         }
       : {};
 
+  if (!rows.length)
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-center">
+        <ReadingCapy className="w-36 text-action-accent" />
+        <p className="t-meta max-w-80 text-fg-secondary">
+          {m.practice_empty()}
+        </p>
+      </div>
+    );
   return (
     <section className="@container">
-      {options.length > 0 ? (
+      {options.length > 0 || action ? (
         // The list pages' toolbar (Epo 2026-11-16): -mb-1 is its -mb-3 with
         // the 8px a PageBody under it adds.
         <ListToolbar
-          before={title && <h2 className="t-subtitle">{m.practice_all()}</h2>}
+          action={action}
+          before={
+            title && (
+              <h2 className="t-subtitle font-bold">{m.practice_all()}</h2>
+            )
+          }
           className="-mb-1"
-          filters={[
-            {
-              key: 'topic',
-              label: m.practice_col_topics(),
-              onToggle: (value) => setPicked(toggleValue(picked, value)),
-              options,
-              selected: picked,
-            },
-          ]}
+          filters={
+            options.length
+              ? [
+                  {
+                    key: 'topic',
+                    label: m.practice_col_topics(),
+                    onToggle: (value) => setPicked(toggleValue(picked, value)),
+                    options,
+                    selected: picked,
+                  },
+                ]
+              : undefined
+          }
           inPage
           onResetFilters={() => setPicked([])}
         />
       ) : (
-        title && <h2 className="t-subtitle mb-2">{m.practice_all()}</h2>
+        title && (
+          <h2 className="t-subtitle mb-2 font-bold">{m.practice_all()}</h2>
+        )
       )}
-      {rows.length === 0 ? (
-        <p className="t-meta mt-6 text-fg-muted">{m.practice_empty()}</p>
-      ) : shown.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="t-meta mt-6 text-fg-muted">{m.practice_empty_topic()}</p>
       ) : (
         <>
           {/* Wide: the boards' table, once its fixed columns leave the Name
               column room. By the pane, which a dragged panel can narrow. */}
-          <table className="@[740px]:table hidden w-full table-fixed border-separate border-spacing-0">
+          <ListTable
+            className={cn(
+              'hidden table-fixed',
+              staff ? '@[740px]:table' : '@[560px]:table'
+            )}
+            tableId={staff ? 'practiceStaff' : 'practice'}
+          >
             <thead>
               <tr>
                 <Th sort={{ sorting, value: 'name' as const }}>
                   {m.list_col_name()}
                 </Th>
                 <Th
-                  className="w-60"
+                  className="@[820px]:w-60 w-[32%]"
                   sort={{ sorting, value: 'topic' as const }}
                 >
                   {m.practice_col_topics()}
                 </Th>
                 <Th
-                  className="w-27.5"
+                  className="@[820px]:w-27.5 w-22"
                   sort={{ sorting, value: 'size' as const }}
                 >
                   {m.practice_col_size()}
@@ -459,7 +491,7 @@ function AllPractice({
                   </>
                 ) : (
                   <Th
-                    className="w-30"
+                    className="@[820px]:w-30 w-27"
                     sort={{ sorting, value: 'best' as const }}
                   >
                     {m.practice_col_best()}
@@ -526,9 +558,9 @@ function AllPractice({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           {/* Phones and narrow panes: one row per item, its facts under it. */}
-          <ul className="@[740px]:hidden">
+          <ul className={staff ? '@[740px]:hidden' : '@[560px]:hidden'}>
             {shown.map((row) => {
               const review = row.kind === 'review' ? row.review : null;
               const item = row.kind === 'item' ? row.item : null;
@@ -567,9 +599,9 @@ function AllPractice({
                         title={item?.title ?? ''}
                       />
                     )}
-                    <div className="t-meta mt-0.5 flex min-w-0 items-center gap-1 pl-6 text-fg-muted">
+                    <div className="t-meta mt-0.5 flex min-w-0 flex-wrap items-center gap-1 pl-6 text-fg-muted">
                       {review && <OnlyYou />}
-                      <span className="truncate">
+                      <span className="wrap-anywhere line-clamp-2">
                         {`${review ? '· ' : ''}${facts.join(' · ')}`}
                       </span>
                     </div>
@@ -597,7 +629,19 @@ function AllPractice({
   );
 }
 
-function ItemName({
+export function openPracticeItem(
+  navigate: ReturnType<typeof useNavigate>,
+  item: PracticeItem
+) {
+  return item.kind === 'quiz'
+    ? navigate({ params: { quizId: item.id }, to: '/quizzes/$quizId/attempt' })
+    : navigate({
+        params: { flashcardSetId: item.id },
+        to: '/flashcards/$flashcardSetId',
+      });
+}
+
+export function ItemName({
   kind,
   onlyYou,
   title,

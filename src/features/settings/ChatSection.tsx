@@ -14,7 +14,7 @@ const SEND_KEYS: { label: () => string; value: ChatSendKey }[] = [
   { label: m.settings_chat_send_key_shift_enter, value: 'shift_enter' },
 ];
 
-/** Settings → Customizations → Chat: how many steps the chat shows while it
+/** Settings → Chat & editor → Chat: how many steps the chat shows while it
  * works and which key sends a message. Both are saved with the account. */
 export function ChatSection() {
   const { data: me } = useMe();

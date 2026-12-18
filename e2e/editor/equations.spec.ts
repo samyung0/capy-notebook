@@ -81,6 +81,7 @@ test('formula menu inserts matrices and templates, switches modes, and copies an
   await toggle.click();
   const menu = field.getByRole('menu').first();
   await expect(menu.getByRole('menuitem')).toHaveText([
+    m.chem_equation(),
     'Insert Matrix',
     'Insert',
     'Mode',

@@ -146,12 +146,17 @@ func TestStudyHistorySortsFiltersAndPages(t *testing.T) {
 	if len(list) != 1 || list[0].ID != low || !more || *list[0].WorkspaceID != f.ws.ID || list[0].Status != HistoryDone {
 		t.Fatalf("first page = %+v, more %v", list, more)
 	}
+	lowMaterial := *list[0].MaterialID
 	list, more, err = f.s.StudyHistory(ctx, f.user, HistoryParams{Sort: "score", Ascending: true, Workspaces: []string{f.ws.ID}, Offset: 1, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list) != 1 || list[0].ID != high || more {
 		t.Fatalf("second page = %+v, more %v", list, more)
+	}
+	list, more, err = f.s.StudyHistory(ctx, f.user, HistoryParams{MaterialID: lowMaterial, Workspaces: []string{f.ws.ID}, Limit: 1})
+	if err != nil || len(list) != 1 || list[0].ID != low || more || len(list[0].Outcomes) != 2 || list[0].Outcomes[0] != "partial" {
+		t.Fatalf("one quiz = %+v, more %v, %v", list, more, err)
 	}
 	if list, _, err = f.s.StudyHistory(ctx, f.user, HistoryParams{Limit: 10}); err != nil || len(list) != 3 {
 		t.Fatalf("unfiltered = %d attempts, %v", len(list), err)

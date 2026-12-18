@@ -144,3 +144,34 @@ func TestAnswerEventsLogGradedParts(t *testing.T) {
 		t.Fatalf("answer events after purge = %d", n)
 	}
 }
+
+// A check after Show answer (Epo 2026-12-17) logs as key seen and leaves the
+// review schedule unrated; the attempt still scores it.
+func TestACheckAfterShowAnswerIsKeySeen(t *testing.T) {
+	f := newStudyFixture(t, "u_answer_shown")
+	ctx := context.Background()
+	var qs []map[string]any
+	if err := json.Unmarshal([]byte(answerEventQuestions), &qs); err != nil {
+		t.Fatal(err)
+	}
+	quiz, err := f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "Quiz", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Questions: json.RawMessage(answerEventQuestions), Privacy: PrivacyPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := map[string]any{"q2:a": false}
+	graded, _, _ := questions.Graded(qs[1], answers, nil)
+	d, err := f.s.CheckQuizQuestion(ctx, f.user, quiz.ID, QuizCheck{
+		Answers: answers, Question: graded, Order: []string{"q1", "q2"},
+		Marks: map[string]float64{"q1": 3, "q2": 1}, KeySeen: true,
+	}, time.Now())
+	if err != nil || d.Correct != 1 {
+		t.Fatalf("check = %+v, err %v", d, err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM answer_events WHERE material_id=$1 AND key_seen`, quiz.ID); n != 1 {
+		t.Fatalf("key-seen events = %d, want 1", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM review_log WHERE material_id=$1`, quiz.ID); n != 0 {
+		t.Fatalf("review ratings = %d, want 0", n)
+	}
+}

@@ -52,6 +52,7 @@ type attemptDetailOutput struct {
 func (a *api) registerQuizzes(api huma.API) {
 	a.registerCoding(api)
 	const tag = "Quizzes"
+	registerQuestionReads(api, "/api/quizzes/{id}", "quiz", tag, a.quizQuestionRead(false), a.quizQuestionRead(true))
 	regWithMaxBody(api, http.MethodPost, "/api/quizzes", "createQuiz", tag, "Create a quiz", http.StatusCreated, materialRequestMaxBytes, a.createQuiz)
 	reg(api, http.MethodGet, "/api/quizzes/{id}", "getQuiz", tag, "Get a quiz to view or take, without answers", http.StatusOK, a.getQuiz)
 	reg(api, http.MethodGet, "/api/quizzes/{id}/edit", "getQuizForEdit", tag, "Get a quiz with its answers to edit it", http.StatusOK, a.getQuizForEdit)
@@ -290,7 +291,7 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	res, err := a.s.CheckQuizQuestion(ctx, userID(ctx), in.ID, store.QuizCheck{
 		AttemptID: in.Body.AttemptID, StartedAt: in.Body.StartedAt,
 		Answers: answers, Question: graded[0], Order: order, Marks: marks,
-		Drawings: drawings,
+		Drawings: drawings, KeySeen: in.Body.KeySeen,
 	}, time.Now())
 	if err != nil {
 		a.dropDrawingWrites(ctx, writes)
@@ -373,6 +374,7 @@ func (a *api) recheckQuizQuestion(ctx context.Context, in *checkQuizQuestionInpu
 	res, err := a.s.CheckQuizQuestion(ctx, userID(ctx), in.ID, store.QuizCheck{
 		AttemptID: in.Body.AttemptID, StartedAt: in.Body.StartedAt,
 		Answers: answers, Question: held, Order: order, Marks: marks, Remarked: remarked,
+		KeySeen: in.Body.KeySeen,
 	}, time.Now())
 	if errors.Is(err, store.ErrQuestionChecked) {
 		return nil, huma.Error409Conflict(err.Error())

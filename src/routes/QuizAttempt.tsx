@@ -6,7 +6,7 @@ import {
   useRouter,
 } from '@tanstack/react-router';
 import { useRef } from 'react';
-import { useQuiz } from '@/api/hooks';
+import { loadQuizAnswer, useQuiz } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
 import { PagePanel, StudyPanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
@@ -108,6 +108,9 @@ function Attempt({ quizId }: { quizId: string }) {
           }
           frame={QuizPanel}
           inApp
+          loadAnswer={
+            quiz.graded ? undefined : (id) => loadQuizAnswer(quiz.id, id)
+          }
           name={quiz.name}
           onBack={() =>
             canGoBack ? router.history.back() : void navigate({ to: '/files' })

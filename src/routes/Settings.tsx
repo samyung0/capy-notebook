@@ -1,24 +1,13 @@
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  useMe,
-  useNotificationPrefs,
-  useSetNoteAI,
-  useSetNotificationPrefs,
-} from '@/api/hooks';
-import { PageHeader, PagePanel } from '@/components/app/layout';
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import { useNotificationPrefs, useSetNotificationPrefs } from '@/api/hooks';
+import { useAccountBlockingCode } from '@/components/app/AccountBlockedScreen';
 import { PageFrameSection } from '@/components/app/PageFrameSection';
-import { SettingsNav, type SettingsNavTab } from '@/components/app/SettingsNav';
+import { SettingsDialog } from '@/components/app/SettingsDialog';
+import type { SettingsNavTab } from '@/components/app/SettingsNav';
 import { STYLE_LABELS, StyleChooser } from '@/components/app/StyleChooser';
-import {
-  SettingGroup,
-  SettingRow,
-  TabContent,
-  TabHeader,
-} from '@/components/app/tabPanel';
+import { SettingGroup, SettingRow, TabHeader } from '@/components/app/tabPanel';
 import { useIsPhone } from '@/components/ui/Dialog';
-import { IconButton } from '@/components/ui/IconButton';
 import { Switch } from '@/components/ui/Switch';
-import { Tabs } from '@/components/ui/Tabs';
 import { SegmentedControl } from '@/components/ui/TwoWaySwitch';
 import { ConnectedAppsTab } from '@/features/mcp/ConnectedAppsTab';
 import { AccountTab } from '@/features/settings/AccountTab';
@@ -27,8 +16,8 @@ import { EditorSection } from '@/features/settings/EditorSection';
 import { LanguageRow } from '@/features/settings/LanguageRow';
 import { StudyPreferencesSection } from '@/features/settings/StudyPreferencesSection';
 import { m } from '@/i18n';
-import { cn } from '@/lib/cn';
-import type { SettingsTab } from '@/lib/tabSearch';
+import { settingsLink } from '@/lib/accountSettings';
+import { parseSettingsSearch, type SettingsTab } from '@/lib/tabSearch';
 import { STYLES, THEMES, useTheme } from '@/theme/theme';
 
 function CustomizationsTab() {
@@ -81,6 +70,16 @@ function CustomizationsTab() {
             <PageFrameSection />
           </div>
         </SettingGroup>
+      </div>
+    </>
+  );
+}
+
+function ChatEditorTab() {
+  return (
+    <>
+      <TabHeader title={m.settings_tab_editor()} />
+      <div className="flex flex-col flat:gap-3 gap-5">
         <ChatSection />
         <EditorSection />
       </div>
@@ -132,32 +131,7 @@ function NotificationsTab() {
   );
 }
 
-function LlmTab() {
-  const { data: me } = useMe();
-  const { mutate: setNoteAI } = useSetNoteAI();
-  return (
-    <>
-      <TabHeader title={m.settings_tab_llm()} />
-      <div className="flex flex-col flat:gap-3 gap-5">
-        <SettingGroup>
-          <SettingRow
-            hint={m.settings_llm_note_ai_hint()}
-            title={m.settings_llm_note_ai()}
-          >
-            <Switch
-              aria-label={m.settings_llm_note_ai()}
-              checked={me?.noteAiEnabled ?? false}
-              disabled={!me}
-              onCheckedChange={(enabled) => setNoteAI(enabled)}
-            />
-          </SettingRow>
-        </SettingGroup>
-      </div>
-    </>
-  );
-}
-
-/** The tabs with what each holds, for the phone list's search. */
+/** The tabs with what each holds, for settings search. */
 function settingsTabs(): SettingsNavTab<SettingsTab>[] {
   return [
     {
@@ -184,13 +158,21 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
         m.page_frame_frosted(),
         m.settings_corners(),
         m.settings_mode(),
+      ],
+      value: 'customizations',
+    },
+    {
+      icon: 'message',
+      label: m.settings_tab_editor(),
+      terms: [
         m.settings_chat_title(),
         m.settings_chat_steps(),
         m.settings_chat_send_key(),
         m.settings_editor_title(),
         m.settings_show_others(),
+        m.settings_llm_note_ai(),
       ],
-      value: 'customizations',
+      value: 'editor',
     },
     {
       icon: 'book',
@@ -209,12 +191,6 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
       value: 'notifications',
     },
     {
-      icon: 'ai',
-      label: m.settings_tab_llm(),
-      terms: [m.settings_llm_note_ai()],
-      value: 'llm',
-    },
-    {
       icon: 'link',
       label: m.settings_tab_connected_apps(),
       terms: [m.mcp_revoke(), m.mcp_reconnect()],
@@ -223,97 +199,66 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
   ];
 }
 
-/** Top tabs from sm. Phones open on the tab list with its search, and each tab
- * is a page with an arrow back; the browser's Back also returns to the list. */
 export default function Settings() {
   const navigate = useNavigate();
-  const { q, tab: picked } = useSearch({ from: '/auth-shell/settings' });
+  const router = useRouter();
+  const { search, state } = useRouterState({ select: (s) => s.location });
+  const overlay = state.accountSettings;
+  const { q, tab: picked } = overlay ?? parseSettingsSearch(search);
   const phone = useIsPhone();
-  const tab = picked ?? 'account';
-  const tabs = settingsTabs();
-  const openTab = (value: SettingsTab | undefined) =>
-    navigate({
-      replace: !(phone && value),
-      search: { q, tab: value },
-      to: '/settings',
-    });
+  const blocked = useAccountBlockingCode();
+  if (blocked) return null;
 
-  if (phone && !picked)
-    return (
-      <PagePanel header={<PageHeader title={m.profile_menu_settings()} />}>
-        <TabContent narrow>
-          <SettingsNav
-            label={m.profile_menu_settings()}
-            onChange={(value) => void openTab(value)}
-            onQueryChange={(query) =>
-              void navigate({
-                replace: true,
-                search: { q: query || undefined },
-                to: '/settings',
-              })
-            }
-            query={q}
-            tabs={tabs}
-            value=""
-          />
-        </TabContent>
-      </PagePanel>
-    );
-
+  const change = (tab?: SettingsTab, query?: string, push = false) => {
+    const fromList = push || (!!tab && !!state.settingsFromList);
+    if (overlay) {
+      void navigate({ ...settingsLink(tab, query, fromList), replace: !push });
+    } else {
+      void navigate({
+        replace: !push,
+        search: { q: query, tab },
+        state: { settingsFromList: fromList },
+        to: '/settings',
+      });
+    }
+  };
+  const back = () => {
+    if (state.settingsFromList) router.history.back();
+    else change(undefined, q);
+  };
+  const close = () => {
+    if (overlay) router.history.go(state.settingsFromList ? -2 : -1);
+    else void navigate({ replace: true, to: '/' });
+  };
   return (
-    <PagePanel
-      header={
-        <PageHeader
-          className={cn(phone && '-mt-1.5 pt-0')}
-          title={
-            phone ? (
-              <div className="flex items-center gap-1">
-                <IconButton
-                  className="-ml-2.5"
-                  icon="navigationBack"
-                  onClick={() => void openTab(undefined)}
-                  size="sm"
-                  variant="ghost-hover"
-                >
-                  <span className="sr-only">{m.action_back()}</span>
-                </IconButton>
-                <h1 className="t-large-card-title text-lg leading-tight">
-                  {tabs.find((item) => item.value === tab)?.label}
-                </h1>
-              </div>
-            ) : (
-              m.profile_menu_settings()
-            )
-          }
-        />
-      }
+    <SettingsDialog
+      closeOnNavigate={false}
+      contentClassName="max-sm:[&_[data-slot=tab-header]]:hidden"
+      first="account"
+      onBack={back}
+      onChange={(tab) => change(tab, q, phone)}
+      onClose={close}
+      onQueryChange={(query) => change(picked, query || undefined)}
+      open
+      picked={picked}
+      query={q}
+      tabs={settingsTabs()}
+      tall
+      title={m.profile_menu_settings()}
     >
-      {!phone && (
-        <Tabs
-          className="page-tabs-px"
-          onChange={(value) => void openTab(value as SettingsTab)}
-          tabs={tabs}
-          value={tab}
-        />
+      {picked === 'customizations' ? (
+        <CustomizationsTab />
+      ) : picked === 'study' ? (
+        <StudyPreferencesSection />
+      ) : picked === 'notifications' ? (
+        <NotificationsTab />
+      ) : picked === 'editor' ? (
+        <ChatEditorTab />
+      ) : picked === 'connected-apps' ? (
+        <ConnectedAppsTab />
+      ) : (
+        <AccountTab />
       )}
-      <TabContent narrow>
-        {/* A phone's header already names the tab, as a dialog's title does. */}
-        <div className="max-sm:-mt-4 max-sm:[&_[data-slot=tab-header]]:hidden">
-          {tab === 'customizations' ? (
-            <CustomizationsTab />
-          ) : tab === 'study' ? (
-            <StudyPreferencesSection />
-          ) : tab === 'notifications' ? (
-            <NotificationsTab />
-          ) : tab === 'llm' ? (
-            <LlmTab />
-          ) : tab === 'connected-apps' ? (
-            <ConnectedAppsTab />
-          ) : (
-            <AccountTab />
-          )}
-        </div>
-      </TabContent>
-    </PagePanel>
+    </SettingsDialog>
   );
 }

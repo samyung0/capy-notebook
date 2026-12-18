@@ -123,7 +123,7 @@ OpenRouter account (production 84; Epo 2026-11-04), as is DeepSeek V4.1 Flash
 1214 (`deepseek/deepseek-v4.1-flash-1214`, Make a quiz's pin from migration
 `0220`, which copies 1017's row). Muse Ember 1.1 (`meta/muse-ember-1.1`,
 chat's default from migration `0221`) is at 64 in flight, and every chat runs
-on it at mid (users choose no model since `0222`; Settings → LLM shows only the
+on it at mid (users choose no model since `0222`; Settings → Chat & editor has the
 note AI switch). The ingest host and
 Ops run the app's release SHA: from migration `0144` they deploy together
 ([deployment runbook §0](deployment-runbook.md#0-release-flow-and-branch-policy)).
@@ -314,8 +314,10 @@ Clerk development instance. Point a local gateway at the UAT database only with
 - Public and link summaries return
   `Cache-Control: public, s-maxage=300, max-age=0, must-revalidate`; a repeat
   request is `CF-Cache-Status: HIT` (Workers Cache). The `Performance`
-  workflow's `share_pages` job checks this for every share page. Link summaries
-  include `X-Robots-Tag: noindex, nofollow`. Changing to private returns the
+  workflow's `share_pages` job checks this for every share page. On UAT,
+  `/robots.txt` disallows `/` for all agents, `/sitemap.xml` returns 404, and public and link shares include
+  `X-Robots-Tag: noindex, nofollow` with matching HTML. For an uploaded banner,
+  fetch the absolute `og:image` URL signed out and verify the image. Changing to private returns the
   same 404 as a missing workspace once the cached copy expires (five minutes). Full file/material/quiz routes
   reject anonymous requests.
 - `/assets/*` on every app host is Worker `capy-notebook-assets-uat`

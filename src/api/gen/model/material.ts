@@ -9,6 +9,7 @@ import type { Cover } from './cover.ts';
 import type { Envelope } from './envelope.ts';
 import type { MaterialEmbedCredits } from './materialEmbedCredits.ts';
 import type { MaterialKind } from './materialKind.ts';
+import type { NoteFont } from './noteFont.ts';
 import type { Privacy } from './privacy.ts';
 import type { Provenance } from './provenance.ts';
 import type { StorageFullBy } from './storageFullBy.ts';
@@ -29,6 +30,7 @@ export interface Material {
   contentBytes: number;
   cover?: Cover;
   createdAt: string;
+  description?: string;
   embedCredits?: MaterialEmbedCredits;
   hidden?: boolean;
   id: string;
@@ -38,6 +40,7 @@ export interface Material {
   lastEditedBy?: string;
   maxDepth: number;
   nodeCount: number;
+  noteFont?: NoteFont;
   parentMaterialId?: string;
   position: number;
   privacy: Privacy;

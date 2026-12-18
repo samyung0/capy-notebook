@@ -51,14 +51,24 @@ type LearningLabelCount struct {
 	Count int    `json:"count"`
 }
 
+// LearningSession is a book on the weekly shelf. The browser places it on
+// the learner's local calendar by its History timestamp.
+type LearningSession struct {
+	At   time.Time   `json:"at"`
+	Kind HistoryKind `json:"kind" enum:"revision,quiz,flashcards"`
+}
+
 // LearningWorkspace is one row of Workspaces.
 type LearningWorkspace struct {
-	WorkspaceID  string               `json:"workspaceId"`
-	Name         string               `json:"name"`
-	IconID       string               `json:"iconId"`
-	IconAsset    string               `json:"-"`
-	IconImageURL string               `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
-	Labels       []LearningLabelCount `json:"labels" nullable:"false"`
+	CoverColor     string               `json:"coverColor,omitempty" doc:"Base colour of the chosen cover. Omitted for default artwork."`
+	IsClass        bool                 `json:"isClass,omitempty"`
+	RecentSessions []LearningSession    `json:"recentSessions,omitempty" doc:"Recent workspace practice, one per History row, newest first."`
+	WorkspaceID    string               `json:"workspaceId"`
+	Name           string               `json:"name"`
+	IconID         string               `json:"iconId"`
+	IconAsset      string               `json:"-"`
+	IconImageURL   string               `json:"iconImageUrl,omitempty" readOnly:"true" doc:"A custom icon's image, an hour-stable link; absent for a catalog icon"`
+	Labels         []LearningLabelCount `json:"labels" nullable:"false"`
 	// Tried of Items: rated items with their current content, of all items.
 	Tried           int        `json:"tried"`
 	Items           int        `json:"items"`
@@ -84,18 +94,19 @@ type LearningOverview struct {
 }
 
 type learningWorkspace struct {
-	id, name, iconID, iconAsset string
-	joined                      bool // owner or member, not a link or public visitor
-	lastPractised               *time.Time
-	lastVisit                   *time.Time
-	sizes                       map[string]int
+	id, name, iconID, iconAsset, coverColor string
+	isClass                                 bool
+	joined                                  bool // owner or member, not a link or public visitor
+	lastPractised                           *time.Time
+	lastVisit                               *time.Time
+	sizes                                   map[string]int
 }
 
 // learningScope splits the user's workspaces: those they study in, and the
 // classes they own or edit. A link or public visitor counts once they have
 // practised there.
 func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWorkspace, []LearningTeach, error) {
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), w.kind, COALESCE(wm.role,''), w.user_id=$1,
+	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name, w.icon_id, COALESCE(w.icon_asset_id, ''), COALESCE(w.cover->>'color',''), w.kind, COALESCE(wm.role,''), w.user_id=$1,
 			(SELECT max(sp.updated_at) FROM study_progress sp WHERE sp.user_id=$1 AND sp.workspace_id=w.id),
 			(SELECT v.opened_at FROM workspace_visits v WHERE v.user_id=$1 AND v.workspace_id=w.id),
 			(SELECT count(*) FROM workspace_members m WHERE m.workspace_id=w.id AND m.role='viewer')
@@ -120,7 +131,7 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.ws.id, &r.ws.name, &r.ws.iconID, &r.ws.iconAsset, &r.kind, &r.role, &r.owner,
+		if err := rows.Scan(&r.ws.id, &r.ws.name, &r.ws.iconID, &r.ws.iconAsset, &r.ws.coverColor, &r.kind, &r.role, &r.owner,
 			&r.ws.lastPractised, &r.ws.lastVisit, &r.members); err != nil {
 			rows.Close()
 			return nil, nil, err
@@ -138,6 +149,7 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 		if r.owner {
 			r.role = RoleOwner
 		}
+		r.ws.isClass = r.kind == WorkspaceClass
 		r.ws.joined = r.role != ""
 		if r.role == "" {
 			// A visitor: access can end after progress was recorded.
@@ -150,7 +162,7 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 			}
 			r.role = effective
 		}
-		if r.kind == WorkspaceClass && RoleCanEdit(r.role) {
+		if r.ws.isClass && RoleCanEdit(r.role) {
 			if r.ws.joined {
 				teaches = append(teaches, LearningTeach{WorkspaceID: r.ws.id, Name: r.ws.name, IconID: r.ws.iconID, IconAsset: r.ws.iconAsset, Members: r.members})
 			}
@@ -227,6 +239,9 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 			suggestions = append(suggestions, sg)
 		}
 	}
+	if err := s.learningWeek(ctx, userID, now, out.Workspaces); err != nil {
+		return out, err
+	}
 	sort.SliceStable(out.Workspaces, func(i, j int) bool {
 		a, b := out.Workspaces[i].LastPractisedAt, out.Workspaces[j].LastPractisedAt
 		return b == nil && a != nil || a != nil && b != nil && a.After(*b)
@@ -254,9 +269,45 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 	return out, nil
 }
 
+// Use the same session dates and workspace attribution as StudyHistory.
+// A single query covers all visible study workspaces, without fetching scores,
+// answers or images. Allow an extra day for time zone and DST boundaries.
+func (s *Store) learningWeek(ctx context.Context, userID string, now time.Time, workspaces []LearningWorkspace) error {
+	if len(workspaces) == 0 {
+		return nil
+	}
+	byID := make(map[string]*LearningWorkspace, len(workspaces))
+	for i := range workspaces {
+		byID[workspaces[i].WorkspaceID] = &workspaces[i]
+	}
+	rows, err := s.pool.Query(ctx, `SELECT rs.workspace_id, 'revision' AS kind, rs.last_answer_at AS at
+   FROM review_sessions rs WHERE rs.user_id=$1 AND rs.last_answer_at BETWEEN $2 AND $3
+   UNION ALL
+   SELECT COALESCE(m.workspace_id, m.practice_workspace_id), a.kind, a.taken_at
+   FROM attempts a JOIN materials m ON m.id=a.material_id
+   WHERE a.user_id=$1 AND a.kind IN ('quiz','flashcards') AND a.taken_at BETWEEN $2 AND $3
+     AND COALESCE(m.workspace_id, m.practice_workspace_id) IS NOT NULL
+   ORDER BY at DESC`, userID, now.Add(-8*24*time.Hour), now)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var session LearningSession
+		if err := rows.Scan(&id, &session.Kind, &session.At); err != nil {
+			return err
+		}
+		if w := byID[id]; w != nil {
+			w.RecentSessions = append(w.RecentSessions, session)
+		}
+	}
+	return rows.Err()
+}
+
 func (s *Store) learningWorkspaceRow(ctx context.Context, userID string, ws *learningWorkspace, wsTopics workspaceTopics, tried, items int, now time.Time) (LearningWorkspace, error) {
 	row := LearningWorkspace{WorkspaceID: ws.id, Name: ws.name, IconID: ws.iconID, IconAsset: ws.iconAsset, Labels: []LearningLabelCount{},
-		Tried: tried, Items: items, LastPractisedAt: ws.lastPractised}
+		Tried: tried, Items: items, LastPractisedAt: ws.lastPractised, CoverColor: ws.coverColor, IsClass: ws.isClass}
 	standings, err := s.membersStandings(ctx, ws.id, []string{userID}, wsTopics, now)
 	if err != nil {
 		return row, err
@@ -388,10 +439,11 @@ type SummaryTopic struct {
 	Label   string  `json:"label" enum:"not_started,attempted,needs_practice,familiar,proficient,mastered"`
 	// Right, Partial and Wrong count each question's latest answer; Asked is
 	// their sum.
-	Right   int `json:"right"`
-	Partial int `json:"partial"`
-	Wrong   int `json:"wrong"`
-	Asked   int `json:"asked"`
+	Right    int `json:"right"`
+	Partial  int `json:"partial"`
+	Wrong    int `json:"wrong"`
+	Asked    int `json:"asked"`
+	Attempts int `json:"attempts,omitempty"`
 	// Unattempted counts the topic's questions with no answer yet, those of a
 	// quiz left partway included.
 	Unattempted int        `json:"unattempted"`

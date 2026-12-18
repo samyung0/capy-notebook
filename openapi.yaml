@@ -297,6 +297,10 @@ components:
           type: array
         color:
           $ref: "#/components/schemas/UserColor"
+        description:
+          type: string
+        hasCoverImage:
+          type: boolean
         id:
           type: string
         name:
@@ -305,6 +309,10 @@ components:
           $ref: "#/components/schemas/Privacy"
         provenance:
           $ref: "#/components/schemas/Provenance"
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           format: date-time
           type: string
@@ -329,18 +337,28 @@ components:
         author:
           $ref: "#/components/schemas/MaterialAuthor"
         content: {}
+        description:
+          type: string
         embeds:
           items:
             $ref: "#/components/schemas/AnonymousEmbed"
           type: array
+        hasCoverImage:
+          type: boolean
         id:
           type: string
         name:
           type: string
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         privacy:
           $ref: "#/components/schemas/Privacy"
         provenance:
           $ref: "#/components/schemas/Provenance"
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           format: date-time
           type: string
@@ -364,6 +382,10 @@ components:
           type: string
         author:
           $ref: "#/components/schemas/MaterialAuthor"
+        description:
+          type: string
+        hasCoverImage:
+          type: boolean
         id:
           type: string
         name:
@@ -373,6 +395,10 @@ components:
         provenance:
           $ref: "#/components/schemas/Provenance"
         questions: {}
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           format: date-time
           type: string
@@ -1337,6 +1363,12 @@ components:
         materialId:
           nullable: true
           type: string
+        outcomes:
+          description: "Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."
+          items:
+            type: string
+          nullable: true
+          type: array
         pct:
           format: int64
           type: integer
@@ -1434,6 +1466,12 @@ components:
         materialId:
           nullable: true
           type: string
+        outcomes:
+          description: "Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."
+          items:
+            type: string
+          nullable: true
+          type: array
         pct:
           format: int64
           type: integer
@@ -1717,6 +1755,8 @@ components:
         createdAt:
           format: date-time
           type: string
+        description:
+          type: string
         droppedAssets:
           description: "Images the copies left out, by the bank question copied: not ready, or no longer there"
           items:
@@ -1745,6 +1785,8 @@ components:
         nodeCount:
           format: int64
           type: integer
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         parentMaterialId:
           type: string
         position:
@@ -2425,6 +2467,9 @@ components:
           description: The attempt the browser continues; empty or unknown starts a new one, whose id the response carries
           maxLength: 64
           type: string
+        keySeen:
+          description: The learner showed this question's answer on this page before checking it
+          type: boolean
         questionId:
           maxLength: 128
           minLength: 1
@@ -2514,6 +2559,31 @@ components:
         - fileId
         - fileName
         - snippet
+      type: object
+    ClassMiss:
+      additionalProperties: false
+      properties:
+        asked:
+          format: int64
+          type: integer
+        materialTitle:
+          type: string
+        missedBy:
+          items:
+            type: string
+          type: array
+        number:
+          format: int64
+          type: integer
+        preview:
+          additionalProperties: {}
+          type: object
+        text:
+          type: string
+      required:
+        - text
+        - asked
+        - missedBy
       type: object
     CloneFileReq:
       additionalProperties: false
@@ -3965,7 +4035,6 @@ components:
           format: date-time
           type: string
         description:
-          description: Banks
           type: string
         fileCount:
           description: "Workspaces: the files a visitor sees"
@@ -3996,6 +4065,10 @@ components:
           description: Banks and quizzes (a quiz's from its stored preview)
           format: int64
           type: integer
+        tags:
+          items:
+            type: string
+          type: array
         updatedAt:
           description: "When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"
           format: date-time
@@ -4729,6 +4802,12 @@ components:
           type: string
         name:
           type: string
+        outcomes:
+          description: "Checked questions in quiz order or first card ratings in study order: right, partial, wrong or unattempted. Only on topic result grids."
+          items:
+            type: string
+          nullable: true
+          type: array
         status:
           enum:
             - done
@@ -5550,6 +5629,22 @@ components:
         - iconId
         - total
       type: object
+    LearningSession:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        kind:
+          enum:
+            - revision
+            - quiz
+            - flashcards
+          type: string
+      required:
+        - at
+        - kind
+      type: object
     LearningTeach:
       additionalProperties: false
       properties:
@@ -5575,12 +5670,17 @@ components:
     LearningWorkspace:
       additionalProperties: false
       properties:
+        coverColor:
+          description: Base colour of the chosen cover. Omitted for default artwork.
+          type: string
         iconId:
           type: string
         iconImageUrl:
           description: A custom icon's image, an hour-stable link; absent for a catalog icon
           readOnly: true
           type: string
+        isClass:
+          type: boolean
         items:
           format: int64
           type: integer
@@ -5593,6 +5693,12 @@ components:
           type: string
         name:
           type: string
+        recentSessions:
+          description: Recent workspace practice, one per History row, newest first.
+          items:
+            $ref: "#/components/schemas/LearningSession"
+          nullable: true
+          type: array
         tried:
           format: int64
           type: integer
@@ -6069,6 +6175,8 @@ components:
         createdAt:
           format: date-time
           type: string
+        description:
+          type: string
         embedCredits:
           additionalProperties:
             $ref: "#/components/schemas/Provenance"
@@ -6092,6 +6200,8 @@ components:
         nodeCount:
           format: int64
           type: integer
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         parentMaterialId:
           type: string
         position:
@@ -6317,6 +6427,8 @@ components:
           description: A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none
         createdAt:
           format: date-time
+          type: string
+        description:
           type: string
         hidden:
           type: boolean
@@ -6654,7 +6766,19 @@ components:
         overall:
           format: double
           type: number
+        practiceDays:
+          items:
+            format: int64
+            type: integer
+          nullable: true
+          type: array
         practiceWeek:
+          format: int64
+          type: integer
+        questionAttempts:
+          format: int64
+          type: integer
+        questionsAttempted:
           format: int64
           type: integer
         topics:
@@ -6667,6 +6791,8 @@ components:
         - userId
         - name
         - practiceWeek
+        - questionsAttempted
+        - questionAttempts
         - topics
         - assigned
         - done
@@ -6701,8 +6827,18 @@ components:
             - topic
             - others
           type: string
+        missed:
+          items:
+            $ref: "#/components/schemas/ClassMiss"
+          nullable: true
+          type: array
         name:
           type: string
+        practiceMissed:
+          items:
+            $ref: "#/components/schemas/ClassMiss"
+          nullable: true
+          type: array
         questions:
           format: int64
           type: integer
@@ -6848,6 +6984,12 @@ components:
         - state
         - lastEditedAt
       type: object
+    NoteFont:
+      enum:
+        - gsf
+        - fustat
+        - system
+      type: string
     Notification:
       additionalProperties: false
       properties:
@@ -7577,6 +7719,9 @@ components:
         createdAt:
           format: date-time
           type: string
+        graded:
+          description: Owned by a graded assignment
+          type: boolean
         id:
           type: string
         isOwner:
@@ -9432,6 +9577,12 @@ components:
         misses:
           format: int64
           type: integer
+        number:
+          format: int64
+          type: integer
+        preview:
+          additionalProperties: {}
+          type: object
         question:
           additionalProperties: {}
           type: object
@@ -9687,6 +9838,9 @@ components:
       additionalProperties: false
       properties:
         asked:
+          format: int64
+          type: integer
+        attempts:
           format: int64
           type: integer
         group:
@@ -10463,6 +10617,12 @@ components:
         cover:
           $ref: "#/components/schemas/Cover"
           description: Replaces the card's cover art
+        description:
+          description: Shown on Explore and shared pages. Empty clears it.
+          maxLength: 500
+          type: string
+        noteFont:
+          $ref: "#/components/schemas/NoteFont"
         scopeFileNames:
           items:
             type: string
@@ -11142,6 +11302,8 @@ components:
           type: string
         authorAvatarUrl:
           type: string
+        cover:
+          $ref: "#/components/schemas/Cover"
         description:
           type: string
         files:
@@ -11155,6 +11317,10 @@ components:
           description: A custom icon's image, an hour-stable link; absent for a catalog icon
           readOnly: true
           type: string
+        materials:
+          items:
+            $ref: "#/components/schemas/WorkspaceSummaryMaterial"
+          type: array
         name:
           type: string
         privacy:
@@ -11169,6 +11335,7 @@ components:
           type: array
       required:
         - name
+        - materials
         - iconId
         - author
         - description
@@ -11183,15 +11350,40 @@ components:
         addedAt:
           format: date-time
           type: string
+        materialKind:
+          description: For workspace documents, the kind to display alongside the title
+          enum:
+            - note
+            - diagram
+            - mindmap
+          type: string
         name:
           type: string
         sizeBytes:
           format: int64
           type: integer
+        thumbnail:
+          description: Opaque reference to a shared thumbnail, scoped to this workspace
+          pattern: ^[a-f0-9]{32}$
+          type: string
       required:
         - name
         - sizeBytes
         - addedAt
+      type: object
+    WorkspaceSummaryMaterial:
+      additionalProperties: false
+      properties:
+        kind:
+          enum:
+            - quiz
+            - flashcards
+          type: string
+        title:
+          type: string
+      required:
+        - title
+        - kind
       type: object
     WorkspaceSummaryTopic:
       additionalProperties: false
@@ -15424,6 +15616,13 @@ paths:
     get:
       operationId: listStudyHistory
       parameters:
+        - description: Attempts of one quiz or flashcard set
+          explode: false
+          in: query
+          name: materialId
+          schema:
+            description: Attempts of one quiz or flashcard set
+            type: string
         - explode: false
           in: query
           name: sort
@@ -16739,6 +16938,47 @@ paths:
       summary: Get a film linked and owned by a shared note’s owner
       tags:
         - Sharing
+  /api/public/notes/{token}/quizzes/{quizId}/answer:
+    get:
+      operationId: embeddedQuestionAnswer
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: quizId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Show one practice answer without checking it
+      tags:
+        - Sharing
   /api/public/notes/{token}/quizzes/{quizId}/coding-inputs:
     get:
       operationId: embeddedCodingInputs
@@ -16838,6 +17078,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a shared quiz for signed-out visitors
+      tags:
+        - Sharing
+  /api/public/quizzes/{token}/answer:
+    get:
+      operationId: sharedQuestionAnswer
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Show one practice answer without checking it
       tags:
         - Sharing
   /api/public/quizzes/{token}/assets/{assetId}:
@@ -17025,6 +17301,82 @@ paths:
       summary: Check public workspace metadata
       tags:
         - Sharing
+  /api/public/workspaces/{token}/thumbnails/{ref}:
+    get:
+      operationId: getPublicWorkspaceThumbnail
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+        - in: path
+          name: ref
+          required: true
+          schema:
+            pattern: ^[a-f0-9]{32}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousAsset"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a shared file thumbnail URL
+      tags:
+        - Sharing
+  /api/public/{kind}/{token}/images/cover:
+    get:
+      operationId: getPublicCover
+      parameters:
+        - in: path
+          name: kind
+          required: true
+          schema:
+            enum:
+              - workspaces
+              - notes
+              - quizzes
+              - flashcards
+            type: string
+        - in: path
+          name: token
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnonymousAsset"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a shared page’s current banner image URL
+      tags:
+        - Sharing
   /api/quizzes:
     post:
       operationId: createQuiz
@@ -17101,6 +17453,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get a quiz to view or take, without answers
+      tags:
+        - Quizzes
+  /api/quizzes/{id}/answer:
+    get:
+      operationId: quizQuestionAnswer
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: questionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Show one practice answer without checking it
       tags:
         - Quizzes
   /api/quizzes/{id}/bank-questions:

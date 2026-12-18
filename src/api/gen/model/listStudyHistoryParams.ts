@@ -8,6 +8,10 @@ import type { ListStudyHistoryDir } from './listStudyHistoryDir.ts';
 import type { ListStudyHistorySort } from './listStudyHistorySort.ts';
 
 export type ListStudyHistoryParams = {
+/**
+ * Attempts of one quiz or flashcard set
+ */
+materialId?: string;
 sort?: ListStudyHistorySort;
 dir?: ListStudyHistoryDir;
 /**

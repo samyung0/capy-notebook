@@ -1,11 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
 import type { ComponentProps, ReactNode, Ref } from 'react';
-import {
-  ariaSort,
-  type ColumnSort,
-  SortHeader,
-  sortDirection,
-} from '@/components/app/SortHeader';
 import { Icon } from '@/components/ui/Icon';
 import { Tabs } from '@/components/ui/Tabs';
 import { m } from '@/i18n';
@@ -55,70 +49,6 @@ export function PracticeFrame({
     >
       {children}
     </div>
-  );
-}
-
-/** A header cell; with `sort` its label sorts the table (History's header). */
-export function Th<S extends string>({
-  children,
-  className,
-  sort,
-}: {
-  children?: ReactNode;
-  className?: string;
-  /** `fit`: the label stays whole, widening its column, where the column's
-   * cells alone would cut it. */
-  sort?: { fit?: boolean; sorting: ColumnSort<S>; value: S };
-}) {
-  return (
-    <th
-      aria-sort={
-        sort ? ariaSort(sortDirection(sort.sorting, sort.value)) : undefined
-      }
-      className={cn(
-        // The first and last columns start and end at the page's gutter, no
-        // inset of their own (Epo 2026-11-13).
-        't-meta whitespace-nowrap border-divider border-b px-3 py-1.5 text-left align-bottom font-semibold text-fg-muted first:pl-0 last:pr-0',
-        className
-      )}
-    >
-      {sort && typeof children === 'string' ? (
-        <SortHeader
-          fit={sort.fit}
-          label={children}
-          sorting={sort.sorting}
-          value={sort.value}
-        />
-      ) : (
-        children
-      )}
-    </th>
-  );
-}
-
-export function Td({
-  children,
-  className,
-  colSpan,
-  muted,
-}: {
-  children?: ReactNode;
-  className?: string;
-  colSpan?: number;
-  muted?: boolean;
-}) {
-  return (
-    <td
-      className={cn(
-        // 36px rows (Epo 2026-11-13).
-        'h-9 truncate border-divider border-b px-3 first:pl-0 last:pr-0',
-        muted && 'font-semibold text-fg-muted',
-        className
-      )}
-      colSpan={colSpan}
-    >
-      {children}
-    </td>
   );
 }
 
@@ -192,7 +122,7 @@ export function TopicsCell({
   );
 }
 
-/** Study's tabs (Epo 2026-11-13), each `study/<tab>`: Overview (`summary`) and
+/** Study's tabs (Epo 2026-11-13), each `study/<tab>`: Overview (`summary`), Analysis and
  * History for whoever practises; a class's staff get Overview and Topics,
  * every member's marks, Practice and the class's Question bank (Epo
  * 2026-11-14, mock A). Inside the page's padding, laid
@@ -210,17 +140,24 @@ export function StudyTabs({
   const navigate = useNavigate();
   return (
     <Tabs
-      className="page-bleed page-tabs-px mt-3 w-auto"
+      className={cn(
+        'page-bleed page-tabs-px mt-3 w-auto',
+        staff && 'gap-0 sm:gap-1'
+      )}
       onChange={(next) => navigate(studyLink(workspaceId, next as StudyTab))}
       tabs={[
         { label: m.learning_tab_overview(), value: 'summary' },
         ...(staff
           ? [
-              { label: m.members_tab_topics(), value: 'topics' },
+              { label: m.members_mastery(), value: 'topics' },
+              { label: m.members_details(), value: 'details' },
               { label: m.study_panel_practice(), value: 'practice' },
               { label: m.question_ui_question_bank(), value: 'bank' },
             ]
-          : [{ label: m.learning_tab_history(), value: 'history' }]),
+          : [
+              { label: m.study_analysis(), value: 'analysis' },
+              { label: m.learning_tab_history(), value: 'history' },
+            ]),
       ]}
       value={value}
     />

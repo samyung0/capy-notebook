@@ -14,7 +14,7 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { fileIconName } from '@/lib/fileIcons';
-import { fileCanClone, fileIsIngesting } from './fileUtils';
+import { fileCanClone, fileIsIngesting, officeLinkHint } from './fileUtils';
 
 /** A file row in the workspace Files panel (board T3). Opens the file in the
  * center pane, shows ingest progress, and exposes a hover action menu (rename /
@@ -91,7 +91,7 @@ export function FileListItem({
           onClick={waitingForBytes ? undefined : onOpen}
           params={{ workspaceId }}
           replace
-          search={{ file: file.id }}
+          search={{ file: file.id, ...officeLinkHint(file) }}
           to="/workspaces/$workspaceId"
         >
           <FileIcon className="size-4" name={fileIconName(file)} />
@@ -149,7 +149,7 @@ export function FileListItem({
                     void navigate({
                       params: { workspaceId: moved.workspaceId },
                       replace: true,
-                      search: { file: moved.id },
+                      search: { file: moved.id, ...officeLinkHint(file) },
                       to: '/workspaces/$workspaceId',
                     })
                 : undefined
