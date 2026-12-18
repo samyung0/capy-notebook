@@ -115,8 +115,11 @@ func (s *Store) learningScope(ctx context.Context, userID string) ([]*learningWo
 		LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=$1
 		WHERE owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL
 			AND (owner.suspended_at IS NULL OR owner.id=$1)
-			AND (w.user_id=$1 OR wm.user_id IS NOT NULL
-				OR EXISTS (SELECT 1 FROM study_progress sp WHERE sp.user_id=$1 AND sp.workspace_id=w.id))
+			AND w.id IN (
+				SELECT id FROM workspaces WHERE user_id=$1
+				UNION ALL SELECT workspace_id FROM workspace_members WHERE user_id=$1
+				UNION ALL SELECT workspace_id FROM study_progress WHERE user_id=$1
+			)
 		ORDER BY w.name, w.id`, userID)
 	if err != nil {
 		return nil, nil, err

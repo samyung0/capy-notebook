@@ -439,3 +439,32 @@ func TestQuizCoversItsQuestionsTopics(t *testing.T) {
 		t.Fatalf("by topic descending = %v, want Genetics before Cells", got)
 	}
 }
+
+func TestLearningScopeKeepsReadablePracticeOnce(t *testing.T) {
+	f := newStudyFixture(t, "u_scope_owner")
+	ctx := context.Background()
+	learner := newBlobTestUser(t, f.s, "u_scope_learner")
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.s.pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ($1,$2,'viewer')`, f.ws.ID, learner)
+	check := func(n int, joined bool) {
+		t.Helper()
+		scope, _, err := f.s.learningScope(ctx, learner)
+		if err != nil || len(scope) != n || n == 1 && (scope[0].id != f.ws.ID || scope[0].joined != joined) {
+			t.Fatalf("scope = %+v, want %d joined=%t, err=%v", scope, n, joined, err)
+		}
+	}
+	check(1, true)
+	quiz := f.quiz(t)
+	checkQuiz(t, f.s, learner, quiz.ID, []byte(studySnapshot), studyAnswers)
+	check(1, true)
+	exec(`UPDATE workspaces SET privacy='public' WHERE id=$1`, f.ws.ID)
+	exec(`DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, f.ws.ID, learner)
+	check(1, false)
+	exec(`UPDATE workspaces SET privacy='private' WHERE id=$1`, f.ws.ID)
+	check(0, false)
+}
