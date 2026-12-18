@@ -81,8 +81,12 @@ def compare(directory):
     if run["to"] - run["from"] >= 150:
         summary["seconds_90_150"] = phase(90, 150)
     trial = directory / "trial" / "results.json"
-    if trial.exists():
-        (run,) = json.loads(trial.read_text())["trials"]
+    raw = trial.with_suffix(".jsonl")
+    if trial.exists() or raw.exists():
+        # A raw search trace also works when the two clocks' 90-second
+        # windows do not align. Browser phases stay on the browser clock.
+        (run,) = rows(raw) if raw.exists() else json.loads(trial.read_text())["trials"]
+        summary["search_offset_s"] = round(run["started"] - summary["from"], 3)
         if run["writers"] or run["fixed"]["count"] != 1800:
             raise ValueError("Expected search-only traffic at 20/s")
         summary["search"] = run["fixed"]

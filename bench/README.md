@@ -639,6 +639,61 @@ each stage separately. Direct visits record the whole page. Counts
 exclude the simulated stream. Use these for route coverage only. Which
 queries are active on open depends on module and response timing.
 
+#### Comparing workspace journeys
+
+The [3,000-tab comparison](gateway/reports/2026-12-18-journeys.md) uses
+`run -library`. Half the seeded tabs start at home. The others go directly
+to a workspace, with half of those following the phone request pattern.
+A direct tab discovers its target through the workspace list. It omits
+home's tags, first stream and dwell. The router opens its dashboard,
+recent, scoped Continue, to-do and tree requests. Class staff also load
+pending assignments. A successful member visit marks the lists stale
+and suppresses another visit write for five minutes per workspace.
+
+The first stream open after a click chooses either the shell or the tree
+with equal probability. Direct visits and workspace reconnects refresh
+the tree. These are sensitivity-test weights based on the two browser
+captures. They do not estimate the actual distribution of users.
+Later actions retain the generator's scripted think times, paged lists
+and study actions. See [scenario.go](gateway/scripts/loadgen/scenario.go).
+Run `go test -race ./...` from `bench/gateway/scripts/loadgen` to
+check arrivals, roles, visits and stream refetches.
+
+1. Use the disposable [browsing setup](#browsing-ink-and-postgresql)
+   with the [Overview overlay](#learning-overview-traces) and eight gateway
+   connections. Start `docker compose up -d --wait server` and its
+   dependencies only. Use `python3 mixed-sample.py --gateway-only` instead
+   of starting collaboration. Enable statement tracking. Follow the
+   [shared index procedure](parsers/reports/2026-12-18-index-mixed.md#reproduction)
+   for its sentinel and separate index template before adding browser data.
+2. Use `setup -from 4 -users 3000` and `seed-library -from 4 -users 750`.
+   Apply [arrival-classes.sql](gateway/scripts/arrival-classes.sql) once
+   through psql to the disposable database. Stop the gateway and clone
+   that seed for every run. Give each run an empty benchmark Redis database.
+   Keep the same generator binary and private link throughout.
+3. Run `run -library -from 4 -users 3000 -ramp 134s -duration 94s`.
+   On ingest, run `bash index-arm.sh 0 "$ramp" without "$name"` as in the
+   [HNSW comparison](parsers/reports/2026-12-18-index-hnsw.md#reproduction).
+   The original graph must exist on the isolated index template. The
+   driver removes it in the clone and verifies the final rankings.
+4. Keep the [browsing phase inputs](#gateway-connection-pool-and-disk-placement),
+   `trace.start` and `trace.end` SQL snapshots, `trace.stream` status counts
+   and `trace.pg` database report for each arm. Copy ingest's raw
+   `results.jsonl` to `trial/results.jsonl` and run `browsing-phases.py`
+   on all arm directories. Check the search start offset, compare input
+   and ranking digests, and separate canceled requests from errors the
+   client recorded.
+
+When using SSH from one generator, monitor the forward's accept queue
+(`ss -lnt`), the host's `TcpExtListenOverflows` delta and per-process
+CPU. An overloaded connection can stall unrelated requests. Use independent
+SSH processes with one reverse loopback forward per process. With `TARGET`
+on port 18089, add `-forward-port 18090 -forward-port 18091 -forward-port 18092`
+to `run -library`. Each port must reach the **same disposable gateway**.
+The generator divides tabs round-robin and uses the assigned connection
+for every request and stream of that tab. Keep file descriptor limits high
+enough on both ends of each forward.
+
 #### Gateway connection pool and disk placement
 
 The [browsing phases](gateway/reports/2026-12-18-browsing-phases.md) compare

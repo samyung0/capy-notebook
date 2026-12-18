@@ -11,11 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // One simulated browser tab. The requests per page and action follow what the
-// frontend sends (mapped from src/ on 2026-10-24): the root /me, the shell's
+// frontend sends (arrivals checked in Chromium on 2026-12-18): the root /me, the shell's
 // queries, each route's loader and mounted queries, react-query's five-minute
 // staleness, the event stream's reconnect on every move into or out of a
 // workspace and its refetches on open and on tree and notification events,
@@ -38,11 +39,13 @@ type space struct {
 // tab is the per-session state the browser would hold: its query cache's
 // fetch times and the stream it has open.
 type tab struct {
-	mu         sync.Mutex
-	fetched    map[string]time.Time
-	spaces     []string
-	pdfs       map[string][]string // per workspace, from its last file list
-	stopStream context.CancelFunc
+	mu             sync.Mutex
+	fetched        map[string]time.Time
+	spaces         []string
+	pdfs           map[string][]string // per workspace, from its last file list
+	stopStream     context.CancelFunc
+	library, phone bool
+	staff          map[string]bool
 }
 
 // get fetches path unless the cache still holds it fresh; force refetches
@@ -51,7 +54,11 @@ type tab struct {
 func (u *user) get(ctx context.Context, path, label string, force bool, out any) error {
 	u.tab.mu.Lock()
 	at, ok := u.tab.fetched[path]
-	if !force && ok && time.Since(at) < staleAfter {
+	ttl := staleAfter
+	if path == "/api/todo" {
+		ttl = 15 * time.Second
+	}
+	if !force && ok && time.Since(at) < ttl {
 		u.tab.mu.Unlock()
 		return nil
 	}
@@ -69,48 +76,74 @@ func all(fns ...func()) {
 	wg.Wait()
 }
 
-func (u *user) shell(ctx context.Context) {
-	all(
-		func() {
-			_ = u.get(ctx, "/api/notifications/unread-count", "/api/notifications/unread-count", false, nil)
-		},
-		func() { _ = u.get(ctx, "/api/bank/progress", "/api/bank/progress", false, nil) },
-	)
-}
-
 const workspaceList = "/api/workspaces?sort=accessed"
-
 const dashboardMaterials = "/api/materials?kind=note,quiz,flashcards,mindmap,diagram&location=workspace,standalone&scope=member&sort=created"
 
+func (u *user) loadSpaces(ctx context.Context) {
+	var list []struct{ ID, Kind, Role string }
+	if u.get(ctx, workspaceList, "/api/workspaces", false, &list) != nil || list == nil {
+		return
+	}
+	u.tab.mu.Lock()
+	defer u.tab.mu.Unlock()
+	u.tab.spaces = u.tab.spaces[:0]
+	u.tab.staff = make(map[string]bool)
+	for _, w := range list {
+		u.tab.spaces = append(u.tab.spaces, w.ID)
+		u.tab.staff[w.ID] = w.Kind == "class" && (w.Role == "owner" || w.Role == "editor")
+	}
+	// Visit writes reorder the list. Keep a seeded random pick stable across trials.
+	if u.tab.library {
+		slices.Sort(u.tab.spaces)
+	}
+}
+
 func (u *user) dashboard(ctx context.Context) {
+	u.land(ctx, false)
+}
+
+// Direct tabs use the normal workspace list to discover their target. Skip
+// the home-only tag list, home stream and dwell time on this path.
+func (u *user) land(ctx context.Context, direct bool) {
 	all(
-		func() { u.shell(ctx) },
+		func() { u.loadSpaces(ctx) },
+		func() { _ = u.get(ctx, "/api/bank/progress", "/api/bank/progress", false, nil) },
+		func() { _ = u.get(ctx, "/api/todo", "/api/todo", false, nil) },
 		func() {
-			u.tab.mu.Lock()
-			at, ok := u.tab.fetched[workspaceList]
-			fresh := ok && len(u.tab.spaces) > 0 && time.Since(at) < staleAfter
-			u.tab.fetched[workspaceList] = time.Now()
-			u.tab.mu.Unlock()
-			if fresh {
-				return
-			}
-			var list []struct {
-				ID string `json:"id"`
-			}
-			if u.call(ctx, http.MethodGet, workspaceList, "/api/workspaces", nil, &list) == nil {
-				u.tab.mu.Lock()
-				u.tab.spaces = u.tab.spaces[:0]
-				for _, w := range list {
-					u.tab.spaces = append(u.tab.spaces, w.ID)
-				}
-				u.tab.mu.Unlock()
+			if !u.tab.phone {
+				_ = u.get(ctx, "/api/notifications/unread-count", "/api/notifications/unread-count", false, nil)
 			}
 		},
-		func() { _ = u.get(ctx, "/api/files?scope=member", "/api/files?scope=member", false, nil) },
-		func() { _ = u.get(ctx, dashboardMaterials, "/api/materials?scope=member", false, nil) },
-		func() { _ = u.get(ctx, "/api/learning/continue", "/api/learning/continue", false, nil) },
+		func() {
+			if !direct {
+				_ = u.get(ctx, "/api/tags", "/api/tags", false, nil)
+			}
+		},
 	)
-	u.openStream(ctx, "")
+	if !direct {
+		u.openStream(ctx, "", false)
+	}
+}
+
+// Member visits share the browser's five-minute window (sentOpens.ts).
+func (u *user) visit(ctx context.Context, ws string) {
+	path := "/api/workspaces/" + ws + "/visit"
+	u.tab.mu.Lock()
+	sent := u.tab.fetched[path]
+	u.tab.mu.Unlock()
+	if time.Since(sent) < 5*time.Minute {
+		return
+	}
+	at := time.Now()
+	if u.call(ctx, http.MethodPost, path, "/api/workspaces/{id}/visit", nil, nil, http.StatusNoContent) != nil {
+		return
+	}
+	u.tab.mu.Lock()
+	defer u.tab.mu.Unlock()
+	u.tab.fetched[path] = at
+	delete(u.tab.fetched, workspaceList)
+	delete(u.tab.fetched, "/api/todo")
+	delete(u.tab.fetched, "/api/workspaces/"+ws+"/recent")
 }
 
 // workspaceFileList fetches a workspace's files and keeps its PDFs to open.
@@ -141,6 +174,10 @@ func (u *user) refetchTree(ctx context.Context, ws string) {
 }
 
 func (u *user) openWorkspace(ctx context.Context, ws string) *space {
+	return u.enterWorkspace(ctx, ws, false)
+}
+
+func (u *user) enterWorkspace(ctx context.Context, ws string, direct bool) *space {
 	sp := &space{id: ws}
 	var items []material
 	all(
@@ -154,16 +191,24 @@ func (u *user) openWorkspace(ctx context.Context, ws string) *space {
 				sp.canvases = append(sp.canvases, c.ID)
 			}
 		},
-		func() { _ = u.get(ctx, "/api/workspaces/"+ws, "/api/workspaces/{id}", true, nil) },
+		func() { _ = u.get(ctx, "/api/workspaces/"+ws, "/api/workspaces/{id}", false, nil) },
 		func() { _ = u.get(ctx, "/api/workspaces/"+ws+"/topics", "/api/workspaces/{id}/topics", false, nil) },
 		func() { u.workspaceFileList(ctx, ws, false) },
 		func() {
-			_ = u.get(ctx, "/api/workspaces/"+ws+"/materials", "/api/workspaces/{id}/materials", true, &items)
+			_ = u.get(ctx, "/api/workspaces/"+ws+"/materials", "/api/workspaces/{id}/materials", !u.tab.library, &items)
 		},
 		func() {
 			_ = u.get(ctx, "/api/workspaces/"+ws+"/conversations", "/api/workspaces/{id}/conversations", false, nil)
 		},
-		func() { _ = u.get(ctx, workspaceList, "/api/workspaces", false, nil) },
+		func() { u.loadSpaces(ctx) },
+		func() {
+			_ = u.get(ctx, "/api/workspaces/"+ws+"/dashboard", "/api/workspaces/{id}/dashboard", false, nil)
+		},
+		func() { _ = u.get(ctx, "/api/workspaces/"+ws+"/recent", "/api/workspaces/{id}/recent", false, nil) },
+		func() {
+			_ = u.get(ctx, "/api/learning/continue?workspaceId="+url.QueryEscape(ws), "/api/learning/continue", false, nil)
+		},
+		func() { _ = u.get(ctx, "/api/todo", "/api/todo", false, nil) },
 	)
 	u.tab.mu.Lock()
 	sp.pdfs = u.tab.pdfs[ws]
@@ -180,24 +225,19 @@ func (u *user) openWorkspace(ctx context.Context, ws string) *space {
 			sp.decks = append(sp.decks, m.ID)
 		}
 	}
-	// Mounted after the page renders; members only on a wide screen with the
-	// left panel open.
-	all(
-		func() { _ = u.get(ctx, "/api/workspaces/"+ws+"/study", "/api/workspaces/{id}/study", false, nil) },
-		func() { _ = u.get(ctx, "/api/workspaces/"+ws+"/recent", "/api/workspaces/{id}/recent", false, nil) },
-		func() {
-			if u.rng.IntN(2) == 0 {
-				_ = u.get(ctx, "/api/workspaces/"+ws+"/members", "/api/workspaces/{id}/members", false, nil)
-			}
-		},
-	)
-	u.openStream(ctx, ws)
+	if u.tab.staff[ws] {
+		_ = u.get(ctx, "/api/workspaces/"+ws+"/assignments?closed=true&done=true&pending=true", "/api/workspaces/{id}/assignments", false, nil)
+	}
+	// On direct visits the tree was active on stream open. Clicks split
+	// between the old shell and the tree across the two Chromium runs.
+	u.openStream(ctx, ws, direct || u.rng.IntN(2) == 0)
+	u.visit(ctx, ws)
 	return sp
 }
 
 // openStream replaces the tab's stream, as a move into or out of a workspace
 // does, refetching the active lists once it opens.
-func (u *user) openStream(ctx context.Context, ws string) {
+func (u *user) openStream(ctx context.Context, ws string, tree bool) {
 	u.tab.mu.Lock()
 	if u.tab.stopStream != nil {
 		u.tab.stopStream()
@@ -205,12 +245,20 @@ func (u *user) openStream(ctx context.Context, ws string) {
 	streamCtx, stop := context.WithCancel(ctx)
 	u.tab.stopStream = stop
 	u.tab.mu.Unlock()
+	var opened atomic.Bool
 	go u.stream(streamCtx, ws, func(event string) {
+		ctx := streamCtx
 		switch event {
 		case "open":
-			_ = u.get(ctx, "/api/notifications/unread-count", "/api/notifications/unread-count", true, nil)
-			if ws != "" {
+			if opened.Swap(true) && ws != "" || tree {
 				u.refetchTree(ctx, ws)
+			} else {
+				all(func() {
+					if !u.tab.phone {
+						_ = u.get(ctx, "/api/notifications/unread-count", "/api/notifications/unread-count", true, nil)
+					}
+				},
+					func() { _ = u.get(ctx, "/api/todo", "/api/todo", true, nil) })
 			}
 		case "tree":
 			u.sleep(ctx, 300*time.Millisecond)
@@ -337,7 +385,7 @@ func (u *user) studyCards(ctx context.Context, sp *space) {
 // it, and again with it on the way back. Its result lists page by offset; a
 // heavy user reads them to the end, and now and then opens Past reviews.
 func (u *user) learning(ctx context.Context, sp *space) {
-	u.openStream(ctx, "")
+	u.openStream(ctx, "", false)
 	all(
 		func() { _ = u.get(ctx, "/api/learning/history?limit=30", "/api/learning/history p1", false, nil) },
 		func() { _ = u.get(ctx, "/api/learning/overview", "/api/learning/overview", false, nil) },
@@ -429,8 +477,8 @@ var fileListPaths = []struct{ path, label string }{
 // sorts, read down as far as the user scrolls (a heavy user to the end), and
 // one visit in twenty a select all, which loads every page at once.
 func (u *user) filesPage(ctx context.Context, sp *space) {
-	u.openStream(ctx, "")
-	_ = u.get(ctx, workspaceList, "/api/workspaces", false, nil)
+	u.openStream(ctx, "", false)
+	u.loadSpaces(ctx)
 	pages, look := 1+u.rng.IntN(2), 4*time.Second
 	if u.heavy {
 		pages = 0
@@ -578,7 +626,7 @@ func (u *user) libraryAction(ctx context.Context, sp *space) {
 		all(func() {
 			_ = u.get(ctx, "/api/workspaces/"+sp.id+"/dashboard", "/api/workspaces/{id}/dashboard", true, nil)
 		},
-			func() { _ = u.get(ctx, "/api/recent", "/api/recent", true, nil) })
+			func() { _ = u.get(ctx, "/api/workspaces/"+sp.id+"/recent", "/api/workspaces/{id}/recent", true, nil) })
 		u.think(ctx, 15*time.Second)
 	}
 }
@@ -598,8 +646,13 @@ func (u *user) session(ctx context.Context, library bool) {
 	if u.call(ctx, http.MethodGet, "/api/me", "/api/me", nil, nil) != nil {
 		return
 	}
-	u.dashboard(ctx)
-	u.think(ctx, 10*time.Second)
+	u.tab.library = library
+	direct := library && u.rng.IntN(2) == 0
+	u.tab.phone = direct && u.rng.IntN(2) == 0
+	u.land(ctx, direct)
+	if !direct {
+		u.think(ctx, 10*time.Second)
+	}
 	for ctx.Err() == nil {
 		u.tab.mu.Lock()
 		spaces := append([]string(nil), u.tab.spaces...)
@@ -621,7 +674,8 @@ func (u *user) session(ctx context.Context, library bool) {
 			u.dashboard(ctx)
 			continue
 		}
-		sp := u.openWorkspace(ctx, ws)
+		sp := u.enterWorkspace(ctx, ws, direct)
+		direct = false
 		if u.group != nil {
 			if err := u.group.selectMaterials(sp); err != nil {
 				if ctx.Err() == nil {

@@ -1,5 +1,6 @@
 """Run on the isolated Linux app host. Print one JSON sample per second."""
 
+import argparse
 import json
 import os
 import subprocess
@@ -7,8 +8,15 @@ import time
 import urllib.request
 from pathlib import Path
 
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--gateway-only", action="store_true", help="No rooms or collaboration service"
+)
+args = parser.parse_args()
 project = os.environ["COMPOSE_PROJECT_NAME"]
-services = ["server", "collaboration", "redis", "db"]
+services = ["server", "redis", "db"]
+if not args.gateway_only:
+    services.append("collaboration")
 groups = {}
 for name in services:
     pid = int(
@@ -21,10 +29,11 @@ for name in services:
         + Path(f"/proc/{pid}/cgroup").read_text().strip().split("::")[1]
     )
 
-key = os.environ["TEST_METRICS_KEY"]
-url = "http://" + os.environ["BENCH_IP"] + ":11234/metrics"
-req = urllib.request.Request(url, headers={"x-collaboration-secret": key})
-client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+if not args.gateway_only:
+    key = os.environ["TEST_METRICS_KEY"]
+    url = "http://" + os.environ["BENCH_IP"] + ":11234/metrics"
+    req = urllib.request.Request(url, headers={"x-collaboration-secret": key})
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def fields(path):
@@ -51,6 +60,8 @@ def sample():
     out["pressure"] = int(
         Path("/proc/pressure/memory").read_text().splitlines()[-1].split("=")[-1]
     )
+    if args.gateway_only:
+        return out
     with client.open(req, timeout=2) as response:
         for line in response.read().decode().splitlines():
             if line.startswith("capy_collaboration_") and "{" not in line:

@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -228,12 +229,26 @@ func run(key *rsa.PrivateKey, args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	var cfg config
 	cfg.flags(fs)
+	// One SSH forward can saturate on thousands of active event streams.
+	// Each extra port must forward to the very same disposable gateway.
+	targets := []string{cfg.target}
+	fs.Func("forward-port", "additional loopback HTTP forward to TARGET (repeatable, -library only)", func(value string) error {
+		port, err := strconv.ParseUint(value, 10, 16)
+		if err != nil || port == 0 {
+			return fmt.Errorf("invalid loopback port %q", value)
+		}
+		targets = append(targets, fmt.Sprintf("http://127.0.0.1:%d", port))
+		return nil
+	})
 	ramp := fs.Duration("ramp", 2*time.Minute, "time over which users start")
 	duration := fs.Duration("duration", 5*time.Minute, "measured time after the ramp")
 	name := fs.String("name", "", "result name (default users-N)")
 	library := fs.Bool("library", false, "browse files, dashboards and study records without joining live rooms")
 	idle := fs.Bool("idle", false, "tabs that open a workspace and then only hold its stream")
 	_ = fs.Parse(args)
+	if len(targets) > 1 && !*library {
+		log.Fatal("-forward-port requires -library")
+	}
 	if *library && (*idle || mixedURL != "") {
 		log.Fatal("-library requires an active tab without MIXED_WS")
 	}
@@ -271,6 +286,7 @@ func run(key *rsa.PrivateKey, args []string) {
 	}()
 	for i := cfg.from; i < cfg.from+cfg.users; i++ {
 		u := signIn(key, cfg, i, api, streams, rec)
+		u.target = targets[(i-cfg.from)%len(targets)]
 		if groups != nil {
 			u.group = &groups[(i-cfg.from)/classroomSize]
 		}
