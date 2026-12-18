@@ -684,8 +684,18 @@ temporary `DOCKER_CONFIG`, which hides plugins under `~/.docker`.
 
 Each successful deploy prunes: it keeps the newest 3 release directories and
 the image tags and digests they name, removes the stack's other tags and
-digests, and runs `docker image prune -f`. There is no build cache on a host and no
-prune cron.
+digests, and runs `docker image prune -f`. Release builds run off host.
+There is no prune cron. A manual benchmark build can still leave a large
+cache. Check `docker system df` and `docker buildx du` after a test.
+Shared layers count under both images and cache, so verify any savings
+with `df -h /`. Preserve the two named cache volumes even between deploys.
+
+Production's `/etc/systemd/journald.conf.d/60-capy-size.conf` sets
+`SystemMaxUse=1G` under `[Journal]` (2026-12-18). Check the effective
+value with `systemd-analyze cat-config systemd/journald.conf` and the
+current use with `journalctl --disk-usage`. The cap covers the persistent
+system journal. Docker container logs and other files have separate
+lifecycles. The production swap file remains 12 GiB.
 
 **Deploy access, once per host** (the GitHub environment matches the host):
 

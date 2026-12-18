@@ -419,16 +419,27 @@ func (s *Store) GetWorkspace(ctx context.Context, userID, id string) (Workspace,
 	return w, err
 }
 
+// These reads have one workspace ($1) and viewer ($2). The caller checks
+// workspace access. Share one hidden-item check across rows and both EXISTS
+// probes, evaluated in the same statement as the list.
+const workspaceMaterialAccess = `WITH hidden_access AS (
+    SELECT workspace_item_visible(true, $1, $2) AS allowed
+) `
+
+const visibleWorkspaceMaterials = `FROM materials m
+    WHERE m.workspace_id=$1 AND m.parent_material_id IS NULL
+        AND m.assignment_id IS NULL AND m.trashed_at IS NULL
+        AND (NOT m.hidden OR (SELECT allowed FROM hidden_access))`
+
 // WorkspaceHolds says whether the workspace holds a quiz and a flashcard set
 // userID may open, as the note's Quiz and Flashcards pickers list them
 // (ListOwnedMaterials with Member): with none, those commands make a new one
 // at once (Epo 2026-11-27). The caller has checked read access.
 func (s *Store) WorkspaceHolds(ctx context.Context, userID, id string) (quiz, flashcards bool, err error) {
-	const holds = `EXISTS (SELECT 1 FROM materials m WHERE m.workspace_id=$2 AND m.kind=%s
-		AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
-		AND workspace_item_visible(` + materialHiddenSQL + `, m.workspace_id, $1))`
-	err = s.pool.QueryRow(ctx, `SELECT `+fmt.Sprintf(holds, `'quiz'`)+`, `+fmt.Sprintf(holds, `'flashcards'`),
-		userID, id).Scan(&quiz, &flashcards)
+	err = s.pool.QueryRow(ctx, workspaceMaterialAccess+`SELECT
+		EXISTS (SELECT 1 `+visibleWorkspaceMaterials+` AND m.kind='quiz'),
+		EXISTS (SELECT 1 `+visibleWorkspaceMaterials+` AND m.kind='flashcards')`,
+		id, userID).Scan(&quiz, &flashcards)
 	return quiz, flashcards, err
 }
 
@@ -2299,16 +2310,13 @@ func (s *Store) MaterialWorkspaceID(ctx context.Context, id string) (string, err
 	return wsID, err
 }
 
-// ListMaterialRefs returns the unified, workspace-scoped list of versioned
-// Plate materials, newest first.
-// ListMaterialRefs lists the workspace's top-level materials userID may see:
-// hidden ones only for its owners and editors.
+// ListMaterialRefs lists the workspace's visible top-level materials.
 func (s *Store) ListMaterialRefs(ctx context.Context, userID, wsID string) ([]MaterialRef, error) {
 	out := []MaterialRef{}
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.kind, m.title, m.topic_id, m.position, m.created_at, m.size_bytes, m.node_count, m.max_depth,
-			m.provenance, m.hidden
-		FROM materials m WHERE m.workspace_id=$1 AND m.parent_material_id IS NULL AND m.assignment_id IS NULL AND m.trashed_at IS NULL
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)
+	rows, err := s.pool.Query(ctx, workspaceMaterialAccess+`SELECT
+		m.id, m.kind, m.title, m.topic_id, m.position, m.created_at, m.size_bytes,
+		m.node_count, m.max_depth, m.provenance, m.hidden
+		`+visibleWorkspaceMaterials+`
 		ORDER BY m.position, m.created_at DESC`, wsID, userID)
 	if err != nil {
 		return nil, err

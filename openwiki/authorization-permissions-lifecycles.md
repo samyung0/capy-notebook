@@ -480,6 +480,11 @@ unchanged.
   annotations in `sourceActorsAllowed`), the collaboration server in
   `live_access`, and the internal document reads the pipeline uses through
   the same two.
+  For a single workspace, `ListMaterialRefs` and `WorkspaceHolds` in
+  `server/internal/store/queries.go` exclude embedded, assigned and trashed
+  materials first. Each statement can check the viewer's access to hidden
+  items once and reuse it for all hidden rows. The two presence checks
+  share that result. Nothing is cached across statements or viewers.
 - **A graded quiz's question paper** (Epo 2026-11-20). A graded quiz made from a
   file (`assignments.paper_file`) names the file to everyone it is given to,
   hidden or not; a hidden one's topic, page-1 thumbnail and opening text wait

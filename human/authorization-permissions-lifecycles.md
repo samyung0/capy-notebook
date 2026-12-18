@@ -176,3 +176,4 @@
 - Epo decided (2026-12-17, share review) the site Worker signs each sitemap read with the visitor's address and the gateway counts it per visitor; a missing sitemap page's 404 is cached like a shared render. workers/site/handler.ts server/internal/ratelimit/middleware.go
 - Epo decided (2026-12-17, "Keep all") Explore cards show descriptions and tags for every kind they list, workspaces and banks included. src/features/explore/ExploreCard.tsx
 - Epo decided (2026-12-17, "Index in production") a production share's banner image is indexable; UAT and other hosts keep it noindex. workers/site/public.ts
+- Sam approved (2026-12-18) evaluating hidden-material access once per workspace statement for the material list and quiz/flashcard presence flags with the existing permissions. server/internal/store/queries.go server/internal/store/hidden_test.go

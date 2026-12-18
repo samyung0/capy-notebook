@@ -602,6 +602,43 @@ python3 bench/gateway/scripts/overview-report.py "$out"
 The local fixture can also run alone. Optional `busy.jsonl` and `idle.jsonl`
 contain the same filtered records from the smaller setup-pressure check.
 
+#### Workspace arrivals
+
+[Workspace arrivals](gateway/reports/2026-12-18-arrivals.md) compares
+material visibility costs and counts the browser's requests on entry.
+From the repository root, run the store comparison with Docker running.
+The Go overlay adds the probe and two copies of the store methods with
+the previous predicate to the disposable test build.
+
+```sh
+out="$PWD/bench/gateway/.results/arrivals"
+python3 bench/gateway/scripts/visibility-overlay.py "$out"
+pnpm test:go -- -overlay="$out/overlay.json" ./internal/store -run '^TestVisibilityCost$' -v
+```
+
+Each `visibility` row gives the workspace size, whether all but flashcards
+are hidden, role, visible count, then the median microseconds for the list
+(old, new) and presence checks (old, new). Every call checks its result.
+
+For request counts, serve the MSW app locally with a fresh empty env
+directory. Use production React to avoid development effect replays.
+The benchmark config replaces the stream transport in memory and keeps
+the app's own stream-open callback. It requires no gateway or credentials.
+
+```sh
+CAPY_ENV_DIR="$(mktemp -d)" NODE_ENV=production VITE_BENCH_MSW=true VITE_CLERK_PUBLISHABLE_KEY='' \
+  pnpm exec vite --mode production --config bench/gateway/scripts/browser-rates/vite.arrivals.config.mjs \
+  --host 127.0.0.1 --port 14631 --strictPort
+```
+
+With Playwright Chromium installed, run
+`node bench/gateway/scripts/browser-rates/arrivals.mjs` in another terminal
+and stop Vite afterwards. The JSON lines pair a stream that stays
+connecting with one that opens after 250 ms. A click from home records
+each stage separately. Direct visits record the whole page. Counts
+exclude the simulated stream. Use these for route coverage only. Which
+queries are active on open depends on module and response timing.
+
 #### Gateway connection pool and disk placement
 
 The [browsing phases](gateway/reports/2026-12-18-browsing-phases.md) compare

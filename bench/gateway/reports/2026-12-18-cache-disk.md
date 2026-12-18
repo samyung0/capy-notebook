@@ -16,3 +16,7 @@ A second run of the checked-in script after teardown measured median synchronous
 After formatting, 46.4 GiB was available on the new volume. A 16 GiB board cache and 10 GiB collaboration limit would leave about 20.4 GiB there if both filled. The production board cache size still needs configuration. The original filesystem had 28.6 GiB available at the pre-test check. The two filesystems have separate budgets.
 
 A disposable Compose test reused a named volume with a local bind driver and wrote through to the expected directory. We then created the two production volumes and verified independent writes as UID 10001 and 65534 using temporary containers. Host checks confirmed both landed on the attached device and the directories have mode 0700. We removed the probes. No deployed application was running. Check the mounts after the first real deployment as described in the [runbook](../../../openwiki/deployment-runbook.md#production-cache-disk).
+
+## Free space after benchmark cleanup
+
+The original filesystem holds 80.31 GB (74.79 GiB). On December 18, clearing unused Docker build cache and three obsolete benchmark images and limiting the persistent journal to 1 GiB raised its available space from 28.55 to 52.53 GiB. The journal went from about 3.9 GiB to 991 MiB. The 12 GiB swap file and both named cache volumes were retained. The attached filesystem still had 46.40 GiB available. Rebuild the required benchmark images before the next mixed run, including the collaboration image.
