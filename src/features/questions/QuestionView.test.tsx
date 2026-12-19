@@ -47,7 +47,9 @@ it('typesets bare LaTeX answers and joins a plain degree unit to each value', ()
     );
   const latex = answer(['-2\\sqrt{5}', '-2√5']);
   expect(latex.match(/role="math"/g)).toHaveLength(1);
-  expect(latex).not.toContain('sqrt');
+  // The preview carries its TeX for copying; it is never printed as text.
+  expect(latex).toContain('data-tex="-2\\sqrt{5}"');
+  expect(latex.replace(/ data-tex="[^"]*"/g, '')).not.toContain('sqrt');
   expect(latex).toContain('<span> -2√5</span>');
   expect(answer(['65'], '°')).toContain('65°');
   expect(answer(['65'], '°C')).toContain('65 °C');
