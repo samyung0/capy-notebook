@@ -42,7 +42,7 @@ func TestItemsListFilesAndBlocksAsOneList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ids := func(f ItemListFilter) []string {
+	list := func(f ItemListFilter) ([]string, string) {
 		t.Helper()
 		page, err := s.ListItems(ctx, owner, f)
 		if err != nil {
@@ -59,6 +59,11 @@ func TestItemsListFilesAndBlocksAsOneList(t *testing.T) {
 				t.Fatalf("unexpected %s row", item.Type)
 			}
 		}
+		return out, page.NextCursor
+	}
+	ids := func(f ItemListFilter) []string {
+		t.Helper()
+		out, _ := list(f)
 		return out
 	}
 
@@ -66,20 +71,21 @@ func TestItemsListFilesAndBlocksAsOneList(t *testing.T) {
 	if want := []string{note.ID, standaloneFile.ID, wsFile.ID, standaloneNote.ID}; !slices.Equal(byName, want) {
 		t.Fatalf("by name = %v, want %v", byName, want)
 	}
-	// One per page, newest first, the cursor carrying across tables.
-	var paged []string
-	for cursor := ""; ; {
-		page, err := s.ListItems(ctx, owner, ItemListFilter{Limit: 1, Cursor: cursor})
-		if err != nil || len(page.Items) != 1 {
-			t.Fatalf("page after %q = %+v, %v", cursor, page.Items, err)
+	// Cross table boundaries and ties (including the two notes.zip files)
+	// one row at a time. The cursor must end on the last full page.
+	for _, sort := range []string{"", "added", "name", "kind", "size", "workspace"} {
+		for _, asc := range []bool{false, true} {
+			f := ItemListFilter{Sort: sort, Ascending: asc, All: sort != ""}
+			want := ids(f)
+			f.Limit = 1
+			for i, id := range want {
+				got, next := list(f)
+				if len(got) != 1 || got[0] != id || (next != "") != (i+1 < len(want)) {
+					t.Fatalf("%+v page %d = %v, next %q, want item %s of %v", f, i+1, got, next, id, want)
+				}
+				f.Cursor = next
+			}
 		}
-		paged = append(paged, ids(ItemListFilter{Limit: 1, Cursor: cursor})...)
-		if cursor = page.NextCursor; cursor == "" {
-			break
-		}
-	}
-	if want := ids(ItemListFilter{}); len(paged) != 4 || !slices.Equal(paged, want) {
-		t.Fatalf("paged %v, want %v", paged, want)
 	}
 	if notes := ids(ItemListFilter{Kinds: []string{"note"}}); len(notes) != 2 || slices.Contains(notes, wsFile.ID) {
 		t.Fatalf("notes = %v", notes)

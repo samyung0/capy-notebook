@@ -639,6 +639,26 @@ each stage separately. Direct visits record the whole page. Counts
 exclude the simulated stream. Use these for route coverage only. Which
 queries are active on open depends on module and response timing.
 
+#### Files and study query plans
+
+The [query comparison](gateway/reports/2026-12-19-query-plans.md) needs Docker.
+From the repository root, use the Go harness to start a disposable PostgreSQL 16
+instance with statement planning statistics. The overlay adds the benchmark to
+the store package and enables the extension only in that container.
+
+```sh
+out="$PWD/bench/gateway/.results/plans"
+python3 bench/gateway/scripts/plan-overlay.py "$out"
+GOFLAGS="-overlay=$out/overlay.json" pnpm test:go -- ./internal/store -run '^TestGatewayPlans$' -v
+```
+
+Each `plan` line gives the query, fixture, mode, pass, calls, plans, cumulative
+custom and generic plan uses on this connection, then mean planning and execution
+milliseconds per call. Compare `auto` (former SQL) with `current` (updated SQL)
+under automatic planning. The forced modes apply only to the former SQL on
+dedicated connections. The probe resets statement counters between blocks.
+Run it alone in the disposable harness.
+
 #### Comparing workspace journeys
 
 The [3,000-tab comparison](gateway/reports/2026-12-18-journeys.md) uses

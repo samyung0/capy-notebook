@@ -253,23 +253,38 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 	where += clause
 	args = append(args, cursorArgs...)
 	args = append(args, f.Limit+1)
-	rows, err := s.pool.Query(ctx, `SELECT u.type, u.id, u.key, u.at, u.name, u.size, u.kind, u.ws_name
+	// Project only the active sort value so PostgreSQL can skip unused
+	// expressions such as the access-checked workspace name.
+	rows, err := s.pool.Query(ctx, `SELECT u.type, u.id, u.key, `+sort.column+`, u.kind
 		FROM (`+itemUnionSQL(f.All, f.Canvases)+`) u`+where+
 		orderClause(sort, "u.key", f.Ascending)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return ItemPage{}, err
 	}
 	type picked struct {
-		typ                   ItemType
-		id, key               string
-		at                    time.Time
-		name, kind, workspace string
-		size                  int64
+		typ      ItemType
+		id, kind string
 	}
 	var page []picked
+	var key, text string
+	var at time.Time
+	var size int64
+	var primary any = &text
+	switch sort.kind {
+	case "time":
+		primary = &at
+	case "int":
+		primary = &size
+	}
+	out := ItemPage{Items: []Item{}}
 	for rows.Next() {
+		// The extra row signals another page. Keep the last returned row's key.
+		if len(page) == f.Limit {
+			out.NextCursor = encodeListCursor(cursorPrimary(sort, at, text, size), key)
+			break
+		}
 		var p picked
-		if err := rows.Scan(&p.typ, &p.id, &p.key, &p.at, &p.name, &p.size, &p.kind, &p.workspace); err != nil {
+		if err := rows.Scan(&p.typ, &p.id, &key, primary, &p.kind); err != nil {
 			rows.Close()
 			return ItemPage{}, err
 		}
@@ -278,19 +293,6 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return ItemPage{}, err
-	}
-	out := ItemPage{Items: []Item{}}
-	if len(page) > f.Limit {
-		page = page[:f.Limit]
-		last := page[f.Limit-1]
-		text := last.name
-		switch f.Sort {
-		case "kind":
-			text = last.kind
-		case "workspace":
-			text = last.workspace
-		}
-		out.NextCursor = encodeListCursor(cursorPrimary(sort, last.at, text, last.size), last.key)
 	}
 
 	ids := map[ItemType][]string{}

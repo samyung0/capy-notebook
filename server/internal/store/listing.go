@@ -14,6 +14,15 @@ import (
 // ErrInvalidCursor is a malformed or foreign page cursor: a client error.
 var ErrInvalidCursor = errors.New("invalid cursor")
 
+// firstIDMatch binds the first query argument. PostgreSQL can reuse a
+// simple equality plan where a one-element ANY array replans on every call.
+func firstIDMatch(ids []string) (string, any) {
+	if len(ids) == 1 {
+		return "= $1", ids[0]
+	}
+	return "= ANY($1)", ids
+}
+
 // Filtered, sorted, keyset-paginated listings behind the Files page (files,
 // blocks) and the dashboard's Recent. The Files page lists what the caller
 // pays for, wherever it sits, and is the storage breakdown; other people's
