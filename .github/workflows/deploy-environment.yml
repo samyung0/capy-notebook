@@ -360,6 +360,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx --yes wrangler@4.149.0 deploy --config wrangler.uat-inbox.jsonc
+      # UAT only, one Worker for both environments: Sentry's alert webhook to a
+      # labelled GitHub issue. Its secrets persist across deploys
+      # (deployment-runbook §5 step 10).
+      - name: Deploy the Sentry autofix hook
+        if: inputs.environment_name == 'uat'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.149.0 deploy --config wrangler.sentry-autofix.jsonc
       # embed/ is the interactive block frame the SPA build points at
       # (VITE_EMBED_ORIGIN). One Pages project serves both environments: its
       # production branch is `production`, and UAT is the `uat` branch alias.
