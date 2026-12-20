@@ -101,19 +101,25 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
     node.type === p &&
     !node.listStyleType &&
     blank(node);
-  // Whether the first block past the loose ones that way is a formula.
-  const displayAt = (i: number, step: number) => {
-    let at = i + step;
-    while (loose(lifted[at])) at += step;
-    return isDisplay(lifted[at]);
-  };
+  // Whether the first block before (after) each, past loose ones, is a
+  // formula: one pass each way, as a paste may hold thousands of blank lines.
+  const before: boolean[] = [];
+  const after: boolean[] = [];
+  for (let i = 0, seen = false; i < lifted.length; i++) {
+    before[i] = seen;
+    seen = isDisplay(lifted[i]) || (seen && loose(lifted[i]));
+  }
+  for (let i = lifted.length - 1, seen = false; i >= 0; i--) {
+    after[i] = seen;
+    seen = isDisplay(lifted[i]) || (seen && loose(lifted[i]));
+  }
   // No text beside a formula starts or ends with a space, and whitespace
   // alone between two leaves no paragraph, also where Plate wrapped the text
   // in a paragraph itself (a paste of a paragraph's inside, a cell's or a
   // heading's).
   return lifted.flatMap((node, i) => {
     if (!ElementApi.isElement(node) || node.type !== p) return [node];
-    if (loose(node) && displayAt(i, -1) && displayAt(i, 1)) return [];
+    if (before[i] && after[i] && loose(node)) return [];
     let kept: Descendant = node;
     if (isDisplay(lifted[i - 1])) kept = trimmed(kept, true);
     if (isDisplay(lifted[i + 1])) kept = trimmed(kept, false);
