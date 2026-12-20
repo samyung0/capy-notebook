@@ -261,7 +261,8 @@ impl Rules<'_> {
                 let mut content = into_object(node);
                 // Ours: an item that opens with display math keeps its marker
                 // on an empty line and the formula after it at the item's
-                // indent (Epo 2026-12-20; `list` in markdown.ts).
+                // indent, and a nested list's formula keeps the one marker
+                // before it (Epo 2026-12-20; `listItems` in markdown.ts).
                 let formula = (content.get("type").and_then(Value::as_str) == Some("equation"))
                     .then(|| content.shift_remove("texExpression"))
                     .flatten()
@@ -273,6 +274,12 @@ impl Rules<'_> {
                             ("type", "equation".into()),
                         ])
                     });
+                if node_index > 0
+                    && let Some(formula) = formula
+                {
+                    items.push(formula);
+                    continue;
+                }
                 let kind = if content.get("type").and_then(Value::as_str) == Some("img") {
                     "img"
                 } else {

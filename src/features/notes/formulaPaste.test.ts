@@ -431,6 +431,69 @@ it('gives a formula pasted at a list item the item’s indent, numbered on', () 
   expect(
     pasteAt(clipboard('', '<span data-tex="x" data-display="true"></span>'))
   ).toMatchObject(listed);
+  // The text after the formula stays in the item too.
+  const solved = [
+    { children: [{ text: 'ASolve' }], type: 'p' },
+    { indent: 1, texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'for x' }], indent: 1, type: 'p' },
+    { children: [{ text: 'C' }], indent: 1, listStart: 2, type: 'p' },
+  ];
+  expect(
+    pasteAt(
+      clipboard(
+        '',
+        '<p>Solve <span data-tex="x" data-display="true"></span> for x</p>'
+      )
+    )
+  ).toMatchObject(solved);
+  expect(pasteAt(clipboard('Solve $$x$$ for x'))).toMatchObject(solved);
+});
+
+it('gives a formula pasted onto a selected formula in a list its indent', () => {
+  const formula = {
+    children: [{ text: '' }],
+    indent: 1,
+    texExpression: 'x',
+    type: 'equation',
+  };
+  const editor = createPlateEditor({
+    plugins: MaterialKit,
+    value: [
+      {
+        children: [{ text: 'A' }],
+        indent: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      formula,
+      {
+        children: [{ text: 'C' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ],
+  });
+  editor.tf.select([1]);
+  editor.tf.insertData(clipboard('$$y$$'));
+  expect(editor.children).toMatchObject([
+    { children: [{ text: 'A' }] },
+    { texExpression: 'x' },
+    { indent: 1, texExpression: 'y', type: 'equation' },
+    { children: [{ text: 'C' }], listStart: 2 },
+  ]);
+});
+
+it('keeps a display that opens a pasted Markdown list item in the item, as Import does', () => {
+  expect(
+    pasteInNote(clipboard('1. a\n2. $$\n   x\n   $$\n3. b'))
+  ).toMatchObject([
+    { children: [{ text: 'a' }], indent: 1, listStyleType: 'decimal' },
+    { children: [{ text: '' }], indent: 1, listStart: 2 },
+    { indent: 1, texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'b' }], indent: 1, listStart: 3 },
+  ]);
 });
 
 it('starts the text beside a formula without a space outside a paragraph too', () => {

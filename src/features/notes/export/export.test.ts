@@ -14,6 +14,7 @@ import {
 } from '@/features/questions/questionFixtures';
 import { bioNotes } from '@/mocks/noteContent/bio';
 import { embeddedSeeds } from '@/mocks/noteContent/helpers';
+import { markdownToDocument } from '../markdownConvert';
 import { tracker } from '../tableView/testFixtures';
 import { exportLabels } from './client';
 import { element, flattenStudyBlocks, paragraph } from './content';
@@ -337,6 +338,38 @@ describe('readable note exports', () => {
     expect(
       await exported(clip({ caption: [{ text: 'Tone' }] }), 'markdown')
     ).toBe('[Tone](<assets/1-Tone>)\n\n');
+  });
+
+  it('writes a formula in a list inside its item, so Import reads it back in the list', async () => {
+    const item = (text: string, listStart: number) => ({
+      children: [{ text }],
+      indent: 1,
+      listStart,
+      listStyleType: 'decimal',
+      type: 'p',
+    });
+    const formula = (tex: string) => ({
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: tex,
+      type: 'equation',
+    });
+    const value = [
+      item('a', 1),
+      formula('y'),
+      item('', 2),
+      formula('x'),
+      item('b', 3),
+    ] as MaterialValue;
+    const { content } = await render(value);
+    expect(content).toBe(
+      '1. a\n\n   $$\n   y\n   $$\n\n2.\n   $$\n   x\n   $$\n\n3. b\n\n'
+    );
+    const read = markdownToDocument(String(content)).value;
+    expect(read.slice(2).map(({ id: _, ...node }) => node)).toEqual(
+      value.slice(2)
+    );
+    expect(read[1]).toMatchObject({ texExpression: 'y', type: 'equation' });
   });
 
   it('draws a graph from its elements, the one place it becomes a picture', async () => {

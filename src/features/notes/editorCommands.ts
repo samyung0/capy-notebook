@@ -10,7 +10,7 @@ import { openOnMount } from './blocks/openFigure';
 import { customBlockNode } from './blocks/shared';
 import type { NoteVisualBlock } from './blocks/VisualBlockDialog';
 import { toggleEditorBlock, toggleNoteList } from './editorTransforms';
-import { blockIndent } from './equationPlugins';
+import { displayAfterEmptyItem, displayFormula } from './equationPlugins';
 import { insertEditorNode, type NoteEditorInstance } from './insertEditorNode';
 import { insertMediaPlaceholder } from './insertMediaPlaceholder';
 import { insertInlineEquation } from './mathInsert';
@@ -490,13 +490,14 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     get label() {
       return m.editor_equation();
     },
-    run: (editor) =>
-      insertEditorNode(editor, {
-        children: [{ text: '' }],
-        texExpression: '',
-        type: KEYS.equation,
-        ...blockIndent(editor),
-      }),
+    run: (editor) => {
+      editor.tf.focus();
+      if (displayAfterEmptyItem(editor)) return;
+      insertEditorNode(
+        editor,
+        displayFormula(editor, editor.api.block()?.[0].indent)
+      );
+    },
     widget: 'math',
   },
   {

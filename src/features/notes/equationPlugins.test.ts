@@ -50,7 +50,7 @@ it('turns a $$ paragraph into a block formula on Enter', () => {
   ]);
 });
 
-it('gives a block formula typed in a list item the item’s indent', () => {
+it('keeps a list item a $$ formula opens as its marker, the formula after it', () => {
   const editor = createPlateEditor({
     plugins: [EquationPlugin.configure({ inputRules: [equationRule] })],
     value: [
@@ -66,6 +66,12 @@ it('gives a block formula typed in a list item the item’s indent', () => {
   for (const ch of '$$') editor.tf.insertText(ch);
   editor.tf.insertBreak();
   expect(editor.children).toEqual([
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      listStyleType: 'decimal',
+      type: 'p',
+    },
     {
       children: [{ text: '' }],
       indent: 1,

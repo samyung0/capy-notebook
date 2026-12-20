@@ -140,9 +140,22 @@ export async function renderExport(
     tableCell = false
   ): Promise<string> => {
     const parts: string[] = [];
-    for (const node of nodes) parts.push(await render(node, html, tableCell));
+    for (const [i, node] of nodes.entries())
+      parts.push(await render(node, html, tableCell, nodes[i + 1]));
     return parts.join('');
   };
+  // Markdown spaces before a list block at `level`: its items' text columns.
+  const listIndentation = (level: number) =>
+    Array.from({ length: Math.max(0, level - 1) }, (_, i) =>
+      ' '.repeat(listWidths.get(i + 1) || 4)
+    ).join('');
+  // A display formula at a list item's indent, written inside that item.
+  const inItem = (node: MaterialNode | undefined) =>
+    md &&
+    !!node &&
+    !isText(node) &&
+    node.type === 'equation' &&
+    listWidths.has(Number(node.indent));
   async function picture(
     figure: Figure,
     alt: string,
@@ -183,7 +196,8 @@ export async function renderExport(
   async function render(
     node: MaterialNode,
     html: boolean,
-    tableCell = false
+    tableCell = false,
+    next?: MaterialNode
   ): Promise<string> {
     const esc = html ? escapeHtml : escapeMd;
     if (isText(node)) {
@@ -250,6 +264,12 @@ export async function renderExport(
     if (type === 'inline_equation' || type === 'equation') {
       const tex = field(node, 'texExpression');
       const display = type === 'equation' || node.displayMode === true;
+      if (inItem(node)) {
+        const level = Number(node.indent);
+        const pad =
+          listIndentation(level) + ' '.repeat(listWidths.get(level) || 0);
+        return `${pad}$$\n${tex.replace(/^/gm, pad)}\n${pad}$$\n\n`;
+      }
       if (md) return display ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
       const img = await picture({ display, tex, type: 'math' }, tex, true);
       return display ? `<p style="text-align:center">${img}</p>` : img;
@@ -306,11 +326,12 @@ export async function renderExport(
           level,
           node.listStyleType === 'todo' ? 2 : marker.length
         );
-      const indentation = Array.from(
-        { length: Math.max(0, level - 1) },
-        (_, i) => ' '.repeat(listWidths.get(i + 1) || 4)
-      ).join('');
+      const indentation = listIndentation(level);
       let content = await join(node.children, html);
+      // An empty item opened by a formula: the formula starts on the next
+      // line, as an item may start with one blank line (CommonMark).
+      if (marker && !content && inItem(next) && Number(next?.indent) === level)
+        return `${indentation}${marker.trimEnd()}\n`;
       if (node.exportBold)
         content = html ? `<b>${content}</b>` : `**${content}**`;
       const align = ['left', 'center', 'right', 'justify'].includes(
@@ -593,7 +614,8 @@ export async function renderExport(
   }
   // Preserve list numbering while asynchronous assets are prepared.
   const parts: string[] = [];
-  for (const node of value) parts.push(await render(node, !md));
+  for (const [i, node] of value.entries())
+    parts.push(await render(node, !md, false, value[i + 1]));
   const toc: TocEntry[] = headings.map(({ node, id }) => ({
     anchor: id,
     level: Number(node.type[1]),

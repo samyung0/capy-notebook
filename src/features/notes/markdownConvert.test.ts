@@ -89,6 +89,25 @@ describe('markdownToDocument', () => {
     ]);
   });
 
+  it('gives a nested list opening with display math one marker', () => {
+    const value = markdownToDocument('- - $$\n    x\n    $$\n- b').value;
+    expect(value.map(({ id: _, ...node }) => node)).toEqual([
+      { children: [{ text: '' }], indent: 1, listStyleType: 'disc', type: 'p' },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      {
+        children: [{ text: 'b' }],
+        indent: 1,
+        listStyleType: 'disc',
+        type: 'p',
+      },
+    ]);
+  });
+
   // Pasted, imported and previewed MDX keeps a column's width as written: an
   // import refuses one the document check refuses, as it refuses a media
   // width, so it never builds a note the servers refuse.

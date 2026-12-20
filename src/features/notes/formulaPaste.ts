@@ -12,9 +12,10 @@ import {
   formulaDocument,
 } from '@/features/materials/formulaClipboard';
 import { mathTokensToValue } from '@/features/questions/mathTextValue';
-import { blockIndent } from './equationPlugins';
 
 const DOLLAR = /(?<!\\)\$/g;
+/** A list marker ending the text so far: a display after it opens the item. */
+const LIST_MARKER = /(?:^|\n)([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)$/;
 
 /** The node with the text at its start or end trimmed. */
 function trimmed(node: Descendant, start: boolean): Descendant {
@@ -128,20 +129,25 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
   });
 }
 
-/** Displays at a paste's root take the indent of the block at the caret, so
- * a list goes on past them (Epo 2026-12-20). */
-function indentDisplays(editor: SlateEditor, nodes: Descendant[]) {
-  const { indent } = blockIndent(editor);
+/** A paste holding a display formula at an indented block (a list item)
+ * gives its top-level blocks that block's indent, so the list goes on past
+ * them; the first merges into a text block there (Epo 2026-12-20). */
+function indentPaste(editor: SlateEditor, nodes: Descendant[]) {
+  const [block] = editor.api.block() ?? [];
+  const indent = block?.indent;
   const equation = editor.getType(KEYS.equation);
-  return indent === undefined
-    ? nodes
-    : nodes.map((node) =>
-        ElementApi.isElement(node) &&
-        node.type === equation &&
-        node.indent === undefined
-          ? { ...node, indent }
-          : node
-      );
+  const isDisplay = (node: Descendant) =>
+    ElementApi.isElement(node) && node.type === equation;
+  if (!block || typeof indent !== 'number' || !nodes.some(isDisplay))
+    return nodes;
+  const merges = !editor.api.isVoid(block);
+  return nodes.map((node, i) =>
+    ElementApi.isElement(node) &&
+    node.indent === undefined &&
+    !(i === 0 && merges && !isDisplay(node))
+      ? { ...node, indent }
+      : node
+  );
 }
 
 /**
@@ -158,10 +164,12 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
           parser: {
             transformData: ({ data }) =>
               formulaDocument(data)?.documentElement.outerHTML ?? data,
-            // A paste with no display formula keeps Plate's fragment.
+            // A paste with no display formula keeps Plate's fragment. The
+            // indent goes on here too: in the browser Plate's HTML paste
+            // inserts without the insertFragment below.
             transformFragment: ({ data, editor, fragment }) =>
               data.includes(`${FORMULA}="display"`)
-                ? indentDisplays(editor, liftDisplays(editor, fragment))
+                ? indentPaste(editor, liftDisplays(editor, fragment))
                 : fragment,
           },
         },
@@ -194,7 +202,8 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
             ? formulaClipboard(data)
             : undefined;
         if (!tokens) {
-          // Plate's own HTML paste inserts without this insertFragment.
+          // In the browser Plate's HTML paste inserts without this
+          // insertFragment.
           insertData(data);
           return caretAfterFormula(editor);
         }
@@ -208,13 +217,22 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
           const markdown = new DataTransfer();
           markdown.setData(
             'text/plain',
-            tokens
-              .map(({ type, value }) => {
-                if (type === 'inline') return '$' + value + '$';
-                if (type === 'display') return '\n\n$$\n' + value + '\n$$\n\n';
-                return value.replace(DOLLAR, '\\$');
-              })
-              .join('')
+            tokens.reduce((text, { type, value }, i) => {
+              if (type === 'inline') return text + '$' + value + '$';
+              if (type !== 'display')
+                return text + value.replace(DOLLAR, '\\$');
+              // A display opening a list item stays in it, as Import reads
+              // it (Epo 2026-12-20).
+              const marker = LIST_MARKER.exec(text)?.[1];
+              if (marker === undefined)
+                return text + '\n\n$$\n' + value + '\n$$\n\n';
+              const pad = ' '.repeat(marker.length);
+              const next = tokens[i + 1];
+              const after = next && !next.value.startsWith('\n') ? pad : '';
+              return (
+                text + `$$\n${value.replace(/^/gm, pad)}\n${pad}$$\n${after}`
+              );
+            }, '')
           );
           return insertData(markdown);
         }
@@ -228,7 +246,7 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
       // own line.
       insertFragment(fragment, options) {
         if (target !== 'inline') {
-          insertFragment(indentDisplays(editor, fragment), options);
+          insertFragment(indentPaste(editor, fragment), options);
           return caretAfterFormula(editor);
         }
         const equation = editor.getType(KEYS.equation);

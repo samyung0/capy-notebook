@@ -621,11 +621,13 @@ export const MaterialKit: AnyPlugin[] = [
   CodeLinePlugin,
   CodeSyntaxPlugin,
   CodeBlockListCleanupPlugin,
+  // Before the formula paste, which then indents what goes in after a
+  // selected block too.
+  VoidBlockPastePlugin,
   formulaPastePlugin('note'),
   VscodeMarkdownPastePlugin,
   ChatAnswerPastePlugin,
   VoidBlockBreakPlugin,
-  VoidBlockPastePlugin,
   TablePlugin.configure({ options: { minColumnWidth: 48 } })
     .extendEditorTransforms(({ editor }) => ({
       table: {

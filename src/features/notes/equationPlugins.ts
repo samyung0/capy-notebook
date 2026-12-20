@@ -8,7 +8,9 @@ import {
   defineInputRule,
   KEYS,
   matchDelimitedInline,
+  NodeApi,
   type Path,
+  PathApi,
   type SlateEditor,
 } from 'platejs';
 import { createPlatePlugin } from 'platejs/react';
@@ -23,11 +25,29 @@ export const InlineEquationPlugin = createPlatePlugin({
   node: { isElement: true, isInline: true, isVoid: true },
 });
 
-/** The indent a display formula put in at a block takes: the block's, so a
- * list goes on past the formula (Epo 2026-12-20). */
-export function blockIndent(editor: SlateEditor, at?: Path) {
-  const indent = (at ? editor.api.node(at) : editor.api.block())?.[0].indent;
-  return typeof indent === 'number' ? { indent } : {};
+/** A new display formula at the block at `at` (by default the caret's): it
+ * takes the block's indent, so a list goes on past it, and an empty list
+ * item stays as an empty marker line before it (Epo 2026-12-20). Returns
+ * false when the block is no empty list item. */
+export function displayAfterEmptyItem(editor: SlateEditor, at?: Path) {
+  const entry = at ? editor.api.node(at) : editor.api.block();
+  if (!entry?.[0].listStyleType || NodeApi.string(entry[0]) !== '')
+    return false;
+  editor.tf.insertNodes(displayFormula(editor, entry[0].indent), {
+    at: PathApi.next(entry[1]),
+    select: true,
+  });
+  return true;
+}
+
+/** An empty display formula, at `indent` when it is a number. */
+export function displayFormula(editor: SlateEditor, indent?: unknown) {
+  return {
+    children: [{ text: '' }],
+    texExpression: '',
+    type: editor.getType(KEYS.equation),
+    ...(typeof indent === 'number' && { indent }),
+  };
 }
 
 /** No formula starts inside code or another formula. */
@@ -83,17 +103,14 @@ export const inlineEquationRule = defineInputRule<InlineEquationMatch>({
 /** A paragraph of `$$` turns into a block formula on Enter. */
 export const equationRule = createBlockFenceInputRule({
   apply: ({ editor }, match) => {
-    const indent = blockIndent(editor, match.path);
+    const [block] = editor.api.node(match.path) ?? [];
+    editor.tf.insertText('', { at: match.path });
+    if (displayAfterEmptyItem(editor, match.path)) return true;
     editor.tf.removeNodes({ at: match.path });
-    editor.tf.insertNodes(
-      {
-        children: [{ text: '' }],
-        texExpression: '',
-        type: editor.getType(KEYS.equation),
-        ...indent,
-      },
-      { at: match.path, select: true }
-    );
+    editor.tf.insertNodes(displayFormula(editor, block?.indent), {
+      at: match.path,
+      select: true,
+    });
     return true;
   },
   block: KEYS.p,
