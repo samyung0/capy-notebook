@@ -37,8 +37,9 @@ function trimmed(node: Descendant, start: boolean): Descendant {
  * Plate's indent list numbers an item from the last one at its indent and
  * steps over indented blocks between, so the list and its numbering continue
  * (Epo 2026-12-20, "Fix after landing"). An item that opens with a formula
- * keeps its marker on an empty line before it, and whitespace alone beside a
- * formula leaves no paragraph (Epo 2026-12-20, paste follow-up review). */
+ * keeps its marker on an empty line before it, and whitespace alone between
+ * two formulas, or after one in a cut paragraph, leaves no paragraph (Epo
+ * 2026-12-20, paste follow-up review). */
 function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
   const p = editor.getType(KEYS.p);
   const equation = editor.getType(KEYS.equation);
@@ -93,19 +94,26 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
     return parts;
   });
   if (!lifted.some(isDisplay)) return lifted;
+  // A paragraph of whitespace with no list marker (an item's marker line
+  // stays).
+  const loose = (node: Descendant | undefined) =>
+    ElementApi.isElement(node) &&
+    node.type === p &&
+    !node.listStyleType &&
+    blank(node);
+  // Whether the first block past the loose ones that way is a formula.
+  const displayAt = (i: number, step: number) => {
+    let at = i + step;
+    while (loose(lifted[at])) at += step;
+    return isDisplay(lifted[at]);
+  };
   // No text beside a formula starts or ends with a space, and whitespace
-  // alone between two leaves no paragraph (an item's marker line stays), also
-  // where Plate wrapped the text in a paragraph itself (a paste of a
-  // paragraph's inside, a cell's or a heading's).
+  // alone between two leaves no paragraph, also where Plate wrapped the text
+  // in a paragraph itself (a paste of a paragraph's inside, a cell's or a
+  // heading's).
   return lifted.flatMap((node, i) => {
     if (!ElementApi.isElement(node) || node.type !== p) return [node];
-    if (
-      isDisplay(lifted[i - 1]) &&
-      isDisplay(lifted[i + 1]) &&
-      !node.listStyleType &&
-      blank(node)
-    )
-      return [];
+    if (loose(node) && displayAt(i, -1) && displayAt(i, 1)) return [];
     let kept: Descendant = node;
     if (isDisplay(lifted[i - 1])) kept = trimmed(kept, true);
     if (isDisplay(lifted[i + 1])) kept = trimmed(kept, false);

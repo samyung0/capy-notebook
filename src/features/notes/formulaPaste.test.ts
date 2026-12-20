@@ -388,6 +388,11 @@ it('leaves no paragraph for the space between two formulas', () => {
   expect(htmlInNote(two)).toMatchObject(cut);
   expect(
     htmlInNote(
+      '<span data-tex="a" data-display="true"></span><br><br><span data-tex="b" data-display="true"></span>'
+    )
+  ).toMatchObject([cut[1], cut[2]]);
+  expect(
+    htmlInNote(
       '<p>So <span data-tex="a" data-display="true"></span> </p><p>next</p>'
     )
   ).toMatchObject([cut[0], cut[1], { children: [{ text: 'next' }] }]);
