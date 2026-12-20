@@ -1343,6 +1343,69 @@ as the table. Inline
 and display equations use MathLive: the formula being edited is its field, every other one (viewing, question-editing previews) its static markup, or a read-only field when it holds an empty template slot (Q912, Q915, see MathPreview below). The math toolbar inserts formulas and common symbol templates.
 
 
+### Pasting formulas
+
+Notes, question text, long answers and Canvas share `materials/formulaClipboard.ts`.
+A paste holding formulas keeps everything a paste without them keeps (images
+upload or become links, links, marks, headings, lists, tables, paragraphs,
+table cells), with each formula read in place as editable math (Epo
+2026-12-20). Pasted HTML goes to the editor's own HTML reader:
+`formulaDocument` first replaces each rendered expression with
+`<data data-formula="inline|display" value="TeX">`, reading one source per
+expression (MathJax 3/4's `data-latex`, MathJax 2's `math/tex` script, whose
+rendered frame and preview it drops, KaTeX's TeX annotation, a MathML
+`alttext` or Capy's `data-tex`) and ignoring the repeated visual and
+accessibility layers. MediaWiki keeps a formula's MathML beside a picture
+of it (`.mwe-math-element`, both copied by Firefox): once its TeX is read
+the whole wrapper becomes the formula, so the picture is not pasted too.
+A MathJax display flag, block MathML, KaTeX's display
+wrapper, MathJax 2's `mode=display` or `data-display` marks a display.
+Chrome and Safari copy no `<script>` and probably no hidden KaTeX
+annotation, so there MathJax 2 and KaTeX copies may hold no TeX; such a
+copy pastes as before. A copy of glyphs without source cannot reliably
+reconstruct the formula. The reader expands repeated array columns such as
+`*{20}{r}` for MathLive and KaTeX. A formula whose TeX is longer than a
+typed one may be on a canvas or in a graph (`QUESTION_GRAPH_LATEX_MAX`, the
+board catalog's `LATEX_MAX`, 2,000 UTF-16 units) stays its TeX as text with
+its `$`/`$$` delimiters.
+
+In notes and question editors `notes/formulaPaste.ts` hooks Plate's HTML
+parser: its `transformData` marks the formulas, its deserializer turns each
+`<data data-formula>` into the existing equation or inline equation node, so
+the rest takes Plate's normal path, the pasted-image upload included. Plate
+reads a display inside a pasted paragraph as a block inside it; the plugin's
+`transformFragment` cuts the paragraph around each display, the parts
+keeping the paragraph's props. A cut list item keeps its marker on its first
+text only; the formula and the text after it keep the item's indent (the
+indent plugin takes `equation` for this), and Plate's indent list numbers an
+item from the last one at its indent, stepping over indented blocks, so the
+list and its numbering continue. The text beside a display starts and ends
+without a space in every block that holds it, the fragment root included
+(a copy of a paragraph's inside has no `<p>`), Epo 2026-12-20, "Fix after
+landing". A picture or any other block inside a pasted paragraph stays as
+Plate reads it, and a paste holding no display keeps Plate's fragment
+untouched (Epo 2026-12-20, "Formulas only"). A long answer or marking
+point takes a display as editable inline math, a copied display (a native
+fragment) as inline math on its own line. Only a plain-text paste (no HTML)
+reads TeX delimiters: `$…$` and `\(…\)` are inline, `$$…$$` and `\[…\]`
+displays, and a price or an escaped `\$` stays text. Text and formulas
+pasted in a note go through the Markdown reader with the text's own `$`
+escaped, so
+`costs $5. Solve \(x^2=4\).` keeps `$5.` as text. An open MathLive field
+accepts a single pasted expression at the selection.
+
+On Canvas (`blocksuite/boardMathPaste.ts`) a board note holds inline LaTeX
+runs. A caret in a note keeps BlockSuite's own HTML paste (images, links,
+marks, lists): the board's clipboard marks the formulas and puts a line
+break on each side of a display that has text beside it, so BlockSuite
+splits its paragraph there, and `formulaDelta` reads each marker as an
+inline LaTeX run (a store extension in `drawingBoard.ts`: the clipboard's
+adapters read the store's matchers, not the editor's). A paste onto the canvas itself makes a text note, as
+BlockSuite does of any HTML there (only its text), now with the formulas
+as LaTeX runs and each display in its own paragraph; a plain-text paste
+does the same. Canvas snapshots retain their native paste path. No document
+format or typing shortcut changes.
+
 ### Picking an existing quiz, set or film
 
 Epo 2026-11-27 (mock A, `artifacts/2026-11-27-embed-existing-mocks.html`).
@@ -5904,6 +5967,20 @@ pending submenu work. Closing before commit also finishes menu focus restoration
 before React replaces the editor with its preview.
 MathLive 0.110 does not perform that cleanup itself; leaving it open makes the
 next field's menu call `showPopover()` on a disconnected element.
+The MathLive 0.111.1 pnpm patch backports [#3175](https://github.com/arnog/mathlive/pull/3175).
+An `array` inside a `\left…\right` (or `\mleft…\mright`) pair with at least one
+visible delimiter centers on the math axis, so `\left\{…\right.` does too; one
+between plain or `\Bigl(` parentheses does not. A bare inline array keeps its
+first row on the text baseline. The patch supplies the rule for the development
+module. Vite's `mathlive` plugin (`vite-mathlive.ts`) applies that same rule to
+the minified browser and server bundles, in builds, in dev share pages and in
+Vitest (the `ssr.noExternal: ['mathlive']` entry in `vite.config.ts` sends the
+server module through it), and its `generateBundle` fails the app's and the site
+Worker's build when an output file still holds the unpatched rule (Epo
+2026-12-20). Remove the patch, the transform, the check and that
+`ssr.noExternal` entry together when upgrading to a release that includes the
+fix.
+
 The formula being edited is a MathLive field (MathField). Every other one
 (note equations in the editor and View, question and quiz views, question-editor
 previews, a shared page's islands) is MathPreview: apart from one with an empty

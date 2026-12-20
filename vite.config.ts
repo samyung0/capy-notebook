@@ -659,8 +659,12 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
         },
       },
     },
-    // The Worker has no Node built-ins or packages at runtime: bundle all.
-    ssr: isSsrBuild ? { noExternal: true, target: 'webworker' } : undefined,
+    // The Worker bundles everything. Local SSR and tests also need Vite's
+    // array alignment transform for MathLive's minified server module
+    // (remove with patches/mathlive@0.111.1.patch).
+    ssr: isSsrBuild
+      ? { noExternal: true, target: 'webworker' }
+      : { noExternal: ['mathlive'] },
     // The source-analysis worker imports PDF.js's own worker URL. ES workers
     // support that nested module split; Vite's IIFE worker output does not.
     worker: { format: 'es', plugins: () => [pythonWasm()] },

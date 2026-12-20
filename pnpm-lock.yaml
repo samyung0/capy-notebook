@@ -27,6 +27,7 @@ patchedDependencies:
   "@platejs/slate@53.3.10": 169ad259b46fb8b621a57a76a4d1c8b5e24530d2004fc7db84befe0fe251b061
   "@slate-yjs/core@1.0.2": b26505a22822809161d7e4e727dcaf885efe7009b5dd77e479c0c8790e8a6156
   katex@0.19.1: 43ee1b102c670d4d3a313defef4c03c279fa718db89d4a2305916647be6127ce
+  mathlive@0.111.1: 0e8ddc2b8d5c18060d8f32f0b56e052013740fe972d7baaddb5e0fa132d27955
   yjs@13.6.31: 4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497
 
 importers:
@@ -304,7 +305,7 @@ importers:
         version: 3.3.0
       mathlive:
         specifier: 0.111.1
-        version: 0.111.1
+        version: 0.111.1(patch_hash=0e8ddc2b8d5c18060d8f32f0b56e052013740fe972d7baaddb5e0fa132d27955)
       mermaid:
         specifier: ^11.16.0
         version: 11.16.1
@@ -24219,7 +24220,8 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
-  mathlive@0.111.1: {}
+  mathlive@0.111.1(patch_hash=0e8ddc2b8d5c18060d8f32f0b56e052013740fe972d7baaddb5e0fa132d27955):
+    {}
 
   mdast-util-find-and-replace@3.0.2:
     dependencies:

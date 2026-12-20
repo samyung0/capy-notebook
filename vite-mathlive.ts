@@ -1,6 +1,39 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Plugin } from 'vite';
+import type { Plugin, Rollup } from 'vite';
+
+const MINIFIED_MATHLIVE = /\/mathlive\/mathlive(?:-ssr)?\.min\.mjs$/;
+// MathLive's fenced-array rule, as its minified bundles write it.
+const ARRAY_RULE = 'this.environmentName==="array"&&!this.isMultiline';
+
+/** The pnpm patch's alignment rule in a minified MathLive bundle, which
+ * holds the original rule twice (arnog/mathlive#3175). */
+export function alignArrays(code: string) {
+  if (code.split(ARRAY_RULE).length !== 3)
+    throw new Error(
+      'Review MathLive array alignment patch (arnog/mathlive#3175)'
+    );
+  return (
+    'import { capyAlignFirstRow } from "./capy-array.mjs";\n' +
+    code.replaceAll(ARRAY_RULE, 'capyAlignFirstRow(this)')
+  );
+}
+
+/** The output files that still hold MathLive's unpatched array rule: a
+ * MathLive module the transform missed (a new entry, a worker). */
+export function unalignedArrays(bundle: Rollup.OutputBundle) {
+  const decoder = new TextDecoder();
+  return Object.values(bundle)
+    .filter((file) => {
+      if (file.type === 'chunk') return file.code.includes(ARRAY_RULE);
+      if (!file.fileName.endsWith('.js')) return false;
+      const { source } = file;
+      return (
+        typeof source === 'string' ? source : decoder.decode(source)
+      ).includes(ARRAY_RULE);
+    })
+    .map((file) => file.fileName);
+}
 
 /** MathLive requests font filenames at runtime, so retain their package names.
  * Server-rendered notes also use MathLive's static stylesheet, served beside
@@ -41,12 +74,22 @@ export function mathliveFonts(): Plugin {
         response.end(bytes);
       });
     },
-    generateBundle() {
+    generateBundle(_, bundle) {
+      // Fenced arrays would drop back to first-row alignment in production
+      // only: the app's build and the site Worker's both stop here.
+      const unaligned = unalignedArrays(bundle);
+      if (unaligned.length)
+        this.error(
+          `MathLive's unpatched array rule ships in ${unaligned.join(', ')}; transform it in vite-mathlive.ts`
+        );
       // The share renderer's server build carries no assets.
       if (this.environment.config.consumer === 'server') return;
       for (const [name, source] of fonts)
         this.emitFile({ fileName: name.slice(1), source, type: 'asset' });
     },
-    name: 'mathlive-fonts',
+    name: 'mathlive',
+    // Production and SSR ship single lines up to 312 KB long. Reuse the
+    // pnpm patch's alignment rule without committing those lines twice.
+    transform: { filter: { id: MINIFIED_MATHLIVE }, handler: alignArrays },
   };
 }

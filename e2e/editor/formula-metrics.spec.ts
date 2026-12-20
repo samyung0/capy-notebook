@@ -66,3 +66,34 @@ test('plain text keeps its font and width, and conjugates use one arrow step per
   await field.press('z');
   await expect(field).toHaveJSProperty('value', '\\overline{xzy}');
 });
+
+test('a fenced array centers on the equals sign in the field and preview', async ({
+  page,
+}) => {
+  const editor = await openEditorNote(
+    page,
+    'mat_note_bio_feature_matrix',
+    'Editor feature matrix'
+  );
+  const preview = editor
+    .getByRole('button', { exact: true, name: m.editor_equation() })
+    .last();
+  await preview.dblclick();
+  const field = editor.locator('math-field:not([read-only])');
+  await field.evaluate((el) =>
+    (el as MathfieldElement).setValue(
+      String.raw`A=\left({\begin{array}{r}1\\2\\3\end{array}}\right)`
+    )
+  );
+  for (const formula of [field, preview]) {
+    const symbols = formula.locator('.ML__cmr');
+    const y = (text: string) =>
+      symbols
+        .filter({ hasText: text })
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().top);
+    await expect(symbols.filter({ hasText: '2' })).toBeVisible();
+    expect(Math.abs((await y('=')) - (await y('2')))).toBeLessThan(2);
+    if (formula === field) await field.press('Enter');
+  }
+});

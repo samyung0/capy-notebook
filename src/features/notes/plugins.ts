@@ -124,6 +124,7 @@ import {
   inlineEquationRule,
 } from './equationPlugins';
 import { FormulaCaretPlugin } from './formulaCaret';
+import { formulaPastePlugin } from './formulaPaste';
 import { LinkFloatingToolbar } from './LinkFloatingToolbar';
 import { MediaPlaceholderElement, YouTubeEmbedElement } from './MediaNodes';
 import { MentionInputElement } from './MentionInput';
@@ -165,6 +166,8 @@ type AnyPlugin = any;
 const lowlight = createLowlight(common);
 // Code blocks deliberately break out of lists instead of becoming list items.
 const listTargets = [...KEYS.heading, KEYS.p, KEYS.blockquote, KEYS.img];
+// A display formula pasted inside a list item keeps the item's indent.
+const indentTargets = [...listTargets, KEYS.equation];
 const codeBlockListProps = [
   'listStyleType',
   'indent',
@@ -217,7 +220,7 @@ function TodoListItem({
 
 const IndentListKit = [
   IndentPlugin.configure({
-    inject: { nodeProps: INDENT_NODE_PROPS, targetPlugins: listTargets },
+    inject: { nodeProps: INDENT_NODE_PROPS, targetPlugins: indentTargets },
     options: { indentMax: LIST_INDENT_MAX, offset: 24 },
   }),
   ListPlugin.configure({
@@ -618,6 +621,7 @@ export const MaterialKit: AnyPlugin[] = [
   CodeLinePlugin,
   CodeSyntaxPlugin,
   CodeBlockListCleanupPlugin,
+  formulaPastePlugin('note'),
   VscodeMarkdownPastePlugin,
   ChatAnswerPastePlugin,
   VoidBlockBreakPlugin,

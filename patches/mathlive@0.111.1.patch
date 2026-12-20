@@ -1,0 +1,56 @@
+diff --git a/capy-array.mjs b/capy-array.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a060f1120c5124c1120f3d372c02ade6f94d172f
+--- /dev/null
++++ b/capy-array.mjs
+@@ -0,0 +1,19 @@
++// Backport https://github.com/arnog/mathlive/pull/3175 (src/atoms/array.ts).
++// A visible fence centers on the math axis, so center the rows with it.
++// Keep the first-row baseline for bare inline arrays (MathLive #2512).
++export function capyAlignFirstRow(array) {
++  if (array.environmentName !== "array" || array.isMultiline) return false;
++  let container = array.parent;
++  let branch = array.parentBranch;
++  while (
++    container && branch === "body" &&
++    (container.type === "group" || container.type === "macro" || container.type === undefined)
++  ) {
++    branch = container.parentBranch;
++    container = container.parent;
++  }
++  if (container?.type !== "leftright" || branch !== "body") return true;
++  return ![container.leftDelim, container.rightDelim].some(
++    (delimiter) => delimiter && delimiter !== "." && delimiter !== "?"
++  );
++}
+diff --git a/mathlive.mjs b/mathlive.mjs
+index 47351c7587642c40d6b72193c4abb5cb17d65101..44cfbfac85718675d83fa673eda3297d2148c37a 100644
+--- a/mathlive.mjs
++++ b/mathlive.mjs
+@@ -15334,6 +15334,7 @@ function normalizeCell(cell, mode) {
+ function isEmptyCell(cell) {
+   return cell.length === 1 && cell[0].type === "first";
+ }
++import { capyAlignFirstRow } from "./capy-array.mjs";
+ var ArrayAtom = class _ArrayAtom extends Atom {
+   /** True if the environment is multiline. In a multiline environment,
+    * pressing return automatically creates a new row. In non-multiline
+@@ -15541,7 +15542,8 @@ var ArrayAtom = class _ArrayAtom extends Atom {
+       totalHeight += depth + gap;
+       body.push(outrow);
+     }
+-    const offset = this.environmentName === "array" && !this.isMultiline ? body[0].height : totalHeight / 2 + AXIS_HEIGHT;
++    const alignFirstRow = capyAlignFirstRow(this);
++    const offset = alignFirstRow ? body[0].height : totalHeight / 2 + AXIS_HEIGHT;
+     const contentCols = [];
+     for (let colIndex = 0; colIndex < nc; colIndex++) {
+       const stack = [];
+@@ -15621,7 +15623,7 @@ var ArrayAtom = class _ArrayAtom extends Atom {
+     const inner = new Box(cols, {
+       classes: ["ML__mtable", ...this.classes].join(" ")
+     });
+-    if (this.environmentName === "array" && !this.isMultiline) {
++    if (alignFirstRow) {
+       inner.height = body[0].height;
+       inner.depth = totalHeight - body[0].height;
+     }

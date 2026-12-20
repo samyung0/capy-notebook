@@ -113,7 +113,12 @@ function MarkupPreview({
   }, [displayMode, formula, loaded, tex]);
 
   return (
-    <MathHost displayMode={displayMode} label={formula?.label} ref={host}>
+    <MathHost
+      displayMode={displayMode}
+      label={formula?.label}
+      ref={host}
+      tex={tex}
+    >
       {failed && tex}
     </MathHost>
   );
@@ -187,6 +192,7 @@ function FieldPreview({
       className="[&_math-field::part(container)]:min-h-0 [&_math-field::part(container)]:p-0 [&_math-field::part(content)]:p-0 [&_math-field::part(menu-toggle)]:hidden [&_math-field::part(virtual-keyboard-toggle)]:hidden"
       displayMode={displayMode}
       ref={host}
+      tex={tex}
     >
       {failed && tex}
     </MathHost>
@@ -198,12 +204,14 @@ function MathHost({
   className,
   displayMode,
   label,
+  tex,
   ref,
 }: {
   children: ReactNode;
   className?: string;
   displayMode: boolean;
   label?: string;
+  tex: string;
   ref: Ref<HTMLSpanElement>;
 }) {
   return (
@@ -218,7 +226,9 @@ function MathHost({
         displayMode &&
           'scroll-fade-x relative block overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
       )}
+      data-display={displayMode || undefined}
       data-math-preview=""
+      data-tex={tex}
       ref={ref}
       role="math"
     >
