@@ -1,10 +1,5 @@
 import { encodeUrlIfNeeded, validateUrl } from '@platejs/link';
-import {
-  ListStyleType,
-  someList,
-  someTodoList,
-  toggleList,
-} from '@platejs/list';
+import { ListStyleType, someList, someTodoList } from '@platejs/list';
 import { KEYS } from 'platejs';
 import { useEditorRef, useEditorSelector } from 'platejs/react';
 import { useId, useMemo, useRef, useState } from 'react';
@@ -30,7 +25,10 @@ import { EditorIcon } from '@/features/notes/EditorIcon';
 import { useEditorRuntime } from '@/features/notes/EditorRuntime';
 import { EDITOR_COMMANDS } from '@/features/notes/editorCommands';
 import { isEditorCommandAllowed } from '@/features/notes/editorMode';
-import { toggleEditorBlock } from '@/features/notes/editorTransforms';
+import {
+  toggleEditorBlock,
+  toggleNoteList,
+} from '@/features/notes/editorTransforms';
 import { holdInsertPlace } from '@/features/notes/insertEditorNode';
 import {
   cloneLinkSelection,
@@ -364,7 +362,9 @@ export function NoteToolbar({
                 active={numberedList}
                 label={m.editor_numbered_list()}
                 onClick={() =>
-                  toggleList(editor, { listStyleType: ListStyleType.Decimal })
+                  toggleNoteList(editor, {
+                    listStyleType: ListStyleType.Decimal,
+                  })
                 }
               >
                 <EditorIcon name="listOrdered" />
@@ -373,7 +373,7 @@ export function NoteToolbar({
                 active={bulletedList}
                 label={m.editor_bulleted_list()}
                 onClick={() =>
-                  toggleList(editor, { listStyleType: ListStyleType.Disc })
+                  toggleNoteList(editor, { listStyleType: ListStyleType.Disc })
                 }
               >
                 <EditorIcon name="list" />
@@ -382,7 +382,7 @@ export function NoteToolbar({
                 active={taskList}
                 label={m.editor_task_list()}
                 onClick={() =>
-                  toggleList(editor, { listStyleType: KEYS.listTodo })
+                  toggleNoteList(editor, { listStyleType: KEYS.listTodo })
                 }
               >
                 <EditorIcon name="todo" />

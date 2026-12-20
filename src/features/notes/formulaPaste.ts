@@ -36,12 +36,18 @@ function trimmed(node: Descendant, start: boolean): Descendant {
  * text only; the formula and the text after it keep the item's indent, as
  * Plate's indent list numbers an item from the last one at its indent and
  * steps over indented blocks between, so the list and its numbering continue
- * (Epo 2026-12-20, "Fix after landing"). */
+ * (Epo 2026-12-20, "Fix after landing"). An item that opens with a formula
+ * keeps its marker on an empty line before it, and whitespace alone beside a
+ * formula leaves no paragraph (Epo 2026-12-20, paste follow-up review). */
 function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
   const p = editor.getType(KEYS.p);
   const equation = editor.getType(KEYS.equation);
   const isDisplay = (node: Descendant | undefined) =>
     ElementApi.isElement(node) && node.type === equation;
+  const blank = (node: Descendant): boolean =>
+    TextApi.isText(node)
+      ? !node.text.trim()
+      : node.type === p && node.children.every(blank);
   const lifted = nodes.flatMap((node): Descendant[] => {
     if (!ElementApi.isElement(node)) return [node];
     const children = liftDisplays(editor, node.children);
@@ -60,6 +66,8 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
     const parts: Descendant[] = [];
     let run: Descendant[] = [];
     const flush = () => {
+      // Whitespace alone beside a cut formula leaves no paragraph.
+      if (parts.length && run.every(blank)) run = [];
       if (!run.length) return;
       const [only] = run;
       parts.push(
@@ -72,6 +80,10 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
     };
     for (const child of children)
       if (isDisplay(child)) {
+        // An item that opens with a formula keeps its marker on an empty
+        // line before it, so its number and the count hold.
+        if (!(parts.length || run.length) && props.listStyleType)
+          run.push({ text: '' });
         flush();
         parts.push(
           props.indent == null ? child : { ...child, indent: props.indent }

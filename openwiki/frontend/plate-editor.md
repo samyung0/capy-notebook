@@ -1379,10 +1379,15 @@ keeping the paragraph's props. A cut list item keeps its marker on its first
 text only; the formula and the text after it keep the item's indent (the
 indent plugin takes `equation` for this), and Plate's indent list numbers an
 item from the last one at its indent, stepping over indented blocks, so the
-list and its numbering continue. The text beside a display starts and ends
-without a space in every block that holds it, the fragment root included
-(a copy of a paragraph's inside has no `<p>`), Epo 2026-12-20, "Fix after
-landing". A picture or any other block inside a pasted paragraph stays as
+list and its numbering continue. An item that opens with a display keeps
+its marker on an empty line before it. The text beside a display starts and
+ends without a space in every block that holds it, the fragment root
+included (a copy of a paragraph's inside has no `<p>`), and whitespace alone
+between two displays leaves no paragraph, Epo 2026-12-20, "Fix after
+landing". A display formula holds indent only, never list props: the
+toolbar's and the commands' list toggle (`toggleNoteList` in
+`notes/editorTransforms.ts`) leaves a selected formula as it is, and a
+ranged toggle passes over formulas, which are no list targets. A picture or any other block inside a pasted paragraph stays as
 Plate reads it, and a paste holding no display keeps Plate's fragment
 untouched (Epo 2026-12-20, "Formulas only"). A long answer or marking
 point takes a display as editable inline math, a copied display (a native

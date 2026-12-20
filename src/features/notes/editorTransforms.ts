@@ -1,4 +1,5 @@
 import { toggleCodeBlock } from '@platejs/code-block';
+import { toggleList } from '@platejs/list';
 import { KEYS, type SlateEditor } from 'platejs';
 
 /**
@@ -13,6 +14,23 @@ export function toggleEditorBlock(editor: SlateEditor, type: string) {
   }
 
   editor.tf.toggleBlock(type);
+}
+
+/**
+ * Plate's list toggle, which leaves a selected display formula as it is: a
+ * formula holds indent only, never list props (Epo 2026-12-20). A ranged
+ * toggle already passes over formulas, as they are no list targets.
+ */
+export function toggleNoteList(
+  editor: SlateEditor,
+  options: Parameters<typeof toggleList>[1]
+) {
+  if (
+    editor.api.isCollapsed() &&
+    editor.api.block()?.[0].type === editor.getType(KEYS.equation)
+  )
+    return;
+  toggleList(editor, options);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { ListStyleType, toggleList } from '@platejs/list';
+import { ListStyleType } from '@platejs/list';
 import { KEYS } from 'platejs';
 import type { IconName } from '@/components/ui/Icon';
 import type { Question } from '@/features/questions/types';
@@ -9,7 +9,7 @@ import type { NoteBlockDialogsApi } from './blocks/dialogContext';
 import { openOnMount } from './blocks/openFigure';
 import { customBlockNode } from './blocks/shared';
 import type { NoteVisualBlock } from './blocks/VisualBlockDialog';
-import { toggleEditorBlock } from './editorTransforms';
+import { toggleEditorBlock, toggleNoteList } from './editorTransforms';
 import { insertEditorNode, type NoteEditorInstance } from './insertEditorNode';
 import { insertMediaPlaceholder } from './insertMediaPlaceholder';
 import { insertInlineEquation } from './mathInsert';
@@ -152,7 +152,7 @@ function listCommand(
     },
     run: (editor: NoteEditorInstance) => {
       editor.tf.focus();
-      toggleList(editor, { listStyleType });
+      toggleNoteList(editor, { listStyleType });
     },
   } satisfies EditorCommand;
 }

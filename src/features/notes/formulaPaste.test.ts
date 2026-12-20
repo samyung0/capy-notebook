@@ -341,6 +341,53 @@ it('keeps a list item cut around a formula in its list, numbered on', () => {
   ]);
 });
 
+it('keeps the marker of an item that opens with a formula, numbered on', () => {
+  const display = '<span data-tex="x" data-display="true"></span>';
+  expect(
+    htmlInNote(`<ol><li>A</li><li>${display}</li><li>B</li></ol>`)
+  ).toEqual([
+    {
+      children: [{ text: 'A' }],
+      indent: 1,
+      listStyleType: 'decimal',
+      type: 'p',
+    },
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      listStart: 2,
+      listStyleType: 'decimal',
+      type: 'p',
+    },
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: 'x',
+      type: 'equation',
+    },
+    {
+      children: [{ text: 'B' }],
+      indent: 1,
+      listStart: 3,
+      listStyleType: 'decimal',
+      type: 'p',
+    },
+  ]);
+});
+
+it('leaves no paragraph for the space between two formulas', () => {
+  expect(
+    htmlInNote(
+      '<p>So <span data-tex="a" data-display="true"></span> <span data-tex="b" data-display="true"></span> holds</p>'
+    )
+  ).toMatchObject([
+    { children: [{ text: 'So' }], type: 'p' },
+    { texExpression: 'a', type: 'equation' },
+    { texExpression: 'b', type: 'equation' },
+    { children: [{ text: 'holds' }], type: 'p' },
+  ]);
+});
+
 it('starts the text beside a formula without a space outside a paragraph too', () => {
   const cut = [
     { children: [{ text: 'So' }], type: 'p' },
