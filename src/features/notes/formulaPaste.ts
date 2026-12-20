@@ -30,21 +30,33 @@ function trimmed(node: Descendant, start: boolean): Descendant {
 
 /** Plate reads a display formula inside a pasted paragraph as a block inside
  * that paragraph. A paragraph holds no formula block, so the paragraph is cut
- * around it, each part keeping the paragraph's props (a list item's indent,
- * an alignment) without the space it had beside the formula. Every other
- * block in a paragraph (a picture) stays as Plate reads it (Epo 2026-12-20,
- * "Formulas only"). */
+ * around it, each part keeping the paragraph's props (an alignment). Every
+ * other block in a paragraph (a picture) stays as Plate reads it (Epo
+ * 2026-12-20, "Formulas only"). A cut list item keeps its marker on its first
+ * text only; the formula and the text after it keep the item's indent, as
+ * Plate's indent list numbers an item from the last one at its indent and
+ * steps over indented blocks between, so the list and its numbering continue
+ * (Epo 2026-12-20, "Fix after landing"). */
 function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
   const p = editor.getType(KEYS.p);
   const equation = editor.getType(KEYS.equation);
-  const isDisplay = (node: Descendant) =>
+  const isDisplay = (node: Descendant | undefined) =>
     ElementApi.isElement(node) && node.type === equation;
-  return nodes.flatMap((node): Descendant[] => {
+  const lifted = nodes.flatMap((node): Descendant[] => {
     if (!ElementApi.isElement(node)) return [node];
     const children = liftDisplays(editor, node.children);
     if (node.type !== p || !children.some(isDisplay))
       return [{ ...node, children }];
     const { children: _, ...props } = node;
+    const {
+      checked: _checked,
+      listRestart: _restart,
+      listRestartPolite: _restartPolite,
+      listStart: _start,
+      listStyleType: _style,
+      ...continued
+    } = props;
+    let own = props;
     const parts: Descendant[] = [];
     let run: Descendant[] = [];
     const flush = () => {
@@ -52,25 +64,32 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
       const [only] = run;
       parts.push(
         run.length === 1 && ElementApi.isElement(only) && only.type === p
-          ? { ...props, ...only }
-          : { ...props, children: run }
+          ? { ...own, ...only }
+          : { ...own, children: run }
       );
+      own = continued;
       run = [];
     };
     for (const child of children)
       if (isDisplay(child)) {
         flush();
-        parts.push(child);
+        parts.push(
+          props.indent == null ? child : { ...child, indent: props.indent }
+        );
       } else run.push(child);
     flush();
-    return parts.map((part, i) => {
-      if (isDisplay(part)) return part;
-      let kept = part;
-      if (i > 0 && isDisplay(parts[i - 1])) kept = trimmed(kept, true);
-      if (i < parts.length - 1 && isDisplay(parts[i + 1]))
-        kept = trimmed(kept, false);
-      return kept;
-    });
+    return parts;
+  });
+  if (!lifted.some(isDisplay)) return lifted;
+  // No text beside a formula starts or ends with a space, also where Plate
+  // wrapped the text in a paragraph itself (a paste of a paragraph's inside,
+  // a cell's or a heading's).
+  return lifted.map((node, i) => {
+    if (!ElementApi.isElement(node) || node.type !== p) return node;
+    let kept: Descendant = node;
+    if (isDisplay(lifted[i - 1])) kept = trimmed(kept, true);
+    if (isDisplay(lifted[i + 1])) kept = trimmed(kept, false);
+    return kept;
   });
 }
 

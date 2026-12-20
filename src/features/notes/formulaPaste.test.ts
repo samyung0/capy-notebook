@@ -261,6 +261,94 @@ it('cuts a pasted paragraph around a display formula only', () => {
   ]);
 });
 
+it('reads a paste whose formulas are all inline as main does, formulas in place', () => {
+  expect(
+    htmlInNote(
+      '<p>Before <span data-tex="x"></span> <img src="https://cdn.example/a.png"> after</p>'
+    )
+  ).toMatchObject([
+    {
+      children: [
+        {
+          children: [
+            { text: 'Before ' },
+            { texExpression: 'x', type: 'inline_equation' },
+            { text: ' ' },
+          ],
+          type: 'p',
+        },
+        { type: 'img', url: 'https://cdn.example/a.png' },
+        { children: [{ text: 'after' }], type: 'p' },
+      ],
+      type: 'p',
+    },
+  ]);
+});
+
+it('keeps a list item cut around a formula in its list, numbered on', () => {
+  expect(
+    htmlInNote(
+      '<ol><li>Step <span data-tex="x" data-display="true"></span> done</li><li>Next</li></ol>'
+    )
+  ).toEqual([
+    {
+      children: [{ text: 'Step' }],
+      indent: 1,
+      listStyleType: 'decimal',
+      type: 'p',
+    },
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: 'x',
+      type: 'equation',
+    },
+    { children: [{ text: 'done' }], indent: 1, type: 'p' },
+    {
+      children: [{ text: 'Next' }],
+      indent: 1,
+      listStart: 2,
+      listStyleType: 'decimal',
+      type: 'p',
+    },
+  ]);
+  expect(
+    htmlInNote(
+      '<ul><li><b>So</b> <span data-tex="x" data-display="true"></span> holds</li></ul>'
+    )
+  ).toEqual([
+    {
+      children: [{ bold: true, text: 'So' }],
+      indent: 1,
+      listStyleType: 'disc',
+      type: 'p',
+    },
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: 'x',
+      type: 'equation',
+    },
+    { children: [{ text: 'holds' }], indent: 1, type: 'p' },
+  ]);
+});
+
+it('starts the text beside a formula without a space outside a paragraph too', () => {
+  const cut = [
+    { children: [{ text: 'So' }], type: 'p' },
+    { texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'holds' }], type: 'p' },
+  ];
+  const display = '<span data-tex="x" data-display="true"></span>';
+  expect(htmlInNote(`So ${display} holds`)).toMatchObject(cut);
+  expect(
+    htmlInNote(`<table><tr><td>So ${display} holds</td></tr></table>`)[1]
+  ).toMatchObject({
+    children: [{ children: [{ children: cut, type: 'td' }], type: 'tr' }],
+    type: 'table',
+  });
+});
+
 it('takes a Wikipedia formula once, without its picture', () => {
   const children = pasteInNote(
     clipboard(

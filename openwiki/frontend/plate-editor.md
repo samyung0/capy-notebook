@@ -1375,9 +1375,16 @@ parser: its `transformData` marks the formulas, its deserializer turns each
 the rest takes Plate's normal path, the pasted-image upload included. Plate
 reads a display inside a pasted paragraph as a block inside it; the plugin's
 `transformFragment` cuts the paragraph around each display, the parts
-keeping the paragraph's props. A picture or any other block inside a pasted
-paragraph stays as Plate reads it, and a paste holding no display keeps
-Plate's fragment untouched (Epo 2026-12-20, "Formulas only"). A long answer or marking
+keeping the paragraph's props. A cut list item keeps its marker on its first
+text only; the formula and the text after it keep the item's indent (the
+indent plugin takes `equation` for this), and Plate's indent list numbers an
+item from the last one at its indent, stepping over indented blocks, so the
+list and its numbering continue. The text beside a display starts and ends
+without a space in every block that holds it, the fragment root included
+(a copy of a paragraph's inside has no `<p>`), Epo 2026-12-20, "Fix after
+landing". A picture or any other block inside a pasted paragraph stays as
+Plate reads it, and a paste holding no display keeps Plate's fragment
+untouched (Epo 2026-12-20, "Formulas only"). A long answer or marking
 point takes a display as editable inline math, a copied display (a native
 fragment) as inline math on its own line. Only a plain-text paste (no HTML)
 reads TeX delimiters: `$…$` and `\(…\)` are inline, `$$…$$` and `\[…\]`
