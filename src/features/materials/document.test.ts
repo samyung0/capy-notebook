@@ -10,6 +10,9 @@ import { exampleQuestion } from '@/features/questions/questionFixtures';
 import {
   createMaterialDocument,
   createMaterialDocumentWithMetrics,
+  type FlashcardsElement,
+  flashcardsElementToCards,
+  flashcardsNode,
   HTML_EMBED_MAX_BYTES,
   htmlEmbedNode,
   isMaterialDocument,
@@ -597,6 +600,51 @@ describe('Universal Plate material documents', () => {
         ],
       })
     ).toBe(false);
+  });
+});
+
+// Epo 2026-12-18: each face holds at most one picture or film.
+describe('flashcard visuals', () => {
+  const cards = [
+    {
+      back: 'Answer',
+      backFilm: { fileId: 'file_2' },
+      front: 'Prompt',
+      id: 'c1',
+      image: { assetId: 'asset_1' },
+    },
+    {
+      back: '',
+      backImage: { assetId: 'asset_2' },
+      film: { fileId: 'file_1' },
+      front: '',
+      id: 'c2',
+    },
+  ];
+
+  it("keeps each face's picture or film through the stored document", () => {
+    const stored = JSON.parse(
+      JSON.stringify(createMaterialDocument([flashcardsNode(cards, 'set')]))
+    );
+    const read = parseMaterialDocument(stored);
+    expect(
+      flashcardsElementToCards(read?.value[0] as FlashcardsElement)
+    ).toEqual(cards);
+  });
+
+  it('refuses two visuals on a face and a visual of another shape', () => {
+    const [card] = flashcardsNode([cards[0]], 'set').children;
+    for (const visual of [
+      { film: { fileId: 'file_1' } },
+      { backImage: { assetId: 'asset_2' } },
+      { backFilm: { fileId: ' ' } },
+      { image: { assetId: 'asset_1', fileId: 'file_1' } },
+    ])
+      expect(() =>
+        createMaterialDocument([
+          { ...flashcardsNode([], 'set'), children: [{ ...card, ...visual }] },
+        ])
+      ).toThrow();
   });
 });
 

@@ -25,11 +25,11 @@ import {
   CompactCardGrid,
   CompactCardTile,
 } from './CardView';
+import { isBlank } from './content';
 import { useDeckCard } from './deckCard';
 import {
   addCard,
   addCardIssue,
-  isBlank,
   readCards,
   removeCard,
   useCards,

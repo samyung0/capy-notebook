@@ -66,6 +66,7 @@ import {
   StorageFullBanner,
   UnavailableItem,
 } from '@/features/files/FileStates';
+import { ItemFilms } from '@/features/films/ItemFilms';
 import { FlashcardGrid } from '@/features/flashcards/FlashcardGrid';
 import { LiveFlashcards } from '@/features/flashcards/LiveFlashcards';
 import { useLiveSetCards } from '@/features/flashcards/liveReads';
@@ -232,7 +233,8 @@ function LiveSetGrid({
 
 /** The material's view or editor. Every media block in it knows the images
  * and audio it shows that are gone (deleted by their uploader, M16) and shows
- * them as removed; an embedded quiz or set provides its own (AppEmbed). */
+ * them as removed; an embedded quiz or set provides its own (AppEmbed). A film
+ * it links that the reader's own access refuses plays through it (ItemFilms). */
 export function MaterialContent(
   props: ComponentProps<typeof MaterialContentBody>
 ) {
@@ -242,7 +244,9 @@ export function MaterialContent(
   const removed = useRemovedAssets(data?.removedAssetIds, refetch);
   return (
     <RemovedAssetsContext.Provider value={removed}>
-      <MaterialContentBody {...props} />
+      <ItemFilms materialId={props.materialId}>
+        <MaterialContentBody {...props} />
+      </ItemFilms>
     </RemovedAssetsContext.Provider>
   );
 }

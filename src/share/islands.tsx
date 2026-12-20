@@ -1,10 +1,11 @@
 import { type ComponentType, lazy, StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
-import { anonymousNoteAssetUrl } from '@/api/anonymous';
+import { anonymousNoteAssetUrl, anonymousNoteFilm } from '@/api/anonymous';
 import { USE_MSW } from '@/api/auth';
 import { AppToaster } from '@/components/app/AppToaster';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { ChemistryDialogHost } from '@/features/chemistry/host';
+import { PublicFilmContext } from '@/features/films/publicFilm';
 import {
   type EmbedProps,
   EmbedUnavailable,
@@ -73,6 +74,8 @@ export async function hydrateIslands(
     embeds: new Map(state.embeds.map((embed) => [embed.id, embed])),
     token: state.token,
   };
+  const readFilm = (fileId: string, signal: AbortSignal) =>
+    anonymousNoteFilm(state.token, fileId, signal);
   for (const [index, island] of islands.entries()) {
     // Each island's props are the ones the server wrote for that view.
     const View = VIEWS[
@@ -87,9 +90,11 @@ export async function hydrateIslands(
               value={(assetId) => anonymousNoteAssetUrl(state.token, assetId)}
             >
               <PublicEmbedsContext.Provider value={embeds}>
-                <EmbedViewContext.Provider value={PublicEmbed}>
-                  <View {...JSON.parse(island.dataset.islandProps ?? '{}')} />
-                </EmbedViewContext.Provider>
+                <PublicFilmContext.Provider value={readFilm}>
+                  <EmbedViewContext.Provider value={PublicEmbed}>
+                    <View {...JSON.parse(island.dataset.islandProps ?? '{}')} />
+                  </EmbedViewContext.Provider>
+                </PublicFilmContext.Provider>
               </PublicEmbedsContext.Provider>
             </AssetUrlContext.Provider>
           </PublicPageContext.Provider>

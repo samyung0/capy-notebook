@@ -189,12 +189,12 @@ func TestReplaceCardSendsOnlyItsSidesWithTheirExpectations(t *testing.T) {
 	}
 }
 
-// MCP's card images (Epo 2026-12-05): add_card's image goes on the new card,
-// replace_card's is sent as the room takes it, "" for null.
+// MCP's card pictures (Epo 2026-12-05, back 2026-12-18): add_card's go on the
+// new card, replace_card's are sent as the room takes them, "" for null.
 func TestCardCommandsCarryTheirImage(t *testing.T) {
 	commands, err := normalizeMaterialCommands("flashcards", []json.RawMessage{
-		json.RawMessage(`{"type":"add_card","card_id":"c2","front":"Cell","back":"Unit","image":"ea_1"}`),
-		json.RawMessage(`{"type":"replace_card","card_id":"c1","image":null}`),
+		json.RawMessage(`{"type":"add_card","card_id":"c2","front":"Cell","back":"Unit","image":"ea_1","back_image":"ea_2"}`),
+		json.RawMessage(`{"type":"replace_card","card_id":"c1","image":null,"back_image":"ea_3"}`),
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -207,10 +207,12 @@ func TestCardCommandsCarryTheirImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ := add["node"].(map[string]any)
-	if image, _ := node["image"].(map[string]any); image["assetId"] != "ea_1" {
+	image, _ := node["image"].(map[string]any)
+	back, _ := node["backImage"].(map[string]any)
+	if image["assetId"] != "ea_1" || back["assetId"] != "ea_2" {
 		t.Fatalf("added card = %v", add)
 	}
-	if image, ok := replace["image"]; !ok || image != "" {
+	if image, ok := replace["image"]; !ok || image != "" || replace["backImage"] != "ea_3" {
 		t.Fatalf("replace = %v", replace)
 	}
 }

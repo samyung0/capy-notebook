@@ -113,6 +113,7 @@ export * from './canvasPage.ts';
 export * from './canvasSnapshotBody.ts';
 export * from './card.ts';
 export * from './cardContent.ts';
+export * from './cardFilm.ts';
 export * from './cardImage.ts';
 export * from './checkBankQuestionReq.ts';
 export * from './checkBankQuestionReqAnswers.ts';

@@ -11,18 +11,91 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { modelAsset } from '@/lib/modelPicture';
+import { CardFilm } from './CardFilm';
+import { type CardVisual, faceVisual, isFilm } from './content';
+
+/** The card's flip or edit, around a face that may hold a film's play button.
+ * Buttons cannot nest, so with one (`nested`) the face is a group that takes
+ * clicks outside its buttons, and a hidden button keeps the keyboard's flip.
+ * The text and the visual still scroll together. */
+export function FaceAction({
+  children,
+  className,
+  disabled,
+  label,
+  nested,
+  onClick,
+}: {
+  children: ReactNode;
+  className: string;
+  disabled?: boolean;
+  label?: string;
+  nested: boolean;
+  onClick?: () => void;
+}) {
+  const props = { 'aria-label': label, disabled, onClick };
+  if (!nested)
+    return (
+      <button {...props} className={className} type="button">
+        {children}
+      </button>
+    );
+  return (
+    <div
+      className={cn(
+        className,
+        'cursor-pointer has-[>.sr-only:focus-visible]:ring-2 has-[>.sr-only:focus-visible]:ring-action has-[>.sr-only:focus-visible]:ring-inset'
+      )}
+      onClick={({ currentTarget, target }) => {
+        // A click inside its dialogs (portals) bubbles here too: not the face.
+        const element = target as Element;
+        if (
+          !disabled &&
+          currentTarget.contains(element) &&
+          !element.closest('button')
+        )
+          onClick?.();
+      }}
+      role="group"
+    >
+      <button {...props} className="sr-only" type="button" />
+      {children}
+    </div>
+  );
+}
+
+/** Whether a card shows a film's play button on either face. */
+export const holdsFilm = (card: Pick<FlashcardContent, 'film' | 'backFilm'>) =>
+  !!(card.film || card.backFilm);
+
+/** A face's picture or film still, sized by `className` alike. */
+function CardVisualView({
+  className,
+  visual,
+}: {
+  className: string;
+  visual: CardVisual;
+}) {
+  return isFilm(visual) ? (
+    <CardFilm className={className} fileId={visual.fileId} />
+  ) : (
+    <CardImage assetId={visual.assetId} className={className} />
+  );
+}
 
 /** The front as the grid, previews and study show it: the text, centred,
- * its image under it. A grid tile's image takes over half the tile. */
+ * its picture or film under it. A grid tile's visual takes over half the
+ * tile. */
 export function CardFront({
   card,
   className,
   size = 'tile',
 }: {
-  card: Pick<FlashcardContent, 'front' | 'image'>;
+  card: Pick<FlashcardContent, 'front' | 'image' | 'film'>;
   className?: string;
   size?: 'tile' | 'compact';
 }) {
+  const visual = faceVisual(card, 'front');
   return (
     <div
       className={cn(
@@ -36,13 +109,13 @@ export function CardFront({
           {card.front}
         </p>
       )}
-      {card.image && (
-        <CardImage
-          assetId={card.image.assetId}
+      {visual && (
+        <CardVisualView
           className={cn(
             'w-full shrink-0',
             size === 'tile' ? 'max-h-[58%]' : 'max-h-36'
           )}
+          visual={visual}
         />
       )}
     </div>
@@ -110,18 +183,20 @@ export function CardBack({ card }: { card: Pick<FlashcardContent, 'back'> }) {
 }
 
 /** A turned card: the front's text as a centred header pinned to the top, so
- * a long front never moves the answer, which is centred in the rest. The
- * image stays on the front. A tile caps the front's and back's heights, each
- * scrolling without a scrollbar, edges fading. */
+ * a long front never moves the answer, which is centred in the rest with the
+ * back's picture or film under it. The front's visual stays on the front. A
+ * tile caps the front's and back's heights, each scrolling without a
+ * scrollbar, edges fading. */
 export function CardBackFace({
   card,
   className,
   size,
 }: {
-  card: Pick<FlashcardContent, 'back' | 'front'>;
+  card: Pick<FlashcardContent, 'back' | 'front' | 'backImage' | 'backFilm'>;
   className?: string;
   size: 'compact' | 'tile';
 }) {
+  const visual = faceVisual(card, 'back');
   return (
     <div className={cn('flex min-h-0 flex-col', className)}>
       <div
@@ -132,7 +207,7 @@ export function CardBackFace({
             'scroll-fade-y max-h-22 overflow-y-auto px-4.5 pt-4 pb-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
         )}
       >
-        {/* An image-only front says so where its image is left out. */}
+        {/* A visual-only front says so where its visual is left out. */}
         {card.front.trim() ? (
           <p className="whitespace-pre-line break-words">{card.front}</p>
         ) : (
@@ -146,11 +221,22 @@ export function CardBackFace({
           // Safe centring: a long answer starts at its first line and scrolls.
           'items-center-safe flex min-h-0 flex-1 justify-center overflow-auto',
           size === 'compact' && 'p-5',
+          size === 'tile' && (visual ? 'max-h-80' : 'max-h-52'),
           size === 'tile' &&
-            'scroll-fade-y max-h-52 px-3 py-4 text-[15px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            'scroll-fade-y px-3 py-4 text-[15px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
         )}
       >
-        <CardBack card={card} />
+        {visual ? (
+          <div className="justify-center-safe flex w-full min-w-0 flex-col items-center gap-3 self-stretch">
+            {card.back.trim() && <CardBack card={card} />}
+            <CardVisualView
+              className="max-h-36 w-full shrink-0"
+              visual={visual}
+            />
+          </div>
+        ) : (
+          <CardBack card={card} />
+        )}
       </div>
     </div>
   );
@@ -170,7 +256,10 @@ export function CardTile({
   onOpen,
   ref,
 }: {
-  card: Pick<FlashcardContent, 'back' | 'front' | 'image'>;
+  card: Pick<
+    FlashcardContent,
+    'back' | 'backFilm' | 'backImage' | 'film' | 'front' | 'image'
+  >;
   n: number;
   face: 'turned' | 'front';
   aside?: ReactNode;
@@ -181,6 +270,8 @@ export function CardTile({
   // Face changes since mount: only a flip animates, never the first paint.
   const [shown, setShown] = useState({ face, n: 0 });
   if (shown.face !== face) setShown({ face, n: shown.n + 1 });
+  // The shown face's picture, for its Open 3D.
+  const picture = face === 'front' ? card.image : card.backImage;
   const body = (
     <div
       className={cn(
@@ -212,25 +303,23 @@ export function CardTile({
     >
       <li ref={ref}>
         {onOpen ? (
-          <button
-            aria-label={label}
+          <FaceAction
             className="flex w-full min-w-0 flex-1 flex-col rounded-flashcard focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
+            label={label}
+            nested={holdsFilm(card)}
             onClick={onOpen}
-            type="button"
           >
             {body}
-          </button>
+          </FaceAction>
         ) : (
           body
         )}
-        {face === 'front' && <CardModel assetId={card.image?.assetId} />}
+        <CardModel assetId={picture?.assetId} />
         {aside && (
           <div
             className={cn(
               'absolute right-3.5 flex min-h-6 items-center gap-1 whitespace-nowrap',
-              face === 'front' && modelAsset(card.image?.assetId)
-                ? 'bottom-13'
-                : 'bottom-3'
+              modelAsset(picture?.assetId) ? 'bottom-13' : 'bottom-3'
             )}
           >
             {aside}
@@ -256,17 +345,22 @@ export function CardGrid({ children }: { children: ReactNode }) {
 
 /** A small card showing only its front, drawn as Quick review's cards are;
  * the account canvas dialog lists its cards this way and a click opens the
- * card's dialog (Epo 2026-10-25). A long front is cut at the padding; an
- * image-only front shows an image mark. */
+ * card's dialog (Epo 2026-10-25). A long front is cut at the padding; a
+ * front without text shows the mark of its picture or film, else of the
+ * back's. */
 export function CompactCardTile({
   card,
   label,
   onOpen,
 }: {
-  card: Pick<FlashcardContent, 'front' | 'image'>;
+  card: Pick<
+    FlashcardContent,
+    'front' | 'image' | 'film' | 'backImage' | 'backFilm'
+  >;
   label?: string;
   onOpen: () => void;
 }) {
+  const visual = faceVisual(card, 'front') ?? faceVisual(card, 'back');
   return (
     <li>
       <button
@@ -280,7 +374,12 @@ export function CompactCardTile({
             {card.front}
           </span>
         ) : (
-          card.image && <Icon className="text-fg-muted" name="image" />
+          visual && (
+            <Icon
+              className="text-fg-muted"
+              name={isFilm(visual) ? 'film' : 'image'}
+            />
+          )
         )}
       </button>
     </li>

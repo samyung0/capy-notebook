@@ -2848,7 +2848,8 @@ func (s *Store) ListCards(ctx context.Context, flashcardSetID string) ([]Flashca
 	}
 	out := make([]Flashcard, 0, len(cards))
 	for _, c := range cards {
-		out = append(out, Flashcard{ID: c.ID, MaterialID: flashcardSetID, Revision: mt.Revision, Front: c.Front, Back: c.Back, Image: c.Image})
+		out = append(out, Flashcard{ID: c.ID, MaterialID: flashcardSetID, Revision: mt.Revision, Front: c.Front, Back: c.Back,
+			Image: c.Image, Film: c.Film, BackImage: c.BackImage, BackFilm: c.BackFilm})
 	}
 	return out, nil
 }

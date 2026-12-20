@@ -6,9 +6,11 @@ import {
   addCard,
   addCardIssue,
   cardFace,
+  liveCards,
   MAX_CARDS,
   readCards,
   seedCards,
+  setCardVisual,
 } from './liveSet';
 
 function peers(): [Y.Doc, Y.Doc, () => void] {
@@ -71,4 +73,34 @@ it('adds no card past the set cap, blank cards counted', () => {
   expect(addCardIssue(doc)).toBeNull();
   addCard(doc);
   expect(addCardIssue(doc)).toBe(m.flashcards_cards_max({ max: 500 }));
+});
+
+it('keeps one visual when a picture and a film race for a face', () => {
+  const [a, b, sync] = peers();
+  seedCards(a, [
+    { back: '', front: 'Cell', id: 'c' },
+    { back: '', front: 'text', id: 'other' },
+  ]);
+  sync();
+  const store = liveCards(a);
+  const other = store.snapshot()[1];
+  setCardVisual(a, 'c', 'back', { assetId: 'picture' });
+  setCardVisual(b, 'c', 'back', { fileId: 'film' });
+  setCardVisual(b, 'c', 'front', { fileId: 'intro' });
+  sync();
+  const [card] = readCards(a);
+  expect(readCards(b)).toEqual(readCards(a));
+  expect(store.snapshot()).toEqual(readCards(a));
+  // Only the card that changed is read again.
+  expect(store.snapshot()[1]).toBe(other);
+  expect(card).toMatchObject({ film: { fileId: 'intro' } });
+  expect([card?.backImage, card?.backFilm].filter(Boolean)).toHaveLength(1);
+  setCardVisual(a, 'c', 'back', null);
+  sync();
+  expect(readCards(b)[0]).toEqual({
+    back: '',
+    film: { fileId: 'intro' },
+    front: 'Cell',
+    id: 'c',
+  });
 });

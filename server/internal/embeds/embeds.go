@@ -332,7 +332,7 @@ func elementTypes() []Element {
 	card.Required = []string{"id"}
 	card.Forbidden = opaque
 	card.Children = []string{"flashcard_front", "flashcard_back"}
-	card.Assets = []string{"image.assetId"}
+	card.Assets = []string{"image.assetId", "backImage.assetId"}
 	card.Materials = []string{Flashcards}
 
 	front, back := plain("flashcard_front", IndexText), plain("flashcard_back", IndexText)

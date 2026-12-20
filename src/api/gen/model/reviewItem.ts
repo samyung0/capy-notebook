@@ -4,6 +4,7 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { CardFilm } from './cardFilm.ts';
 import type { CardImage } from './cardImage.ts';
 import type { ReviewItemKind } from './reviewItemKind.ts';
 import type { ReviewItemQuestion } from './reviewItemQuestion.ts';
@@ -11,6 +12,9 @@ import type { ReviewItemReason } from './reviewItemReason.ts';
 
 export interface ReviewItem {
   back?: string;
+  backFilm?: CardFilm;
+  backImage?: CardImage;
+  film?: CardFilm;
   front?: string;
   image?: CardImage;
   itemId: string;

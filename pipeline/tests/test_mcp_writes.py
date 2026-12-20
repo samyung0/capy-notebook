@@ -1053,20 +1053,21 @@ def test_edit_document_refuses_what_the_user_cannot_open(http, monkeypatch):
 
 
 def test_save_flashcards_sets_and_removes_card_images(http, monkeypatch):
-    """A card names one of the set's own images by asset id; null removes a
-    replaced card's (Epo 2026-12-05, card images)."""
+    """A card names one of the set's own images by asset id on either face;
+    null removes a replaced card's (Epo 2026-12-05, card images; 2026-12-18,
+    back too). A face showing a film takes no image."""
 
     async def material_asset_ids(
         material_id: str, ids: list[str], purpose: str | None = None
     ) -> set[str]:
         assert (material_id, purpose) == ("m_s", "image")
-        return {"ea_card"}
+        return {"ea_card", "ea_back"}
 
     monkeypatch.setattr(store, "material_asset_ids", material_asset_ids)
     writes = Writes(_receipt("m_s", "flashcards", "Terms"))
-    gateway = Gateway(
-        [_row("m_s", "flashcards")], {"m_s": _set(("c_1", "Osmosis", "Water"))}
-    )
+    held = _set(("c_1", "Osmosis", "Water"), ("c_2", "Wave", "Light"))
+    held["blocks"][0]["children"][1]["backFilm"] = "f_wave"
+    gateway = Gateway([_row("m_s", "flashcards")], {"m_s": held})
     _fakes(monkeypatch, gateway, writes)
     status, _ = _post(
         http,
@@ -1074,11 +1075,33 @@ def test_save_flashcards_sets_and_removes_card_images(http, monkeypatch):
         {
             "set_id": "m_s",
             "cards": [
-                {"id": "c_1", "front": "Osmosis", "back": "Water", "image": None},
-                {"front": "Cell", "back": "Unit of life", "image": "ea_card"},
+                {
+                    "id": "c_1",
+                    "front": "Osmosis",
+                    "back": "Water",
+                    "image": None,
+                    "backImage": "ea_back",
+                },
+                {"front": "Cell", "back": "Unit of life", "backImage": "ea_card"},
             ],
         },
     )
     assert status == 200
     replace, add = writes.posts[0][1]["commands"]
-    assert replace["image"] is None and add["image"] == "ea_card"
+    assert replace["image"] is None and replace["back_image"] == "ea_back"
+    assert add["back_image"] == "ea_card" and "image" not in add
+    status, body = _post(
+        http,
+        "save_flashcards",
+        {
+            "set_id": "m_s",
+            "cards": [
+                {"id": "c_2", "front": "Wave", "back": "Light", "backImage": "ea_back"}
+            ],
+        },
+    )
+    assert (status, body["message"]) == (
+        422,
+        "cards[0]: card c_2's back shows a film; its backImage cannot be set.",
+    )
+    assert len(writes.posts) == 1

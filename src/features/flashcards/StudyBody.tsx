@@ -20,6 +20,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { SRS_RATINGS, type SrsRating } from '@/lib/srs';
 import { CardStack, useCardStack } from './CardStack';
+import { isBlank, visualsOf } from './content';
 import { FlashcardResult } from './FlashcardResult';
 
 /** One study run, which the server records as a flashcard attempt from its
@@ -68,9 +69,7 @@ export function resumeSteps(ids: string[], cards: AttemptCard[]) {
  * editor retypes keeps its place and is not rated twice (REVIEW3 N6). */
 export function studyIds(cards: FlashcardContent[], held: string[] = []) {
   const kept = new Set(held);
-  return cards
-    .filter((c) => kept.has(c.id) || c.front.trim() || c.back.trim())
-    .map((c) => c.id);
+  return cards.filter((c) => kept.has(c.id) || !isBlank(c)).map((c) => c.id);
 }
 
 /** One study session over every card in order: Again sends a card to the end,
@@ -169,8 +168,8 @@ export function StudyBody({
             back: card.back,
             front: card.front,
             id: card.id,
-            image: card.image,
             ratings: [n],
+            ...visualsOf(card),
           },
         ];
     const now = new Date().toISOString();

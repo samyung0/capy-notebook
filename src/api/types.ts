@@ -93,6 +93,8 @@ export type {
   CanvasBody,
   CanvasListItem,
   CanvasSnapshotBody,
+  CardFilm,
+  CardImage,
   CloneFileReq,
   CloneMaterialReq,
   CloneWorkspaceResp as CloneWorkspaceResult,
@@ -282,6 +284,7 @@ export type MaterialPreview =
   | {
       kind: 'flashcards';
       cardCount: number;
+      hasVisual?: boolean;
       first?: { front: string; hasImage: boolean };
     }
   | { kind: 'mindmap' | 'diagram'; source: string };

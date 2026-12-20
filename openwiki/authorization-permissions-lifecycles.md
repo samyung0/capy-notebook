@@ -257,8 +257,10 @@ the rate limit keys on. Go verifies the token again on `/api/public/...` because
 reads visibility and the owner's lifecycle in the same statement as the content. Initial quiz reads are answer-free
 (`questions.LearnerView`). Show answer requests the key for one practice question
 through the quiz or embedding note's current share token. Grading returns the
-keys for the attempt just graded and stores nothing on the server. Flashcard reads carry written cards only (a new set's blank starter card is left
-out), never the owner's study state. An image is served only when it belongs to the item and appears in its
+keys for the attempt just graded and stores nothing on the server. Flashcard
+reads include cards with text or a visual on either face. They omit empty
+placeholders and the owner's study state. An image is served only when it
+belongs to the item and appears in its
 current content, checked against the full content so a worked solution's images resolve after grading.
 Unsharing takes up to five minutes to clear the edge. A forged link, unknown kind, or private, unshared or
 missing item gets the summary's not-found page (404), any other failure its unavailable variant (503); owners
@@ -309,13 +311,36 @@ Every visitor checks an embedded quiz one question at a time (`questionId` in, t
 `POST /api/public/notes/{token}/quizzes/{quizId}/grade`, which marks as the quiz's check does, stores nothing, and
 returns 404 for any quiz the note does not embed and reference.
 A film block on a shared note requests `GET /api/public/notes/{token}/films/{fileId}`
-when it comes into view. The note must currently be shared and reference that
-ready, untrashed film in a top-level film block. The note owner must own the
-file (workspace owner for a workspace file). Submission files are excluded.
-The response is `no-store` and contains display settings and a five-minute
-signed read URL. Unlinking the film or making the note private prevents new
-links even while the HTML is cached. A previously issued URL lasts until it
-expires. Only notes allow the same-origin film engine frame.
+when it comes into view. A card's film (Epo 2026-12-18) is read when its card
+shows, for its still: through the note's route in a shared note's embedded
+set, through `GET /api/public/flashcards/{token}/films/{fileId}` on a shared
+set (`getAnonymousFlashcardFilm`). The note or set must currently be shared
+and reference that ready, untrashed film: the note in a top-level film block
+or on a face of a written card of a set it embeds (`AnonymousNoteFilm`), the
+set on a face of one of its written cards (`AnonymousFlashcardFilm`). The
+material's owner must own the file (workspace owner for a workspace file).
+Submission files are excluded. The response is `no-store` and contains
+display settings, a five-minute signed read URL and, when the film has one,
+the hour-stable link to its first frame (`thumbnailUrl`, a card's still).
+Unlinking the film or making the item private prevents new links even while
+the HTML is cached. A previously issued URL lasts until it expires. Only
+notes and sets allow the same-origin film engine frame.
+
+Signed in, the same films play (Epo 2026-12-18, "both should allow playing"):
+a reader who may view the note or set (`MaterialEffectiveRole`: its owner, a
+redeemed link, a public item) but cannot read the film's file or workspace
+gets the same answer from `GET /api/materials/{id}/films/{fileId}`
+(`getMaterialFilm`, `store.MaterialFilm`). The view check takes the place of
+the token; every check above still applies, so the item must be a standalone
+link or public note or set. Through a set embedded in a note, only films on
+that set's own written cards play, while its visible note references it
+("Tighten embedded sets"). A workspace item's films follow the workspace's
+access only: the route answers 404 for them, and a file hidden from members
+stays hidden. The app asks it only after the reader's own read of the file is
+refused with 403 or 404, and remembers that per film while the item is open
+(`ItemFilms`, [films](films.md#in-notes-and-on-the-canvas)), on the
+item's page and on a set's attempt result page ("Result pages too"; attempts
+are kept only for workspace sets, so there it answers 404 today).
 
 Embedded quizzes and flashcard sets are named by a random UUID that is never displayed, and they are left out of
 every materials listing, Explore, search and the workspace quiz count.

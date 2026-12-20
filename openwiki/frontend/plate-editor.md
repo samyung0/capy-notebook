@@ -765,12 +765,13 @@ Quizzes and flashcard sets never render through Plate. Opened as a file (in a
 workspace or standalone) the center pane shows the quiz page's question list or
 the flashcard grid (`src/features/flashcards/FlashcardGrid.tsx`: numbered
 fronts as `CardTile`s; a click turns a tile in place to the front header over
-the back (the image left out, an image-only front reading "No text", as on the
+the back and the back's picture or film (the front's visual left out, a
+visual-only front reading "No text", as on the
 study card's back), fading the new face in like the study card, and another turns it
 back; a link to a card opens with that tile turned and scrolled to), each under
 the material title, and flashcard edit mode is the
 live card grid described under authoring below. The editor shows the front
-and its image, with Edit and Remove beside the number. Result tiles
+and its picture or film still, with Edit and Remove beside the number. Result tiles
 keep the answer visible (`src/features/materials/CenterContent.tsx`).
 Every flashcard grid (View, edit, flashcard and review results) is
 `CardGrid` and `CardTile` in `src/features/flashcards/CardView.tsx`, except a
@@ -800,8 +801,10 @@ embedded mode: Submit grades in place, a flashcard flips when clicked), Edit sho
 Remove per question and Add question, editing the quiz's content and keys
 rooms). For flashcards, `FlashcardsEditor` shows `NoteCardDeck` (2026-12-13).
 Its arrows step through the set and its position menu jumps to a card by
-number or front text. The edit button shows only the front and its optional
-image. The picker labels image-only fronts as Image, keeping answers hidden.
+number or front text. The edit button centres the front text and its picture across the deck, with
+the pencil at the right edge. A front film sits under the button as its still with a play button,
+which opens the film in a dialog ([films](../films.md#in-notes-and-on-the-canvas)). The picker
+labels picture-only fronts as Image and film-only ones as Film, keeping answers hidden.
 The dialog edits the set's live room. Add card opens the same dialog. Closing
 it shows the new card, or keeps the previous selection if the new card was
 left blank. An embed joins its rooms only while within about a viewport
@@ -1526,10 +1529,11 @@ smaller parts. Footnotes become
 text, as no block draws them (Epo 2026-10-14): a reference `[^1]` is its label
 in superscript where it stood, and a definition `[^1]: …` its paragraphs, the
 first led by the same superscript label. A ```` ```flashcards ```` fence carries
-fronts and backs only: a card `image` in one names another document's asset,
-which nothing can upload, so it is dropped, as an image without an asset of
-this document becomes an upload or a link everywhere else. Card images travel
-by copying the set's block, which copies the set with its images.
+fronts and backs only: a card `image` or `backImage` in one names another
+document's asset, which nothing can upload, so it is dropped, as an image
+without an asset of this document becomes an upload or a link everywhere
+else; a card's film is dropped too. Card visuals travel by copying the set's
+block, which copies the set with its pictures and keeps its film links.
 
 ## Readable note exports
 
@@ -3243,6 +3247,13 @@ design, option d), and the nudge's release file on 2026-10-17.
   protocol and material minimum from 57 to 58. Older material tabs could
   discard the new fields. Source stays 52. The deploy request names
   "client protocol 57 -> 58, material 57 -> 58".
+  Flashcard face visuals (Epo 2026-12-18, "Bump material to 59") raise both
+  to 59: a card's live `image` slot may now hold a film `{fileId}` and the new
+  `backImage` slot the back's picture or film, a changed meaning of an
+  existing key ([When to bump](#when-to-bump)). An older item editor reads
+  neither, so it could overwrite or drop a visual it does not know. Source
+  stays 52. The deploy request names "client protocol 58 -> 59, material
+  58 -> 59".
 
 #### When to bump
 
@@ -5340,23 +5351,44 @@ sources; [error-handling.md](error-handling.md#collaborative-source-failures)).
 
 Flashcard sets edit live (live-items, Epo 2026-10-10). Each set has its own
 Yjs document, `material:<id>:schema:<n>` like a note's: the root map `cards`
-holds card id to `{order, front: Y.Text, back: Y.Text, image?: {assetId}}`,
+holds each card's order, two plain Y.Text fields (`front`, `back`) and one
+visual slot per face (Epo 2026-12-18): `image` for the front, `backImage` for
+the back, each a plain `{assetId}` (a picture, an editor asset of the set) or
+`{fileId}` (a film, a live link to a film file), exactly one key with a
+non-blank id of at most 128 characters. One slot per face means two editors
+adding different visuals to a face keep the last, never both. The projection,
+the stored document and the API type them as `image` or `film` for the front
+and `backImage` or `backFilm` for the back (never both on one face; Go's
+`Card`, `materialdoc.CardImage` and `CardFilm`). Cards are
 ordered by fractional-index keys with the card id breaking ties
 (`src/features/flashcards/liveSet.ts`, `src/lib/orderKey.ts`;
 `collaboration-rs/crates/items`). The server admits only that shape (a struct
 anywhere else, a card id outside 1-128 `[A-Za-z0-9_-]`, a non-text face, rich
-text in a face or an image that is not `{assetId}` closes the writer), caps a
+text in a face or an invalid visual closes the writer), caps a
 front at 200 and a back at 1,000 characters, measures the limits on every
 card, blank ones included, and projects the set to its Plate envelope with blank
 cards left out (a set keeps one card). `FlashcardsEditor` edits it in the
 workspace file's editor (a standalone set at `/materials/$id`; the
 old `/flashcards/$id/edit` page is gone) and inside a note. The card dialog
 (`CardDialog.tsx`) pairs Front and Back fields with a live study card preview.
-Add image sits beside Front. A chosen image uses the field width with
-Replace and Remove underneath. The preview (`CardPreview` in `CardStack.tsx`)
-sits beside the fields from `md` and below them on narrow screens. It opens
-on the front with its image, flips on click and returns to the front when
-the image changes. The dialog writes as you type through
+Add visual beside either field offers Image, Molecule (a chemical structure's
+picture, which keeps Open 3D on either face) and Manim film, picked from the
+set's workspace films, or the person's own films for a set in no workspace
+(`EmbedPickDialog`). Cards hold no charts, plots or graphs (Epo 2026-12-18). A
+face's visual uses the field width with Replace and Remove underneath; a
+picked picture lands only if the face still holds what it held when picked.
+A film never plays on a card: its still under a play button opens it in a
+dialog ([films](../films.md#in-notes-and-on-the-canvas)). With a film on
+either face, the card's flip or edit (`FaceAction` in `CardView.tsx`) is a
+group that takes clicks outside its buttons, with a hidden button keeping the
+keyboard's flip, so Play never flips the card. A face with a visual lets the
+study card grow to `clamp(360px, 60vh, 500px)`. The dialog, grid and room
+share one snapshot per set that rereads only touched cards until membership
+or order changes (`liveCards`). The preview (`CardPreview` in `CardStack.tsx`)
+sits beside the fields from `md`. Below 768 px, Edit and Preview tabs share
+the space, keeping the two text bindings mounted. The preview opens
+on the front, flips on click and returns to the front when either face's
+visual changes. The dialog writes as you type through
 `useBoundText` (`src/features/collaboration/yText.ts`: the fewest changes to the
 `Y.Text`, the caret carried through remote changes) and uploads a picked image
 at once. There is no Save, Reset or Done: the dialog closes with its X or Esc,
@@ -5376,7 +5408,7 @@ content write is gone); there are no single-card endpoints. The caps
 Go's document check (`ValidateCardText`), the agent's
 `create_material` cards and card commands (refused up front, contract 19) and
 the collaboration server (`CARD_FRONT_MAX`/`CARD_BACK_MAX`, which a Go test
-reads), with a card image exactly `{assetId}`. A set holds at most 500 cards,
+reads), with each face's visual exactly `{assetId}` or `{fileId}`. A set holds at most 500 cards,
 blank ones counted (`fieldlimits.CardCount`, `CARD_COUNT_MAX`; Epo
 2026-12-11): Add card past it (the grid's tile or a note's compact tile) adds
 nothing and toasts "A flashcard set holds at most 500 cards."
@@ -7691,7 +7723,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       through `workspace` in the mount options), with a filter field from six items. A **New** tile comes first: the page
       creates the quiz or set unfiled in the workspace, named as the Create page names
       one (`nextGenerateTitle`), places its card and opens it. A click places a card
-      that runs it (440 × 500 for a quiz, 400 × 340 for a set, `MATERIAL_CARD_SIZE`):
+      that runs it (440 × 500 for a quiz, 400 × 340 for a text set or 400 × 500 with visuals, `materialCardSize`):
       the card is the note embed's own runner, answered and checked on the canvas
       (below). A double click on its header opens the material in the workspace for
       editing, and a card whose material the workspace no longer lists shows "can't be
@@ -7757,7 +7789,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     outside its own lines (a long answer's Plate editor) as invalid and removed it
     at each key, and vendor/blocksuite local change 86 keeps such a Plate block's
     `data-block-id` from being read as a board block. A card is placed 440 by 500 screen pixels for a quiz and 400 by 340 for a
-    set (Epo 2026-11-13), and a set's card face takes the height its card has, under
+    text set (Epo 2026-11-13). A picture or film on either face of any card
+    (the preview's `hasVisual`, or an older preview's first-front image) makes
+    a new placement 400 by 500 (Sam 2026-12-17). Existing blocks keep their
+    saved dimensions. A set's card face takes the height its card has, under
     the count and above Previous and Next (`fill` on `AppEmbedView`, `StudyBody` and
     `CardStack`), where a note's set sizes it from the window; a quiz scrolls in its
     card. The block is a BlockSuite block

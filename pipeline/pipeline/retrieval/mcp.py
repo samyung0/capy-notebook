@@ -660,8 +660,9 @@ async def _fetch_block(
 
 async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
     """A quiz's questions in the stored format or a set's cards ({id, front,
-    back, image when its front shows one}) as the inspect route has them now,
-    read whole, with the title."""
+    back} and each face's visual: image and backImage asset ids, film and
+    backFilm file ids) as the inspect route has them now, read whole, with the
+    title."""
     title, items, at = "", [], 0
     while True:
         body = await _inspect(c, rid, start=at, count=INSPECT_PAGE, assets=True)
@@ -679,9 +680,10 @@ async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
                         "front": sides["front"],
                         "back": sides["back"],
                     }
-                    # The image its front shows, by asset id (Epo 2026-12-05).
-                    if child.get("image"):
-                        card["image"] = child["image"]
+                    # Each face's picture or film (Epo 2026-12-05, 2026-12-18).
+                    for key in CARD_VISUALS:
+                        if child.get(key):
+                            card[key] = child[key]
                     items.append(card)
         if body.get("nextStart") is None:
             return title, items
@@ -1108,17 +1110,32 @@ async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
         )
 
 
+# A card's visual slots as inspect names them: each face's picture, then each
+# face's film.
+CARD_VISUALS = ("image", "backImage", "film", "backFilm")
+
+# A card's picture field, its card command key, the film its face may hold
+# instead, and the face.
+CARD_PICTURES = (
+    ("image", "image", "film", "front"),
+    ("backImage", "back_image", "backFilm", "back"),
+)
+
+
 async def _card_images(set_id: str | None, cards: list[dict[str, Any]]) -> None:
-    """Every image the cards name is one of the set's own images (Epo
-    2026-12-05, card images); a new set has none yet."""
-    named = list(dict.fromkeys(k["image"] for k in cards if k.get("image")))
+    """Every image the cards name, on either face, is one of the set's own
+    images (Epo 2026-12-05, card images; 2026-12-18, back too); a new set has
+    none yet."""
+    named = list(
+        dict.fromkeys(k[key] for k in cards for key, *_ in CARD_PICTURES if k.get(key))
+    )
     if not named:
         return
     if set_id is None:
         raise Refused(
             "A new set has no images yet: create it without them, upload each with "
             "create_upload_link and the set's id as material_id, then add or replace "
-            "the cards with set_id, naming the asset ids it returns as image."
+            "the cards with set_id, naming the asset ids it returns as image or backImage."
         )
     held = await store.material_asset_ids(set_id, named, purpose="image")
     missing = [a for a in named if a not in held]
@@ -1298,9 +1315,16 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
                 "expected_front": now[cid]["front"],
                 "expected_back": now[cid]["back"],
             }
-            # Left out, its image stays; null removes it.
-            if "image" in card:
-                replace["image"] = card["image"]
+            # Left out, a face's image stays; null removes it. A face showing
+            # a film takes no image: only the app adds or removes films.
+            for key, command, film, face in CARD_PICTURES:
+                if card.get(key) and now[cid].get(film):
+                    raise Refused(
+                        f"cards[{i}]: card {cid}'s {face} shows a film; "
+                        f"its {key} cannot be set."
+                    )
+                if key in card:
+                    replace[command] = card[key]
             commands.append(replace)
             shown.append({"id": cid, "replaced": True})
             continue
@@ -1312,8 +1336,9 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
             "back": card["back"],
             "after_card_id": anchor,
         }
-        if card.get("image"):
-            add["image"] = card["image"]
+        for key, command, *_ in CARD_PICTURES:
+            if card.get(key):
+                add[command] = card[key]
         commands.append(add)
         anchor = fresh
         shown.append({"id": fresh, "replaced": False})

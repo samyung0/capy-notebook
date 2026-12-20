@@ -113,8 +113,8 @@ import {
   type CardMaterialKind,
   LINK_FLAVOUR,
   type LinkBlockModel,
-  MATERIAL_CARD_SIZE,
   MATERIAL_FLAVOUR,
+  materialCardSize,
   type StudyCardKind,
   workspaceOf,
 } from './boardCards';
@@ -3610,7 +3610,12 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
 
   /** A quiz or set card at the view's middle, then the panel goes; a full
    * board refuses it (`refusesAdds` says so). */
-  private placeMaterial(kind: CardMaterialKind, id: string, title: string) {
+  private placeMaterial(
+    kind: CardMaterialKind,
+    id: string,
+    title: string,
+    preview?: MaterialPreview
+  ) {
     if (refusesAdds(this.gfx.doc)) return;
     addCard(
       this.gfx,
@@ -3620,7 +3625,7 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
         materialId: id,
         title: title.slice(0, BOARD_CATALOG.limits.CARD_TITLE_MAX),
       },
-      MATERIAL_CARD_SIZE[kind]
+      materialCardSize(kind, preview)
     );
     this.placed();
   }
@@ -3713,7 +3718,7 @@ class CapyMiscPanel extends WithDisposable(SignalWatcher(LitElement)) {
               class="card"
               title=${title}
               type="button"
-              @click=${() => this.placeMaterial(kind, id, title)}
+              @click=${() => this.placeMaterial(kind, id, title, preview)}
             >
               ${this.thumbnail(kind, title, preview)}
               <span class="n">${this.count(kind, preview)}</span>

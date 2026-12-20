@@ -667,3 +667,20 @@ func TestResetStudyTakesOwnPractice(t *testing.T) {
 		t.Fatalf("Reset left %d review states", n)
 	}
 }
+
+// A card whose only content is a visual, on either face, is studied (Sam
+// 2026-12-17); one with neither text nor visual is a placeholder.
+func TestReviewVisualOnlyCard(t *testing.T) {
+	content, err := materialdoc.FlashcardsDocument([]materialdoc.Card{
+		{ID: "blank"},
+		{ID: "c", BackImage: &materialdoc.CardImage{AssetID: "a"}},
+		{ID: "d", Film: &materialdoc.CardFilm{FileID: "f"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := materialItems(Material{ID: "m", Kind: "flashcards", Content: content})
+	if err != nil || len(items) != 2 || items[0].BackImage.AssetID != "a" || items[1].Film.FileID != "f" {
+		t.Fatalf("%+v %v", items, err)
+	}
+}

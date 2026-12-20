@@ -78,6 +78,8 @@ func (a *api) registerAnonymousMaterials(api huma.API) {
 	reg(api, http.MethodGet, "/api/public/notes/{token}", "getAnonymousNote", "Sharing", "Get a shared note for signed-out visitors", http.StatusOK, a.getAnonymousNote)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/assets/{assetId}", "getAnonymousNoteAsset", "Sharing", "Get a shared note image URL", http.StatusOK, a.getAnonymousNoteAsset)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/films/{fileId}", "getAnonymousNoteFilm", "Sharing", "Get a film linked and owned by a shared note’s owner", http.StatusOK, a.getAnonymousNoteFilm)
+	reg(api, http.MethodGet, "/api/public/flashcards/{token}/films/{fileId}", "getAnonymousFlashcardFilm", "Sharing", "Get a film a shared set’s card links, owned by the set’s owner", http.StatusOK, a.getAnonymousFlashcardFilm)
+	reg(api, http.MethodGet, "/api/materials/{id}/films/{fileId}", "getMaterialFilm", "Sharing", "Get a film a shared note or set links, for a signed-in reader who may view it", http.StatusOK, a.getMaterialFilm)
 	reg(api, http.MethodGet, "/api/public/quizzes/{token}/boards/{assetId}", "getAnonymousQuizBoard", "Sharing", "Get a board a shared quiz shows, as board JSON", http.StatusOK, a.getAnonymousQuizBoard)
 	reg(api, http.MethodGet, "/api/public/notes/{token}/boards/{assetId}", "getAnonymousNoteBoard", "Sharing", "Get a board a shared note's embedded quiz shows, as board JSON", http.StatusOK, a.getAnonymousNoteBoard)
 	a.registerAnonymousGrading(api)
@@ -243,9 +245,13 @@ type anonymousFilmInput struct {
 	FileID string `path:"fileId"`
 }
 
+// AnonymousFilm is a film a signed-out visitor plays: a short-lived link to
+// it, and an hour-stable link to its first-frame thumbnail, which a card shows
+// with a play button.
 type AnonymousFilm struct {
-	URL         string             `json:"url"`
-	FilmDisplay *store.FilmDisplay `json:"filmDisplay,omitempty"`
+	URL          string             `json:"url"`
+	FilmDisplay  *store.FilmDisplay `json:"filmDisplay,omitempty"`
+	ThumbnailURL *string            `json:"thumbnailUrl,omitempty" doc:"Hour-stable presigned GET of the film's first frame; absent when it has none"`
 }
 
 type anonymousFilmOutput struct {
@@ -259,16 +265,56 @@ func (a *api) getAnonymousNoteFilm(ctx context.Context, in *anonymousFilmInput) 
 	if err != nil {
 		return nil, err
 	}
-	path, display, err := a.s.AnonymousNoteFilm(ctx, id, in.FileID)
+	film, err := a.s.AnonymousNoteFilm(ctx, id, in.FileID)
 	if err != nil {
 		return nil, hErr(err)
 	}
+	return a.signedAnonymousFilm(ctx, film)
+}
+
+// getAnonymousFlashcardFilm is getAnonymousNoteFilm for a shared set's cards.
+func (a *api) getAnonymousFlashcardFilm(ctx context.Context, in *anonymousFilmInput) (*anonymousFilmOutput, error) {
+	id, err := a.sharedMaterialID(in.Token)
+	if err != nil {
+		return nil, err
+	}
+	film, err := a.s.AnonymousFlashcardFilm(ctx, id, in.FileID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return a.signedAnonymousFilm(ctx, film)
+}
+
+type materialFilmInput struct {
+	ID     string `path:"id"`
+	FileID string `path:"fileId"`
+}
+
+// getMaterialFilm plays a film a shared note or set links for a signed-in
+// reader who may view the item, even without access to the film's file or
+// workspace, as a signed-out visitor plays it (Epo 2026-12-18).
+func (a *api) getMaterialFilm(ctx context.Context, in *materialFilmInput) (*anonymousFilmOutput, error) {
+	if _, err := a.s.MaterialEffectiveRole(ctx, userID(ctx), in.ID); err != nil {
+		return nil, hErr(err)
+	}
+	film, err := a.s.MaterialFilm(ctx, in.ID, in.FileID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return a.signedAnonymousFilm(ctx, film)
+}
+
+func (a *api) signedAnonymousFilm(ctx context.Context, film store.AnonymousFilmFile) (*anonymousFilmOutput, error) {
 	if a.blob == nil {
 		return nil, hErr(errors.New("blob store not configured"))
 	}
-	signed, err := a.blob.PresignGetWithExpiry(ctx, path)
+	signed, err := a.blob.PresignGetWithExpiry(ctx, film.Path)
 	if err != nil {
 		return nil, hErr(err)
 	}
-	return &anonymousFilmOutput{CacheControl: "no-store", Body: AnonymousFilm{URL: signed.URL, FilmDisplay: display}}, nil
+	thumbnail, err := a.thumbnailURL(ctx, film.ThumbnailKey)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &anonymousFilmOutput{CacheControl: "no-store", Body: AnonymousFilm{URL: signed.URL, FilmDisplay: film.Display, ThumbnailURL: thumbnail}}, nil
 }

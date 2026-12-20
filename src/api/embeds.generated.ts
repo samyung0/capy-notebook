@@ -930,7 +930,8 @@ export const EMBED_CATALOG = {
         "fontFamily"
       ],
       "assets": [
-        "image.assetId"
+        "image.assetId",
+        "backImage.assetId"
       ],
       "children": [
         "flashcard_front",

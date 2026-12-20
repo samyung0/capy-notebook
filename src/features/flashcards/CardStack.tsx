@@ -5,7 +5,14 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { SrsRating } from '@/lib/srs';
 import { useHydrated } from '@/lib/useHydrated';
-import { CardBackFace, CardFront, CardModel } from './CardView';
+import {
+  CardBackFace,
+  CardFront,
+  CardModel,
+  FaceAction,
+  holdsFilm,
+} from './CardView';
+import { faceVisual } from './content';
 
 /* The study card, shared by flashcard study (study page, shared page, note
    embed), the review session and the card dialog's preview. Its front reads
@@ -145,6 +152,8 @@ function StudyCard({
   onRate?: (rating: SrsRating) => void;
 }) {
   const hydrated = useHydrated();
+  // A face with a visual may grow taller before its answer scrolls.
+  const visual = faceVisual(card, flipped ? 'back' : 'front');
   // Flips since this card mounted; the face before the latest one leaves.
   const [flip, setFlip] = useState({ flipped, n: 0 });
   const [leaving, setLeaving] = useState<boolean | null>(null);
@@ -171,9 +180,11 @@ function StudyCard({
         'relative flex w-full flex-col overflow-hidden rounded-flashcard border border-line bg-surface frosted:bg-(--frost-fill) shadow-card',
         // Grows with a long back up to its cap, then the answer scrolls under
         // the front; filling its box, the answer scrolls there.
-        fill
-          ? 'min-h-0'
-          : 'max-h-[clamp(320px,50vh,440px)] min-h-[clamp(220px,30vh,260px)]',
+        fill ? 'min-h-0' : 'min-h-[clamp(220px,30vh,260px)]',
+        !fill &&
+          (visual
+            ? 'max-h-[clamp(360px,60vh,500px)]'
+            : 'max-h-[clamp(320px,50vh,440px)]'),
         className
       )}
       data-content-surface="flashcards"
@@ -182,10 +193,7 @@ function StudyCard({
         if (e.target === e.currentTarget) onAnimationEnd?.();
       }}
     >
-      <button
-        aria-label={
-          flipped ? m.flashcards_answer() : m.flashcards_show_answer()
-        }
+      <FaceAction
         className={cn(
           // An inset outline: the card's overflow clips an outer ring, and the
           // front's header paints over an inset one.
@@ -194,8 +202,10 @@ function StudyCard({
           !(flipped && ratings) && 'rounded-b-flashcard'
         )}
         disabled={!hydrated}
+        label={flipped ? m.flashcards_answer() : m.flashcards_show_answer()}
+        // Either face's film: the flip keeps one element, and its focus.
+        nested={holdsFilm(card)}
         onClick={onFlip}
-        type="button"
       >
         <div
           className={cn(
@@ -208,8 +218,10 @@ function StudyCard({
         >
           {face(flipped)}
         </div>
-      </button>
-      {!flipped && !inert && <CardModel assetId={card.image?.assetId} />}
+      </FaceAction>
+      {!inert && (
+        <CardModel assetId={(flipped ? card.backImage : card.image)?.assetId} />
+      )}
       {flipped && ratings && (
         <div className="px-3 pt-2 pb-3">
           <RatingTiles chosen={rated} onRate={(rating) => onRate?.(rating)} />

@@ -1791,6 +1791,15 @@ export const GetAttemptResponse = zod.object({
   "answers": zod.record(zod.string(), zod.unknown()),
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string(),
   "id": zod.string(),
   "image": zod.object({
@@ -5112,6 +5121,15 @@ export const ListCardsParams = zod.object({
 
 export const ListCardsResponseItem = zod.object({
   "back": zod.string(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string(),
   "id": zod.string(),
   "image": zod.object({
@@ -7914,6 +7932,25 @@ export const CreateEmbeddedMaterialResponse = zod.object({
 
 
 /**
+ * @summary Get a film a shared note or set links, for a signed-in reader who may view it
+ */
+export const GetMaterialFilmParams = zod.object({
+  "id": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetMaterialFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
+  "url": zod.string()
+})
+
+
+/**
  * @summary Hide a workspace material from members, or show it again
  */
 export const SetMaterialHiddenParams = zod.object({
@@ -8718,11 +8755,20 @@ export const GetAnonymousFlashcardsResponse = zod.object({
 }),
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional().describe('The back\'s film; never with backImage'),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional().describe('The back\'s picture; never with backFilm'),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional().describe('The front\'s film; never with image'),
   "front": zod.string(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
-}).optional()
+}).optional().describe('The front\'s picture; never with film')
 })),
   "color": zod.enum(['green', 'purple', 'blue', 'amber', 'coral', 'graphite', 'transparent']),
   "description": zod.string().optional(),
@@ -8799,6 +8845,25 @@ export const GetAnonymousFlashcardAssetResponse = zod.object({
 
 
 /**
+ * @summary Get a film a shared set’s card links, owned by the set’s owner
+ */
+export const GetAnonymousFlashcardFilmParams = zod.object({
+  "token": zod.string(),
+  "fileId": zod.string()
+})
+
+export const GetAnonymousFlashcardFilmResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "filmDisplay": zod.object({
+  "hideControls": zod.boolean(),
+  "transparent": zod.boolean()
+}).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
+  "url": zod.string()
+})
+
+
+/**
  * @summary Get a shared note for signed-out visitors
  */
 export const GetAnonymousNoteParams = zod.object({
@@ -8816,11 +8881,20 @@ export const GetAnonymousNoteResponse = zod.object({
   "embeds": zod.array(zod.object({
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional().describe('The back\'s film; never with backImage'),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional().describe('The back\'s picture; never with backFilm'),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional().describe('The front\'s film; never with image'),
   "front": zod.string(),
   "id": zod.string(),
   "image": zod.object({
   "assetId": zod.string()
-}).optional()
+}).optional().describe('The front\'s picture; never with film')
 })).optional(),
   "id": zod.string(),
   "kind": zod.enum(['quiz', 'flashcards']),
@@ -8970,6 +9044,7 @@ export const GetAnonymousNoteFilmResponse = zod.object({
   "hideControls": zod.boolean(),
   "transparent": zod.boolean()
 }).optional(),
+  "thumbnailUrl": zod.string().optional().describe('Hour-stable presigned GET of the film\'s first frame; absent when it has none'),
   "url": zod.string()
 })
 
@@ -9641,6 +9716,15 @@ export const CheckQuizQuestionResponse = zod.object({
   "answers": zod.record(zod.string(), zod.unknown()),
   "cards": zod.array(zod.object({
   "back": zod.string(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string(),
   "id": zod.string(),
   "image": zod.object({
@@ -10484,7 +10568,16 @@ export const ResumeReviewSessionResponse = zod.object({
   "done": zod.array(zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).optional(),
   "back": zod.string().optional(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
   "correct": zod.number().optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string().optional(),
   "image": zod.object({
   "assetId": zod.string()
@@ -10508,6 +10601,15 @@ export const ResumeReviewSessionResponse = zod.object({
   "group": zod.enum(['topic', 'others', 'workspace']),
   "items": zod.array(zod.object({
   "back": zod.string().optional(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string().optional(),
   "image": zod.object({
   "assetId": zod.string()
@@ -10553,7 +10655,16 @@ export const GetReviewResultResponse = zod.object({
   "items": zod.array(zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).optional(),
   "back": zod.string().optional(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
   "correct": zod.number().optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string().optional(),
   "image": zod.object({
   "assetId": zod.string()
@@ -13591,7 +13702,16 @@ export const GetWorkspaceReviewResponse = zod.object({
   "done": zod.array(zod.object({
   "answers": zod.record(zod.string(), zod.unknown()).optional(),
   "back": zod.string().optional(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
   "correct": zod.number().optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string().optional(),
   "image": zod.object({
   "assetId": zod.string()
@@ -13615,6 +13735,15 @@ export const GetWorkspaceReviewResponse = zod.object({
   "group": zod.enum(['topic', 'others', 'workspace']),
   "items": zod.array(zod.object({
   "back": zod.string().optional(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string().optional(),
   "image": zod.object({
   "assetId": zod.string()
@@ -13865,6 +13994,15 @@ export const GetWorkspaceStudyResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "quickReview": zod.array(zod.object({
   "back": zod.string().optional(),
+  "backFilm": zod.object({
+  "fileId": zod.string()
+}).optional(),
+  "backImage": zod.object({
+  "assetId": zod.string()
+}).optional(),
+  "film": zod.object({
+  "fileId": zod.string()
+}).optional(),
   "front": zod.string().optional(),
   "image": zod.object({
   "assetId": zod.string()

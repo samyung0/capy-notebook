@@ -90,19 +90,50 @@ func (m DocumentMetrics) LimitError() error {
 	return nil
 }
 
-// Card is the plain-text API projection of one authored flashcard. Scheduling
-// state remains relational and is intentionally not part of the document.
+// Card is the API projection of one authored flashcard: each face's text and
+// at most one visual, a picture or a film (Epo 2026-12-18). Scheduling state
+// remains relational and is intentionally not part of the document.
 type Card struct {
-	ID    string     `json:"id"`
-	Front string     `json:"front"`
-	Back  string     `json:"back"`
-	Image *CardImage `json:"image,omitempty"`
+	ID        string     `json:"id"`
+	Front     string     `json:"front"`
+	Back      string     `json:"back"`
+	Image     *CardImage `json:"image,omitempty" doc:"The front's picture; never with film"`
+	Film      *CardFilm  `json:"film,omitempty" doc:"The front's film; never with image"`
+	BackImage *CardImage `json:"backImage,omitempty" doc:"The back's picture; never with backFilm"`
+	BackFilm  *CardFilm  `json:"backFilm,omitempty" doc:"The back's film; never with backImage"`
 }
 
-// CardImage is a card's one image, shown on its front under the text. It
-// names an editor asset of the set, like a quiz image block.
+// HasVisual holds when either face shows a picture or a film.
+func (c Card) HasVisual() bool {
+	return c.Image != nil || c.Film != nil || c.BackImage != nil || c.BackFilm != nil
+}
+
+// Blank holds for a card with no text and no visual: a new set's placeholder,
+// which study skips.
+func (c Card) Blank() bool {
+	return strings.TrimSpace(c.Front) == "" && strings.TrimSpace(c.Back) == "" && !c.HasVisual()
+}
+
+// ShowsPicture holds when either face shows the editor asset.
+func (c Card) ShowsPicture(assetID string) bool {
+	return (c.Image != nil && c.Image.AssetID == assetID) || (c.BackImage != nil && c.BackImage.AssetID == assetID)
+}
+
+// ShowsFilm holds when either face links the film file.
+func (c Card) ShowsFilm(fileID string) bool {
+	return (c.Film != nil && c.Film.FileID == fileID) || (c.BackFilm != nil && c.BackFilm.FileID == fileID)
+}
+
+// CardImage is a card face's picture. It names an editor asset of the set,
+// like a quiz image block.
 type CardImage struct {
 	AssetID string `json:"assetId"`
+}
+
+// CardFilm is a card face's film: a live link to a film file by id, read with
+// the reader's own access, like a note's film block.
+type CardFilm struct {
+	FileID string `json:"fileId"`
 }
 
 // A card's front and back caps (fieldlimits), in runes: the card dialog, the
@@ -599,9 +630,25 @@ func RewriteMaterialRefIDs(raw string, ids map[string]string) (string, error) {
 	return Marshal(doc)
 }
 
-// RewriteFilmFileIDs points every film at its file's copy, for workspace
-// clones, and drops a film whose file was not copied (trashed or in another
-// workspace), as RewriteMaterialRefIDs drops a reference.
+// NoteFilmFileIDs returns the files a note's top-level film blocks link.
+func NoteFilmFileIDs(raw string) ([]string, error) {
+	doc, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, node := range doc.Value {
+		if fileID, _ := node["fileId"].(string); node["type"] == FilmType {
+			ids = append(ids, fileID)
+		}
+	}
+	return ids, nil
+}
+
+// RewriteFilmFileIDs points every film, a note's film block or a card face's
+// film, at its file's copy, for workspace clones, and drops a film whose file
+// was not copied (trashed or in another workspace), as RewriteMaterialRefIDs
+// drops a reference; a card keeps its text.
 func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
 	doc, err := Parse(raw)
 	if err != nil {
@@ -617,6 +664,20 @@ func RewriteFilmFileIDs(raw string, ids map[string]string) (string, error) {
 				continue
 			}
 			node["fileId"] = ids[fileID]
+		}
+		if node["type"] == "flashcards" {
+			for _, card := range children(node) {
+				for _, key := range cardFilmKeys {
+					if film := cardFilm(card, key); film != nil {
+						changed = true
+						if copied := ids[film.FileID]; copied != "" {
+							card[key] = map[string]any{"fileId": copied}
+						} else {
+							delete(card, key)
+						}
+					}
+				}
+			}
 		}
 		kept = append(kept, node)
 	}
@@ -1119,12 +1180,32 @@ func validateFlashcard(node map[string]any) error {
 	if err := ValidateHeldCardText(front, back); err != nil {
 		return err
 	}
-	if raw, ok := node["image"]; ok {
-		image, ok := raw.(map[string]any)
-		assetID, _ := image["assetId"].(string)
-		if !ok || len(image) != 1 || strings.TrimSpace(assetID) == "" || len(assetID) > 128 {
-			return errors.New("flashcard image must be {assetId}")
+	// Each face holds at most one visual: a picture or a film.
+	for _, face := range [][2]string{{"image", "film"}, {"backImage", "backFilm"}} {
+		if node[face[0]] != nil && node[face[1]] != nil {
+			return fmt.Errorf("a flashcard face holds %s or %s, not both", face[0], face[1])
 		}
+		if err := cardVisual(node, face[0], "assetId"); err != nil {
+			return err
+		}
+		if err := cardVisual(node, face[1], "fileId"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cardVisual checks a card face's visual slot, when present, is exactly
+// {idKey: id} with a non-empty id of at most 128 characters.
+func cardVisual(node map[string]any, key, idKey string) error {
+	raw, ok := node[key]
+	if !ok {
+		return nil
+	}
+	visual, ok := raw.(map[string]any)
+	id, _ := visual[idKey].(string)
+	if !ok || len(visual) != 1 || strings.TrimSpace(id) == "" || len(id) > 128 {
+		return fmt.Errorf("flashcard %s must be {%s}", key, idKey)
 	}
 	return nil
 }
@@ -1512,10 +1593,13 @@ func ExtractFlashcards(raw string) ([]Card, error) {
 	for i, value := range values {
 		card := value.(map[string]any)
 		cards[i] = Card{
-			ID:    card["id"].(string),
-			Front: nodeText(firstChild(card, "flashcard_front")),
-			Back:  nodeText(firstChild(card, "flashcard_back")),
-			Image: cardImage(card),
+			ID:        card["id"].(string),
+			Front:     nodeText(firstChild(card, "flashcard_front")),
+			Back:      nodeText(firstChild(card, "flashcard_back")),
+			Image:     cardImage(card, "image"),
+			Film:      cardFilm(card, "film"),
+			BackImage: cardImage(card, "backImage"),
+			BackFilm:  cardFilm(card, "backFilm"),
 		}
 	}
 	return cards, nil
@@ -1633,8 +1717,10 @@ func editorAssetIDs(nodes []map[string]any) []string {
 			}
 		}
 		if node["type"] == "flashcard" {
-			if image := cardImage(node); image != nil {
-				seen[image.AssetID] = struct{}{}
+			for _, key := range cardPictureKeys {
+				if image := cardImage(node, key); image != nil {
+					seen[image.AssetID] = struct{}{}
+				}
 			}
 		}
 		// A canvas's images (the catalog's images[].assetId).
@@ -1714,11 +1800,13 @@ func RewriteClonedEditorAssetIDs(raw string, idMap map[string]string) (string, e
 			node["assetId"] = replacement
 		}
 		if node["type"] == "flashcard" {
-			if image := cardImage(node); image != nil {
-				if replacement := idMap[image.AssetID]; replacement != "" {
-					node["image"] = map[string]any{"assetId": replacement}
-				} else {
-					delete(node, "image")
+			for _, key := range cardPictureKeys {
+				if image := cardImage(node, key); image != nil {
+					if replacement := idMap[image.AssetID]; replacement != "" {
+						node[key] = map[string]any{"assetId": replacement}
+					} else {
+						delete(node, key)
+					}
 				}
 			}
 		}
@@ -1898,17 +1986,49 @@ func cardNode(card Card) map[string]any {
 	if card.Image != nil {
 		node["image"] = map[string]any{"assetId": card.Image.AssetID}
 	}
+	if card.Film != nil {
+		node["film"] = map[string]any{"fileId": card.Film.FileID}
+	}
+	if card.BackImage != nil {
+		node["backImage"] = map[string]any{"assetId": card.BackImage.AssetID}
+	}
+	if card.BackFilm != nil {
+		node["backFilm"] = map[string]any{"fileId": card.BackFilm.FileID}
+	}
 	return node
 }
 
-// cardImage reads a flashcard node's image; validation has checked its shape.
-func cardImage(card map[string]any) *CardImage {
-	image, ok := card["image"].(map[string]any)
+// cardPictureKeys are a flashcard node's picture slots, front then back.
+var cardPictureKeys = []string{"image", "backImage"}
+
+// cardFilmKeys are a flashcard node's film slots, front then back.
+var cardFilmKeys = []string{"film", "backFilm"}
+
+// cardHasVisual holds when a flashcard node shows a picture or a film on
+// either face.
+func cardHasVisual(card map[string]any) bool {
+	return card["image"] != nil || card["film"] != nil || card["backImage"] != nil || card["backFilm"] != nil
+}
+
+// cardImage reads a flashcard node's picture slot; validation has checked its
+// shape.
+func cardImage(card map[string]any, key string) *CardImage {
+	image, ok := card[key].(map[string]any)
 	if !ok {
 		return nil
 	}
 	assetID, _ := image["assetId"].(string)
 	return &CardImage{AssetID: assetID}
+}
+
+// cardFilm reads a flashcard node's film slot, as cardImage.
+func cardFilm(card map[string]any, key string) *CardFilm {
+	film, ok := card[key].(map[string]any)
+	if !ok {
+		return nil
+	}
+	fileID, _ := film["fileId"].(string)
+	return &CardFilm{FileID: fileID}
 }
 
 func nodeText(node map[string]any) string {

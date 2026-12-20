@@ -90,13 +90,7 @@ async function resolveMaterialRefs(
         retry: false,
         staleTime: 0,
       });
-      return flashcardsNode(
-        cards.map((card) => ({
-          back: card.back,
-          front: card.front,
-          id: card.id,
-        }))
-      );
+      return flashcardsNode(cards);
     })
   );
 }

@@ -52,3 +52,15 @@ it('resumes a kept run', () => {
   ]);
   expect(queue).toEqual(['c3', 'c4', 'c2']);
 });
+
+it('studies a visual alone on either face', () => {
+  expect(
+    studyIds([
+      { ...card('picture', ''), image: { assetId: 'a' } },
+      { ...card('film', ''), film: { fileId: 'f' } },
+      { ...card('back picture', ''), backImage: { assetId: 'b' } },
+      { ...card('back film', ''), backFilm: { fileId: 'g' } },
+      card('blank', ''),
+    ])
+  ).toEqual(['picture', 'film', 'back picture', 'back film']);
+});

@@ -366,11 +366,14 @@ type Attempt struct {
 // AttemptCard is one card of a flashcard attempt, in the order first rated,
 // with its faces as studied and every rating it got (1 Again .. 4 Easy).
 type AttemptCard struct {
-	ID      string                 `json:"id"`
-	Front   string                 `json:"front"`
-	Back    string                 `json:"back"`
-	Image   *materialdoc.CardImage `json:"image,omitempty"`
-	Ratings []int                  `json:"ratings" nullable:"false"`
+	ID        string                 `json:"id"`
+	Front     string                 `json:"front"`
+	Back      string                 `json:"back"`
+	Image     *materialdoc.CardImage `json:"image,omitempty"`
+	Film      *materialdoc.CardFilm  `json:"film,omitempty"`
+	BackImage *materialdoc.CardImage `json:"backImage,omitempty"`
+	BackFilm  *materialdoc.CardFilm  `json:"backFilm,omitempty"`
+	Ratings   []int                  `json:"ratings" nullable:"false"`
 }
 
 // AttemptDetail carries the per-question payload for a single attempt's result
@@ -434,6 +437,9 @@ type Flashcard struct {
 	Front      string                 `json:"front"`
 	Back       string                 `json:"back"`
 	Image      *materialdoc.CardImage `json:"image,omitempty"`
+	Film       *materialdoc.CardFilm  `json:"film,omitempty"`
+	BackImage  *materialdoc.CardImage `json:"backImage,omitempty"`
+	BackFilm   *materialdoc.CardFilm  `json:"backFilm,omitempty"`
 }
 
 // Material is a persisted versioned Plate document scoped to topics and/or

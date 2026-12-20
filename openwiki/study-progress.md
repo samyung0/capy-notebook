@@ -51,7 +51,7 @@ clone or charged to storage.
 | `review_log (user_id, material_id, item_id, rating, reviewed_at)` | Append-only, rating 1–4 for every rating and every rated attempt question. Suggestions read each item's last 8 (`review_log_item_idx`); kept for offline merge and parameter fitting later too. |
 | `review_sessions (id, user_id, workspace_id, topic_id, group_kind, mode, evidence, items, started_at, last_answer_at, finished_at)` | Migration `0071_review_sessions.sql` (chapters renamed topics, group `topic`, in `0136_topics.sql`). One recorded session, written with its first answer: what it drew from (`group_kind` topic, others or workspace; `topic_id` for a topic, set NULL when the topic goes), the suggestion's `mode` (NULL from the workspace list) and `evidence`, every served item in order (`items`, for Continue, each with the `reason` it was served for: `new`, `missed` or `fading`), and `finished_at` once every served item is answered or Done ends it. The id is minted by the browser. |
 | `review_answers (session_id, material_id, item_id, kind, rating, correct, total, answers, graded, answered_at)` | One answered item of a session: a card's rating, or a question's rating, marks (`correct` of `total`), answers and graded question with its key. |
-| `attempts.kind`, `attempts.started_at` | Migration `0094_flashcard_attempts.sql`. Quiz and flashcard attempts share `attempts`: `kind` is `quiz` or `flashcards`; `started_at` is the browser's start time (null when not sent, and never after the end), so results show minutes. A flashcard attempt keeps its cards in `questions` (`AttemptCard`: id, front, back, image, every rating in order, cards in the order first rated), `correct` the cards whose first rating is Good or Easy, `total` the cards rated, `taken_at` the latest rating. |
+| `attempts.kind`, `attempts.started_at` | Migration `0094_flashcard_attempts.sql`. Quiz and flashcard attempts share `attempts`: `kind` is `quiz` or `flashcards`; `started_at` is the browser's start time (null when not sent, and never after the end), so results show minutes. A flashcard attempt keeps its cards in `questions` (`AttemptCard`: id, front, back, each face's visual (`image` or `film`, `backImage` or `backFilm`), every rating in order, cards in the order first rated), `correct` the cards whose first rating is Good or Easy, `total` the cards rated, `taken_at` the latest rating. |
 | `answer_events`, `attempts.workspace_id` | Migration `0143_answer_events.sql`: one row per graded part of every checked question, and the workspace an attempt was taken in ([Answer events](#answer-events)). `answer_events.topic_ids` (`0177_answer_event_topics.sql`): the topics at answer time. |
 | `question_answers (user_id, material_id, question_id, attempt_id, answers, graded, answered_at)` | Migration `0191_question_answers.sql`: each person's latest answer to a question, marked (the question as checked, with its key), one row per question, written with its answer events. A marking of an earlier attempt's parts replaces only that attempt's row, so a newer answer stays. Goes with its quiz and with an account purge. Staff open it from a member's lists ([Topic questions](#topic-questions)). |
 | `flashcard_cards (card_id, material_id)` | The old `card_stats` without its review columns: the card-to-set lookup card edits, deletes, listing counts and clone use. `card_id` is a global key, so clones mint new card ids. |
@@ -107,7 +107,7 @@ Ratings:
 ## Items, hashes and resets
 
 `materialItems` reads a material's current document: each flashcard (a card
-with both sides blank is a new set's placeholder and is not an item), or each
+with no text or visual is a placeholder and is skipped), or each
 quiz question by its element id. Every read and write works from the current
 document, so an item that has left the document is ignored and its row comes
 back into use if the item returns (chat Undo). Rating an item that is not in
@@ -115,7 +115,11 @@ the document returns 404.
 
 Each item has a hash, stored as `item_hash` when it is rated:
 
-- a card: SHA-256 of its front and back text (`CardHash`);
+- a card: SHA-256 of its front and back text (`CardHash`), unchanged for a
+  card with no visual. With a picture or film on either face it also hashes
+  the four visual ids (`image`, `backImage`, `film`, `backFilm`), so
+  replacing a face's picture or film resets the card (Epo 2026-12-18); picture
+  cards from before reset once (Sam, 2026-12-17);
 - a question: SHA-256 of the text of its stem's text blocks, of each part's
   prompt text blocks and, as the stem's, of its groups' text blocks in reading
   order (`QuestionHash`). Answer keys, choices, marking schemes, solutions,
@@ -940,7 +944,7 @@ cards) sit beside a bar per rating (Again, Hard, Good, Easy in
 `bg-solid-error/warning/info/success`, each with its count, labelled by the
 axis). Under a rule, Cards lists every card's back (`CardBackFace` tile:
 front and answer each capped in height and scrolling with no scrollbar, edges
-fading; no image) in a grid (`CardGrid`, the one every flashcard grid uses, columns of 350px or more; the
+fading; the back's picture or film under the answer, the front's left out) in a grid (`CardGrid`, the one every flashcard grid uses, columns of 350px or more; the
 page is `TabContent wide`, max-w-4xl) with its number in
 first-rated order and its ratings as tinted chips; the list pages' `SortMenu`
 orders them by Flashcard order, Hardest (first rating, then last) or
@@ -975,7 +979,7 @@ shown: one already rated or checked is read only (a card's rating ringed, the
 other ratings disabled; a question's graded result), so nothing is recorded
 twice, while a skipped one can still be answered there. Cards use the study
 card (`CardStack`, below), and a rated card swipes away only over another card.
-Review items carry the card's image, shown under the front. Questions use the
+Review items carry each face's picture or film, shown as in study. Questions use the
 quiz page's `QuestionRunner` on the answer-free question; Check posts the
 answers to `POST /api/review/check`, which grades (open parts with the grading model), rates,
 records and returns the question with its key, and the item stays on its
@@ -1008,7 +1012,8 @@ on a click (the text swaps in place, old face up and out, new face in from
 below, the ratings rising in one after another) and carries the text rating buttons
 (`src/features/study/RatingTiles.tsx`) on its back; the back
 (`CardBackFace`) pins the front's text as a centred header at the top and
-centres the answer under it, the image staying on the front; small Previous and Next
+centres the answer under it, with the back's picture or film below it (the front's
+visual stays on the front); small Previous and Next
 (`StepNav`) sit under it at the right. Next skips without rating (the card goes
 to the session's end), Previous shows the cards before it: a rated one read
 only with its rating ringed, a skipped one still to rate. Moving on
