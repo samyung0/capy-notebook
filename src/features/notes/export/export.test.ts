@@ -409,6 +409,94 @@ describe('readable note exports', () => {
       ]);
   });
 
+  it('keeps a formula after a nested list in its item on every download and Import', async () => {
+    const value = [
+      {
+        children: [{ text: 'a' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: 'b' }],
+        indent: 2,
+        listStyleType: 'disc',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      {
+        children: [{ text: 'c' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ] as MaterialValue;
+    const strip = (read: MaterialValue) =>
+      read.map(({ id: _, ...node }) => node);
+    const once = markdownToDocument(
+      String((await render(value)).content)
+    ).value;
+    const twice = markdownToDocument(
+      String((await render(once)).content)
+    ).value;
+    expect(strip(once)).toMatchObject([
+      { children: [{ text: 'a' }], indent: 1 },
+      { children: [{ text: 'b' }], indent: 2 },
+      { indent: 2, texExpression: 'x', type: 'equation' },
+      { children: [{ text: 'c' }], indent: 1, listStart: 2 },
+    ]);
+    expect(strip(twice)).toEqual(strip(once));
+  });
+
+  it('keeps a paragraph with no marker in the list on every download and Import', async () => {
+    const value = [
+      {
+        children: [{ text: 'Solve' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      { children: [{ text: 'for x' }], indent: 1, type: 'p' },
+      {
+        children: [{ text: 'C' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ] as MaterialValue;
+    const strip = (read: MaterialValue) =>
+      read.map(({ id: _, ...node }) => node);
+    const once = markdownToDocument(
+      String((await render(value)).content)
+    ).value;
+    const twice = markdownToDocument(
+      String((await render(once)).content)
+    ).value;
+    expect(strip(once)).toMatchObject([
+      { children: [{ text: 'Solve' }], listStart: 1 },
+      { indent: 2, texExpression: 'x', type: 'equation' },
+      { children: [{ text: 'for x' }], indent: 2 },
+      { children: [{ text: 'C' }], indent: 1, listStart: 2 },
+    ]);
+    expect(once[3]).not.toHaveProperty('listRestartPolite');
+    expect(strip(twice)).toEqual(strip(once));
+  });
+
   it('draws a graph from its elements, the one place it becomes a picture', async () => {
     const draw = vi.fn(async () => image);
     const block = {

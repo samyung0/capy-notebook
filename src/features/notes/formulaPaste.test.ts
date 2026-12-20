@@ -508,6 +508,32 @@ it('keeps an empty list item a formula paste goes into, numbered on', () => {
   ]);
 });
 
+it('keeps an empty to-do item an embed and formula paste goes into', () => {
+  const editor = createPlateEditor({
+    plugins: MaterialKit,
+    value: [
+      {
+        checked: false,
+        children: [{ text: '' }],
+        indent: 1,
+        listStyleType: 'todo',
+        type: 'p',
+      },
+    ],
+  });
+  editor.tf.select({ offset: 0, path: [0, 0] });
+  editor.tf.insertFragment([
+    { children: [{ text: '' }], html: '<b>x</b>', type: 'html_embed' },
+    { children: [{ text: '' }], texExpression: 'x', type: 'equation' },
+  ]);
+  expect(editor.children).toMatchObject([
+    { checked: false, children: [{ text: '' }], listStyleType: 'todo' },
+    { type: 'html_embed' },
+    { indent: 1, type: 'equation' },
+  ]);
+  expect(editor.children[1]).not.toHaveProperty('checked');
+});
+
 it('reads a tab after a pasted list marker as main does', () => {
   expect(pasteInNote(clipboard('-\t$$x$$\n- b'))).toMatchObject([
     { listStyleType: 'disc' },

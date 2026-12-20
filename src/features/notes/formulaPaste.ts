@@ -134,8 +134,8 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
 /** A paste holding a display formula at an indented block (a list item)
  * gives its top-level blocks that block's indent, so the list goes on past
  * them. Into an empty list item, which the paste's first block replaces, its
- * leading text takes the item's marker and a leading formula follows the
- * item kept as an empty marker line (Epo 2026-12-20). */
+ * leading text or picture takes the item's marker, and a leading formula or
+ * embed follows the item kept as an empty marker line (Epo 2026-12-20). */
 function indentPaste(editor: SlateEditor, nodes: Descendant[]) {
   const [block] = editor.api.block() ?? [];
   const indent = block?.indent;
@@ -155,14 +155,19 @@ function indentPaste(editor: SlateEditor, nodes: Descendant[]) {
     NodeApi.string(block) !== ''
   )
     return indented;
-  const { children: _, id: _id, type: _type, ...item } = block;
   const [first, ...rest] = indented;
-  return isDisplay(first)
-    ? [
+  // A pasted list keeps its own markers.
+  if (!ElementApi.isElement(first) || first.listStyleType) return indented;
+  const { children: _, id: _id, type: _type, ...item } = block;
+  const text = [...KEYS.heading, KEYS.p, KEYS.blockquote, KEYS.img].some(
+    (key) => first.type === editor.getType(key)
+  );
+  return text
+    ? [{ ...first, ...item }, ...rest]
+    : [
         { ...item, children: [{ text: '' }], type: editor.getType(KEYS.p) },
         ...indented,
-      ]
-    : [{ ...first, ...item }, ...rest];
+      ];
 }
 
 /**

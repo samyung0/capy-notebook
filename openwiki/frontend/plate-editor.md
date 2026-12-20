@@ -1389,17 +1389,18 @@ list props: the toolbar's and the commands' list toggle (`toggleNoteList` in
 `notes/editorTransforms.ts`) leaves a selected formula as it is, and a
 ranged toggle passes over formulas, which are no list targets. A paste
 holding a display at an indented block gives its top-level blocks that
-block's indent (`indentPaste`); into an empty list item its leading text
-takes the item's marker and a leading formula follows the item, kept as an
-empty marker line. It applies also when the caret is on a selected formula
-or picture (`VoidBlockPastePlugin` runs inside the formula paste); a display
-put in with `$$` then Enter or the Equation command takes the block's
-indent, and in an empty list item keeps the item as an empty marker line
-before it (`displayAfterEmptyItem` in `notes/equationPlugins.ts`), so a list
-goes on past it. Markdown pasted as text keeps a display that opens a list
-item in the item (`LIST_MARKER`), as Import does (Epo 2026-12-20). A picture
-or any other block inside a pasted paragraph stays as Plate reads it, and a
-paste holding no display keeps Plate's fragment untouched (Epo 2026-12-20,
+block's indent (`indentPaste`); into an empty list item its leading text or
+picture takes the item's marker, a leading formula or embed follows the
+item, kept as an empty marker line, and a pasted list keeps its own markers.
+It applies also when the caret is on a selected formula or picture
+(`VoidBlockPastePlugin` runs inside the formula paste); a display put in
+with `$$` then Enter or the Equation command takes the block's indent, and
+in an empty list item keeps the item as an empty marker line before it
+(`displayAfterEmptyItem` in `notes/equationPlugins.ts`), so a list goes on
+past it. Markdown pasted as text keeps a display that opens a list item in
+the item (`LIST_MARKER`), as Import does (Epo 2026-12-20). A picture or any
+other block inside a pasted paragraph stays as Plate reads it, and a paste
+holding no display keeps Plate's fragment untouched (Epo 2026-12-20,
 "Formulas only"). A long answer or marking point takes a display as editable
 inline math, a copied display (a native fragment) as inline math on its own
 line. Only a plain-text paste (no HTML) reads TeX delimiters: `$…$` and
@@ -1556,13 +1557,15 @@ note) runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Plate's
 list rule is ported (`listItems`): an item that opens with display math
 keeps its marker on an empty line and the formula after it at the item's
 indent, and a nested list as the item's first block that opens so gives one
-marker. The Markdown download (`export/render.ts`) writes a display at a
-list item's indent, or one level deeper than the last item (where Markdown
-reads an item's later blocks), inside that item, on the marker's next line
-when the marker's line is empty, so Import keeps it in the list on every
-round trip (Epo 2026-12-20). A display formula holds indent only: the note
-kit's `ListPropsCleanupPlugin` drops any list props one gets. An agent's
-note runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
+marker. The Markdown download (`export/render.ts`) writes a display, or an
+indented paragraph with no marker, inside the open list item above it: the
+item one level up first (Import reads an item's later blocks one level in,
+in line with the item's text), else the item at its own level; a display
+that opens an empty item goes on the marker's next line. Import keeps them
+in the list, and the note stays the same after its first download (Epo
+2026-12-20). A display formula holds indent only: the note kit's
+`ListPropsCleanupPlugin` drops any list props one gets. An agent's note runs
+them in the collaboration service, ported to Rust (Epo 2026-12-11,
 `collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
 parses (its mdast is remark's, with GFM and math, without MDX; vendored with
 linear-time parsing and fixes,
