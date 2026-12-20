@@ -1355,7 +1355,10 @@ table cells), with each formula read in place as editable math (Epo
 expression (MathJax 3/4's `data-latex`, MathJax 2's `math/tex` script, whose
 rendered frame and preview it drops, KaTeX's TeX annotation, a MathML
 `alttext` or Capy's `data-tex`) and ignoring the repeated visual and
-accessibility layers. A MathJax display flag, block MathML, KaTeX's display
+accessibility layers. MediaWiki keeps a formula's MathML beside a picture
+of it (`.mwe-math-element`, both copied by Firefox): once its TeX is read
+the whole wrapper becomes the formula, so the picture is not pasted too.
+A MathJax display flag, block MathML, KaTeX's display
 wrapper, MathJax 2's `mode=display` or `data-display` marks a display.
 Chrome and Safari copy no `<script>` and probably no hidden KaTeX
 annotation, so there MathJax 2 and KaTeX copies may hold no TeX; such a
@@ -1370,9 +1373,11 @@ In notes and question editors `notes/formulaPaste.ts` hooks Plate's HTML
 parser: its `transformData` marks the formulas, its deserializer turns each
 `<data data-formula>` into the existing equation or inline equation node, so
 the rest takes Plate's normal path, the pasted-image upload included. Plate
-reads a display (or an image) inside a pasted paragraph as a block inside
-it; the plugin's `transformFragment` makes the paragraph's runs and blocks
-siblings, the runs keeping the paragraph's props. A long answer or marking
+reads a display inside a pasted paragraph as a block inside it; the plugin's
+`transformFragment` cuts the paragraph around each display, the parts
+keeping the paragraph's props. A picture or any other block inside a pasted
+paragraph stays as Plate reads it, and a paste holding no display keeps
+Plate's fragment untouched (Epo 2026-12-20, "Formulas only"). A long answer or marking
 point takes a display as editable inline math, a copied display (a native
 fragment) as inline math on its own line. Only a plain-text paste (no HTML)
 reads TeX delimiters: `$…$` and `\(…\)` are inline, `$$…$$` and `\[…\]`

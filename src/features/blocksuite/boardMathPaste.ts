@@ -146,7 +146,7 @@ export const formulaDelta = HtmlASTToDeltaExtension({
  * only its text there), so it takes the text and formulas; a caret in a note
  * pastes the HTML through BlockSuite's paste pipeline, its selection and undo
  * handling included, with the formulas marked. */
-class BoardClipboard extends Clipboard {
+export class BoardClipboard extends Clipboard {
   constructor(...args: ConstructorParameters<typeof Clipboard>) {
     super(...args);
     // BlockSuite's paste is an instance field, so it is wrapped here.

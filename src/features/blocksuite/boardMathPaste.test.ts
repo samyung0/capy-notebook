@@ -3,12 +3,22 @@ import { NoteStoreExtension } from '@blocksuite/affine/blocks/note/store';
 import { ParagraphStoreExtension } from '@blocksuite/affine/blocks/paragraph/store';
 import { RootStoreExtension } from '@blocksuite/affine/blocks/root/store';
 import { StoreExtensionManager } from '@blocksuite/affine/ext-loader';
+import { Container } from '@blocksuite/affine/global/di';
 import { InlinePresetStoreExtension } from '@blocksuite/affine/inlines/preset/store';
 import { HtmlAdapter } from '@blocksuite/affine/shared/adapters';
+import {
+  type BlockStdScope,
+  ClipboardAdapterConfigExtension,
+} from '@blocksuite/affine/std';
+import type { SliceSnapshot } from '@blocksuite/affine/store';
 import { TestWorkspace } from '@blocksuite/affine/store/test';
 import { parseHTML } from 'linkedom';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { boardFormulaHtml, formulaDelta } from './boardMathPaste';
+import {
+  BoardClipboard,
+  boardFormulaHtml,
+  formulaDelta,
+} from './boardMathPaste';
 
 const stores = new StoreExtensionManager([
   ImageStoreExtension,
@@ -18,10 +28,52 @@ const stores = new StoreExtensionManager([
   RootStoreExtension,
 ]);
 
+const BODY = /<body[\s>]/i;
+const HTML = /<html[\s>]/i;
+
 beforeAll(() => {
   const { window } = parseHTML('<html><body></body></html>');
-  for (const key of ['DOMParser', 'Node', 'Element'] as const)
+  for (const key of ['Node', 'Element'] as const)
     vi.stubGlobal(key, window[key]);
+  // Browsers imply <html> and <body> around a clipboard fragment; linkedom
+  // needs them written.
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString(html: string, type: DOMParserSupportedType) {
+        const page = BODY.test(html) ? html : `<body>${html}</body>`;
+        return new window.DOMParser().parseFromString(
+          HTML.test(page) ? page : `<html>${page}</html>`,
+          type
+        );
+      }
+    }
+  );
+  vi.stubGlobal(
+    'DataTransfer',
+    class {
+      files = [];
+      values = new Map<string, string>();
+      get types() {
+        return [...this.values.keys()];
+      }
+      getData(type: string) {
+        return this.values.get(type) ?? '';
+      }
+      setData(type: string, value: string) {
+        this.values.set(type, value);
+      }
+    }
+  );
+  vi.stubGlobal(
+    'ClipboardEvent',
+    class {
+      clipboardData: DataTransfer | null;
+      constructor(_: string, init: ClipboardEventInit) {
+        this.clipboardData = init.clipboardData ?? null;
+      }
+    }
+  );
   // The pasted picture, as the browser reads it for the image block.
   vi.stubGlobal(
     'fetch',
@@ -35,14 +87,47 @@ beforeAll(() => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
+/** A board's store with the board's formula reader (drawingBoard.ts). */
+function boardStore() {
+  const workspace = new TestWorkspace();
+  workspace.storeExtensions = [...stores.get('store'), formulaDelta];
+  workspace.meta.initialize();
+  return workspace.createDoc('board').getStore();
+}
+
+/** The board's clipboard as the editor sets it up, reading HTML through
+ * BlockSuite's HTML adapter. */
+function boardClipboard() {
+  const store = boardStore();
+  let page = '';
+  store.load(() => {
+    page = store.addBlock('affine:page', {});
+  });
+  const container = new Container();
+  ClipboardAdapterConfigExtension({
+    adapter: HtmlAdapter,
+    mimeType: 'text/html',
+    priority: 90,
+  }).setup(container);
+  const std = { provider: container.provider(), store };
+  return {
+    clipboard: new BoardClipboard(std as unknown as BlockStdScope),
+    page,
+    store,
+  };
+}
+
+function clipboardData(values: Record<string, string>) {
+  const data = new DataTransfer();
+  for (const [type, value] of Object.entries(values)) data.setData(type, value);
+  return data;
+}
+
 /** The blocks BlockSuite's HTML paste puts in a board note: the clipboard's
  * adapters read the store's matchers, the board's formula reader among them
  * (drawingBoard.ts). */
 async function noteBlocks(html: string) {
-  const workspace = new TestWorkspace();
-  workspace.storeExtensions = [...stores.get('store'), formulaDelta];
-  workspace.meta.initialize();
-  const store = workspace.createDoc('board').getStore();
+  const store = boardStore();
   const job = store.getTransformer();
   const note = await new HtmlAdapter(job, store.provider).toBlockSnapshot({
     assets: job.assetsManager,
@@ -72,6 +157,65 @@ it('keeps a pasted image next to its formulas in a board note', async () => {
       flavour: 'affine:paragraph',
     },
     { delta: [{ insert: 'holds.' }], flavour: 'affine:paragraph' },
+    { delta: undefined, flavour: 'affine:image' },
+  ]);
+});
+
+it('pastes the text and formulas onto the canvas, a line per block and table cells apart', () => {
+  const { clipboard } = boardClipboard();
+  const json = clipboard.readFromClipboard(
+    clipboardData({
+      'text/html':
+        '<table><tr><td>1</td><td><span data-tex="x"></span></td></tr></table><p>a</p><p>b</p>',
+      'text/plain': '1 x a b',
+    })
+  );
+  const { snapshot } = JSON.parse(json['BLOCKSUITE/SNAPSHOT']) as {
+    snapshot: SliceSnapshot;
+  };
+  expect(
+    snapshot.content.map(
+      ({ props }) => (props.text as { delta: unknown }).delta
+    )
+  ).toEqual([
+    [
+      { insert: '1' },
+      { insert: ' ' },
+      { attributes: { latex: 'x' }, insert: ' ' },
+    ],
+    [{ insert: 'a' }],
+    [{ insert: 'b' }],
+  ]);
+});
+
+it('pastes in a note through BlockSuite with the formulas marked', async () => {
+  const { clipboard, page, store } = boardClipboard();
+  await clipboard.paste(
+    new ClipboardEvent('paste', {
+      clipboardData: clipboardData({
+        'text/html':
+          '<p>Let <span data-tex="x^2"></span> grow</p><img src="https://cdn.example/fig.png">',
+        'text/plain': 'Let x2 grow',
+      }),
+    }),
+    store,
+    page
+  );
+  const [note] = store.getModelById(page)?.children ?? [];
+  expect(
+    note?.children.map(({ flavour, props }) => ({
+      delta: (props as { text?: { toDelta(): unknown } }).text?.toDelta(),
+      flavour,
+    }))
+  ).toEqual([
+    {
+      delta: [
+        { insert: 'Let ' },
+        { attributes: { latex: 'x^2' }, insert: ' ' },
+        { insert: ' grow' },
+      ],
+      flavour: 'affine:paragraph',
+    },
     { delta: undefined, flavour: 'affine:image' },
   ]);
 });

@@ -32,6 +32,11 @@ const TEX_SOURCE =
 const MATHJAX2_VIEW =
   '.MathJax,.MathJax_Display,.MathJax_SVG,.MathJax_SVG_Display,.MathJax_CHTML,.MJXc-display';
 
+// MediaWiki keeps a formula's MathML beside a picture of the same formula,
+// both of which Firefox copies: once the TeX is read, the picture goes too
+// (Epo 2026-12-20).
+const RENDERED_WITH_PICTURE = '.mwe-math-element';
+
 /** The attribute of the `<data value="TeX">` element a pasted formula
  * becomes, holding `inline` or `display`; the note, question and Canvas HTML
  * readers take the TeX from `value`, never from its text. */
@@ -85,6 +90,7 @@ export function formulaDocument(html: string): Document | undefined {
     const formula = rendered(element);
     if (!formula) continue;
     found = true;
+    const owner = element.closest(RENDERED_WITH_PICTURE) ?? element;
     const tex = portableTex(formula.value);
     if (fits(tex)) {
       const marker = page.createElement('data');
@@ -92,10 +98,10 @@ export function formulaDocument(html: string): Document | undefined {
       marker.setAttribute('value', tex);
       // Text, so the HTML readers keep the spaces on both of its sides.
       marker.textContent = formula.value;
-      element.replaceWith(marker);
+      owner.replaceWith(marker);
     } else {
       const fence = formula.type === 'display' ? '$$' : '$';
-      element.replaceWith(fence + formula.value + fence);
+      owner.replaceWith(fence + formula.value + fence);
     }
   }
   return found ? page : undefined;

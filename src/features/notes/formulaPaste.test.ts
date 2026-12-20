@@ -90,6 +90,18 @@ function pasteInNote(data: DataTransfer) {
   }[];
 }
 
+/** The note editor's plugins without its pasted-image path, by default
+ * with formula paste; main's had none. */
+function htmlInNote(html: string, plugins = MaterialKit) {
+  const editor = createPlateEditor({
+    plugins,
+    value: [{ children: [{ text: '' }], type: 'p' }],
+  });
+  editor.tf.select({ offset: 0, path: [0, 0] });
+  editor.tf.insertData(clipboard('', `<html><body>${html}</body></html>`));
+  return editor.children;
+}
+
 const matrix = String.raw`<mjx-container class="MathJax" display="true"><mjx-math data-latex="\begin{array}{*{20}{r}}1&amp;2\\3&amp;4\end{array}"><mjx-mn data-latex="1">1</mjx-mn></mjx-math></mjx-container><br class="Apple-interchange-newline">`;
 const source = String.raw`\begin{array}{rrrrrrrrrrrrrrrrrrrr}1&2\\3&4\end{array}`;
 
@@ -214,4 +226,78 @@ it('leaves non-math copies alone', () => {
     '`$x$`',
   ])
     expect(formulaClipboard(clipboard(text))).toBeUndefined();
+});
+
+it('reads a paste without formulas as main does, pictures in place', () => {
+  const html =
+    '<p>Before <img src="https://cdn.example/a.png"> after</p><ul><li>Step <img src="https://cdn.example/b.png"> done</li></ul>';
+  const main = MaterialKit.filter(
+    (plugin) => plugin.key !== 'capy-formula-paste'
+  );
+  const children = htmlInNote(html);
+  expect(children).toEqual(htmlInNote(html, main));
+  expect(children[0]).toMatchObject({
+    children: [{ type: 'p' }, { type: 'img' }, { type: 'p' }],
+    type: 'p',
+  });
+});
+
+it('cuts a pasted paragraph around a display formula only', () => {
+  expect(
+    htmlInNote(
+      '<p>So <span data-tex="x" data-display="true"></span> holds <img src="https://cdn.example/a.png"> here</p>'
+    )
+  ).toMatchObject([
+    { children: [{ text: 'So' }], type: 'p' },
+    { texExpression: 'x', type: 'equation' },
+    {
+      children: [
+        { children: [{ text: 'holds ' }], type: 'p' },
+        { type: 'img', url: 'https://cdn.example/a.png' },
+        { children: [{ text: 'here' }], type: 'p' },
+      ],
+      type: 'p',
+    },
+  ]);
+});
+
+it('takes a Wikipedia formula once, without its picture', () => {
+  const children = pasteInNote(
+    clipboard(
+      'Area πr2 grows.',
+      '<html><body><p>Area <span class="mwe-math-element"><span class="mwe-math-mathml-inline mwe-math-mathml-a11y" style="display: none;"><math alttext="{\\displaystyle \\pi r^{2}}"><semantics><mi>π</mi><annotation encoding="application/x-tex">{\\displaystyle \\pi r^{2}}</annotation></semantics></math></span><img src="https://wikimedia.org/api/rest_v1/media/math/render/svg/1" class="mwe-math-fallback-image-inline" alt="{\\displaystyle \\pi r^{2}}"></span> grows.</p></body></html>'
+    )
+  );
+  expect(children).toMatchObject([
+    {
+      children: [
+        { text: 'Area ' },
+        {
+          texExpression: '{\\displaystyle \\pi r^{2}}',
+          type: 'inline_equation',
+        },
+        { text: ' grows.' },
+      ],
+      type: 'p',
+    },
+  ]);
+  expect(children).toHaveLength(1);
+});
+
+it('takes a copied display formula as inline math in an answer', () => {
+  const editor = createPlateEditor({
+    plugins: [
+      InlineEquationPlugin,
+      EquationPlugin,
+      formulaPastePlugin('inline'),
+    ],
+    value: [{ children: [{ text: '' }], type: 'p' }],
+  });
+  editor.tf.select({ offset: 0, path: [0, 0] });
+  // A native fragment copied from a question's text.
+  editor.tf.insertFragment([
+    { children: [{ bold: true, text: 'Given' }], type: 'p' },
+    { children: [{ text: '' }], texExpression: 'x^2', type: 'equation' },
+  ]);
+  expect(valueToMathText(editor.children)).toBe('**Given**\n\n$x^2$');
 });
