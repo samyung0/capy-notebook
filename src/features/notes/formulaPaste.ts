@@ -12,6 +12,7 @@ import {
   formulaDocument,
 } from '@/features/materials/formulaClipboard';
 import { mathTokensToValue } from '@/features/questions/mathTextValue';
+import { blockIndent } from './equationPlugins';
 
 const DOLLAR = /(?<!\\)\$/g;
 
@@ -127,6 +128,22 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
   });
 }
 
+/** Displays at a paste's root take the indent of the block at the caret, so
+ * a list goes on past them (Epo 2026-12-20). */
+function indentDisplays(editor: SlateEditor, nodes: Descendant[]) {
+  const { indent } = blockIndent(editor);
+  const equation = editor.getType(KEYS.equation);
+  return indent === undefined
+    ? nodes
+    : nodes.map((node) =>
+        ElementApi.isElement(node) &&
+        node.type === equation &&
+        node.indent === undefined
+          ? { ...node, indent }
+          : node
+      );
+}
+
 /**
  * Pasted HTML keeps Plate's own reading (images, links, marks, headings,
  * lists, tables), with each rendered formula read in place as an editable
@@ -144,7 +161,7 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
             // A paste with no display formula keeps Plate's fragment.
             transformFragment: ({ data, editor, fragment }) =>
               data.includes(`${FORMULA}="display"`)
-                ? liftDisplays(editor, fragment)
+                ? indentDisplays(editor, liftDisplays(editor, fragment))
                 : fragment,
           },
         },
@@ -211,7 +228,7 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
       // own line.
       insertFragment(fragment, options) {
         if (target !== 'inline') {
-          insertFragment(fragment, options);
+          insertFragment(indentDisplays(editor, fragment), options);
           return caretAfterFormula(editor);
         }
         const equation = editor.getType(KEYS.equation);

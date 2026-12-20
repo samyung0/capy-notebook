@@ -56,6 +56,39 @@ describe('markdownToDocument', () => {
     expect(Math.max(...(indents as number[]))).toBe(LIST_INDENT_MAX);
   });
 
+  it('keeps an item that opens with display math, its marker before the formula', () => {
+    const value = markdownToDocument('1. a\n2. $$\n   x\n   $$\n3. b').value;
+    expect(value.map(({ id: _, ...node }) => node)).toEqual([
+      {
+        children: [{ text: 'a' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      {
+        children: [{ text: 'b' }],
+        indent: 1,
+        listStart: 3,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ]);
+  });
+
   // Pasted, imported and previewed MDX keeps a column's width as written: an
   // import refuses one the document check refuses, as it refuses a media
   // width, so it never builds a note the servers refuse.

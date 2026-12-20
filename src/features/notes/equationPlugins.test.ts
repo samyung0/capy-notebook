@@ -49,3 +49,28 @@ it('turns a $$ paragraph into a block formula on Enter', () => {
     { children: [{ text: '' }], texExpression: '', type: 'equation' },
   ]);
 });
+
+it('gives a block formula typed in a list item the item’s indent', () => {
+  const editor = createPlateEditor({
+    plugins: [EquationPlugin.configure({ inputRules: [equationRule] })],
+    value: [
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ],
+  });
+  editor.tf.select({ offset: 0, path: [0, 0] });
+  for (const ch of '$$') editor.tf.insertText(ch);
+  editor.tf.insertBreak();
+  expect(editor.children).toEqual([
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: '',
+      type: 'equation',
+    },
+  ]);
+});

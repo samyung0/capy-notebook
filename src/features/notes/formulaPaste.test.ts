@@ -398,6 +398,41 @@ it('leaves no paragraph for the space between two formulas', () => {
   ).toMatchObject([cut[0], cut[1], { children: [{ text: 'next' }] }]);
 });
 
+it('gives a formula pasted at a list item the item’s indent, numbered on', () => {
+  const pasteAt = (data: DataTransfer) => {
+    const editor = createPlateEditor({
+      plugins: MaterialKit,
+      value: [
+        {
+          children: [{ text: 'A' }],
+          indent: 1,
+          listStyleType: 'decimal',
+          type: 'p',
+        },
+        {
+          children: [{ text: 'C' }],
+          indent: 1,
+          listStart: 2,
+          listStyleType: 'decimal',
+          type: 'p',
+        },
+      ],
+    });
+    editor.tf.select({ offset: 1, path: [0, 0] });
+    editor.tf.insertData(data);
+    return editor.children;
+  };
+  const listed = [
+    { children: [{ text: 'A' }], type: 'p' },
+    { indent: 1, texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'C' }], indent: 1, listStart: 2, type: 'p' },
+  ];
+  expect(pasteAt(clipboard('$$x$$'))).toMatchObject(listed);
+  expect(
+    pasteAt(clipboard('', '<span data-tex="x" data-display="true"></span>'))
+  ).toMatchObject(listed);
+});
+
 it('starts the text beside a formula without a space outside a paragraph too', () => {
   const cut = [
     { children: [{ text: 'So' }], type: 'p' },

@@ -8,6 +8,7 @@ import {
   defineInputRule,
   KEYS,
   matchDelimitedInline,
+  type Path,
   type SlateEditor,
 } from 'platejs';
 import { createPlatePlugin } from 'platejs/react';
@@ -21,6 +22,13 @@ export const InlineEquationPlugin = createPlatePlugin({
   key: KEYS.inlineEquation,
   node: { isElement: true, isInline: true, isVoid: true },
 });
+
+/** The indent a display formula put in at a block takes: the block's, so a
+ * list goes on past the formula (Epo 2026-12-20). */
+export function blockIndent(editor: SlateEditor, at?: Path) {
+  const indent = (at ? editor.api.node(at) : editor.api.block())?.[0].indent;
+  return typeof indent === 'number' ? { indent } : {};
+}
 
 /** No formula starts inside code or another formula. */
 const inputAllowed = ({ editor }: { editor: SlateEditor }) =>
@@ -75,12 +83,14 @@ export const inlineEquationRule = defineInputRule<InlineEquationMatch>({
 /** A paragraph of `$$` turns into a block formula on Enter. */
 export const equationRule = createBlockFenceInputRule({
   apply: ({ editor }, match) => {
+    const indent = blockIndent(editor, match.path);
     editor.tf.removeNodes({ at: match.path });
     editor.tf.insertNodes(
       {
         children: [{ text: '' }],
         texExpression: '',
         type: editor.getType(KEYS.equation),
+        ...indent,
       },
       { at: match.path, select: true }
     );

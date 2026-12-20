@@ -25,6 +25,21 @@ describe('editor insertion command catalog', () => {
     tf: { focus: vi.fn(), insertNodes: vi.fn() },
   });
 
+  it('gives a block formula the indent of the list item at the caret', () => {
+    const target = {
+      ...editor(),
+      api: { block: () => [{ indent: 2, listStyleType: 'disc' }, [0]] },
+    };
+    EDITOR_COMMANDS.find((item) => item.id === 'equation')!.run(
+      target,
+      dialogs()
+    );
+    expect(target.tf.insertNodes).toHaveBeenCalledWith(
+      expect.objectContaining({ indent: 2, type: 'equation' }),
+      { select: true }
+    );
+  });
+
   it.each(['chart', 'graph'])(
     'inserts a %s at once and opens its live dialog on it',
     (kind) => {

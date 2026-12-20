@@ -6,6 +6,7 @@
    ============================================================ */
 import {
   convertNodesDeserialize,
+  defaultRules,
   MarkdownPlugin,
   remarkMdx,
 } from '@platejs/markdown';
@@ -102,6 +103,33 @@ export const noteMarkdownPlugin = MarkdownPlugin.configure({
       },
       graph: { serialize: serializeCustomBlock('graph') },
       html_embed: { serialize: serializeCustomBlock(HTML_EMBED_LANG) },
+      // Plate's rule makes an item's first block a paragraph; an item that
+      // opens with display math keeps its marker on an empty line and the
+      // formula after it at the item's indent (Epo 2026-12-20; mirrored in
+      // collaboration-rs markdown/rules.rs).
+      list: {
+        deserialize: (node: AnyNode, deco: AnyNode, options: AnyNode) => {
+          const items = defaultRules.list?.deserialize?.(node, deco, options);
+          if (!Array.isArray(items)) return items;
+          return items.flatMap((item: AnyNode) => {
+            if (
+              item.type !== options.editor.getType(KEYS.p) ||
+              item.texExpression === undefined
+            )
+              return [item];
+            const { texExpression, ...marker } = item;
+            return [
+              marker,
+              {
+                children: [{ text: '' }],
+                indent: item.indent,
+                texExpression,
+                type: options.editor.getType(KEYS.equation),
+              },
+            ];
+          });
+        },
+      },
       // Export resolves references into inline blocks first
       // (documentAdapters); an unresolved one keeps its fence when pending.
       material_ref: {

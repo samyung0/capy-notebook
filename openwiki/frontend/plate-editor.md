@@ -1387,17 +1387,20 @@ displays, or after one in a cut paragraph, leaves no paragraph, Epo
 2026-12-20, "Fix after landing". A display formula holds indent only, never
 list props: the toolbar's and the commands' list toggle (`toggleNoteList` in
 `notes/editorTransforms.ts`) leaves a selected formula as it is, and a
-ranged toggle passes over formulas, which are no list targets. A picture or
-any other block inside a pasted paragraph stays as Plate reads it, and a
-paste holding no display keeps Plate's fragment untouched (Epo 2026-12-20,
-"Formulas only"). A long answer or marking point takes a display as editable
-inline math, a copied display (a native fragment) as inline math on its own
-line. Only a plain-text paste (no HTML) reads TeX delimiters: `$…$` and
-`\(…\)` are inline, `$$…$$` and `\[…\]` displays, and a price or an escaped
-`\$` stays text. Text and formulas pasted in a note go through the Markdown
-reader with the text's own `$` escaped, so `costs $5. Solve \(x^2=4\).`
-keeps `$5.` as text. An open MathLive field accepts a single pasted
-expression at the selection.
+ranged toggle passes over formulas, which are no list targets. A display
+formula pasted or put in at a block (`$$` then Enter, the Equation command)
+takes the block's indent (`blockIndent` in `notes/equationPlugins.ts`), so a
+list goes on past it (Epo 2026-12-20). A picture or any other block inside a
+pasted paragraph stays as Plate reads it, and a paste holding no display
+keeps Plate's fragment untouched (Epo 2026-12-20, "Formulas only"). A long
+answer or marking point takes a display as editable inline math, a copied
+display (a native fragment) as inline math on its own line. Only a
+plain-text paste (no HTML) reads TeX delimiters: `$…$` and `\(…\)` are
+inline, `$$…$$` and `\[…\]` displays, and a price or an escaped `\$` stays
+text. Text and formulas pasted in a note go through the Markdown reader with
+the text's own `$` escaped, so `costs $5. Solve \(x^2=4\).` keeps `$5.` as
+text. An open MathLive field accepts a single pasted expression at the
+selection.
 
 On Canvas (`blocksuite/boardMathPaste.ts`) a board note holds inline LaTeX
 runs. A caret in a note keeps BlockSuite's own HTML paste (images, links,
@@ -1542,7 +1545,10 @@ deletes nothing, so text typed into them while the file was read stays. It
 takes the caret only if the caret has not moved.
 
 Every markdown import (a paste of text, the toolbar's Import, an agent's note)
-runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). An agent's note
+runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Plate's list rule
+makes an item's first block a paragraph; ours keeps an item that opens with
+display math as its marker on an empty line and the formula after it at the
+item's indent (Epo 2026-12-20). An agent's note
 runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
 `collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
 parses (its mdast is remark's, with GFM and math, without MDX; vendored with

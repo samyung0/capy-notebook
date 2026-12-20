@@ -259,6 +259,20 @@ impl Rules<'_> {
             };
             for (node_index, node) in first.into_iter().enumerate() {
                 let mut content = into_object(node);
+                // Ours: an item that opens with display math keeps its marker
+                // on an empty line and the formula after it at the item's
+                // indent (Epo 2026-12-20; `list` in markdown.ts).
+                let formula = (content.get("type").and_then(Value::as_str) == Some("equation"))
+                    .then(|| content.shift_remove("texExpression"))
+                    .flatten()
+                    .map(|tex| {
+                        object(vec![
+                            ("children", Value::Array(vec![empty_leaf()])),
+                            ("indent", indent.into()),
+                            ("texExpression", tex),
+                            ("type", "equation".into()),
+                        ])
+                    });
                 let kind = if content.get("type").and_then(Value::as_str) == Some("img") {
                     "img"
                 } else {
@@ -278,6 +292,7 @@ impl Rules<'_> {
                     }
                 }
                 items.push(Value::Object(content));
+                items.extend(formula);
             }
             for sub in rest {
                 if let Node::List(sub) = sub {

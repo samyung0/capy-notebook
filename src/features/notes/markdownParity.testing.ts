@@ -188,6 +188,8 @@ export function syntheticCases(): [string, string][] {
         '- ```js\n  code item\n  ```',
         '- > quote item',
         '- $$\n  x^2\n  $$',
+        '1. a\n2. $$\n   x\n   $$\n   after\n3. b',
+        '- [ ] $$\n  y\n  $$',
         '- | a |\n  |---|\n  | 1 |',
         '- ---',
         '- - - nested markers\n  - next',

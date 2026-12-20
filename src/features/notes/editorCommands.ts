@@ -10,6 +10,7 @@ import { openOnMount } from './blocks/openFigure';
 import { customBlockNode } from './blocks/shared';
 import type { NoteVisualBlock } from './blocks/VisualBlockDialog';
 import { toggleEditorBlock, toggleNoteList } from './editorTransforms';
+import { blockIndent } from './equationPlugins';
 import { insertEditorNode, type NoteEditorInstance } from './insertEditorNode';
 import { insertMediaPlaceholder } from './insertMediaPlaceholder';
 import { insertInlineEquation } from './mathInsert';
@@ -494,6 +495,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
         children: [{ text: '' }],
         texExpression: '',
         type: KEYS.equation,
+        ...blockIndent(editor),
       }),
     widget: 'math',
   },
