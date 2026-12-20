@@ -449,6 +449,73 @@ it('gives a formula pasted at a list item the item’s indent, numbered on', () 
   expect(pasteAt(clipboard('Solve $$x$$ for x'))).toMatchObject(solved);
 });
 
+it('keeps an empty list item a formula paste goes into, numbered on', () => {
+  const pasteInto = (data: DataTransfer) => {
+    const editor = createPlateEditor({
+      plugins: MaterialKit,
+      value: [
+        {
+          children: [{ text: 'A' }],
+          indent: 1,
+          listStyleType: 'decimal',
+          type: 'p',
+        },
+        {
+          children: [{ text: '' }],
+          indent: 1,
+          listStart: 2,
+          listStyleType: 'decimal',
+          type: 'p',
+        },
+        {
+          children: [{ text: 'C' }],
+          indent: 1,
+          listStart: 3,
+          listStyleType: 'decimal',
+          type: 'p',
+        },
+      ],
+    });
+    editor.tf.select({ offset: 0, path: [1, 0] });
+    editor.tf.insertData(data);
+    return editor.children;
+  };
+  const display = '<span data-tex="x" data-display="true"></span>';
+  expect(
+    pasteInto(clipboard('', `<p>Solve ${display} for x</p>`))
+  ).toMatchObject([
+    { children: [{ text: 'A' }] },
+    {
+      children: [{ text: 'Solve' }],
+      indent: 1,
+      listStart: 2,
+      listStyleType: 'decimal',
+    },
+    { indent: 1, texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'for x' }], indent: 1 },
+    { children: [{ text: 'C' }], listStart: 3 },
+  ]);
+  expect(pasteInto(clipboard('', display))).toMatchObject([
+    { children: [{ text: 'A' }] },
+    {
+      children: [{ text: '' }],
+      indent: 1,
+      listStart: 2,
+      listStyleType: 'decimal',
+    },
+    { indent: 1, texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'C' }], listStart: 3 },
+  ]);
+});
+
+it('reads a tab after a pasted list marker as main does', () => {
+  expect(pasteInNote(clipboard('-\t$$x$$\n- b'))).toMatchObject([
+    { listStyleType: 'disc' },
+    { texExpression: 'x', type: 'equation' },
+    { children: [{ text: 'b' }], listStyleType: 'disc' },
+  ]);
+});
+
 it('gives a formula pasted onto a selected formula in a list its indent', () => {
   const formula = {
     children: [{ text: '' }],

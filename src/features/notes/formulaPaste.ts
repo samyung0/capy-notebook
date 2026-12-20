@@ -3,6 +3,7 @@ import {
   type Descendant,
   ElementApi,
   KEYS,
+  NodeApi,
   type SlateEditor,
   TextApi,
 } from 'platejs';
@@ -14,8 +15,9 @@ import {
 import { mathTokensToValue } from '@/features/questions/mathTextValue';
 
 const DOLLAR = /(?<!\\)\$/g;
-/** A list marker ending the text so far: a display after it opens the item. */
-const LIST_MARKER = /(?:^|\n)([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)$/;
+/** A line that is only a list marker (spaces, no tabs): a display after it
+ * opens the item. */
+const LIST_MARKER = /^( *(?:[-*+]|\d{1,9}[.)]) +)$/;
 
 /** The node with the text at its start or end trimmed. */
 function trimmed(node: Descendant, start: boolean): Descendant {
@@ -131,23 +133,36 @@ function liftDisplays(editor: SlateEditor, nodes: Descendant[]): Descendant[] {
 
 /** A paste holding a display formula at an indented block (a list item)
  * gives its top-level blocks that block's indent, so the list goes on past
- * them; the first merges into a text block there (Epo 2026-12-20). */
+ * them. Into an empty list item, which the paste's first block replaces, its
+ * leading text takes the item's marker and a leading formula follows the
+ * item kept as an empty marker line (Epo 2026-12-20). */
 function indentPaste(editor: SlateEditor, nodes: Descendant[]) {
   const [block] = editor.api.block() ?? [];
   const indent = block?.indent;
   const equation = editor.getType(KEYS.equation);
-  const isDisplay = (node: Descendant) =>
+  const isDisplay = (node: Descendant | undefined) =>
     ElementApi.isElement(node) && node.type === equation;
   if (!block || typeof indent !== 'number' || !nodes.some(isDisplay))
     return nodes;
-  const merges = !editor.api.isVoid(block);
-  return nodes.map((node, i) =>
-    ElementApi.isElement(node) &&
-    node.indent === undefined &&
-    !(i === 0 && merges && !isDisplay(node))
+  const indented = nodes.map((node) =>
+    ElementApi.isElement(node) && node.indent === undefined
       ? { ...node, indent }
       : node
   );
+  if (
+    !block.listStyleType ||
+    editor.api.isVoid(block) ||
+    NodeApi.string(block) !== ''
+  )
+    return indented;
+  const { children: _, id: _id, type: _type, ...item } = block;
+  const [first, ...rest] = indented;
+  return isDisplay(first)
+    ? [
+        { ...item, children: [{ text: '' }], type: editor.getType(KEYS.p) },
+        ...indented,
+      ]
+    : [{ ...first, ...item }, ...rest];
 }
 
 /**
@@ -165,8 +180,9 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
             transformData: ({ data }) =>
               formulaDocument(data)?.documentElement.outerHTML ?? data,
             // A paste with no display formula keeps Plate's fragment. The
-            // indent goes on here too: in the browser Plate's HTML paste
-            // inserts without the insertFragment below.
+            // indent goes on here too: in a browser run (2026-12-20) Plate's
+            // HTML paste inserted without the insertFragment below, which
+            // jsdom's reaches; a second pass changes nothing.
             transformFragment: ({ data, editor, fragment }) =>
               data.includes(`${FORMULA}="display"`)
                 ? indentPaste(editor, liftDisplays(editor, fragment))
@@ -202,8 +218,8 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
             ? formulaClipboard(data)
             : undefined;
         if (!tokens) {
-          // In the browser Plate's HTML paste inserts without this
-          // insertFragment.
+          // In a browser run (2026-12-20) Plate's HTML paste inserted
+          // without this insertFragment (jsdom's reaches it).
           insertData(data);
           return caretAfterFormula(editor);
         }
@@ -223,7 +239,9 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
                 return text + value.replace(DOLLAR, '\\$');
               // A display opening a list item stays in it, as Import reads
               // it (Epo 2026-12-20).
-              const marker = LIST_MARKER.exec(text)?.[1];
+              const marker = LIST_MARKER.exec(
+                text.slice(text.lastIndexOf('\n') + 1)
+              )?.[1];
               if (marker === undefined)
                 return text + '\n\n$$\n' + value + '\n$$\n\n';
               const pad = ' '.repeat(marker.length);

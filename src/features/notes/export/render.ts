@@ -149,13 +149,18 @@ export async function renderExport(
     Array.from({ length: Math.max(0, level - 1) }, (_, i) =>
       ' '.repeat(listWidths.get(i + 1) || 4)
     ).join('');
-  // A display formula at a list item's indent, written inside that item.
-  const inItem = (node: MaterialNode | undefined) =>
-    md &&
-    !!node &&
-    !isText(node) &&
-    node.type === 'equation' &&
-    listWidths.has(Number(node.indent));
+  // The level of the last list item written, 0 after other text.
+  let itemLevel = 0;
+  // The list item a display formula is written inside: its own level's, or
+  // the last item's when it sits one level deeper (Markdown reads an item's
+  // later blocks a level in), so Import keeps it in the list.
+  const itemOf = (node: MaterialNode | undefined) => {
+    if (!md || !node || isText(node) || node.type !== 'equation') return 0;
+    const level = Math.min(Number(node.indent), itemLevel);
+    return Number(node.indent) <= itemLevel + 1 && listWidths.has(level)
+      ? level
+      : 0;
+  };
   async function picture(
     figure: Figure,
     alt: string,
@@ -264,10 +269,10 @@ export async function renderExport(
     if (type === 'inline_equation' || type === 'equation') {
       const tex = field(node, 'texExpression');
       const display = type === 'equation' || node.displayMode === true;
-      if (inItem(node)) {
-        const level = Number(node.indent);
+      const item = itemOf(node);
+      if (item) {
         const pad =
-          listIndentation(level) + ' '.repeat(listWidths.get(level) || 0);
+          listIndentation(item) + ' '.repeat(listWidths.get(item) || 0);
         return `${pad}$$\n${tex.replace(/^/gm, pad)}\n${pad}$$\n\n`;
       }
       if (md) return display ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
@@ -321,6 +326,7 @@ export async function renderExport(
         counts.clear();
         listWidths.clear();
       }
+      itemLevel = marker ? level : 0;
       if (marker)
         listWidths.set(
           level,
@@ -330,7 +336,7 @@ export async function renderExport(
       let content = await join(node.children, html);
       // An empty item opened by a formula: the formula starts on the next
       // line, as an item may start with one blank line (CommonMark).
-      if (marker && !content && inItem(next) && Number(next?.indent) === level)
+      if (marker && !content && itemOf(next) && Number(next?.indent) === level)
         return `${indentation}${marker.trimEnd()}\n`;
       if (node.exportBold)
         content = html ? `<b>${content}</b>` : `**${content}**`;

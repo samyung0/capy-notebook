@@ -1389,16 +1389,17 @@ list props: the toolbar's and the commands' list toggle (`toggleNoteList` in
 `notes/editorTransforms.ts`) leaves a selected formula as it is, and a
 ranged toggle passes over formulas, which are no list targets. A paste
 holding a display at an indented block gives its top-level blocks that
-block's indent, all but a first one that merges into the block's text
-(`indentPaste`), also when the caret is on a selected formula or picture
-(`VoidBlockPastePlugin` runs inside the formula paste); a display put in
-with `$$` then Enter or the Equation command takes the block's indent, and
-in an empty list item keeps the item as an empty marker line before it
-(`displayAfterEmptyItem` in `notes/equationPlugins.ts`), so a list goes on
-past it. Markdown pasted as text keeps a display that opens a list item in
-the item (`LIST_MARKER`), as Import does (Epo 2026-12-20). A picture or any
-other block inside a pasted paragraph stays as Plate reads it, and a paste
-holding no display keeps Plate's fragment untouched (Epo 2026-12-20,
+block's indent (`indentPaste`); into an empty list item its leading text
+takes the item's marker and a leading formula follows the item, kept as an
+empty marker line. It applies also when the caret is on a selected formula
+or picture (`VoidBlockPastePlugin` runs inside the formula paste); a display
+put in with `$$` then Enter or the Equation command takes the block's
+indent, and in an empty list item keeps the item as an empty marker line
+before it (`displayAfterEmptyItem` in `notes/equationPlugins.ts`), so a list
+goes on past it. Markdown pasted as text keeps a display that opens a list
+item in the item (`LIST_MARKER`), as Import does (Epo 2026-12-20). A picture
+or any other block inside a pasted paragraph stays as Plate reads it, and a
+paste holding no display keeps Plate's fragment untouched (Epo 2026-12-20,
 "Formulas only"). A long answer or marking point takes a display as editable
 inline math, a copied display (a native fragment) as inline math on its own
 line. Only a plain-text paste (no HTML) reads TeX delimiters: `$…$` and
@@ -1550,74 +1551,75 @@ at the selection does; otherwise it goes after the last of those lines and
 deletes nothing, so text typed into them while the file was read stays. It
 takes the caret only if the caret has not moved.
 
-Every markdown import (a paste of text, the toolbar's Import, an agent's note)
-runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Plate's list rule
-is ported (`listItems`): an item that opens with display math keeps its
-marker on an empty line and the formula after it at the item's indent, and
-a nested list as the item's first block that opens so gives one marker. The
-Markdown download (`export/render.ts`) writes a display at a list item's
-indent inside that item, on the marker's next line when the marker's line
-is empty, so Import reads it back in the list (Epo 2026-12-20). An agent's
-note
-runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
+Every markdown import (a paste of text, the toolbar's Import, an agent's
+note) runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Plate's
+list rule is ported (`listItems`): an item that opens with display math
+keeps its marker on an empty line and the formula after it at the item's
+indent, and a nested list as the item's first block that opens so gives one
+marker. The Markdown download (`export/render.ts`) writes a display at a
+list item's indent, or one level deeper than the last item (where Markdown
+reads an item's later blocks), inside that item, on the marker's next line
+when the marker's line is empty, so Import keeps it in the list on every
+round trip (Epo 2026-12-20). A display formula holds indent only: the note
+kit's `ListPropsCleanupPlugin` drops any list props one gets. An agent's
+note runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
 `collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
 parses (its mdast is remark's, with GFM and math, without MDX; vendored with
-linear-time parsing and fixes, `collaboration-rs/vendor/markdown-rs/README.md`),
-and Plate's deserializer rules, these and `convertAgentMarkdown`'s steps are
-ported. Each conversion runs in a child process of the service's binary
+linear-time parsing and fixes,
+`collaboration-rs/vendor/markdown-rs/README.md`), and Plate's deserializer
+rules, these and `convertAgentMarkdown`'s steps are ported. Each conversion
+runs in a child process of the service's binary
 (`crates/server/src/markdown.rs`), one for all of an edit's markdown
 commands, each answered or refused on its own (Epo 2026-12-11), at most
 `COLLABORATION_MARKDOWN_PROCESSES` at once, killed at its deadline or when
 its request goes, its data capped on Linux and at nice 19, below the rooms,
 inside the Office engines' sandbox (no network, no file but its own `/proc`
 entries, no new process), with none of the service's environment but the
-allocator's tuning; a child that cannot apply its limits or sandbox
-converts nothing, and a crash, stall or blow-up fails only that edit, as a
-refusal ("Could not edit the document: markdown conversion failed;
-nothing was changed", Epo 2026-12-11): converting saves nothing, so the
-outcome is never unknown. A command's markdown past 1 MiB is refused
-before it waits (each command's limit; the child's cap guards an edit's
-total, Epo 2026-12-11). One that finds no free child within 5 s gets
-memory admission's busy refusal (503 `collaboration_busy`;
-todo-collab-memory.md)
-and nothing is applied; once started it has its full 10 s, so "stopped
-after 10 s" always means the markdown itself (Epo 2026-12-11).
-A parity corpus holds the port to the browser's import
-(`crates/notes/fixtures/markdown`: synthetic sources of every node, mark,
-fence, URL rule and emoji, hostile ones, and frozen repository pages);
-`pnpm run gen:markdown-parity` rewrites its answers and remark-emoji's
-shortcode table (`emoji_names.rs`), `markdownParity.test.ts` fails when they
-are stale and `crates/notes/tests/markdown.rs` when the port differs, so a
-change to Plate, remark or these rules is made on both sides. Only errors
-worded by another parser differ (YAML, `JSON.parse`, zod), a tab after `>`
-stays in the quote's text (the vendor README lists the junk-input edges
-left), and the port refuses some sources the browser takes: the
+allocator's tuning; a child that cannot apply its limits or sandbox converts
+nothing, and a crash, stall or blow-up fails only that edit, as a refusal
+("Could not edit the document: markdown conversion failed; nothing was
+changed", Epo 2026-12-11): converting saves nothing, so the outcome is never
+unknown. A command's markdown past 1 MiB is refused before it waits (each
+command's limit; the child's cap guards an edit's total, Epo 2026-12-11).
+One that finds no free child within 5 s gets memory admission's busy refusal
+(503 `collaboration_busy`; todo-collab-memory.md) and nothing is applied;
+once started it has its full 10 s, so "stopped after 10 s" always means the
+markdown itself (Epo 2026-12-11). A parity corpus holds the port to the
+browser's import (`crates/notes/fixtures/markdown`: synthetic sources of
+every node, mark, fence, URL rule and emoji, hostile ones, and frozen
+repository pages); `pnpm run gen:markdown-parity` rewrites its answers and
+remark-emoji's shortcode table (`emoji_names.rs`), `markdownParity.test.ts`
+fails when they are stale and `crates/notes/tests/markdown.rs` when the port
+differs, so a change to Plate, remark or these rules is made on both sides.
+Only errors worded by another parser differ (YAML, `JSON.parse`, zod), a tab
+after `>` stays in the quote's text (the vendor README lists the junk-input
+edges left), and the port refuses some sources the browser takes: the
 pre-scan's (`prescan.rs`) upper-bound counts, taken on every line, code
-included (more than 32 lists, quotes or footnotes nested on a line,
-10,000 list items and footnotes), a parsed tree nesting past 128 (before
-the rules recurse through it), and more inline nodes than a note holds
-(before the document is built). The pre-scan's node count takes each table
-row with every cell it holds, pipes or not. The parse is linear in time;
-its memory, set by markdown-rs's 32-byte events, is 1–15 MiB for real pages
-and 180–395 MiB for the worst 1 MiB sources inside those bounds, which the
-child's 32 MiB cap refuses with "markdown conversion stopped at the 32 MiB
-memory limit; send the markdown in smaller parts" (Epo 2026-12-11: 15
-children at 32 MiB, 10 s; todo-markdown-rust.md). The cap also refuses about
-1 MiB of short-line text in one block, which the browser converts to a note
-of one or two nodes: a paragraph of 25–35 columns a line (45–60 columns
-need 28–30 MiB), a quote of 25–50 (55 needs exactly 32 MiB), a list item of
-25–35 (45 needs 31 MiB); the cost follows lines, not bytes (a 727 KB
-paragraph of 40,000 vocabulary lines needs 27 MiB). Such text is rare (a
-pasted poem, word list or log in one block), and the refusal asks for
-smaller parts. Footnotes become
-text, as no block draws them (Epo 2026-10-14): a reference `[^1]` is its label
-in superscript where it stood, and a definition `[^1]: …` its paragraphs, the
-first led by the same superscript label. A ```` ```flashcards ```` fence carries
-fronts and backs only: a card `image` or `backImage` in one names another
-document's asset, which nothing can upload, so it is dropped, as an image
-without an asset of this document becomes an upload or a link everywhere
-else; a card's film is dropped too. Card visuals travel by copying the set's
-block, which copies the set with its pictures and keeps its film links.
+included (more than 32 lists, quotes or footnotes nested on a line, 10,000
+list items and footnotes), a parsed tree nesting past 128 (before the rules
+recurse through it), and more inline nodes than a note holds (before the
+document is built). The pre-scan's node count takes each table row with
+every cell it holds, pipes or not. The parse is linear in time; its memory,
+set by markdown-rs's 32-byte events, is 1–15 MiB for real pages and 180–395
+MiB for the worst 1 MiB sources inside those bounds, which the child's 32
+MiB cap refuses with "markdown conversion stopped at the 32 MiB memory
+limit; send the markdown in smaller parts" (Epo 2026-12-11: 15 children at
+32 MiB, 10 s; todo-markdown-rust.md). The cap also refuses about 1 MiB of
+short-line text in one block, which the browser converts to a note of one or
+two nodes: a paragraph of 25–35 columns a line (45–60 columns need 28–30
+MiB), a quote of 25–50 (55 needs exactly 32 MiB), a list item of 25–35 (45
+needs 31 MiB); the cost follows lines, not bytes (a 727 KB paragraph of
+40,000 vocabulary lines needs 27 MiB). Such text is rare (a pasted poem,
+word list or log in one block), and the refusal asks for smaller parts.
+Footnotes become text, as no block draws them (Epo 2026-10-14): a reference
+`[^1]` is its label in superscript where it stood, and a definition `[^1]:
+…` its paragraphs, the first led by the same superscript label. A ````
+```flashcards ```` fence carries fronts and backs only: a card `image` or
+`backImage` in one names another document's asset, which nothing can upload,
+so it is dropped, as an image without an asset of this document becomes an
+upload or a link everywhere else; a card's film is dropped too. Card visuals
+travel by copying the set's block, which copies the set with its pictures
+and keeps its film links.
 
 ## Readable note exports
 

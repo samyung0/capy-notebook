@@ -159,6 +159,32 @@ describe('VoidBlockBreakPlugin', () => {
   });
 });
 
+describe('the note kit', () => {
+  it('keeps a display formula’s indent and drops its list props', () => {
+    const editor = createPlateEditor({
+      plugins: MaterialKit,
+      value: [
+        {
+          checked: false,
+          children: [{ text: '' }],
+          indent: 1,
+          listStart: 2,
+          listStyleType: 'todo',
+          texExpression: 'x',
+          type: KEYS.equation,
+        },
+      ],
+    });
+    editor.tf.normalize({ force: true });
+    expect(editor.children[0]).toEqual({
+      children: [{ text: '' }],
+      indent: 1,
+      texExpression: 'x',
+      type: KEYS.equation,
+    });
+  });
+});
+
 describe('toggleNoteList', () => {
   it('leaves a selected display formula as it is', () => {
     const formula = {

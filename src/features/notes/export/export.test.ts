@@ -372,6 +372,43 @@ describe('readable note exports', () => {
     expect(read[1]).toMatchObject({ texExpression: 'y', type: 'equation' });
   });
 
+  it('keeps a formula after an item’s text in the list on every download and Import', async () => {
+    const value = [
+      {
+        children: [{ text: 'Step' }],
+        indent: 1,
+        listStart: 1,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+      {
+        children: [{ text: '' }],
+        indent: 1,
+        texExpression: 'x',
+        type: 'equation',
+      },
+      {
+        children: [{ text: 'Next' }],
+        indent: 1,
+        listStart: 2,
+        listStyleType: 'decimal',
+        type: 'p',
+      },
+    ] as MaterialValue;
+    const once = markdownToDocument(
+      String((await render(value)).content)
+    ).value;
+    const twice = markdownToDocument(
+      String((await render(once)).content)
+    ).value;
+    for (const read of [once, twice])
+      expect(read.map(({ id: _, ...node }) => node)).toMatchObject([
+        { children: [{ text: 'Step' }], listStart: 1 },
+        { indent: 2, texExpression: 'x', type: 'equation' },
+        { children: [{ text: 'Next' }], listStart: 2 },
+      ]);
+  });
+
   it('draws a graph from its elements, the one place it becomes a picture', async () => {
     const draw = vi.fn(async () => image);
     const block = {

@@ -168,14 +168,14 @@ const lowlight = createLowlight(common);
 const listTargets = [...KEYS.heading, KEYS.p, KEYS.blockquote, KEYS.img];
 // A display formula pasted inside a list item keeps the item's indent.
 const indentTargets = [...listTargets, KEYS.equation];
-const codeBlockListProps = [
+const listProps = [
   'listStyleType',
-  'indent',
   'checked',
   'listStart',
   'listRestart',
   'listRestartPolite',
 ];
+const codeBlockListProps = [...listProps, 'indent'];
 
 function TodoListItem({
   element,
@@ -302,8 +302,8 @@ const IndentListKit = [
   }),
 ];
 
-const CodeBlockListCleanupPlugin = createSlatePlugin({
-  key: 'capy-code-block-list-cleanup',
+const ListPropsCleanupPlugin = createSlatePlugin({
+  key: 'capy-list-props-cleanup',
 }).overrideEditor(({ editor, tf: { normalizeNode } }) => ({
   transforms: {
     normalizeNode([node, path]) {
@@ -315,6 +315,16 @@ const CodeBlockListCleanupPlugin = createSlatePlugin({
         codeBlockListProps.some((key) => key in node)
       ) {
         editor.tf.unsetNodes(codeBlockListProps, { at: path });
+        return;
+      }
+      // A display formula holds indent only, never list props (Epo
+      // 2026-12-20).
+      if (
+        'type' in node &&
+        node.type === editor.getType(KEYS.equation) &&
+        listProps.some((key) => key in node)
+      ) {
+        editor.tf.unsetNodes(listProps, { at: path });
         return;
       }
 
@@ -620,7 +630,7 @@ export const MaterialKit: AnyPlugin[] = [
   }),
   CodeLinePlugin,
   CodeSyntaxPlugin,
-  CodeBlockListCleanupPlugin,
+  ListPropsCleanupPlugin,
   // Before the formula paste, which then indents what goes in after a
   // selected block too.
   VoidBlockPastePlugin,
