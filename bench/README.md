@@ -714,6 +714,21 @@ The generator divides tabs round-robin and uses the assigned connection
 for every request and stream of that tab. Keep file descriptor limits high
 enough on both ends of each forward.
 
+The [Files and study replay](gateway/reports/2026-12-20-query-replay.md)
+uses the same four forwards and a fresh clone per trial. Build the current
+gateway twice with the Overview overlay. For the control only, extend its
+`Replace` map to point `items.go`, `listing.go`, `study_history.go` and
+`assignment_todo.go` in `server/internal/store` at temporary copies from
+`de5d31e7f` using absolute paths on both sides. Run the control, updated
+build, updated build and control in that order.
+
+For each query ID in `trace.end`, subtract its `trace.start` counters.
+Sum calls, plans, planning time and execution time by the SQL prefixes
+`SELECT u.type, u.id, u.key,`, `SELECT m.id, COALESCE(m.created_by,` and
+`SELECT a.id, a.workspace_id, a.kind, a.title,`. Check the statements when
+the underlying store queries change. Compare each family per call as
+well as in total because faster responses change how many actions fit.
+
 #### Gateway connection pool and disk placement
 
 The [browsing phases](gateway/reports/2026-12-18-browsing-phases.md) compare
