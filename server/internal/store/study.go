@@ -783,31 +783,36 @@ func (s *Store) reviewPool(ctx context.Context, userID, wsID string, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	pools, err := s.reviewPools(ctx, []string{wsID}, nil, now, order)
+	docs, err := s.cachedItems(ctx, ratedRevisions(order))
+	if err != nil {
+		return nil, err
+	}
+	// One workspace reads its topics only when a question names its own.
+	topics, err := s.topicsNamed(ctx, wsID, docs)
+	if err != nil {
+		return nil, err
+	}
+	pools, err := reviewPools(map[string]workspaceTopics{wsID: topics}, now, order, docs)
 	return pools[wsID], err
 }
 
-// Overview supplies topics for all workspaces. A single review session only
-// needs a topic lookup when a question names one.
-func (s *Store) reviewPools(ctx context.Context, ids []string, known map[string]workspaceTopics, now time.Time, order []*ratedMaterial) (map[string][]ranked, error) {
+func ratedRevisions(order []*ratedMaterial) map[string]int64 {
 	revisions := make(map[string]int64, len(order))
 	for _, rm := range order {
 		revisions[rm.id] = rm.revision
 	}
-	docs, err := s.cachedItems(ctx, revisions)
-	if err != nil {
-		return nil, err
-	}
-	if known == nil {
-		topics, err := s.topicsNamed(ctx, ids[0], docs)
-		if err != nil {
-			return nil, err
-		}
-		known = map[string]workspaceTopics{ids[0]: topics}
-	}
-	out := make(map[string][]ranked, len(ids))
+	return revisions
+}
+
+// reviewPools ranks each workspace's rated items from documents already read.
+// The caller reads the topics of every workspace in order.
+func reviewPools(topicsByWS map[string]workspaceTopics, now time.Time, order []*ratedMaterial, docs map[string][]studyItem) (map[string][]ranked, error) {
+	out := map[string][]ranked{}
 	for _, rm := range order {
-		topics := known[rm.workspace]
+		topics, ok := topicsByWS[rm.workspace]
+		if !ok {
+			return nil, fmt.Errorf("review pool: no topics read for workspace %s", rm.workspace)
+		}
 		all := out[rm.workspace]
 		for _, it := range docs[rm.id] {
 			if st, ok := rm.states[it.ItemID]; ok && st.hash == it.hash {
@@ -1078,23 +1083,22 @@ func (s *Store) itemCounts(ctx context.Context, userID, wsID string) ([]ItemAtte
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.itemCountsIn(ctx, materials)
-	return counts[wsID], err
-}
-
-func (s *Store) itemCountsIn(ctx context.Context, materials studyMaterialIDs) (map[string][]ItemAttempts, error) {
-	ids, revisions := materials.ids, materials.revisions
-	docs, err := s.cachedItems(ctx, revisions)
+	docs, err := s.cachedItems(ctx, materials.revisions)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string][]ItemAttempts, len(ids))
-	for wsID, ids := range ids {
+	return itemCountsIn(materials, docs)[wsID], nil
+}
+
+// itemCountsIn is itemCounts per workspace, from documents already read.
+func itemCountsIn(materials studyMaterialIDs, docs map[string][]studyItem) map[string][]ItemAttempts {
+	out := make(map[string][]ItemAttempts, len(materials.ids))
+	for wsID, ids := range materials.ids {
 		for _, id := range ids {
 			if items, ok := docs[id]; ok {
 				out[wsID] = append(out[wsID], ItemAttempts{MaterialID: id, Size: len(items), questionTopics: questionTopics(items)})
 			}
 		}
 	}
-	return out, nil
+	return out
 }

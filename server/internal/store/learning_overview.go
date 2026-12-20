@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -123,6 +124,39 @@ func learningBatches(scope []*learningWorkspace) [][]string {
 	return batches
 }
 
+// batchDocs is the study documents one batch has read through the item cache,
+// with the revision each was read at; a refused one holds no items. A batch
+// can be as large as the cache, which other requests may empty at any time,
+// so its counts, review pools and standings read each document once rather
+// than asking the cache again and parsing it a second time.
+type batchDocs struct {
+	revisions map[string]int64
+	items     map[string][]studyItem
+}
+
+// readBatchDocs adds the revisions the batch has not read yet.
+func (s *Store) readBatchDocs(ctx context.Context, b *batchDocs, revisions map[string]int64) error {
+	missing := map[string]int64{}
+	for id, revision := range revisions {
+		if read, ok := b.revisions[id]; !ok || read != revision {
+			missing[id] = revision
+		}
+	}
+	items, err := s.cachedItems(ctx, missing)
+	if err != nil {
+		return err
+	}
+	for id, revision := range missing {
+		b.revisions[id] = revision
+		if it, ok := items[id]; ok {
+			b.items[id] = it
+		} else {
+			delete(b.items, id)
+		}
+	}
+	return nil
+}
+
 // learningScope splits the user's workspaces: those they study in, and the
 // classes they own or edit. A link or public visitor counts once they have
 // practised there.
@@ -230,7 +264,8 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 				if err := row.Scan(&raw); err != nil {
 					return err
 				}
-				// Suggestions open the questions-only topic session.
+				// Suggestions start the topic session's dialog, which holds
+				// questions only, as on Practice and the Dashboard (Epo 2026-11-04).
 				prefs = reviewPrefsOf(raw)
 				prefs.Items = "quiz"
 				return nil
@@ -252,11 +287,15 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 		if err := s.pool.SendBatch(ctx, &batch).Close(); err != nil {
 			return out, err
 		}
-		countsByWS, err := s.itemCountsIn(ctx, materials)
-		if err != nil {
+		// Counts and review pools share one read of each document.
+		docs := batchDocs{revisions: map[string]int64{}, items: map[string][]studyItem{}}
+		revisions := ratedRevisions(rated)
+		maps.Copy(revisions, materials.revisions)
+		if err := s.readBatchDocs(ctx, &docs, revisions); err != nil {
 			return out, err
 		}
-		pools, err := s.reviewPools(ctx, batchIDs, topicsByWs, now, rated)
+		countsByWS := itemCountsIn(materials, docs.items)
+		pools, err := reviewPools(topicsByWs, now, rated, docs.items)
 		if err != nil {
 			return out, err
 		}
@@ -278,7 +317,7 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 				practised = append(practised, pools[ws.id])
 			}
 		}
-		standings, history, err := s.learningProgress(ctx, userID, active, topicsByWs, now, practised)
+		standings, history, err := s.learningProgress(ctx, userID, active, topicsByWs, now, practised, &docs)
 		if err != nil {
 			return out, err
 		}
@@ -327,7 +366,9 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 
 // Load the two inputs for standings and the recent ratings together. These
 // reads need neither the decoded quiz contents nor one another's results.
-func (s *Store) learningProgress(ctx context.Context, userID string, active []string, topics map[string]workspaceTopics, now time.Time, practised [][]ranked) (map[string][]SummaryTopic, map[string][]review.Rating, error) {
+// Standings reuse the batch's documents and read only the quizzes counts
+// leave out (trashed, assigned or hidden from the user).
+func (s *Store) learningProgress(ctx context.Context, userID string, active []string, topics map[string]workspaceTopics, now time.Time, practised [][]ranked, docs *batchDocs) (map[string][]SummaryTopic, map[string][]review.Rating, error) {
 	var batch pgx.Batch
 	var in standingInputs
 	users := []string{userID}
@@ -345,13 +386,12 @@ func (s *Store) learningProgress(ctx context.Context, userID string, active []st
 	if err := s.pool.SendBatch(ctx, &batch).Close(); err != nil {
 		return nil, nil, err
 	}
-	docs, err := s.cachedItems(ctx, in.revisions)
-	if err != nil {
+	if err := s.readBatchDocs(ctx, docs, in.revisions); err != nil {
 		return nil, nil, err
 	}
 	out := make(map[string][]SummaryTopic, len(active))
 	for _, id := range active {
-		out[id] = workspaceStandings(users, topics[id], in.quizzes[id], in.events[id], docs, nil, now, nil)[userID]
+		out[id] = workspaceStandings(users, topics[id], in.quizzes[id], in.events[id], docs.items, nil, now, nil)[userID]
 	}
 	return out, history, nil
 }

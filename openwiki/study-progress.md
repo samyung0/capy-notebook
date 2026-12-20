@@ -1057,7 +1057,11 @@ The first group includes preferences and topics alongside the first workspace
 batch’s material IDs and review states. Standings and rating history share
 a second round trip per batch. The weekly shelf and Start suggestions share
 a final round trip. The connection returns to the pool before cache misses
-and scoring. Continue keeps its own reads. See the [load test](../bench/gateway/reports/2026-12-20-overview-round-trips.md).
+and scoring. A batch can be as large as the item cache, which other requests
+may empty at any time, so it reads each document through the cache once
+(`batchDocs`): counts and review pools share one read, and standings add only
+the quizzes counts leave out (trashed, assigned or hidden from the user).
+Continue keeps its own reads. See the [load test](../bench/gateway/reports/2026-12-20-overview-round-trips.md).
 
 **Last 7 days** (2026-12-15, `StudyShelf.tsx` and `studyWeek.ts`) draws one book
 per quiz attempt, flashcard run or revision in the learner's Overview workspaces.

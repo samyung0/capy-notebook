@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/samyung0/capy-notebook/server/internal/review"
 )
@@ -511,6 +513,65 @@ func TestLearningOverviewSingleConnection(t *testing.T) {
 		} else if len(got.Workspaces) != 0 || len(got.Next) != 0 {
 			t.Fatalf("viewer overview = %+v", got)
 		}
+	}
+}
+
+// contentLoads counts each material's content loads (cachedItems misses) and
+// empties the shared item cache after every query, as other requests filling
+// it would.
+type contentLoads struct {
+	sync.Mutex
+	n map[string]int
+}
+
+func (c *contentLoads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == `SELECT `+materialCols+` FROM materials WHERE id = ANY($1)` {
+		c.Lock()
+		for _, id := range data.Args[0].([]string) {
+			c.n[id]++
+		}
+		c.Unlock()
+	}
+	return ctx
+}
+
+func (c *contentLoads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {
+	parsedItems.Lock()
+	parsedItems.m, parsedItems.bytes = map[string]parsedMaterial{}, 0
+	parsedItems.Unlock()
+}
+
+// A batch loads and parses each document once for its counts, review pools and
+// standings, even when the cache empties between them; standings load only the
+// trashed quiz the others leave out.
+func TestLearningOverviewParsesOnce(t *testing.T) {
+	f := newStudyFixture(t, "overview_parse_once")
+	ctx := context.Background()
+	quiz, trashed := f.quiz(t), f.quiz(t)
+	for _, id := range []string{quiz.ID, trashed.ID} {
+		checkQuiz(t, f.s, f.user, id, []byte(studySnapshot), studyAnswers)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET trashed_at=now(), trash_episode_id=$2,
+		purge_after=now() + interval '1 day' WHERE id=$1`, trashed.ID, uid("trash")); err != nil {
+		t.Fatal(err)
+	}
+	loads := &contentLoads{n: map[string]int{}}
+	cfg := f.s.pool.Config().Copy()
+	cfg.ConnConfig.Tracer = loads
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	got, err := NewWithPool(pool).LearningOverview(ctx, f.user, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Workspaces) != 1 || got.Workspaces[0].Items != 2 || got.Workspaces[0].Tried != 2 {
+		t.Fatalf("workspaces = %+v", got.Workspaces)
+	}
+	if loads.n[quiz.ID] != 1 || loads.n[trashed.ID] != 1 {
+		t.Fatalf("content loads = %v, want one each for %s and %s", loads.n, quiz.ID, trashed.ID)
 	}
 }
 

@@ -2310,7 +2310,8 @@ func (s *Store) MaterialWorkspaceID(ctx context.Context, id string) (string, err
 	return wsID, err
 }
 
-// ListMaterialRefs lists the workspace's visible top-level materials.
+// ListMaterialRefs lists the workspace's top-level materials userID may see:
+// hidden ones only for its owners and editors.
 func (s *Store) ListMaterialRefs(ctx context.Context, userID, wsID string) ([]MaterialRef, error) {
 	out := []MaterialRef{}
 	rows, err := s.pool.Query(ctx, workspaceMaterialAccess+`SELECT

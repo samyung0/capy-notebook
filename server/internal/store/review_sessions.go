@@ -339,9 +339,9 @@ func ratedIDs(pools [][]ranked) []string {
 
 // reviewHistory is each pool item's latest ratings, newest first, keyed
 // material/item.
-func (s *Store) reviewHistory(ctx context.Context, userID string, pools ...[]ranked) (map[string][]review.Rating, error) {
+func (s *Store) reviewHistory(ctx context.Context, userID string, pool []ranked) (map[string][]review.Rating, error) {
 	out := map[string][]review.Rating{}
-	materials := ratedIDs(pools)
+	materials := ratedIDs([][]ranked{pool})
 	if len(materials) == 0 {
 		return out, nil
 	}
