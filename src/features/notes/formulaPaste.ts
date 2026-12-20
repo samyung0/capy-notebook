@@ -142,7 +142,11 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
           block !== KEYS.codeBlock && block !== KEYS.codeLine
             ? formulaClipboard(data)
             : undefined;
-        if (!tokens) return insertData(data);
+        if (!tokens) {
+          // Plate's own HTML paste inserts without this insertFragment.
+          insertData(data);
+          return caretAfterFormula(editor);
+        }
         // Keep Markdown headings, images and lists in a mixed note paste.
         // A `$` in the text is the text's own (a price), not a formula's.
         if (
@@ -172,7 +176,10 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
       // A copied display (a native fragment) goes in as inline math on its
       // own line.
       insertFragment(fragment, options) {
-        if (target !== 'inline') return insertFragment(fragment, options);
+        if (target !== 'inline') {
+          insertFragment(fragment, options);
+          return caretAfterFormula(editor);
+        }
         const equation = editor.getType(KEYS.equation);
         insertFragment(
           fragment.map(
@@ -190,6 +197,17 @@ export const formulaPastePlugin = (target: 'note' | 'question' | 'inline') =>
           ),
           options
         );
+        caretAfterFormula(editor);
       },
     },
   }));
+
+/** A paste that ends with an inline formula leaves the caret after it, as
+ * typing goes on in the text, not into the formula. */
+function caretAfterFormula(editor: SlateEditor) {
+  const formula = editor.api.above({
+    match: { type: editor.getType(KEYS.inlineEquation) },
+  });
+  const after = formula && editor.api.after(formula[1]);
+  if (after) editor.tf.select(after);
+}

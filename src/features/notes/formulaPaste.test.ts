@@ -105,6 +105,14 @@ function htmlInNote(html: string, plugins = MaterialKit) {
 const matrix = String.raw`<mjx-container class="MathJax" display="true"><mjx-math data-latex="\begin{array}{*{20}{r}}1&amp;2\\3&amp;4\end{array}"><mjx-mn data-latex="1">1</mjx-mn></mjx-math></mjx-container><br class="Apple-interchange-newline">`;
 const source = String.raw`\begin{array}{rrrrrrrrrrrrrrrrrrrr}1&2\\3&4\end{array}`;
 
+it('leaves the caret after a pasted inline formula, so typing goes on in the text', () => {
+  const editor = paste(clipboard('1 2 3 4', matrix), 'inline');
+  expect(editor.children).toMatchObject([
+    { children: [{ text: '' }, { type: 'inline_equation' }, { text: '' }] },
+  ]);
+  expect(editor.selection?.anchor.path).toEqual([0, 2]);
+});
+
 it('takes the complete MathJax matrix once, with explicit columns and no styled glyphs', () => {
   const data = clipboard('1 2 3 4', matrix);
   expect(paste(data, 'note').children).toMatchObject([
