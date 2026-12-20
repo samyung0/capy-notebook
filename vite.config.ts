@@ -660,7 +660,8 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
       },
     },
     // The Worker bundles everything. Local SSR and tests also need Vite's
-    // array alignment transform for MathLive's minified server module.
+    // array alignment transform for MathLive's minified server module
+    // (remove with patches/mathlive@0.111.1.patch).
     ssr: isSsrBuild
       ? { noExternal: true, target: 'webworker' }
       : { noExternal: ['mathlive'] },
