@@ -1047,6 +1047,13 @@ items and answer history can occupy more memory. Each workspace keeps its own to
 standings and suggestion order. Private practice items are included for their
 owner only. The workspace list continues across batches.
 
+After checking access, Overview sends independent PostgreSQL reads together.
+The first group includes preferences and topics alongside the first workspace
+batch’s material IDs and review states. Standings and rating history share
+a second round trip per batch. The weekly shelf and Start suggestions share
+a final round trip. The connection returns to the pool before cache misses
+and scoring. Continue keeps its own reads. See the [load test](../bench/gateway/reports/2026-12-20-overview-round-trips.md).
+
 **Last 7 days** (2026-12-15, `StudyShelf.tsx` and `studyWeek.ts`) draws one book
 per quiz attempt, flashcard run or revision in the learner's Overview workspaces.
 The Overview returns only the kind and History timestamp for each recent session

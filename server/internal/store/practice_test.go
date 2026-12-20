@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/samyung0/capy-notebook/server/internal/review"
 )
 
@@ -467,6 +468,50 @@ func TestLearningScopeKeepsReadablePracticeOnce(t *testing.T) {
 	check(1, false)
 	exec(`UPDATE workspaces SET privacy='private' WHERE id=$1`, f.ws.ID)
 	check(0, false)
+}
+
+// A cache miss must be able to acquire the only connection after a batch.
+// Only the editor can use the hidden quiz for the item total and Start.
+func TestLearningOverviewSingleConnection(t *testing.T) {
+	f := newStudyFixture(t, "overview_one_conn")
+	viewer := newBlobTestUser(t, f.s, "overview_viewer")
+	editor := newBlobTestUser(t, f.s, "overview_editor")
+	itemCloneMember(t, f.s, f.ws.ID, viewer, "viewer")
+	itemCloneMember(t, f.s, f.ws.ID, editor, "editor")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	quiz := f.quiz(t)
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET hidden=true WHERE id=$1`, quiz.ID); err != nil {
+		t.Fatal(err)
+	}
+	cfg := f.s.pool.Config().Copy()
+	cfg.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := NewWithPool(pool)
+	for _, user := range []string{editor, viewer} {
+		if err := s.RecordWorkspaceVisit(ctx, user, f.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		start := pool.Stat().AcquireCount()
+		got, err := s.LearningOverview(ctx, user, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := pool.Stat().AcquireCount() - start; n > 6 {
+			t.Fatalf("Overview used %d acquisitions, want at most 6", n)
+		}
+		if user == editor {
+			if len(got.Workspaces) != 1 || got.Workspaces[0].Items != 2 || len(got.Next) != 1 || got.Next[0].MaterialID == nil || *got.Next[0].MaterialID != quiz.ID {
+				t.Fatalf("editor overview = %+v", got)
+			}
+		} else if len(got.Workspaces) != 0 || len(got.Next) != 0 {
+			t.Fatalf("viewer overview = %+v", got)
+		}
+	}
 }
 
 // A learner can belong to more workspaces than they can own. Compare each

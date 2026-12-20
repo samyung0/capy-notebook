@@ -104,13 +104,40 @@ func (t *overviewTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx
 func (t *overviewTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
 	if p, ok := ctx.Value(overviewKey{}).(*overviewTrace); ok {
 		q := ctx.Value(overviewTimer{}).(overviewQuery)
-		us := time.Since(q.start).Microseconds()
-		p.Queries++
-		p.Query += us
-		if p.Methods[q.method] == nil {
-			p.Methods[q.method] = &overviewMethod{}
-		}
-		p.Methods[q.method].Calls++
-		p.Methods[q.method].US += us
+		p.record(q, 1)
 	}
+}
+
+// A batch holds one connection for several statements. Time the whole
+// round trip once and count the statements separately.
+func (*overviewTracer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceBatchStartData) context.Context {
+	if ctx.Value(overviewKey{}) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, overviewTimer{}, overviewBatch{start: time.Now(), count: d.Batch.Len()})
+}
+
+type overviewBatch struct {
+	start time.Time
+	count int
+}
+
+func (*overviewTracer) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
+
+func (*overviewTracer) TraceBatchEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceBatchEndData) {
+	if p, ok := ctx.Value(overviewKey{}).(*overviewTrace); ok {
+		b := ctx.Value(overviewTimer{}).(overviewBatch)
+		p.record(overviewQuery{b.start, "batch"}, b.count)
+	}
+}
+
+func (p *overviewTrace) record(q overviewQuery, count int) {
+	us := time.Since(q.start).Microseconds()
+	p.Queries += count
+	p.Query += us
+	if p.Methods[q.method] == nil {
+		p.Methods[q.method] = &overviewMethod{}
+	}
+	p.Methods[q.method].Calls++
+	p.Methods[q.method].US += us
 }

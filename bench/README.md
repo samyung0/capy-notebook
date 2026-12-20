@@ -602,6 +602,17 @@ python3 bench/gateway/scripts/overview-report.py "$out"
 The local fixture can also run alone. Optional `busy.jsonl` and `idle.jsonl`
 contain the same filtered records from the smaller setup-pressure check.
 
+The [Overview round-trip comparison](gateway/reports/2026-12-20-overview-round-trips.md)
+uses this overlay on both builds and the [workspace journey setup](#comparing-workspace-journeys).
+For the control, use the server files from `3adab6fbe`. Build and run the
+fixture from each matching source tree, including its own generated overlay.
+Keep the same updated `overview_trace.go` throughout. The tracer counts
+queued SQL statements individually and measures each batch once, including
+row scanning. A batch with three statements contributes one acquisition,
+three queries and one call under `methods.batch`. Run `overview-report.py`
+per trial and `browsing-phases.py` on all four directories. Keep the raw
+gateway logs and SQL snapshots private.
+
 #### Workspace arrivals
 
 [Workspace arrivals](gateway/reports/2026-12-18-arrivals.md) compares

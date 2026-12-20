@@ -7,6 +7,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/samyung0/capy-notebook/server/internal/review"
 )
 
@@ -209,14 +211,8 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 	if len(scope) == 0 {
 		return out, nil
 	}
-	prefsRaw, err := s.StudyPreferencesOf(ctx, userID)
-	if err != nil {
-		return out, err
-	}
-	// Suggestions start the topic session's dialog, which holds questions only,
-	// as on Practice and the Dashboard (Epo 2026-11-04).
-	prefs := reviewPrefsOf(prefsRaw)
-	prefs.Items = "quiz"
+	var prefs ReviewPrefs
+	var topicsByWs map[string]workspaceTopics
 	var suggestions []ReviewSuggestion
 	byID := make(map[string]*learningWorkspace, len(scope))
 	ids := make([]string, 0, len(scope))
@@ -224,18 +220,43 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 		ids = append(ids, ws.id)
 		byID[ws.id] = ws
 	}
-	// Every workspace's topics in one query, for its pool and its labels.
-	topicsByWs, err := s.topicsIn(ctx, ids)
-	if err != nil {
-		return out, err
-	}
-	// Bound live material and answer history while reading large accounts.
-	for _, batchIDs := range learningBatches(scope) {
-		countsByWS, err := s.itemCountsIn(ctx, userID, batchIDs)
+	// Fetch shared settings and topics once, alongside the first bounded
+	// group of material IDs. Never hold the batch connection for cache misses.
+	for index, batchIDs := range learningBatches(scope) {
+		var batch pgx.Batch
+		if index == 0 {
+			batch.Queue(studyPreferencesSQL, userID).QueryRow(func(row pgx.Row) error {
+				var raw StudyPreferences
+				if err := row.Scan(&raw); err != nil {
+					return err
+				}
+				// Suggestions open the questions-only topic session.
+				prefs = reviewPrefsOf(raw)
+				prefs.Items = "quiz"
+				return nil
+			})
+			batch.Queue(studyTopicsSQL, ids).Query(func(rows pgx.Rows) error {
+				var err error
+				topicsByWs, err = readStudyTopics(rows, ids)
+				return err
+			})
+		}
+		var materials studyMaterialIDs
+		var rated []*ratedMaterial
+		batch.Queue(studyMaterialIDsSQL, batchIDs, userID).Query(materials.scan)
+		batch.Queue(ratedMaterialsSQL, userID, batchIDs).Query(func(rows pgx.Rows) error {
+			var err error
+			rated, err = readRatedMaterials(rows)
+			return err
+		})
+		if err := s.pool.SendBatch(ctx, &batch).Close(); err != nil {
+			return out, err
+		}
+		countsByWS, err := s.itemCountsIn(ctx, materials)
 		if err != nil {
 			return out, err
 		}
-		pools, err := s.reviewPools(ctx, userID, batchIDs, topicsByWs, now)
+		pools, err := s.reviewPools(ctx, batchIDs, topicsByWs, now, rated)
 		if err != nil {
 			return out, err
 		}
@@ -257,19 +278,13 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 				practised = append(practised, pools[ws.id])
 			}
 		}
-		if len(active) > 0 {
-			standings, err := s.standingsIn(ctx, active, []string{userID}, topicsByWs, now, nil)
-			if err != nil {
-				return out, err
-			}
-			for _, id := range active {
-				ws := byID[id]
-				out.Workspaces = append(out.Workspaces, learningWorkspaceRow(ws, standings[id][userID], len(pools[id]), totals[id]))
-			}
-		}
-		history, err := s.reviewHistory(ctx, userID, practised...)
+		standings, history, err := s.learningProgress(ctx, userID, active, topicsByWs, now, practised)
 		if err != nil {
 			return out, err
+		}
+		for _, id := range active {
+			ws := byID[id]
+			out.Workspaces = append(out.Workspaces, learningWorkspaceRow(ws, standings[id], len(pools[id]), totals[id]))
 		}
 		for _, id := range batchIDs {
 			ws := byID[id]
@@ -283,7 +298,8 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 			}
 		}
 	}
-	if err := s.learningWeek(ctx, userID, now, out.Workspaces); err != nil {
+	practice, err := s.learningActivity(ctx, userID, scope, byID, now, out.Workspaces)
+	if err != nil {
 		return out, err
 	}
 	sort.SliceStable(out.Workspaces, func(i, j int) bool {
@@ -291,10 +307,6 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 		return b == nil && a != nil || a != nil && b != nil && a.After(*b)
 	})
 	// What was left partway is Continue's, above (Epo 2026-11-13).
-	practice, err := s.learningStart(ctx, userID, scope, now)
-	if err != nil {
-		return out, err
-	}
 	if len(practice) > learningPractice {
 		practice = practice[:learningPractice]
 	}
@@ -313,40 +325,68 @@ func (s *Store) LearningOverview(ctx context.Context, userID string, now time.Ti
 	return out, nil
 }
 
+// Load the two inputs for standings and the recent ratings together. These
+// reads need neither the decoded quiz contents nor one another's results.
+func (s *Store) learningProgress(ctx context.Context, userID string, active []string, topics map[string]workspaceTopics, now time.Time, practised [][]ranked) (map[string][]SummaryTopic, map[string][]review.Rating, error) {
+	var batch pgx.Batch
+	var in standingInputs
+	users := []string{userID}
+	if len(active) > 0 {
+		batch.Queue(standingQuizzesSQL, active, users).Query(in.readQuizzes)
+		batch.Queue(standingAnswersSQL, active, users).Query(in.readAnswers)
+	}
+	history := map[string][]review.Rating{}
+	if ids := ratedIDs(practised); len(ids) > 0 {
+		batch.Queue(reviewHistorySQL, userID, ids).Query(func(rows pgx.Rows) error { return readReviewHistory(rows, history) })
+	}
+	if batch.Len() == 0 {
+		return nil, history, nil
+	}
+	if err := s.pool.SendBatch(ctx, &batch).Close(); err != nil {
+		return nil, nil, err
+	}
+	docs, err := s.cachedItems(ctx, in.revisions)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make(map[string][]SummaryTopic, len(active))
+	for _, id := range active {
+		out[id] = workspaceStandings(users, topics[id], in.quizzes[id], in.events[id], docs, nil, now, nil)[userID]
+	}
+	return out, history, nil
+}
+
 // Use the same session dates and workspace attribution as StudyHistory.
 // A single query covers all visible study workspaces, without fetching scores,
 // answers or images. Allow an extra day for time zone and DST boundaries.
-func (s *Store) learningWeek(ctx context.Context, userID string, now time.Time, workspaces []LearningWorkspace) error {
+func queueLearningWeek(batch *pgx.Batch, userID string, now time.Time, workspaces []LearningWorkspace) {
 	if len(workspaces) == 0 {
-		return nil
+		return
 	}
 	byID := make(map[string]*LearningWorkspace, len(workspaces))
 	for i := range workspaces {
 		byID[workspaces[i].WorkspaceID] = &workspaces[i]
 	}
-	rows, err := s.pool.Query(ctx, `SELECT rs.workspace_id, 'revision' AS kind, rs.last_answer_at AS at
+	batch.Queue(`SELECT rs.workspace_id, 'revision' AS kind, rs.last_answer_at AS at
    FROM review_sessions rs WHERE rs.user_id=$1 AND rs.last_answer_at BETWEEN $2 AND $3
    UNION ALL
    SELECT COALESCE(m.workspace_id, m.practice_workspace_id), a.kind, a.taken_at
    FROM attempts a JOIN materials m ON m.id=a.material_id
    WHERE a.user_id=$1 AND a.kind IN ('quiz','flashcards') AND a.taken_at BETWEEN $2 AND $3
      AND COALESCE(m.workspace_id, m.practice_workspace_id) IS NOT NULL
-   ORDER BY at DESC`, userID, now.Add(-8*24*time.Hour), now)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var session LearningSession
-		if err := rows.Scan(&id, &session.Kind, &session.At); err != nil {
-			return err
+   ORDER BY at DESC`, userID, now.Add(-8*24*time.Hour), now).Query(func(rows pgx.Rows) error {
+		for rows.Next() {
+			var id string
+			var session LearningSession
+			if err := rows.Scan(&id, &session.Kind, &session.At); err != nil {
+				return err
+			}
+			if w := byID[id]; w != nil {
+				w.RecentSessions = append(w.RecentSessions, session)
+			}
 		}
-		if w := byID[id]; w != nil {
-			w.RecentSessions = append(w.RecentSessions, session)
-		}
-	}
-	return rows.Err()
+		return rows.Err()
+	})
 }
 
 func learningWorkspaceRow(ws *learningWorkspace, topics []SummaryTopic, tried, items int) LearningWorkspace {
@@ -367,9 +407,11 @@ func learningWorkspaceRow(ws *learningWorkspace, topics []SummaryTopic, tried, i
 	return row
 }
 
-// learningStart is each recently used workspace's first quiz or set the user
+// learningActivity pairs the weekly shelf with each recently used workspace's first quiz or set the user
 // has never practised, in reading order, the workspace opened last first.
-func (s *Store) learningStart(ctx context.Context, userID string, scope []*learningWorkspace, now time.Time) ([]LearningRow, error) {
+func (s *Store) learningActivity(ctx context.Context, userID string, scope []*learningWorkspace, byID map[string]*learningWorkspace, now time.Time, workspaces []LearningWorkspace) ([]LearningRow, error) {
+	var batch pgx.Batch
+	queueLearningWeek(&batch, userID, now, workspaces)
 	since := now.Add(-learningStartWindow)
 	recent := func(t *time.Time) bool { return t != nil && t.After(since) }
 	var ws []*learningWorkspace
@@ -392,40 +434,39 @@ func (s *Store) learningStart(ctx context.Context, userID string, scope []*learn
 	for _, w := range ws {
 		ids = append(ids, w.id)
 	}
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.workspace_id, m.title, m.kind FROM materials m
+	first := map[string]LearningRow{}
+	if len(ids) > 0 {
+		batch.Queue(`SELECT m.id, m.workspace_id, m.title, m.kind FROM materials m
 		LEFT JOIN topics t ON t.id=m.topic_id
 		LEFT JOIN study_progress sp ON sp.material_id=m.id AND sp.user_id=$1
 		WHERE m.workspace_id = ANY($2) AND m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL
 			AND m.parent_material_id IS NULL AND m.assignment_id IS NULL AND sp.material_id IS NULL
 			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $1)
-		ORDER BY m.topic_id IS NULL, t.position, m.position, m.created_at DESC, m.id`, userID, ids)
-	if err != nil {
-		return nil, err
+		ORDER BY m.topic_id IS NULL, t.position, m.position, m.created_at DESC, m.id`, userID, ids).Query(func(rows pgx.Rows) error {
+			for rows.Next() {
+				var id, wsID, title, kind string
+				if err := rows.Scan(&id, &wsID, &title, &kind); err != nil {
+					return err
+				}
+				if _, ok := first[wsID]; ok {
+					continue
+				}
+				w := byID[wsID]
+				// A size of 0 is empty or refused: nothing to start.
+				size := w.sizes[id]
+				if size == 0 {
+					continue
+				}
+				first[wsID] = LearningRow{Kind: LearningStart, WorkspaceID: wsID, WorkspaceName: w.name, MaterialID: &id,
+					MaterialKind: kind, Title: title, Total: size}
+			}
+			return rows.Err()
+		})
 	}
-	defer rows.Close()
-	first := map[string]LearningRow{}
-	for rows.Next() {
-		var id, wsID, title, kind string
-		if err := rows.Scan(&id, &wsID, &title, &kind); err != nil {
+	if batch.Len() > 0 {
+		if err := s.pool.SendBatch(ctx, &batch).Close(); err != nil {
 			return nil, err
 		}
-		if _, ok := first[wsID]; ok {
-			continue
-		}
-		w := ws[slices.IndexFunc(ws, func(c *learningWorkspace) bool { return c.id == wsID })]
-		// A size of 0 is empty or refused: nothing to start.
-		size := w.sizes[id]
-		if size == 0 {
-			continue
-		}
-		first[wsID] = LearningRow{Kind: LearningStart, WorkspaceID: wsID, WorkspaceName: w.name, MaterialID: &id,
-			MaterialKind: kind, Title: title, Total: size}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	out := []LearningRow{}
 	for _, w := range ws {

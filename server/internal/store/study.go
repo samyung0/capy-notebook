@@ -206,18 +206,23 @@ func (s *Store) topicsOf(ctx context.Context, wsID string) (workspaceTopics, err
 	return all[wsID], err
 }
 
-// topicsIn is topicsOf for several workspaces in one query; each holds an
-// entry, empty without topics.
+const studyTopicsSQL = `SELECT workspace_id, id, name FROM topics WHERE workspace_id = ANY($1) ORDER BY position, id`
+
 func (s *Store) topicsIn(ctx context.Context, wsIDs []string) (map[string]workspaceTopics, error) {
+	rows, err := s.pool.Query(ctx, studyTopicsSQL, wsIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return readStudyTopics(rows, wsIDs)
+}
+
+// Include an empty entry for every workspace without topics.
+func readStudyTopics(rows pgx.Rows, wsIDs []string) (map[string]workspaceTopics, error) {
 	out := make(map[string]workspaceTopics, len(wsIDs))
 	for _, id := range wsIDs {
 		out[id] = workspaceTopics{names: map[string]string{}}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT workspace_id, id, name FROM topics WHERE workspace_id = ANY($1) ORDER BY position, id`, wsIDs)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
 	for rows.Next() {
 		var wsID, id, name string
 		if err := rows.Scan(&wsID, &id, &name); err != nil {
@@ -350,9 +355,11 @@ func (s *Store) SetStudyPreferences(ctx context.Context, userID string, prefs St
 	return err
 }
 
+const studyPreferencesSQL = `SELECT study_preferences FROM users WHERE id=$1`
+
 func (s *Store) StudyPreferencesOf(ctx context.Context, userID string) (StudyPreferences, error) {
 	var prefs StudyPreferences
-	err := s.pool.QueryRow(ctx, `SELECT study_preferences FROM users WHERE id=$1`, userID).Scan(&prefs)
+	err := s.pool.QueryRow(ctx, studyPreferencesSQL, userID).Scan(&prefs)
 	return prefs, err
 }
 
@@ -719,35 +726,24 @@ type ranked struct {
 	topicIDs []string
 }
 
-// reviewPool is every rated item of the quizzes and sets not trashed or
-// embedded whose content still matches what was rated, least retained first. Only rated materials are read, in one query, and a
-// document is loaded and parsed only when the cache misses its revision.
-func (s *Store) reviewPool(ctx context.Context, userID, wsID string, now time.Time) ([]ranked, error) {
-	pools, err := s.reviewPools(ctx, userID, []string{wsID}, nil, now)
-	return pools[wsID], err
-}
-
-// Overview supplies topics for all workspaces. A single review session only
-// needs a topic lookup when a question names one.
-func (s *Store) reviewPools(ctx context.Context, userID string, ids []string, known map[string]workspaceTopics, now time.Time) (map[string][]ranked, error) {
-	rows, err := s.pool.Query(ctx, `SELECT w.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id), rs.item_id, rs.item_hash,
+const ratedMaterialsSQL = `SELECT w.id, m.id, m.title, m.revision, COALESCE(m.topic_id, m.practice_topic_id), rs.item_id, rs.item_hash,
 			rs.stability, rs.difficulty, rs.reps, rs.lapses, rs.fsrs_state, rs.last_review
 		FROM unnest($2::text[]) w(id)
 		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$1)
 		JOIN review_states rs ON rs.material_id=m.id AND rs.user_id=$1
 		WHERE m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL
 			AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $1)
-		ORDER BY m.position, m.created_at, m.id`, userID, ids)
-	if err != nil {
-		return nil, err
-	}
-	type ratedMaterial struct {
-		workspace, id, title string
-		revision             int64
-		topicID              *string
-		states               map[string]storedState
-	}
+			AND workspace_item_visible(` + materialHiddenSQL + `, m.workspace_id, $1)
+		ORDER BY m.position, m.created_at, m.id`
+
+type ratedMaterial struct {
+	workspace, id, title string
+	revision             int64
+	topicID              *string
+	states               map[string]storedState
+}
+
+func readRatedMaterials(rows pgx.Rows) ([]*ratedMaterial, error) {
 	var order []*ratedMaterial
 	byID := map[[2]string]*ratedMaterial{}
 	for rows.Next() {
@@ -756,7 +752,6 @@ func (s *Store) reviewPools(ctx context.Context, userID string, ids []string, kn
 		var topicID *string
 		var st storedState
 		if err := rows.Scan(&wsID, &id, &title, &revision, &topicID, &itemID, &st.hash, &st.Stability, &st.Difficulty, &st.Reps, &st.Lapses, &st.FSRSState, &st.LastReview); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		key := [2]string{wsID, id}
@@ -768,10 +763,29 @@ func (s *Store) reviewPools(ctx context.Context, userID string, ids []string, kn
 		}
 		rm.states[itemID] = st
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return order, rows.Err()
+}
+
+// reviewPool is every rated item of the quizzes and sets not trashed or
+// embedded whose content still matches what was rated, least retained first. Only rated materials are read, in one query, and a
+// document is loaded and parsed only when the cache misses its revision.
+func (s *Store) reviewPool(ctx context.Context, userID, wsID string, now time.Time) ([]ranked, error) {
+	rows, err := s.pool.Query(ctx, ratedMaterialsSQL, userID, []string{wsID})
+	if err != nil {
 		return nil, err
 	}
+	order, err := readRatedMaterials(rows)
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	pools, err := s.reviewPools(ctx, []string{wsID}, nil, now, order)
+	return pools[wsID], err
+}
+
+// Overview supplies topics for all workspaces. A single review session only
+// needs a topic lookup when a question names one.
+func (s *Store) reviewPools(ctx context.Context, ids []string, known map[string]workspaceTopics, now time.Time, order []*ratedMaterial) (map[string][]ranked, error) {
 	revisions := make(map[string]int64, len(order))
 	for _, rm := range order {
 		revisions[rm.id] = rm.revision
@@ -1019,39 +1033,52 @@ func (s *Store) WorkspaceAttempts(ctx context.Context, userID, wsID string) ([]I
 	return out, rows.Err()
 }
 
-// itemCounts is each untrashed, non-embedded quiz's and set's question or
-// card count, parsing only documents whose revision
-// the item cache does not hold; hidden ones only for owners and editors.
-func (s *Store) itemCounts(ctx context.Context, userID, wsID string) ([]ItemAttempts, error) {
-	counts, err := s.itemCountsIn(ctx, userID, []string{wsID})
-	return counts[wsID], err
-}
-
-func (s *Store) itemCountsIn(ctx context.Context, userID string, wsIDs []string) (map[string][]ItemAttempts, error) {
-	rows, err := s.pool.Query(ctx, `SELECT w.id, m.id, m.revision
+const studyMaterialIDsSQL = `SELECT w.id, m.id, m.revision
 		FROM unnest($1::text[]) w(id)
 		JOIN materials m ON m.workspace_id=w.id OR (m.practice_workspace_id=w.id AND m.owner_user_id=$2)
 		WHERE m.kind IN ('quiz','flashcards') AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
-			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $2)`, wsIDs, userID)
-	if err != nil {
-		return nil, err
-	}
-	ids := make(map[string][]string, len(wsIDs))
-	revisions := map[string]int64{}
+			AND workspace_item_visible(` + materialHiddenSQL + `, m.workspace_id, $2)`
+
+type studyMaterialIDs struct {
+	ids       map[string][]string
+	revisions map[string]int64
+}
+
+func (m *studyMaterialIDs) scan(rows pgx.Rows) error {
+	m.ids = map[string][]string{}
+	m.revisions = map[string]int64{}
 	for rows.Next() {
 		var wsID, id string
 		var revision int64
 		if err := rows.Scan(&wsID, &id, &revision); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
-		ids[wsID] = append(ids[wsID], id)
-		revisions[id] = revision
+		m.ids[wsID] = append(m.ids[wsID], id)
+		m.revisions[id] = revision
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return rows.Err()
+}
+
+// itemCounts is each untrashed, non-embedded quiz's and set's question or
+// card count, parsing only documents whose revision
+// the item cache does not hold; hidden ones only for owners and editors.
+func (s *Store) itemCounts(ctx context.Context, userID, wsID string) ([]ItemAttempts, error) {
+	rows, err := s.pool.Query(ctx, studyMaterialIDsSQL, []string{wsID}, userID)
+	if err != nil {
 		return nil, err
 	}
+	var materials studyMaterialIDs
+	err = materials.scan(rows)
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.itemCountsIn(ctx, materials)
+	return counts[wsID], err
+}
+
+func (s *Store) itemCountsIn(ctx context.Context, materials studyMaterialIDs) (map[string][]ItemAttempts, error) {
+	ids, revisions := materials.ids, materials.revisions
 	docs, err := s.cachedItems(ctx, revisions)
 	if err != nil {
 		return nil, err
